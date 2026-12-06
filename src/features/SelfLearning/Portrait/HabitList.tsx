@@ -226,7 +226,7 @@ const HabitRow = memo<HabitRowProps>(({ agentId, domainTitle, habit, tier }) => 
           {(tier === 'recurring' || tier === 'shaky') && (
             <Button
               size={'small'}
-              type={tier === 'recurring' ? 'primary' : 'default'}
+              variant={tier === 'recurring' ? 'primary' : 'outline'}
               onClick={() => setTeaching((v) => !v)}
             >
               {t('habit.action.teachAgain')}

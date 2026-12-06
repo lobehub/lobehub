@@ -271,10 +271,13 @@ export class AbandonOperationService {
       state.status === 'waiting_for_async_tool' ||
       state.status === 'waiting_for_client';
     const message = `${ABANDONED_OPERATION_ERROR_PREFIX} ${reason}`;
+    // Every abandonment here is a run that stopped making progress (gateway watchdog, a stale
+    // lease, an orphaned running row), so it carries its own code rather than the catch-all;
+    // the message keeps the prefix and reason that goal / task recovery match on.
     const error: ChatMessageError = {
-      body: { message },
+      body: { message, reason },
       message,
-      type: AgentRuntimeErrorType.AgentRuntimeError,
+      type: AgentRuntimeErrorType.OperationInactivityTimeout,
     };
 
     // Synthesize a failed-step record at index = lastCompleted + 1 so consumers
@@ -381,6 +384,7 @@ export class AbandonOperationService {
         }).dispatchHooks(operationId, finalState, 'error', {
           settledAsAbandoned: claimedStatus === 'abandoned',
           skipErrorMessageWrite: result.assistantMessageUpdated,
+          terminalClaimed: claimedStatus !== undefined,
         });
       } catch (e) {
         reportSettleFailure(
@@ -611,10 +615,13 @@ export class AbandonOperationService {
     result.abandoned = true;
 
     const message = `${ABANDONED_OPERATION_ERROR_PREFIX} ${reason}`;
+    // Every abandonment here is a run that stopped making progress (gateway watchdog, a stale
+    // lease, an orphaned running row), so it carries its own code rather than the catch-all;
+    // the message keeps the prefix and reason that goal / task recovery match on.
     const error: ChatMessageError = {
-      body: { message },
+      body: { message, reason },
       message,
-      type: AgentRuntimeErrorType.AgentRuntimeError,
+      type: AgentRuntimeErrorType.OperationInactivityTimeout,
     };
 
     // The `abandoned` pre-claim already wrote the terminal row; do not overwrite it.
@@ -706,10 +713,12 @@ export class AbandonOperationService {
         },
         'error',
         // Persist onto the pre-claimed `abandoned` row instead of being refused
-        // as a conflicting terminal owner, which would skip the hooks.
+        // as a conflicting terminal owner, which would skip the hooks. Either way
+        // this abandonment already retired the row (its claim, or the write above),
+        // so the lifecycle's write is the run's end, not a replay.
         preClaimedAbandoned
-          ? { settledAsAbandoned: true, skipErrorMessageWrite: true }
-          : { skipErrorMessageWrite: true },
+          ? { settledAsAbandoned: true, skipErrorMessageWrite: true, terminalClaimed: true }
+          : { skipErrorMessageWrite: true, terminalClaimed: true },
       );
     } catch (e) {
       reportSettleFailure(

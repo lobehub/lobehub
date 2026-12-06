@@ -20,7 +20,8 @@ export const storageRouter = router({
      * `personal` alone in a personal account. Both of a workspace's drive
      * share one plan, so one is entitled exactly when the other is.
      */
-    drives: ctx.drives.available,
+    drives: ctx.migration?.drives ?? ctx.drives.available,
+    ...(ctx.migration && { migration: ctx.migration }),
     entitled: Boolean(ctx.claim),
     quotaBytes: ctx.claim?.quotaBytes ?? null,
   })),

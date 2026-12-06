@@ -1,5 +1,7 @@
 import { createStaticStyles, cssVar } from '@lobehub/ui';
 
+import { densityVars } from '@/styles/densityVars';
+
 /**
  * Shared look for the task-side execution chips (environment + working
  * directory) and their popover rows.
@@ -20,11 +22,15 @@ export const taskExecutionStyles = createStaticStyles(({ css }) => ({
 
     height: 24px;
     padding-block: 3px;
-    padding-inline: 8px;
+    padding-inline: ${densityVars.spaceSm};
 
     font-size: 12px;
     color: ${cssVar.colorTextSecondary};
     white-space: nowrap;
+
+    html[data-density='compact'] & {
+      height: 22px;
+    }
   `,
   chipLabel: css`
     overflow: hidden;
@@ -105,7 +111,7 @@ export const taskExecutionStyles = createStaticStyles(({ css }) => ({
     padding-inline: 8px;
   `,
   emptyHint: css`
-    padding-block: 12px;
+    padding-block: ${densityVars.contentGap};
     padding-inline: 8px;
 
     font-size: 12px;

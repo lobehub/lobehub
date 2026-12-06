@@ -25,8 +25,18 @@ export interface SelectedSkillInjectorConfig {
 export const formatSelectedSkills = (selectedSkills: RuntimeSelectedSkill[]): string | null => {
   if (selectedSkills.length === 0) return null;
 
+  const loaded = selectedSkills.some((skill) => skill.content);
+  const unloaded = selectedSkills.some((skill) => !skill.content);
   const lines = [
-    'The user explicitly selected these skills for this request. Their full instructions are already loaded below — do NOT call activateSkill for these skills, use the provided content directly.',
+    [
+      'The user explicitly selected these skills for this request.',
+      loaded &&
+        'The instructions of a skill below that has content are already loaded: do NOT call activateSkill for it, use the provided content directly.',
+      unloaded &&
+        'A skill below without content is not loaded yet: load it by its name the way <available_skills> describes.',
+    ]
+      .filter(Boolean)
+      .join(' '),
     '<selected_skills>',
   ];
 

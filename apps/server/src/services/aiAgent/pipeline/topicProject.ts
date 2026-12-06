@@ -2,6 +2,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type { ChatTopicMetadata } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
+import { getSandboxStorageAccess } from '@/business/server/sandboxStorageAccess';
 import { ProjectModel } from '@/database/models/project';
 import { TaskModel } from '@/database/models/task';
 import { resolveProjectTopicSandbox } from '@/server/services/sandbox/projectPlacement';
@@ -79,11 +80,20 @@ export const withProjectSandbox = async (
   const { agentId, hasDirectory, projectId } = input;
   // Creation-time markers, never stored. `sandboxTemporary`: the composer chose
   // a temporary sandbox on purpose, so nothing is applied over it.
-  // `sandboxSeeded`: the placement is the plan's default nobody chose, so a
-  // project's checkout takes its place.
+  // `sandboxSeeded`: the placement is the plan's default nobody chose, so the
+  // project's repository, cloned into a temporary sandbox, takes its place.
   const { sandboxSeeded, sandboxTemporary, ...rest } = input.metadata ?? {};
+  const retiredBinding = !!(
+    (rest.sandboxDrive || rest.sandboxInstanceId || rest.sandboxWorkingDirectory !== undefined) &&
+    getSandboxStorageAccess('', deps.userId)
+  );
+  if (retiredBinding) {
+    delete rest.sandboxDrive;
+    delete rest.sandboxInstanceId;
+    delete rest.sandboxWorkingDirectory;
+  }
   const metadata =
-    sandboxSeeded === undefined && sandboxTemporary === undefined
+    !retiredBinding && sandboxSeeded === undefined && sandboxTemporary === undefined
       ? input.metadata
       : Object.keys(rest).length > 0
         ? rest
@@ -100,7 +110,7 @@ export const withProjectSandbox = async (
   const sandbox = await resolveProjectTopicSandbox({ ...deps, agentId, projectId });
   if (Object.keys(sandbox).length === 0) return metadata;
 
-  // The checkout replaces a default placement whole, drive included.
+  // The repository replaces a default placement whole, drive folder included.
   const {
     sandboxDrive: _drive,
     sandboxEnvironmentId: _environment,

@@ -22,10 +22,8 @@ type LabFeatureI18nKey =
   | 'desktopSplitView'
   | 'deviceTunnel'
   | 'evalCapture'
-  | 'goals'
   | 'heteroSessionImport'
   | 'imessage'
-  | 'messageTextSelectionActions'
   | 'oauthApps'
   | 'pageCollab'
   | 'projects'
@@ -73,12 +71,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableMessageTextSelectionActions',
-    i18nKey: 'messageTextSelectionActions',
-    searchKeywords: ['text selection', 'quote'],
-    stage: 'alpha',
-  },
-  {
     flag: 'enableSelfLearning',
     i18nKey: 'selfLearning',
     noteI18nKey: 'selfLearning',
@@ -105,12 +97,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     i18nKey: 'topicBugReport',
     searchKeywords: ['bug', 'report', 'feedback', 'issue', 'support'],
     stage: 'alpha',
-  },
-  {
-    flag: 'enableGoals',
-    i18nKey: 'goals',
-    searchKeywords: ['goal', 'goals', 'objective'],
-    stage: 'beta',
   },
   {
     flag: 'enableDeviceTunnel',
@@ -166,7 +152,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    desktopOnly: true,
     flag: 'enableCodexAppServer',
     i18nKey: 'codexAppServer',
     searchKeywords: ['codex', 'app server'],

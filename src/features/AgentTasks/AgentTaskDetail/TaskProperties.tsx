@@ -11,6 +11,7 @@ import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
+import { useInterfaceDensity } from '@/styles/density';
 
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
 import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
@@ -22,8 +23,10 @@ import TaskTriggerTag from '../features/TaskTriggerTag';
 import { UnassignedAssigneeIcon } from '../features/UnassignedAssigneeIcon';
 import { shouldShowMemberAssignee } from '../shared/memberAssigneeMode';
 import { useUserDisplayMeta } from '../shared/useUserDisplayMeta';
-import TaskAcceptanceStateRow from './TaskAcceptanceStateRow';
+import TaskDetailAssignee from './TaskDetailAssignee';
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
+import TaskExecutionConfig from './TaskExecutionConfig';
+import TaskModelConfig from './TaskModelConfig';
 import TaskScheduleConfig from './TaskScheduleConfig';
 import { useTaskAcceptanceWait } from './useTaskAcceptanceWait';
 
@@ -53,6 +56,8 @@ const PRIORITY_META: Record<TaskPriority, PriorityMeta> = {
   4: { labelKey: 'priority.low' },
 };
 
+const LABEL_ROW_MIN_HEIGHT = { compact: 28, loose: 30 } as const;
+
 const TaskProperties = memo(() => {
   const { t } = useTranslation(['chat', 'common']);
 
@@ -75,9 +80,11 @@ const TaskProperties = memo(() => {
   const setTaskLabels = useTaskStore((s) => s.setTaskLabels);
   const projectId = useTaskStore(taskDetailSelectors.activeTaskProjectId);
   const hasParent = !!useTaskStore(taskDetailSelectors.activeTaskParent);
+  const subtaskCount = useTaskStore(taskDetailSelectors.activeTaskSubtaskCount);
   // The picker renders nothing while the Projects lab is off, which would leave
   // the group's title standing over an empty row.
   const enableProjects = useUserStore(labPreferSelectors.enableProjects);
+  const density = useInterfaceDensity();
 
   if (!taskId) return null;
 
@@ -128,12 +135,6 @@ const TaskProperties = memo(() => {
             </Text>
           </Block>
         )}
-
-        {/* The human layer: whether the delivery is accepted. Read-only here —
-            the decision itself is made on the acceptance page this links to.
-            Recurring tasks have no delivery acceptance, so no state to show. */}
-        {!automationMode && <TaskAcceptanceStateRow />}
-
         <TaskPriorityTag priority={priority} taskIdentifier={taskId}>
           <Block
             clickable
@@ -186,11 +187,6 @@ const TaskProperties = memo(() => {
             </Block>
           </AssigneeMemberSelector>
         )}
-
-        {/* Where the runs go lives in the detail header's main column, next to the
-            assignee it inherits from — not in this rail. See
-            `TaskExecutionConfig`. */}
-
         <TaskScheduleConfig>
           <Block
             clickable
@@ -211,6 +207,16 @@ const TaskProperties = memo(() => {
         </TaskScheduleConfig>
       </section>
 
+      {/* Who runs it and how: the agent, its model and where the run lands.
+          Run, stop and schedule themselves live in the status strip under the
+          title. */}
+      <section className={styles.propertyGroup}>
+        <div className={styles.propertyGroupTitle}>{t('taskDetail.executionGroup')}</div>
+        <TaskDetailAssignee />
+        <TaskModelConfig />
+        <TaskExecutionConfig />
+      </section>
+
       <section className={styles.propertyGroup}>
         <div className={styles.propertyGroupTitle}>{t('taskLabel.label')}</div>
         <TaskLabelPicker
@@ -228,8 +234,13 @@ const TaskProperties = memo(() => {
             gap={8}
             // Property rows have a fixed height; this one grows with wrapped chips
             // so a second line never overlaps the row below.
-            style={{ flexWrap: 'wrap', height: 'auto', minHeight: 30, paddingBlock: 4 }}
             variant={'borderless'}
+            style={{
+              flexWrap: 'wrap',
+              height: 'auto',
+              minHeight: LABEL_ROW_MIN_HEIGHT[density],
+              paddingBlock: 4,
+            }}
           >
             {labels.length > 0 ? (
               <TaskLabelChips wrap labels={labels} max={6} />
@@ -252,6 +263,7 @@ const TaskProperties = memo(() => {
           <ProjectSelector
             fullWidth
             disabledReason={hasParent ? t('taskProject.inheritedFromParent') : undefined}
+            subtaskCount={subtaskCount}
             taskIdentifier={taskId}
             value={projectId}
           >

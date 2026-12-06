@@ -80,7 +80,7 @@ const AgentStreaming = memo<BuiltinStreamingProps<AgentArgs>>(({ args, toolCallI
                 className={stylex.props(styles.openThread).className}
                 icon={ListTree}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={handleToggleThread}
               >
                 {isOpenInPortal

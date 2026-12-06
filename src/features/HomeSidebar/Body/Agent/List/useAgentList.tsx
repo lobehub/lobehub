@@ -63,17 +63,26 @@ export const useAgentList = (limitDefault = true) => {
   const keepGroups = useKeepSidebarGroupsListed();
 
   return useMemo(() => {
+    // Filter BEFORE the page-size cut so an unpin doesn't shrink the page.
     const filteredUngrouped = keep(ungroupedAgents);
+    // Lobe AI is an ordinary row that leads its bucket by default (the server
+    // sorts it first), so it stays inside the page and can be pinned, filed or
+    // outranked by pinning other Agents like any Agent.
+    const pageUngrouped = limitDefault
+      ? filteredUngrouped.slice(0, agentPageSize)
+      : filteredUngrouped;
+
+    const custom = keepGroups(agentGroups).map((group) => ({ ...group, items: keep(group.items) }));
+    const privateGroups = keepGroups(privateAgentGroups).map((group) => ({
+      ...group,
+      items: keep(group.items),
+    }));
 
     return {
-      customList: keepGroups(agentGroups).map((group) => ({ ...group, items: keep(group.items) })),
-      // Filter BEFORE the page-size cut so an unpin doesn't shrink the page.
-      defaultList: limitDefault ? filteredUngrouped.slice(0, agentPageSize) : filteredUngrouped,
+      customList: custom,
+      defaultList: pageUngrouped,
       pinnedList: keep(pinnedAgents),
-      privateGroupList: keepGroups(privateAgentGroups).map((group) => ({
-        ...group,
-        items: keep(group.items),
-      })),
+      privateGroupList: privateGroups,
       privateUngroupedList: keep(privateUngroupedAgents),
     };
   }, [

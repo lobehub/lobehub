@@ -15,6 +15,11 @@ import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityVars } from '@/styles/densityVars';
+import {
+  getWorkspaceMemberName,
+  getWorkspaceMemberSearchLabels,
+} from '@/utils/workspaceMemberName';
 
 import { hasWorkspaceMemberDirectory } from '../shared/memberAssigneeMode';
 import { partitionSelfMember } from './assigneeMemberOptions';
@@ -37,7 +42,7 @@ type MemberOption =
 const styles = createStaticStyles(({ css, cssVar }) => ({
   searchInput: css`
     width: 100%;
-    padding-block: 6px;
+    padding-block: ${densityVars.spaceXs};
     padding-inline: 10px;
     border: none;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -54,7 +59,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   sectionHeader: css`
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: 8px;
 
     font-size: 12px;
@@ -63,17 +68,13 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-const memberName = (member: WorkspaceMemberRow) =>
-  member.user?.fullName?.trim() ||
-  member.user?.username?.trim() ||
-  member.user?.email?.trim() ||
-  member.userId;
+const memberName = (member: WorkspaceMemberRow) => getWorkspaceMemberName(member);
 
 const toMemberOption = (member: WorkspaceMemberRow) =>
   ({ key: `member:${member.userId}`, kind: 'member', member }) as const;
 
 const matchesSearch = (member: WorkspaceMemberRow, query: string) =>
-  [member.user?.fullName, member.user?.username, member.user?.email].some((label) =>
+  getWorkspaceMemberSearchLabels(member).some((label) =>
     (label ?? '').toLowerCase().includes(query),
   );
 
@@ -184,7 +185,7 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
                 ? {
                     avatar: member.user?.avatar ?? null,
                     id: member.userId,
-                    name: member.user?.fullName ?? null,
+                    name: memberName(member),
                     type: 'user',
                   }
                 : undefined,
@@ -308,8 +309,8 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
               </Flexbox>
             ) : (
               <Flexbox
-                gap={4}
-                padding={8}
+                gap={densityVars.space2xs}
+                padding={densityVars.spaceSm}
                 ref={listRef}
                 style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%' }}
               >

@@ -22,6 +22,7 @@ import { getModelPricing } from '../../utils/getModelPricing';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import { resolveMappedModelId } from '../../utils/modelIdMapping';
 import { MODEL_LIST_CONFIGS, processModelList } from '../../utils/modelParse';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { ContextExceededPreFlightError } from '../../utils/resolveSafeMaxTokens';
 import type { LobeRuntimeAI } from '../BaseAI';
 import { chatViaMessages } from '../protocols/anthropicMessages/chat';
@@ -63,6 +64,7 @@ const resolveDefaultAnthropicTimeout = () => {
 
 export {
   buildDefaultAnthropicPayload,
+  resolveAnthropicPricingOptions,
   resolveDefaultAnthropicPricingOptions,
 } from '../protocols/anthropicMessages/payload';
 
@@ -74,6 +76,16 @@ export interface AnthropicCompatibleFactoryOptions<T extends Record<string, any>
   apiKey?: string;
   baseURL?: string;
   chatCompletion?: {
+    /**
+     * Whether requests declare tools activated mid-conversation inside the activating tool
+     * result instead of the top-level `tools` list. Only for upstreams that accept calls to
+     * a function declared that way.
+     */
+    anchorToolsInToolResults?: (context: {
+      baseURL?: string;
+      model: string;
+      options: ConstructorOptions<T>;
+    }) => boolean;
     /**
      * Build an Anthropic Messages API payload from ChatStreamPayload.
      * This is required because Anthropic-compatible providers have different
@@ -475,6 +487,16 @@ export const createAnthropicCompatibleRuntime = <T extends Record<string, any> =
           endpoint: desensitizedEndpoint,
           error: error.toPayload(),
           errorType: AgentRuntimeErrorType.ExceededContextWindow,
+          message: error.message,
+          provider: this.id,
+        });
+      }
+
+      if (error instanceof RemoteBinaryTooLargeError) {
+        return AgentRuntimeError.chat({
+          endpoint: desensitizedEndpoint,
+          error: { maxBytes: error.maxBytes, message: error.message, type: 'input_file_too_large' },
+          errorType: AgentRuntimeErrorType.InputFileTooLarge,
           message: error.message,
           provider: this.id,
         });

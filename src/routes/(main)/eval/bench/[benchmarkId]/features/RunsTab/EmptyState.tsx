@@ -51,7 +51,7 @@ const EmptyState = memo<EmptyStateProps>(({ createLabel, onCreate }) => {
           {t('run.empty.descriptionBenchmark')}
         </Text>
       </Flexbox>
-      <Button icon={Plus} type="primary" onClick={onCreate}>
+      <Button icon={Plus} variant="primary" onClick={onCreate}>
         {createLabel ?? t('run.actions.create')}
       </Button>
     </Flexbox>

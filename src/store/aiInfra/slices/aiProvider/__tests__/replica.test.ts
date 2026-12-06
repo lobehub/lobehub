@@ -32,7 +32,7 @@ vi.mock('@/services/aiProvider', () => ({
 
 // The runtime-state fetcher combines the server rows with the bundled model
 // bank; both are stubbed so the fetch stays a pure unit under test.
-vi.mock('model-bank/modelProviders', () => ({ DEFAULT_MODEL_PROVIDER_LIST: [] }));
+vi.mock('model-bank/modelProviders', () => ({ getDefaultModelProviderList: () => [] }));
 vi.mock('@/business/client/model-bank/loadModels', () => ({
   loadDefaultHiddenBuiltinModels: vi.fn(async () => []),
   loadModels: vi.fn(async () => []),

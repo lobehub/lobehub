@@ -1,40 +1,68 @@
 'use client';
 
-import { nanoid } from '@lobechat/utils';
-import { Button, Flexbox, toast } from '@lobehub/ui';
+import type { ChatContextContent, UIChatMessage } from '@lobechat/types';
+import type { DropdownItem } from '@lobehub/ui';
+import { Button, copyToClipboard, DropdownMenu, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { MessageCirclePlusIcon } from 'lucide-react';
-import type { CSSProperties, PointerEvent, ReactNode } from 'react';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CheckIcon,
+  CopyIcon,
+  EllipsisIcon,
+  LanguagesIcon,
+  ReplyIcon,
+  SearchIcon,
+  SparklesIcon,
+} from 'lucide-react';
+import { nanoid } from 'nanoid';
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import type { ChatInputEditor } from '@/features/ChatInput/hooks/useChatInputEditor';
+import { buildMessageContextSelections } from '@/features/ChatInput/utils/contextSelections';
+import { useAgentStore } from '@/store/agent';
+import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
-import { fileChatSelectors, useFileStore } from '@/store/file';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { useFileStore } from '@/store/file';
 
-import { useConversationStore } from '../../../store';
-import {
-  createTextSelectionContext,
-  getRangeFirstLineRect,
-  getSelectionToolbarPosition,
-  isSameTextSelectionContext,
-} from './helpers';
+import { contextSelectors, messageStateSelectors, useConversationStore } from '../../../store';
+import { getRangeFirstLineRect, getSelectionToolbarPosition, getSurroundingText } from './helpers';
+import { getPresetPrompt, getSelectionPresets, type SelectionPreset } from './presets';
+import { getReplySenderName } from './replySender';
 
 interface ActiveSelection {
   position: {
     left: number;
     top: number;
   };
+  surrounding: string;
   text: string;
 }
 
 interface TextSelectionActionLayerProps {
   children: ReactNode;
   disabled?: boolean;
+  message: UIChatMessage;
+  messageId: string;
 }
 
 const styles = stylex.create({
+  divider: {
+    flex: 'none',
+    width: '1px',
+    height: '16px',
+    marginInline: '2px',
+    backgroundColor: cssVar.colorBorderSecondary,
+  },
+  presetBusy: {
+    paddingBlock: '6px',
+    paddingInline: '12px',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
   root: { display: 'contents' },
   toolbar: {
     position: 'fixed',
@@ -50,171 +78,301 @@ const styles = stylex.create({
     borderRadius: '999px',
     backgroundColor: cssVar.colorBgElevated,
     backgroundImage: 'none',
-    boxShadow: '0 8px 24px rgb(0 0 0 / 12%), 0 2px 8px rgb(0 0 0 / 8%)',
+    boxShadow: cssVar.boxShadowSecondary,
   },
 });
 
-const focusChatInputSoon = () => {
-  window.setTimeout(() => {
-    // The Conversation ChatInput syncs the active editor here. In a portal
-    // thread, the newly mounted input becomes the latest registered editor.
-    useChatStore.getState().mainInputEditor?.focus();
-  }, 160);
-};
+/** How long the Copy button reads "Copied" before it can be used again. */
+const COPIED_FEEDBACK_MS = 1500;
 
-const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(({ children, disabled }) => {
-  const { t } = useTranslation('chat');
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const [activeSelection, setActiveSelection] = useState<ActiveSelection | null>(null);
+const PRESET_ICONS = {
+  explain: SparklesIcon,
+  search: SearchIcon,
+  translate: LanguagesIcon,
+} satisfies Record<SelectionPreset, unknown>;
 
-  const composerTarget = useConversationStore((s) => s.composerTarget);
-  const addChatContextSelection = useFileStore((s) => s.addChatContextSelection);
+const TextSelectionActionLayer = memo<TextSelectionActionLayerProps>(
+  ({ children, disabled, message, messageId }) => {
+    const { i18n, t } = useTranslation('chat');
+    const rootRef = useRef<HTMLDivElement | null>(null);
+    const toolbarRef = useRef<HTMLDivElement | null>(null);
+    const [activeSelection, setActiveSelection] = useState<ActiveSelection | null>(null);
+    const [copied, setCopied] = useState(false);
+    const presetMenuOpenRef = useRef(false);
 
-  const hideToolbar = useCallback(() => {
-    setActiveSelection(null);
-  }, []);
-
-  const clearNativeSelection = useCallback(() => {
-    window.getSelection()?.removeAllRanges();
-    hideToolbar();
-  }, [hideToolbar]);
-
-  const updateSelection = useCallback(() => {
-    if (disabled || !composerTarget.writable) {
-      hideToolbar();
-      return;
-    }
-
-    const root = rootRef.current;
-    const selection = window.getSelection();
-    if (!root || !selection || selection.rangeCount === 0 || selection.isCollapsed) {
-      hideToolbar();
-      return;
-    }
-
-    const anchorNode = selection.anchorNode;
-    const focusNode = selection.focusNode;
-    if (!anchorNode || !focusNode || !root.contains(anchorNode) || !root.contains(focusNode)) {
-      hideToolbar();
-      return;
-    }
-
-    const text = selection.toString().trim();
-    if (!text) {
-      hideToolbar();
-      return;
-    }
-
-    const rect = getRangeFirstLineRect(selection.getRangeAt(0));
-    if (!rect) {
-      hideToolbar();
-      return;
-    }
-
-    setActiveSelection({
-      position: getSelectionToolbarPosition(rect, window.innerWidth),
-      text,
-    });
-  }, [composerTarget.writable, disabled, hideToolbar]);
-
-  const scheduleSelectionUpdate = useCallback(() => {
-    window.setTimeout(updateSelection, 0);
-  }, [updateSelection]);
-
-  useEffect(() => {
-    if (!activeSelection) return;
-
-    const handlePointerDown = (event: globalThis.PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (toolbarRef.current?.contains(target) || rootRef.current?.contains(target)) return;
-
-      hideToolbar();
-    };
-
-    window.addEventListener('pointerdown', handlePointerDown, true);
-    window.addEventListener('resize', hideToolbar);
-    window.addEventListener('scroll', hideToolbar, true);
-
-    return () => {
-      window.removeEventListener('pointerdown', handlePointerDown, true);
-      window.removeEventListener('resize', hideToolbar);
-      window.removeEventListener('scroll', hideToolbar, true);
-    };
-  }, [activeSelection, hideToolbar]);
-
-  const addSelectionToConversation = useCallback(() => {
-    const text = activeSelection?.text;
-    if (!text || !composerTarget.writable) return;
-
-    const currentSelections = fileChatSelectors.chatContextSelections(composerTarget.contextKey)(
-      useFileStore.getState(),
+    const composerTarget = useConversationStore((s) => s.composerTarget);
+    const conversationEditor = useConversationStore((s) => s.editor as ChatInputEditor | null);
+    const contextKey = useConversationStore((s) => messageMapKey(s.context));
+    const conversationAgentId = useConversationStore(contextSelectors.agentId);
+    const isGenerating = useConversationStore(messageStateSelectors.isAIGenerating);
+    const sendMessage = useConversationStore((s) => s.sendMessage);
+    const searchEnabled = useAgentStore(
+      chatConfigByIdSelectors.isEnableSearchById(conversationAgentId || ''),
     );
-    const existing = currentSelections.find((item) => isSameTextSelectionContext(item, text));
-    const context =
-      existing ??
-      createTextSelectionContext({
-        id: `selection-${nanoid(6)}`,
-        selectedText: text,
-        title: t('textSelection.title'),
+    const setChatReplySelection = useFileStore((s) => s.setChatReplySelection);
+
+    const hideToolbar = useCallback(() => {
+      setActiveSelection(null);
+      setCopied(false);
+    }, []);
+
+    const clearNativeSelection = useCallback(() => {
+      window.getSelection()?.removeAllRanges();
+      hideToolbar();
+    }, [hideToolbar]);
+
+    const updateSelection = useCallback(() => {
+      if (disabled || !composerTarget.writable) {
+        hideToolbar();
+        return;
+      }
+
+      const root = rootRef.current;
+      const selection = window.getSelection();
+      if (!root || !selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        hideToolbar();
+        return;
+      }
+
+      const anchorNode = selection.anchorNode;
+      const focusNode = selection.focusNode;
+      if (!anchorNode || !focusNode || !root.contains(anchorNode) || !root.contains(focusNode)) {
+        hideToolbar();
+        return;
+      }
+
+      const text = selection.toString();
+      if (!text.trim()) {
+        hideToolbar();
+        return;
+      }
+
+      const range = selection.getRangeAt(0);
+      const rect = getRangeFirstLineRect(range);
+      if (!rect) {
+        hideToolbar();
+        return;
+      }
+
+      const surrounding = getSurroundingText(range, root);
+      setActiveSelection((previous) => {
+        if (previous?.text !== text) setCopied(false);
+        return {
+          position: getSelectionToolbarPosition(rect, window.innerWidth),
+          surrounding,
+          text,
+        };
       });
+    }, [composerTarget.writable, disabled, hideToolbar]);
 
-    addChatContextSelection({ contextKey: composerTarget.contextKey, selection: context });
-    toast.success(t('textSelection.added'));
-  }, [activeSelection?.text, addChatContextSelection, composerTarget, t]);
+    const scheduleSelectionUpdate = useCallback(() => {
+      window.setTimeout(updateSelection, 0);
+    }, [updateSelection]);
 
-  const handleAddToConversation = useCallback(() => {
-    addSelectionToConversation();
-    clearNativeSelection();
-    focusChatInputSoon();
-  }, [addSelectionToConversation, clearNativeSelection]);
+    // Touch selection has the platform's own callout; a second toolbar would fight it.
+    const handlePointerUp = useCallback(
+      (event: PointerEvent<HTMLDivElement>) => {
+        if (event.pointerType === 'touch') return;
+        scheduleSelectionUpdate();
+      },
+      [scheduleSelectionUpdate],
+    );
 
-  const handleToolbarPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-  }, []);
+    useEffect(() => {
+      if (!activeSelection) return;
 
-  const toolbarStyle = activeSelection
-    ? ({
-        left: activeSelection.position.left,
-        top: activeSelection.position.top,
-      } satisfies CSSProperties)
-    : undefined;
+      const handlePointerDown = (event: globalThis.PointerEvent) => {
+        const target = event.target;
+        if (!(target instanceof Node)) return;
+        if (toolbarRef.current?.contains(target) || rootRef.current?.contains(target)) return;
+        // The preset menu renders in its own portal, outside the toolbar.
+        if (presetMenuOpenRef.current) return;
 
-  return (
-    <div
-      {...stylex.props(styles.root)}
-      ref={rootRef}
-      onKeyUp={scheduleSelectionUpdate}
-      onPointerUp={scheduleSelectionUpdate}
-    >
-      {children}
-      {activeSelection &&
-        createPortal(
-          <Flexbox
-            horizontal
-            align={'center'}
-            className={stylex.props(styles.toolbar).className}
-            gap={2}
-            ref={toolbarRef}
-            style={toolbarStyle}
-            onPointerDown={handleToolbarPointerDown}
-          >
-            <Button
-              icon={<MessageCirclePlusIcon size={14} />}
-              size={'small'}
-              type={'text'}
-              onClick={handleAddToConversation}
+        hideToolbar();
+      };
+
+      // Escape closes only the toolbar, and only while it is showing.
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        hideToolbar();
+      };
+
+      window.addEventListener('pointerdown', handlePointerDown, true);
+      window.addEventListener('keydown', handleKeyDown, true);
+      window.addEventListener('resize', hideToolbar);
+      window.addEventListener('scroll', hideToolbar, true);
+
+      return () => {
+        window.removeEventListener('pointerdown', handlePointerDown, true);
+        window.removeEventListener('keydown', handleKeyDown, true);
+        window.removeEventListener('resize', hideToolbar);
+        window.removeEventListener('scroll', hideToolbar, true);
+      };
+    }, [activeSelection, hideToolbar]);
+
+    const buildReplyContext = useCallback((): ChatContextContent | undefined => {
+      const text = activeSelection?.text.trim();
+      if (!text) return;
+
+      return {
+        content: text,
+        id: nanoid(),
+        messageId,
+        senderName: getReplySenderName(message, conversationAgentId, t('sender.unknownMember')),
+        source: 'message',
+        surrounding: activeSelection?.surrounding,
+        type: 'text',
+      };
+    }, [activeSelection, conversationAgentId, message, messageId, t]);
+
+    const handleReply = useCallback(() => {
+      const reply = buildReplyContext();
+      if (!reply || !composerTarget.writable) return;
+
+      setChatReplySelection({ contextKey, selection: reply });
+      (conversationEditor ?? useChatStore.getState().mainInputEditor)?.focus();
+      clearNativeSelection();
+    }, [
+      buildReplyContext,
+      clearNativeSelection,
+      composerTarget.writable,
+      contextKey,
+      conversationEditor,
+      setChatReplySelection,
+    ]);
+
+    // A preset is its own turn: it neither reads nor clears what the user is drafting.
+    const runPreset = useCallback(
+      (preset: SelectionPreset) => {
+        const reply = buildReplyContext();
+        if (!reply || isGenerating) return;
+
+        const { contextSelections } = buildMessageContextSelections([reply]);
+        void sendMessage({
+          contextSelections,
+          message: getPresetPrompt(preset, t, i18n.language),
+          preserveComposer: true,
+        });
+        clearNativeSelection();
+      },
+      [buildReplyContext, clearNativeSelection, i18n.language, isGenerating, sendMessage, t],
+    );
+
+    const presetItems = useMemo<DropdownItem[]>(
+      () =>
+        getSelectionPresets(searchEnabled).map((preset) => ({
+          disabled: isGenerating,
+          icon: PRESET_ICONS[preset],
+          key: preset,
+          label: t(`textSelection.${preset}`),
+          onClick: () => runPreset(preset),
+        })),
+      [isGenerating, runPreset, searchEnabled, t],
+    );
+
+    const handlePresetMenuOpenChange = useCallback((open: boolean) => {
+      presetMenuOpenRef.current = open;
+    }, []);
+
+    const handleCopy = useCallback(async () => {
+      const text = activeSelection?.text;
+      if (!text) return;
+
+      await copyToClipboard(text.trim());
+      setCopied(true);
+    }, [activeSelection?.text]);
+
+    useEffect(() => {
+      if (!copied) return;
+      const timer = window.setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+      return () => window.clearTimeout(timer);
+    }, [copied]);
+
+    const handleToolbarPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
+      event.stopPropagation();
+    }, []);
+
+    // Keeps the message selection while Reply or Copy is pressed. The menu trigger is
+    // left alone: it opens on this mousedown, and without the focus it brings the menu
+    // takes focus as if opened by keyboard and draws a focus ring.
+    const handleToolbarMouseDown = useCallback((event: MouseEvent<HTMLDivElement>) => {
+      if (event.target instanceof Element && event.target.closest('[aria-haspopup]')) return;
+      event.preventDefault();
+    }, []);
+
+    const toolbarStyle = activeSelection
+      ? ({
+          left: activeSelection.position.left,
+          top: activeSelection.position.top,
+        } satisfies CSSProperties)
+      : undefined;
+
+    return (
+      <div
+        {...stylex.props(styles.root)}
+        ref={rootRef}
+        onKeyUp={scheduleSelectionUpdate}
+        onPointerUp={handlePointerUp}
+      >
+        {children}
+        {activeSelection &&
+          createPortal(
+            <Flexbox
+              horizontal
+              align={'center'}
+              className={stylex.props(styles.toolbar).className}
+              gap={2}
+              ref={toolbarRef}
+              style={toolbarStyle}
+              onMouseDown={handleToolbarMouseDown}
+              onPointerDown={handleToolbarPointerDown}
             >
-              {t('textSelection.addToConversation')}
-            </Button>
-          </Flexbox>,
-          document.body,
-        )}
-    </div>
-  );
-});
+              <Button
+                icon={<ReplyIcon size={14} />}
+                shape={'round'}
+                size={'small'}
+                variant={'ghost'}
+                onClick={handleReply}
+              >
+                {t('textSelection.reply')}
+              </Button>
+              <Button
+                icon={copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                shape={'round'}
+                size={'small'}
+                variant={'ghost'}
+                onClick={handleCopy}
+              >
+                {t(copied ? 'textSelection.copied' : 'textSelection.copy')}
+              </Button>
+              <span {...stylex.props(styles.divider)} />
+              <DropdownMenu
+                items={presetItems}
+                placement={'bottomRight'}
+                footer={
+                  isGenerating ? (
+                    <div {...stylex.props(styles.presetBusy)}>{t('textSelection.presetBusy')}</div>
+                  ) : undefined
+                }
+                onOpenChange={handlePresetMenuOpenChange}
+              >
+                <Button
+                  aria-label={t('textSelection.more')}
+                  icon={<EllipsisIcon size={14} />}
+                  shape={'round'}
+                  size={'small'}
+                  title={t('textSelection.more')}
+                  variant={'ghost'}
+                />
+              </DropdownMenu>
+            </Flexbox>,
+            document.body,
+          )}
+      </div>
+    );
+  },
+);
 
 TextSelectionActionLayer.displayName = 'TextSelectionActionLayer';
 

@@ -6,6 +6,7 @@ import { AgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeError } from '../../utils/createError';
 import { desensitizeUrl } from '../../utils/desensitizeUrl';
 import { handleOpenAIError } from '../../utils/handleOpenAIError';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { ContextExceededPreFlightError } from '../../utils/resolveSafeMaxTokens';
 import type { OpenAICompatibleRuntimeContext } from './context';
 import type { OpenAICompatibleFactoryOptions } from './factoryOptions';
@@ -40,6 +41,19 @@ export const mapOpenAICompatibleError = (
       endpoint: desensitizedEndpoint,
       error: error.toPayload(),
       errorType: AgentRuntimeErrorType.ExceededContextWindow,
+      message: error.message,
+      provider: runtime.id,
+    });
+  }
+
+  // An attachment above the inline byte cap fails identically on every attempt and
+  // channel, so surface a terminal user error instead of the generic runtime error.
+  if (error instanceof RemoteBinaryTooLargeError) {
+    log('input file too large: %s', error.message);
+    return AgentRuntimeError.chat({
+      endpoint: desensitizedEndpoint,
+      error: { maxBytes: error.maxBytes, message: error.message, type: 'input_file_too_large' },
+      errorType: AgentRuntimeErrorType.InputFileTooLarge,
       message: error.message,
       provider: runtime.id,
     });

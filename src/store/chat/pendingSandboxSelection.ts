@@ -66,6 +66,10 @@ export const setPendingSandboxSelection = (agentId: string, selection?: SandboxS
  */
 const seeded = new WeakSet<SandboxSelection>();
 
+/** Whether a selection is the composer's default rather than anyone's pick. */
+export const isSeededSandboxSelection = (selection: SandboxSelection): boolean =>
+  seeded.has(selection);
+
 /** Fill an agent's empty slot with the default placement, marked as not chosen by anyone. */
 export const seedPendingSandboxSelection = (agentId: string, selection: SandboxSelection): void => {
   seeded.add(selection);
@@ -90,43 +94,55 @@ export const setSandboxDefaultSelection = (agentId: string, selection?: SandboxS
 };
 
 /**
- * Whether the active workspace's plan includes a drive. A cached yes is taken
- * as is; a cached no is confirmed with the server first, because the cache is
- * persisted — an account that has just upgraded still reads no until its
- * revalidation lands, and its first conversation would otherwise lose the
- * drive. A failed lookup reads as no — the run goes to the temporary sandbox,
- * as it would have anyway.
+ * Where an agent's next conversation starts when it runs in the temporary
+ * sandbox — the repository its last temporary sandbox used. Registered beside
+ * the drive default so a first send made before the entitlement is known
+ * still carries it once the plan turns out to have no drive.
  */
-const isDriveEntitled = async (): Promise<boolean> => {
-  const cached = sandboxSelectors.entitlement(useSandboxStore.getState());
-  if (cached?.entitled) return true;
+const temporaryDefaults = new Map<string, SandboxSelection>();
 
+/** Register an agent's temporary-sandbox default; `undefined` clears it. */
+export const setSandboxTemporaryDefaultSelection = (
+  agentId: string,
+  selection?: SandboxSelection,
+): void => {
+  if (selection) seeded.add(selection);
+  if (selection) temporaryDefaults.set(agentId, selection);
+  else temporaryDefaults.delete(agentId);
+};
+
+/** Confirm persistent selections at first send: a previous session may have cached a writable drive. */
+const isDriveEntitled = async (): Promise<boolean> => {
+  if (sandboxSelectors.entitlement(useSandboxStore.getState())?.migration) return false;
   try {
-    return (await sandboxStorageService.getEntitlement()).entitled;
+    const result = await sandboxStorageService.getEntitlement();
+    return !result.migration && result.entitled;
   } catch (error) {
     log('Failed to resolve the drive entitlement for a first send: %O', error);
     return false;
   }
 };
 
-/**
- * The selection the first send carries: the pick, if one was made; otherwise
- * the registered default, once the plan is confirmed to include a drive. The
- * default then becomes the pick, so every later reader of this send sees it.
- */
+const keepsFiles = (selection: SandboxSelection) =>
+  !!selection.instanceId || selection.workingDirectory !== undefined;
+
 export const resolvePendingSandboxSelection = async (
   agentId: string,
 ): Promise<SandboxSelection | undefined> => {
-  const picked = map.get(agentId);
-  if (picked) return picked;
+  const initial = map.get(agentId);
+  if (initial && !keepsFiles(initial)) return initial;
 
-  const fallback = defaults.get(agentId);
-  if (!fallback || !(await isDriveEntitled())) return undefined;
+  const candidate = initial ?? defaults.get(agentId);
+  const allowed = candidate && (await isDriveEntitled());
+  // The picker or the entitlement sync can update the slot while the request is in flight.
+  const latest = map.get(agentId);
+  if (latest && (!keepsFiles(latest) || allowed)) return latest;
 
-  // A pick made while the entitlement was in flight wins over the default.
-  if (!map.has(agentId)) setPendingSandboxSelection(agentId, fallback);
-
-  return map.get(agentId);
+  const next = allowed
+    ? defaults.get(agentId)
+    : (temporaryDefaults.get(agentId) ?? (latest && { environmentId: latest.environmentId }));
+  if (next) setPendingSandboxSelection(agentId, next);
+  return next;
 };
 
 /** Read without consuming — what the closed chip names itself after. */

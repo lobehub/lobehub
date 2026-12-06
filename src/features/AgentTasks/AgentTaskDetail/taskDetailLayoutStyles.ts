@@ -1,5 +1,7 @@
 import { createStaticStyles, cssVar } from '@lobehub/ui';
 
+import { densityVars } from '@/styles/densityVars';
+
 // The sidebar takes 272px (rail + gap) off the reading column for the whole
 // page, so it only appears once that column still has room for prose.
 export const TASK_DETAIL_SIDEBAR_MIN_WIDTH = 880;
@@ -25,8 +27,8 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
   grid: css`
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    row-gap: 16px;
-    padding-block-start: 24px;
+    row-gap: ${densityVars.sectionGap};
+    padding-block-start: ${densityVars.space3xl};
 
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
       grid-template-columns: minmax(0, 1fr) ${SIDEBAR_WIDTH}px;
@@ -37,12 +39,26 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
   main: css`
     min-width: 0;
   `,
+  // Goal and parent links share one line above the title; with neither, the
+  // row collapses instead of leaving the main column's gap behind.
+  meta: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    align-items: center;
+
+    min-width: 0;
+
+    &:empty {
+      display: none;
+    }
+  `,
   side: css`
     min-width: 0;
 
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
       position: sticky;
-      inset-block-start: 24px;
+      inset-block-start: ${densityVars.space3xl};
 
       grid-column: 2;
       grid-row: 1 / span 2;
@@ -51,10 +67,10 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
       padding-block-start: 8px;
     }
   `,
-  // 36px under the header in both forms: the grid's 16px row gap plus this.
+  // The grid's row gap (16px loose / 12px compact) plus this under the header.
   body: css`
     min-width: 0;
-    margin-block-start: 20px;
+    margin-block-start: ${densityVars.space2xl};
     padding-block-end: 120px;
   `,
   properties: css`
@@ -67,7 +83,8 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
 
     @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
       flex-direction: column;
-      gap: 20px;
+      flex-wrap: nowrap;
+      gap: ${densityVars.space2xl};
       align-items: stretch;
     }
   `,
@@ -100,10 +117,11 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
   `,
   propertyItem: css`
     max-width: 100%;
-    height: 28px;
+    height: ${densityVars.iconBox};
     padding-inline: 8px;
     border-radius: ${cssVar.borderRadius};
 
+    font-size: ${densityVars.fontSize};
     white-space: nowrap;
 
     background: ${cssVar.colorFillTertiary};
@@ -112,6 +130,45 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
       width: 100%;
       height: 30px;
       background: transparent;
+
+      html[data-density='compact'] & {
+        height: 28px;
+      }
+    }
+  `,
+  // Rows whose trigger is a control of its own (model select, runtime and
+  // execution chips): the slot gives them the row's box, and in the sidebar the
+  // trigger fills it so every row starts on the same edge.
+  propertyControl: css`
+    display: flex;
+    gap: 4px;
+    align-items: center;
+
+    max-width: 100%;
+    min-height: ${densityVars.iconBox};
+    border-radius: ${cssVar.borderRadius};
+
+    background: ${cssVar.colorFillTertiary};
+
+    min-width: 0;
+
+    @container task-detail (width >= ${TASK_DETAIL_SIDEBAR_MIN_WIDTH}px) {
+      width: 100%;
+      min-height: 30px;
+      background: transparent;
+
+      html[data-density='compact'] & {
+        min-height: 28px;
+      }
+
+      /* Trigger fills the row and may shrink below its content, so a long
+       * model / agent / project name ellipsizes instead of pushing the caret
+       * and the label out of the rail. */
+      & > * {
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: 100%;
+      }
     }
   `,
 }));

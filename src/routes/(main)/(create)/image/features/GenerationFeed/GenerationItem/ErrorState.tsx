@@ -10,6 +10,7 @@ import { AsyncTaskErrorType } from '@/types/asyncTask';
 import { getRuntimeErrorMessage } from '@/utils/locale/runtimeErrorMessage';
 
 import { ActionButtons } from './ActionButtons';
+import { toImageSceneModerationKey } from './imageSceneModerationKey';
 import { styles } from './styles';
 import { type ErrorStateProps } from './types';
 import { getThumbnailMaxWidth } from './utils';
@@ -95,13 +96,15 @@ export const ErrorState = memo<ErrorStateProps>(
       // Try to translate based on error type if it matches known AgentRuntimeErrorType
       if (errorBody) {
         if (errorBody.startsWith('response.')) {
-          return translateErrorKey(errorBody) || errorBody;
+          return translateErrorKey(toImageSceneModerationKey(errorBody)) || errorBody;
         }
 
         const defaultMessageTranslationKey =
           providerContentModerationKeyByDefaultMessage.get(errorBody);
         if (defaultMessageTranslationKey) {
-          return translateErrorKey(defaultMessageTranslationKey) || errorBody;
+          return (
+            translateErrorKey(toImageSceneModerationKey(defaultMessageTranslationKey)) || errorBody
+          );
         }
 
         // Try the unified ERROR_CODE_SPECS-driven lookup (routes to either the

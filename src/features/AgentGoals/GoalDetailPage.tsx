@@ -1,5 +1,6 @@
 'use client';
 
+import { getGoalOriginalInput } from '@lobechat/utils/goalOriginalInput';
 import { Button, createStaticStyles, Flexbox, Tag, Text, toast } from '@lobehub/ui';
 import { ArchiveIcon, ArchiveRestoreIcon, PauseIcon, PlayIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
@@ -34,6 +35,7 @@ import { GoalConversationContext } from './goalConversation';
 import GoalDetailActions from './GoalDetailActions';
 import GoalDetailTitle from './GoalDetailTitle';
 import GoalHeaderMetrics from './GoalHeaderMetrics';
+import GoalOriginalInput from './GoalOriginalInput';
 import { goalManagerConversation } from './goalPresentation';
 import GoalRequirement from './GoalRequirement';
 import { GoalSupervision } from './GoalSupervision';
@@ -190,6 +192,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
     );
 
   const { goal, nodes } = snapshot;
+  const originalInput = getGoalOriginalInput(goal.requirement, goal.config?.originalInput);
   const managerConversation = goalManagerConversation(goal);
 
   // Who supervises this page: the agent the route names, the agent behind the
@@ -364,7 +367,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                       <Button
                         icon={PlayIcon}
                         loading={starting}
-                        type={'primary'}
+                        variant={'primary'}
                         onClick={async () => {
                           setStarting(true);
                           try {
@@ -382,7 +385,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                   ) : canPause ? (
                     <Button
                       icon={paused ? PlayIcon : PauseIcon}
-                      type={paused ? 'primary' : 'default'}
+                      variant={paused ? 'primary' : 'outline'}
                       onClick={() => void (paused ? resumeGoal(goal.id) : pauseGoal(goal.id))}
                     >
                       {paused ? t('goalProcess.resume') : t('goalProcess.pause')}
@@ -409,6 +412,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                 {goal.requirement && (
                   <GoalRequirement goalId={goal.id} requirement={goal.requirement} />
                 )}
+                {originalInput && <GoalOriginalInput content={originalInput} />}
                 {/* North-star strip follows the requirement it measures: the
                   numbers are what executing that requirement has observed so
                   far, so they read as its outcome, below it. */}

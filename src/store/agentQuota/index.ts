@@ -15,6 +15,8 @@ export type {
   QuotaHistory,
   QuotaLatestReading,
   QuotaPanelSnapshot,
+  QuotaPool,
+  QuotaPoolStatus,
   QuotaUsageTurn,
   QuotaWindowRow,
 } from './projection';

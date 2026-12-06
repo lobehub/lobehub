@@ -84,7 +84,7 @@ const GoalClarificationCard = memo<GoalClarificationCardProps>(
             <Button
               size="small"
               title={t('globalApproval.dismissHint')}
-              type="text"
+              variant="ghost"
               onClick={onDismiss}
             >
               {t('globalApproval.dismiss')}

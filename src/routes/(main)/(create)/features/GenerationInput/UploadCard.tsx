@@ -7,9 +7,7 @@ import { memo, useCallback, useRef, useState } from 'react';
 
 import Image from '@/libs/next/Image';
 import { useFileStore } from '@/store/file';
-
-export const UPLOAD_CARD_SIZE = 64;
-const ADD_CIRCLE_SIZE = 28;
+import { densityVars } from '@/styles/densityVars';
 
 export type UploadData = string | { dimensions?: { height: number; width: number }; url: string };
 
@@ -21,8 +19,8 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
     align-items: center;
     justify-content: center;
 
-    width: ${ADD_CIRCLE_SIZE}px;
-    height: ${ADD_CIRCLE_SIZE}px;
+    width: ${densityVars.iconBox};
+    height: ${densityVars.iconBox};
     border-radius: 50%;
 
     color: ${cssVar.colorTextSecondary};
@@ -57,8 +55,8 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
 
     flex-shrink: 0;
 
-    width: ${UPLOAD_CARD_SIZE}px;
-    height: ${UPLOAD_CARD_SIZE}px;
+    width: ${densityVars.thumbnailSize};
+    height: ${densityVars.thumbnailSize};
     padding: 2px;
     border-radius: 6px;
 
@@ -116,8 +114,8 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
 
     flex-shrink: 0;
 
-    width: ${UPLOAD_CARD_SIZE}px;
-    height: ${UPLOAD_CARD_SIZE}px;
+    width: ${densityVars.thumbnailSize};
+    height: ${densityVars.thumbnailSize};
     border-radius: 6px;
 
     color: ${cssVar.colorTextQuaternary};

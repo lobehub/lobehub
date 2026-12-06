@@ -25,6 +25,8 @@ import { useTranslation } from 'react-i18next';
 
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import SegmentBar from '../../../../features/SegmentBar';
 import StatusBadge from '../../../../features/StatusBadge';
@@ -41,7 +43,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   card: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -105,7 +107,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   // Tonal hero band carrying the headline outcome — the first thing the eye lands on.
   hero: css`
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border-radius: ${cssVar.borderRadius};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -194,6 +196,7 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
   const deleteRun = useEvalStore((s) => s.deleteRun);
   const startRun = useEvalStore((s) => s.startRun);
   const abortRun = useEvalStore((s) => s.abortRun);
+  const { tokens } = useDensity();
 
   const metrics = run.metrics;
   const totalCases = metrics?.totalCases ?? 0;
@@ -327,7 +330,7 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit 
 
   return (
     <WorkspaceLink className={styles.cardLink} to={`/eval/bench/${benchmarkId}/runs/${run.id}`}>
-      <Flexbox className={styles.card} gap={16}>
+      <Flexbox className={styles.card} gap={tokens.sectionGap}>
         {/* Identity row */}
         <Flexbox horizontal align="flex-start" gap={12} justify="space-between">
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>

@@ -107,7 +107,7 @@ const OllamaModelDownloader = memo<OllamaModelDownloaderProps>(
             block
             loading={isDownloading}
             style={{ marginTop: 8 }}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               mutate();
             }}

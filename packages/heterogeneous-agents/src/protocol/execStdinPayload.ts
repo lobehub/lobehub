@@ -1,3 +1,5 @@
+import type { CodexCollaborationMode, HeteroPermissionMode } from '@lobechat/types';
+
 import { buildHeterogeneousPrompt } from './promptEngine';
 
 /**
@@ -32,32 +34,60 @@ export interface HeteroExecImageRef {
  * always a new session by definition — it exists precisely because native
  * resume failed and the CLI is starting the agent from scratch — so it carries
  * session-scoped context regardless of what the primary attempt got.
+ *
+ * `permissionMode` (Claude Code) rides the same
+ * envelope for the same reason: an `lh` that predates it unwraps `content` and
+ * keeps allowing everything, rather than failing on an unknown flag. The
+ * Codex Plan switch (`collaborationMode`) rides it for the same reason, and
+ * so does `systemPrompt`, which an older `lh` drops: the agent then runs on
+ * its own system prompt alone, as before.
  */
 export const buildHeteroExecStdinPayload = (params: {
+  collaborationMode?: CodexCollaborationMode;
   imageList?: HeteroExecImageRef[];
   isNewSession?: boolean;
+  permissionMode?: HeteroPermissionMode;
   prompt: string;
   resumeFallbackSystemContext?: string;
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (`SpawnAgentOptions.systemPrompt`),
+   * unlike `systemContext`, which opens the user's turn.
+   */
+  systemPrompt?: string;
 }): string => {
   const {
+    collaborationMode,
     imageList = [],
     isNewSession,
+    permissionMode,
     prompt,
     resumeFallbackSystemContext,
     systemContext,
+    systemPrompt,
   } = params;
   const blocks = buildHeterogeneousPrompt({ imageList, isNewSession, prompt, systemContext });
 
-  if (resumeFallbackSystemContext !== undefined) {
+  if (
+    resumeFallbackSystemContext !== undefined ||
+    permissionMode ||
+    collaborationMode ||
+    systemPrompt
+  ) {
     return JSON.stringify({
+      ...(collaborationMode && { collaborationMode }),
       content: blocks,
-      resumeFallback: buildHeterogeneousPrompt({
-        imageList,
-        isNewSession: true,
-        prompt,
-        systemContext: resumeFallbackSystemContext,
-      }),
+      ...(permissionMode && { permissionMode }),
+      resumeFallback:
+        resumeFallbackSystemContext === undefined
+          ? undefined
+          : buildHeterogeneousPrompt({
+              imageList,
+              isNewSession: true,
+              prompt,
+              systemContext: resumeFallbackSystemContext,
+            }),
+      ...(systemPrompt && { systemPrompt }),
     });
   }
 

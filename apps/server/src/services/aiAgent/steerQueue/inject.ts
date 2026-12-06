@@ -1,7 +1,8 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import { RequestTrigger } from '@lobechat/types';
+import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
@@ -46,6 +47,7 @@ const matchesRunningTurnSettings = (
   if (request.clientProtocol && request.clientProtocol !== (state.host?.clientProtocol ?? 1)) {
     return false;
   }
+  if (!!request.acceptsArtboardWorks !== !!state.host?.acceptsArtboardWorks) return false;
   if (!!request.acceptsFileWorks !== !!state.host?.acceptsFileWorks) return false;
 
   if (request.llmExecutor) {
@@ -83,6 +85,7 @@ export const canJoinRunningTurn = (entry: QueuedFollowUp, state: AgentState): bo
 
   const runAgentId = state.origin?.agentId;
   if (!request.agentId || !runAgentId || request.agentId !== runAgentId) return false;
+  if (entry.subAgentSteer) return true;
 
   return matchesRunningTurnSettings(request, state);
 };
@@ -127,6 +130,18 @@ export const injectQueuedFollowUp = async (
       );
       await ackFollowUps(scope, drained);
       return;
+    }
+
+    if (agentSender) {
+      const recorded = await new AgentOperationModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).mergeMetadata(operationId, channelRunMetadata({ requesterAuthored: false }));
+      if (!recorded) {
+        await returnFollowUps(scope, drained, joining, 'operation unavailable');
+        return;
+      }
     }
 
     const messageModel = new MessageModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);

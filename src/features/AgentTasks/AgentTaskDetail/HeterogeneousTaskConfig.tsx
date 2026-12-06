@@ -57,7 +57,7 @@ export const HeterogeneousTaskConfig = ({ fields, source }: HeterogeneousTaskCon
         </Flexbox>
       }
     >
-      <Button aria-label={t('taskDetail.runtimeConfig.title')} size={'small'} type={'text'}>
+      <Button aria-label={t('taskDetail.runtimeConfig.title')} size={'small'} variant={'ghost'}>
         {fields.find((field) => field.key === 'runtime')?.value}
         {selection && ` · ${valueLabel(selection)}`}
       </Button>

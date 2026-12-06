@@ -22,6 +22,7 @@ interface MockGlobalConfigOptions {
   enableAgentGateway?: boolean;
   enablePageCollab?: boolean;
   enableWorkspacePageCollab?: boolean;
+  filesConfigEnv?: string;
   toolNameMaxLengthEnv?: string;
 }
 
@@ -81,7 +82,7 @@ const mockGlobalConfigDependencies = (
 
   vi.doMock('@/envs/knowledge', () => ({
     knowledgeEnv: {
-      DEFAULT_FILES_CONFIG: undefined,
+      DEFAULT_FILES_CONFIG: options.filesConfigEnv,
     },
   }));
 
@@ -116,7 +117,10 @@ const mockGlobalConfigDependencies = (
   }));
 
   vi.doMock('./parseFilesConfig', () => ({
-    parseFilesConfig: vi.fn(() => ({})),
+    parseFilesConfig: vi.fn((envString?: string) => {
+      if (envString === 'invalid') throw new Error('Invalid environment variable format.');
+      return envString ? { embeddingModel: { model: envString, provider: 'ollama' } } : {};
+    }),
   }));
 
   vi.doMock('./parseMemoryExtractionConfig', () => ({
@@ -174,7 +178,9 @@ describe('getServerGlobalConfig', () => {
 
     expect(providerConfig[ModelProvider.LobeHub]).toBeUndefined();
     expect(providerConfig[ModelProvider.OpenAI]).toBeUndefined();
-    expect(providerConfig[ModelProvider.DeepSeek].enabled).toBe(true);
+    expect(providerConfig[ModelProvider.DeepSeek]).toEqual({
+      enabledKey: 'ENABLED_DEEPSEEK',
+    });
   });
 
   it('should enable gateway mode for business builds', async () => {
@@ -312,6 +318,18 @@ describe('getServerGlobalConfig', () => {
     const config = await loadServerConfig(false);
     expect(config.deviceGatewayConfigured).toBe(true);
     expect(config.deviceGatewayUrl).toBeUndefined();
+  });
+
+  it('should show the DEFAULT_FILES_CONFIG embedding model as the file embedding default', async () => {
+    const config = await loadServerConfig(false, { filesConfigEnv: 'bge-m3' });
+
+    expect(config.systemAgent?.fileEmbedding).toEqual({ model: 'bge-m3', provider: 'ollama' });
+  });
+
+  it('should not fail the client config on an invalid DEFAULT_FILES_CONFIG', async () => {
+    const config = await loadServerConfig(false, { filesConfigEnv: 'invalid' });
+
+    expect(config.systemAgent?.fileEmbedding).toBeUndefined();
   });
 
   it('should omit the OIDC issuer when APP_URL is not configured', async () => {

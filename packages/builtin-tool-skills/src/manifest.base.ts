@@ -96,6 +96,14 @@ export const execScriptBaseParams = {
   },
 };
 
+/**
+ * `execScript.command` on a routed device: it runs through Local System
+ * `runCommand` in the device's default shell, which may be PowerShell, cmd.exe,
+ * Git Bash or a POSIX shell — the `/bin/sh` note above only holds in the sandbox.
+ */
+export const execScriptDeviceCommandDescription =
+  "The shell command to execute. It runs in the device's default shell (the shell named in the Local System instructions, e.g. PowerShell, cmd.exe or a POSIX shell); write that shell's syntax.";
+
 export const manifestMeta = {
   avatar: '🛠️',
   description: 'Activate and use reusable skill packages',

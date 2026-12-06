@@ -36,6 +36,8 @@ import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useTopicId } from '../hooks/useTopicId';
 import DashedFolderIcon from './DashedFolderIcon';
@@ -61,7 +63,7 @@ const styles = stylex.create({
   },
   chooseFolderItem: {
     cursor: 'pointer',
-    paddingBlock: '8px',
+    paddingBlock: densityTokens['--lobe-density-space-sm'],
     paddingInline: '8px',
     borderRadius: cssVar.borderRadius,
     fontSize: '13px',
@@ -72,7 +74,7 @@ const styles = stylex.create({
   },
   clearText: {
     cursor: 'pointer',
-    paddingBlockStart: '6px',
+    paddingBlockStart: densityTokens['--lobe-density-space-xs'],
     paddingBlockEnd: '2px',
     paddingInline: '8px',
     fontSize: '11px',
@@ -82,7 +84,7 @@ const styles = stylex.create({
   },
   dirItem: {
     cursor: 'pointer',
-    paddingBlock: '6px',
+    paddingBlock: densityTokens['--lobe-density-space-xs'],
     paddingInline: '8px',
     borderRadius: cssVar.borderRadius,
     transition: 'background-color 0.2s',
@@ -122,7 +124,7 @@ const styles = stylex.create({
     borderBlockEndColor: cssVar.colorSplit,
   },
   sectionTitle: {
-    paddingBlockStart: '6px',
+    paddingBlockStart: densityTokens['--lobe-density-space-xs'],
     paddingBlockEnd: '2px',
     paddingInline: '8px',
     fontSize: '11px',
@@ -224,6 +226,7 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
   const { t } = useTranslation('device');
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const { spaceBase } = useDensityTokens();
   const activeRowRef = useRef<HTMLDivElement>(null);
 
   // Populate the device store (SWR dedupes across callers). Devices sit behind an
@@ -467,7 +470,11 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
           <Flexbox
             align={'center'}
             justify={'center'}
-            style={{ color: cssVar.colorTextQuaternary, fontSize: 12, padding: '12px 8px' }}
+            style={{
+              color: cssVar.colorTextQuaternary,
+              fontSize: 12,
+              padding: `${spaceBase}px 8px`,
+            }}
           >
             {search.trim() ? t('workingDirectory.noMatch') : t('workingDirectory.noRecent')}
           </Flexbox>

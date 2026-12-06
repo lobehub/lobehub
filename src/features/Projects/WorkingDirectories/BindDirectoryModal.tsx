@@ -85,7 +85,7 @@ function BindDirectoryContent(options: BindDirectoryOptions) {
               ...projects.map((project) => ({
                 label: (
                   <Flexbox horizontal align="center" gap={8}>
-                    <ProjectAvatar avatar={project.avatar} name={project.name} />
+                    <ProjectAvatar avatar={project.avatar} id={project.id} name={project.name} />
                     {project.name}
                   </Flexbox>
                 ),
@@ -180,7 +180,7 @@ function BindDirectoryContent(options: BindDirectoryOptions) {
         <Button
           disabled={!projectId || !environmentId || !name.trim()}
           loading={pending}
-          type="primary"
+          variant="primary"
           onClick={save}
         >
           {t('directories.bind')}

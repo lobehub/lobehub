@@ -1,22 +1,19 @@
 'use client';
 
-import {
-  ActionIcon,
-  Block,
-  confirmModal,
-  cssVar,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  stopPropagation,
-} from '@lobehub/ui';
-import { Loader2, MoreVerticalIcon, Plus, Unplug } from 'lucide-react';
-import React, { memo } from 'react';
+import { Avatar, confirmModal, cssVar, Icon } from '@lobehub/ui';
+import { KeyRound, Unplug } from 'lucide-react';
+import type React from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { canReplaceBorrowedAuthorization } from '@/features/Settings/skill/features/connectorRowState';
+import { RowAddAction, RowMoreMenu } from '@/features/Settings/skill/features/RowActions';
+import SkillListRow from '@/features/Settings/skill/features/SkillListRow';
+import { useLobehubSkillScope } from '@/features/Settings/skill/features/useLobehubSkillScope';
 import { usePermission } from '@/hooks/usePermission';
+import { useToolStore } from '@/store/tool';
+import { lobehubSkillStoreSelectors } from '@/store/tool/slices/lobehubSkillStore/selectors';
 
-import { itemStyles } from '../style';
 import { useSkillConnect } from './useSkillConnect';
 
 interface ItemProps {
@@ -30,12 +27,18 @@ interface ItemProps {
   type: 'composio' | 'lobehub';
 }
 
+/** A LobeHub / Composio provider in the store, drawn as the Connectors page row. */
 const Item = memo<ItemProps>(
   ({ description, icon, identifier, label, onOpenDetail, serverName, type }) => {
     const { t } = useTranslation('setting');
-    const styles = itemStyles;
     const { allowed: canCreate } = usePermission('create_content');
-    const { allowed: canEdit } = usePermission('edit_own_content');
+    const { allowed: canEditContent } = usePermission('edit_own_content');
+    // Only workspace admins change a workspace's LobeHub Skill connection.
+    const lobehubServer = useToolStore(
+      lobehubSkillStoreSelectors.getServerByIdentifier(identifier),
+    );
+    const scope = useLobehubSkillScope(type === 'lobehub' ? lobehubServer : undefined, label);
+    const canEdit = canEditContent && (type !== 'lobehub' || scope.canManage);
 
     const { handleConnect, handleDisconnect, isConnected, isConnecting } = useSkillConnect({
       identifier,
@@ -55,7 +58,12 @@ const Item = memo<ItemProps>(
       if (!canEdit) return;
       confirmModal({
         cancelText: t('cancel', { ns: 'common' }),
-        content: t('tools.lobehubSkill.disconnectConfirm.desc', { name: label }),
+        content: [
+          scope.disconnectNote,
+          t('tools.lobehubSkill.disconnectConfirm.desc', { name: label }),
+        ]
+          .filter(Boolean)
+          .join(' '),
         okButtonProps: { danger: true },
         okText: t('tools.lobehubSkill.disconnect'),
         onOk: handleDisconnect,
@@ -63,73 +71,60 @@ const Item = memo<ItemProps>(
       });
     };
 
-    const renderIcon = () => {
-      if (typeof icon === 'string') {
-        return <img alt={label} height={40} src={icon} width={40} />;
-      }
-      return <Icon fill={cssVar.colorText} icon={icon as any} size={40} />;
-    };
-
-    const renderAction = () => {
-      if (isConnecting) {
-        return <ActionIcon loading icon={Loader2} />;
-      }
-
-      if (isConnected) {
-        return (
-          <DropdownMenu
-            nativeButton={false}
-            placement="bottomRight"
-            items={[
-              {
-                danger: true,
-                disabled: !canEdit,
-                icon: <Icon icon={Unplug} />,
-                key: 'disconnect',
-                label: t('tools.lobehubSkill.disconnect'),
-                onClick: confirmDisconnect,
-              },
-            ]}
-          >
-            <ActionIcon disabled={!canEdit} icon={MoreVerticalIcon} />
-          </DropdownMenu>
-        );
-      }
-
-      return (
-        <ActionIcon
-          disabled={!canCreate || !canEdit}
-          icon={Plus}
-          title={t('tools.lobehubSkill.connect')}
-          onClick={() => {
-            if (!canCreate || !canEdit) return;
-            handleConnect();
-          }}
-        />
-      );
-    };
+    // The workspace uses a member's personal authorization: an admin replaces it
+    // with the workspace's own by authorizing it.
+    const replaceItems =
+      type === 'lobehub' && canReplaceBorrowedAuthorization(lobehubServer, canEdit)
+        ? [
+            {
+              disabled: !canCreate || isConnecting,
+              icon: <Icon icon={KeyRound} />,
+              key: 'replace',
+              label: t('tools.lobehubSkill.reference.replace'),
+              onClick: handleConnect,
+            },
+          ]
+        : [];
 
     return (
-      <Block
-        horizontal
-        align={'center'}
-        className={styles.container}
-        gap={12}
-        paddingBlock={12}
-        paddingInline={12}
-        style={{ cursor: 'pointer' }}
-        variant={'outlined'}
+      <SkillListRow
+        description={isConnected ? scope.referenceNote : undefined}
+        summary={localizedDescription}
+        title={label}
+        extra={
+          isConnected ? (
+            <RowMoreMenu
+              items={[
+                ...replaceItems,
+                {
+                  danger: true,
+                  disabled: !canEdit,
+                  icon: <Icon icon={Unplug} />,
+                  key: 'disconnect',
+                  label: t('tools.lobehubSkill.disconnect'),
+                  onClick: confirmDisconnect,
+                },
+              ]}
+              onOpenDetail={onOpenDetail}
+            />
+          ) : (
+            <RowAddAction
+              disabled={!canCreate || !canEdit}
+              label={t('tools.lobehubSkill.connect')}
+              loading={isConnecting}
+              onClick={handleConnect}
+            />
+          )
+        }
+        icon={() =>
+          typeof icon === 'string' ? (
+            <Avatar alt={label} avatar={icon} size={20} />
+          ) : (
+            <Icon fill={cssVar.colorText} icon={icon as any} size={20} />
+          )
+        }
         onClick={onOpenDetail}
-      >
-        {renderIcon()}
-        <Flexbox flex={1} gap={4} style={{ minWidth: 0, overflow: 'hidden' }}>
-          <span className={styles.title}>{label}</span>
-          {localizedDescription && (
-            <span className={styles.description}>{localizedDescription}</span>
-          )}
-        </Flexbox>
-        <div onClick={stopPropagation}>{renderAction()}</div>
-      </Block>
+      />
     );
   },
 );

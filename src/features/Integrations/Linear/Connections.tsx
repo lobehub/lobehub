@@ -19,11 +19,12 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { linearService } from '@/services/linear';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   card: css`
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -117,7 +118,7 @@ const Connections = memo<ConnectionsProps>(
                 href={installHref}
                 icon={<Icon icon={PlusIcon} />}
                 size="small"
-                type={connections.length > 0 ? 'default' : 'primary'}
+                variant={connections.length > 0 ? 'outline' : 'primary'}
               >
                 {t('linear.connections.connect')}
               </Button>

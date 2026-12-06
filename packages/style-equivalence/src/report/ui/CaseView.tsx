@@ -44,7 +44,12 @@ export const CaseView = ({ caseKey, payload }: { caseKey: string; payload: RunPa
     <Flexbox gap={24} style={{ maxWidth: 1440 }}>
       <Flexbox gap={12}>
         <Flexbox horizontal>
-          <Button href={hrefOf({ file, kind: 'file' })} icon={ArrowLeft} size="small" type="text">
+          <Button
+            href={hrefOf({ file, kind: 'file' })}
+            icon={ArrowLeft}
+            size="small"
+            variant="ghost"
+          >
             {file}
           </Button>
         </Flexbox>

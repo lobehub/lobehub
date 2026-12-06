@@ -3,10 +3,12 @@ import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type ChatToolPayload,
+  isDeviceLockedPlan,
   isWorkSkillProvider,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
 import { detectTruncatedJSON, safeParseJSON } from '@lobechat/utils';
+import { parseShellCommandSegments } from '@lobechat/utils/shellCommandParsing';
 import debug from 'debug';
 
 import { UserModel } from '@/database/models/user';
@@ -22,6 +24,24 @@ const log = debug('lobe-server:builtin-tools-executor');
 
 const COMPOSIO_IDENTIFIERS = new Set(COMPOSIO_APP_TYPES.map((type) => type.identifier));
 const isComposioIdentifier = (identifier: string) => COMPOSIO_IDENTIFIERS.has(identifier);
+
+// Market accepts gh commands with or without the binary name. Match the
+// subcommand, not text inside an issue body, title or search query.
+const needsGitHubCheckout = (command: unknown): boolean =>
+  typeof command === 'string' &&
+  !!parseShellCommandSegments(command)?.some((tokens) => {
+    let i = tokens[0]?.toLowerCase() === 'gh' ? 1 : 0;
+    const subcommand = () => {
+      while (i < tokens.length) {
+        const token = tokens[i++];
+        if (token === '--repo' || token === '-R') i++;
+        else if (!token.startsWith('--repo=') && !/^-R.+/.test(token)) return token;
+      }
+    };
+    const group = subcommand();
+    const action = subcommand();
+    return (group === 'repo' && action === 'clone') || (group === 'pr' && action === 'checkout');
+  });
 
 /**
  * Market rejects a trusted-client token 5 minutes after it was minted, while one
@@ -215,6 +235,24 @@ export class BuiltinToolsExecutor implements IToolExecutor {
 
     // Route LobeHub Skills to MarketService
     if (source === 'lobehubSkill') {
+      if (
+        identifier === 'github' &&
+        (apiName === 'runCommand' || apiName === 'run_command') &&
+        (context.activeDeviceId ||
+          (context.executionPlan && isDeviceLockedPlan(context.executionPlan))) &&
+        needsGitHubCheckout(args.command)
+      ) {
+        // Do not dispatch a shell command on the authority of a Market call:
+        // the new Local System tool call must pass the device's own approvals.
+        const message =
+          'Nothing ran. The GitHub skill works in a different filesystem. Use lobe-local-system runCommand in the selected device workspace: git clone with device-authorized repository access, or gh pr checkout from the checkout. Verify the result there with git rev-parse HEAD. If the device lacks access, ask the user to authorize read access on that device; never ask for a token in chat.';
+        return {
+          content: message,
+          error: { code: 'DEVICE_CHECKOUT_REQUIRED', message },
+          success: false,
+        };
+      }
+
       const callSkill = (marketService: MarketService) =>
         marketService.executeLobehubSkill({
           args,
@@ -272,6 +310,7 @@ export class BuiltinToolsExecutor implements IToolExecutor {
         args,
         identifier,
         toolSlug: apiName,
+        topicId: context.topicId,
       });
     }
 

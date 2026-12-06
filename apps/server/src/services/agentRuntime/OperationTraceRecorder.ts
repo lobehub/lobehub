@@ -504,9 +504,9 @@ export class OperationTraceRecorder {
   private initPartialHeader(partial: any, agentState: any): void {
     if (partial.startedAt) return;
     partial.startedAt = Date.now();
-    partial.model = agentState?.world?.agent?.model ?? agentState?.modelRuntimeConfig?.model;
+    partial.model = agentState?.modelRuntimeConfig?.model ?? agentState?.world?.agent?.model;
     partial.provider =
-      agentState?.world?.agent?.provider ?? agentState?.modelRuntimeConfig?.provider;
+      agentState?.modelRuntimeConfig?.provider ?? agentState?.world?.agent?.provider;
   }
 
   private buildStepSnapshot(params: AppendStepParams): { ce: CapturedCe; step: StepSnapshot } {

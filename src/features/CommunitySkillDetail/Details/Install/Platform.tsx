@@ -25,6 +25,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useAgentStore } from '@/store/agent';
 import { builtinAgentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
+import { densityVars } from '@/styles/densityVars';
 
 import { useDetailActionContext } from '../../DetailProvider';
 import { getSkillInstructionsUrl } from './getSkillInstructionsUrl';
@@ -33,7 +34,7 @@ import VsCodeIcon from './VsCodeIcon';
 const fallback = createStaticStyles(({ css }) => ({
   lite: css`
     pre {
-      padding: 12px !important;
+      padding: ${densityVars.contentGap} !important;
     }
   `,
 }));
@@ -269,7 +270,7 @@ const Platform = memo<PlatformProps>(
                 block
                 icon={<Avatar avatar={DEFAULT_INBOX_AVATAR} size={18} />}
                 size={'large'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleUseOnLobeAI}
               >
                 {t('skills.details.sidebar.agent.useOnLobeAI')}
@@ -347,7 +348,7 @@ const Platform = memo<PlatformProps>(
                     href={downloadUrl}
                     size={'large'}
                     target={'_blank'}
-                    type={'primary'}
+                    variant={'primary'}
                   >
                     {t('skills.details.sidebar.downloadSkill')}
                   </Button>

@@ -2,6 +2,7 @@
 
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { AES_GCM_URL, BASE_PROVIDER_DOC_URL, FORM_STYLE } from '@lobechat/const';
+import { type ChatMessageError } from '@lobechat/types';
 import {
   Avatar,
   Center,
@@ -30,7 +31,7 @@ import { get, set } from 'es-toolkit/compat';
 import { InfoIcon, LockIcon } from 'lucide-react';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
 import { type ReactNode } from 'react';
-import { memo, useCallback, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
@@ -41,6 +42,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { lambdaQuery } from '@/libs/trpc/client';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { useInterfaceDensity } from '@/styles/density';
 import { sx } from '@/styles/sx';
 import {
   type AiProviderDetailItem,
@@ -51,8 +53,7 @@ import { AiProviderSourceEnum } from '@/types/aiProvider';
 
 import { KeyVaultsConfigKey, LLMProviderApiTokenKey, LLMProviderBaseUrlKey } from '../../const';
 import { isResponsesApiSupportedSdkType } from '../providerSettings';
-import Checker from './Checker';
-import { type CheckErrorRender } from './Checker';
+import Checker, { CheckerError, type CheckErrorRender } from './Checker';
 import EnableSwitch from './EnableSwitch';
 import OAuthDeviceFlowAuth from './OAuthDeviceFlowAuth';
 import UpdateProviderInfo from './UpdateProviderInfo';
@@ -121,6 +122,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
   }) => {
     const {
       authType,
+      checkMode,
       proxyUrl,
       showApiKey = true,
       defaultShowBrowserRequest,
@@ -129,10 +131,12 @@ const ProviderConfig = memo<ProviderConfigProps>(
       supportResponsesApi,
     } = settings || {};
     const { t } = useTranslation('modelProvider');
+    const compact = useInterfaceDensity() === 'compact';
     const form = useForm({
       onValuesChange: (_, values) => handleFormValuesChange(values),
     });
     const { allowed: canManageProvider } = usePermission('manage_provider_key');
+    const [checkError, setCheckError] = useState<ChatMessageError>();
 
     const isOAuthProvider = authType === 'oauthDeviceFlow';
 
@@ -381,7 +385,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
       showResponsesApiSwitch
         ? {
             children: isLoading ? (
-              <Skeleton height={36} />
+              <Skeleton height={compact ? 28 : 36} />
             ) : (
               <Switch disabled={!canManageProvider} loading={configUpdating} />
             ),
@@ -395,12 +399,13 @@ const ProviderConfig = memo<ProviderConfigProps>(
       showChecker
         ? {
             children: isLoading ? (
-              <Skeleton height={36} />
+              <Skeleton height={compact ? 28 : 36} />
             ) : (
               <Checker
-                checkErrorRender={checkErrorRender}
+                checkMode={checkMode}
                 model={data?.checkModel || checkModel!}
                 provider={id}
+                setError={setCheckError}
                 onAfterCheck={async () => {
                   // Reset connection test state to allow subsequent onValuesChange updates
                   isCheckingConnection.current = false;
@@ -423,6 +428,19 @@ const ProviderConfig = memo<ProviderConfigProps>(
             ),
             desc: t('providerModels.config.checker.desc'),
             label: t('providerModels.config.checker.title'),
+          }
+        : undefined,
+      // Its own vertical row, so a failure spans the form width instead of the control column.
+      showChecker && checkError
+        ? {
+            children: (
+              <CheckerError
+                checkErrorRender={checkErrorRender}
+                error={checkError}
+                setError={setCheckError}
+              />
+            ),
+            layout: 'vertical' as const,
           }
         : undefined,
       showAceGcm && aceGcmItem,

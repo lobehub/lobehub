@@ -22,6 +22,7 @@ import type {
 } from '../../types/video';
 import type { ModelIdMappingOptions } from '../../utils/modelIdMapping';
 import type { AssertContextWithinWindowOptions } from '../../utils/resolveSafeMaxTokens';
+import type { ResponsesToolAnchoringMode } from '../protocols/openaiResponses/toolAnchoring';
 import type { ChatPayloadForTransformStream } from '../streams/protocol';
 import type { DecideConfig } from './decide';
 
@@ -89,6 +90,16 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
     contextPreFlight?: AssertContextWithinWindowOptions & {
       models: AiFullModelCard[];
     };
+    /**
+     * Whether Chat Completions requests declare tools activated mid-conversation inside the
+     * activating tool result instead of the top-level `tools` list. Only for upstreams that
+     * accept calls to a function declared that way.
+     */
+    anchorToolsInToolResults?: (context: {
+      baseURL?: string;
+      model: string;
+      options: ConstructorOptions<T>;
+    }) => boolean;
     excludeUsage?: boolean;
     forceImageBase64?: boolean;
     forceVideoBase64?: boolean;
@@ -205,6 +216,19 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
       headers?: Record<string, string>;
       payload: ResponseCreateParamsWithPromptCacheKey;
     };
+    /**
+     * How this provider declares tools that became available mid-conversation
+     * (`OpenAIChatMessage.toolsAdded`), for the model the request targets. Leave it
+     * unset, or return `undefined`, to keep every tool in the top-level list.
+     */
+    toolAnchoring?: (context: {
+      /** Endpoint the request is sent to. */
+      baseURL?: string;
+      /** Upstream model id, after `modelIdMapping`. */
+      model: string;
+      /** Options the runtime was constructed with, including per-channel overrides. */
+      options: ConstructorOptions<T>;
+    }) => ResponsesToolAnchoringMode | undefined;
   };
   videoGenerationCapabilities?:
     VideoGenerationCapabilities | ((model: string) => VideoGenerationCapabilities);

@@ -145,7 +145,7 @@ const NumberMenuContent = memo<NumberMenuContentProps>(
           block
           className={stylex.props(styles.item).className}
           disabled={!numbering.canContinue}
-          type="text"
+          variant="ghost"
           onClick={onContinue}
         >
           {numbering.isHeading ? t('list.number.continueHeading') : t('list.number.continue')}
@@ -172,7 +172,7 @@ const NumberMenuContent = memo<NumberMenuContentProps>(
         <Button
           block
           className={stylex.props(styles.item).className}
-          type="text"
+          variant="ghost"
           onClick={onRestart}
         >
           {t('list.number.restart')}

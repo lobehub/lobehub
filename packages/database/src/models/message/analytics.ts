@@ -110,9 +110,8 @@ export class MessageAnalyticsQueries extends MessageScope {
    * Agent-share visitor messages carry the creator's `userId`, so personal
    * analytics must exclude them (visitor usage is reported separately by the
    * share usage center) — see `notShareVisitorMessage` in `../utils/shareVisitor`.
-   *
-   * MUST NOT be applied to {@link countByTopic} — see that method's JSDoc for
-   * why exact per-topic turn counting needs the visitor topic's own messages.
+   * The per-visitor message cap counts through `TopicModel.countMessagesBySender`
+   * instead, because it needs exactly those visitor messages.
    */
   private analyticsConditions = (params?: MessageAnalyticsFilters) => [
     this.ownership(),
@@ -235,8 +234,15 @@ export class MessageAnalyticsQueries extends MessageScope {
       .where(genWhere([...this.analyticsConditions(params), isNotNull(messages.topicId)]))
       .groupBy(messages.topicId);
 
-    return computeTopicMessageStats(rows.map((r) => r.count));
+    return this.topicStatsFromCounts(rows.map((r) => r.count));
   };
+
+  /**
+   * Reduce already-fetched per-topic counts into the analytics summary. Exposed
+   * for callers that must drop topics the caller may not see before
+   * aggregating — the REST stats route resolves conversation access per topic.
+   */
+  topicStatsFromCounts = (counts: number[]): TopicMessageStats => computeTopicMessageStats(counts);
 
   hasTopicMessages = async (topicId: string): Promise<boolean> => {
     const rows = await this.db

@@ -3,6 +3,7 @@ import { Copy } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { cardActionCopyText } from '@/features/Conversation/Messages/User/cardAction';
 import { cleanBotPromptTags } from '@/store/chat/utils/parseReferencedMessage';
 import { unescapeMarkdown } from '@/store/chat/utils/unescapeMarkdown';
 
@@ -16,7 +17,8 @@ export const copyAction = defineAction({
     return useMemo(() => {
       const raw =
         ctx.role === 'group' ? (ctx.contentBlock?.content ?? ctx.data.content) : ctx.data.content;
-      const content = ctx.role === 'user' ? unescapeMarkdown(cleanBotPromptTags(raw)) : raw;
+      const content =
+        ctx.role === 'user' ? unescapeMarkdown(cleanBotPromptTags(cardActionCopyText(raw))) : raw;
 
       return {
         handleClick: async () => {

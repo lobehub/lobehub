@@ -145,6 +145,7 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
     // Persistence for this run: the entitlement that goes on the trust token,
     // and the topic's own preferences that go on each request.
     const sandbox = await resolveSandboxSessionConfig({
+      forExecution: true,
       isShareVisitorRun: Boolean(context.agentShareVisitor),
       serverDB: context.serverDB,
       topicId: context.topicId,

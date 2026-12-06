@@ -39,7 +39,7 @@ export function registerLifecycleCommands(task: Command) {
 
   task
     .command('start <id>')
-    .description('Start a task (pending → running)')
+    .description('Start a task (backlog → running)')
     .option('--no-run', 'Only update status, do not trigger agent execution')
     .option('-p, --prompt <text>', 'Additional context for the agent')
     .option('-f, --follow', 'Follow agent output in real-time (default: run in background)')
@@ -361,7 +361,20 @@ export function registerLifecycleCommands(task: Command) {
     .description('Cancel a task')
     .action(async (id: string) => {
       const client = await getTrpcClient();
-      const result = await client.task.updateStatus.mutate({ id, status: 'canceled' });
+      // Inside an agent run, cancelling the task being executed is deferred to
+      // the end of the run instead of interrupting it.
+      const operationId = process.env.LOBEHUB_OPERATION_ID?.trim() || undefined;
+      const result = (await client.task.updateStatus.mutate({
+        id,
+        operationId,
+        status: 'canceled',
+      })) as any;
+      if (result.cancellationDeferred) {
+        log.info(
+          `Task ${pc.bold(result.data.identifier)} cancellation requested. It will be applied when the current run finishes.`,
+        );
+        return;
+      }
       log.info(`Task ${pc.bold(result.data.identifier)} canceled.`);
     });
 

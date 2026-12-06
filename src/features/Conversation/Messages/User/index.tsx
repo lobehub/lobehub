@@ -1,16 +1,21 @@
 import { agentDisplayName } from '@lobechat/types';
-import { Flexbox, Tag } from '@lobehub/ui';
+import { Icon, Tag, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import isEqual from 'fast-deep-equal';
+import { CornerDownRight } from 'lucide-react';
 import { type MouseEventHandler } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { ChatItem } from '@/features/Conversation/ChatItem';
+import { getMcpEventSource } from '@/features/Conversation/Markdown/plugins/McpEvent/parseMcpEvent';
 import { getScmEventSource } from '@/features/Conversation/Markdown/plugins/ScmEvent/parseScmEvent';
+import { getWebhookEventSource } from '@/features/Conversation/Markdown/plugins/WebhookEvent/parseWebhookEvent';
 import { useMessageCommentCount } from '@/features/TopicComment/hooks';
 import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useUserAvatar } from '@/hooks/useUserAvatar';
+import { useChatStore } from '@/store/chat';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { useUserStore } from '@/store/user';
@@ -23,9 +28,16 @@ import {
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
 import Actions from './Actions';
+import { readCardAction } from './cardAction';
+import { CardActionSourceFooter } from './CardActionSourceFooter';
 import AgentSenderSourceLink from './components/AgentSenderSourceLink';
+import { McpEventAvatar, McpEventSenderTitle } from './components/McpEventSender';
 import UserMessageContent from './components/MessageContent';
+import PendingUploadActions from './components/PendingUploadActions';
+import ReplyHeaderLine from './components/ReplyHeaderLine';
+import { resolveReplyLine } from './components/replyLine';
 import { ScmEventAvatar, ScmEventSenderTitle } from './components/ScmEventSender';
+import { WebhookEventAvatar, WebhookEventSenderTitle } from './components/WebhookEventSender';
 import { UserMessageExtra } from './Extra';
 import { McpAppSourceFooter } from './McpAppSourceFooter';
 import { getAgentSender, getBotSender, resolveSenderIdentity } from './resolveSenderIdentity';
@@ -46,6 +58,10 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const item = useConversationStore(dataSelectors.getDisplayMessageById(id), isEqual)!;
   const { content, createdAt, error, role, extra, targetId, sender, metadata } = item;
   const botSender = getBotSender(item);
+  const replyLine = useMemo(
+    () => resolveReplyLine(content, metadata?.contextSelections),
+    [content, metadata?.contextSelections],
+  );
   // An agent → agent turn (a sibling agent's `lh agent run`): the row belongs to
   // the receiving agent's topic, so the sending agent — not the human owner —
   // is who the bubble must be attributed to.
@@ -53,6 +69,12 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   // A wake-up message from the SCM integration is authored by the pull
   // request, so GitHub takes the sender slot instead of the card's header.
   const scmSource = useMemo(() => getScmEventSource(content), [content]);
+  // Same for an MCP event subscription: the connector the event came from is
+  // the sender.
+  const mcpSource = useMemo(() => getMcpEventSource(content), [content]);
+  // And for a generic webhook call: the webhook is the sender.
+  const webhookSource = useMemo(() => getWebhookEventSource(content), [content]);
+  const cardAction = useMemo(() => readCardAction(content), [content]);
   // A background sub-agent reporting back speaks in a user turn of its own.
   const subAgentCallback = metadata?.subAgentCallback;
   const subAgentSender = useSubAgentSenderIdentity(subAgentCallback);
@@ -62,6 +84,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const selfAvatar = useUserAvatar();
   const selfTitle = useUserStore(userProfileSelectors.displayUserName);
   const activeWorkspaceId = useActiveWorkspaceId();
+  const isUploadPending = useChatStore((s) => s.voiceMessageUploadMap[id]?.kind === 'attachments');
   const { count: commentCount, topicId: commentTopicId } = useMessageCommentCount(id);
 
   // In workspaces every user bubble shows its sender avatar so ownership is
@@ -72,7 +95,12 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   // its sender is always shown. Same for an agent → agent turn and a
   // background sub-agent's report.
   const showSender =
-    Boolean(activeWorkspaceId) || !!botSender || !!scmSource || !!agentSender || !!subAgentSender;
+    Boolean(activeWorkspaceId) ||
+    !!botSender ||
+    !!scmSource ||
+    !!mcpSource ||
+    !!agentSender ||
+    !!subAgentSender;
   const currentUserId = useUserStore(userProfileSelectors.userId);
   const { avatar, title } = resolveSenderIdentity({
     currentUserId,
@@ -129,18 +157,19 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
     <ChatItem
       actions={<Actions data={item} disableEditing={editingDisabled} id={id} />}
       avatar={{ avatar, title }}
-      customAvatarRender={scmSource ? () => <ScmEventAvatar /> : undefined}
       editing={editing}
-      headerAddon={scmSource ? <ScmEventSenderTitle source={scmSource} /> : undefined}
+      headerLine={replyLine && <ReplyHeaderLine line={replyLine} />}
       id={id}
       message={content}
       messageExtra={<UserMessageExtra extra={extra} id={id} />}
       placement={'right'}
       showAvatar={showSender}
-      showTitle={showSender && !scmSource}
+      showTitle={showSender && !scmSource && !mcpSource}
       time={createdAt}
       actionAddon={
-        commentCount > 0 && commentTopicId ? (
+        isUploadPending ? (
+          <PendingUploadActions imageList={item.imageList} messageId={id} />
+        ) : commentCount > 0 && commentTopicId ? (
           <MessageCommentBadge count={commentCount} messageId={id} topicId={commentTopicId} />
         ) : undefined
       }
@@ -148,8 +177,42 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
         <>
           {subAgentCallback && <SubAgentThreadLink callback={subAgentCallback} />}
           {metadata?.mcpAppSource && <McpAppSourceFooter source={metadata.mcpAppSource} />}
+          {cardAction && <CardActionSourceFooter title={cardAction.title} />}
           <ScheduledRunFooter id={id} />
         </>
+      }
+      customAvatarRender={
+        scmSource
+          ? () => <ScmEventAvatar />
+          : mcpSource
+            ? () => <McpEventAvatar source={mcpSource} />
+            : webhookSource
+              ? () => <WebhookEventAvatar />
+              : undefined
+      }
+      headerAddon={
+        scmSource ? (
+          <ScmEventSenderTitle source={scmSource} />
+        ) : mcpSource ? (
+          <McpEventSenderTitle source={mcpSource} />
+        ) : webhookSource ? (
+          <WebhookEventSenderTitle source={webhookSource} />
+        ) : undefined
+      }
+      messageLeading={
+        // A steered instruction joined a run already in progress; the arrow marks
+        // it as a follow-up to that run, the way a reply indents under its thread.
+        metadata?.steer ? (
+          <Tooltip title={t('steer.tag')}>
+            <Icon
+              aria-label={t('steer.tag')}
+              color={cssVar.colorTextTertiary}
+              icon={CornerDownRight}
+              role={'img'}
+              size={16}
+            />
+          </Tooltip>
+        ) : undefined
       }
       titleAddon={
         subAgentCallback ? (
@@ -172,16 +235,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       onDoubleClick={onDoubleClick}
       onMouseEnter={onMouseEnter}
     >
-      {metadata?.steer ? (
-        // The steer tag labels the instruction itself, so it sits inside the
-        // bubble rather than in the sender header.
-        <Flexbox align={'flex-start'} gap={4}>
-          <Tag>{t('steer.tag')}</Tag>
-          <UserMessageContent {...item} />
-        </Flexbox>
-      ) : (
-        <UserMessageContent {...item} />
-      )}
+      <UserMessageContent {...item} />
     </ChatItem>
   );
 }, isEqual);

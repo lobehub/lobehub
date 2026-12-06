@@ -1,3 +1,4 @@
+import { collectDocumentReads, contextReplayFileIds } from '@lobechat/context-engine';
 import { type LobeChatDatabase } from '@lobechat/database';
 import { CompressionRepository } from '@lobechat/database';
 import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
@@ -11,9 +12,13 @@ import {
   type WorkAccessScope,
 } from '@lobechat/types';
 import { createTimingHelpers, getDurationMs } from '@lobechat/utils';
+import pMap from 'p-map';
 
 import { MessageModel } from '@/database/models/message';
+import type { WorkTypeOptIn } from '@/database/models/work/registry';
+import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 
+import { loadContextReplays, revokedContextSources } from '../contextReplay';
 import { FileService } from '../file';
 import { TrashService } from '../trash';
 import { resolveMessageFileUrls } from './resolveMessageFileUrls';
@@ -109,8 +114,17 @@ export class MessageService {
   private fileService: FileService;
   private compressionRepository: CompressionRepository;
   private trashService: TrashService;
+  private workTypeOptIn: WorkTypeOptIn;
+  private compressionAccess: Parameters<typeof loadContextReplays>[0];
 
-  constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
+  constructor(
+    db: LobeChatDatabase,
+    userId: string,
+    workspaceId?: string,
+    options: { workTypeOptIn?: WorkTypeOptIn } = {},
+  ) {
+    this.compressionAccess = { db, userId, workspaceId };
+    this.workTypeOptIn = options.workTypeOptIn ?? {};
     this.messageModel = new MessageModel(db, userId, workspaceId);
     this.fileService = new FileService(db, userId, workspaceId);
     this.compressionRepository = new CompressionRepository(db, userId, workspaceId);
@@ -135,6 +149,10 @@ export class MessageService {
     };
   }
 
+  private withWorkTypes<T extends object>(params: T): T & WorkTypeOptIn {
+    return { ...params, ...this.workTypeOptIn };
+  }
+
   /**
    * Query messages and return response with success status (used after mutations)
    * Prioritize agentId, fallback to sessionId if not provided (for backwards compatibility)
@@ -157,7 +175,7 @@ export class MessageService {
     const queryStartedAt = Date.now();
     const modelTiming = createModelTiming(options, 'lambda.message.update.queryMessages');
     const messages = await this.messageModel.query(
-      { agentId, groupId, sessionId, threadId, topicId },
+      this.withWorkTypes({ agentId, groupId, sessionId, threadId, topicId }),
       {
         ...this.getQueryOptions(),
         ...(modelTiming ? { timing: modelTiming } : {}),
@@ -329,19 +347,42 @@ export class MessageService {
     //    when present (passing `undefined` falls back to the model's genId
     //    default), so flows that chain parentId across not-yet-created messages
     //    (e.g. the subagent run coordinator) can assign ids up front.
-    const item = await this.messageModel.create(normalizeMessageError(params), params.id);
+    const item = await this.messageModel
+      .create(normalizeMessageError(params), params.id)
+      .catch(async (error: unknown) => {
+        const pg = unwrapPgError(error);
+        if (
+          params.role !== 'assistant' ||
+          !params.clientId ||
+          pg?.code !== '23505' ||
+          pg.constraint !== 'message_client_id_user_unique'
+        )
+          throw error;
+        const saved = await this.messageModel.findByClientId(params.clientId);
+        if (
+          !saved ||
+          saved.role !== 'assistant' ||
+          ['agentId', 'topicId', 'threadId', 'groupId', 'parentId'].some(
+            (key) =>
+              (saved[key as keyof typeof saved] ?? null) !==
+              (params[key as keyof typeof params] ?? null),
+          )
+        )
+          throw error;
+        return saved;
+      });
 
     // 2. Query all messages for this agent/topic
     // Use agentId field for query
     const messages = await this.messageModel.query(
-      {
+      this.withWorkTypes({
         agentId: params.agentId,
         current: 0,
         groupId: params.groupId,
         pageSize: 9999,
         threadId: params.threadId,
         topicId: params.topicId,
-      },
+      }),
       {
         postProcessUrl: this.postProcessUrl,
       },
@@ -524,6 +565,49 @@ export class MessageService {
 
   // =============== Compression Methods ===============
 
+  private async assertCompressionSources(
+    selected: UIChatMessage[],
+    sourceGroupIds: string[],
+    options: QueryOptions,
+  ) {
+    const sourceMembers = (
+      await pMap(sourceGroupIds, (id) => this.compressionRepository.getCompressedMessages(id), {
+        concurrency: 5,
+      })
+    ).flat();
+    const sourceMessages = await this.messageModel.queryByIds(
+      sourceMembers.map((message) => message.id),
+    );
+    const history = [...selected, ...sourceMessages];
+    const access = {
+      ...this.compressionAccess,
+      agentId: options.agentId ?? undefined,
+      topicId: options.topicId ?? undefined,
+    };
+    const { snapshots } = await loadContextReplays(
+      access,
+      history.map((message) => message.id),
+    );
+    const revokedFiles = await revokedContextSources(
+      access,
+      contextReplayFileIds(history).map((id) => `file:${id}`),
+    );
+    const revokedReads = await pMap(
+      collectDocumentReads(history),
+      (read) =>
+        revokedContextSources({ ...access, agentId: read.agentId ?? access.agentId }, [
+          `document-read:${read.documentId}`,
+        ]),
+      { concurrency: 5 },
+    );
+    if (
+      Object.values(snapshots).some((snapshot) => snapshot.invalidated) ||
+      revokedFiles.length ||
+      revokedReads.some((ids) => ids.length)
+    )
+      throw new Error('Compression source access has been revoked');
+  }
+
   /**
    * Create a compression group for messages
    * Creates a placeholder group, marks messages as compressed, and returns updated messages
@@ -535,35 +619,70 @@ export class MessageService {
   async createCompressionGroup(
     topicId: string,
     messageIds: string[],
-    options?: QueryOptions,
+    options?: QueryOptions & { sourceGroupIds?: string[] },
   ): Promise<{
+    existingSummary?: string;
     messageGroupId: string;
     messages?: UIChatMessage[];
     messagesToSummarize: UIChatMessage[];
     success: boolean;
   }> {
-    // 1. Get messages that need to be summarized (before marking them as compressed)
-    const allMessages = await this.messageModel.query(
-      { topicId, ...options },
-      this.getQueryOptions(),
+    const selectedIds = [...new Set(messageIds)];
+    const sourceGroupIds = [...new Set(options?.sourceGroupIds ?? [])];
+    const selected = await this.messageModel.queryByIds(selectedIds, this.getQueryOptions());
+    if (
+      selected.length !== selectedIds.length ||
+      selected.some(
+        (message) =>
+          message.topicId !== topicId || (message.threadId ?? null) !== (options?.threadId ?? null),
+      )
+    )
+      throw new Error('Compression selection belongs to another conversation or is unavailable');
+    const selectedById = new Map(selected.map((message) => [message.id, message]));
+    const messagesToSummarize = selectedIds.map((id) => selectedById.get(id)!);
+    const sourceGroups = (await this.compressionRepository.getCompressionGroups(topicId)).filter(
+      (group) => sourceGroupIds.includes(group.id),
     );
-
-    const messagesToSummarize = allMessages.filter((msg) => messageIds.includes(msg.id));
+    if (sourceGroups.length !== sourceGroupIds.length)
+      throw new Error('Compression source group is unavailable');
+    await this.assertCompressionSources(messagesToSummarize, sourceGroupIds, {
+      ...options,
+      topicId,
+    });
 
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
       content: '...', // Placeholder content
-      messageIds,
+      messageIds: selectedIds,
       metadata: {
-        originalMessageCount: messageIds.length,
+        originalMessageCount: selectedIds.length,
       },
+      sourceGroupIds,
+      threadId: options?.threadId,
       topicId,
     });
 
     // 3. Query updated messages (compressed messages will be grouped)
-    const messages = await this.messageModel.query({ topicId, ...options }, this.getQueryOptions());
+    let messages: UIChatMessage[];
+    try {
+      messages = await this.messageModel.query(
+        this.withWorkTypes({ topicId, ...options }),
+        this.getQueryOptions(),
+      );
+    } catch (error) {
+      await this.compressionRepository.deleteCompressionGroup(messageGroupId, {
+        topicId,
+        threadId: options?.threadId,
+      });
+      throw error;
+    }
 
     return {
+      existingSummary:
+        sourceGroups
+          .map((group) => group.content)
+          .filter(Boolean)
+          .join('\n\n') || undefined,
       messageGroupId,
       messages,
       messagesToSummarize,
@@ -591,17 +710,28 @@ export class MessageService {
   ): Promise<{ messages?: UIChatMessage[]; success: boolean }> {
     const { agentId, groupId, sourceGroupIds, threadId, topicId } = params;
 
+    const members = await this.compressionRepository.getCompressedMessages(messageGroupId);
+    await this.assertCompressionSources(
+      await this.messageModel.queryByIds(members.map((message) => message.id)),
+      sourceGroupIds ?? [],
+      params,
+    );
+
     // 1. Update the new group and atomically replace prior compression groups.
     await this.compressionRepository.finalizeCompressionGroup({
       content,
       groupId: messageGroupId,
       sourceGroupIds,
+      threadId,
       topicId,
     });
 
     // 2. Query final messages
     const queryOptions = { agentId, groupId, threadId, topicId };
-    const finalMessages = await this.messageModel.query(queryOptions, this.getQueryOptions());
+    const finalMessages = await this.messageModel.query(
+      this.withWorkTypes(queryOptions),
+      this.getQueryOptions(),
+    );
 
     return {
       messages: finalMessages,
@@ -619,7 +749,10 @@ export class MessageService {
   ): Promise<{ messages: UIChatMessage[] }> {
     await this.compressionRepository.updateMetadata(messageGroupId, metadata);
 
-    const messages = await this.messageModel.query(context, this.getQueryOptions());
+    const messages = await this.messageModel.query(
+      this.withWorkTypes(context),
+      this.getQueryOptions(),
+    );
 
     return { messages };
   }
@@ -635,10 +768,16 @@ export class MessageService {
     context: QueryOptions,
   ): Promise<{ messages: UIChatMessage[]; success: boolean }> {
     // Delete compression group (this also unmarks messages)
-    await this.compressionRepository.deleteCompressionGroup(messageGroupId);
+    await this.compressionRepository.deleteCompressionGroup(messageGroupId, {
+      threadId: context.threadId,
+      topicId: context.topicId ?? undefined,
+    });
 
     // Query updated messages
-    const messages = await this.messageModel.query(context, this.getQueryOptions());
+    const messages = await this.messageModel.query(
+      this.withWorkTypes(context),
+      this.getQueryOptions(),
+    );
 
     return { messages, success: true };
   }

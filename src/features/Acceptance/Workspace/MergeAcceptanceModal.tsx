@@ -266,7 +266,7 @@ const MergeContent = memo<MergeContentProps>(({ onConfirm, source }) => {
         <Button disabled={loading} onClick={close}>
           {translate('acceptance.actions.cancel')}
         </Button>
-        <Button disabled={!targetId} loading={loading} type={'primary'} onClick={handleConfirm}>
+        <Button disabled={!targetId} loading={loading} variant={'primary'} onClick={handleConfirm}>
           {translate('acceptance.workspace.merge.confirm')}
         </Button>
       </Flexbox>

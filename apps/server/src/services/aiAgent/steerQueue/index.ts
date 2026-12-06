@@ -17,6 +17,7 @@ import { redisService } from '@/server/services/redis';
 import type { SteerQueueEntry, SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import { type ComposerRunContext, type ComposerRunRequest, startComposerRun } from '../composerRun';
+import { readFollowUpMode } from './followUpMode';
 import { findOwnLiveRuns, isRunAlive } from './liveRuns';
 
 const log = debug('lobe-server:steer-queue');
@@ -61,6 +62,12 @@ export interface QueuedFollowUp extends SteerQueueEntry {
    */
   composer?: { editorData?: Record<string, unknown>; filesPreview?: Record<string, unknown>[] };
   request: QueuedFollowUpRequest;
+  /**
+   * Queued by a parent agent for its running `callSubAgent` child (see
+   * `queueSubAgentSteer`), so it is written for exactly that run: it joins the
+   * child's turn as it is, whatever device or executor settings the run has.
+   */
+  subAgentSteer?: boolean;
   /** Who queued it; only the run owner's own follow-ups are started for them. */
   userId: string;
 }
@@ -227,6 +234,8 @@ export const drainOwnFollowUps = async (
   ctx: Pick<ComposerRunContext, 'db' | 'userId' | 'workspaceId'>,
   scope: SteerQueueScope,
   operationId: string,
+  /** Whether to take the join-only follow-ups this run holds (it can join them now). */
+  { joinOnly = true }: { joinOnly?: boolean } = {},
 ): Promise<DrainedFollowUps> => {
   const drainId = randomUUID();
   const { operationIds, total } = await redisService.steerQueue.boundOperations(scope);
@@ -240,7 +249,9 @@ export const drainOwnFollowUps = async (
     if (id !== operationId && !(await isRunAlive(ctx, ctx.userId, id))) ended.push(id);
   }
   const drain = () =>
-    redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId);
+    redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId, {
+      joinOnly,
+    });
   const drained = await drain().catch((error) => {
     log('[%s] Drain %s failed, reading it back once: %O', operationId, drainId, error);
     return drain();
@@ -355,12 +366,19 @@ export const startQueuedFollowUp = async (
 ): Promise<{ operationId: string } | undefined> => {
   const { scope } = params;
 
-  const drained = await drainOwnFollowUps(ctx, scope, params.operationId);
+  // A join-only follow-up the run never took stays held by it, for whoever
+  // queued it to take out: it is never started as a turn of its own.
+  const drained = await drainOwnFollowUps(ctx, scope, params.operationId, { joinOnly: false });
   if (drained.entries.length === 0) return;
 
   // One author per turn; the run this starts picks the others up when it ends.
-  const { agentSender, rest, taken: entries } = takeSameSenderFollowUps(drained.entries);
-  await returnFollowUps(scope, drained, rest, 'sent by another author');
+  // Queue mode starts one follow-up per turn the same way.
+  const sameSender = takeSameSenderFollowUps(drained.entries);
+  const { agentSender } = sameSender;
+  const oneEach = (await readFollowUpMode(ctx.db, ctx.userId)) === 'queue';
+  const entries = oneEach ? sameSender.taken.slice(0, 1) : sameSender.taken;
+  const rest = drained.entries.filter((entry) => !entries.includes(entry));
+  await returnFollowUps(scope, drained, rest, oneEach ? 'one turn each' : 'sent by another author');
 
   const merged = mergeQueuedFollowUps(entries);
   const userMessageId = queuedUserMessageId(ctx.userId, entries, merged);

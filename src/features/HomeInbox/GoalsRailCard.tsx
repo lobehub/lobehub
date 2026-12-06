@@ -27,6 +27,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 7px;
     padding-inline: ${BARE_PADDING_INLINE}px;
     border-radius: ${cssVar.borderRadius};
+
+    html[data-density='compact'] & {
+      padding-block: 5px;
+    }
   `,
   glyph: css`
     display: flex;
@@ -57,6 +61,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 9px;
     padding-inline: ${ROW_PADDING_INLINE}px;
     border: 0;
+
+    html[data-density='compact'] & {
+      padding-block: 6px;
+    }
 
     text-align: start;
 
@@ -100,7 +108,7 @@ const GoalRow = memo<GoalRowProps>(({ bare, entry }) => {
     <Button
       className={cx(styles.row, bare && styles.bareRow)}
       disabled={!href}
-      type={'text'}
+      variant={'ghost'}
       onClick={() => href && navigate(href)}
     >
       <Flexbox horizontal align={'center'} gap={ROW_GAP} style={{ width: '100%' }}>
@@ -179,7 +187,7 @@ const GoalsRailCard = memo<GoalsRailCardProps>(({ bare, entries }) => {
       {collapsed && (
         <Button
           className={cx(styles.row, bare && styles.bareRow, homeType.supporting)}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setExpanded(true)}
         >
           {t('inbox.goals.showAll', { count: entries.length })}

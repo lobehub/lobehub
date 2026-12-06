@@ -112,7 +112,7 @@ const BriefCardActions = memo<BriefCardActionsProps>(
         icon={Workflow}
         size={'small'}
         style={{ color: cssVar.colorTextSecondary }}
-        type={'text'}
+        variant={'ghost'}
         onClick={handleViewRun}
       >
         {t('brief.viewRun')}

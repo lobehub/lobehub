@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as activeWorkspaceModule from '@/business/client/hooks/useActiveWorkspaceId';
 import { CURRENT_VERSION } from '@/const/version';
+import {
+  HOME_CUSTOMIZE_DEFAULTS,
+  HOME_DEFAULTS_VERSION,
+} from '@/features/Home/CustomizeModal/config';
 import { globalService } from '@/services/global';
 import { useGlobalStore } from '@/store/global/index';
 import { createInitialSystemStatus, initialState } from '@/store/global/initialState';
@@ -563,6 +567,60 @@ describe('createPreferenceSlice', () => {
       });
 
       expect(result.current.status.noWideScreen).toEqual(false);
+    });
+  });
+
+  describe('useInitSystemStatus Home defaults migration', () => {
+    it('restores an old Full default as Minimal and stores the migration marker', async () => {
+      const save = vi.spyOn(useGlobalStore.getState().statusStorage, 'saveToLocalStorage');
+      vi.spyOn(useGlobalStore.getState().statusStorage, 'getFromLocalStorage').mockReturnValueOnce({
+        hiddenHomeWidgets: [],
+        homeRecentsCount: 8,
+        noWideScreen: false,
+        showHomePortrait: true,
+      } as any);
+      useGlobalStore.setState({
+        status: { ...initialState.status, homeDefaultsVersion: undefined },
+      });
+
+      const { result } = renderHook(() => useGlobalStore().useInitSystemStatus(), {
+        wrapper: withSWR,
+      });
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      });
+
+      const { status } = useGlobalStore.getState();
+      expect(status.hiddenHomeWidgets).toEqual(HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets);
+      expect(status.showHomePortrait).toBe(false);
+      expect(status.homeRecentsCount).toBe(5);
+      expect(status.noWideScreen).toBe(false);
+      expect(save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ homeDefaultsVersion: HOME_DEFAULTS_VERSION }),
+      );
+    });
+
+    it('keeps a Full chosen in the customize panel', async () => {
+      vi.spyOn(useGlobalStore.getState().statusStorage, 'getFromLocalStorage').mockReturnValueOnce({
+        hiddenHomeWidgets: [],
+        homeCustomized: true,
+        homeRecentsCount: 8,
+        showHomePortrait: true,
+      } as any);
+
+      const { result } = renderHook(() => useGlobalStore().useInitSystemStatus(), {
+        wrapper: withSWR,
+      });
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false);
+      });
+
+      const { status } = useGlobalStore.getState();
+      expect(status.hiddenHomeWidgets).toEqual([]);
+      expect(status.showHomePortrait).toBe(true);
+      expect(status.homeRecentsCount).toBe(8);
     });
   });
 

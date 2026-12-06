@@ -48,10 +48,9 @@ const WorkspaceDeleteAllModalContent = memo<WorkspaceDeleteAllModalContentProps>
             {cancelText}
           </Button>
           <Button
-            danger
             disabled={!acknowledged}
             loading={loading}
-            type={'primary'}
+            variant={'destructive'}
             onClick={handleConfirm}
           >
             {confirmText}

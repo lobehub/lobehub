@@ -9,6 +9,7 @@ import {
   resourcePermissions,
   tasks,
   users,
+  workspaceAuditLogs,
   workspaceInvitations,
   workspaceMembers,
   workspaces,
@@ -268,12 +269,50 @@ describe('WorkspaceMemberModel', () => {
       expect(await ids('_')).toEqual([]);
     });
 
+    it('matches and orders by the workspace nickname, scoped to this workspace', async () => {
+      const model = await seedDirectory();
+      await model.addMember({ userId: otherUserId, workspaceId: otherWorkspaceId });
+      // Bob goes by "Aaron" here, so he now sorts ahead of Alice.
+      await model.updateMemberProfile(workspaceId, otherUserId, { nickname: 'Aaron' });
+      await model.updateMemberProfile(otherWorkspaceId, otherUserId, { nickname: 'Zed' });
+
+      const { rows } = await model.searchAssignableMembers(workspaceId, { limit: 50 });
+      expect(rows.map((r) => r.userId)).toEqual([otherUserId, memberId, inviterId]);
+      expect(rows[0].nickname).toBe('Aaron');
+
+      // A blank nickname is unset: Bob sorts by his full name again.
+      await serverDB
+        .update(workspaceMembers)
+        .set({ config: { nickname: '   ' } })
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, workspaceId),
+            eq(workspaceMembers.userId, otherUserId),
+          ),
+        );
+      const reordered = await model.searchAssignableMembers(workspaceId, { limit: 50 });
+      expect(reordered.rows.map((r) => [r.userId, r.nickname])).toEqual([
+        [memberId, null],
+        [otherUserId, null],
+        [inviterId, null],
+      ]);
+      await model.updateMemberProfile(workspaceId, otherUserId, { nickname: 'Aaron' });
+
+      const ids = async (query: string) =>
+        (await model.searchAssignableMembers(workspaceId, { limit: 50, query })).rows.map(
+          (r) => r.userId,
+        );
+      expect(await ids('aaron')).toEqual([otherUserId]);
+      // Another workspace's nickname does not match here.
+      expect(await ids('zed')).toEqual([]);
+    });
+
     it('caps the page with limit and reports the total before the cap', async () => {
       const model = await seedDirectory();
 
       const { rows, total } = await model.searchAssignableMembers(workspaceId, { limit: 1 });
 
-      expect(rows).toEqual([{ role: 'member', userId: memberId }]);
+      expect(rows).toEqual([{ nickname: null, role: 'member', userId: memberId }]);
       expect(total).toBe(3);
     });
 
@@ -286,6 +325,31 @@ describe('WorkspaceMemberModel', () => {
 
       expect(rows.map((r) => r.userId)).toEqual([memberId, inviterId]);
       expect(total).toBe(2);
+    });
+  });
+
+  describe('getNicknames', () => {
+    it('maps active members of this workspace to their nickname', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ userId: memberId, workspaceId });
+      await model.addMember({ userId: otherUserId, workspaceId });
+      await model.addMember({ userId: otherUserId, workspaceId: otherWorkspaceId });
+      await model.updateMemberProfile(workspaceId, memberId, { nickname: 'Kuro' });
+      await model.updateMemberProfile(otherWorkspaceId, otherUserId, { nickname: 'Elsewhere' });
+
+      const nicknames = await model.getNicknames(workspaceId, [memberId, otherUserId, 'nobody']);
+
+      expect([...nicknames]).toEqual([[memberId, 'Kuro']]);
+      expect(await model.getNicknames(workspaceId, [])).toEqual(new Map());
+    });
+
+    it('drops a removed member', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ userId: memberId, workspaceId });
+      await model.updateMemberProfile(workspaceId, memberId, { nickname: 'Kuro' });
+      await model.removeMember(workspaceId, memberId);
+
+      expect((await model.getNicknames(workspaceId, [memberId])).size).toBe(0);
     });
   });
 
@@ -305,11 +369,12 @@ describe('WorkspaceMemberModel', () => {
       expect(row.deletedAt).not.toBeNull();
     });
 
-    it('clears their job title, responsibilities and config so a re-invite starts without them', async () => {
+    it('clears their job title, responsibilities and config (nickname included) so a re-invite starts without them', async () => {
       const model = new WorkspaceMemberModel(serverDB, inviterId);
       await model.addMember({ userId: memberId, workspaceId });
       await model.updateMemberProfile(workspaceId, memberId, {
         badgeColor: '#1f8a5b',
+        nickname: 'Ally',
         title: 'Designer',
         responsibilities: 'Design system',
       });
@@ -591,7 +656,16 @@ describe('WorkspaceMemberModel', () => {
       expect(updated?.title).toBe('Product Manager');
       expect(updated?.responsibilities).toBe('Owns the mobile roadmap');
 
-      const cleared = await model.updateMemberProfile(workspaceId, memberId, { title: null });
+      const nicknamed = await model.updateMemberProfile(workspaceId, memberId, {
+        nickname: 'Kuro',
+      });
+      expect(nicknamed?.config).toEqual({ nickname: 'Kuro' });
+      expect(nicknamed?.title).toBe('Product Manager');
+
+      const cleared = await model.updateMemberProfile(workspaceId, memberId, {
+        nickname: null,
+        title: null,
+      });
       expect(cleared?.title).toBeNull();
       // an omitted field is left untouched
       expect(cleared?.responsibilities).toBe('Owns the mobile roadmap');
@@ -623,6 +697,14 @@ describe('WorkspaceMemberModel', () => {
 
       const reset = await model.updateMemberProfile(workspaceId, memberId, { badgeColor: null });
       expect(reset?.config).toEqual({ other: 1 });
+
+      // One edit can set one config key and clear another.
+      await model.updateMemberProfile(workspaceId, memberId, { badgeColor: '#abcdef' });
+      const swapped = await model.updateMemberProfile(workspaceId, memberId, {
+        badgeColor: null,
+        nickname: 'Kuro',
+      });
+      expect(swapped?.config).toEqual({ nickname: 'Kuro', other: 1 });
     });
 
     it('keeps the profile per workspace', async () => {
@@ -630,11 +712,13 @@ describe('WorkspaceMemberModel', () => {
       await model.addMember({ userId: memberId, workspaceId });
       await model.addMember({ userId: memberId, workspaceId: otherWorkspaceId });
 
-      await model.updateMemberProfile(workspaceId, memberId, { title: 'Engineer' });
+      await model.updateMemberProfile(workspaceId, memberId, { nickname: 'Al', title: 'Engineer' });
       await model.updateMemberProfile(otherWorkspaceId, memberId, { title: 'Advisor' });
 
       expect((await model.getMember(workspaceId, memberId))?.title).toBe('Engineer');
       expect((await model.getMember(otherWorkspaceId, memberId))?.title).toBe('Advisor');
+      expect((await model.getMember(workspaceId, memberId))?.config.nickname).toBe('Al');
+      expect((await model.getMember(otherWorkspaceId, memberId))?.config.nickname).toBeUndefined();
     });
 
     it('does not update a soft-deleted member', async () => {
@@ -909,5 +993,112 @@ describe('WorkspaceMemberModel', () => {
         expect(found?.status).toBe(status);
       },
     );
+  });
+
+  describe('removed members', () => {
+    const removeAs = async (actor: string, target: string, action = 'member.removed') => {
+      const model = new WorkspaceMemberModel(serverDB, actor);
+      await model.removeMember(workspaceId, target);
+      await serverDB.insert(workspaceAuditLogs).values({
+        action,
+        resourceId: target,
+        resourceType: 'member',
+        userId: action === 'member.left' ? target : actor,
+        workspaceId,
+      });
+    };
+
+    it('lists removed members with profile, original role and who removed them', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ role: 'admin', userId: memberId, workspaceId });
+      await model.addMember({ role: 'viewer', userId: otherUserId, workspaceId });
+      await removeAs(inviterId, memberId);
+      await removeAs(inviterId, otherUserId, 'member.left');
+
+      const removed = await model.listRemovedMembers(workspaceId);
+
+      expect(removed).toHaveLength(2);
+      const byId = Object.fromEntries(removed.map((r) => [r.userId, r]));
+      expect(byId[memberId]).toMatchObject({
+        reason: 'removed',
+        removedBy: inviterId,
+        role: 'admin',
+      });
+      expect(byId[memberId].removedAt).toBeInstanceOf(Date);
+      expect(byId[otherUserId]).toMatchObject({ reason: 'left', removedBy: null });
+    });
+
+    it('does not list active members or other workspaces', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ userId: memberId, workspaceId });
+      await model.addMember({ userId: otherUserId, workspaceId: otherWorkspaceId });
+      await model.removeMember(otherWorkspaceId, otherUserId);
+
+      expect(await model.listRemovedMembers(workspaceId)).toEqual([]);
+    });
+
+    it('lists a removed member without an audit entry with a null reason', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ userId: memberId, workspaceId });
+      await model.removeMember(workspaceId, memberId);
+
+      const [row] = await model.listRemovedMembers(workspaceId);
+
+      expect(row).toMatchObject({ reason: null, removedBy: null, userId: memberId });
+    });
+
+    it('does not attribute an earlier removal cycle to the current one', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ userId: memberId, workspaceId });
+      await removeAs(inviterId, memberId);
+      // Backdate the first removal's audit so it predates the second removal.
+      await serverDB
+        .update(workspaceAuditLogs)
+        .set({ createdAt: new Date(Date.now() - 60_000) })
+        .where(eq(workspaceAuditLogs.resourceId, memberId));
+      await model.restoreRemovedMember(workspaceId, memberId, 'member');
+      await model.removeMember(workspaceId, memberId);
+
+      const [row] = await model.listRemovedMembers(workspaceId);
+
+      expect(row).toMatchObject({ reason: null, removedBy: null, userId: memberId });
+    });
+
+    it('restores a removed member as active, leaving cleared grants cleared', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ role: 'admin', userId: memberId, workspaceId });
+      await model.removeMember(workspaceId, memberId);
+
+      const restored = await model.restoreRemovedMember(workspaceId, memberId, 'member');
+
+      expect(restored).toMatchObject({ deletedAt: null, role: 'member', title: null });
+      expect(await model.getMember(workspaceId, memberId)).toBeDefined();
+      expect(await model.listRemovedMembers(workspaceId)).toEqual([]);
+    });
+
+    it('does not restore an active member or an unknown user', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ role: 'admin', userId: memberId, workspaceId });
+
+      expect(await model.restoreRemovedMember(workspaceId, memberId, 'viewer')).toBeUndefined();
+      expect(await model.restoreRemovedMember(workspaceId, 'nobody', 'viewer')).toBeUndefined();
+      expect((await model.getMember(workspaceId, memberId))?.role).toBe('admin');
+    });
+
+    it('purges only removed rows', async () => {
+      const model = new WorkspaceMemberModel(serverDB, inviterId);
+      await model.addMember({ userId: memberId, workspaceId });
+      await model.addMember({ userId: otherUserId, workspaceId });
+      await model.removeMember(workspaceId, memberId);
+
+      expect(await model.purgeRemovedMember(workspaceId, memberId)).toBe(true);
+      expect(await model.purgeRemovedMember(workspaceId, otherUserId)).toBe(false);
+
+      const rows = await serverDB
+        .select()
+        .from(workspaceMembers)
+        .where(eq(workspaceMembers.workspaceId, workspaceId));
+      expect(rows.map((r) => r.userId)).toEqual([otherUserId]);
+    });
   });
 });

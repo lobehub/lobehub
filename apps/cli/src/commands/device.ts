@@ -2,9 +2,36 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
+import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
+import { resolveToken } from '../auth/resolveToken';
+import { createExecSocketBridge } from '../device/execBridge';
+import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
+import {
+  addRemoteExecOptions,
+  executeRemoteDeviceCommand,
+  parseEnvEntries,
+  type RemoteExecCliOptions,
+} from './remoteExec';
+
+/**
+ * Whose machine a listed device is: `you` for the caller's own (every personal
+ * row, and workspace rows they enrolled or shared), otherwise `member: <name>` for
+ * the enrolling member. Workspace pools include colleagues' public devices, so without this
+ * an agent reading the table cannot tell "my computer" from someone else's.
+ */
+export const deviceOwner = (d: {
+  enroller?: { fullName?: string | null; username?: string | null } | null;
+  ownedByCaller?: boolean;
+  scope?: string;
+}): string => {
+  if (d.ownedByCaller ?? d.scope !== 'workspace') return 'you';
+  // Prefixed so a member whose display name is "you" never reads as the caller.
+  const name = d.enroller?.fullName || d.enroller?.username;
+  return name ? `member: ${name}` : 'member';
+};
 
 export function registerDeviceCommand(program: Command) {
   const device = program.command('device').description('Manage connected devices');
@@ -43,7 +70,9 @@ export function registerDeviceCommand(program: Command) {
         d.deviceId || '',
         d.hostname || '',
         d.platform || '',
-        ...(hasWorkspaceRows ? [d.scope === 'workspace' ? 'workspace' : 'personal'] : []),
+        ...(hasWorkspaceRows
+          ? [d.scope === 'workspace' ? 'workspace' : 'personal', deviceOwner(d)]
+          : []),
         d.online ? pc.green('online') : pc.dim('offline'),
         d.lastSeen ? timeAgo(d.lastSeen) : '',
       ]);
@@ -52,7 +81,7 @@ export function registerDeviceCommand(program: Command) {
         'DEVICE ID',
         'HOSTNAME',
         'PLATFORM',
-        ...(hasWorkspaceRows ? ['SCOPE'] : []),
+        ...(hasWorkspaceRows ? ['SCOPE', 'OWNER'] : []),
         'STATUS',
         'CONNECTED',
       ]);
@@ -178,4 +207,82 @@ export function registerDeviceCommand(program: Command) {
       console.log(`  Online   : ${status.online ? pc.green('yes') : pc.dim('no')}`);
       console.log(`  Devices  : ${status.deviceCount}`);
     });
+
+  // ── exec ──────────────────────────────────────────────
+
+  addRemoteExecOptions(
+    device
+      .command('exec <deviceId> [command...]')
+      .description('Run a command on a connected device'),
+    'Reach the device through this workspace context',
+  ).action(async (deviceId: string, command: string[], options: RemoteExecCliOptions) => {
+    const env = parseEnvEntries(options.env);
+    if (!env) return;
+
+    const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+
+    await executeRemoteDeviceCommand({
+      argv: command,
+      cwd: options.cwd,
+      deviceId,
+      env,
+      gateway: options.gateway,
+      tty: options.tty,
+      workspaceId,
+    });
+  });
+
+  // ── bridge (hidden sidecar plumbing for Unix-socket RBEP clients) ──
+
+  device
+    .command('bridge <deviceId>', { hidden: true })
+    .description('Expose a connected device over a local Unix domain socket')
+    .requiredOption(
+      '--socket <path>',
+      'Unix domain socket path to listen on (e.g. /run/lh/lh.sock)',
+    )
+    .option('--gateway <url>', 'Device gateway URL override')
+    .option('--workspace <id|slug>', 'Reach the device through this workspace context')
+    .action(
+      async (
+        deviceId: string,
+        options: { gateway?: string; socket: string; workspace?: string },
+      ) => {
+        const auth = await resolveToken({});
+        const gw = await resolveCliDeviceGateway({
+          override: options.gateway,
+          serverUrl: auth.serverUrl,
+        });
+        if (!gw.ok) {
+          const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
+          log.error(failure.detail);
+          if (failure.fix) log.error(failure.fix);
+          process.exit(1);
+          return;
+        }
+
+        const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+        const bridge = await createExecSocketBridge({
+          deviceId,
+          gatewayUrl: gw.endpoint.url,
+          logger: {
+            error: (msg) => log.error(msg),
+            info: (msg) => log.info(msg),
+          },
+          socketPath: options.socket,
+          token: auth.token,
+          workspaceId,
+        });
+
+        await new Promise<void>((resolve) => {
+          const shutdown = () => {
+            process.off('SIGINT', shutdown);
+            process.off('SIGTERM', shutdown);
+            void bridge.close().finally(resolve);
+          };
+          process.on('SIGINT', shutdown);
+          process.on('SIGTERM', shutdown);
+        });
+      },
+    );
 }

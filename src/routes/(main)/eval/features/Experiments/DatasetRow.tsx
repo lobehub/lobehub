@@ -67,7 +67,7 @@ const DatasetRow = memo<DatasetRowProps>(({ dataset, onAddRun }) => {
         )}
       </Flexbox>
 
-      <Button icon={Play} size={'small'} type={'text'} onClick={() => onAddRun(dataset)}>
+      <Button icon={Play} size={'small'} variant={'ghost'} onClick={() => onAddRun(dataset)}>
         {t('dataset.detail.addRun')}
       </Button>
       <WorkspaceLink to={`/eval/bench/${dataset.benchmarkId}/datasets/${dataset.id}`}>

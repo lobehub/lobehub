@@ -1,19 +1,19 @@
 import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
+import { densityVars } from '@/styles/densityVars';
+
 import TaskAcceptance from './TaskAcceptance';
 import TaskActivities from './TaskActivities';
 import TaskArtifacts from './TaskArtifacts';
-import TaskDetailAssignee from './TaskDetailAssignee';
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
-import TaskDetailRunPauseAction from './TaskDetailRunPauseAction';
 import TaskDetailTitleInput from './TaskDetailTitleInput';
-import TaskExecutionConfig from './TaskExecutionConfig';
+import { TaskFusePauseNotice } from './TaskFusePauseNotice';
 import TaskGoalBar from './TaskGoalBar';
 import TaskInstruction from './TaskInstruction';
-import TaskModelConfig from './TaskModelConfig';
 import TaskParentBar from './TaskParentBar';
 import TaskProperties from './TaskProperties';
+import TaskStatusStrip from './TaskStatusStrip';
 import TaskSubtasks from './TaskSubtasks';
 
 /**
@@ -26,21 +26,19 @@ const TaskDetailSections = memo(() => {
   return (
     <div className={styles.root}>
       <div className={styles.grid}>
-        <Flexbox className={styles.main} gap={12}>
-          <TaskGoalBar />
-          <TaskParentBar />
+        <Flexbox className={styles.main} gap={densityVars.contentGap}>
+          <div className={styles.meta}>
+            <TaskGoalBar />
+            <TaskParentBar />
+          </div>
           <TaskDetailTitleInput />
-          <Flexbox horizontal align={'center'} gap={8} style={{ maxWidth: '100%' }} wrap={'wrap'}>
-            <TaskDetailRunPauseAction />
-            <TaskDetailAssignee />
-            <TaskModelConfig />
-            <TaskExecutionConfig />
-          </Flexbox>
+          <TaskStatusStrip />
+          <TaskFusePauseNotice />
         </Flexbox>
         <div className={styles.side}>
           <TaskProperties />
         </div>
-        <Flexbox className={styles.body} gap={24}>
+        <Flexbox className={styles.body} gap={densityVars.space3xl}>
           <TaskInstruction />
           <TaskAcceptance />
           <TaskSubtasks />

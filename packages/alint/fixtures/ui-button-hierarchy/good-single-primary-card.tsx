@@ -1,6 +1,5 @@
 // Fixture: a card with one primary action and a fill secondary — taste, not this rule.
-import { Flexbox } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui';
+import { Button, Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,10 +16,10 @@ const ConnectCard = memo<ConnectCardProps>(({ name, onConnect, onLearnMore }) =>
     <Flexbox gap={12}>
       <Text>{name}</Text>
       <Flexbox horizontal gap={8}>
-        <Button type={'fill'} onClick={onLearnMore}>
+        <Button variant={'secondary'} onClick={onLearnMore}>
           {t('integration.learnMore')}
         </Button>
-        <Button type={'primary'} onClick={onConnect}>
+        <Button variant={'primary'} onClick={onConnect}>
           {t('integration.connect')}
         </Button>
       </Flexbox>

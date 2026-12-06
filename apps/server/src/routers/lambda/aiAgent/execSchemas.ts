@@ -192,6 +192,11 @@ export const ExecAgentFieldsSchema = z.object({
       taskId: z.string().nullish(),
       threadId: z.string().nullish(),
       topicId: z.string().nullish(),
+      /**
+       * The Goal the Goal page side conversation is opened on: the server
+       * builds the goal overview from it for built-in and external agents.
+       */
+      viewedGoal: z.object({ goalId: z.string() }).optional(),
     })
     .optional(),
   /** Whether to auto-start execution after creating operation */
@@ -295,6 +300,15 @@ export const ExecAgentFieldsSchema = z.object({
    * `initialContext.mentionedAgents` + injected callAgent manifest.
    */
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /**
+   * Run on this model instead of the agent's. The composer sends it only for a
+   * send that creates a topic, which then pins it: a conversation continued in a
+   * new topic keeps the model it was switched to rather than falling back to the
+   * agent default. The caller could pin any model on its own topic anyway.
+   */
+  model: z.string().optional(),
+  /** Provider of {@link model}. */
+  provider: z.string().optional(),
   /** The agent slug to run (either agentId or slug is required) */
   slug: z.string().optional(),
   /**
@@ -329,6 +343,9 @@ export const ExecAgentFieldsSchema = z.object({
     .refine((value) => value !== RequestTrigger.Bot, {
       message: 'The bot trigger is reserved for authenticated server-side bot ingress',
     })
+    .refine((value) => value !== RequestTrigger.Webhook, {
+      message: 'The webhook trigger is reserved for server-side webhook ingress',
+    })
     .optional(),
   /**
    * The operation the launching agent's run belongs to, when another agent
@@ -340,6 +357,13 @@ export const ExecAgentFieldsSchema = z.object({
    * or topic-less operation simply resolves to nothing.
    */
   sourceOperationId: z.string().optional(),
+  /**
+   * The conversation this new topic is opened from (its parent topic;
+   * `lh topic send --new` passes `--parent-topic-id` or its own
+   * `LOBEHUB_TOPIC_ID`): the topic records it as `metadata.openedBy` and lists
+   * under it. Needs `use` on that topic.
+   */
+  openedByTopicId: z.string().optional(),
   /**
    * User intervention configuration for tool approvals.
    * Pass `{ approvalMode: 'headless' }` from headless clients (CLI, cron, bots)

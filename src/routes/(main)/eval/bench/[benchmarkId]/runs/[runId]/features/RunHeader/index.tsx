@@ -38,6 +38,7 @@ import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { createRunEditModal } from '@/routes/(main)/eval/bench/[benchmarkId]/features/RunEditModal';
 import StatusBadge from '@/routes/(main)/eval/features/StatusBadge';
 import { useEvalStore } from '@/store/eval';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
   backLink: css`
@@ -79,7 +80,7 @@ const styles = createStaticStyles(({ css }) => ({
     overflow: auto;
 
     max-height: 300px;
-    padding: 12px;
+    padding: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadiusSM};
 
     font-size: ${cssVar.fontSize};
@@ -144,7 +145,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   headerBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -360,7 +361,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
               <Button
                 icon={<Play size={14} />}
                 loading={starting}
-                type="primary"
+                variant="primary"
                 onClick={handleStart}
               >
                 {t('run.actions.start')}

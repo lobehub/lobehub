@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { FilterOptions } from '../type';
 import { htmlToMarkdown } from './htmlToMarkdown';
@@ -24,6 +25,23 @@ const list: TestItem[] = [
 ];
 
 describe('htmlToMarkdown', () => {
+  it('extracts text without loading document subresources', async () => {
+    const request = vi.spyOn(http, 'request').mockImplementation(() => {
+      throw new Error('unexpected network request');
+    });
+    try {
+      const parsed = htmlToMarkdown(
+        '<article><p>Fixture article.</p></article><link rel="stylesheet" href="/theme.css"><iframe src="/frame"></iframe><script src="/script.js"></script>',
+        { filterOptions: {}, url: 'http://fixture.invalid/' },
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(parsed.content).toContain('Fixture article.');
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   list.forEach((item) => {
     it(`should transform ${item.file} to markdown`, () => {
       const html = readFileSync(path.join(__dirname, `./html/${item.file}`), { encoding: 'utf8' });

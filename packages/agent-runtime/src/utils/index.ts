@@ -1,5 +1,7 @@
+export * from './discoveredAgentFiles';
 export * from './llmCalls';
 export * from './llmErrorClassifier';
+export * from './messagePersistence';
 export * from './messageSelectors';
 export * from './normalizeAgentState';
 export * from './operationToolSet';

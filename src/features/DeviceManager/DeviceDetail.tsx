@@ -9,6 +9,7 @@ import {
   CopyButton,
   createStaticStyles,
   cssVar,
+  cx,
   Flexbox,
   Icon,
   Input,
@@ -21,18 +22,24 @@ import {
 import {
   ArrowLeftIcon,
   BotIcon,
+  CloudIcon,
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
   InfoIcon,
   LockIcon,
   PencilIcon,
+  SquareTerminalIcon,
+  TerminalIcon,
   XIcon,
 } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import ManagedDeviceConnectTab, {
+  hasManagedDeviceConnectTab,
+} from '@/business/client/features/ManagedDeviceConnectTab';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
 import { openAddWorkingDirModal } from '@/features/WorkingDirectory';
 import { lambdaQuery } from '@/libs/trpc/client';
@@ -42,7 +49,9 @@ import { nextWorkingDirs } from '@/store/device';
 
 import AgentRuntimes from './AgentRuntimes';
 import { refreshDeviceList } from './const';
+import { type DetailTab, resolveDetailTab } from './detailTabs';
 import DeviceOverview from './DeviceOverview';
+import DeviceTerminal from './DeviceTerminal';
 import FieldLabel from './FieldLabel';
 import { getDeviceIcon } from './getDeviceIcon';
 import ManagedDeviceBadge from './ManagedDeviceBadge';
@@ -72,6 +81,10 @@ const styles = createStaticStyles(({ css }) => ({
 
     background: ${cssVar.colorFillTertiary};
   `,
+  iconTileCloud: css`
+    color: ${cssVar.colorInfoText};
+    background: ${cssVar.colorInfoBg};
+  `,
   path: css`
     overflow: hidden;
     flex: 1;
@@ -100,12 +113,6 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-const DETAIL_TABS = ['overview', 'files', 'agents'] as const;
-type DetailTab = (typeof DETAIL_TABS)[number];
-
-const isDetailTab = (value: string | null): value is DetailTab =>
-  !!value && (DETAIL_TABS as readonly string[]).includes(value);
-
 interface DeviceDetailProps {
   device: DeviceListItem;
   /**
@@ -132,10 +139,11 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
   // Health monitoring and the directory settings are separate jobs; a tab each
   // keeps the charts from pushing the directories below the fold. The active
   // tab lives in `?tab=` so a view can be linked, reloaded and reached with
-  // Back; other params (the workspace `?visibility=`) are kept.
+  // Back; other params are kept.
+  const showConnectTab = hasManagedDeviceConnectTab;
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const tab: DetailTab = isDetailTab(tabParam) ? tabParam : 'overview';
+  const tab = resolveDetailTab(tabParam, { canOperate, showConnect: showConnectTab });
   const setTab = (next: DetailTab) =>
     setSearchParams(
       (prev) => {
@@ -287,15 +295,24 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
   return (
     <Flexbox gap={24}>
       <Flexbox horizontal>
-        <Button icon={<Icon icon={ArrowLeftIcon} />} size={'small'} type={'text'} onClick={onBack}>
+        <Button
+          icon={<Icon icon={ArrowLeftIcon} />}
+          size={'small'}
+          variant={'ghost'}
+          onClick={onBack}
+        >
           {t('devices.detail.back')}
         </Button>
       </Flexbox>
 
       {/* ─── Header: title (renamed in place), then the copyable device id ─── */}
       <Flexbox horizontal align={'center'} gap={16}>
-        <span className={styles.iconTile}>
-          {getDeviceIcon(device.platform, 26)}
+        <span className={cx(styles.iconTile, isManagedCloudDevice(device) && styles.iconTileCloud)}>
+          {isManagedCloudDevice(device) ? (
+            <Icon icon={CloudIcon} size={26} />
+          ) : (
+            getDeviceIcon(device.platform, 26)
+          )}
           <span
             className={styles.presence}
             style={{ background: presenceDotColor(managedStatus, online) }}
@@ -376,6 +393,24 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
             key: 'agents',
             label: t('devices.detail.tabs.agents'),
           },
+          ...(showConnectTab
+            ? [
+                {
+                  icon: <Icon icon={TerminalIcon} />,
+                  key: 'connect',
+                  label: t('devices.detail.tabs.connect'),
+                },
+              ]
+            : []),
+          ...(canOperate
+            ? [
+                {
+                  icon: <Icon icon={SquareTerminalIcon} />,
+                  key: 'terminal',
+                  label: t('devices.detail.tabs.terminal'),
+                },
+              ]
+            : []),
         ]}
         onChange={(key) => setTab(key as DetailTab)}
       />
@@ -394,9 +429,15 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
           </Flexbox>
         )}
 
-        {tab === 'overview' && <DeviceOverview canOperate={canOperate} device={device} />}
+        {tab === 'overview' && (
+          <DeviceOverview canOperate={canOperate} device={device} isCurrent={isCurrent} />
+        )}
 
         {tab === 'agents' && <AgentRuntimes device={device} />}
+
+        {tab === 'connect' && showConnectTab && <ManagedDeviceConnectTab device={device} />}
+
+        {tab === 'terminal' && <DeviceTerminal device={device} />}
 
         {tab === 'files' && (
           <>

@@ -1,7 +1,12 @@
 import type { ChannelContextMessage, ChannelInputManifest } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { buildChannelPrompt, CHANNEL_INSTRUCTIONS, CHANNEL_REPLY_GUIDELINES } from './channel';
+import {
+  buildChannelPrompt,
+  CHANNEL_INSTRUCTIONS,
+  CHANNEL_REPLY_GUIDELINES,
+  projectChannelHistory,
+} from './channel';
 
 describe('Channel request prompt', () => {
   it('includes the public-reply policy with the technical-detail exception', () => {
@@ -32,6 +37,40 @@ describe('Channel request prompt', () => {
   const caller = { id: 'caller', name: 'Mia', type: 'user' } as const;
   const coder = { id: 'coder', name: 'Coder', type: 'agent' } as const;
 
+  it('asks for one answer to requests the same person sent in a row', () => {
+    const prompt = buildChannelPrompt(
+      { ...manifest, requestMessageIds: ['first', 'current'] },
+      [
+        message('quoted', 'The plan', coder),
+        message('first', 'Fix the list', caller, { replyToId: 'quoted' }),
+        message('current', 'Only the queued items', caller),
+      ],
+      {
+        boundary: 'b0',
+        // The earlier request is also unseen context; it is shown once, as a request.
+        context: [message('first', 'Fix the list', caller), message('theirs', 'Ok', coder)],
+      },
+    );
+
+    expect(prompt.split('\n')).toEqual([
+      '<channel_message from="Coder" type="agent" boundary="b0">',
+      'Ok',
+      '</channel_message boundary="b0">',
+      '<channel_quote from="Coder" type="agent" boundary="b0">',
+      'The plan',
+      '</channel_quote boundary="b0">',
+      '<channel_request from="Mia" type="user" id="first" to="Codex" boundary="b0">',
+      'Fix the list',
+      '</channel_request boundary="b0">',
+      '<channel_request from="Mia" type="user" id="current" to="Codex" boundary="b0">',
+      'Only the queued items',
+      '</channel_request boundary="b0">',
+      '<channel_merged boundary="b0">',
+      'The 2 `channel_request` blocks are requests the same person sent in a row while you were busy, oldest first. Answer them together in one reply. Where a later one corrects, narrows or replaces an earlier one, follow the later one.',
+      '</channel_merged boundary="b0">',
+    ]);
+  });
+
   it('marks the member’s own earlier replies and says how much unseen history is left out', () => {
     const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
     const prompt = buildChannelPrompt(manifest, [message('current', 'And now?', caller)], {
@@ -54,6 +93,53 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('names whom an Agent’s post was sent for, so a reply to it goes back to them', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Agreed', caller)], {
+      boundary: 'b0',
+      context: [
+        {
+          ...message('mine', 'Ada asked me to share this.', self),
+          postedFor: { name: 'Ada', userId: 'user-ada' },
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" boundary="b0">',
+    );
+    expect(CHANNEL_INSTRUCTIONS).toContain('`for_user`');
+  });
+
+  it('names the conversation with another Agent behind its own report, to read it by', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const receipt = {
+      agent: { agentId: 'agent-other', name: 'Reviewer' },
+      channelId: 'chn_pair',
+      channelTitle: 'Codex · Reviewer',
+      messageId: 'answer',
+    };
+    const report = { ...message('mine', 'Reviewer says: three drafts', self), receipt };
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Where are they?', caller)], {
+      boundary: 'b0',
+      context: [report, { ...message('theirs', 'Relayed', coder), receipt }],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" exchange="chn_pair" boundary="b0">',
+    );
+    // Another Agent's report names a conversation this one is not in.
+    expect(prompt).toContain('<channel_message from="Coder" type="agent" boundary="b0">');
+    expect(CHANNEL_INSTRUCTIONS).toContain('`--exchange`');
+    expect(
+      projectChannelHistory({
+        cutoffSequence: 1,
+        messages: [{ ...report, contentLength: 27, truncated: false }],
+        nextBeforeSequence: null,
+      }).messages[0],
+    ).toMatchObject({ exchange: 'chn_pair' });
+  });
+
   it('tells a follow-up wake why it woke and that it may stay silent', () => {
     const request = [message('current', 'Anyone around?', caller)];
     const wake = {
@@ -66,6 +152,8 @@ describe('Channel request prompt', () => {
       /<\/channel_request boundary="b0">\n<channel_wake boundary="b0">\n[\S\s]+\n<\/channel_wake boundary="b0">$/,
     );
     expect(prompt).toContain('`NO_REPLY`');
+    // Silence can still acknowledge: thanks or agreement get a reaction instead of nothing.
+    expect(prompt).toContain('react to it with one fitting emoji');
     expect(prompt).toContain('80% sure the message is meant for you');
     // Channel prompts have no self-improvement section to point at.
     expect(prompt).not.toContain('<self_improvement>');
@@ -77,7 +165,97 @@ describe('Channel request prompt', () => {
       );
   });
 
-  it('renders the unseen context and the request as attributed blocks without ids', () => {
+  it('shows a deferred follow-up the primary reply after the request, then why it waited', () => {
+    const request = [message('current', 'Can someone fix the parser?', caller)];
+    const prompt = buildChannelPrompt(manifest, request, {
+      boundary: 'b0',
+      primaryReply: message('reply', 'Fixed in the tokenizer.', coder),
+      wake: { afterMemberId: 'coder-member', kind: 'followup', reason: 'routing-deferred' },
+    });
+
+    expect(prompt).toMatch(
+      /<\/channel_request boundary="b0">\n<channel_reply from="Coder" type="agent" boundary="b0">\nFixed in the tokenizer\.\n<\/channel_reply boundary="b0">\n<channel_wake boundary="b0">/,
+    );
+    expect(prompt).toContain('Another participant was asked to answer this request first');
+    expect(CHANNEL_INSTRUCTIONS).toContain('channel_reply');
+    // A follow-up that waited for nobody is not told about a primary.
+    expect(
+      buildChannelPrompt(manifest, request, {
+        boundary: 'b0',
+        wake: { kind: 'followup', reason: 'routing-uncertain' },
+      }),
+    ).not.toMatch(/channel_reply|asked to answer this request first/);
+  });
+
+  it('tells a run it already acknowledged the request, after the request', () => {
+    const request = [message('current', 'Why did the deploy fail?', caller)];
+    const prompt = buildChannelPrompt(manifest, request, {
+      boundary: 'b0',
+      opening: 'Got it, checking the deploy logs first.',
+    });
+
+    expect(prompt.indexOf('<channel_opening boundary="b0">')).toBeGreaterThan(
+      prompt.indexOf('</channel_request boundary="b0">'),
+    );
+    expect(prompt).toContain('"Got it, checking the deploy logs first."');
+    expect(prompt).toContain('Do not acknowledge again');
+    expect(buildChannelPrompt(manifest, request, { boundary: 'b0' })).not.toContain(
+      '<channel_opening',
+    );
+  });
+
+  it('tells a resumed run to continue its stopped turn, without context it already read', () => {
+    const request = [message('current', 'Why did the deploy fail?', caller)];
+    const prompt = buildChannelPrompt(manifest, request, {
+      boundary: 'b0',
+      context: [message('earlier', 'Deploy is red again', caller)],
+      omitted: 4,
+      opening: 'Got it, checking the deploy logs first.',
+      resume: { reason: 'Coder stopped making progress' },
+    });
+
+    expect(prompt.split('\n')[0]).toBe(
+      '<channel_request from="Mia" type="user" id="current" to="Codex" boundary="b0">',
+    );
+    expect(prompt).toContain('<channel_resume boundary="b0">');
+    expect(prompt).toContain('(Coder stopped making progress)');
+    expect(prompt).toContain('Continue from where you left off');
+    expect(prompt).not.toContain('Deploy is red again');
+    expect(prompt).not.toContain('<channel_gap');
+    expect(prompt).not.toContain('<channel_opening');
+  });
+
+  it('tells a run which other Agents the request asked, so the answers divide the work', () => {
+    const request = [message('current', 'How do we close the SEO-to-revenue loop?', caller)];
+    const prompt = buildChannelPrompt(manifest, request, {
+      boundary: 'b0',
+      peers: ['Analyst (Data analyst)'],
+    });
+
+    expect(prompt).toMatch(
+      /<\/channel_request boundary="b0">\n<channel_peers boundary="b0">\nThis request also asked Analyst \(Data analyst\) to answer\./,
+    );
+    expect(prompt).toContain('answer only the part your own role owns');
+    expect(CHANNEL_INSTRUCTIONS).toContain('channel_peers');
+    expect(buildChannelPrompt(manifest, request, { boundary: 'b0' })).not.toContain(
+      '<channel_peers',
+    );
+  });
+
+  it('tells a run in a Thread to answer there instead of opening another', () => {
+    const request = [message('current', 'Work through this with me', caller)];
+    const prompt = buildChannelPrompt({ ...manifest, threadId: 'thread-1' }, request, {
+      boundary: 'b0',
+    });
+
+    expect(prompt).toContain('<channel_thread boundary="b0">');
+    expect(prompt.indexOf('<channel_thread')).toBeGreaterThan(prompt.indexOf('<channel_request'));
+    expect(buildChannelPrompt(manifest, request, { boundary: 'b0' })).not.toContain(
+      'channel_thread',
+    );
+  });
+
+  it('renders the unseen context without ids and the request with the id to react to', () => {
     const prompt = buildChannelPrompt(
       manifest,
       [message('other', 'NOT_THE_REQUEST', caller), message('current', 'Make it three?', caller)],
@@ -88,11 +266,51 @@ describe('Channel request prompt', () => {
         '<channel_message from="Coder" type="agent" boundary="b0">',
         'Two o’clock?',
         '</channel_message boundary="b0">',
-        '<channel_request from="Mia" type="user" to="Codex" boundary="b0">',
+        '<channel_request from="Mia" type="user" id="current" to="Codex" boundary="b0">',
         'Make it three?',
         '</channel_request boundary="b0">',
       ].join('\n'),
     );
+  });
+
+  it('names the Agent that posted a request for its requester', () => {
+    const relayed = message('current', 'Please take a look', caller, {
+      via: { agentId: 'agent-relayer', name: 'Project Agent' },
+    });
+    expect(buildChannelPrompt(manifest, [relayed], { boundary: 'b0' })).toContain(
+      '<channel_request from="Mia" type="user" via="Project Agent" id="current" to="Codex" boundary="b0">',
+    );
+    expect(
+      projectChannelHistory({
+        cutoffSequence: 1,
+        messages: [{ ...relayed, contentLength: 18, truncated: false }],
+        nextBeforeSequence: null,
+      }).messages[0],
+    ).toMatchObject({ via: 'Project Agent' });
+  });
+
+  it('marks a voice request as spoken, with its length, in the prompt and the history', () => {
+    const spoken = message('current', 'Check the deploy logs', caller, {
+      fileIds: ['audio'],
+      voice: { durationMs: 12_400 },
+    });
+    expect(buildChannelPrompt(manifest, [spoken], { boundary: 'b0' })).toContain(
+      '<channel_request from="Mia" type="user" voice="12s" id="current" attachments="1" to="Codex" boundary="b0">\nCheck the deploy logs\n',
+    );
+    // A recording under half a second still reads as one, not as nothing.
+    expect(
+      buildChannelPrompt(manifest, [{ ...spoken, voice: { durationMs: 300 } }], { boundary: 'b0' }),
+    ).toContain('voice="1s"');
+    expect(CHANNEL_INSTRUCTIONS).toContain('`voice` marks a voice message');
+    // Its one attachment is the recording, which the transcript already stands in for.
+    expect(CHANNEL_INSTRUCTIONS).toContain('the transcript already stands in for it');
+    expect(
+      projectChannelHistory({
+        cutoffSequence: 1,
+        messages: [{ ...spoken, contentLength: 21, truncated: false }],
+        nextBeforeSequence: null,
+      }).messages[0],
+    ).toMatchObject({ voice: '12s' });
   });
 
   it('points at the full message only when the excerpt is not enough', () => {
@@ -127,6 +345,25 @@ describe('Channel request prompt', () => {
     expect(
       prompt.match(new RegExp(`<channel_request [^>]*boundary="${boundary}"`, 'g')),
     ).toHaveLength(1);
+  });
+
+  it('names attached credentials after the request, and says when the runtime cannot use them', () => {
+    const request = message('current', 'Migrate with `STAGING_DB`', caller);
+    const prompt = (usable: boolean) =>
+      buildChannelPrompt(manifest, [request], {
+        boundary: 'b0',
+        credentials: { keys: ['STAGING_DB'], usable },
+      });
+
+    expect(prompt(true)).toContain('<channel_credentials boundary="b0">');
+    expect(prompt(true)).toContain('injectCredsToSandbox');
+    expect(prompt(false)).toContain('cannot use saved credentials');
+    const external = buildChannelPrompt(manifest, [request], {
+      credentials: { env: true, keys: ['GITHUB_TOKEN'], usable: true },
+    });
+    expect(external).toContain('in your environment');
+    expect(external).not.toContain('injectCredsToSandbox');
+    expect(buildChannelPrompt(manifest, [request])).not.toContain('channel_credentials');
   });
 
   it('includes only the explicit quote with attribution and bounded content', () => {

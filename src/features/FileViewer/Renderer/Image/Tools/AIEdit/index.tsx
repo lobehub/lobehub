@@ -367,7 +367,7 @@ const AIEditMode = ({ deps, onExit, operation }: AIEditModeProps) => {
               {!(state.status === 'error' && state.taskRunning) && (
                 <BarButton
                   disabled={!canSubmit}
-                  type={'primary'}
+                  variant={'primary'}
                   icon={
                     state.status === 'error'
                       ? RotateCcwIcon

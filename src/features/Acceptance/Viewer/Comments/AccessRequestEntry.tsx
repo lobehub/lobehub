@@ -21,7 +21,7 @@ const styles = stylex.create({
     borderInlineStartStyle: 'solid',
     borderInlineStartWidth: 2,
     color: cssVar.colorText,
-    fontSize: 13,
+    fontSize: 14,
     lineHeight: 1.65,
     overflowWrap: 'anywhere',
     paddingBlock: 6,
@@ -114,7 +114,7 @@ const AccessRequestEntry = ({
                 key={decision}
                 loading={pending === decision}
                 size={'small'}
-                type={decision === 'grant' ? 'primary' : 'default'}
+                variant={decision === 'grant' ? 'primary' : 'outline'}
                 onClick={() => void answer(decision)}
               >
                 {t(`acceptance.access.${decision}`)}
