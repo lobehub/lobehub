@@ -45,6 +45,25 @@ describe('ProjectExecutionRuntime', () => {
     expect(result.content).toContain('- dev-2 · Studio (darwin) · offline');
   });
 
+  it("says which addable devices are the user's own and which belong to colleagues", async () => {
+    const runtime = new ProjectExecutionRuntime(
+      service({
+        listRunners: vi.fn().mockResolvedValue({
+          devices: [
+            { deviceId: 'mine', name: 'MBP 14', online: true, owner: 'you', platform: 'darwin' },
+            { deviceId: 'tj', name: 'M5 Max', online: true, owner: 'TJ', platform: 'darwin' },
+          ],
+          runners: [],
+        }),
+      }),
+    );
+
+    const result = await runtime.listRunners();
+
+    expect(result.content).toContain("- mine · MBP 14 (darwin) · online · the user's own device");
+    expect(result.content).toContain('- tj · M5 Max (darwin) · online · owned by TJ');
+  });
+
   it('refuses to remove the cloud sandbox without calling the service', async () => {
     const removeRunner = vi.fn();
     const result = await new ProjectExecutionRuntime(service({ removeRunner })).removeRunner({

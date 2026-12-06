@@ -8,6 +8,11 @@ export interface DeviceItem {
   /** Display name — the user-set alias when present, else the hostname. */
   name: string;
   os: string;
+  /**
+   * Whose machine it is: `you` for the user's own device, otherwise the owning
+   * member's name (or `another member` when unknown). Omitted when unresolved.
+   */
+  owner?: string;
   /** 'personal' = the user's own machine, 'workspace' = enrolled into the workspace. */
   scope?: string;
 }
@@ -20,6 +25,7 @@ export const devicePrompt = (device: DeviceItem) => {
   }
   attrs.push(`os="${device.os}"`);
   if (device.scope) attrs.push(`scope="${device.scope}"`);
+  if (device.owner) attrs.push(`owner="${device.owner}"`);
   if (device.cloud) attrs.push('kind="cloud"');
   if (device.lastSeen) attrs.push(`last-seen="${device.lastSeen}"`);
   return `  <device ${attrs.join(' ')} />`;

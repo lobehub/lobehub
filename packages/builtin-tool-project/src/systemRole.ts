@@ -10,6 +10,8 @@ export const systemPrompt = `You are working in a project. The project context l
 - Edits are partial: pass only what changes.
 - Removing a runner keeps the files on the device. The cloud sandbox cannot be removed; reorder it instead.
 - A conversation already started stays where it runs; changes apply to new conversations.
+- Each listed device says whether it is the user's own device or owned by another member (a colleague's public workspace device). When the user asks to add or switch to "my computer" or similar, use only the user's own devices; never add a runner on, or guess folders for, a colleague's device. If none of the user's own devices is listed, tell them to connect or share that machine to this workspace.
+- Do not guess a device folder. Ask the user for the absolute path, or read it from the device first.
 </changing>
 
 <switching>

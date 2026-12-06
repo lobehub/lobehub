@@ -37,7 +37,7 @@ const formatDevices = (devices: ProjectToolDevice[]) =>
         'Devices that can be added as runners:',
         ...devices.map(
           (device) =>
-            `- ${device.deviceId} · ${device.name}${device.platform ? ` (${device.platform})` : ''} · ${device.online ? 'online' : 'offline'}`,
+            `- ${device.deviceId} · ${device.name}${device.platform ? ` (${device.platform})` : ''} · ${device.online ? 'online' : 'offline'}${device.owner ? ` · ${device.owner === 'you' ? "the user's own device" : `owned by ${device.owner}`}` : ''}`,
         ),
       ].join('\n');
 

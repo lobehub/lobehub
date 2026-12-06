@@ -37,6 +37,11 @@ export interface ProjectToolDevice {
   deviceId: string;
   name: string;
   online: boolean;
+  /**
+   * Whose machine it is: `you` for the user's own device, otherwise the owning
+   * member's name. Omitted when ownership was not resolved.
+   */
+  owner?: string;
   platform?: string | null;
 }
 

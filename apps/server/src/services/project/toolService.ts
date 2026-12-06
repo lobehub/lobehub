@@ -5,6 +5,7 @@ import {
   SANDBOX_RUNNER_ID,
 } from '@lobechat/builtin-tool-project';
 import { applyEnvironmentEdit } from '@lobechat/builtin-tool-project/executionRuntime';
+import { deviceOwnerLabel } from '@lobechat/builtin-tool-remote-device';
 import { RBAC_PERMISSIONS } from '@lobechat/const/rbac';
 import type { LobeChatDatabase } from '@lobechat/database';
 
@@ -151,6 +152,7 @@ export const createProjectToolService = (
           deviceId: device.deviceId,
           name: device.friendlyName || device.hostname || device.deviceId,
           online: device.online,
+          owner: deviceOwnerLabel(device),
           platform: device.platform,
         })),
         runners,
