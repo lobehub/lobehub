@@ -71,6 +71,8 @@ const normalizeAgentShareConfig = (
   skillGrants: config?.skillGrants,
   seedDefaultGrants: config?.seedDefaultGrants,
   slug: config?.slug,
+  /** Left absent like `slug`: readers take absent as `playful`. */
+  tipStyle: config?.tipStyle,
   tipsEnabled: config?.tipsEnabled ?? DEFAULT_AGENT_SHARE_CONFIG.tipsEnabled,
   toolGrants: config?.toolGrants ?? DEFAULT_AGENT_SHARE_CONFIG.toolGrants,
 });

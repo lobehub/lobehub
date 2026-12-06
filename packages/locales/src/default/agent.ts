@@ -1154,6 +1154,11 @@ export default {
     'Turning it off only hides the button. Tips already given keep paying for visitor runs.',
   'share.settings.tips.purgeForfeit':
     'This agent still holds {{amount}} in visitor tips. Deleting it permanently forfeits them, and they can’t be refunded.',
+  'share.settings.tips.style': 'Tip style',
+  'share.settings.tips.style.formal': 'Formal',
+  'share.settings.tips.style.playful': 'Playful',
+  'share.settings.tips.styleHint':
+    'Playful lets visitors treat the agent to a coffee or a cake. Formal shows the amounts alone, for an agent used for work.',
   'share.settings.tips.title': 'Visitor tips',
   'share.settings.title': 'Share agent',
   'share.settings.tools.autoGranted': 'Open automatically because it’s turned on in this agent',
@@ -1342,6 +1347,9 @@ export default {
   'share.visitor.tip.thanks': 'Thanks for your tip! The agent can keep replying to visitors.',
   'share.visitor.tip.tipped': 'You’ve tipped {{amount}} so far',
   'share.visitor.tip.title': 'Tip this agent',
+  'share.visitor.tip.treat.cake': '🍰 Cake',
+  'share.visitor.tip.treat.coffee': '☕ Coffee',
+  'share.visitor.tip.treat.gift': '🎁 Gift',
   'share.visitor.tip.unavailable': 'This agent isn’t accepting tips right now.',
   'share.visitor.topBar.home': 'Go to my LobeHub',
   'share.visitor.upload.creatorStorageBlocked':
