@@ -13,7 +13,13 @@ const manifest = async (): Promise<MetadataRoute.Manifest> => {
           src: '/app-icons/icon-192x192.png',
           type: 'image/png',
         },
+        {
+          sizes: '512x512',
+          src: '/app-icons/icon-512x512.png',
+          type: 'image/png',
+        },
       ],
+      id: '/',
       name: 'LobeHub',
       short_name: 'LobeHub',
       start_url: '/',
