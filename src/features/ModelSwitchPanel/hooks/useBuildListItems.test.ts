@@ -379,6 +379,113 @@ describe('buildListItems favorites', () => {
     expect(listedIds(view)).toEqual(['auto', 'claude-haiku-5']);
   });
 
+  it('keeps pinned new models above starred ones in a provider tab', () => {
+    const view = buildListItems(
+      [provider('lobehub', [model('old'), model('starred'), model('fresh', 'Fresh', daysAgo(1))])],
+      { favoriteModels: [{ model: 'starred', provider: 'lobehub' }], provider: 'lobehub' },
+    );
+
+    expect(listedIds(view)).toEqual(['fresh', 'starred', 'old']);
+  });
+
+  describe('recommendations in the Favorites tab', () => {
+    const featuredModels = [{ badge: 'Own quota', modelId: 'auto', providerId: 'lobehub' }];
+    const recommendedCatalog = [
+      provider('lobehub', [
+        model('auto'),
+        model('old'),
+        model('fresh-a', 'Fresh A', daysAgo(1)),
+        model('fresh-b', 'Fresh B', daysAgo(2)),
+      ]),
+      provider('openai', [
+        model('fresh-a', 'Fresh A', daysAgo(1)),
+        model('fresh-c', 'Fresh C', daysAgo(3)),
+        model('fresh-d', 'Fresh D', daysAgo(4)),
+        model('fresh-e', 'Fresh E', daysAgo(5)),
+        model('fresh-f', 'Fresh F', daysAgo(6)),
+        model('starred-old'),
+      ]),
+    ];
+
+    it('lists featured and unstarred new models above the stars', () => {
+      const view = buildListItems(recommendedCatalog, {
+        favoriteModels: [
+          { model: 'starred-old', provider: 'openai' },
+          { model: 'fresh-b', provider: 'lobehub' },
+        ],
+        featuredModels,
+      });
+
+      expect(view.activeProvider).toBe(FAVORITES_TAB);
+      // Fresh A appears once, from lobehub; starred Fresh B stays with the stars; Fresh F is past
+      // the cap.
+      expect(listedIds(view)).toEqual([
+        'auto',
+        'fresh-a',
+        'fresh-c',
+        'fresh-d',
+        'fresh-e',
+        'fresh-b',
+        'starred-old',
+      ]);
+      expect(view.recommendedCount).toBe(5);
+      expect(view.items[1]).toMatchObject({ data: { providers: [{ id: 'lobehub' }] } });
+    });
+
+    it('drops a new model the user starred from another provider', () => {
+      const view = buildListItems(recommendedCatalog, {
+        favoriteModels: [{ model: 'fresh-a', provider: 'openai' }],
+        featuredModels,
+      });
+
+      expect(listedIds(view)).toEqual([
+        'auto',
+        'fresh-b',
+        'fresh-c',
+        'fresh-d',
+        'fresh-e',
+        'fresh-a',
+      ]);
+      expect(view.recommendedCount).toBe(5);
+    });
+
+    it('counts a starred featured model as a star, listing it once among the recommendations', () => {
+      const view = buildListItems(recommendedCatalog, {
+        favoriteModels: [{ model: 'auto', provider: 'lobehub' }],
+        featuredModels,
+      });
+
+      expect(view.activeProvider).toBe(FAVORITES_TAB);
+      expect(view.favoritesEmpty).toBe(false);
+      expect(listedIds(view).filter((id) => id === 'auto')).toHaveLength(1);
+      expect(view.recommendedCount).toBe(view.items.length);
+    });
+
+    it('recommends a new model from the provider that does not sink it', () => {
+      const view = buildListItems(recommendedCatalog, {
+        favoriteModels: [],
+        provider: FAVORITES_TAB,
+        sortModelLast: (modelId, providerId) => modelId === 'fresh-a' && providerId === 'lobehub',
+      });
+
+      expect(view.items[0]).toMatchObject({
+        data: { model: { id: 'fresh-a' }, providers: [{ id: 'openai' }] },
+      });
+    });
+
+    it('keeps the recommendations in a picked Favorites tab without stars', () => {
+      const view = buildListItems(recommendedCatalog, {
+        favoriteModels: [],
+        featuredModels,
+        provider: FAVORITES_TAB,
+      });
+
+      expect(listedIds(view)).toEqual(['auto', 'fresh-a', 'fresh-b', 'fresh-c', 'fresh-d']);
+      expect(view.recommendedCount).toBe(5);
+      expect(view.favoritesEmpty).toBe(true);
+    });
+  });
+
   it('ranks a search row first when the provider it picks is starred', () => {
     // GPT-6 Sol merges lobehub (picked on click) and openai; only openai's star must not lift it.
     const view = buildListItems(catalog, {
