@@ -45,6 +45,9 @@ export function timeUntil(date: Date | string): string {
 }
 
 export function truncate(str: string, maxWidth: number): string {
+  // Only text exceeding the column width is truncated; exact-fit text keeps its
+  // last character instead of losing it to an ellipsis that fits nowhere (issue #21439).
+  if (displayWidth(str) <= maxWidth) return str;
   let width = 0;
   let i = 0;
   for (const char of str) {

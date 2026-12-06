@@ -8,7 +8,31 @@ import {
   printBoxTable,
   printTable,
   timeUntil,
+  truncate,
 } from './format';
+
+describe('truncate', () => {
+  it('keeps text that exactly fits the column width (issue #21439)', () => {
+    expect(truncate('Hello', 5)).toBe('Hello');
+    expect(truncate('你好', 4)).toBe('你好');
+    // Mixed-width string whose display width is exactly the max.
+    expect(truncate('你a好b', 6)).toBe('你a好b');
+    // Astral (surrogate-pair) char fitting exactly.
+    expect(truncate('😀abc', 5)).toBe('😀abc');
+  });
+
+  it('truncates text that overflows the column width', () => {
+    expect(truncate('Hello!', 5)).toBe('Hell…');
+    expect(truncate('你好世界', 5)).toBe('你好…');
+    // Overflowed mixed-width string: the last wide char does not fit.
+    expect(truncate('你a好b', 5)).toBe('你a…');
+  });
+
+  it('returns short and empty strings untouched', () => {
+    expect(truncate('Hi', 5)).toBe('Hi');
+    expect(truncate('', 5)).toBe('');
+  });
+});
 
 describe('formatNumber', () => {
   it('should format numbers with commas', () => {
