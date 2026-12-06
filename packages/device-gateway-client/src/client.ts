@@ -123,6 +123,16 @@ export interface GatewayClientOptions {
   workspaceId?: string;
 }
 
+/**
+ * `tool_call_response` frames the device finished while its socket was mid-blip
+ * (Cloudflare moves the Durable Object ~hourly, back in ~2s). A naive
+ * fire-and-forget send drops them with no trace, so the server waits out its
+ * timeout and synthesizes `tool_result_missing` — the run then looks like the
+ * tool never returned (issue #24223). They are held and replayed once a live,
+ * authenticated socket exists.
+ */
+const PENDING_TOOL_CALL_RESPONSE_LIMIT = 200;
+
 export class GatewayClient extends EventEmitter {
   private ws: WebSocket | null = null;
   private tunnelHost: DeviceTunnelHost | null = null;
@@ -143,6 +153,12 @@ export class GatewayClient extends EventEmitter {
       resolve: (ack: Omit<ToolCallCompletionAckMessage, 'type'>) => void;
     }
   >();
+  /**
+   * `tool_call_response` frames awaiting a live socket, keyed by `requestId` (a
+   * resending tool produces a new requestId, so the key is unique per reply and
+   * an insertion-order map replays them in the order the device finished).
+   */
+  private pendingToolCallResponses = new Map<string, ToolCallResponseMessage>();
   private intentionalDisconnect = false;
   /**
    * When each socket abandoned mid-handshake was abandoned. Only such a socket
@@ -263,15 +279,50 @@ export class GatewayClient extends EventEmitter {
     // absence of later reconnect lines.
     this.logger.info('Intentional disconnect; auto-reconnect disabled');
     this.intentionalDisconnect = true;
+    // A permanent stop is not a blip: nobody is coming back for a queued tool
+    // reply, so drop them rather than holding them for a reconnect that will
+    // not happen.
+    this.pendingToolCallResponses.clear();
     this.cleanup();
     this.setStatus('disconnected');
   }
 
+  /**
+   * Reply to a `tool_call_request`. When the socket is mid-blip the frame is
+   * held and replayed once a live authenticated socket exists — silently
+   * dropping it (issue #24223) made the server synthesize `tool_result_missing`
+   * even though the device had finished the tool successfully.
+   */
   sendToolCallResponse(response: Omit<ToolCallResponseMessage, 'type'>): void {
-    this.sendMessage({
-      ...response,
-      type: 'tool_call_response',
-    });
+    const message: ToolCallResponseMessage = { ...response, type: 'tool_call_response' };
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.sendMessage(message);
+      return;
+    }
+    // Socket not OPEN — queue for replay after the (re)connection authenticates.
+    this.pendingToolCallResponses.set(response.requestId, message);
+    if (this.pendingToolCallResponses.size > PENDING_TOOL_CALL_RESPONSE_LIMIT) {
+      // Drop the oldest to bound memory; the server's timeout has long since
+      // passed for these, and a synthetic `tool_result_missing` is then the
+      // right answer anyway.
+      const oldestKey = this.pendingToolCallResponses.keys().next().value;
+      if (oldestKey !== undefined) this.pendingToolCallResponses.delete(oldestKey);
+    }
+    this.logger.warn(
+      `Socket not OPEN (readyState=${this.ws?.readyState ?? 'null'}), queueing tool_call_response for replay: requestId=${response.requestId} (queued=${this.pendingToolCallResponses.size})`,
+    );
+  }
+
+  /** Replay queued `tool_call_response` frames on the newly authenticated socket. */
+  private replayPendingToolCallResponses(): void {
+    if (this.pendingToolCallResponses.size === 0) return;
+    this.logger.info(
+      `Replaying ${this.pendingToolCallResponses.size} queued tool_call_response frame(s)`,
+    );
+    for (const message of this.pendingToolCallResponses.values()) {
+      this.sendMessage(message);
+    }
+    this.pendingToolCallResponses.clear();
   }
 
   sendMessageApiResponse(response: Omit<MessageApiResponseMessage, 'type'>): void {
@@ -478,6 +529,8 @@ export class GatewayClient extends EventEmitter {
           this.setStatus('connected');
           this.startHeartbeat();
           this.emit('connected');
+          // The socket is live: deliver anything a mid-blip reply queued.
+          this.replayPendingToolCallResponses();
           break;
         }
 
