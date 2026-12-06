@@ -1,8 +1,16 @@
 import { type FavoriteModel, favoriteModelKey } from '@lobechat/types';
 import { Center, cssVar, Flexbox, Icon, toast } from '@lobehub/ui';
 import { StarIcon } from 'lucide-react';
-import { type ComponentType, type FC } from 'react';
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentType,
+  type FC,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
@@ -111,6 +119,8 @@ export const List: FC<ListProps> = ({
     hasFavoritesTab,
     items: listItems,
     providers,
+    favoritesEmpty,
+    recommendedCount = 0,
   } = useBuildListItems(enabledList, {
     currentProvider: provider,
     favoriteModels,
@@ -242,19 +252,8 @@ export const List: FC<ListProps> = ({
           style={{ minHeight: 0 }}
           onScroll={handleListScroll}
         >
-          {inFavoritesTab && listItems.length === 0 && (
-            <Center
-              flex={1}
-              gap={8}
-              paddingInline={24}
-              style={{ color: cssVar.colorTextTertiary, textAlign: 'center' }}
-            >
-              <Icon icon={StarIcon} size={20} />
-              {t('ModelSwitchPanel.favoritesEmpty')}
-            </Center>
-          )}
           <MetaColumnsContext value={metaColumns}>
-            {listItems.map((item) => {
+            {listItems.flatMap((item, index) => {
               const itemKey = getListItemKey(item);
               const isActive =
                 (item.type === 'featured-model-item' &&
@@ -295,15 +294,34 @@ export const List: FC<ListProps> = ({
                   />
                 );
 
-              return isActive ? (
+              const row = isActive ? (
                 <div key={itemKey} ref={activeItemRef}>
                   {renderItem()}
                 </div>
               ) : (
                 renderItem(itemKey)
               );
+
+              // A flat sibling with its own key, so the rows around it keep their identity when a
+              // star moves a row across the line.
+              return inFavoritesTab && index > 0 && index === recommendedCount
+                ? [<div aria-hidden className={styles.groupDivider} key={'group-divider'} />, row]
+                : [row];
             })}
           </MetaColumnsContext>
+          {/* No star yet: the hint fills the tab, or follows the recommended rows above it. */}
+          {inFavoritesTab && favoritesEmpty && (
+            <Center
+              flex={recommendedCount === 0 ? 1 : 'none'}
+              gap={8}
+              paddingBlock={recommendedCount === 0 ? undefined : 16}
+              paddingInline={24}
+              style={{ color: cssVar.colorTextTertiary, textAlign: 'center' }}
+            >
+              <Icon icon={StarIcon} size={20} />
+              {t('ModelSwitchPanel.favoritesEmpty')}
+            </Center>
+          )}
         </Flexbox>
       </Flexbox>
     </Flexbox>
