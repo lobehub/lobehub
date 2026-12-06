@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { TRASH_EMPTY_BATCH_SIZE } from '@lobechat/const';
+import { TRASH_EMPTY_BATCH_SIZE, TRASH_PURGE_TIME_BUDGET_MS } from '@lobechat/const';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -112,6 +112,23 @@ afterEach(async () => {
   restoreRace.afterOwnerCheck = undefined;
   await serverDB.delete(users);
 });
+
+/**
+ * Run `fn` with a clock whose first read (the call taking its deadline) is now
+ * and every later read is a full time budget on, as if each root were slow.
+ */
+const withClockPastBudgetAfterFirstRead = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const start = Date.now();
+  let reads = 0;
+  const clock = vi
+    .spyOn(Date, 'now')
+    .mockImplementation(() => (reads++ === 0 ? start : start + TRASH_PURGE_TIME_BUDGET_MS));
+  try {
+    return await fn();
+  } finally {
+    clock.mockRestore();
+  }
+};
 
 describe('TrashService', () => {
   describe('topics', () => {
@@ -943,6 +960,40 @@ describe('TrashService', () => {
 
       const second = await service.emptyTrash();
       expect(second).toEqual({ blocked: 0, hasMore: false, purged: 3 });
+      expect(await serverDB.select().from(topics)).toHaveLength(0);
+    });
+
+    it('emptyTrash starts no root once its time budget is spent and says more remain', async () => {
+      const created = await Promise.all(
+        Array.from({ length: 3 }, (_, i) => topicModel.create({ title: `slow ${i}` })),
+      );
+      await service.trashTopics(created.map((t) => t.id));
+
+      // The first root takes the whole budget: the request ends after it
+      // instead of running into the function time limit with two more to go.
+      const first = await withClockPastBudgetAfterFirstRead(() => service.emptyTrash());
+      expect(first).toEqual({ blocked: 0, hasMore: true, purged: 1 });
+      expect((await service.countByType()).topic).toBe(2);
+
+      const second = await service.emptyTrash();
+      expect(second).toEqual({ blocked: 0, hasMore: false, purged: 2 });
+      expect(await serverDB.select().from(topics)).toHaveLength(0);
+    });
+
+    it('a sweep tick starts no root once its time budget is spent; the rest go next tick', async () => {
+      const created = await Promise.all(
+        Array.from({ length: 3 }, (_, i) => topicModel.create({ title: `expired ${i}` })),
+      );
+      await service.trashTopics(created.map((t) => t.id));
+      await serverDB.update(trashItems).set({ expiresAt: new Date(Date.now() - 1000) });
+
+      const first = await withClockPastBudgetAfterFirstRead(() =>
+        TrashService.sweepExpired(serverDB),
+      );
+      expect(first).toMatchObject({ failed: 0, purged: 1 });
+
+      const second = await TrashService.sweepExpired(serverDB);
+      expect(second).toMatchObject({ failed: 0, purged: 2 });
       expect(await serverDB.select().from(topics)).toHaveLength(0);
     });
 
