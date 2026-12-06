@@ -35,6 +35,7 @@
   "builtins.builtin-project.apiName.removeRunner": "移除运行设备",
   "builtins.builtin-project.apiName.reorderRunners": "调整运行设备顺序",
   "builtins.builtin-project.apiName.switchRunner": "切换运行设备",
+  "builtins.builtin-project.apiName.switchToPersonalDevice": "切换到我的设备",
   "builtins.builtin-project.apiName.updateEnvironment": "修改项目环境",
   "builtins.builtin-project.title": "项目",
   "builtins.claude-code.apiName.Agent": "运行子代理",
