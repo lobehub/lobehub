@@ -1,11 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseInlineSurface, readStreamingSurface } from './inlineSurface';
+import {
+  inlineFencesOf,
+  inlineSurfaceId,
+  parseInlineSurface,
+  parseInlineSurfaceId,
+  readStreamingSurface,
+} from './inlineSurface';
 
 const componentsOf = (operations: any[] | undefined) =>
   operations?.find((operation) => operation.updateComponents)?.updateComponents.components;
 
 describe('parseInlineSurface', () => {
+  it('reads a lone component as a one-component surface', () => {
+    const operations = parseInlineSurface(
+      '{"id":"root","component":"FollowUp","items":["Plan a half day","Find indoor play"]}',
+    );
+
+    expect(componentsOf(operations)).toEqual([
+      { component: 'FollowUp', id: 'root', items: ['Plan a half day', 'Find indoor play'] },
+    ]);
+  });
+
   it('wraps a bare component list into a surface', () => {
     const operations = parseInlineSurface('[{"id":"root","component":"Text","text":"hi"}]', {
       surfaceId: 'inline_a',
@@ -83,5 +99,40 @@ describe('readStreamingSurface', () => {
   it('has nothing to draw before the first component names itself', () => {
     expect(candidates('[{"id":"ro')).toEqual([]);
     expect(candidates('not json')).toEqual([]);
+  });
+});
+
+describe('inline surface ids', () => {
+  it('round-trips a message id that has underscores of its own', () => {
+    const id = inlineSurfaceId('msg_a_b', 2);
+
+    expect(id).toBe('inline_msg_a_b_2');
+    expect(parseInlineSurfaceId(id)).toEqual({ index: 2, messageId: 'msg_a_b' });
+  });
+
+  it.each(['card_1', 'inline_', 'inline_msg', 'inline_msg_x'])('rejects %s', (id) => {
+    expect(parseInlineSurfaceId(id)).toBeUndefined();
+  });
+});
+
+describe('inlineFencesOf', () => {
+  it('lists the a2ui fences of a message in order, with their bodies and variants', () => {
+    const content = [
+      'Intro',
+      '```a2ui card',
+      '[{"id":"root","component":"Text","text":"a"}]',
+      '```',
+      '```json',
+      '{"x":1}',
+      '```',
+      '```a2ui',
+      '[{"id":"root","component":"Text","text":"b"}]',
+      '```',
+    ].join('\n');
+
+    expect(inlineFencesOf(content)).toEqual([
+      { body: '[{"id":"root","component":"Text","text":"a"}]', variant: 'card' },
+      { body: '[{"id":"root","component":"Text","text":"b"}]', variant: 'flat' },
+    ]);
   });
 });

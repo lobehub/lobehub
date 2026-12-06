@@ -1,7 +1,12 @@
 import { actionToMessage } from '@lobehub/a2ui/action';
 import { describe, expect, it } from 'vitest';
 
-import { cardActionCopyText, findCardSurface, readCardAction } from './cardAction';
+import {
+  cardActionCopyText,
+  findCardSurface,
+  findSurfaceActionMessage,
+  readCardAction,
+} from './cardAction';
 
 const surface = {
   operations: [
@@ -96,5 +101,93 @@ describe('findCardSurface', () => {
       ),
     ).toBe(latest.pluginState.surface);
     expect(findCardSurface([first], 'missing')).toBeUndefined();
+  });
+});
+
+describe('inline cards', () => {
+  const form = JSON.stringify({
+    components: [
+      { children: ['name', 'send'], component: 'Column', id: 'root' },
+      { component: 'TextField', id: 'name', label: 'Name', value: { '@path': '/name' } },
+      {
+        action: { event: { context: { name: { '@path': '/name' } }, name: 'submit' } },
+        child: 'send_label',
+        component: 'Button',
+        id: 'send',
+      },
+      { component: 'Text', id: 'send_label', text: 'Send' },
+    ],
+    data: { name: '' },
+  });
+  const assistant = {
+    content: ['Fill this in:', '```a2ui card', form, '```'].join('\n'),
+    id: 'msg_reply_1',
+    role: 'assistant',
+  } as any;
+  const surfaceId = 'inline_msg_reply_1_0';
+  const sent = actionToMessage(
+    { context: { name: 'Ada' }, name: 'submit', surfaceId } as any,
+    { surfaceId } as any,
+  );
+
+  it('finds the card a fence drew, so submitted values read under its labels', () => {
+    const record = findCardSurface([assistant], surfaceId);
+
+    expect(record?.surfaceId).toBe(surfaceId);
+    expect(readCardAction(sent, record)?.fields).toEqual([
+      { key: 'name', label: 'Name', value: 'Ada' },
+    ]);
+  });
+
+  it('reads the title of a card that has a heading', async () => {
+    const { validateSurface } = await import('@lobehub/a2ui/validate');
+    const titled = JSON.stringify({
+      components: [
+        { children: ['head', 'name'], component: 'Column', id: 'root' },
+        { component: 'Heading', id: 'head', text: 'Trip preferences' },
+        { component: 'TextField', id: 'name', label: 'Name', value: { '@path': '/name' } },
+      ],
+      data: { name: '' },
+    });
+    const reply = {
+      content: ['```a2ui card', titled, '```'].join('\n'),
+      id: 'msg_titled',
+      role: 'assistant',
+    } as any;
+    const id = 'inline_msg_titled_0';
+    const drawn = validateSurface(
+      (
+        await import('@/features/Conversation/Markdown/plugins/LobeA2ui/inlineSurface')
+      ).parseInlineSurface(titled, {
+        lenient: true,
+        surfaceId: id,
+      })!,
+    );
+    if (!drawn.ok) throw new Error(drawn.errors.join('; '));
+    const message = actionToMessage(
+      { context: { name: 'Ada' }, name: 'submit', surfaceId: id } as any,
+      drawn.record,
+    );
+
+    expect(readCardAction(message, findCardSurface([reply], id))?.title).toBe('Trip preferences');
+  });
+
+  it('returns the same record while the message is unchanged', () => {
+    expect(findCardSurface([assistant], surfaceId)).toBe(findCardSurface([assistant], surfaceId));
+  });
+
+  it.each([
+    ['a fence the message does not have', 'inline_msg_reply_1_1'],
+    ['a message not in the conversation', 'inline_msg_other_0'],
+  ])('is undefined for %s', (_, id) => {
+    expect(findCardSurface([assistant], id)).toBeUndefined();
+  });
+
+  it('finds the message that submitted a card, and only for that card', () => {
+    const messages = [assistant, { content: sent, id: 'msg_user_2', role: 'user' }] as any;
+
+    expect(findSurfaceActionMessage(messages, surfaceId)).toBe(sent);
+    expect(findSurfaceActionMessage(messages, 'inline_msg_reply_1_1')).toBeUndefined();
+    expect(findSurfaceActionMessage([assistant], surfaceId)).toBeUndefined();
   });
 });
