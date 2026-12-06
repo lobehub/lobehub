@@ -64,6 +64,19 @@ export const generationBatchRouter = router({
       return deletedBatch;
     }),
 
+  /** Newest batches across every topic of the current space, one page at a time. */
+  listRecentBatches: generationBatchProcedure
+    .input(
+      z.object({
+        cursor: z.object({ createdAt: z.coerce.date(), id: z.string() }).optional(),
+        limit: z.number().int().min(1).max(100).default(30),
+        type: z.enum(['image', 'music', 'video']).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      return ctx.generationBatchModel.queryRecentWithGenerations(input);
+    }),
+
   getGenerationBatches: generationBatchProcedure
     .input(z.object({ topicId: z.string(), type: z.enum(['image', 'music', 'video']).optional() }))
     .query(async ({ ctx, input }) => {
