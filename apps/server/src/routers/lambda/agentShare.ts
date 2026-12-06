@@ -19,7 +19,7 @@ import { AgentShareProfileModel } from '@/database/models/agentShareProfile';
 import { FileModel } from '@/database/models/file';
 import { RbacModel } from '@/database/models/rbac';
 import { TopicModel } from '@/database/models/topic';
-import { agents, users } from '@/database/schemas';
+import { AGENT_SHARE_TIP_STYLES, agents, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -111,6 +111,8 @@ export const agentShareConfigSchema = z
       .optional(),
     /** Shows visitors the entry to tip the share; see `AgentShareConfig.tipsEnabled`. */
     tipsEnabled: z.boolean().optional(),
+    /** How the tip entry speaks to visitors; see `AgentShareConfig.tipStyle`. */
+    tipStyle: z.enum(AGENT_SHARE_TIP_STYLES).optional(),
     /**
      * At most one entry per identifier: two entries for the same tool would
      * make the effective grant depend on the merge rule in
