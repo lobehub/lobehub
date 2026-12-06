@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONTEXT_REPLAY_TTL_SECONDS } from './contextReplay';
 import { redisService } from './index';
 
-const getRedisServiceClient = vi.hoisted(() => vi.fn());
-vi.mock('./client', () => ({ getRedisServiceClient }));
+const getPatientRedisServiceClient = vi.hoisted(() => vi.fn());
+vi.mock('./client', () => ({ getPatientRedisServiceClient }));
+const redisConfig = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/envs/redis', () => ({ getRedisConfig: () => redisConfig }));
 
 const createFakeRedis = () => {
   const values = new Map<string, string>();
@@ -54,12 +56,13 @@ describe('redisService.contextReplay', () => {
 
   beforeEach(() => {
     redis = createFakeRedis();
-    getRedisServiceClient.mockResolvedValue(redis);
+    getPatientRedisServiceClient.mockResolvedValue(redis);
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    getRedisServiceClient.mockReset();
+    getPatientRedisServiceClient.mockReset();
+    redisConfig.enabled = false;
   });
 
   it('keeps the first committed snapshot of an invocation', async () => {
@@ -95,7 +98,7 @@ describe('redisService.contextReplay', () => {
 
   it('falls back to process memory that expires when Redis is unavailable', async () => {
     vi.useFakeTimers();
-    getRedisServiceClient.mockResolvedValue(null);
+    getPatientRedisServiceClient.mockResolvedValue(null);
 
     await redisService.contextReplay.commit('user-1', snapshot('msg-local', 'local'));
     expect(
@@ -135,6 +138,15 @@ describe('redisService.contextReplay', () => {
     expect(read).toEqual({ snapshots: {}, storeFailed: true });
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('reports a read that could not reach an enabled Redis', async () => {
+    redisConfig.enabled = true;
+    getPatientRedisServiceClient.mockResolvedValue(null);
+
+    const read = await redisService.contextReplay.getMany('user-1', ['msg-unreachable']);
+
+    expect(read).toEqual({ snapshots: {}, storeFailed: true });
   });
 
   it('retries a failed commit once so other instances can read it', async () => {
