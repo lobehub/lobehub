@@ -30,6 +30,12 @@ const formatRunner = (runner: ProjectToolRunner, index: number) => {
 const formatRunners = (runners: ProjectToolRunner[]) =>
   ['Runners, in priority order:', ...runners.map(formatRunner)].join('\n');
 
+const formatDeviceOwner = (device: ProjectToolDevice) => {
+  if (device.ownedByCaller === undefined) return '';
+  if (device.ownedByCaller) return " · the user's own device";
+  return ` · another member's device${device.ownerName ? ` (owner: ${device.ownerName})` : ''}`;
+};
+
 const formatDevices = (devices: ProjectToolDevice[]) =>
   devices.length === 0
     ? 'No devices are connected to this account or workspace.'
@@ -37,7 +43,7 @@ const formatDevices = (devices: ProjectToolDevice[]) =>
         'Devices that can be added as runners:',
         ...devices.map(
           (device) =>
-            `- ${device.deviceId} · ${device.name}${device.platform ? ` (${device.platform})` : ''} · ${device.online ? 'online' : 'offline'}`,
+            `- ${device.deviceId} · ${device.name}${device.platform ? ` (${device.platform})` : ''} · ${device.online ? 'online' : 'offline'}${formatDeviceOwner(device)}`,
         ),
       ].join('\n');
 

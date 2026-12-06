@@ -16,6 +16,23 @@ import {
   type RemoteExecCliOptions,
 } from './remoteExec';
 
+/**
+ * Whose machine a listed device is: `you` for the caller's own (every personal
+ * row, and workspace rows they enrolled or shared), otherwise `member: <name>` for
+ * the enrolling member. Workspace pools include colleagues' public devices, so without this
+ * an agent reading the table cannot tell "my computer" from someone else's.
+ */
+export const deviceOwner = (d: {
+  enroller?: { fullName?: string | null; username?: string | null } | null;
+  ownedByCaller?: boolean;
+  scope?: string;
+}): string => {
+  if (d.ownedByCaller ?? d.scope !== 'workspace') return 'you';
+  // Prefixed so a member whose display name is "you" never reads as the caller.
+  const name = d.enroller?.fullName || d.enroller?.username;
+  return name ? `member: ${name}` : 'member';
+};
+
 export function registerDeviceCommand(program: Command) {
   const device = program.command('device').description('Manage connected devices');
 
@@ -53,7 +70,9 @@ export function registerDeviceCommand(program: Command) {
         d.deviceId || '',
         d.hostname || '',
         d.platform || '',
-        ...(hasWorkspaceRows ? [d.scope === 'workspace' ? 'workspace' : 'personal'] : []),
+        ...(hasWorkspaceRows
+          ? [d.scope === 'workspace' ? 'workspace' : 'personal', deviceOwner(d)]
+          : []),
         d.online ? pc.green('online') : pc.dim('offline'),
         d.lastSeen ? timeAgo(d.lastSeen) : '',
       ]);
@@ -62,7 +81,7 @@ export function registerDeviceCommand(program: Command) {
         'DEVICE ID',
         'HOSTNAME',
         'PLATFORM',
-        ...(hasWorkspaceRows ? ['SCOPE'] : []),
+        ...(hasWorkspaceRows ? ['SCOPE', 'OWNER'] : []),
         'STATUS',
         'CONNECTED',
       ]);

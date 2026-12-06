@@ -151,6 +151,8 @@ export const createProjectToolService = (
           deviceId: device.deviceId,
           name: device.friendlyName || device.hostname || device.deviceId,
           online: device.online,
+          ownedByCaller: device.ownedByCaller,
+          ownerName: device.ownerName,
           platform: device.platform,
         })),
         runners,

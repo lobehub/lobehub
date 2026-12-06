@@ -37,6 +37,10 @@ export interface ProjectToolDevice {
   deviceId: string;
   name: string;
   online: boolean;
+  /** True for the user's own device, false for another member's; unset when unresolved. */
+  ownedByCaller?: boolean;
+  /** The owning member's display name when `ownedByCaller` is false. */
+  ownerName?: string | null;
   platform?: string | null;
 }
 
