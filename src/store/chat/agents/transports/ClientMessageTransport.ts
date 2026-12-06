@@ -114,15 +114,36 @@ export class ClientMessageTransport implements MessageTransport {
     await this.get().optimisticDeleteMessage(id, { operationId: this.operationId });
   }
 
-  async findById(id: string): Promise<RuntimeMessageRef | undefined> {
-    for (const message of this.getMessages()) {
+  private findMessageById(
+    messages: { id: string; children?: { id: string }[] }[],
+    id: string,
+  ): { id: string; children?: { id: string }[] } | undefined {
+    for (const message of messages) {
       if (message.id === id) return message;
 
-      const compressedMessage = message.compressedMessages?.find((item) => item.id === id);
-      if (compressedMessage) return compressedMessage;
+      // compressedMessages holds the folded members of a compaction group; an
+      // assistantGroup member in turn nests the original assistant rows on its
+      // own `children`, so descend through both — #24167.
+      const compressedMessages = (message as UIChatMessage).compressedMessages;
+      if (compressedMessages?.length) {
+        const found = this.findMessageById(compressedMessages, id);
+        if (found) return found;
+      }
+
+      // assistantGroup virtual nodes hold the original assistant rows on
+      // `children`; the compression executor can forward a member id of such a
+      // group as the next call's parent message — #24167.
+      if (message.children?.length) {
+        const child = this.findMessageById(message.children, id);
+        if (child) return child;
+      }
     }
 
     return undefined;
+  }
+
+  async findById(id: string): Promise<RuntimeMessageRef | undefined> {
+    return this.findMessageById(this.getMessages(), id) as RuntimeMessageRef | undefined;
   }
 
   async getToolMessage(id: string): Promise<RuntimeToolMessage | undefined> {
