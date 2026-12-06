@@ -15,6 +15,8 @@ describe('buildInboxInvite', () => {
     expect(text).toContain('Authorization: Bearer <key>`): lb-secret');
     expect(text).toContain('GET https://app.lobehub.com/api/v1/agent/inbox/runs');
     expect(text).toContain('POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/reply');
+    expect(text).toContain('POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/typing');
+    expect(text).toContain('POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/decline');
     expect(text).toContain('It expires on 2027-01-04.');
   });
 

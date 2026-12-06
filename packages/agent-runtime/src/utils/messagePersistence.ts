@@ -7,8 +7,9 @@
  * but is deliberately never written as a `role: 'user'` row (so it has a falsy
  * `id`). Ops carrying such a message keep their full working set in Redis
  * instead of being stripped + rehydrated from the DB, which would silently drop
- * the prompt — see `AgentStateManager.serializeStateForPersist` and
- * `AgentRuntimeService.rehydrateStateMessagesFromDB`.
+ * the prompt. The server's state persistence (`AgentStateManager`), its step
+ * entry read (`queryStepEntryMessages`) and the tool batch executor's skipped
+ * re-read must agree on this test, so all three share this one definition.
  */
 export const hasNonPersistedMessage = (messages: unknown): boolean =>
   Array.isArray(messages) &&

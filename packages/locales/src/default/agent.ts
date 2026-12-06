@@ -1154,6 +1154,11 @@ export default {
     'Turning it off only hides the button. Tips already given keep paying for visitor runs.',
   'share.settings.tips.purgeForfeit':
     'This agent still holds {{amount}} in visitor tips. Deleting it permanently forfeits them, and they can’t be refunded.',
+  'share.settings.tips.style': 'Tip style',
+  'share.settings.tips.style.formal': 'Formal',
+  'share.settings.tips.style.playful': 'Playful',
+  'share.settings.tips.styleHint':
+    'Playful lets visitors treat the agent to a coffee or a cake. Formal shows the amounts alone, for an agent used for work.',
   'share.settings.tips.title': 'Visitor tips',
   'share.settings.title': 'Share agent',
   'share.settings.tools.autoGranted': 'Open automatically because it’s turned on in this agent',
@@ -1313,7 +1318,20 @@ export default {
     'The creator has turned on topic access and may read the messages in your topics.',
   'share.visitor.profile.terms.visibilityPrivate': 'Only you can see your topics.',
   'share.visitor.tip.action': 'Tip',
-  'share.visitor.tip.amountRange': 'Enter a whole amount from {{min}} to {{max}}.',
+  'share.visitor.tip.amountRangeCents':
+    'Enter an amount from {{min}} to {{max}}, with up to two decimals.',
+  'share.visitor.tip.bindCard.action': 'Add a card to tip',
+  'share.visitor.tip.bindCard.desc':
+    'Add a card to tip this agent. Tips are charged to your card right away, with no extra checkout.',
+  'share.visitor.tip.bindCard.descRefused':
+    'This agent has used up its funds for visitor replies. Add a card to tip it, and your message runs again once the tip arrives.',
+  'share.visitor.tip.bindCard.failed': 'Couldn’t open the card page. Please try again.',
+  'share.visitor.tip.charge.error': 'Couldn’t complete your tip. Please try again.',
+  'share.visitor.tip.charge.failed': 'Your card was declined. Update your card and try again.',
+  'share.visitor.tip.charge.preview': '{{amount}} will be charged to {{method}}',
+  'share.visitor.tip.charge.requiresAction':
+    'Your bank wants to verify this payment, which can’t be done here. Update your card or add another one.',
+  'share.visitor.tip.charge.updateCard': 'Update card',
   'share.visitor.tip.checkoutFailed': 'Couldn’t open the payment page. Please try again.',
   'share.visitor.tip.confirmFailed':
     'We couldn’t confirm your tip yet. If it doesn’t show up soon, contact support.',
@@ -1329,6 +1347,9 @@ export default {
   'share.visitor.tip.thanks': 'Thanks for your tip! The agent can keep replying to visitors.',
   'share.visitor.tip.tipped': 'You’ve tipped {{amount}} so far',
   'share.visitor.tip.title': 'Tip this agent',
+  'share.visitor.tip.treat.cake': '🍰 Cake',
+  'share.visitor.tip.treat.coffee': '☕ Coffee',
+  'share.visitor.tip.treat.gift': '🎁 Gift',
   'share.visitor.tip.unavailable': 'This agent isn’t accepting tips right now.',
   'share.visitor.topBar.home': 'Go to my LobeHub',
   'share.visitor.upload.creatorStorageBlocked':

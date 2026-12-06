@@ -20,7 +20,10 @@ import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { AiAgentService } from '@/server/services/aiAgent';
-import { readFollowUpMode } from '@/server/services/aiAgent/steerQueue/followUpMode';
+import {
+  createFollowUpModeResolver,
+  headEntryFollowUpMode,
+} from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
 import {
   renewHeteroSteers,
   returnHeteroSteer,
@@ -765,8 +768,9 @@ export const heteroRouter = router({
         : undefined;
 
       if (scope) await renewHeteroSteers(operationId);
-      // Queue mode leaves the follow-ups to the run end; read once per poll.
-      const followUpMode = scope ? await readFollowUpMode(ctx.serverDB, ctx.userId) : undefined;
+      // A follow-up sent in Queue mode is left to the run end, with what follows
+      // it; the owner's setting, for one sent without its own, is read once per poll.
+      const resolveMode = createFollowUpModeResolver(ctx.serverDB, ctx.userId);
 
       const deadline = Date.now() + blockMs;
       for (;;) {
@@ -781,12 +785,18 @@ export const heteroRouter = router({
           const control = await takeHeteroControl(operationId);
           if (control) return answer(null, control);
         }
-        if (scope && followUpMode !== 'queue' && !holdSteer) {
+        // A head sent in Queue mode waits for the run end: the queue is left
+        // untouched. One the waiting list does not show (a delivery that lapsed
+        // back) follows the setting, as before.
+        const head =
+          scope && !holdSteer ? await headEntryFollowUpMode(scope, operationId) : undefined;
+        if (scope && !holdSteer && (await resolveMode(head ?? 'setting')) === 'steer') {
           const message = await takeHeteroSteer(storeCtx, {
             acceptsImageAttachments,
             acceptsImages,
             agentId: operation.agentId,
             operationId,
+            resolveMode,
             scope,
           });
           if (message) return answer(message);

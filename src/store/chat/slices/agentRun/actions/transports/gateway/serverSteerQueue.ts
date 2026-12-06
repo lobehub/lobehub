@@ -147,6 +147,7 @@ const appendWithRetry = async (
           editorData: message.editorData,
           filesPreview: message.filesPreview as Record<string, any>[] | undefined,
         },
+        followUpMode: message?.followUpMode,
         id,
         request,
       });
@@ -515,6 +516,7 @@ export const restoreServerQueuedMessages = async (
         filesPreview: entry.filesPreview as unknown as QueuedFile[],
       }),
       ...(entry.fileIds?.length && { files: entry.fileIds }),
+      ...(entry.followUpMode && { followUpMode: entry.followUpMode }),
       id: entry.id,
       interruptMode: 'soft',
       serverDelivery: 'server',

@@ -109,6 +109,21 @@ export const ProjectManifest: BuiltinToolManifest = {
         type: 'object',
       },
     },
+    {
+      description:
+        "Move only this conversation to a folder on the user's own personal device (a device listRunners marks as personal, not shared into the workspace). The project's runners do not change and no other member or conversation can use the device. Takes effect when the next turn starts, in a fresh session. Use switchRunner to move back to a project runner.",
+      humanIntervention: 'required',
+      name: ProjectApiName.switchToPersonalDevice,
+      parameters: {
+        additionalProperties: false,
+        properties: {
+          deviceId: { description: 'A personal device id from listRunners.', type: 'string' },
+          path: { description: 'Absolute path of the folder on the device.', type: 'string' },
+        },
+        required: ['deviceId', 'path'],
+        type: 'object',
+      },
+    },
   ],
   identifier: ProjectIdentifier,
   meta: {

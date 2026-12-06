@@ -73,6 +73,7 @@ import { flagQueuedMessagesOnRunStart, syncQueuedMessagesFlag } from './queuedMe
 import { watchQuietRun } from './quietRunWatch';
 import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMetadata';
 import { isCompletedRuntimeEnd } from './runtimeEndReason';
+import { handoffCreatedTopic } from './seedNewTopicMessages';
 import * as serverSteerQueue from './serverSteerQueue';
 import { isRunOverByMarker } from './silentEndMarker';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
@@ -1033,19 +1034,33 @@ export class GatewayActionImpl {
       console.error('[Gateway] onMessageAccepted callback failed:', error);
     }
 
+    // Keep execution identity separate from the conversation bucket that owns
+    // the streamed messages, and pivot `thread_..._new` onto the persisted thread.
+    const resolveThread = <T extends ConversationContext>(context: T): T =>
+      result.createdThreadId
+        ? { ...context, isNew: false, threadId: result.createdThreadId }
+        : context;
+    const resolvedExecutionContext = resolveThread({
+      ...executionContext,
+      topicId: result.topicId,
+    });
+    const resolvedMessageContext = resolveThread({ ...messageContext, topicId: result.topicId });
+    this.#get().moveVoiceMessages(messageContext, resolvedMessageContext);
+
     if (isCreateNewTopic && result.topicId) {
-      try {
-        await onTopicCreated?.(result.topicId);
-      } catch (error) {
-        console.error('[Gateway] onTopicCreated callback failed:', error);
-      }
+      await handoffCreatedTopic(this.#get, {
+        clientIds,
+        onTopicCreated,
+        parentOperationId,
+        resolvedMessageContext,
+        result,
+        sourceContext: messageContext,
+      });
     }
 
     let hasInterruptedAfterPersistence = false;
-    // Owner-scoped late interrupt, resolved to whether the server confirmed it.
     let lateInterruptConfirmed: Promise<boolean> | undefined;
-    // The fire-and-forget sidebar refetch below; it may install the server's
-    // `running` row after the interrupt has already been confirmed.
+    // The fire-and-forget sidebar refetch below may install a `running` row after stop settles.
     let topicRefresh: Promise<void> | undefined;
     const interruptIfCancelledAfterPersistence = () => {
       if (!abortSignal?.aborted) return false;
@@ -1078,22 +1093,6 @@ export class GatewayActionImpl {
       return true;
     };
     let cancelledAfterPersistence = interruptIfCancelledAfterPersistence();
-
-    // Keep execution identity separate from the conversation bucket that owns
-    // the streamed messages. They differ for callAgent/sub-agent runs.
-    // Pivot the optimistic `thread_..._new` bucket onto the persisted thread the
-    // server just created: with `threadId` set, `messageMapKey` ignores `isNew`
-    // and both contexts resolve to the real thread key.
-    const resolveThread = <T extends ConversationContext>(context: T): T =>
-      result.createdThreadId
-        ? { ...context, isNew: false, threadId: result.createdThreadId }
-        : context;
-    const resolvedExecutionContext = resolveThread({
-      ...executionContext,
-      topicId: result.topicId,
-    });
-    const resolvedMessageContext = resolveThread({ ...messageContext, topicId: result.topicId });
-    this.#get().moveVoiceMessages(messageContext, resolvedMessageContext);
 
     if (precreatedResult) {
       // V2 resolves the intervention before returning this continuation. Apply

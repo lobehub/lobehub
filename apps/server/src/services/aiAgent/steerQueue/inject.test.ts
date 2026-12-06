@@ -221,6 +221,23 @@ describe('injectQueuedFollowUp', () => {
     );
   });
 
+  it('stops at a follow-up sent to queue (Cmd/Ctrl+Enter): it and the rest wait for the run end', async () => {
+    const held = [
+      { ...followUp('later', 2), followUpMode: 'queue' as const },
+      followUp('after', 3),
+    ];
+    mocks.drain.mockResolvedValue([followUp('plain', 1), ...held]);
+
+    await expect(inject()).resolves.toEqual({ messageId: 'msg-steer' });
+
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ content: 'plain' }));
+    expect(mocks.settle).toHaveBeenCalledWith(
+      scope,
+      expect.any(String),
+      held.map((e) => e.id),
+    );
+  });
+
   it('joins an agent’s follow-up under that agent, and leaves another author’s for later', async () => {
     const writer = { agentId: 'agt-writer', hop: 1, topicId: 'tpc-writer' };
     const fromWriter = [

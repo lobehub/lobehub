@@ -244,6 +244,36 @@ end
 return count
 `;
 
+/**
+ * The entries a run would take, in the order a drain would take them, read
+ * without taking them: those in a lapsed batch first (a drain returns them to
+ * the head of the queue, unbound — a join-only entry only for its own run),
+ * then the waiting ones bound to it or to nobody.
+ *
+ * KEYS[1] = queue; KEYS[2] = drained batches; ARGV[1] = operation id;
+ * ARGV[2] = now ms.
+ */
+const PEEK_SCRIPT = `${LUA_HELPERS}
+local items = {}
+for _, batch in ipairs(redis.call('HVALS', KEYS[2])) do
+  local expiry, batchItems = splitBatch(batch)
+  if expiry <= tonumber(ARGV[2]) then
+    -- Returned to the front one batch after another: a later batch lands ahead.
+    local front = {}
+    for _, item in ipairs(batchItems) do
+      local _, behind = header(item)
+      if not held(behind) or takes(item, ARGV[1]) then table.insert(front, item) end
+    end
+    for _, item in ipairs(items) do table.insert(front, item) end
+    items = front
+  end
+end
+for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
+  if takes(item, ARGV[1]) then table.insert(items, item) end
+end
+return items
+`;
+
 /** KEYS[1] = queue; ARGV[1] = entry id. Returns 1 when this call removed it. */
 const REMOVE_SCRIPT = `${LUA_HELPERS}
 for _, item in ipairs(redis.call('LRANGE', KEYS[1], 0, -1)) do
@@ -634,6 +664,26 @@ export const steerQueue = {
     return Number(
       await redis.eval<number>(
         LENGTH_SCRIPT,
+        2,
+        keyOf(scope),
+        drainedKeyOf(scope),
+        operationId,
+        Date.now(),
+      ),
+    );
+  },
+
+  /**
+   * The entries `operationId` would take, in the order a drain would take
+   * them (a lapsed batch's first), without taking them; `[]` without Redis.
+   */
+  async peek<T extends SteerQueueEntry>(scope: SteerQueueScope, operationId: string): Promise<T[]> {
+    const redis = await getClient();
+    if (!redis) return [];
+
+    return parseEntries<T>(
+      await redis.eval<unknown>(
+        PEEK_SCRIPT,
         2,
         keyOf(scope),
         drainedKeyOf(scope),

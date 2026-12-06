@@ -448,6 +448,15 @@ describe('AgentShareModel', () => {
       ).resolves.toMatchObject({ tipsEnabled: false });
     });
 
+    it('keeps the tip style the owner picks, absent until then', async () => {
+      await agentShareModel.create(agentId);
+      expect((await agentShareModel.getByAgentId(agentId))?.shareConfig.tipStyle).toBeUndefined();
+
+      await agentShareModel.updateConfig(agentId, { tipStyle: 'formal' });
+
+      expect((await agentShareModel.getByAgentId(agentId))?.shareConfig.tipStyle).toBe('formal');
+    });
+
     it('reads and updates the complete config', async () => {
       await agentShareModel.create(agentId);
       const config: AgentShareConfig = {

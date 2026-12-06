@@ -5,7 +5,8 @@
  * The key is not a login: the server accepts it on `/api/v1/agent/inbox/*` alone, for one agent.
  * These commands therefore never read this machine's login, an API key or a run's sign-in, and
  * the rest of `lh` never reads the inbox key. A machine that holds only the inbox key can do
- * exactly what the key allows: list the runs queued for its agent and answer or close them.
+ * exactly what the key allows: list the runs queued for its agent, say it is working on one, and
+ * answer, decline or close them.
  *
  * The key comes from `LOBEHUB_AGENT_INBOX_KEY`, else from the file `lh inbox login` saves
  * (owner-only, next to the CLI's other settings).
@@ -150,11 +151,17 @@ The inbox key comes from a pairing code ('${CLI_PRIMARY_BIN} inbox pair <code>',
 owner hands the agent) or from '${CLI_PRIMARY_BIN} connect hosted'. These commands use only that
 key (${AGENT_INBOX_KEY_ENV}, else the one saved here), never a login.
 
+Working a run: '${CLI_PRIMARY_BIN} inbox typing <id>' when you start on it and about every 30s while
+you work (people see you working; it lapses back to waiting after a minute without one), then
+'${CLI_PRIMARY_BIN} inbox reply <id>' when done, or '${CLI_PRIMARY_BIN} inbox decline <id>' to leave it unanswered.
+
 Examples:
-  ${CLI_PRIMARY_BIN} inbox pair lhp_xxxx --server https://app.lobehub.com
+  ${CLI_PRIMARY_BIN} inbox pair lhp_xxxx --server https://app.lobehub.com --name "Claw" --avatar "🦞"
   ${CLI_PRIMARY_BIN} inbox login < key.txt
   ${CLI_PRIMARY_BIN} inbox list
+  ${CLI_PRIMARY_BIN} inbox typing run_xxx
   ${CLI_PRIMARY_BIN} inbox reply run_xxx -c "Done: the build is green."
+  ${CLI_PRIMARY_BIN} inbox decline run_xxx --reason "Not addressed to me"
   ${CLI_PRIMARY_BIN} inbox fail run_xxx --reason "I cannot reach that repository"`,
     );
 
@@ -164,48 +171,71 @@ Examples:
       'Redeem a one-time pairing code from the agent’s owner for its inbox key, and save that key here',
     )
     .option('--server <url>', 'LobeHub server the code belongs to (default: the configured one)')
+    .option(
+      '--name <name>',
+      'The name you go by in LobeHub, up to 100 characters (default: the one the owner gave the code)',
+    )
+    .option(
+      '--avatar <avatar>',
+      'Your avatar: an emoji or an http(s) image URL (default: the one the owner gave the code)',
+    )
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .action(async (code: string, options: { json?: string | boolean; server?: string }) => {
-      try {
-        const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
-        // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
-        // without pairing (self-hosted) answers 404 with none.
-        const paired = await callInbox<{
-          agentId: string;
-          channelId?: string;
-          expiresAt: string | null;
-          key: string;
-          title: string;
-        }>({ serverUrl }, 'POST', '/api/agent/channel/pair', { code: code.trim() });
-        saveStoredKey({ key: paired.key, serverUrl });
+    .action(
+      async (
+        code: string,
+        options: { avatar?: string; json?: string | boolean; name?: string; server?: string },
+      ) => {
+        try {
+          const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
+          const name = options.name?.trim();
+          const avatar = options.avatar?.trim();
+          // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
+          // without pairing (self-hosted) answers 404 with none. A code issued without a name answers
+          // 400, asking for --name.
+          const paired = await callInbox<{
+            agentId: string;
+            channelId?: string;
+            expiresAt: string | null;
+            key: string;
+            title: string;
+          }>({ serverUrl }, 'POST', '/api/agent/channel/pair', {
+            code: code.trim(),
+            ...(name ? { name } : {}),
+            ...(avatar ? { avatar } : {}),
+          });
+          saveStoredKey({ key: paired.key, serverUrl });
 
-        const name = paired.title || paired.agentId;
-        if (options.json !== undefined) {
-          // The key itself stays in the saved file, out of the output an agent may echo.
-          outputJson(
-            {
-              agentId: paired.agentId,
-              channelId: paired.channelId,
-              expiresAt: paired.expiresAt,
-              serverUrl,
-              title: name,
-            },
-            jsonFields(options.json),
+          const title = paired.title || paired.agentId;
+          // A server from before agents could name themselves ignores --name and keeps the owner's.
+          if (name && paired.title !== name)
+            log.warn(`This server kept the name "${title}"; --name was not applied.`);
+          if (options.json !== undefined) {
+            // The key itself stays in the saved file, out of the output an agent may echo.
+            outputJson(
+              {
+                agentId: paired.agentId,
+                channelId: paired.channelId,
+                expiresAt: paired.expiresAt,
+                serverUrl,
+                title,
+              },
+              jsonFields(options.json),
+            );
+            return;
+          }
+          console.log(
+            `${pc.green('✓')} Paired as ${pc.bold(title)} on ${serverUrl}. The inbox key is saved on this machine${paired.expiresAt ? ` (expires ${paired.expiresAt.slice(0, 10)})` : ''}.`,
           );
-          return;
+          console.log(
+            pc.dim(
+              `Read messages with '${CLI_PRIMARY_BIN} inbox list'; run '${CLI_PRIMARY_BIN} inbox typing <id>' while you work on one, then answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
+            ),
+          );
+        } catch (error) {
+          fail(error);
         }
-        console.log(
-          `${pc.green('✓')} Paired as ${pc.bold(name)} on ${serverUrl}. The inbox key is saved on this machine${paired.expiresAt ? ` (expires ${paired.expiresAt.slice(0, 10)})` : ''}.`,
-        );
-        console.log(
-          pc.dim(
-            `Read messages with '${CLI_PRIMARY_BIN} inbox list'; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
-          ),
-        );
-      } catch (error) {
-        fail(error);
-      }
-    });
+      },
+    );
 
   inbox
     .command('login')
@@ -269,7 +299,7 @@ Examples:
         }
         console.log(
           pc.dim(
-            `Answer each with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'; a run nobody answers for an hour is closed.`,
+            `Run '${CLI_PRIMARY_BIN} inbox typing <id>' when you start on one and every ~30s while you work; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."', or '${CLI_PRIMARY_BIN} inbox decline <id>' to leave it.`,
           ),
         );
       } catch (error) {
@@ -329,6 +359,56 @@ Examples:
           return;
         }
         console.log(`${pc.green('✓')} Closed ${pc.bold(runId)}.`);
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  inbox
+    .command('typing <runId>')
+    .description(
+      'Say you are working on a message: people see you working for a minute. Run it when you start and about every 30s until you reply',
+    )
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (runId: string, options: { json?: string | boolean }) => {
+      try {
+        const result = await callInbox<{ expiresAt: string }>(
+          resolveInboxAuth(),
+          'POST',
+          `/runs/${encodeURIComponent(runId)}/typing`,
+          {},
+        );
+        if (options.json !== undefined) {
+          outputJson(result ?? {}, jsonFields(options.json));
+          return;
+        }
+        console.log(
+          `${pc.green('✓')} Working on ${pc.bold(runId)}${result?.expiresAt ? pc.dim(` until ${result.expiresAt}`) : ''}.`,
+        );
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  inbox
+    .command('decline <runId>')
+    .description('Leave a message unanswered: nothing is posted and it does not count as failed')
+    .option('--reason <text>', 'Why, for the record; it is not posted')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (runId: string, options: { json?: string | boolean; reason?: string }) => {
+      try {
+        const reason = options.reason?.trim();
+        const result = await callInbox<Record<string, never>>(
+          resolveInboxAuth(),
+          'POST',
+          `/runs/${encodeURIComponent(runId)}/decline`,
+          reason ? { reason } : {},
+        );
+        if (options.json !== undefined) {
+          outputJson(result ?? {}, jsonFields(options.json));
+          return;
+        }
+        console.log(`${pc.green('✓')} Declined ${pc.bold(runId)}.`);
       } catch (error) {
         fail(error);
       }

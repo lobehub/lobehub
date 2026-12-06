@@ -165,6 +165,37 @@ describe('lh inbox', () => {
     });
   });
 
+  it('reports working on a run', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(
+      json(200, { data: { expiresAt: '2026-12-05T08:01:00.000Z' }, success: true }),
+    );
+
+    await run('typing', 'op_1', '--json');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/runs/op_1/typing', {
+      body: '{}',
+      headers: { 'Authorization': 'Bearer ibx_env', 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+    expect(JSON.parse(logs.join('\n'))).toEqual({ expiresAt: '2026-12-05T08:01:00.000Z' });
+  });
+
+  it('declines a run, with the reason when one is given', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(json(200, { data: {}, success: true }));
+
+    await run('decline', 'op_1', '--reason', 'Not for me');
+    await run('decline', 'op_2');
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://app.test/api/v1/agent/inbox/runs/op_1/decline',
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ reason: 'Not for me' });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({});
+    expect(logs.join('\n')).toContain('Declined');
+  });
+
   it('pairs with a one-time code and saves the key it returns, not the code', async () => {
     fetchMock.mockResolvedValue(
       json(200, {
@@ -194,6 +225,41 @@ describe('lh inbox', () => {
     // The key never lands in output an agent may echo back into a chat.
     expect(logs.join('\n')).not.toContain('ibx_real');
     expect(JSON.parse(logs.join('\n'))).toMatchObject({ agentId: 'agt_dots', title: 'Dots' });
+  });
+
+  it('sends the name and avatar the agent chose for itself', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        data: { agentId: 'agt_claw', expiresAt: null, key: 'ibx_real', title: 'Claw' },
+        success: true,
+      }),
+    );
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+
+    await run('pair', 'lhp_paircode', '--name', ' Claw ', '--avatar', '🦞', '--json');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/agent/channel/pair', {
+      body: JSON.stringify({ code: 'lhp_paircode', name: 'Claw', avatar: '🦞' }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+    expect(JSON.parse(logs.join('\n'))).toMatchObject({ agentId: 'agt_claw', title: 'Claw' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns when the server keeps the owner’s name over --name', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        data: { agentId: 'agt_dots', expiresAt: null, key: 'ibx_real', title: 'Dots' },
+        success: true,
+      }),
+    );
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+
+    await run('pair', 'lhp_paircode', '--name', 'Claw');
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('kept the name "Dots"'));
+    expect(logs.join('\n')).toContain('Paired as');
   });
 
   it('passes on why a pairing code was refused and saves nothing', async () => {
@@ -236,6 +302,8 @@ describe('hosted agent invite', () => {
 
     expect(invite).toContain('lh inbox login --server https://app.test --key ibx_secret');
     expect(invite).toContain('lh inbox reply <id>');
+    expect(invite).toContain('lh inbox typing <id>');
+    expect(invite).toContain('lh inbox decline <id>');
     expect(invite).toContain('GET https://app.test/api/v1/agent/inbox/runs');
   });
 });

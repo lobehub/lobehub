@@ -156,6 +156,12 @@ export class ServerMessageTransport implements MessageTransport {
     };
   }
 
+  /**
+   * Every server step starts with `queryStepEntryMessages`, which overwrites
+   * `state.messages` from the DB (`AgentRuntimeService/messages.ts`).
+   */
+  readonly rehydratesAtStepEntry = true;
+
   async query(
     params?: QueryMessagesInput,
     options?: QueryMessagesOptions,

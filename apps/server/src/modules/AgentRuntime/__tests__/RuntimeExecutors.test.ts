@@ -4214,7 +4214,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       expect(result.newState.messages).toHaveLength(4);
     });
 
-    it('should include id in refreshed messages', async () => {
+    it('leaves the topic read to the next step entry', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
@@ -4222,15 +4222,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Each message should have an id
-      result.newState.messages.forEach((msg: any) => {
-        expect(msg.id).toBeDefined();
-        expect(typeof msg.id).toBe('string');
-      });
-
-      // Verify specific message ids
-      expect(result.newState.messages[0].id).toBe('msg-1');
-      expect(result.newState.messages[2].id).toBe('tool-msg-1');
+      // The server rebuilds state.messages from the DB at every step entry,
+      // and refreshes it in place when the step stops (`runStep.ts`).
+      expect(mockMessageModel.query).not.toHaveBeenCalled();
+      expect(result.newState.messages).toEqual(state.messages);
+      expect(result.newState.messagesStale).toBe(true);
+      expect(result.nextContext?.phase).toBe('tools_batch_result');
     });
 
     it('anchors the next turn on the calling assistant, not the last tool message', async () => {
@@ -4417,6 +4414,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should query messages with correct metadata fields when state.metadata is defined', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
+        messages: [{ content: 'ephemeral, id-less: forces the read', role: 'user' }],
         origin: {
           agentId: 'agent-abc',
           threadId: 'thread-xyz',
@@ -4465,6 +4463,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       // State before tool execution: messages are raw UIChatMessage[]
       const state = createMockState({
         messages: [
+          { content: 'ephemeral, id-less: forces the read', role: 'user' },
           { id: 'msg-1', content: 'What is quantum computing?', role: 'user' },
           {
             id: 'msg-2',

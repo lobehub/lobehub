@@ -8,7 +8,11 @@ import { sendQueuedMessagesNow } from './sendQueuedNow';
 import { createSteerRestart } from './steerRestart';
 
 const restart = vi.hoisted(() => ({ value: true }));
-vi.mock('./followUpMode', () => ({ getRestartUnsteerableRun: () => restart.value }));
+const mode = vi.hoisted(() => ({ value: 'steer' as 'queue' | 'steer' }));
+vi.mock('./followUpMode', () => ({
+  getFollowUpMode: () => mode.value,
+  getRestartUnsteerableRun: () => restart.value,
+}));
 vi.mock('./sendQueuedNow', async (importOriginal) => ({
   ...(await importOriginal<typeof SendQueuedNow>()),
   sendQueuedMessagesNow: vi.fn(async () => 'sent' as const),
@@ -79,6 +83,7 @@ afterEach(async () => {
 
 beforeEach(() => {
   restart.value = true;
+  mode.value = 'steer';
   sendNow.mockReset();
   sendNow.mockResolvedValue('sent');
 });
@@ -106,6 +111,30 @@ describe('createSteerRestart', () => {
     restart.value = false;
     const { setQueue } = createHarness();
     setQueue([queued('a')]);
+
+    expect(sendNow).not.toHaveBeenCalled();
+  });
+
+  it('does nothing in Queue mode', () => {
+    mode.value = 'queue';
+    const { setQueue } = createHarness();
+    setQueue([queued('a')]);
+
+    expect(sendNow).not.toHaveBeenCalled();
+  });
+
+  it('restarts for a follow-up sent to steer in Queue mode', async () => {
+    mode.value = 'queue';
+    const { setQueue } = createHarness();
+    setQueue([queued('a', { followUpMode: 'steer' }), queued('b')]);
+
+    await vi.waitFor(() => expect(sendNow).toHaveBeenCalledOnce());
+    expect(sendNow.mock.calls[0][0].msgs.map((msg) => msg.id)).toEqual(['a']);
+  });
+
+  it('leaves a follow-up sent to queue, and what follows it, for the run end', () => {
+    const { setQueue } = createHarness();
+    setQueue([queued('a', { followUpMode: 'queue' }), queued('b')]);
 
     expect(sendNow).not.toHaveBeenCalled();
   });

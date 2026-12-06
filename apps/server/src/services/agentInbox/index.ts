@@ -3,43 +3,43 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
+import { agentInboxSources } from '@/business/server/agentInboxSources';
 import { agentOperations, agents } from '@/database/schemas';
 import { createAgentNotifyRouter } from '@/server/routers/lambda/agentNotify';
+import { HETERO_OPERATION_SILENCE_MS } from '@/server/services/agentRuntime/operationLease';
 
 import { EXTERNAL_INBOX_METADATA_KEY, type ExternalInboxEntry, isInboxAgent } from './entry';
+import {
+  AgentInboxError,
+  type AgentInboxOpenRun,
+  type AgentInboxReplyParams,
+  type AgentInboxRun,
+  type AgentInboxSource,
+  type AgentInboxSourceContext,
+} from './types';
 
 const log = debug('lobe-server:agent-inbox');
 
 export { EXTERNAL_INBOX_METADATA_KEY, type ExternalInboxEntry } from './entry';
-
-export interface AgentInboxRun {
-  /** The run's id: reply to it at `/api/v1/agent/inbox/runs/{id}/reply`. */
-  id: string;
-  /** Everything the agent needs to answer, as one text. */
-  prompt: string;
-  queuedAt: string;
-  state: ExternalInboxEntry['state'];
-}
-
-/** An open run with what the owner's view adds: where it was asked and when it was taken. */
-export interface AgentInboxOpenRun extends AgentInboxRun {
-  /** The run answers a Channel message. */
-  channel: boolean;
-  takenAt?: string;
-  topicId: string | null;
-}
+export {
+  AgentInboxError,
+  type AgentInboxOpenRun,
+  type AgentInboxReplyParams,
+  type AgentInboxRun,
+  type AgentInboxSource,
+  type AgentInboxSourceContext,
+} from './types';
 
 /** How many queued runs one read returns, oldest first. */
 const MAX_RUNS_PER_READ = 20;
 
-export class AgentInboxError extends Error {
-  constructor(
-    readonly status: 403 | 404 | 409,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+/** Oldest first, at most one read's worth. */
+const oldestFirst = (runs: AgentInboxOpenRun[]) =>
+  runs.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt)).slice(0, MAX_RUNS_PER_READ);
+
+/** A `taken` patch for an operation's inbox entry. */
+const takenPatch = (takenAt: string) =>
+  sql`jsonb_set(${agentOperations.metadata}, ${`{${EXTERNAL_INBOX_METADATA_KEY}}`}::text[], (${agentOperations.metadata} -> ${EXTERNAL_INBOX_METADATA_KEY}::text) || ${JSON.stringify({ state: 'taken', takenAt })}::jsonb)`;
 
 const inboxEntry = (metadata: unknown): ExternalInboxEntry | undefined => {
   const entry = (metadata as Record<string, unknown> | null)?.[EXTERNAL_INBOX_METADATA_KEY];
@@ -63,7 +63,21 @@ export class AgentInboxService {
     private readonly userId: string,
     private readonly workspaceId: string | undefined,
     private readonly agentId: string,
+    /** The deployment's other sources of work; see `@/business/server/agentInboxSources`. */
+    private readonly sources: AgentInboxSource[] = agentInboxSources,
   ) {}
+
+  private get context(): AgentInboxSourceContext {
+    return {
+      agentId: this.agentId,
+      db: this.db,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    };
+  }
+
+  /** The source a run id belongs to; undefined for a run queued on an operation. */
+  private sourceOf = (runId: string) => this.sources.find((source) => source.owns(runId));
 
   /**
    * The key still speaks for its agent only while the key's owner keeps it, in the key's scope,
@@ -89,9 +103,8 @@ export class AgentInboxService {
     }
   };
 
-  private readOpenRuns = async (): Promise<AgentInboxOpenRun[]> => {
-    await this.assertAgent();
-
+  /** The runs queued on the agent's operations. */
+  private readOperationRuns = async (): Promise<AgentInboxOpenRun[]> => {
     const rows = await this.db
       .select({
         createdAt: agentOperations.createdAt,
@@ -132,28 +145,26 @@ export class AgentInboxService {
    * The open runs as the agent's owner sees them in the app. Looking is not the agent showing up,
    * so nothing is marked taken and no lease is refreshed.
    */
-  peekRuns = async (): Promise<AgentInboxOpenRun[]> => this.readOpenRuns();
+  peekRuns = async (): Promise<AgentInboxOpenRun[]> => {
+    await this.assertAgent();
+    const ctx = this.context;
+    const runs = await this.readOperationRuns();
+    for (const source of this.sources) runs.push(...(await source.peek(ctx)));
+    return oldestFirst(runs);
+  };
 
   /** The open runs queued for the agent, oldest first; reading them marks them taken. */
   listRuns = async (): Promise<AgentInboxRun[]> => {
-    const runs = (await this.readOpenRuns()).map(({ id, prompt, queuedAt, state }) => ({
-      id,
-      prompt,
-      queuedAt,
-      state,
-    }));
+    await this.assertAgent();
+    const own = await this.readOperationRuns();
 
-    const fresh = runs.filter((run) => run.state === 'pending');
+    const fresh = own.filter((run) => run.state === 'pending');
     if (fresh.length > 0) {
-      const takenAt = new Date().toISOString();
       // Reading a run is the agent showing up for it: refresh the run's lease too, so a hosted
       // agent that answers slowly is not retired as silent while it works.
       await this.db
         .update(agentOperations)
-        .set({
-          metadata: sql`jsonb_set(${agentOperations.metadata}, ${`{${EXTERNAL_INBOX_METADATA_KEY}}`}::text[], (${agentOperations.metadata} -> ${EXTERNAL_INBOX_METADATA_KEY}::text) || ${JSON.stringify({ state: 'taken', takenAt })}::jsonb)`,
-          updatedAt: new Date(),
-        })
+        .set({ metadata: takenPatch(new Date().toISOString()), updatedAt: new Date() })
         .where(
           and(
             inArray(
@@ -165,31 +176,91 @@ export class AgentInboxService {
         );
     }
 
-    return runs;
+    const ctx = this.context;
+    const others: AgentInboxOpenRun[] = [];
+    for (const source of this.sources) others.push(...(await source.list(ctx)));
+
+    return oldestFirst([...own, ...others]).map(({ id, prompt, queuedAt, state }) => ({
+      id,
+      prompt,
+      queuedAt,
+      state,
+    }));
+  };
+
+  /** One of the agent's open runs queued on an operation; 404 or 409 otherwise. */
+  private openOperation = async (runId: string) => {
+    const [operation] = await this.db
+      .select()
+      .from(agentOperations)
+      .where(and(eq(agentOperations.id, runId), eq(agentOperations.agentId, this.agentId)))
+      .limit(1);
+    const entry = operation && inboxEntry(operation.metadata);
+    if (!operation || !entry || !operation.topicId) {
+      throw new AgentInboxError(404, 'No such run in this agent’s inbox');
+    }
+    if (operation.status !== 'running') {
+      throw new AgentInboxError(409, 'This run has already ended');
+    }
+    return { entry, operation: { ...operation, topicId: operation.topicId } };
   };
 
   /**
    * Post the agent's reply to one of its runs and settle the run: `content` is its answer, or
    * `error` fails the run with that reason. A run that already ended answers 409.
    */
-  reply = async (
-    runId: string,
-    params: { content?: string; error?: { message: string; type?: string } },
-  ): Promise<{ messageId?: string }> => {
+  reply = async (runId: string, params: AgentInboxReplyParams): Promise<{ messageId?: string }> => {
     await this.assertAgent();
+    const source = this.sourceOf(runId);
+    if (source) return source.reply(this.context, runId, params);
 
-    const [operation] = await this.db
-      .select()
-      .from(agentOperations)
-      .where(and(eq(agentOperations.id, runId), eq(agentOperations.agentId, this.agentId)))
-      .limit(1);
-    if (!operation || !inboxEntry(operation.metadata) || !operation.topicId) {
-      throw new AgentInboxError(404, 'No such run in this agent’s inbox');
-    }
-    if (operation.status !== 'running') {
-      throw new AgentInboxError(409, 'This run has already ended');
-    }
+    const { operation } = await this.openOperation(runId);
+    return this.settleOperation(operation, params);
+  };
 
+  /**
+   * The agent is working on a run: until `expiresAt` it shows as working. Call it when starting
+   * and again while still at it; a run whose typing lapses without a reply goes back to waiting.
+   */
+  typing = async (runId: string): Promise<{ expiresAt: string }> => {
+    await this.assertAgent();
+    const source = this.sourceOf(runId);
+    if (source) return source.typing(this.context, runId);
+
+    const { entry, operation } = await this.openOperation(runId);
+    const now = new Date();
+    // The operation's lease is its `updatedAt`; working on the run also takes it.
+    await this.db
+      .update(agentOperations)
+      .set({
+        ...(entry.state === 'pending' && { metadata: takenPatch(now.toISOString()) }),
+        updatedAt: now,
+      })
+      .where(and(eq(agentOperations.id, operation.id), eq(agentOperations.status, 'running')));
+    return { expiresAt: new Date(now.getTime() + HETERO_OPERATION_SILENCE_MS).toISOString() };
+  };
+
+  /** The agent will not answer the run: it ends with no reply, and no failure. */
+  decline = async (runId: string, params: { reason?: string } = {}): Promise<void> => {
+    await this.assertAgent();
+    const source = this.sourceOf(runId);
+    if (source) return source.decline(this.context, runId, params);
+
+    const { operation } = await this.openOperation(runId);
+    log('run %s declined: %s', runId, params.reason ?? '(no reason)');
+    await this.settleOperation(operation, {});
+  };
+
+  /** Writes the reply (if any) through the run's own `agent:notify` identity and ends the run. */
+  private settleOperation = async (
+    operation: {
+      id: string;
+      topicId: string;
+      userId: string | null;
+      workspaceId: string | null;
+    },
+    params: AgentInboxReplyParams,
+  ): Promise<{ messageId?: string }> => {
     // The run's own identity, as its `agent:notify` token would carry it: the person it runs for,
     // bound to this one operation.
     const caller = createAgentNotifyRouter().createCaller({
@@ -219,7 +290,7 @@ export class AgentInboxService {
       });
       return { messageId };
     } catch (error) {
-      log('reply to run %s failed: %O', runId, error);
+      log('settling run %s failed: %O', operation.id, error);
       if (error instanceof TRPCError && error.code === 'FORBIDDEN') {
         throw new AgentInboxError(403, error.message);
       }

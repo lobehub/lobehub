@@ -316,6 +316,15 @@ describe('InMemoryAgentStateManager', () => {
       expect(await manager.hasQueuedMessages('op-q')).toBe(false);
     });
 
+    it('should keep the Follow-up behavior the client named', async () => {
+      await manager.setQueuedMessages('op-q', true, 'steer');
+      expect(await manager.getQueuedMessagesMode('op-q')).toBe('steer');
+
+      await manager.setQueuedMessages('op-q', true);
+      expect(await manager.getQueuedMessagesMode('op-q')).toBeUndefined();
+      expect(await manager.hasQueuedMessages('op-q')).toBe(true);
+    });
+
     it('should clear the flag when the operation is deleted', async () => {
       await manager.setQueuedMessages('op-q', true);
       await manager.deleteAgentOperation('op-q');

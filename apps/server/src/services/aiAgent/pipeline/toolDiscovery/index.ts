@@ -165,6 +165,9 @@ export const discoverTools = async (
   // Managed cloud devices without a live connection: always online for the
   // model (listed in the device tool's prompt), not for routing.
   let sleepingCloudDevices: DeviceAttachment[] = [];
+  // The caller's own personal devices a workspace run offers the model in the
+  // device tool's prompt; never part of routing's online set.
+  let selectablePersonalDevices: DeviceAttachment[] = [];
   let activeDeviceId: string | undefined;
   let activeDeviceScope: 'personal' | 'workspace' | undefined;
   let executionPlan: ExecutionPlan | undefined;
@@ -516,11 +519,14 @@ export const discoverTools = async (
     const agentBoundDeviceId = agentConfig.agencyConfig?.boundDeviceId;
     const boundDeviceId = topicBoundDeviceId || agentBoundDeviceId;
     let soleOwnDeviceId: string | undefined;
+    let selectablePersonal: DeviceAttachment[] | undefined;
     ({
       online: onlineDevices,
+      selectablePersonal,
       sleepingCloud: sleepingCloudDevices,
       soleOwnDeviceId,
     } = await toolReads.devicePool);
+    selectablePersonalDevices = selectablePersonal ?? [];
     const deviceOnline = onlineDevices.length > 0;
 
     const toolsContext: ServerAgentToolsContext = {
@@ -908,7 +914,11 @@ export const discoverTools = async (
   if (canUseDevice && toolManifestMap[RemoteDeviceManifest.identifier]) {
     toolManifestMap[RemoteDeviceManifest.identifier] = {
       ...toolManifestMap[RemoteDeviceManifest.identifier],
-      systemRole: generateSystemPrompt([...onlineDevices, ...sleepingCloudDevices]),
+      systemRole: generateSystemPrompt([
+        ...onlineDevices,
+        ...sleepingCloudDevices,
+        ...selectablePersonalDevices,
+      ]),
     };
   }
 

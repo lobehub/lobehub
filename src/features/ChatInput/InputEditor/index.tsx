@@ -713,6 +713,12 @@ const InputEditor = memo<{
             send();
             return true;
           }
+          // Where Enter sends, Cmd/Ctrl+Enter breaks the line — unless the host
+          // offers the alternate send now (a conversation with a run going).
+          if (isCommandPressed(e) && storeApi.getState().resolveAlternateSend?.()) {
+            send({ alternate: true });
+            return true;
+          }
         }}
       />
     </>

@@ -265,3 +265,25 @@ export const buildCoordinatorHandoffPrompt = ({ project }: CoordinatorHandoffPro
     ...CHANNEL_HANDOFF_RULES,
     '</coordination_rules>',
   ].join('\n');
+
+/**
+ * For an external (CLI) agent working inside a project: design work goes on the
+ * project's artboard, where the person comments and picks, not on whatever
+ * canvas the agent's own harness offers (a claude.ai Artifact, a local HTML
+ * file nobody else can open). A LobeHub agent has the builtin artboard tool and
+ * its own instructions; a CLI agent only learns of `lh artboard` from here,
+ * since the `lobehub-artboard` skill exists only in repositories that ran
+ * `lh artboard skill init`.
+ *
+ * In the run's context rather than the `lh` guide: as a Claude Code skill the
+ * guide is read only when a request is about LobeHub, and "design the sign-up
+ * flow" is not.
+ */
+export const HETERO_ARTBOARD_RULES = [
+  '<artboard_rules>',
+  "- This project has an artboard: a canvas in LobeHub where the person sees the screens you lay out, comments on them and picks between options. When the person asks you to design, sketch or mock up screens, a page flow or a UI change, or to settle a requirement's open choices before it is built, lay it out on the artboard with the preinstalled `lh` CLI (or the executable in `LOBEHUB_CLI` when it is set). Do not use another canvas or design tool for it, a claude.ai Artifact or design canvas included, and do not leave it as local HTML files nobody else can open.",
+  '- `lh artboard list` shows the artboards that exist; one requirement gets one artboard. Otherwise `lh artboard create --title <title> --ops @ops.json` lays out the whole structure at once (pages, groups, edges, and boards whose source is `{"kind":"file","path":"pages/<name>.html"}`), then write each screen as a plain HTML page with `lh artboard files write <id> <path> --from <file>`, one board at a time. `lh man artboard` gives the flags and `lh artboard ops` the shape of every op; when the repository has the `lobehub-artboard` skill, follow it.',
+  '- Put the choices you are unsure of on the artboard as rounds with one board per option, and a question about one screen as `lh artboard ask`, instead of asking in chat. Read the comments the person leaves with `lh artboard comments <id>` and answer each with `lh artboard reply`.',
+  '- In your reply, name the artboard and say what waits for the person there. Bug fixes and small, already specified changes need no artboard.',
+  '</artboard_rules>',
+].join('\n');

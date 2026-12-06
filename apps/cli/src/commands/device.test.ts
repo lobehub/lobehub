@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as FormatUtils from '../utils/format';
 import { log } from '../utils/logger';
-import { registerDeviceCommand } from './device';
+import { deviceOwner, registerDeviceCommand } from './device';
 
 const { mockTrpcClient } = vi.hoisted(() => ({
   mockTrpcClient: {
@@ -114,6 +114,45 @@ describe('device command', () => {
 
       const printed = JSON.parse(consoleSpy.mock.calls.at(-1)![0]);
       expect(printed.map((d: any) => d.deviceId)).toEqual(['p1', 'ws1']);
+    });
+
+    it('should show whose machine each device is when workspace rows are listed', async () => {
+      mockTrpcClient.device.listDevices.query.mockResolvedValue([
+        { deviceId: 'p1', hostname: 'my-mbp', ownedByCaller: true, scope: 'personal' },
+        {
+          deviceId: 'ws1',
+          enroller: { fullName: 'TJ', username: 'tj' },
+          hostname: 'tj-m5',
+          ownedByCaller: false,
+          scope: 'workspace',
+        },
+      ]);
+
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'list']);
+
+      const output = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(output).toContain('OWNER');
+      expect(output).toMatch(/p1.*my-mbp.*personal.*you/);
+      expect(output).toMatch(/ws1.*tj-m5.*workspace.*member: TJ/);
+    });
+  });
+
+  describe('deviceOwner', () => {
+    it('labels own devices `you` and others by the enroller', () => {
+      expect(deviceOwner({ ownedByCaller: true, scope: 'workspace' })).toBe('you');
+      expect(
+        deviceOwner({ enroller: { fullName: null, username: 'tj' }, ownedByCaller: false }),
+      ).toBe('member: tj');
+      expect(deviceOwner({ enroller: { fullName: 'you' }, ownedByCaller: false })).toBe(
+        'member: you',
+      );
+      expect(deviceOwner({ enroller: null, ownedByCaller: false })).toBe('member');
+    });
+
+    it('falls back to scope against an older server without ownedByCaller', () => {
+      expect(deviceOwner({ scope: 'personal' })).toBe('you');
+      expect(deviceOwner({ enroller: { fullName: 'TJ' }, scope: 'workspace' })).toBe('member: TJ');
     });
   });
 

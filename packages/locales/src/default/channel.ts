@@ -221,6 +221,8 @@ export default {
   'blocked.device_offline': 'Waiting for device to connect',
   'blocked.device_required': 'Choose a device for this agent to run on',
   'blocked.directory_locked': 'Waiting for this directory to be released',
+  'blocked.inbox_pending': 'Delivered',
+  'blocked.inbox_seen': 'Read',
   'blocked.member_busy': 'Waiting for the previous reply',
   'blocked.topic_awaiting_human': 'Its current task is waiting for someone to respond',
   'blocked.topic_busy': 'Will reply after its current task',

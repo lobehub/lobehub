@@ -30,7 +30,10 @@ import {
   refreshExpiredLinkTokens,
 } from '@/server/services/connector/tokens';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import {
+  getRunSelectableDevices,
+  getScopedOnlineDevices,
+} from '@/server/services/deviceGateway/scopedDevices';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
@@ -380,6 +383,13 @@ export interface DevicePool {
   /** Live devices: the online set routing (`onlineDeviceIds`) reads. */
   online: DeviceAttachment[];
   /**
+   * The caller's own personal devices a WORKSPACE run may additionally offer
+   * the model (`getRunSelectableDevices`). Listed in the device tool's prompt
+   * only: routing keeps reading `online`, so an agent's default device and the
+   * "sole online device" rules do not change for workspace runs.
+   */
+  selectablePersonal?: DeviceAttachment[];
+  /**
    * Managed cloud devices of this run's pool with no live connection. They are
    * always online for the model (the device tool's prompt lists them), but not
    * for routing, which wakes a bound one on its own.
@@ -462,7 +472,21 @@ const readDevicePool = async (
       devices.length,
       sleepingCloud.length,
     );
-    return { online: devices, sleepingCloud, soleOwnDeviceId };
+    // Never for a share visitor: the run acts on someone else's agent.
+    let selectablePersonal: DeviceAttachment[] | undefined;
+    if (deps.workspaceId && !ctx.shareGate) {
+      const selectable = await getRunSelectableDevices(
+        deps.db,
+        deps.userId,
+        deps.workspaceId,
+        scopedDevices,
+      ).catch(() => scopedDevices);
+      const listedIds = new Set(devices.map((d) => d.deviceId));
+      selectablePersonal = selectable.filter(
+        (d) => d.scope === 'personal' && d.online && !listedIds.has(d.deviceId),
+      );
+    }
+    return { online: devices, selectablePersonal, sleepingCloud, soleOwnDeviceId };
   } catch (error) {
     log('execAgent: failed to query device list: %O', error);
     return { online: [], sleepingCloud: [] };
