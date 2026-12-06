@@ -1349,6 +1349,9 @@ export default {
   'share.visitor.tip.thanks': 'Thanks for your tip! The agent can keep replying to visitors.',
   'share.visitor.tip.tipped': 'You’ve tipped {{amount}} so far',
   'share.visitor.tip.title': 'Tip this agent',
+  'share.visitor.tip.treat.cake': '🍰 Cake',
+  'share.visitor.tip.treat.coffee': '☕ Coffee',
+  'share.visitor.tip.treat.gift': '🎁 Gift',
   'share.visitor.tip.unavailable': 'This agent isn’t accepting tips right now.',
   'share.visitor.topBar.home': 'Go to my LobeHub',
   'share.visitor.upload.creatorStorageBlocked':
