@@ -4214,22 +4214,20 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       expect(result.newState.messages).toHaveLength(4);
     });
 
-    it('keeps the batch rows in memory, with their stored ids, instead of re-reading the topic', async () => {
+    it('leaves the topic read to the next step entry', async () => {
       const executors = createRuntimeExecutors(ctx);
-      const messages = [
-        { content: 'q', id: 'msg-1', role: 'user' },
-        { content: '', id: 'a-1', role: 'assistant' },
-      ];
-      const state = createMockState({ messages });
+      const state = createMockState();
+
       const instruction = createBatchToolInstruction([createSearchToolCall()]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
+      // The server rebuilds state.messages from the DB at every step entry,
+      // and refreshes it in place when the step stops (`runStep.ts`).
       expect(mockMessageModel.query).not.toHaveBeenCalled();
-      expect(result.newState.messages[0].id).toBe('msg-1');
-      expect(result.newState.messages[2]).toEqual(
-        expect.objectContaining({ id: 'tool-msg-1', role: 'tool', tool_call_id: 'tool-call-1' }),
-      );
+      expect(result.newState.messages).toEqual(state.messages);
+      expect(result.newState.messagesStale).toBe(true);
+      expect(result.nextContext?.phase).toBe('tools_batch_result');
     });
 
     it('anchors the next turn on the calling assistant, not the last tool message', async () => {
@@ -4465,6 +4463,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       // State before tool execution: messages are raw UIChatMessage[]
       const state = createMockState({
         messages: [
+          { content: 'ephemeral, id-less: forces the read', role: 'user' },
           { id: 'msg-1', content: 'What is quantum computing?', role: 'user' },
           {
             id: 'msg-2',

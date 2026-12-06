@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasNonPersistedMessage } from '../messagePersistence';
+import { hasNonPersistedMessage } from './messagePersistence';
 
 describe('hasNonPersistedMessage', () => {
   it('is false when every message has a DB id', () => {

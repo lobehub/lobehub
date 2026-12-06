@@ -128,8 +128,9 @@ export interface MessageTransport {
   /**
    * The host reads the conversation back into `state.messages` at the start of
    * every step, replacing whatever the previous step left there. An executor
-   * may then keep its own writes in memory instead of re-reading the whole
-   * topic to pick them up: that read would be discarded a moment later.
+   * may then skip re-reading the whole topic after its own writes, since that
+   * read would be discarded a moment later, and set `state.messagesStale` so
+   * the host refreshes the list when the step does not continue.
    */
   rehydratesAtStepEntry?: boolean;
   update: (id: string, params: Partial<UpdateMessageParams>) => Promise<void>;

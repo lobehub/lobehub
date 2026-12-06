@@ -1,8 +1,11 @@
-import { type AgentState, omitToolWorkRegistration } from '@lobechat/agent-runtime';
+import {
+  type AgentState,
+  hasNonPersistedMessage,
+  omitToolWorkRegistration,
+} from '@lobechat/agent-runtime';
 import { parse } from '@lobechat/conversation-flow';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
-import { hasNonPersistedMessage } from '@/server/modules/AgentRuntime/messagePersistence';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -313,7 +316,10 @@ export async function queryStepEntryMessages(
           ? await resolveMessageFileUrls(messages, (file) => fileService!.getFullFileUrl(file.url))
           : messages;
         const { flatList } = parse(resolved, undefined, { threadId: state.origin?.threadId });
-        if (flatList.length > 0) state.messages = flatList as AgentState['messages'];
+        if (flatList.length > 0) {
+          state.messages = flatList as AgentState['messages'];
+          delete state.messagesStale;
+        }
       } catch (error) {
         console.error('[queryStepEntryMessages] Failed to hydrate runtime messages: %O', error);
       }
