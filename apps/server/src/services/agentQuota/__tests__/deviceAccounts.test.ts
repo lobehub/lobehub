@@ -368,4 +368,89 @@ describe('AgentQuotaService.resolveAgentAvailability', () => {
       status: 'untracked',
     });
   });
+
+  // Regression: an agent with no account of its own reads "untracked", so a
+  // device whose only login was spent showed the agent on duty while every
+  // run there hit the limit.
+  describe('without accounts of its own, judges the device default login', () => {
+    const onA = () => ({ deviceId: deviceA, now, provider: 'claude-code' as const });
+
+    it('is exhausted when the device reports one spent login', async () => {
+      const spent = await withSession('acc-default', deviceA, 100);
+
+      expect(await service.resolveAgentAvailability(agentId, onA())).toEqual({
+        accountIds: [spent.id],
+        mode: 'default',
+        resetsAt,
+        status: 'exhausted',
+      });
+      // The dispatcher routes nothing there: the default login runs.
+      expect(await service.planDeviceRouting(agentId, onA())).toBeNull();
+    });
+
+    it('is available when that login has headroom', async () => {
+      const free = await withSession('acc-default', deviceA, 10);
+
+      expect(await service.resolveAgentAvailability(agentId, onA())).toEqual({
+        accountIds: [free.id],
+        mode: 'default',
+        status: 'available',
+      });
+    });
+
+    it('stays untracked when the device holds several logins, or none', async () => {
+      await withSession('acc-default', deviceA, 100);
+      await withSession('acc-profile', deviceA, 0);
+      expect(await service.resolveAgentAvailability(agentId, onA())).toEqual({
+        accountIds: [],
+        status: 'untracked',
+      });
+
+      await service.syncDeviceLogins(deviceA, 'claude-code', []);
+      expect(await service.resolveAgentAvailability(agentId, onA())).toEqual({
+        accountIds: [],
+        status: 'untracked',
+      });
+    });
+
+    it('ignores a login the device stopped reporting', async () => {
+      await withSession('acc-default', deviceA, 100);
+
+      expect(
+        await service.resolveAgentAvailability(agentId, {
+          ...onA(),
+          now: now + 2 * HOUR,
+        }),
+      ).toEqual({ accountIds: [], status: 'untracked' });
+    });
+
+    it("ignores another provider's login on the device", async () => {
+      await service.ingestSnapshot({
+        deviceId: deviceA,
+        identity: { email: 'codex@example.com', externalAccountId: 'acc-codex' },
+        provider: 'codex',
+        readings: [],
+      });
+      const spent = await withSession('acc-default', deviceA, 100);
+
+      expect(await service.resolveAgentAvailability(agentId, onA())).toMatchObject({
+        accountIds: [spent.id],
+        status: 'exhausted',
+      });
+    });
+
+    it('judges the default login when every account in the rotation is disabled', async () => {
+      const spent = await withSession('acc-default', deviceA, 100);
+      const other = await withSession('acc-elsewhere', deviceB, 0);
+      await bindings.upsert({ accountId: other.id, agentId, role: QuotaBindingRole.pool });
+      await new AgentProviderAccountModel(serverDB, userId).update(other.id, { enabled: false });
+
+      expect(await service.resolveAgentAvailability(agentId, onA())).toEqual({
+        accountIds: [spent.id],
+        mode: 'default',
+        resetsAt,
+        status: 'exhausted',
+      });
+    });
+  });
 });
