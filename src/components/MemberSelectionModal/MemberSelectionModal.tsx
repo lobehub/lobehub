@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import ImperativeModal from '@/components/ImperativeModal';
-import { isBuiltinAgentSlug } from '@/features/AddAgentMemberModal/selectAddableAgents';
+import { isReservedBuiltinSlug } from '@/features/AddAgentMemberModal/selectAddableAgents';
 import AgentSelectionEmpty from '@/features/AgentSelectionEmpty';
 import ModelSelect from '@/features/ModelSelect';
 import { useSelectableChatModels } from '@/hooks/useSelectableChatModels';
@@ -247,11 +247,15 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
     const isLogin = useUserStore(authSelectors.isLogin);
     const useFetchAgentList = useHomeStore((s) => s.useFetchAgentList);
     useFetchAgentList(open && isLogin);
-    // Builtins (Lobe AI) are listed in the sidebar but can never join a group.
+    // Builtins other than the inbox (Lobe AI) can never join a group; the
+    // sidebar list only ever carries the inbox as a builtin, but keep the
+    // guard exact in case that ever changes.
     const agents = useHomeStore((s) =>
       homeAgentListSelectors
         .allAgents(s)
-        .filter((item) => item.type === 'agent' && !isBuiltinAgentSlug(item.slug)),
+        .filter(
+          (item) => item.type === 'agent' && (!item.slug || !isReservedBuiltinSlug(item.slug)),
+        ),
     );
 
     const handleAgentToggle = (agentId: string) => {
