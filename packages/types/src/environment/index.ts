@@ -88,6 +88,14 @@ export interface EnvironmentConfiguration {
    */
   maintenanceCommand?: string;
   /**
+   * Default Managed Cloud Device EnvSpec environment ID attached to this
+   * project via `project_environments`. Stripped in {@link toExecutionConfiguration}
+   * so existing Cloud Sandbox execution digests remain unchanged.
+   */
+  managedDeviceEnvironmentId?: string;
+  /** Optional pinned EnvSpec revision ID for {@link managedDeviceEnvironmentId}. */
+  managedDeviceEnvRevisionId?: string;
+  /**
    * Free-text notes for whoever picks where the work runs, the agent included:
    * what a run needs from a machine ("`dev` needs at least 8 GB of memory"),
    * which device suits which task. Read, not enforced — and, like
@@ -144,7 +152,13 @@ export const DEFAULT_REGENERABLE_PATHS = ['node_modules', '.venv', 'target'] as 
 export const toExecutionConfiguration = (
   configuration: EnvironmentConfiguration,
 ): EnvironmentConfiguration => {
-  const { kind: _kind, notes: _notes, ...rest } = withRepositorySetup(configuration);
+  const {
+    kind: _kind,
+    managedDeviceEnvironmentId: _managedDeviceEnvironmentId,
+    managedDeviceEnvRevisionId: _managedDeviceEnvRevisionId,
+    notes: _notes,
+    ...rest
+  } = withRepositorySetup(configuration);
 
   return rest.sources ? { ...rest, sources: layoutRepositorySources(rest.sources) } : rest;
 };

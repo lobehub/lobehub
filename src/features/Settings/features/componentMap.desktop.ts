@@ -4,6 +4,7 @@ import Credits from '@/business/client/BusinessSettingPages/Credits';
 import Plans from '@/business/client/BusinessSettingPages/Plans';
 import Referral from '@/business/client/BusinessSettingPages/Referral';
 import Usage from '@/business/client/BusinessSettingPages/Usage';
+import Environments from '@/features/Settings/environments';
 import { SettingsTabs } from '@/store/global/initialState';
 
 import About from '../about';
@@ -14,7 +15,6 @@ import Automations from '../automations';
 import Conversation from '../conversation';
 import Creds from '../creds';
 import Devices from '../devices';
-import Environments from '../environments';
 import Hotkey from '../hotkey';
 import Labels from '../labels';
 import Labs from '../labs';

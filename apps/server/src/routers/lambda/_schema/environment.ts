@@ -90,6 +90,10 @@ export const configurationSchema = z.object({
   // it would leave those environments impossible to change.
   kind: z.enum(['code', 'files']).optional(),
   maintenanceCommand: z.string().max(8000).optional(),
+  // Managed Cloud Device EnvSpec binding stored on project_environments;
+  // stripped by toExecutionConfiguration before Cloud Sandbox digesting.
+  managedDeviceEnvironmentId: z.string().max(255).optional(),
+  managedDeviceEnvRevisionId: z.string().max(255).optional(),
   // Free-text notes on what a run needs; the product's own, never sent on.
   notes: z.string().max(4000).optional(),
   // Any number of repositories, or none. The working directory a conversation
