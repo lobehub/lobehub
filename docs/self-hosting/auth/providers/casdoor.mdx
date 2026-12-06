@@ -23,10 +23,17 @@ tags:
   3. Configure the application:
      - Name: `LobeHub`
      - Organization: Select your organization
-     - Redirect URLs: Add your callback URL
+     - Redirect URLs: Add your callback URL and your sign-out redirect URL
 
   <Callout type={'info'}>
     **Callback URL Format**: `https://your-domain.com/api/auth/callback/casdoor`
+
+    **Sign-out Redirect URL Format**: `https://your-domain.com/signin`
+
+    After signing out, LobeHub sends the browser to Casdoor's logout endpoint with
+    `post_logout_redirect_uri` pointing at `/signin`. Casdoor only redirects to
+    URLs registered under **Redirect URLs**, so add both URLs or the browser will
+    be left on Casdoor's JSON logout response.
   </Callout>
 
   4. Save and note down the **Client ID** and **Client Secret**
@@ -128,7 +135,10 @@ In Casdoor's Web panel under `Authentication -> Applications` -> `<Application I
 
 ```
 https://lobe.example.com/api/auth/callback/casdoor
+https://lobe.example.com/signin
 ```
+
+The `/signin` entry is the post-logout redirect target: without it, Casdoor answers the logout request with a JSON response and the browser stays on Casdoor.
 
 3. Casdoor needs Origin information in environment variables:
 
