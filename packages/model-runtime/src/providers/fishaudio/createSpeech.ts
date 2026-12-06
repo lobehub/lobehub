@@ -4,8 +4,10 @@ import type { TTSAudioFormat } from 'model-bank';
 import {
   DEFAULT_TTS_AUDIO_FORMAT,
   FISH_AUDIO_DEFAULT_VOICE_ID,
+  FISH_AUDIO_FREE_TIER_PRICING,
   FISH_AUDIO_MAX_INPUT_CHARACTERS,
   FISH_AUDIO_MAX_INSTRUCTIONS_LENGTH,
+  FISH_AUDIO_MODEL_IDS,
   FISH_AUDIO_SAMPLE_RATES,
   validateTTSParams,
 } from 'model-bank';
@@ -38,21 +40,22 @@ export { FISH_AUDIO_MAX_INPUT_CHARACTERS };
 /**
  * Values of the `model` header. Fish Audio does not reject an unknown value: it silently
  * synthesizes (and bills) with S2.1 Pro, so anything else is refused before the request.
- * @see https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech
+ * The OpenAI-compatible gateway path matches the same list (`isFishAudioSpeechModel`).
  */
-export const FISH_AUDIO_MODELS: ReadonlySet<string> = new Set([
-  's1',
-  's2-pro',
-  's2.1-pro',
-  's2.1-pro-free',
-  'drama-3',
-]);
+export const FISH_AUDIO_MODELS: ReadonlySet<string> = new Set(FISH_AUDIO_MODEL_IDS);
 
 /** Voice model ids are 32 hex characters, as in `fish.audio/m/<id>`. */
 const FISH_AUDIO_REFERENCE_ID = /^[\da-f]{32}$/i;
 
 /** Models that read a leading `[direction]`; S1 would speak it aloud. */
-const DIRECTED_MODELS = new Set(['s2-pro', 's2.1-pro', 's2.1-pro-free', 'drama-3']);
+const DIRECTED_MODELS = new Set([
+  's2-pro',
+  's2.1-pro',
+  's2.1-pro-free',
+  's3-pro',
+  's3-pro-free',
+  'drama-3',
+]);
 
 /** Formats `/v1/tts` produces; there is no aac or flac output. */
 const FISH_AUDIO_FORMATS = new Set<TTSAudioFormat>(['mp3', 'opus', 'pcm', 'wav']);
@@ -151,7 +154,8 @@ export const buildFishAudioSpeechRequest = (
 
   // The TTS service validates against the card of the id it was given; a mapped alias
   // (`fish-pro` -> `s2.1-pro`) matches none, so check the resolved model's card here.
-  // `s2.1-pro-free` has no card of its own and takes the S2.1 Pro schema.
+  // The free tiers (`s2.1-pro-free`, `s3-pro-free`) have no card of their own and take the
+  // schema of the model they are the free tier of.
   const card =
     fishAudioModels.find((model) => model.id === requestModel) ??
     fishAudioModels.find((model) => model.id === requestModel.replace(/-free$/, ''));
@@ -298,12 +302,14 @@ export async function createFishAudioSpeech(
     }
 
     const { body, format, text } = buildFishAudioSpeechRequest(payload, requestModel);
-    // Alias-specific pricing wins; an unpriced alias falls back to the model actually called.
+    // Alias-specific pricing wins; an unpriced alias falls back to the model actually called,
+    // and a free tier without a card to its published zero rate.
     const pricing =
       (await getModelPricing(payload.model, provider, options.pricingContext)) ??
       (requestModel !== payload.model
         ? await getModelPricing(requestModel, provider, options.pricingContext)
-        : undefined);
+        : undefined) ??
+      FISH_AUDIO_FREE_TIER_PRICING[requestModel];
 
     log(
       'tts request: model=%s reference_id=%s format=%s',
