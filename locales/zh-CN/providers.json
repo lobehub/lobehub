@@ -12,6 +12,7 @@
   "bailiancodingplan.description": "阿里云百炼编程计划是一项专用的 AI 编程服务，通过专属端点提供来自通义千问、智谱、Kimi 和 MiniMax 的编程优化模型。",
   "bedrock.description": "Amazon Bedrock 为企业提供先进的语言与视觉模型，包括 Anthropic Claude 和 Meta Llama 3.1，涵盖轻量级到高性能选项，支持文本、对话与图像任务。",
   "bfl.description": "一家前沿 AI 研究实验室，致力于构建未来的视觉基础设施。",
+  "brocoding.description": "兼容 OpenAI 的 AI API 网关：使用一个 Key 即可调用 Claude、GPT、Gemini、DeepSeek、Grok 与图像模型，按 token 计费。",
   "cerebras.description": "Cerebras 是基于其 CS-3 系统构建的推理平台，专注于超低延迟和高吞吐量的大模型服务，适用于代码生成和智能体等实时任务。",
   "chatgpt.description": "通过 Codex 使用包含在您的 ChatGPT 订阅中的模型，无需 OpenAI 平台 API 密钥。",
   "cloudflare.description": "在 Cloudflare 全球网络上运行无服务器、GPU 加速的机器学习模型。",
