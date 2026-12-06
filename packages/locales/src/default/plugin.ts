@@ -847,6 +847,7 @@ export default {
   'builtins.builtin-project.apiName.removeRunner': 'Remove runner',
   'builtins.builtin-project.apiName.reorderRunners': 'Reorder runners',
   'builtins.builtin-project.apiName.switchRunner': 'Switch runner',
+  'builtins.builtin-project.apiName.switchToPersonalDevice': 'Switch to my device',
   'builtins.builtin-project.apiName.updateEnvironment': 'Update project environment',
   'builtins.builtin-project.title': 'Project',
   'builtins.lobe-canvas.apiName.createCanvas': 'Create canvas',
