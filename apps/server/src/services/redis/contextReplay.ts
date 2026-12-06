@@ -3,13 +3,13 @@ import type { ContextReplaySnapshot } from '@lobechat/types';
 import { getRedisConfig } from '@/envs/redis';
 import { RedisKeys } from '@/server/modules/Redis';
 
-import { getPatientRedisServiceClient } from './client';
+import { getRedisServiceClient } from './client';
 
-// Not the send-path client: its circuit opens on any failed agentRun command (run slots, run
-// context, task delivery) and then returns null for 30s, which would serve this store from an
-// empty process memory. A step without its snapshots re-anchors every replayed context block
-// and loses the whole provider prompt cache, so a slower read beats a silent fallback.
-const getClient = () => getPatientRedisServiceClient('agentRun');
+// Its own scope, so only this store's failures open its circuit. Under the shared agentRun
+// circuit any failed run-lease or task-delivery command would blind this store for the cooldown,
+// and a step without its snapshots re-anchors every replayed context block and loses the whole
+// provider prompt cache. Its own outage still fails fast like every send-path domain.
+const getClient = () => getRedisServiceClient('contextReplay');
 
 // Matches the longest provider prompt-cache window; past it a replayed prefix no longer saves anything.
 export const CONTEXT_REPLAY_TTL_SECONDS = 60 * 60;
@@ -18,7 +18,7 @@ const MEMORY_LIMIT = 1000;
 const memory = new Map<string, { expiresAt: number; snapshot: ContextReplaySnapshot }>();
 
 const keyOf = (userId: string, messageId: string) =>
-  RedisKeys.agentRun.contextReplay(userId, messageId);
+  RedisKeys.contextReplay.snapshot(userId, messageId);
 
 const remember = (key: string, snapshot: ContextReplaySnapshot) => {
   memory.delete(key);

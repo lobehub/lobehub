@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONTEXT_REPLAY_TTL_SECONDS } from './contextReplay';
 import { redisService } from './index';
 
-const getPatientRedisServiceClient = vi.hoisted(() => vi.fn());
-vi.mock('./client', () => ({ getPatientRedisServiceClient }));
+const getRedisServiceClient = vi.hoisted(() => vi.fn());
+vi.mock('./client', () => ({ getRedisServiceClient }));
 const redisConfig = vi.hoisted(() => ({ enabled: false }));
 vi.mock('@/envs/redis', () => ({ getRedisConfig: () => redisConfig }));
 
@@ -56,12 +56,12 @@ describe('redisService.contextReplay', () => {
 
   beforeEach(() => {
     redis = createFakeRedis();
-    getPatientRedisServiceClient.mockResolvedValue(redis);
+    getRedisServiceClient.mockResolvedValue(redis);
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    getPatientRedisServiceClient.mockReset();
+    getRedisServiceClient.mockReset();
     redisConfig.enabled = false;
   });
 
@@ -98,7 +98,7 @@ describe('redisService.contextReplay', () => {
 
   it('falls back to process memory that expires when Redis is unavailable', async () => {
     vi.useFakeTimers();
-    getPatientRedisServiceClient.mockResolvedValue(null);
+    getRedisServiceClient.mockResolvedValue(null);
 
     await redisService.contextReplay.commit('user-1', snapshot('msg-local', 'local'));
     expect(
@@ -142,7 +142,7 @@ describe('redisService.contextReplay', () => {
 
   it('reports a read that could not reach an enabled Redis', async () => {
     redisConfig.enabled = true;
-    getPatientRedisServiceClient.mockResolvedValue(null);
+    getRedisServiceClient.mockResolvedValue(null);
 
     const read = await redisService.contextReplay.getMany('user-1', ['msg-unreachable']);
 

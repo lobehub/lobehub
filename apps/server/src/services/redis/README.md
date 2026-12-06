@@ -62,11 +62,12 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   delivery failed after it was claimed. Without Redis the claim falls back to a process-local one.
 - `contextReplay`: the context-replay snapshot of each agent step, per user and message, for an
   hour (renewed on read), which every later step of the conversation replays its context blocks
-  from. It reads and writes on the patient `agentRun` client, not the send-path one: the
-  `agentRun` circuit opens on any failed command in that scope, and a step that then misses its
-  snapshots re-anchors every replayed block and loses the provider prompt cache. Without Redis it
-  falls back to process memory; when an enabled Redis cannot be reached that fallback reports
-  `storeFailed`, which the step trace records as `contextReplayStoreFailed`.
+  from. Its keys stay in the `agentRun` namespace, but it is a scope of its own, so only its own
+  failures open its circuit: a failed run-lease or task-delivery command must not hide the
+  snapshots, because a step that misses them re-anchors every replayed block and loses the
+  provider prompt cache. Its own outage fails fast like any send-path domain. Without Redis it
+  falls back to process memory; when an enabled Redis cannot be used (circuit open included) that
+  fallback reports `storeFailed`, which the step trace records as `contextReplayStoreFailed`.
 
 `client.ts` is the connection seam. `getRedisServiceClient(scope)` takes the `RedisKeys` scope a
 domain reads its keys from; `RedisKeyScopeNamespace` maps every scope to the namespace that becomes

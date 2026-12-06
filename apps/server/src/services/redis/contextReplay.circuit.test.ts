@@ -4,16 +4,13 @@ import {
   withContextReplays,
 } from '@lobechat/context-engine';
 import type { UIChatMessage } from '@lobechat/types';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as RedisModule from '@/server/modules/Redis';
 
-import { getRedisServiceClient } from './client';
-import { redisService } from './index';
-
-const fakeRedis = vi.hoisted(() => {
+const { fakeRedis, tryInitializeRedisWithPrefix } = vi.hoisted(() => {
   const values = new Map<string, string>();
-  return {
+  const fakeRedis = {
     values,
     expire: vi.fn(async () => 1),
     get: vi.fn(async (key: string) => values.get(key) ?? null),
@@ -28,6 +25,7 @@ const fakeRedis = vi.hoisted(() => {
       return 'OK';
     }),
   };
+  return { fakeRedis, tryInitializeRedisWithPrefix: vi.fn(async () => fakeRedis) };
 });
 
 vi.mock('@/envs/redis', () => ({
@@ -36,45 +34,60 @@ vi.mock('@/envs/redis', () => ({
 
 vi.mock('@/server/modules/Redis', async (importOriginal) => ({
   ...(await importOriginal<typeof RedisModule>()),
-  createRedisWithPrefix: async () => fakeRedis,
-  tryInitializeRedisWithPrefix: async () => fakeRedis,
+  tryInitializeRedisWithPrefix,
 }));
 
 const userId = 'user-1';
 const message = (id: string, role: 'assistant' | 'user') =>
   ({ id, content: `${role} ${id}`, role }) as UIChatMessage;
 
-/** One agent step as the server builds it: read the replay store, build, commit. */
-const buildStep = async (invocationId: string, history: UIChatMessage[]) => {
-  const { snapshots } = await redisService.contextReplay.getMany(userId, [
-    ...contextReplayMessageIds(history),
-    invocationId,
+/** Fresh module state per test: the circuit cooldowns live at module scope in `client.ts`. */
+const load = async () => {
+  vi.resetModules();
+  const [{ redisService }, { getRedisServiceClient }] = await Promise.all([
+    import('./index'),
+    import('./client'),
   ]);
-  const result = await new MessagesEngine({
-    contextReplay: {
-      committedSnapshot: snapshots[invocationId],
+  /** One agent step as the server builds it: read the replay store, build, commit. */
+  const buildStep = async (invocationId: string, history: UIChatMessage[]) => {
+    const { snapshots, storeFailed } = await redisService.contextReplay.getMany(userId, [
+      ...contextReplayMessageIds(history),
       invocationId,
-      runtimeContext: { deviceId: 'device-1', environment: 'local' },
-    },
-    enableSystemDate: false,
-    messages: withContextReplays(history, snapshots),
-    model: 'claude-sonnet',
-    provider: 'anthropic',
-    systemRole: 'persona',
-  }).process();
-  await redisService.contextReplay.commit(userId, result.metadata.contextReplaySnapshot!);
-  return result.messages;
+    ]);
+    const result = await new MessagesEngine({
+      contextReplay: {
+        committedSnapshot: snapshots[invocationId],
+        invocationId,
+        runtimeContext: { deviceId: 'device-1', environment: 'local' },
+      },
+      enableSystemDate: false,
+      messages: withContextReplays(history, snapshots),
+      model: 'claude-sonnet',
+      provider: 'anthropic',
+      systemRole: 'persona',
+    }).process();
+    await redisService.contextReplay.commit(userId, result.metadata.contextReplaySnapshot!);
+    return { messages: result.messages, storeFailed };
+  };
+  return { buildStep, getRedisServiceClient };
 };
 
-describe('context replay store during an agentRun Redis cooldown', () => {
+describe('context replay store circuit', () => {
+  const u1 = message('u1', 'user');
+  const a1 = message('a1', 'assistant');
+  const a2 = message('a2', 'assistant');
+
+  beforeEach(() => {
+    fakeRedis.values.clear();
+    vi.resetAllMocks();
+  });
+
   it('keeps the previous step prefix when another agentRun command failed on the instance', async () => {
-    const u1 = message('u1', 'user');
-    const a1 = message('a1', 'assistant');
-    const a2 = message('a2', 'assistant');
+    const { buildStep, getRedisServiceClient } = await load();
 
     await buildStep('a1', [u1]);
     const previous = await buildStep('a2', [u1, a1]);
-    expect(previous.map((item) => item.content)).toContainEqual(
+    expect(previous.messages.map((item) => item.content)).toContainEqual(
       expect.stringContaining('<runtime_context source="runtime_configuration">'),
     );
 
@@ -86,6 +99,31 @@ describe('context replay store during an agentRun Redis cooldown', () => {
 
     const next = await buildStep('a3', [u1, a1, a2]);
 
-    expect(next.slice(0, previous.length)).toEqual(previous);
+    expect(next.messages.slice(0, previous.messages.length)).toEqual(previous.messages);
+  });
+
+  it('fails fast after its own Redis outage without a new client per call', async () => {
+    const { buildStep } = await load();
+    await buildStep('a1', [u1]);
+
+    // Redis stops answering: every command fails (the provider's command timeout).
+    fakeRedis.mget.mockRejectedValue(new Error('Command timed out'));
+    fakeRedis.set.mockRejectedValue(new Error('Command timed out'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const first = await buildStep('a2', [u1, a1]);
+    expect(first.storeFailed).toBe(true);
+    const commands = fakeRedis.mget.mock.calls.length + fakeRedis.set.mock.calls.length;
+    const clients = tryInitializeRedisWithPrefix.mock.calls.length;
+
+    const startedAt = performance.now();
+    const second = await buildStep('a3', [u1, a1, a2]);
+    const elapsed = performance.now() - startedAt;
+
+    expect(second.storeFailed).toBe(true);
+    expect(elapsed).toBeLessThan(50);
+    expect(fakeRedis.mget.mock.calls.length + fakeRedis.set.mock.calls.length).toBe(commands);
+    expect(tryInitializeRedisWithPrefix.mock.calls.length).toBe(clients);
+    warn.mockRestore();
   });
 });
