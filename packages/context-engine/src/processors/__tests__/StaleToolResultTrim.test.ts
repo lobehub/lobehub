@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PipelineContext } from '../../types';
+import { GroupMessageFlattenProcessor } from '../GroupMessageFlatten';
 import { cacheEconomicsForProvider, StaleToolResultTrimProcessor } from '../StaleToolResultTrim';
 
 const previousTurnMessage = (createdAt: string) => ({
@@ -495,6 +496,90 @@ describe('StaleToolResultTrimProcessor', () => {
         skippedReason: 'warm-cache',
       });
     });
+
+    // The server hands the engine assistant groups, and the gap is read from
+    // the flattened row before the trigger. While every flattened row carried
+    // its group's start time, a follow-up seconds after a run longer than the
+    // TTL measured the whole run as idle time, read the warm cache as cold, and
+    // rewrote it.
+    it('counts a quick follow-up after a long run as warm', async () => {
+      const at = (offsetMs: number) => T0 + offsetMs;
+      const readCall = {
+        apiName: 'readFile',
+        arguments: JSON.stringify({ loc: [0, 200], path: '/a.ts' }),
+        id: 'call_read',
+        identifier: 'lobe-local-system',
+        type: 'builtin',
+      };
+      const writeCall = {
+        ...readCall,
+        apiName: 'writeFile',
+        arguments: JSON.stringify({ path: '/a.ts' }),
+        id: 'call_write',
+      };
+      const step = (id: string, createdAt: number) => ({ content: id, createdAt, id });
+
+      const { messages } = await new GroupMessageFlattenProcessor().process(
+        createContext([
+          { content: 'refactor a.ts', createdAt: at(0), id: 'u0', role: 'user' },
+          {
+            children: [
+              {
+                ...step('read', at(1000)),
+                tools: [
+                  {
+                    ...readCall,
+                    result: {
+                      content: 'x'.repeat(5000),
+                      createdAt: at(MIN),
+                      id: 't-read',
+                      state: { loc: [0, 200], path: '/a.ts' },
+                    },
+                  },
+                ],
+              },
+              {
+                ...step('write', at(2 * MIN)),
+                tools: [
+                  {
+                    ...writeCall,
+                    result: {
+                      content: 'Successfully wrote to /a.ts',
+                      createdAt: at(2 * MIN + 5000),
+                      id: 't-write',
+                      state: { path: '/a.ts', success: true },
+                    },
+                  },
+                ],
+              },
+              step('verify 1', at(4 * MIN)),
+              step('verify 2', at(6 * MIN)),
+              step('verify 3', at(8 * MIN)),
+              step('done', at(10 * MIN)),
+            ],
+            content: '',
+            createdAt: at(1000),
+            id: 'read',
+            role: 'assistantGroup',
+            updatedAt: at(10 * MIN),
+          },
+          {
+            content: 'also update the docs',
+            createdAt: at(10 * MIN + 30_000),
+            id: 'u1',
+            role: 'user',
+          },
+          ...recencyPadding(3),
+        ]),
+      );
+
+      const result = await createProcessor().process(createContext(messages));
+
+      expect(result.metadata.staleToolResultTrim).toMatchObject({
+        cacheWarm: true,
+        gapMs: 30_000,
+      });
+    });
   });
 
   describe('closed-history pinning', () => {
@@ -715,6 +800,42 @@ describe('StaleToolResultTrimProcessor', () => {
       const result = await createProcessor().process(createContext(messages));
 
       expect(result.messages[1].content).toBe('x'.repeat(5000));
+    });
+
+    // Production: a steer — a message
+    // the user sends into the running operation — is persisted with
+    // `metadata.steer` and continues that turn. Counting it as a turn trigger
+    // moved the boundary mid-operation: the in-flight write closed, and the
+    // warmth gate, measuring the gap from a flattened row that carries its
+    // group's start time, read the still-warm cache as cold and trimmed a read
+    // every earlier step had already sent.
+    it('keeps the trim set frozen when a steer message joins the running turn', async () => {
+      // Flattened assistant-group rows all carry the group's start time.
+      const inGroup = <T extends object>(message: T) => ({ ...message, createdAt: at(T0) });
+      const step = [
+        { content: 'turn 1', createdAt: at(T0), id: 'u1', role: 'user' },
+        inGroup(readFileResult('/a.ts', 'x'.repeat(5000), [0, 200])),
+        inGroup(writeFileResult('/a.ts')),
+        ...fillers('t1-run').map(inGroup),
+      ];
+      const sent = await createProcessor().process(createContext(step));
+
+      const steered = await createProcessor().process(
+        createContext([
+          ...step,
+          {
+            content: 'also cover the edge case',
+            createdAt: at(T0 + 6 * MIN),
+            id: 'steer-1',
+            metadata: { steer: true },
+            role: 'user',
+          },
+          ...recencyPadding(3),
+        ]),
+      );
+
+      expect(sent.messages[1].content).toBe('x'.repeat(5000));
+      expect(steered.messages[1].content).toBe(sent.messages[1].content);
     });
   });
 

@@ -1194,6 +1194,7 @@ export class FlatListBuilder {
             if (typeof toolMsg.contentLength === 'number') {
               result.contentLength = toolMsg.contentLength;
             }
+            if (toolMsg.createdAt !== undefined) result.createdAt = toolMsg.createdAt;
             if (toolMsg.error) result.error = toolMsg.error;
             if (toolMsg.pluginError) result.error = toolMsg.pluginError;
             if (toolMsg.pluginState) result.state = toolMsg.pluginState;
@@ -1260,11 +1261,10 @@ export class FlatListBuilder {
         id: assistant.id,
       } as AssistantContentBlock;
 
+      if (assistant.createdAt !== undefined) childBlock.createdAt = assistant.createdAt;
       if (assistant.error) childBlock.error = assistant.error;
-      if (assistant.fileList && assistant.fileList.length > 0)
-        childBlock.fileList = assistant.fileList;
-      if (assistant.imageList && assistant.imageList.length > 0)
-        childBlock.imageList = assistant.imageList;
+      if (assistant.fileList?.length) childBlock.fileList = assistant.fileList;
+      if (assistant.imageList?.length) childBlock.imageList = assistant.imageList;
       if (msgPerformance) childBlock.performance = msgPerformance;
       if (assistant.reasoning) childBlock.reasoning = assistant.reasoning;
       if (toolsWithResults.length > 0) childBlock.tools = toolsWithResults;

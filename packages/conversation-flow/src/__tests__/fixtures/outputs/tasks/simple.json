@@ -56,6 +56,7 @@
       "children": [
         {
           "content": "I'll help you create two async tasks to research the weather in Hangzhou and Beijing.",
+          "createdAt": 1735526560163,
           "id": "msg-assistant-1",
           "performance": {
             "duration": 11935,
@@ -72,6 +73,7 @@
               "identifier": "lobe-agent",
               "result": {
                 "content": "Triggered 2 async tasks for execution:\n1. Research Hangzhou weather\n2. Research Beijing weather",
+                "createdAt": 1735526588116,
                 "id": "msg-tool-1",
                 "state": {
                   "type": "execSubAgents",
