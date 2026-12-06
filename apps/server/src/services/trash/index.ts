@@ -1,4 +1,8 @@
-import { TRASH_EMPTY_BATCH_SIZE, TRASH_PURGE_BATCH_SIZE } from '@lobechat/const';
+import {
+  TRASH_EMPTY_BATCH_SIZE,
+  TRASH_PURGE_BATCH_SIZE,
+  TRASH_PURGE_TIME_BUDGET_MS,
+} from '@lobechat/const';
 import type {
   TrashCountByType,
   TrashItem,
@@ -363,9 +367,26 @@ export class TrashService {
    * bin; it does not stop the others.
    */
   purge = async (itemIds: string[]): Promise<TrashPurgeOutcome> => {
+    const { blocked, purged } = await this.purgeByIds(itemIds);
+    return { blocked, purged };
+  };
+
+  /**
+   * {@link purge}, starting no further root once `deadline` (epoch ms) has
+   * passed. The first root always runs, so every call makes progress.
+   * `stopped` says roots were left unattempted.
+   */
+  private purgeByIds = async (
+    itemIds: string[],
+    deadline?: number,
+  ): Promise<TrashPurgeOutcome & { stopped: boolean }> => {
     const roots = (await this.trashModel.findByIds(itemIds)).filter((row) => !row.rootId);
-    const outcome: TrashPurgeOutcome = { blocked: [], purged: 0 };
-    for (const root of roots) {
+    const outcome = { blocked: [] as string[], purged: 0, stopped: false };
+    for (const [index, root] of roots.entries()) {
+      if (deadline !== undefined && index > 0 && Date.now() >= deadline) {
+        outcome.stopped = true;
+        break;
+      }
       if (!hasTrashHandler(root.resourceType)) {
         outcome.blocked.push(root.id);
         continue;
@@ -399,18 +420,22 @@ export class TrashService {
      */
     filter?: TrashRootFilter,
   ): Promise<{ blocked: number; hasMore: boolean; purged: number }> => {
+    const deadline = Date.now() + TRASH_PURGE_TIME_BUDGET_MS;
     const ids = await this.trashModel.listAllRootIds({
       ...filter,
       limit: TRASH_EMPTY_BATCH_SIZE + 1,
       resourceTypes: handledTrashTypes(),
     });
-    const { blocked, purged } = await this.purge(ids.slice(0, TRASH_EMPTY_BATCH_SIZE));
+    const { blocked, purged, stopped } = await this.purgeByIds(
+      ids.slice(0, TRASH_EMPTY_BATCH_SIZE),
+      deadline,
+    );
     // `purged === 0` with rows left means nothing in reach could be purged;
     // stop instead of letting the client spin. Blocked roots stay listed, so a
     // later batch sees them again and only counts what it actually removed.
     return {
       blocked: blocked.length,
-      hasMore: ids.length > TRASH_EMPTY_BATCH_SIZE && purged > 0,
+      hasMore: (stopped || ids.length > TRASH_EMPTY_BATCH_SIZE) && purged > 0,
       purged,
     };
   };
@@ -451,6 +476,7 @@ export class TrashService {
     db: LobeChatDatabase,
     options?: { limit?: number; now?: Date },
   ): Promise<TrashSweepOutcome> => {
+    const deadline = Date.now() + TRASH_PURGE_TIME_BUDGET_MS;
     const outcome: TrashSweepOutcome = { failed: 0, pruned: 0, purged: 0 };
     const roots = await TrashModel.listExpiredRoots(db, {
       limit: options?.limit ?? TRASH_PURGE_BATCH_SIZE,
@@ -458,7 +484,9 @@ export class TrashService {
       resourceTypes: handledTrashTypes(),
     });
 
-    for (const root of roots) {
+    for (const [index, root] of roots.entries()) {
+      // The rest stays expired and comes first on the next tick.
+      if (index > 0 && Date.now() >= deadline) break;
       const service = new TrashService(db, root.userId, root.workspaceId ?? undefined);
       try {
         await service.purgeRoot(root);
