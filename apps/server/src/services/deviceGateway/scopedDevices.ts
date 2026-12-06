@@ -104,3 +104,57 @@ export const getScopedOnlineDevices = async (
   // thing to the model as it does to the user reading the picker.
   return sortDevicesByActivity([...fromDb, ...transient]);
 };
+
+/**
+ * Devices the MODEL may pick in one run: the run's scoped pool plus, for a
+ * workspace run, the caller's own personal devices.
+ *
+ * `getScopedOnlineDevices` keeps the two pools apart, and routing must keep
+ * using it as is. Picking is different: a member's own machine is theirs in
+ * every workspace they belong to, so asking them to share it into each
+ * workspace before their own conversation can use it is pure friction. Only
+ * the CALLER's personal devices are added; other members' personal devices
+ * and private workspace enrollments stay invisible.
+ *
+ * A personal device already shared into this workspace is listed once, as its
+ * workspace enrollment, so the model does not see the same machine twice.
+ * Personal entries keep `scope: 'personal'`; activating one makes the
+ * follow-up device calls address the personal pool (`resolveRunWorkspaceId`).
+ *
+ * Use when:
+ * - The remote-device tool lists or activates devices for a run
+ * - The device tool's system prompt lists the devices the model can pick
+ *
+ * Do not use for routing, authorization or share-visitor runs: they need the
+ * strict pool from `getScopedOnlineDevices`.
+ */
+export const getRunSelectableDevices = async (
+  serverDB: LobeChatDatabase,
+  userId: string,
+  workspaceId?: string,
+  /** The run's strict pool, when the caller already read it. */
+  scopedDevices?: DeviceAttachment[],
+): Promise<DeviceAttachment[]> => {
+  const scoped = scopedDevices ?? (await getScopedOnlineDevices(serverDB, userId, workspaceId));
+  if (!workspaceId) return scoped;
+
+  const [personal, workspaceRows] = await Promise.all([
+    getScopedOnlineDevices(serverDB, userId).catch((error) => {
+      log('personal device lookup for workspace run failed: %O', error);
+      return [] as DeviceAttachment[];
+    }),
+    new DeviceModel(serverDB, userId, workspaceId).queryWorkspaceDevices().catch((error) => {
+      log('workspace share lookup failed: %O', error);
+      return [] as Awaited<ReturnType<DeviceModel['queryWorkspaceDevices']>>;
+    }),
+  ]);
+
+  const listed = new Set(scoped.map((d) => d.deviceId));
+  for (const row of workspaceRows) {
+    if (row.sharedFromDeviceId) listed.add(row.sharedFromDeviceId);
+  }
+  const ownPersonal = personal.filter((d) => !listed.has(d.deviceId));
+  if (ownPersonal.length === 0) return scoped;
+
+  return sortDevicesByActivity([...scoped, ...ownPersonal]);
+};
