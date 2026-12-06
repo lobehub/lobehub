@@ -33,8 +33,9 @@ export function registerVaultCommand(program: Command) {
             throw new Error('This server does not take credential requests');
           const keys = [...new Set(names)];
           const result = await channel.requestCredential.mutate({
-            // One name goes as `key`, which servers from before several keys per card also take.
-            ...(keys.length === 1 ? { key: keys[0] } : { keys }),
+            // Servers from before several keys per card take only `key`, so one name goes alone.
+            key: keys[0],
+            ...(keys.length > 1 && { keys }),
             reason: options.reason,
             requestKey: options.requestKey ?? randomUUID(),
           });

@@ -46,6 +46,7 @@ describe('lh vault request', () => {
       'k',
     );
     expect(requestCredential).toHaveBeenCalledWith({
+      key: 'S3_ACCESS_KEY_ID',
       keys: ['S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'],
       reason: undefined,
       requestKey: 'k',
