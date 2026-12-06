@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { PipelineContext } from '../../types';
+import type { Message, PipelineContext } from '../../types';
 import type { ToolCallConfig } from '../ToolCall';
 import { PENDING_TOOL_RESULT_CONTENT, ToolCallProcessor } from '../ToolCall';
 
@@ -380,6 +380,130 @@ describe('ToolCallProcessor', () => {
 
       expect(result.messages[0].content).toBe('Rome was founded in 753 BC.');
       expect(result.messages[1].content).toBe('');
+    });
+
+    describe('late background results', () => {
+      const T0 = Date.parse('2026-12-04T11:20:00Z');
+      const MIN = 60_000;
+      const toolCall = {
+        apiName: 'runCommand',
+        arguments: '{"command":"winget install ffmpeg"}',
+        id: 'call_bg',
+        identifier: 'lobe-local-system',
+        type: 'builtin',
+      };
+      const pendingRow = {
+        content: '',
+        createdAt: T0,
+        id: 'msg-tool-bg',
+        plugin: toolCall,
+        pluginState: {
+          asyncShell: { commandId: 'sh-1', startedAt: new Date(T0).toISOString() },
+          status: 'pending',
+        },
+        role: 'tool',
+        tool_call_id: 'call_bg',
+      };
+      const backfilledRow = (finishedAt: number) => ({
+        ...pendingRow,
+        content: 'Command failed with exit code 1 Duration: 305s',
+        pluginError: { message: 'exit 1', type: 'PluginServerError' },
+        pluginState: {
+          ...pendingRow.pluginState,
+          finishedAt: new Date(finishedAt).toISOString(),
+          status: 'error',
+        },
+      });
+      const history = (row: object) => [
+        { content: 'install ffmpeg', createdAt: T0 - MIN, id: 'u1', role: 'user' },
+        {
+          content: 'Installing in the background.',
+          createdAt: T0 - MIN,
+          id: 'a1',
+          role: 'assistant',
+          tools: [toolCall],
+        },
+        row,
+        // The user steered while the command was still running; the new
+        // operation's steps sent the pending placeholder.
+        {
+          content: 'show the rebar too',
+          createdAt: T0 + 2 * MIN,
+          id: 'steer-1',
+          metadata: { steer: true },
+          role: 'user',
+        },
+        { content: 'Checking progress.', createdAt: T0 + 2 * MIN, id: 'a2', role: 'assistant' },
+      ];
+      // What reaches the provider once MessageCleanupProcessor has run.
+      const wire = (message: Message) => ({
+        content: message.content,
+        name: message.name,
+        role: message.role,
+        tool_call_id: message.tool_call_id,
+        tool_calls: message.tool_calls,
+      });
+
+      // Production: the backfill replaced the placeholder at
+      // its original position, so every step after it re-sent the history from
+      // that message on without a cache hit.
+      it('keeps an already-sent placeholder byte-identical and appends the late result', async () => {
+        const processor = new ToolCallProcessor(defaultConfig);
+        const sent = await processor.process(createContext(history(pendingRow)));
+
+        const later = await processor.process(
+          createContext([
+            ...history(backfilledRow(T0 + 5 * MIN)),
+            { content: 'Next step.', createdAt: T0 + 2 * MIN, id: 'a3', role: 'assistant' },
+          ]),
+        );
+
+        expect(sent.messages[2].content).toBe(PENDING_TOOL_RESULT_CONTENT);
+        expect(later.messages.slice(0, sent.messages.length).map(wire)).toEqual(
+          sent.messages.map(wire),
+        );
+        expect(later.messages).toHaveLength(sent.messages.length + 2);
+        expect(later.messages.at(-1)).toMatchObject({ role: 'user' });
+        expect(later.messages.at(-1).content).toContain(
+          'Command failed with exit code 1 Duration: 305s',
+        );
+        expect(later.messages.at(-1).content).toContain('call_bg');
+      });
+
+      it('places the late result before the first user message sent after it arrived', async () => {
+        const processor = new ToolCallProcessor(defaultConfig);
+        const nextTurn = {
+          content: 'export the video',
+          createdAt: T0 + 10 * MIN,
+          id: 'u2',
+          role: 'user',
+        };
+
+        const result = await processor.process(
+          createContext([...history(backfilledRow(T0 + 5 * MIN)), nextTurn]),
+        );
+
+        expect(result.messages.map((m) => m.id)).toEqual([
+          'u1',
+          'a1',
+          'msg-tool-bg',
+          'steer-1',
+          'a2',
+          'msg-tool-bg-late-result',
+          'u2',
+        ]);
+        expect(result.messages[2].content).toBe(PENDING_TOOL_RESULT_CONTENT);
+      });
+
+      it('keeps the result in place when no later turn ran while the call was pending', async () => {
+        const processor = new ToolCallProcessor(defaultConfig);
+        const resumed = history(backfilledRow(T0 + MIN));
+
+        const result = await processor.process(createContext(resumed));
+
+        expect(result.messages).toHaveLength(resumed.length);
+        expect(result.messages[2].content).toBe('Command failed with exit code 1 Duration: 305s');
+      });
     });
 
     it('should use custom genToolCallingName for tool messages', async () => {

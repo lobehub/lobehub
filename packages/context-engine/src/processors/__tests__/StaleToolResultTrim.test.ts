@@ -716,6 +716,42 @@ describe('StaleToolResultTrimProcessor', () => {
 
       expect(result.messages[1].content).toBe('x'.repeat(5000));
     });
+
+    // Production: a steer — a message
+    // the user sends into the running operation — is persisted with
+    // `metadata.steer` and continues that turn. Counting it as a turn trigger
+    // moved the boundary mid-operation: the in-flight write closed, and the
+    // warmth gate, measuring the gap from a flattened row that carries its
+    // group's start time, read the still-warm cache as cold and trimmed a read
+    // every earlier step had already sent.
+    it('keeps the trim set frozen when a steer message joins the running turn', async () => {
+      // Flattened assistant-group rows all carry the group's start time.
+      const inGroup = <T extends object>(message: T) => ({ ...message, createdAt: at(T0) });
+      const step = [
+        { content: 'turn 1', createdAt: at(T0), id: 'u1', role: 'user' },
+        inGroup(readFileResult('/a.ts', 'x'.repeat(5000), [0, 200])),
+        inGroup(writeFileResult('/a.ts')),
+        ...fillers('t1-run').map(inGroup),
+      ];
+      const sent = await createProcessor().process(createContext(step));
+
+      const steered = await createProcessor().process(
+        createContext([
+          ...step,
+          {
+            content: 'also cover the edge case',
+            createdAt: at(T0 + 6 * MIN),
+            id: 'steer-1',
+            metadata: { steer: true },
+            role: 'user',
+          },
+          ...recencyPadding(3),
+        ]),
+      );
+
+      expect(sent.messages[1].content).toBe('x'.repeat(5000));
+      expect(steered.messages[1].content).toBe(sent.messages[1].content);
+    });
   });
 
   describe('invalidation index hygiene', () => {
