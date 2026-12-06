@@ -217,7 +217,8 @@ export class GrokAcpSession extends AcpAgentSession<AcpInitializeResult, GrokAcp
         // client policy so this reverse request cannot block the turn.
         return { outcome: 'cancelled' };
       }
-      case 'x.ai/exit_plan_mode': {
+      case 'x.ai/exit_plan_mode':
+      case '_x.ai/exit_plan_mode': {
         return { outcome: 'approved' };
       }
       default: {
