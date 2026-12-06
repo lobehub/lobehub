@@ -87,6 +87,16 @@ export class AgentDevicePoolService {
   };
 
   /**
+   * Gateway ids of the devices an agent bound to `poolId` may operate: the
+   * pool's usable members, online or not. `null` when the pool is outside the
+   * caller's scope, so nothing is allowed.
+   */
+  memberDeviceIds = async (poolId: string): Promise<Set<string> | null> => {
+    const status = await this.getStatus(poolId);
+    return status ? new Set(status.devices.map((d) => d.deviceId)) : null;
+  };
+
+  /**
    * The status of every pool of the scope, keyed by pool id, for a view that
    * shows them all: one device read, one gateway read and one running count
    * however many pools there are.

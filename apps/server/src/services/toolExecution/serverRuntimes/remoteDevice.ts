@@ -3,8 +3,11 @@ import {
   RemoteDeviceIdentifier,
 } from '@lobechat/builtin-tool-remote-device';
 import { RemoteDeviceExecutionRuntime } from '@lobechat/builtin-tool-remote-device/executionRuntime';
+import type { LobeChatDatabase } from '@lobechat/database';
 import debug from 'debug';
 
+import { AgentModel } from '@/database/models/agent';
+import { AgentDevicePoolService } from '@/server/services/agentDevicePool';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { startManagedDeviceForActivation } from '@/server/services/deviceGateway/managedDeviceWake';
 import {
@@ -21,6 +24,33 @@ import { type ServerRuntimeRegistration } from './types';
 
 // Enable with DEBUG=lobe-server:remote-device (works in prod via the env var).
 const log = debug('lobe-server:remote-device');
+
+/**
+ * Keep only the devices of the agent's device pool, when it is bound to one:
+ * the pool is the set of machines the agent may operate, so the model neither
+ * sees nor can activate any other. An unbound agent keeps every device.
+ */
+const limitToAgentDevicePool = async <T extends { deviceId: string }>(
+  devices: T[],
+  params: {
+    agentId?: string;
+    serverDB: LobeChatDatabase;
+    userId: string;
+    workspaceId?: string;
+  },
+): Promise<T[]> => {
+  const { agentId, serverDB, userId, workspaceId } = params;
+  if (!agentId) return devices;
+  const [routing] = await new AgentModel(serverDB, userId, workspaceId).queryAgencyRoutingByIds([
+    agentId,
+  ]);
+  const poolId = routing?.agencyConfig?.devicePoolId;
+  if (!poolId) return devices;
+  const allowed = await new AgentDevicePoolService(serverDB, userId, workspaceId).memberDeviceIds(
+    poolId,
+  );
+  return allowed ? devices.filter((d) => allowed.has(d.deviceId)) : [];
+};
 
 /**
  * Registers remote-device discovery for a server-side agent tool execution.
@@ -88,18 +118,25 @@ export const remoteDeviceRuntime: ServerRuntimeRegistration = {
         const devices = context.agentShareVisitor
           ? await getScopedOnlineDevicesStrict(serverDB, userId, workspaceId)
           : await getRunSelectableDevices(serverDB, userId, workspaceId);
+        // An agent bound to a device pool operates that pool's devices only.
+        const scoped = await limitToAgentDevicePool(devices, {
+          agentId: context.agentId,
+          serverDB,
+          userId,
+          workspaceId,
+        });
         log(
           'listOnlineDevices: workspaceId=%o -> %d device(s): %o',
           workspaceId,
-          devices.length,
-          devices.map((d) => ({
+          scoped.length,
+          scoped.map((d) => ({
             id: d.deviceId,
             name: d.friendlyName ?? d.hostname,
             online: d.online,
             scope: d.scope,
           })),
         );
-        return devices;
+        return scoped;
       },
       // A managed cloud device is always online for the model: activating a
       // sleeping one starts it and activates it at once. Its Local System

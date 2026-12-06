@@ -4970,6 +4970,9 @@ export default {
   'heteroAgent.devicePool.error.title.not-found': 'The device pool no longer exists',
   'heteroAgent.devicePool.error.desc.not-found':
     'The device pool this agent is bound to was deleted. Bind the agent to another pool or a device.',
+  'heteroAgent.devicePool.error.title.device-not-in-pool': 'That device is not in the pool',
+  'heteroAgent.devicePool.error.desc.device-not-in-pool':
+    'This agent can only use the devices in its device pool. Choose a device from the pool, or add this one to the pool.',
   'heteroAgent.devicePool.error.title.empty': 'The device pool has no device',
   'heteroAgent.devicePool.error.desc.empty': 'Add a device to the pool, then try again.',
   'heteroAgent.devicePool.error.title.all-paused': 'Every device in the pool is paused',

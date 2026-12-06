@@ -25,10 +25,10 @@ import AgentSubscriptionAccounts, {
   ManagePoolsButton,
 } from '@/features/AgentAccountPool/AgentSubscriptionAccounts';
 import { useAccountPoolFeatures } from '@/features/AgentAccountPool/useAccountPoolFeatures';
-import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import AgentDevicePoolBinding, {
   ManageDevicePoolsButton,
 } from '@/features/AgentDevicePool/AgentDevicePoolBinding';
+import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
 import { getTargetHint } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
@@ -285,15 +285,7 @@ const EnvironmentEditor = memo(() => {
         ) : isHeterogeneous && heterogeneousProvider ? (
           // CLI agents: pick where new topics run, then configure that environment.
           <>
-            <AgentEnvironmentPanel
-              agentId={agentId}
-              deviceId={executionTarget.deviceId}
-              isPending={executionTarget.isPending}
-              isSelectable={executionTarget.isSelectable}
-              providerType={heterogeneousProvider.type}
-              target={executionTarget.target}
-            />
-            {/* Its own runs: one device, or a device pool that picks one per run. */}
+            {/* Which devices the agent may operate: all of them, or only a pool's. */}
             <WorkspaceAgentPolicyCard
               fullWidth
               action={<ManageDevicePoolsButton />}
@@ -302,6 +294,14 @@ const EnvironmentEditor = memo(() => {
             >
               <AgentDevicePoolBinding agentId={agentId} />
             </WorkspaceAgentPolicyCard>
+            <AgentEnvironmentPanel
+              agentId={agentId}
+              deviceId={executionTarget.deviceId}
+              isPending={executionTarget.isPending}
+              isSelectable={executionTarget.isSelectable}
+              providerType={heterogeneousProvider.type}
+              target={executionTarget.target}
+            />
             {/* Agents of a type a pool can run: which pool, and the accounts behind it. */}
             {poolsEnabled && accountPoolProviderOf(heterogeneousProvider.type) && (
               <WorkspaceAgentPolicyCard

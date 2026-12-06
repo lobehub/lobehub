@@ -41,8 +41,8 @@ export type DevicePoolRunSchedule =
 
 /**
  * Schedule a run of an agent bound to a device pool. `undefined` when the
- * agent is not bound to one, or the caller was granted only the agent's own
- * device (a share visitor, a bot channel): the run then keeps `boundDeviceId`.
+ * agent is not bound to one. A caller granted only the agent's own device (a
+ * share visitor, a bot channel) keeps `boundDeviceId`, which must be in the pool.
  *
  * With an account pool too, the account pool picks the account among the
  * online pool devices only, so the run lands on a pool device signed in to
@@ -78,7 +78,29 @@ export const scheduleDevicePoolRun = async (
     })
   )
     return;
-  if (params.shared || !isPoolCaller(params.deviceAccessReason)) return;
+  // A share visitor or bot channel was granted the agent's own device, not the
+  // pool's machines, so it keeps that device — which the pool must still hold:
+  // a pool-bound agent operates its pool's devices only.
+  if (params.shared || !isPoolCaller(params.deviceAccessReason)) {
+    const boundDeviceId = agencyConfig?.boundDeviceId;
+    if (!boundDeviceId) return;
+    try {
+      const allowed = await new AgentDevicePoolService(
+        deps.db,
+        deps.userId,
+        deps.workspaceId,
+      ).memberDeviceIds(poolId);
+      if (allowed?.has(boundDeviceId)) return;
+      log('execAgent: device %s of a limited caller is outside pool %s', boundDeviceId, poolId);
+      return {
+        failure: { ok: false, poolId, reason: allowed ? 'device-not-in-pool' : 'not-found' },
+        kind: 'device-pool-failure',
+      };
+    } catch (error) {
+      console.error('[DevicePool] scheduling failed', { error, poolId });
+      return { failure: { ok: false, poolId, reason: 'error' }, kind: 'device-pool-failure' };
+    }
+  }
 
   // Whether the account pool takes part in the run, by the request's runtime.
   const accountPoolRouted = isAccountPoolRouted({
@@ -91,6 +113,18 @@ export const scheduleDevicePoolRun = async (
     const service = new AgentDevicePoolService(deps.db, deps.userId, deps.workspaceId);
     const status = await service.getStatus(poolId, { preferDeviceId });
     const runnable = status?.devices.filter((d) => d.rank !== undefined).map((d) => d.deviceId);
+    // The pool is the agent's whole device scope: a device outside it is refused.
+    if (
+      status &&
+      params.explicitDeviceId &&
+      !status.devices.some((d) => d.deviceId === params.explicitDeviceId)
+    ) {
+      log('execAgent: device %s is outside pool %s', params.explicitDeviceId, poolId);
+      return {
+        failure: { ok: false, poolId, reason: 'device-not-in-pool' },
+        kind: 'device-pool-failure',
+      };
+    }
     if (params.explicitDeviceId && !runnable?.includes(params.explicitDeviceId)) {
       log(
         'execAgent: device pool %s skipped for the requested device %s',
@@ -185,6 +219,9 @@ export const describeDevicePoolFailure = (failure: DevicePoolScheduleFailure): s
     }
     case 'no-login': {
       return 'No online device in the device pool is signed in to an account of the account pool with quota left. Sign in to a pool account on one of them.';
+    }
+    case 'device-not-in-pool': {
+      return "The requested device is not in this agent's device pool. Choose a device from the pool, or add it to the pool.";
     }
     case 'error': {
       return 'The device pool could not be read. Try again in a moment.';

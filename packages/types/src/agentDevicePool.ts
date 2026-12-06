@@ -105,10 +105,12 @@ export interface DevicePoolStatus {
  * - `offline`: no unpaused device of the pool is online;
  * - `no-login`: the agent is also bound to an account pool and no online pool
  *   device is signed in to one of its accounts with quota left;
+ * - `device-not-in-pool`: the run asked for a device outside the pool, which
+ *   limits the agent to its own devices;
  * - `error`: the pool could not be read.
  */
 export type DevicePoolUnavailableReason =
-  'all-paused' | 'empty' | 'error' | 'no-login' | 'not-found' | 'offline';
+  'all-paused' | 'device-not-in-pool' | 'empty' | 'error' | 'no-login' | 'not-found' | 'offline';
 
 /** The run error a device pool without a device carries, for its card. */
 export interface DevicePoolUnavailableErrorData {

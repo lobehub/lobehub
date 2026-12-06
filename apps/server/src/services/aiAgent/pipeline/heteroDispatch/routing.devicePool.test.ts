@@ -5,14 +5,18 @@ import type * as AgentDevicePoolModule from '@/server/services/agentDevicePool';
 import { describeDevicePoolFailure } from './devicePool';
 import { resolveHeteroRouting } from './routing';
 
-const { findWakeable, getStatus, schedule } = vi.hoisted(() => ({
+const { findWakeable, getFeatures, getStatus, schedule } = vi.hoisted(() => ({
   findWakeable: vi.fn(),
+  getFeatures: vi.fn(),
   getStatus: vi.fn(),
   schedule: vi.fn(),
 }));
 
 vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
   findWakeableManagedDevices: findWakeable,
+}));
+vi.mock('@/server/services/agentQuota/poolFeatures', () => ({
+  getAccountPoolFeatures: getFeatures,
 }));
 vi.mock('@/server/services/agentQuota/accountPool', () => ({
   AgentAccountPoolService: vi.fn(function () {
@@ -22,7 +26,15 @@ vi.mock('@/server/services/agentQuota/accountPool', () => ({
 vi.mock('@/server/services/agentDevicePool', async (importOriginal) => ({
   ...(await importOriginal<typeof AgentDevicePoolModule>()),
   AgentDevicePoolService: vi.fn(function () {
-    return { getStatus };
+    return {
+      getStatus,
+      memberDeviceIds: async (poolId: string) => {
+        const status = await getStatus(poolId);
+        return status
+          ? new Set((status.devices as { deviceId: string }[]).map((d) => d.deviceId))
+          : null;
+      },
+    };
   }),
 }));
 
@@ -69,6 +81,7 @@ const device = (deviceId: string, extra: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
+  getFeatures.mockReset().mockResolvedValue({ enabled: true });
   findWakeable.mockReset().mockResolvedValue([]);
   getStatus.mockReset();
   schedule.mockReset();
@@ -174,14 +187,15 @@ describe('resolveHeteroRouting — device pool', () => {
     expect(routing.wakeableCliDevices).toEqual([target]);
   });
 
-  it('still wakes for an agent whose account pool does not route its runs', async () => {
+  it('still wakes for an agent whose account pool is closed in this scope', async () => {
+    getFeatures.mockResolvedValue({ enabled: false });
     const target = { deviceId: 'cloud-box', workspaceId: 'ws' };
     getStatus.mockResolvedValue({
       devices: [device('cloud-box', { online: false, skipReason: 'offline' })],
     });
     findWakeable.mockResolvedValue([target]);
 
-    // A Codex agent left with an account pool id: the account pool never routes it.
+    // An agent left with an account pool id where account pools are closed: it never routes it.
     const routing = await resolveHeteroRouting(
       deps,
       firstParty({ accountPoolId: 'apool-1' }),
@@ -217,20 +231,30 @@ describe('resolveHeteroRouting — device pool', () => {
       });
     });
 
-    it('leaves the pool for a device outside it or paused, instead of swapping it', async () => {
-      for (const explicitDeviceId of ['task-box', 'box-paused']) {
-        const routing = await resolveHeteroRouting(deps, firstParty(), {
-          ...input,
-          explicitDeviceId,
-          requestedDeviceId: explicitDeviceId,
-        });
+    it('leaves the pool for a paused member, instead of swapping it', async () => {
+      const routing = await resolveHeteroRouting(deps, firstParty(), {
+        ...input,
+        explicitDeviceId: 'box-paused',
+        requestedDeviceId: 'box-paused',
+      });
 
-        expect(routing.deviceHeteroPlan).toMatchObject({
-          deviceId: explicitDeviceId,
-          kind: 'device',
-        });
-        expect(routing.devicePoolFailure).toBeUndefined();
-      }
+      expect(routing.deviceHeteroPlan).toMatchObject({ deviceId: 'box-paused', kind: 'device' });
+      expect(routing.devicePoolFailure).toBeUndefined();
+    });
+
+    it('refuses a device outside the pool: the pool is the whole device scope', async () => {
+      const routing = await resolveHeteroRouting(deps, firstParty(), {
+        ...input,
+        explicitDeviceId: 'task-box',
+        requestedDeviceId: 'task-box',
+      });
+
+      expect(routing.devicePoolFailure).toEqual({
+        ok: false,
+        poolId: 'dpool-1',
+        reason: 'device-not-in-pool',
+      });
+      expect(routing.cliDeviceId).toBeUndefined();
     });
 
     it('narrows the account pool to that device when both pools are bound', async () => {
@@ -258,15 +282,38 @@ describe('resolveHeteroRouting — device pool', () => {
     expect(routing.devicePoolFailure).toEqual({ ok: false, poolId: 'dpool-1', reason: 'error' });
   });
 
-  it('keeps the agent’s own device for a share visitor or a bot channel grant', async () => {
-    for (const ctx of [
+  describe('a share visitor or a bot channel grant', () => {
+    const limited = () => [
       { ...firstParty(), shareGate: {} },
       { ...firstParty(), deviceAccessReason: 'bot-channel-granted' },
-    ]) {
-      const routing = await resolveHeteroRouting(deps, ctx as any, input);
-      expect(routing.deviceHeteroPlan).toMatchObject({ deviceId: 'topic-device', kind: 'device' });
-    }
-    expect(getStatus).not.toHaveBeenCalled();
+    ];
+
+    it('keeps the agent’s own device when the pool holds it', async () => {
+      getStatus.mockResolvedValue({
+        devices: [device('old-device', { rank: 0 }), device('box-b', { rank: 1 })],
+        next: 'old-device',
+      });
+      for (const ctx of limited()) {
+        const routing = await resolveHeteroRouting(deps, ctx as any, input);
+        expect(routing.deviceHeteroPlan).toMatchObject({
+          deviceId: 'topic-device',
+          kind: 'device',
+        });
+        expect(routing.devicePoolFailure).toBeUndefined();
+      }
+    });
+
+    it('refuses an own device the pool does not hold, instead of widening to the pool', async () => {
+      getStatus.mockResolvedValue({ devices: [device('box-b', { rank: 0 })], next: 'box-b' });
+      for (const ctx of limited()) {
+        const routing = await resolveHeteroRouting(deps, ctx as any, input);
+        expect(routing.devicePoolFailure).toEqual({
+          ok: false,
+          poolId: 'dpool-1',
+          reason: 'device-not-in-pool',
+        });
+      }
+    });
   });
 
   describe('with an account pool too', () => {

@@ -23,6 +23,7 @@ const ICONS: Record<DevicePoolUnavailableErrorData['reason'], typeof ServerCogIc
   'all-paused': PauseCircleIcon,
   'empty': ServerCogIcon,
   'error': CircleOffIcon,
+  'device-not-in-pool': ServerCogIcon,
   'no-login': KeyRoundIcon,
   'not-found': ServerCogIcon,
   'offline': ServerOffIcon,

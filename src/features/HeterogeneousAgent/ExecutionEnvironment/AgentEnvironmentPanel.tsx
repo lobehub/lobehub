@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import AsyncError from '@/components/AsyncError';
+import { useAgentDevicePoolDeviceIds } from '@/features/AgentDevicePool/useAgentDevicePool';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
 import {
   isCurrentMachineDevice,
@@ -282,7 +283,11 @@ const AgentEnvironmentPanel = ({
   const managedDeviceFeatured = useManagedDeviceFeatured(scope);
 
   const { data: devices, error, isConfirmed, mutate } = useDeviceList();
-  const pool = devicePoolForAgent(devices, isWorkspaceAgent);
+  // A device-pool agent operates the pool's devices only.
+  const poolDeviceIds = useAgentDevicePoolDeviceIds(agentId);
+  const pool = devicePoolForAgent(devices, isWorkspaceAgent).filter(
+    (d) => !poolDeviceIds || poolDeviceIds.has(d.deviceId),
+  );
   const cloudDevices = pool.filter(isManagedCloudDevice);
   const connectedDevices = pool.filter((d) => !isManagedCloudDevice(d));
   const boundDevice = target === 'device' ? pool.find((d) => d.deviceId === deviceId) : undefined;

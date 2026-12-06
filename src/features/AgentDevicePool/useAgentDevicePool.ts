@@ -57,3 +57,19 @@ export const useAgentDevicePool = (agentId: string) => {
     saving,
   };
 };
+
+/**
+ * Gateway ids of the devices an agent may operate while it is bound to a
+ * device pool, so a device picker lists those only. `undefined` when the agent
+ * has no pool (every device) or the pool is not loaded or was deleted (nothing
+ * to limit by — the run itself fails for a deleted pool).
+ */
+export const useAgentDevicePoolDeviceIds = (agentId: string): Set<string> | undefined => {
+  const useFetchDevicePools = useDevicePoolStore((s) => s.useFetchDevicePools);
+  useFetchDevicePools();
+  const pools = useDevicePoolStore(devicePoolSelectors.pools);
+  const poolId = useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId))?.devicePoolId;
+  const pool = poolId ? pools?.find((p) => p.id === poolId) : undefined;
+  if (!pool) return undefined;
+  return new Set(pool.members.flatMap((m) => m.gatewayDeviceId ?? []));
+};

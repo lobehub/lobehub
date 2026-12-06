@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Flexbox, Segmented, Select, Text } from '@lobehub/ui';
+import { Button, Flexbox, Select, Text } from '@lobehub/ui';
 import { ExternalLinkIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -30,63 +30,42 @@ export const ManageDevicePoolsButton = memo(() => {
 ManageDevicePoolsButton.displayName = 'ManageDevicePoolsButton';
 
 /**
- * Where a CLI agent's own runs go: its one device (picked above), or a device
- * pool, where each run takes an online pool device. Share links and bot
- * channels keep the single device either way.
+ * The devices a CLI agent may operate: every device it has access to, or only
+ * the devices of one device pool. A pool is the whole scope — the agent cannot
+ * reach any device outside it, for its own runs, share links and bot channels.
  */
+const ALL_DEVICES = '__all__';
+
 const AgentDevicePoolBinding = memo<{ agentId: string }>(({ agentId }) => {
   const { t } = useTranslation('setting');
   const { bind, bound, canManage, poolId, pools, saving } = useAgentDevicePool(agentId);
-  const mode = poolId ? 'pool' : 'device';
   const missing = poolId && !bound;
 
   return (
-    <Flexbox gap={12}>
-      <Segmented
-        disabled={!canManage || saving}
-        value={mode}
+    <Flexbox gap={8}>
+      <Select
+        disabled={!canManage}
+        loading={saving}
+        style={{ minWidth: 0 }}
+        value={poolId ?? ALL_DEVICES}
+        variant={'filled'}
         options={[
-          { label: t('devicePools.agent.mode.device'), value: 'device' },
-          {
-            disabled: pools.length === 0 && !poolId,
-            label: t('devicePools.agent.mode.pool'),
-            value: 'pool',
-          },
+          { label: t('devicePools.agent.scope.all'), value: ALL_DEVICES },
+          ...pools.map((pool) => ({
+            label: t('devicePools.agent.option', { count: pool.members.length, name: pool.name }),
+            value: pool.id,
+          })),
+          ...(missing ? [{ label: t('devicePools.agent.missing'), value: poolId }] : []),
         ]}
-        onChange={(value) => {
-          if (value === mode) return;
-          void bind(value === 'pool' ? (pools[0]?.id ?? null) : null);
-        }}
+        onChange={(value) => void bind(value === ALL_DEVICES ? null : (value as string))}
       />
-      {mode === 'pool' ? (
-        <>
-          <Select
-            disabled={!canManage}
-            loading={saving}
-            style={{ minWidth: 0 }}
-            value={poolId}
-            variant={'filled'}
-            options={[
-              ...pools.map((pool) => ({
-                label: t('devicePools.agent.option', {
-                  count: pool.members.length,
-                  name: pool.name,
-                }),
-                value: pool.id,
-              })),
-              ...(missing ? [{ label: t('devicePools.agent.missing'), value: poolId }] : []),
-            ]}
-            onChange={(value) => void bind(value as string)}
-          />
-          <Text fontSize={12} type={'secondary'}>
-            {t('devicePools.agent.poolHint')}
-          </Text>
-        </>
-      ) : (
-        <Text fontSize={12} type={'secondary'}>
-          {pools.length === 0 ? t('devicePools.agent.noPools') : t('devicePools.agent.deviceHint')}
-        </Text>
-      )}
+      <Text fontSize={12} type={'secondary'}>
+        {poolId
+          ? t('devicePools.agent.scopeHint.pool')
+          : pools.length === 0
+            ? t('devicePools.agent.noPools')
+            : t('devicePools.agent.scopeHint.all')}
+      </Text>
     </Flexbox>
   );
 });

@@ -26,6 +26,20 @@ vi.mock('@/database/models/device', () => ({
   }),
 }));
 
+// The agent's device pool binding, which limits the devices the model may list.
+const mockQueryAgencyRouting = vi.fn();
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: vi.fn().mockImplementation(function () {
+    return { queryAgencyRoutingByIds: mockQueryAgencyRouting };
+  }),
+}));
+const mockMemberDeviceIds = vi.fn();
+vi.mock('@/server/services/agentDevicePool', () => ({
+  AgentDevicePoolService: vi.fn().mockImplementation(function () {
+    return { memberDeviceIds: mockMemberDeviceIds };
+  }),
+}));
+
 // Import after mock setup
 const { remoteDeviceRuntime } = await import('../remoteDevice');
 
@@ -42,6 +56,9 @@ const makeServerDB = (workspaceId: string | null) =>
   }) as any;
 
 beforeEach(() => {
+  mockQueryAgencyRouting.mockReset();
+  mockQueryAgencyRouting.mockResolvedValue([]);
+  mockMemberDeviceIds.mockReset();
   mockQueryDeviceList.mockReset();
   mockQueryPersonal.mockReset();
   mockQueryPersonal.mockResolvedValue([]);
@@ -374,6 +391,54 @@ describe('remoteDeviceRuntime', () => {
 
       expect(result.state).toEqual({ devices: [] });
       expect(result.content).toContain('No online devices found');
+    });
+  });
+
+  describe('device pool scope', () => {
+    const online = (deviceId: string) => ({
+      deviceId,
+      hostname: deviceId,
+      lastSeen: '2024-01-01',
+      online: true,
+      platform: 'linux',
+    });
+    const setup = (devicePoolId: string | undefined) => {
+      mockQueryAgencyRouting.mockResolvedValue([{ agencyConfig: { devicePoolId } }]);
+      const devices = [online('d-in-pool'), online('d-outside')];
+      mockQueryDeviceList.mockResolvedValue(devices);
+      mockQueryPersonal.mockResolvedValue(
+        devices.map((d) => ({ ...d, lastSeenAt: new Date(d.lastSeen) })),
+      );
+      return remoteDeviceRuntime.factory({
+        agentId: 'agt-1',
+        serverDB: makeServerDB(null),
+        toolManifestMap: {},
+        userId: 'user-1',
+      }) as RemoteDeviceExecutionRuntime;
+    };
+
+    it('lists only the devices of the pool an agent is bound to', async () => {
+      mockMemberDeviceIds.mockResolvedValue(new Set(['d-in-pool']));
+      const result = await setup('pool-1').listOnlineDevices();
+
+      expect(mockMemberDeviceIds).toHaveBeenCalledWith('pool-1');
+      expect((result.state as { devices: { deviceId: string }[] }).devices).toEqual([
+        expect.objectContaining({ deviceId: 'd-in-pool' }),
+      ]);
+    });
+
+    it('lists no device when the bound pool is outside the caller scope', async () => {
+      mockMemberDeviceIds.mockResolvedValue(null);
+      const result = await setup('pool-1').listOnlineDevices();
+
+      expect(result.state).toEqual({ devices: [] });
+    });
+
+    it('lists every device of an agent without a pool', async () => {
+      const result = await setup(undefined).listOnlineDevices();
+
+      expect(mockMemberDeviceIds).not.toHaveBeenCalled();
+      expect((result.state as { devices: unknown[] }).devices).toHaveLength(2);
     });
   });
 });

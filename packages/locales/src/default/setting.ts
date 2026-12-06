@@ -6007,14 +6007,14 @@ When I am ___, I need ___
   'devicePools.tabs.devices': 'Devices',
   'devicePools.tabs.pools': 'Device pools',
   'devicePools.desc':
-    'An agent bound to a pool runs on an online device in it: the device the conversation already uses, then the top of the list, then the least busy one.',
+    'An agent bound to a pool can only use the devices in it. Each run takes an online one: the device the conversation already uses, then the top of the list, then the least busy one.',
   'devicePools.create': 'New pool',
   'devicePools.edit': 'Edit',
   'devicePools.saveFailed': "Couldn't save the pool. Try again.",
   'devicePools.loadFailed': "Couldn't load device pools",
   'devicePools.empty.title': 'No device pools yet',
   'devicePools.empty.descAdmin':
-    'Group devices into a pool, then bind agents to it so each run picks an online device.',
+    'Group devices into a pool, then limit agents to it: they can only use the pool’s devices, and each run picks an online one.',
   'devicePools.empty.descMember':
     'An admin can group shared devices into pools that agents run on.',
   'devicePools.emptyMembers.admin': 'Add devices to this pool.',
@@ -6050,18 +6050,16 @@ When I am ___, I need ___
   'devicePools.form.editTitle': 'Edit device pool',
   'devicePools.form.namePlaceholder': 'Pool name, e.g. Build machines',
   'devicePools.form.descriptionPlaceholder': 'Description (optional)',
-  'devicePools.agent.title': 'Run on',
+  'devicePools.agent.title': 'Device scope',
   'devicePools.agent.manage': 'Manage device pools',
-  'devicePools.agent.mode.device': 'Single device',
-  'devicePools.agent.mode.pool': 'Device pool',
   'devicePools.agent.option': '{{name}} ({{count}} devices)',
   'devicePools.agent.missing': 'Deleted pool',
-  'devicePools.agent.poolHint':
-    'Each run picks an online device in the pool, whichever target is selected above. The target and device above only apply to share links and bot channels.',
-  'devicePools.agent.deviceHint':
-    'Runs go to the device selected above. Switch to a device pool to spread runs across several devices.',
+  'devicePools.agent.scope.all': 'All devices',
+  'devicePools.agent.scopeHint.all': 'This agent can use any device you can use.',
+  'devicePools.agent.scopeHint.pool':
+    'This agent can only use the devices in this pool; every other device is off limits, including for share links and bot channels. Each run picks an online one.',
   'devicePools.agent.noPools':
-    'Create a device pool in Devices settings to spread runs across several devices.',
+    'Create a device pool in Devices settings to limit this agent to a set of devices.',
   'devicePools.chip.device': 'Pool · {{name}}',
   'devicePools.chip.account': 'Account pool · {{name}}',
   'devicePools.chip.accountMissing': 'Deleted account pool',

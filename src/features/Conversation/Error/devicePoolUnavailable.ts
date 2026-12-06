@@ -3,6 +3,7 @@ import { ChatErrorType } from '@lobechat/types';
 
 const REASONS = new Set<DevicePoolUnavailableErrorData['reason']>([
   'all-paused',
+  'device-not-in-pool',
   'empty',
   'error',
   'no-login',
