@@ -6052,12 +6052,14 @@ When I am ___, I need ___
   'devicePools.form.descriptionPlaceholder': 'Description (optional)',
   'devicePools.agent.title': 'Device scope',
   'devicePools.agent.manage': 'Manage device pools',
-  'devicePools.agent.option': '{{name}} ({{count}} devices)',
+  'devicePools.agent.option_one': '{{name}} ({{count}} device)',
+  'devicePools.agent.option_other': '{{name}} ({{count}} devices)',
   'devicePools.agent.missing': 'Deleted pool',
   'devicePools.agent.scope.all': 'All devices',
   'devicePools.agent.scopeHint.all': 'This agent can use any device you can use.',
   'devicePools.agent.scopeHint.pool':
     'This agent can only use the devices in this pool; every other device is off limits, including for share links and bot channels. Each run picks an online one.',
+  'devicePools.agent.readonly': 'Only people who manage this agent can change its device scope.',
   'devicePools.agent.noPools':
     'Create a device pool in Devices settings to limit this agent to a set of devices.',
   'devicePools.chip.device': 'Pool · {{name}}',

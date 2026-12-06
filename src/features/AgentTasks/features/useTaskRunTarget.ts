@@ -5,6 +5,7 @@ import type { DeviceExecutionTarget, DeviceListItem, WorkingDirConfig } from '@l
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAgentDevicePoolDeviceIds } from '@/features/AgentDevicePool/useAgentDevicePool';
 import { usePoolRoutedLabel } from '@/features/AgentDevicePool/usePoolRoutedLabel';
 import { resolveWorkspaceSurface } from '@/features/ChatInput/ControlBar/useWorkspaceSurface';
 import { devicePoolForAgent, devicePoolForTask } from '@/features/ExecutionTargetPicker';
@@ -162,10 +163,16 @@ export const useTaskRunTarget = (
   // picker applies, shared through `devicePoolForAgent` so the two cannot drift.
   // The caller's own private rows only when they are the task's creator, whose
   // identity the scheduled runs use (see `devicePoolForTask`).
-  const agentPool = devicePoolForAgent(devices, !!agentWorkspaceId);
-  const pool = devicePoolForTask(devices, !!agentWorkspaceId, {
-    includeOwnPrivate: canPinPrivateDevices,
-  });
+  // An agent bound to a device pool may only run on the pool's devices, so a
+  // task cannot pin one outside it.
+  const poolDeviceIds = useAgentDevicePoolDeviceIds(agentId);
+  const agentPool = devicePoolForAgent(devices, !!agentWorkspaceId, poolDeviceIds);
+  const pool = devicePoolForTask(
+    devices,
+    !!agentWorkspaceId,
+    { includeOwnPrivate: canPinPrivateDevices },
+    poolDeviceIds,
+  );
 
   const inheritedTarget = resolveExecutionTarget(agencyConfig, {
     clientExecutionAvailable: isDesktop,

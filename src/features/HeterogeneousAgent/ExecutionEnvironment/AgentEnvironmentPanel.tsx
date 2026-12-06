@@ -285,9 +285,7 @@ const AgentEnvironmentPanel = ({
   const { data: devices, error, isConfirmed, mutate } = useDeviceList();
   // A device-pool agent operates the pool's devices only.
   const poolDeviceIds = useAgentDevicePoolDeviceIds(agentId);
-  const pool = devicePoolForAgent(devices, isWorkspaceAgent).filter(
-    (d) => !poolDeviceIds || poolDeviceIds.has(d.deviceId),
-  );
+  const pool = devicePoolForAgent(devices, isWorkspaceAgent, poolDeviceIds);
   const cloudDevices = pool.filter(isManagedCloudDevice);
   const connectedDevices = pool.filter((d) => !isManagedCloudDevice(d));
   const boundDevice = target === 'device' ? pool.find((d) => d.deviceId === deviceId) : undefined;

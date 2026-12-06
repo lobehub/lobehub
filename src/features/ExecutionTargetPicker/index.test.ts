@@ -142,6 +142,21 @@ describe('devicePoolForAgent', () => {
     expect(devicePoolForAgent(all, false)).toEqual([personal]);
   });
 
+  it('limits an agent with a device pool to the pool’s devices', () => {
+    expect(devicePoolForAgent(all, true, new Set(['public']))).toEqual([publicWorkspace]);
+    expect(devicePoolForAgent(all, false, new Set(['public']))).toEqual([]);
+    expect(devicePoolForAgent(all, false, new Set(['personal']))).toEqual([personal]);
+  });
+
+  it('limits a task’s pins to the pool too, own private devices included', () => {
+    expect(devicePoolForTask(all, true, { includeOwnPrivate: true }, new Set(['private']))).toEqual(
+      [privateWorkspace],
+    );
+    expect(
+      devicePoolForTask(all, true, { includeOwnPrivate: false }, new Set(['private', 'public'])),
+    ).toEqual([publicWorkspace]);
+  });
+
   it('survives an unloaded list', () => {
     expect(devicePoolForAgent(undefined, true)).toEqual([]);
     expect(devicePoolForAgent(undefined, false)).toEqual([]);

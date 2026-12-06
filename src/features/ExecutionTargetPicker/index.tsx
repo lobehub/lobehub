@@ -221,10 +221,13 @@ export const groupExecutionTargetDevices = (devices: DeviceListItem[] | undefine
 export const devicePoolForAgent = (
   devices: DeviceListItem[] | undefined,
   workspaceAgent: boolean,
+  /** The agent's device pool, when it has one: its devices are the whole scope. */
+  allowedDeviceIds?: ReadonlySet<string>,
 ): DeviceListItem[] => {
   const { personal, privateWorkspace, workspace } = groupExecutionTargetDevices(devices);
+  const reachable = workspaceAgent ? [...privateWorkspace, ...workspace] : personal;
 
-  return workspaceAgent ? [...privateWorkspace, ...workspace] : personal;
+  return allowedDeviceIds ? reachable.filter((d) => allowedDeviceIds.has(d.deviceId)) : reachable;
 };
 
 /**
@@ -242,10 +245,13 @@ export const devicePoolForTask = (
   devices: DeviceListItem[] | undefined,
   workspaceAgent: boolean,
   { includeOwnPrivate }: { includeOwnPrivate: boolean },
+  allowedDeviceIds?: ReadonlySet<string>,
 ): DeviceListItem[] => {
-  if (!workspaceAgent || includeOwnPrivate) return devicePoolForAgent(devices, workspaceAgent);
+  if (!workspaceAgent || includeOwnPrivate)
+    return devicePoolForAgent(devices, workspaceAgent, allowedDeviceIds);
 
-  return groupExecutionTargetDevices(devices).publicWorkspace;
+  const publicPool = groupExecutionTargetDevices(devices).publicWorkspace;
+  return allowedDeviceIds ? publicPool.filter((d) => allowedDeviceIds.has(d.deviceId)) : publicPool;
 };
 
 /**

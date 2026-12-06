@@ -81,7 +81,10 @@ vi.mock('@/store/agent', () => ({
 }));
 
 vi.mock('@/store/agent/selectors', () => ({
-  agentByIdSelectors: { isAgentHeterogeneousById: () => () => true },
+  agentByIdSelectors: {
+    getAgencyConfigById: () => () => undefined,
+    isAgentHeterogeneousById: () => () => true,
+  },
 }));
 
 const deviceBoundAgent = {
