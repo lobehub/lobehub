@@ -584,6 +584,14 @@ export interface AgentState {
   messages: any[];
 
   /**
+   * `messages` lacks rows this step wrote to the DB. Set by an executor that
+   * skipped its re-read because the host rebuilds `messages` at the next step
+   * entry (`MessageTransport.rehydratesAtStepEntry`); the host clears it there,
+   * or refreshes `messages` itself when the step does not continue.
+   */
+  messagesStale?: boolean;
+
+  /**
    * Run ledger the runtime and host write while the operation executes
    * (step tracking, work anchors, intervention preparation …). Facts that are
    * fixed at creation live in the typed slots (`origin`, `principal`, `plan`,

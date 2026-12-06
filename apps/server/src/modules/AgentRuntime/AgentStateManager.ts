@@ -3,6 +3,7 @@ import {
   type AgentRuntimeContext,
   type AgentState,
   getLlmCallCount,
+  hasNonPersistedMessage,
   normalizeAgentState,
 } from '@lobechat/agent-runtime';
 import debug from 'debug';
@@ -10,7 +11,6 @@ import { type Redis } from 'ioredis';
 
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 
-import { hasNonPersistedMessage } from './messagePersistence';
 import { getAgentRuntimeRedisClient } from './redis';
 import { restoreSlimState, slimStateForPersist } from './slimAgentState';
 
