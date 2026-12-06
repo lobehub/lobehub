@@ -49,4 +49,3 @@ export const DESKTOP_HEADER_ICON_SMALL_SIZE: ActionIconProps['size'] = { blockSi
 
 export const HEADER_ICON_SIZE = (mobile?: boolean) =>
   mobile ? MOBILE_HEADER_ICON_SIZE : DESKTOP_HEADER_ICON_SIZE;
-export const PWA_INSTALL_ID = 'pwa-install';
