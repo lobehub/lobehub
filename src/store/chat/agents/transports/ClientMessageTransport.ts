@@ -28,6 +28,58 @@ import {
 } from '@/services/message/hydrateProjectedTools';
 import type { ChatStore } from '@/store/chat/store';
 
+/**
+ * A row as the server returns it after a context compression: the summary row's
+ * `compressedMessages` are already parsed for display, so a multi-step assistant
+ * turn is one `assistantGroup` keyed by its first assistant, its later steps live
+ * only in `children`, and their tool results are folded into each block's `tools`.
+ */
+interface DisplayNode {
+  children?: DisplayBlock[];
+  compressedMessages?: DisplayNode[];
+  id: string;
+  members?: DisplayNode[];
+}
+
+interface DisplayBlock {
+  content?: string | null;
+  council?: DisplayNode[];
+  id: string;
+  metadata?: Record<string, any> | null;
+  tools?: { result?: { content?: string | null; id?: string } | null; result_msg_id?: string }[];
+}
+
+const findInBlocks = (blocks: DisplayBlock[], id: string): RuntimeMessageRef | undefined => {
+  for (const block of blocks) {
+    if (block.id === id) {
+      return { content: block.content, id, metadata: block.metadata, role: 'assistant' };
+    }
+
+    const tool = block.tools?.find((item) => (item.result_msg_id ?? item.result?.id) === id);
+    if (tool) return { content: tool.result?.content, id, parentId: block.id, role: 'tool' };
+
+    const member = block.council && findInDisplayNodes(block.council, id);
+    if (member) return member;
+  }
+};
+
+/**
+ * Depth-first, so an id resolves to the row a flat search would have found first.
+ * An id that is nowhere stays unresolved: the `call_llm` parent preflight must
+ * still reject a parent that was really deleted.
+ */
+const findInDisplayNodes = (nodes: DisplayNode[], id: string): RuntimeMessageRef | undefined => {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+
+    const nested =
+      (node.compressedMessages && findInDisplayNodes(node.compressedMessages, id)) ||
+      (node.children && findInBlocks(node.children, id)) ||
+      (node.members && findInDisplayNodes(node.members, id));
+    if (nested) return nested;
+  }
+};
+
 /** Client message adapter backed by the optimistic chat store. */
 export class ClientMessageTransport implements MessageTransport {
   /** Stored tool payloads refilled for this run — see `withStoredProjections`. */
@@ -114,15 +166,13 @@ export class ClientMessageTransport implements MessageTransport {
     await this.get().optimisticDeleteMessage(id, { operationId: this.operationId });
   }
 
+  /**
+   * Also resolves rows a compression folded into the summary. The runtime keeps
+   * addressing them by their own id: compression hands its latest assistant (an
+   * `assistantGroup` child once parsed) to the next `call_llm` as the parent.
+   */
   async findById(id: string): Promise<RuntimeMessageRef | undefined> {
-    for (const message of this.getMessages()) {
-      if (message.id === id) return message;
-
-      const compressedMessage = message.compressedMessages?.find((item) => item.id === id);
-      if (compressedMessage) return compressedMessage;
-    }
-
-    return undefined;
+    return findInDisplayNodes(this.getMessages() as DisplayNode[], id);
   }
 
   async getToolMessage(id: string): Promise<RuntimeToolMessage | undefined> {
