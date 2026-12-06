@@ -798,4 +798,21 @@ describe('resolveServerCallLlmContextHints - frozen operation facts', () => {
 
     expect(loadModelsMock).toHaveBeenCalled();
   });
+
+  it('carries the agent response limit into server model parameters', async () => {
+    const hints = await resolveServerCallLlmContextHints({
+      ctx: createCtx(),
+      world: {
+        agent: {
+          chatConfig: { enableMaxTokens: true },
+          params: { max_tokens: 64_000 },
+        },
+      },
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+    });
+
+    expect(hints.resolvedExtendParams).toMatchObject({ max_tokens: 64_000 });
+  });
 });

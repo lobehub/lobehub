@@ -2,6 +2,7 @@ import type { ModelExtendParams } from '@lobechat/model-runtime/utils/modelExten
 import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
+  LobeAgentConfig,
   ModelCardFacts,
   ModelMediaCapabilities,
   UserModelRowFacts,
@@ -28,6 +29,7 @@ export interface ModelParamsRequest {
   agent: {
     chatConfig?: LobeAgentChatConfig | null;
     id?: string;
+    params?: LobeAgentConfig['params'] | null;
     /** Raw sub-agent chatConfig patch; explicit reasoning fields here win. */
     subAgentChatConfigOverride?: Partial<LobeAgentChatConfig> | null;
   };
@@ -92,7 +94,7 @@ export interface ResolvedModelParams extends ResolvedModelExtendParamList {
   modelDisplayName?: string;
   modelKnowledgeCutoff?: string;
   preserveThinkingForPayload?: boolean;
-  resolvedExtendParams?: ModelExtendParams & { enabledSearch?: boolean };
+  resolvedExtendParams?: ModelExtendParams & { enabledSearch?: boolean; max_tokens?: number };
   shouldReplayAssistantReasoning: boolean;
   /** Whether the LLM call streams, from the agent's chat config. */
   stream: boolean;

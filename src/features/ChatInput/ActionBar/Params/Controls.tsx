@@ -706,6 +706,43 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
     });
   }, []);
 
+  const responseLengthControl = (
+    <ControlRow
+      separated
+      tag="max_tokens"
+      title={t('settingModel.params.panel.responseLength')}
+      tooltip={t('settingModel.maxTokens.desc')}
+      action={
+        <Switch
+          checked={Boolean(enableMaxTokens)}
+          disabled={!canCreate}
+          size={'small'}
+          onChange={(checked) => {
+            if (checked && typeof maxTokensValue !== 'number') {
+              form.setValue('params.max_tokens', 4096);
+            }
+            handleFieldChange('chatConfig.enableMaxTokens', checked);
+          }}
+        />
+      }
+    >
+      {enableMaxTokens && (
+        <SliderField
+          unlimitedInput
+          disabled={!canCreate}
+          inputWidth={64}
+          max={32_000}
+          min={0}
+          step={100}
+          value={typeof maxTokensValue === 'number' ? maxTokensValue : 4096}
+          onChange={(value) => {
+            handleFieldChange('params.max_tokens', value);
+          }}
+        />
+      )}
+    </ControlRow>
+  );
+
   return (
     <div {...stylex.props(styles.form, variant === 'sidebar' && styles.formSidebar)}>
       <div {...stylex.props(styles.panel, variant === 'sidebar' && styles.sidebarPanel)}>
@@ -839,6 +876,7 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
                 />
               }
             />
+            {enableAgentMode && responseLengthControl}
             <ControlRow
               tag="followUpChips"
               title={t('settingChat.enableFollowUpChips.title')}
@@ -971,40 +1009,7 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
                       </ControlRow>
                     );
                   })}
-                  <ControlRow
-                    separated
-                    tag="max_tokens"
-                    title={t('settingModel.params.panel.responseLength')}
-                    tooltip={t('settingModel.maxTokens.desc')}
-                    action={
-                      <Switch
-                        checked={Boolean(enableMaxTokens)}
-                        disabled={!canCreate}
-                        size={'small'}
-                        onChange={(checked) => {
-                          if (checked && typeof maxTokensValue !== 'number') {
-                            form.setValue('params.max_tokens', 4096);
-                          }
-                          handleFieldChange('chatConfig.enableMaxTokens', checked);
-                        }}
-                      />
-                    }
-                  >
-                    {enableMaxTokens && (
-                      <SliderField
-                        unlimitedInput
-                        disabled={!canCreate}
-                        inputWidth={64}
-                        max={32_000}
-                        min={0}
-                        step={100}
-                        value={typeof maxTokensValue === 'number' ? maxTokensValue : 4096}
-                        onChange={(value) => {
-                          handleFieldChange('params.max_tokens', value);
-                        }}
-                      />
-                    )}
-                  </ControlRow>
+                  {responseLengthControl}
                   {!hasReasoningExtendParams && (
                     <ControlRow
                       separated
