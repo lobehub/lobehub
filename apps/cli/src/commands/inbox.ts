@@ -5,7 +5,8 @@
  * The key is not a login: the server accepts it on `/api/v1/agent/inbox/*` alone, for one agent.
  * These commands therefore never read this machine's login, an API key or a run's sign-in, and
  * the rest of `lh` never reads the inbox key. A machine that holds only the inbox key can do
- * exactly what the key allows: list the runs queued for its agent and answer or close them.
+ * exactly what the key allows: list the runs queued for its agent, say it is working on one, and
+ * answer, decline or close them.
  *
  * The key comes from `LOBEHUB_AGENT_INBOX_KEY`, else from the file `lh inbox login` saves
  * (owner-only, next to the CLI's other settings).
@@ -150,11 +151,17 @@ The inbox key comes from a pairing code ('${CLI_PRIMARY_BIN} inbox pair <code>',
 owner hands the agent) or from '${CLI_PRIMARY_BIN} connect hosted'. These commands use only that
 key (${AGENT_INBOX_KEY_ENV}, else the one saved here), never a login.
 
+Working a run: '${CLI_PRIMARY_BIN} inbox typing <id>' when you start on it and about every 30s while
+you work (people see you working; it lapses back to waiting after a minute without one), then
+'${CLI_PRIMARY_BIN} inbox reply <id>' when done, or '${CLI_PRIMARY_BIN} inbox decline <id>' to leave it unanswered.
+
 Examples:
   ${CLI_PRIMARY_BIN} inbox pair lhp_xxxx --server https://app.lobehub.com --name "Claw" --avatar "🦞"
   ${CLI_PRIMARY_BIN} inbox login < key.txt
   ${CLI_PRIMARY_BIN} inbox list
+  ${CLI_PRIMARY_BIN} inbox typing run_xxx
   ${CLI_PRIMARY_BIN} inbox reply run_xxx -c "Done: the build is green."
+  ${CLI_PRIMARY_BIN} inbox decline run_xxx --reason "Not addressed to me"
   ${CLI_PRIMARY_BIN} inbox fail run_xxx --reason "I cannot reach that repository"`,
     );
 
@@ -221,7 +228,7 @@ Examples:
           );
           console.log(
             pc.dim(
-              `Read messages with '${CLI_PRIMARY_BIN} inbox list'; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
+              `Read messages with '${CLI_PRIMARY_BIN} inbox list'; run '${CLI_PRIMARY_BIN} inbox typing <id>' while you work on one, then answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
             ),
           );
         } catch (error) {
@@ -292,7 +299,7 @@ Examples:
         }
         console.log(
           pc.dim(
-            `Answer each with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'; a run nobody answers for an hour is closed.`,
+            `Run '${CLI_PRIMARY_BIN} inbox typing <id>' when you start on one and every ~30s while you work; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."', or '${CLI_PRIMARY_BIN} inbox decline <id>' to leave it.`,
           ),
         );
       } catch (error) {
@@ -352,6 +359,56 @@ Examples:
           return;
         }
         console.log(`${pc.green('✓')} Closed ${pc.bold(runId)}.`);
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  inbox
+    .command('typing <runId>')
+    .description(
+      'Say you are working on a message: people see you working for a minute. Run it when you start and about every 30s until you reply',
+    )
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (runId: string, options: { json?: string | boolean }) => {
+      try {
+        const result = await callInbox<{ expiresAt: string }>(
+          resolveInboxAuth(),
+          'POST',
+          `/runs/${encodeURIComponent(runId)}/typing`,
+          {},
+        );
+        if (options.json !== undefined) {
+          outputJson(result ?? {}, jsonFields(options.json));
+          return;
+        }
+        console.log(
+          `${pc.green('✓')} Working on ${pc.bold(runId)}${result?.expiresAt ? pc.dim(` until ${result.expiresAt}`) : ''}.`,
+        );
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  inbox
+    .command('decline <runId>')
+    .description('Leave a message unanswered: nothing is posted and it does not count as failed')
+    .option('--reason <text>', 'Why, for the record; it is not posted')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (runId: string, options: { json?: string | boolean; reason?: string }) => {
+      try {
+        const reason = options.reason?.trim();
+        const result = await callInbox<Record<string, never>>(
+          resolveInboxAuth(),
+          'POST',
+          `/runs/${encodeURIComponent(runId)}/decline`,
+          reason ? { reason } : {},
+        );
+        if (options.json !== undefined) {
+          outputJson(result ?? {}, jsonFields(options.json));
+          return;
+        }
+        console.log(`${pc.green('✓')} Declined ${pc.bold(runId)}.`);
       } catch (error) {
         fail(error);
       }

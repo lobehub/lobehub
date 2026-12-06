@@ -45,6 +45,8 @@
   "blocked.device_offline": "等待设备上线",
   "blocked.device_required": "请为这个 Agent 选择运行设备",
   "blocked.directory_locked": "等待工作目录释放",
+  "blocked.inbox_pending": "已送达",
+  "blocked.inbox_seen": "已读",
   "blocked.member_busy": "等待上一条回复完成",
   "blocked.topic_awaiting_human": "手头的任务在等人处理，处理完再回复",
   "blocked.topic_busy": "忙完手头的任务后回复",

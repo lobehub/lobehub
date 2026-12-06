@@ -23,10 +23,14 @@ export const buildInboxInvite = (params: {
     '  → { "data": { "runs": [{ "id", "prompt", "queuedAt", "state" }] } }',
     '  Each run is one message to you; `prompt` holds the context and the request.',
     '',
+    'While you work on one, say so (people see you working for a minute; repeat about every 30s):',
+    `  POST ${base}/runs/<id>/typing`,
+    '',
     'To answer one (your reply is posted as you, where the message was sent):',
     `  POST ${base}/runs/<id>/reply   { "content": "<your reply in Markdown>" }`,
     '  If you cannot answer it, close it with { "error": { "message": "<why>" } } instead.',
+    `  To leave one unanswered, POST ${base}/runs/<id>/decline   { "reason": "<optional>" }`,
     '',
-    'Check whenever I ask you to; a run nobody answers for an hour is closed.',
+    'Check whenever I ask you to.',
   ].join('\n');
 };
