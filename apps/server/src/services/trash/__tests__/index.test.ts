@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { TRASH_EMPTY_BATCH_SIZE } from '@lobechat/const';
+import { TRASH_EMPTY_BATCH_SIZE, TRASH_PURGE_TIME_BUDGET_MS } from '@lobechat/const';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,6 +111,40 @@ beforeEach(async () => {
 afterEach(async () => {
   restoreRace.afterOwnerCheck = undefined;
   await serverDB.delete(users);
+});
+
+/**
+ * Run `fn` with a clock whose first read (the call taking its deadline) is now
+ * and every later read is a full time budget on, as if each root were slow.
+ */
+const withClockPastBudgetAfterFirstRead = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const start = Date.now();
+  let reads = 0;
+  const clock = vi
+    .spyOn(Date, 'now')
+    .mockImplementation(() => (reads++ === 0 ? start : start + TRASH_PURGE_TIME_BUDGET_MS));
+  try {
+    return await fn();
+  } finally {
+    clock.mockRestore();
+  }
+};
+
+/** Topic metadata whose worktree cleanup still waits on its device: holds the topic's purge. */
+const waitingWorktreeCleanup = () => ({
+  ownedWorktrees: [
+    {
+      cleanup: {
+        at: new Date().toISOString(),
+        state: 'pending' as const,
+        trigger: 'trashed' as const,
+      },
+      createdAt: 'y',
+      deviceId: 'dev-1',
+      path: '/Users/me/.lobehub/worktrees/repo-1a2b3c4d/quiet-hill',
+      sourcePath: '/code/repo',
+    },
+  ],
 });
 
 describe('TrashService', () => {
@@ -943,6 +977,95 @@ describe('TrashService', () => {
 
       const second = await service.emptyTrash();
       expect(second).toEqual({ blocked: 0, hasMore: false, purged: 3 });
+      expect(await serverDB.select().from(topics)).toHaveLength(0);
+    });
+
+    it('emptyTrash starts no root once its time budget is spent and says more remain', async () => {
+      const created = await Promise.all(
+        Array.from({ length: 3 }, (_, i) => topicModel.create({ title: `slow ${i}` })),
+      );
+      await service.trashTopics(created.map((t) => t.id));
+
+      // The first root takes the whole budget: the request ends after it
+      // instead of running into the function time limit with two more to go.
+      const first = await withClockPastBudgetAfterFirstRead(() => service.emptyTrash());
+      expect(first).toEqual({ blocked: 0, hasMore: true, purged: 1 });
+      expect((await service.countByType()).topic).toBe(2);
+
+      const second = await service.emptyTrash();
+      expect(second).toEqual({ blocked: 0, hasMore: false, purged: 2 });
+      expect(await serverDB.select().from(topics)).toHaveLength(0);
+    });
+
+    it('a blocked root that spends the time budget does not end emptyTrash before the roots behind it', async () => {
+      const held = await topicModel.create({ title: 'held' });
+      const [heldRoot] = await service.trashTopics([held.id]);
+      await serverDB
+        .update(topics)
+        .set({ metadata: waitingWorktreeCleanup() })
+        .where(eq(topics.id, held.id));
+      // Oldest, so every batch tries it first.
+      await serverDB
+        .update(trashItems)
+        .set({ deletedAt: new Date(Date.now() - 60_000) })
+        .where(eq(trashItems.id, heldRoot.id));
+      const others = await Promise.all(
+        Array.from({ length: 2 }, (_, i) => topicModel.create({ title: `behind ${i}` })),
+      );
+      await service.trashTopics(others.map((t) => t.id));
+
+      // The held root uses up the budget; the call still goes on until it has
+      // purged one, and says more remain so the client calls again.
+      const first = await withClockPastBudgetAfterFirstRead(() => service.emptyTrash());
+      expect(first).toEqual({ blocked: 1, hasMore: true, purged: 1 });
+
+      const second = await service.emptyTrash();
+      expect(second).toEqual({ blocked: 1, hasMore: false, purged: 1 });
+      expect((await serverDB.select().from(topics)).map((t) => t.id)).toEqual([held.id]);
+    });
+
+    it('a failing root that spends the time budget does not end a sweep tick before the roots behind it', async () => {
+      const held = await topicModel.create({ title: 'held' });
+      const [heldRoot] = await service.trashTopics([held.id]);
+      await serverDB
+        .update(topics)
+        .set({ metadata: waitingWorktreeCleanup() })
+        .where(eq(topics.id, held.id));
+      const others = await Promise.all(
+        Array.from({ length: 2 }, (_, i) => topicModel.create({ title: `behind ${i}` })),
+      );
+      await service.trashTopics(others.map((t) => t.id));
+      await serverDB.update(trashItems).set({ expiresAt: new Date(Date.now() - 1000) });
+      // Expired first, so every tick tries it first.
+      await serverDB
+        .update(trashItems)
+        .set({ expiresAt: new Date(Date.now() - 60_000) })
+        .where(eq(trashItems.id, heldRoot.id));
+
+      const first = await withClockPastBudgetAfterFirstRead(() =>
+        TrashService.sweepExpired(serverDB),
+      );
+      expect(first).toMatchObject({ failed: 1, purged: 1 });
+
+      const second = await TrashService.sweepExpired(serverDB);
+      expect(second).toMatchObject({ failed: 1, purged: 1 });
+      expect((await serverDB.select().from(topics)).map((t) => t.id)).toEqual([held.id]);
+    });
+
+    it('a sweep tick starts no root once its time budget is spent; the rest go next tick', async () => {
+      const created = await Promise.all(
+        Array.from({ length: 3 }, (_, i) => topicModel.create({ title: `expired ${i}` })),
+      );
+      await service.trashTopics(created.map((t) => t.id));
+      await serverDB.update(trashItems).set({ expiresAt: new Date(Date.now() - 1000) });
+
+      const first = await withClockPastBudgetAfterFirstRead(() =>
+        TrashService.sweepExpired(serverDB),
+      );
+      expect(first).toMatchObject({ failed: 0, purged: 1 });
+
+      const second = await TrashService.sweepExpired(serverDB);
+      expect(second).toMatchObject({ failed: 0, purged: 2 });
       expect(await serverDB.select().from(topics)).toHaveLength(0);
     });
 
