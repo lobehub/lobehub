@@ -22,7 +22,7 @@
     "type": "git",
     "url": "https://github.com/lobehub/lobehub.git"
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "LobeHub <i@lobehub.com>",
   "sideEffects": [
     "./src/initialize.ts",
