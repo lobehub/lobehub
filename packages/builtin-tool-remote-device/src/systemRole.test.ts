@@ -40,12 +40,24 @@ describe('generateSystemPrompt', () => {
         scope: 'workspace',
       },
       { ...base, deviceId: 'x1', hostname: 'anon', ownedByCaller: false, scope: 'workspace' },
+      {
+        ...base,
+        deviceId: 'y1',
+        hostname: 'named-you',
+        ownedByCaller: false,
+        ownerName: 'you',
+        scope: 'workspace',
+      },
       { ...base, deviceId: 'l1', hostname: 'legacy' },
     ]);
 
     expect(prompt).toContain('id="m1" name="my-mbp" os="darwin" scope="workspace" owner="you"');
-    expect(prompt).toContain('id="t1" name="tj-m5" os="darwin" scope="workspace" owner="TJ"');
-    expect(prompt).toContain('owner="another member"');
+    expect(prompt).toContain(
+      'id="t1" name="tj-m5" os="darwin" scope="workspace" owner="member" owner-name="TJ"',
+    );
+    expect(prompt).toContain('id="x1" name="anon" os="darwin" scope="workspace" owner="member" ');
+    // A member named "you" never reads as the user's own device.
+    expect(prompt).toContain('scope="workspace" owner="member" owner-name="you"');
     expect(prompt).toMatch(/id="l1" name="legacy" os="darwin" last-seen="[^"]+" \/>/);
     expect(prompt).toContain('match ONLY devices with `owner="you"`');
   });

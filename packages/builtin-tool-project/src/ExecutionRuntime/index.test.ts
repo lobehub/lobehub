@@ -50,8 +50,21 @@ describe('ProjectExecutionRuntime', () => {
       service({
         listRunners: vi.fn().mockResolvedValue({
           devices: [
-            { deviceId: 'mine', name: 'MBP 14', online: true, owner: 'you', platform: 'darwin' },
-            { deviceId: 'tj', name: 'M5 Max', online: true, owner: 'TJ', platform: 'darwin' },
+            {
+              deviceId: 'mine',
+              name: 'MBP 14',
+              online: true,
+              ownedByCaller: true,
+              platform: 'darwin',
+            },
+            {
+              deviceId: 'tj',
+              name: 'M5 Max',
+              online: true,
+              ownedByCaller: false,
+              ownerName: 'you',
+              platform: 'darwin',
+            },
           ],
           runners: [],
         }),
@@ -61,7 +74,10 @@ describe('ProjectExecutionRuntime', () => {
     const result = await runtime.listRunners();
 
     expect(result.content).toContain("- mine · MBP 14 (darwin) · online · the user's own device");
-    expect(result.content).toContain('- tj · M5 Max (darwin) · online · owned by TJ');
+    // A member whose display name is "you" still reads as someone else's device.
+    expect(result.content).toContain(
+      "- tj · M5 Max (darwin) · online · another member's device (owner: you)",
+    );
   });
 
   it('refuses to remove the cloud sandbox without calling the service', async () => {

@@ -134,7 +134,7 @@ describe('device command', () => {
       const output = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
       expect(output).toContain('OWNER');
       expect(output).toMatch(/p1.*my-mbp.*personal.*you/);
-      expect(output).toMatch(/ws1.*tj-m5.*workspace.*TJ/);
+      expect(output).toMatch(/ws1.*tj-m5.*workspace.*member: TJ/);
     });
   });
 
@@ -143,13 +143,16 @@ describe('device command', () => {
       expect(deviceOwner({ ownedByCaller: true, scope: 'workspace' })).toBe('you');
       expect(
         deviceOwner({ enroller: { fullName: null, username: 'tj' }, ownedByCaller: false }),
-      ).toBe('tj');
-      expect(deviceOwner({ enroller: null, ownedByCaller: false })).toBe('another member');
+      ).toBe('member: tj');
+      expect(deviceOwner({ enroller: { fullName: 'you' }, ownedByCaller: false })).toBe(
+        'member: you',
+      );
+      expect(deviceOwner({ enroller: null, ownedByCaller: false })).toBe('member');
     });
 
     it('falls back to scope against an older server without ownedByCaller', () => {
       expect(deviceOwner({ scope: 'personal' })).toBe('you');
-      expect(deviceOwner({ enroller: { fullName: 'TJ' }, scope: 'workspace' })).toBe('TJ');
+      expect(deviceOwner({ enroller: { fullName: 'TJ' }, scope: 'workspace' })).toBe('member: TJ');
     });
   });
 
