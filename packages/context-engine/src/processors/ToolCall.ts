@@ -229,11 +229,14 @@ export class ToolCallProcessor extends BaseProcessor {
    * Every step of that turn sent {@link PENDING_TOOL_RESULT_CONTENT} in the
    * row's place, and the provider cache holds it there. Rewriting the row in
    * place re-sends everything after it uncached on the next step, so the row
-   * keeps its pending note and the result is delivered later: before the first
-   * user message sent after the result arrived, or at the end until one exists.
-   * Both are decided from persisted timestamps (`pluginState.finishedAt`,
-   * written by the completion, and the users' `createdAt`), so every later
-   * request reproduces them.
+   * keeps its pending note and the result is delivered where it arrived: right
+   * after the last message created no later than `pluginState.finishedAt`
+   * (list order breaks ties). The step that first sees the result has it at
+   * its tail; every message created afterwards lands after it, so each request
+   * only appends — a user message sent after the result arrived included.
+   * Placement reads only persisted timestamps (the completion writes
+   * `finishedAt`; flattened assistant-group rows carry their own `createdAt`),
+   * so every later request reproduces it.
    *
    * Context injected at send time is skipped: its `createdAt` is the send time.
    */
@@ -246,11 +249,10 @@ export class ToolCallProcessor extends BaseProcessor {
       if (finishedAt === undefined) continue;
 
       let sentPending = false;
-      let before: number | undefined;
+      let lastArrivedBefore = index;
       for (let next = index + 1; next < messages.length; next++) {
         const later = messages[next];
         if (
-          later.role !== 'user' ||
           later.meta?.systemInjection === true ||
           later.meta?.virtualLastUser === true ||
           later.meta?.injectType !== undefined
@@ -258,16 +260,13 @@ export class ToolCallProcessor extends BaseProcessor {
           continue;
         }
         const createdAt = toEpochMs(later.createdAt);
-        if (createdAt === undefined) continue;
-        if (createdAt < finishedAt) {
-          sentPending = true;
-          continue;
-        }
-        before = next;
-        break;
+        if (createdAt === undefined || createdAt > finishedAt) continue;
+        lastArrivedBefore = next;
+        if (later.role === 'user' && createdAt < finishedAt) sentPending = true;
       }
 
-      if (sentPending) deliveries.set(index, before);
+      const before = lastArrivedBefore + 1;
+      if (sentPending) deliveries.set(index, before < messages.length ? before : undefined);
     }
 
     return deliveries;

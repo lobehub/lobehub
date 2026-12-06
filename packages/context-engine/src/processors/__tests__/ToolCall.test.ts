@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Message, PipelineContext } from '../../types';
+import { GroupMessageFlattenProcessor } from '../GroupMessageFlatten';
 import type { ToolCallConfig } from '../ToolCall';
 import { PENDING_TOOL_RESULT_CONTENT, ToolCallProcessor } from '../ToolCall';
 
@@ -468,6 +469,126 @@ describe('ToolCallProcessor', () => {
           'Command failed with exit code 1 Duration: 305s',
         );
         expect(later.messages.at(-1).content).toContain('call_bg');
+      });
+
+      // Two consecutive step builds after the result arrived: the second build
+      // appends an assistant + tool row, and must keep the first build (late
+      // result included) as its byte-identical prefix.
+      it('keeps the request append-only across steps when rows carry their own times', async () => {
+        const stepRows = (id: string, createdAt: number) => [
+          {
+            content: '',
+            createdAt,
+            id: `${id}-assistant`,
+            role: 'assistant',
+            tools: [{ ...toolCall, arguments: '{"command":"dir"}', id: `call_${id}` }],
+          },
+          {
+            content: `${id} output`,
+            createdAt,
+            id: `${id}-tool`,
+            plugin: toolCall,
+            role: 'tool',
+            tool_call_id: `call_${id}`,
+          },
+        ];
+        const processor = new ToolCallProcessor(defaultConfig);
+        const arrived = [
+          ...history(backfilledRow(T0 + 5 * MIN)),
+          ...stepRows('s1', T0 + 3 * MIN),
+          ...stepRows('s2', T0 + 4 * MIN),
+        ];
+
+        const first = await processor.process(createContext(arrived));
+        const second = await processor.process(
+          createContext([...arrived, ...stepRows('s3', T0 + 6 * MIN)]),
+        );
+
+        expect(first.messages.at(-1)?.id).toBe('msg-tool-bg-late-result');
+        expect(second.messages.slice(0, first.messages.length).map(wire)).toEqual(
+          first.messages.map(wire),
+        );
+      });
+
+      // Production shape: the server hands the engine `parse().flatList`, so the
+      // background call and the steered operation's steps arrive as assistant
+      // groups, and GroupMessageFlattenProcessor hoists every row with the
+      // `createdAt` its block or tool result carries.
+      it('keeps the request append-only across steps of a flattened assistant group', async () => {
+        const backfilled = backfilledRow(T0 + 5 * MIN);
+        const step = (id: string, createdAt: number) => ({
+          content: '',
+          createdAt,
+          id: `${id}-assistant`,
+          tools: [
+            {
+              ...toolCall,
+              arguments: '{"command":"dir"}',
+              id: `call_${id}`,
+              result: { content: `${id} output`, createdAt, id: `${id}-tool` },
+            },
+          ],
+        });
+        const build = async (steps: object[]) => {
+          const { messages } = await new GroupMessageFlattenProcessor().process(
+            createContext([
+              { content: 'install ffmpeg', createdAt: T0 - MIN, id: 'u1', role: 'user' },
+              {
+                children: [
+                  {
+                    content: 'Installing in the background.',
+                    createdAt: T0 - MIN,
+                    id: 'a1',
+                    tools: [
+                      {
+                        ...toolCall,
+                        result: {
+                          content: backfilled.content,
+                          createdAt: T0,
+                          error: backfilled.pluginError,
+                          id: backfilled.id,
+                          state: backfilled.pluginState,
+                        },
+                      },
+                    ],
+                  },
+                ],
+                content: '',
+                createdAt: T0 - MIN,
+                id: 'a1',
+                role: 'assistantGroup',
+              },
+              {
+                content: 'show the rebar too',
+                createdAt: T0 + 2 * MIN,
+                id: 'steer-1',
+                metadata: { steer: true },
+                role: 'user',
+              },
+              {
+                children: [
+                  { content: 'Checking progress.', createdAt: T0 + 2 * MIN, id: 'a2' },
+                  ...steps,
+                ],
+                content: '',
+                createdAt: T0 + 2 * MIN,
+                id: 'a2',
+                role: 'assistantGroup',
+              },
+            ]),
+          );
+          return new ToolCallProcessor(defaultConfig).process(createContext(messages));
+        };
+        const sent = [step('s1', T0 + 3 * MIN), step('s2', T0 + 4 * MIN)];
+
+        const first = await build(sent);
+        const second = await build([...sent, step('s3', T0 + 6 * MIN)]);
+
+        expect(first.messages[2].content).toBe(PENDING_TOOL_RESULT_CONTENT);
+        expect(first.messages.at(-1)?.id).toBe('msg-tool-bg-late-result');
+        expect(second.messages.slice(0, first.messages.length).map(wire)).toEqual(
+          first.messages.map(wire),
+        );
       });
 
       it('places the late result before the first user message sent after it arrived', async () => {
