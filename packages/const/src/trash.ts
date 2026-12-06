@@ -21,8 +21,9 @@ export const TRASH_EMPTY_BATCH_SIZE = 50;
 export const TRASH_PURGE_BATCH_SIZE = 200;
 
 /**
- * Wall-clock budget of one "empty trash" request or sweep tick. Once spent, no
- * further root is started and the rest is left for the next call, so a batch
+ * Wall-clock budget of one "empty trash" request or sweep tick. Once spent and
+ * at least one root is purged, no further root is started and the rest is left
+ * for the next call, so a batch
  * of slow roots (an agent with a long history, topics with many attachments)
  * spreads over several requests instead of hitting the function time limit,
  * which kills the request mid-root and rolls that root back.

@@ -377,7 +377,10 @@ export class TrashService {
 
   /**
    * {@link purge}, starting no further root once `deadline` (epoch ms) has
-   * passed. The first root always runs, so every call makes progress.
+   * passed and this call has purged at least one. A call that stops early has
+   * therefore always made progress, and a blocked root, however long it took,
+   * cannot end the call before the roots behind it are tried: the client stops
+   * on `hasMore: false`, and the blocked root comes first again next time.
    * `stopped` says roots were left unattempted.
    */
   private purgeByIds = async (
@@ -386,8 +389,8 @@ export class TrashService {
   ): Promise<TrashPurgeOutcome & { stopped: boolean }> => {
     const roots = (await this.trashModel.findByIds(itemIds)).filter((row) => !row.rootId);
     const outcome = { blocked: [] as string[], purged: 0, stopped: false };
-    for (const [index, root] of roots.entries()) {
-      if (deadline !== undefined && index > 0 && Date.now() >= deadline) {
+    for (const root of roots) {
+      if (deadline !== undefined && outcome.purged > 0 && Date.now() >= deadline) {
         outcome.stopped = true;
         break;
       }
@@ -494,9 +497,11 @@ export class TrashService {
       resourceTypes: handledTrashTypes(),
     });
 
-    for (const [index, root] of roots.entries()) {
-      // The rest stays expired and comes first on the next tick.
-      if (index > 0 && Date.now() >= deadline) break;
+    for (const root of roots) {
+      // Once this tick has purged one, the rest stays expired and comes first
+      // on the next tick. Failed roots don't count: a slow one at the head
+      // would otherwise end every tick before the roots behind it.
+      if (outcome.purged > 0 && Date.now() >= deadline) break;
       const service = new TrashService(db, root.userId, root.workspaceId ?? undefined);
       try {
         await service.purgeRoot(root);
