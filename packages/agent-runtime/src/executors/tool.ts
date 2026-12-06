@@ -64,6 +64,38 @@ interface ToolResultEntry {
 
 const nowIso = () => new Date().toISOString();
 
+/**
+ * The cost a tool call adds to the run: what the call itself reports it charged, else the
+ * transport's fixed per-call price. A call blocked before it ran costs nothing.
+ */
+const resolveToolCost = (result: ToolRunResult, fixedCost: () => number | undefined): number => {
+  if (isBlockedBeforeExecution(result)) return 0;
+  return result.cost ?? fixedCost() ?? 0;
+};
+
+/**
+ * A call the transport reports as interrupted can still have run and charged its payer (a
+ * cancelled afterToolCall review of a finished search). Record that charge in the run so
+ * `cost.tools` matches what was billed; the call counts as a failed one.
+ */
+const accumulateInterruptedCharge = (
+  state: AgentState,
+  tool: ChatToolPayload,
+  result: ToolRunResult | undefined,
+) => {
+  if (!result?.cost) return;
+  const { usage, cost } = UsageCounter.accumulateTool({
+    cost: state.cost,
+    executionTime: result.executionTime ?? 0,
+    success: false,
+    toolCost: result.cost,
+    toolName: toolNameOf(tool),
+    usage: state.usage,
+  });
+  state.usage = usage;
+  if (cost) state.cost = cost;
+};
+
 const requireToolTransport = (host: AgentRuntimeHost) => {
   const tools = host.transports.tools;
   if (!tools) {
@@ -296,6 +328,7 @@ const raceToolAbort = async <T>(run: () => Promise<T>, signal?: AbortSignal): Pr
  * executor's.
  */
 const settleAbortedCall = async ({
+  chargedResult,
   events,
   existingToolMessageId,
   host,
@@ -303,6 +336,8 @@ const settleAbortedCall = async ({
   state,
   tool,
 }: {
+  /** The result an interrupted call still produced; its charge, if any, enters run cost. */
+  chargedResult?: ToolRunResult;
   events: AgentEvent[];
   existingToolMessageId?: string;
   host: AgentRuntimeHost;
@@ -322,6 +357,7 @@ const settleAbortedCall = async ({
 
   const newState = structuredClone(state);
   newState.messages.push(...settled.messages);
+  accumulateInterruptedCharge(newState, tool, chargedResult);
   newState.lastModified = nowIso();
 
   return {
@@ -489,6 +525,7 @@ export const callTool =
         // result existed. Close the call out here — returning `state` untouched
         // used to strand the tool_call_id with no row at all.
         return settleAbortedCall({
+          chargedResult: execution.result,
           events,
           existingToolMessageId: replay.toolMessageId,
           host,
@@ -605,9 +642,7 @@ export const callTool =
         type: 'tool_result',
       });
 
-      const toolCost = isBlockedBeforeExecution(executionResult)
-        ? 0
-        : (tools.getCost?.(runContext.toolName) ?? 0);
+      const toolCost = resolveToolCost(executionResult, () => tools.getCost?.(runContext.toolName));
       const { usage, cost } = UsageCounter.accumulateTool({
         cost: newState.cost,
         executionTime,
@@ -816,6 +851,8 @@ export const callToolsBatch =
      * will call back) — these need `aborted` rows before the next `call_llm`.
      */
     const abortedTools: ChatToolPayload[] = [];
+    /** Interrupted calls that still charged their payer; their cost enters the run below. */
+    const interruptedCharges: { result: ToolRunResult; tool: ChatToolPayload }[] = [];
     const deferredTools: ChatToolPayload[] = [];
     // `tool_call_id → placeholder message id` for the deferred tools in this batch.
     const deferredToolMessageIds: Record<string, string> = {};
@@ -891,6 +928,7 @@ export const callToolsBatch =
 
         if (execution.interrupted) {
           abortedTools.push(tool);
+          if (execution.result?.cost) interruptedCharges.push({ result: execution.result, tool });
           return;
         }
 
@@ -987,9 +1025,9 @@ export const callToolsBatch =
           type: 'tool_result',
         });
 
-        const toolCost = isBlockedBeforeExecution(executionResult)
-          ? 0
-          : (tools.getCost?.(runContext.toolName) ?? 0);
+        const toolCost = resolveToolCost(executionResult, () =>
+          tools.getCost?.(runContext.toolName),
+        );
         resultEntry.usageParams = {
           executionTime,
           success: isSuccess,
@@ -1052,6 +1090,9 @@ export const callToolsBatch =
     }
 
     const newState = structuredClone(state);
+    for (const { result, tool } of interruptedCharges) {
+      accumulateInterruptedCharge(newState, tool, result);
+    }
     // Work-registration intents produced by the tool executions, paired with
     // the cumulative cost as of their tool call so the version is inserted ONCE.
     const workRegistrations: ToolWorkRegistration[] = [];
