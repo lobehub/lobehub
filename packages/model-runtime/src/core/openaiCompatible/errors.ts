@@ -105,7 +105,8 @@ export const mapOpenAICompatibleError = (
   log('error code: %s, message: %s', errorResult.code, errorResult.message);
 
   switch (errorResult.code) {
-    case 'insufficient_quota': {
+    case 'insufficient_quota':
+    case 'insufficient_user_quota': {
       log('insufficient quota error');
       return AgentRuntimeError.chat({
         endpoint: desensitizedEndpoint,

@@ -203,6 +203,72 @@ describe('handleDefaultAnthropicError', () => {
       errorType: AgentRuntimeErrorType.InsufficientQuota,
     });
   });
+
+  it('classifies a 403 with an upstream quota message as InsufficientQuota, not a location error', () => {
+    // New API rejects exhausted user quota with HTTP 403 on its Anthropic endpoint.
+    // The 403 branch passes the raw error through (`error: error as any`), so assert
+    // the upstream body verbatim.
+    expect(
+      handleDefaultAnthropicError(
+        {
+          error: {
+            error: {
+              type: 'new_api_error',
+              message: 'Insufficient user quota, remaining quota: ＄-1.234567',
+            },
+          },
+          status: 403,
+        },
+        { apiKey: 'test-key', baseURL: 'https://api.example.com/v1' },
+      ),
+    ).toMatchObject({
+      error: {
+        error: {
+          error: {
+            type: 'new_api_error',
+            message: 'Insufficient user quota, remaining quota: ＄-1.234567',
+          },
+        },
+        status: 403,
+      },
+      errorType: AgentRuntimeErrorType.InsufficientQuota,
+    });
+
+    expect(
+      handleDefaultAnthropicError(
+        {
+          error: {
+            error: {
+              type: 'new_api_error',
+              message:
+                'Not enough quota to pre-consume for this request: 0.1 remaining, 1.5 required',
+            },
+          },
+          status: 403,
+        },
+        { apiKey: 'test-key', baseURL: 'https://api.example.com/v1' },
+      ),
+    ).toMatchObject({ errorType: AgentRuntimeErrorType.InsufficientQuota });
+  });
+
+  it('still classifies an unrecognized 403 as a location error', () => {
+    expect(
+      handleDefaultAnthropicError(
+        {
+          error: {
+            error: { type: 'permission_error', message: 'Not allowed for this credential' },
+          },
+          status: 403,
+        },
+        { apiKey: 'test-key' },
+      ),
+    ).toMatchObject({ errorType: AgentRuntimeErrorType.LocationNotSupportError });
+
+    // No body at all — status-only rejection keeps the location semantics.
+    expect(handleDefaultAnthropicError({ status: 403 }, { apiKey: 'test-key' })).toMatchObject({
+      errorType: AgentRuntimeErrorType.LocationNotSupportError,
+    });
+  });
 });
 
 describe('createAnthropicCompatibleRuntime', () => {
