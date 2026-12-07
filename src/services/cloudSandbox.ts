@@ -39,6 +39,10 @@ class CloudSandboxService {
    * @param filename - The name of the file to export
    * @param topicId - The topic ID for organizing files
    */
+  getCommandStatus(commandId: string, topicId: string) {
+    return toolsClient.market.getSandboxCommandStatus.mutate({ commandId, topicId });
+  }
+
   async exportAndUploadFile(
     path: string,
     filename: string,
