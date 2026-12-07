@@ -1,8 +1,12 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/business/server/connectorSkills', () => ({
-  businessConnectorSkills: [
+const loadBusinessConnectorSkills = vi.hoisted(() => vi.fn());
+
+vi.mock('@/business/server/connectorSkills', () => ({ loadBusinessConnectorSkills }));
+
+beforeEach(() => {
+  loadBusinessConnectorSkills.mockResolvedValue([
     {
       content: '# Example CLI body',
       description: 'Work with Example through its CLI connector',
@@ -10,8 +14,8 @@ vi.mock('@/business/server/connectorSkills', () => ({
       name: 'example-cli',
       source: 'builtin',
     },
-  ],
-}));
+  ]);
+});
 
 const { ProviderSkillsBuiltin } = await import('./ProviderSkillsBuiltin');
 
@@ -39,5 +43,17 @@ describe('ProviderSkillsBuiltin — business connector skills', () => {
       },
     });
     expect(skillMd.content).toBe('# Example CLI body');
+  });
+
+  it('still lists the builtin skills when the business load fails', async () => {
+    loadBusinessConnectorSkills.mockRejectedValueOnce(new Error('down'));
+
+    const root = await new ProviderSkillsBuiltin().list({
+      agentId: 'agent-1',
+      path: './lobe/skills/builtin/skills',
+      resolvedPath: { namespace: 'builtin', relativePath: '' },
+    });
+    expect(root.length).toBeGreaterThan(0);
+    expect(root.some((node) => node.name === 'example-cli')).toBe(false);
   });
 });

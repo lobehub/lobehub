@@ -1,3 +1,4 @@
+import type { SidebarAgentItem, SidebarAgentListResponse, SidebarGroup } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -11,6 +12,7 @@ import {
 } from '@/database/repositories/home/pinnedOrder';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { applyPlatformAgentIdentityOverlay } from '@/server/services/agent/platformAgent';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { type HomeBriefData, HomeService } from '@/server/services/home';
 import { hasWorkspaceScopedPermission } from '@/server/services/workspacePermission';
@@ -54,6 +56,34 @@ const homeSearchProcedure = homeProcedure.use(async (opts) => {
  */
 const includeInboxInput = z.object({ includeInbox: z.boolean().optional() }).optional();
 
+/** Platform agents show their definition's identity, not the row's snapshot. */
+const overlayPlatformAgentItems = (items: SidebarAgentItem[]) =>
+  applyPlatformAgentIdentityOverlay(
+    items as Array<SidebarAgentItem & { avatar?: unknown }>,
+  ) as Promise<SidebarAgentItem[]>;
+
+const overlaySidebarPlatformAgents = async (
+  list: SidebarAgentListResponse,
+): Promise<SidebarAgentListResponse> => {
+  const overlayGroups = (groups: SidebarGroup[]) =>
+    Promise.all(
+      groups.map(async (group) => ({
+        ...group,
+        items: await overlayPlatformAgentItems(group.items),
+      })),
+    );
+  const [groups, pinned, privateGroups, privatePinned, privateUngrouped, ungrouped] =
+    await Promise.all([
+      overlayGroups(list.groups),
+      overlayPlatformAgentItems(list.pinned),
+      overlayGroups(list.privateGroups),
+      overlayPlatformAgentItems(list.privatePinned),
+      overlayPlatformAgentItems(list.privateUngrouped),
+      overlayPlatformAgentItems(list.ungrouped),
+    ]);
+  return { ...list, groups, pinned, privateGroups, privatePinned, privateUngrouped, ungrouped };
+};
+
 export const homeRouter = router({
   getDailyBrief: homeProcedure.query(({ ctx }): Promise<HomeBriefData> =>
     ctx.homeService.getDailyBrief(),
@@ -87,17 +117,20 @@ export const homeRouter = router({
         })
       : true;
 
-    return ctx.homeRepository.getSidebarAgentList(
+    const list = await ctx.homeRepository.getSidebarAgentList(
       includeLabels,
       includeGroups,
       input?.includeInbox ?? false,
     );
+    return overlaySidebarPlatformAgents(list);
   }),
 
   searchAgents: homeSearchProcedure
     .input(z.object({ includeInbox: z.boolean().optional(), keyword: z.string() }))
     .query(async ({ input, ctx }) => {
-      return ctx.homeRepository.searchAgents(input.keyword, input.includeInbox ?? false);
+      return overlayPlatformAgentItems(
+        await ctx.homeRepository.searchAgents(input.keyword, input.includeInbox ?? false),
+      );
     }),
 
   /**
