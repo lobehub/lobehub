@@ -15,8 +15,8 @@ export interface ManagedDeviceCreateEntryProps {
   /**
    * Where the surface renders the entry:
    * - `empty`: primary showcase in the empty state
-   * - `banner`: showcase after a list of self-connected devices
-   * - `card`: create / upgrade card after the devices when the list includes a cloud device
+   * - `banner`: standalone showcase banner below a device list
+   * - `card`: in-grid create / unlock card alongside listed devices
    * - `menu`: compact card inside an execution-target picker menu
    * - `toolbar`: action button in a toolbar
    */

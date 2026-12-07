@@ -983,8 +983,15 @@ export default {
   'devices.card.cpuUsage': 'CPU usage',
   'devices.card.diskUsage': 'Disk usage',
   'devices.card.hostname': 'Hostname',
+  'devices.card.idle': 'Idle',
   'devices.card.memoryUsage': 'Memory usage',
+  'devices.card.offlineDesc':
+    'Tasks cannot run on this device while offline. Open the desktop app or run the CLI to reconnect.',
+  'devices.card.offlineTitle': 'Device offline',
   'devices.card.runningTopics': 'Running topics',
+  'devices.card.sleepingDesc':
+    'Wakes automatically when a new task starts without consuming runtime while asleep.',
+  'devices.card.sleepingTitle': 'Sleeping while idle',
   'devices.card.workingDir': 'Working directory',
   'devices.connectWizard.button': 'Connect device',
   'devices.connectWizard.cli.connectDesc':
