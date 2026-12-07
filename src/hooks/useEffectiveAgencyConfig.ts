@@ -5,9 +5,10 @@ import { resolveAgentAgencyConfig } from '@lobechat/types';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { getAgentOwnDevice, projectTopicFallsBackToSandbox } from '@/helpers/agentOwnDevice';
 import {
-  applySoleOwnDeviceDefault,
   applyTopicDeviceBinding,
+  applyWebDefaultTarget,
   getTopicBoundDeviceId,
+  isSandboxDefaultAvailable,
   isTopicDeviceUnknown,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
@@ -18,6 +19,7 @@ import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 
 export interface UseEffectiveAgencyConfigResult {
@@ -112,6 +114,19 @@ export const useEffectiveAgencyConfig = (
       ? deviceSelectors.soleOwnDeviceId(s)
       : undefined,
   );
+  // The web default falls back to the cloud sandbox, the same way the server's
+  // plan does (`resolveExecutionPlan`), which applies it only behind a device
+  // gateway. Desktop keeps `local`.
+  const webSandboxDefaultAvailable = useServerConfigStore(
+    (s) =>
+      !isDesktop &&
+      gatewayModeEnabled &&
+      !!s.serverConfig.deviceGatewayConfigured &&
+      isSandboxDefaultAvailable(
+        serverConfigSelectors.sandbox(s),
+        serverConfigSelectors.enableMarketTrustedClient(s),
+      ),
+  );
   const { canManageAgent, isAccessLoading } = useAgentManagementAccess(agentId);
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManageAgent;
@@ -130,14 +145,17 @@ export const useEffectiveAgencyConfig = (
   const storePreference = useUserStore((s) => s.workspaceUserPreference);
   const preference = fetchedPreference === undefined ? storePreference : (fetchedPreference ?? {});
   const override = agentId ? preference.agentDeviceOverrides?.[agentId] : undefined;
-  const agentAgencyConfig = applySoleOwnDeviceDefault(
+  const agentAgencyConfig = applyWebDefaultTarget(
     resolveAgentAgencyConfig(sharedAgencyConfig, override, {
       canManage: canManageAgent,
       visibility: agent?.visibility,
       workspaceId: agent?.workspaceId,
     }),
-    soleOwnDeviceId,
-    isModelOnlyHetero,
+    {
+      isHetero: isModelOnlyHetero,
+      sandboxAvailable: webSandboxDefaultAvailable,
+      soleOwnDeviceId,
+    },
   );
   // Mirrors `resolveAgentAgencyConfig`: a fixed policy shelves a member's
   // override, while managers and private-agent owners keep theirs.
