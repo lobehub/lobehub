@@ -1,4 +1,4 @@
-import type { Redis } from 'ioredis';
+import IORedis, { type Redis } from 'ioredis';
 
 import { redisEnv } from '@/envs/redis';
 
@@ -26,7 +26,7 @@ const ERROR_LOG_INTERVAL_MS = 60_000;
 const UNAVAILABLE_STATES = new Set(['close', 'end', 'reconnecting']);
 
 interface ClientSlot {
-  client: Promise<Redis>;
+  client: Redis;
   url: string;
 }
 
@@ -42,8 +42,7 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 /** The `INTERNAL_REDIS_URL` value, or `undefined` when it is not set. */
 export const getInternalRedisUrl = () => redisEnv.INTERNAL_REDIS_URL || undefined;
 
-const createClient = async (url: string): Promise<Redis> => {
-  const { default: IORedis } = await import('ioredis');
+const createClient = (url: string): Redis => {
   const client = new IORedis(url, {
     commandTimeout: COMMAND_TIMEOUT_MS,
     connectTimeout: CONNECT_TIMEOUT_MS,
@@ -61,25 +60,16 @@ const createClient = async (url: string): Promise<Redis> => {
   return client;
 };
 
-const getClient = async (url: string): Promise<Redis> => {
+const getClient = (url: string): Redis => {
   const slot = globalSlot[SLOT_KEY];
-  if (slot?.url === url) {
-    const client = await slot.client;
-    if (client.status !== 'end') return client;
-    // Another caller replaced the ended client while this one waited.
-    if (globalSlot[SLOT_KEY] !== slot) return getClient(url);
-  }
+  if (slot?.url === url && slot.client.status !== 'end') return slot.client;
   if (slot) {
     delete globalSlot[SLOT_KEY];
-    slot.client.then((client) => client.disconnect()).catch(() => {});
+    slot.client.disconnect();
   }
 
   const client = createClient(url);
   globalSlot[SLOT_KEY] = { client, url };
-  // A failed import must not pin the failure: the next call tries again.
-  client.catch(() => {
-    if (globalSlot[SLOT_KEY]?.client === client) delete globalSlot[SLOT_KEY];
-  });
   return client;
 };
 
@@ -92,7 +82,7 @@ export const getInternalRedisClient = async (): Promise<Redis | null> => {
   const url = getInternalRedisUrl();
   if (!url) return null;
 
-  const client = await getClient(url);
+  const client = getClient(url);
   if (UNAVAILABLE_STATES.has(client.status)) {
     throw new Error(`internal Redis connection is ${client.status}`);
   }
@@ -105,9 +95,5 @@ export const closeInternalRedisClient = async () => {
   const slot = globalSlot[SLOT_KEY];
   if (!slot) return;
   delete globalSlot[SLOT_KEY];
-  try {
-    (await slot.client).disconnect();
-  } catch {
-    // The client never came up: nothing to close.
-  }
+  slot.client.disconnect();
 };

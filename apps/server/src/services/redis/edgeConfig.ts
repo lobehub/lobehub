@@ -1,5 +1,6 @@
 import createDebug from 'debug';
 import type { Redis } from 'ioredis';
+import pMap from 'p-map';
 
 import { getInternalRedisClient } from './client';
 
@@ -13,6 +14,8 @@ const debug = createDebug('lobe-server:edge-config');
 const toEdgeConfigRedisKey = (key: string) => `edge-config:${key}`;
 
 const WARN_INTERVAL_MS = 60_000;
+// Concurrent GETs when a cross-slot MGET falls back to one read per key.
+const GET_CONCURRENCY = 10;
 // After a failed read, skip the store for a while: a hung server would otherwise
 // cost every request the full command timeout.
 const FAILURE_COOLDOWN_MS = 5000;
@@ -41,7 +44,7 @@ const fetchRaw = async (client: Redis, redisKeys: string[]): Promise<(string | n
     // multi-shard cluster answers MOVED instead, which this client does not follow.
     if (redisKeys.length > 1 && errorMessage(error).startsWith('CROSSSLOT')) {
       debug('MGET crosses hash slots, reading %d keys one by one', redisKeys.length);
-      return Promise.all(redisKeys.map((key) => client.get(key)));
+      return pMap(redisKeys, (key) => client.get(key), { concurrency: GET_CONCURRENCY });
     }
     throw error;
   }
