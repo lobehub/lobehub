@@ -111,10 +111,19 @@ export const saveFeishuCliApp = async (
   const existing = await findFeishuCliConnector(model);
 
   if (existing) {
+    // The row may be left over from the old Feishu MCP entry (a client with a
+    // stale catalog creates a custom MCP row before its OAuth fails): make it a
+    // CLI connector again, or tool discovery would keep treating it as MCP.
     await model.update(existing.id, {
       credentials,
       isEnabled: true,
+      mcpConnectionType: null,
+      mcpServerUrl: null,
+      mcpStdioConfig: null,
       metadata: { ...existing.metadata, ...metadata },
+      name: app.brand === 'lark' ? 'Lark' : 'Feishu',
+      oidcConfig: null,
+      sourceType: 'builtin',
       status: 'disconnected',
       tokenExpiresAt: null,
     });

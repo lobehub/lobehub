@@ -7,7 +7,15 @@ import { buildCliShimCommand, shellSingleQuote } from './cliShim';
 const log = debug('lobe-server:lark-cli-command');
 
 /** Pinned so a CLI release cannot change what agents run without a LobeHub change. */
-export const LARK_CLI_PACKAGE = '@larksuite/cli@1.0.100';
+export const LARK_CLI_VERSION = '1.0.100';
+export const LARK_CLI_PACKAGE = `@larksuite/cli@${LARK_CLI_VERSION}`;
+
+/**
+ * Where the sandbox image preinstalls the CLI (`npm install -g` at build time).
+ * An absolute path, never `command -v lark-cli`: that would find this wrapper
+ * itself, which sits first on `PATH`.
+ */
+export const LARK_CLI_PREINSTALLED_PATH = '/usr/local/bin/lark-cli';
 
 /** Error surfaced when Feishu is connected but its authorization can no longer be used. */
 export const LARK_CLI_REAUTHORIZE_MESSAGE =
@@ -53,6 +61,8 @@ export interface PreprocessLarkCliResult {
 export const preprocessLarkCliCommand = async (
   command: string,
   options: {
+    /** Test seam: where the preinstalled CLI lives. */
+    preinstalledPath?: string;
     /** Resolves the caller's Feishu credentials; see `resolveFeishuCliAuth`. */
     resolveAuth: () => Promise<FeishuCliAuth | null | undefined>;
     /**
@@ -82,6 +92,7 @@ export const preprocessLarkCliCommand = async (
   if (auth === undefined) return { command };
   if (auth === null) return { command, error: LARK_CLI_REAUTHORIZE_MESSAGE };
 
+  const preinstalled = options.preinstalledPath ?? LARK_CLI_PREINSTALLED_PATH;
   const envAssignments = [
     `LARKSUITE_CLI_APP_ID=${shellSingleQuote(auth.appId)}`,
     `LARKSUITE_CLI_BRAND=${shellSingleQuote(auth.brand)}`,
@@ -100,7 +111,16 @@ export const preprocessLarkCliCommand = async (
       // `lark-cli` is not a valid POSIX function name (dash rejects it): rely on PATH.
       maxWrapperSeconds: LARK_CLI_WRAPPER_MAX_SECONDS,
       name: 'lark-cli',
-      wrapperBody: `${envAssignments} exec npx -y ${LARK_CLI_PACKAGE} "$@"`,
+      // The preinstalled binary when it is the pinned version: no download and
+      // no registry request. Otherwise (an older image, another provider) npx,
+      // which cannot reuse the image's install because the sandbox's npm
+      // global prefix differs from the one it was built into.
+      wrapperBody: [
+        `if [ -x ${shellSingleQuote(preinstalled)} ] && ${shellSingleQuote(preinstalled)} --version 2>/dev/null | grep -q '${LARK_CLI_VERSION.replaceAll('.', String.raw`\.`)}$'; then`,
+        `  ${envAssignments} exec ${shellSingleQuote(preinstalled)} "$@"`,
+        'fi',
+        `${envAssignments} exec npx -y ${LARK_CLI_PACKAGE} "$@"`,
+      ].join('\n'),
     }),
   };
 };
