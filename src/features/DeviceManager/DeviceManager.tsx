@@ -14,6 +14,7 @@ import {
   SearchBar,
   Tabs,
   Text,
+  Tooltip,
 } from '@lobehub/ui';
 import {
   ChevronRightIcon,
@@ -29,14 +30,16 @@ import {
   TerminalIcon,
   ZapIcon,
 } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, use, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import VisibilityFilter from '@/components/VisibilityFilter';
-import SettingsPageActions from '@/features/Settings/features/SettingsPageActions';
+import SettingsPageActions, {
+  SettingsPageActionsContext,
+} from '@/features/Settings/features/SettingsPageActions';
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -534,13 +537,64 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     </Flexbox>
   );
 
+  // Cloud / own tabs. Default to cloud when the user has any; an explicit pick
+  // sticks. With one kind only there is nothing to switch, so no tabs show.
+  const [pickedTab, setTab] = useState<DeviceTab>();
+  const hasBothKinds = managedCount > 0 && devices.length > managedCount;
+  const activeTab: DeviceTab = !hasBothKinds
+    ? managedCount > 0
+      ? 'cloud'
+      : 'own'
+    : (pickedTab ?? 'cloud');
+  const showCloud = managedDevices.length > 0 && activeTab === 'cloud';
+  const showOwn = ownDevices.length > 0 && activeTab === 'own';
+
+  // Both kinds exist: one tab each, so a long cloud list never pushes the own
+  // devices off screen. The counts follow the search, so the user sees which
+  // tab holds the matches.
+  const tabs = hasBothKinds && (
+    <Tabs
+      activeKey={activeTab}
+      items={[
+        {
+          icon: <Icon icon={CloudIcon} />,
+          key: 'cloud',
+          label: (
+            <Tooltip title={t('devices.sections.cloudHint')}>
+              <Flexbox horizontal align={'center'} gap={6}>
+                {t('devices.sections.cloud')}
+                <span className={styles.sectionCount}>{managedDevices.length}</span>
+              </Flexbox>
+            </Tooltip>
+          ),
+        },
+        {
+          icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
+          key: 'own',
+          label: (
+            <Flexbox horizontal align={'center'} gap={6}>
+              {t(isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own')}
+              <span className={styles.sectionCount}>{ownDevices.length}</span>
+            </Flexbox>
+          ),
+        },
+      ]}
+      onChange={(key) => setTab(key as DeviceTab)}
+    />
+  );
+  // The settings frame moves the actions into its header row, leaving the body
+  // no toolbar: the tabs then open the body. Elsewhere they share the toolbar row.
+  const inSettingsFrame = !!use(SettingsPageActionsContext);
+
   // How many devices the filter leaves, on the left of the toolbar, as the
   // subscription accounts summary does.
   const toolbar = (
     <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
-      <Text fontSize={13} type={'secondary'}>
-        {devices.length > 0 && t('devices.summary', { count: visibleDevices.length })}
-      </Text>
+      {tabs || (
+        <Text fontSize={13} type={'secondary'}>
+          {devices.length > 0 && t('devices.summary', { count: visibleDevices.length })}
+        </Text>
+      )}
       {renderActions()}
     </Flexbox>
   );
@@ -570,18 +624,6 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     />
   );
 
-  // Cloud / own tabs. Default to cloud when the user has any; an explicit pick
-  // sticks. With one kind only there is nothing to switch, so no tabs show.
-  const [pickedTab, setTab] = useState<DeviceTab>();
-  const hasBothKinds = managedCount > 0 && devices.length > managedCount;
-  const activeTab: DeviceTab = !hasBothKinds
-    ? managedCount > 0
-      ? 'cloud'
-      : 'own'
-    : (pickedTab ?? 'cloud');
-  const showCloud = managedDevices.length > 0 && activeTab === 'cloud';
-  const showOwn = ownDevices.length > 0 && activeTab === 'own';
-
   const list = (
     <AsyncBoundary
       data={boundary.data}
@@ -610,50 +652,6 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
         )
       ) : (
         <Flexbox gap={16}>
-          {/* Both kinds exist: one tab each, so a long cloud list never pushes the
-              own devices off screen. A search keeps the tab counts, so the user
-              sees which tab holds the matches. */}
-          {hasBothKinds && (
-            <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
-              <Tabs
-                activeKey={activeTab}
-                items={[
-                  {
-                    icon: <Icon icon={CloudIcon} />,
-                    key: 'cloud',
-                    label: (
-                      <Flexbox horizontal align={'center'} gap={6}>
-                        {t('devices.sections.cloud')}
-                        <span className={styles.sectionCount}>{managedDevices.length}</span>
-                      </Flexbox>
-                    ),
-                  },
-                  {
-                    icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
-                    key: 'own',
-                    label: (
-                      <Flexbox horizontal align={'center'} gap={6}>
-                        {t(
-                          isWorkspace
-                            ? 'workspaceSetting.devices.sections.own'
-                            : 'devices.sections.own',
-                        )}
-                        <span className={styles.sectionCount}>{ownDevices.length}</span>
-                      </Flexbox>
-                    ),
-                  },
-                ]}
-                onChange={(key) => setTab(key as DeviceTab)}
-              />
-              {/* The cloud note shares the tab row instead of taking a line of its own. */}
-              {activeTab === 'cloud' && (
-                <Text color={cssVar.colorTextTertiary} fontSize={12}>
-                  {t('devices.sections.cloudHint')}
-                </Text>
-              )}
-            </Flexbox>
-          )}
-
           {showCloud && (
             <Flexbox gap={12}>
               {!hasBothKinds && (
@@ -698,6 +696,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   return (
     <Flexbox gap={16}>
       {toolbarSlot}
+      {inSettingsFrame && tabs}
       {list}
     </Flexbox>
   );
