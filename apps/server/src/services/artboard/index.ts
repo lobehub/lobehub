@@ -75,13 +75,21 @@ export interface ArtboardCreateResult extends ArtboardWriteResult {
   task: { id: string; identifier: string } | null;
 }
 
-/** One row of the Docs artboard list: enough to show and open it, without the canvas. */
+/** One row of the Docs artboard list: enough to show, filter and open it, without the canvas. */
 export interface ArtboardSummary {
+  boardCount: number;
   description: string | null;
   id: string;
+  openCommentCount: number;
+  pageCount: number;
   phase: ArtboardRow['phase'];
   projectId: string | null;
+  projectName: string | null;
+  /** The public link while the board is published, otherwise null. */
+  publishedUrl: string | null;
+  revision: number;
   taskId: string | null;
+  taskIdentifier: string | null;
   title: string;
   topicId: string | null;
   updatedAt: Date;
@@ -368,16 +376,15 @@ export class ArtboardService {
 
   /** The Docs artboard list: one page of every board the caller can reach, newest first. */
   async listRecent(limit?: number, offset?: number): Promise<ArtboardSummary[]> {
-    const rows = await this.artboards.listRecent(limit, offset);
-    return rows.map((row) => ({
-      description: row.description,
-      id: row.id,
-      phase: row.phase,
-      projectId: row.projectId,
-      taskId: row.taskId,
-      title: row.title,
-      topicId: row.topicId,
-      updatedAt: row.updatedAt,
+    const rows = await this.artboards.listSummaries(limit, offset);
+    const published = await new WorkModel(
+      this.db,
+      this.userId,
+      this.workspaceId,
+    ).findArtboardPublishedUrls(rows.map((row) => row.id));
+    return rows.map(({ createdAt: _createdAt, ...row }) => ({
+      ...row,
+      publishedUrl: published.get(row.id) ?? null,
     }));
   }
 
