@@ -440,11 +440,20 @@ describe('HistoryTruncateProcessor', () => {
         const messages = [
           { content: 'User 1', id: 'u1', role: 'user' },
           {
+            agentId: 'supervisor',
+            content: '',
+            id: 'supervisor_a1',
+            parentId: 'u1',
+            role: 'assistant',
+            tools: [{ id: 'call_broadcast_1', result_msg_id: 'council_tool' }],
+          },
+          {
             content: 'Council broadcast',
             id: 'council_tool',
             metadata: { agentCouncil: true },
-            parentId: 'u1',
+            parentId: 'supervisor_a1',
             role: 'tool',
+            tool_call_id: 'call_broadcast_1',
           },
           {
             agentId: 'agent-1',
@@ -483,12 +492,385 @@ describe('HistoryTruncateProcessor', () => {
         });
 
         expect(result.map((m: any) => m.id)).toEqual([
+          'supervisor_a1',
           'council_tool',
           'member_a1',
           'member_t1',
           'member_a2',
           'member_b1',
         ]);
+      });
+
+      it('should preserve AgentCouncil grouping when initiated by a supervisor assistant', () => {
+        // Mirrors packages/conversation-flow/src/__tests__/fixtures/inputs/agentCouncil/simple.json
+        const messages = [
+          { content: 'Discuss microservices', id: 'msg-user-1', parentId: null, role: 'user' },
+          {
+            agentId: 'supervisor',
+            content: '',
+            id: 'msg-supervisor-1',
+            parentId: 'msg-user-1',
+            role: 'assistant',
+            tools: [{ id: 'call_broadcast_1' }],
+          },
+          {
+            content: 'Broadcasting to 3 agents...',
+            id: 'msg-broadcast-tool-1',
+            metadata: { agentCouncil: true },
+            parentId: 'msg-supervisor-1',
+            role: 'tool',
+            tool_call_id: 'call_broadcast_1',
+          },
+          {
+            agentId: 'agent-backend',
+            content: 'Backend view',
+            id: 'msg-agent-backend-1',
+            parentId: 'msg-broadcast-tool-1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'agent-devops',
+            content: 'DevOps view',
+            id: 'msg-agent-devops-1',
+            parentId: 'msg-broadcast-tool-1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'agent-architect',
+            content: 'Architect view',
+            id: 'msg-agent-architect-1',
+            parentId: 'msg-broadcast-tool-1',
+            role: 'assistant',
+          },
+        ];
+
+        const result = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 1,
+        });
+
+        expect(result.map((m: any) => m.id)).toEqual([
+          'msg-supervisor-1',
+          'msg-broadcast-tool-1',
+          'msg-agent-backend-1',
+          'msg-agent-devops-1',
+          'msg-agent-architect-1',
+        ]);
+      });
+
+      it('should preserve assistant-parented AgentCouncil members and barrier anchors as one unit', () => {
+        const messages = [
+          { content: 'Discuss microservices', id: 'msg-user-1', parentId: null, role: 'user' },
+          {
+            agentId: 'supervisor',
+            content: '',
+            id: 'msg-supervisor-1',
+            parentId: 'msg-user-1',
+            role: 'assistant',
+            tools: [{ id: 'call_broadcast_1' }],
+          },
+          {
+            content: 'Broadcasting to 2 agents...',
+            id: 'msg-broadcast-tool-1',
+            metadata: { agentCouncil: true },
+            parentId: 'msg-supervisor-1',
+            role: 'tool',
+            tool_call_id: 'call_broadcast_1',
+          },
+          {
+            content: '',
+            id: 'msg-anchor-m0',
+            parentId: 'msg-broadcast-tool-1',
+            role: 'tool',
+            tool_call_id: 'call_broadcast_1::m0',
+          },
+          {
+            content: '',
+            id: 'msg-anchor-m1',
+            parentId: 'msg-broadcast-tool-1',
+            role: 'tool',
+            tool_call_id: 'call_broadcast_1::m1',
+          },
+          {
+            agentId: 'agent-backend',
+            content: 'Backend view',
+            id: 'msg-agent-backend-1',
+            parentId: 'msg-supervisor-1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'agent-devops',
+            content: 'DevOps view',
+            id: 'msg-agent-devops-1',
+            parentId: 'msg-supervisor-1',
+            role: 'assistant',
+          },
+        ];
+
+        const result = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 1,
+        });
+
+        expect(result.map((m: any) => m.id)).toEqual([
+          'msg-supervisor-1',
+          'msg-broadcast-tool-1',
+          'msg-anchor-m0',
+          'msg-anchor-m1',
+          'msg-agent-backend-1',
+          'msg-agent-devops-1',
+        ]);
+      });
+
+      it('should keep supervisor post-council summary as a separate unit after the council group', () => {
+        const messages = [
+          { content: 'Discuss', id: 'msg-user-1', parentId: null, role: 'user' },
+          {
+            agentId: 'supervisor',
+            content: '',
+            id: 'msg-supervisor-1',
+            parentId: 'msg-user-1',
+            role: 'assistant',
+            tools: [{ id: 'call_broadcast_1' }],
+          },
+          {
+            content: 'Broadcasting...',
+            id: 'msg-broadcast-tool-1',
+            metadata: { agentCouncil: true },
+            parentId: 'msg-supervisor-1',
+            role: 'tool',
+            tool_call_id: 'call_broadcast_1',
+          },
+          {
+            agentId: 'agent-backend',
+            content: 'Backend view',
+            id: 'msg-agent-backend-1',
+            parentId: 'msg-broadcast-tool-1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'agent-devops',
+            content: 'DevOps view',
+            id: 'msg-agent-devops-1',
+            parentId: 'msg-broadcast-tool-1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'supervisor',
+            content: 'Final summary',
+            id: 'msg-supervisor-summary',
+            parentId: 'msg-agent-devops-1',
+            role: 'assistant',
+          },
+        ];
+
+        const lastOne = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 1,
+        });
+        expect(lastOne.map((m: any) => m.id)).toEqual(['msg-supervisor-summary']);
+
+        const lastTwo = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 2,
+        });
+        expect(lastTwo.map((m: any) => m.id)).toEqual([
+          'msg-supervisor-1',
+          'msg-broadcast-tool-1',
+          'msg-agent-backend-1',
+          'msg-agent-devops-1',
+          'msg-supervisor-summary',
+        ]);
+      });
+
+      it('should resolve activeBranchIndex for regenerated assistant-anchored continuations', () => {
+        const messages = [
+          { content: 'User 1', id: 'msg_u1', role: 'user' },
+          {
+            agentId: 'agent-1',
+            content: '',
+            id: 'msg_a1',
+            metadata: { activeBranchIndex: 1 },
+            parentId: 'msg_u1',
+            role: 'assistant',
+            tools: [{ id: 'call_1', result_msg_id: 'msg_t1' }],
+          },
+          {
+            content: 'tool output',
+            id: 'msg_t1',
+            parentId: 'msg_a1',
+            role: 'tool',
+            tool_call_id: 'call_1',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Old answer',
+            id: 'msg_a2_old',
+            parentId: 'msg_a1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Regenerated answer',
+            id: 'msg_a2_new',
+            parentId: 'msg_a1',
+            role: 'assistant',
+          },
+        ];
+
+        const lastOne = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 1,
+        });
+        expect(lastOne.map((m: any) => m.id)).toEqual(['msg_a1', 'msg_t1', 'msg_a2_new']);
+
+        // Inactive sibling must not consume a history slot or leak into the retained window
+        const lastTwo = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 2,
+        });
+        expect(lastTwo.map((m: any) => m.id)).toEqual(['msg_u1', 'msg_a1', 'msg_t1', 'msg_a2_new']);
+      });
+
+      it('should respect activeBranchIndex selecting an earlier continuation and exclude newer inactive subtrees', () => {
+        const messages = [
+          { content: 'User 1', id: 'msg_u1', role: 'user' },
+          {
+            agentId: 'agent-1',
+            content: '',
+            id: 'msg_a1',
+            metadata: { activeBranchIndex: 0 },
+            parentId: 'msg_u1',
+            role: 'assistant',
+            tools: [{ id: 'call_1', result_msg_id: 'msg_t1' }],
+          },
+          {
+            content: 'tool output',
+            id: 'msg_t1',
+            parentId: 'msg_a1',
+            role: 'tool',
+            tool_call_id: 'call_1',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Selected original answer',
+            id: 'msg_a2_old',
+            parentId: 'msg_a1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'agent-1',
+            content: '',
+            id: 'msg_a2_new',
+            parentId: 'msg_a1',
+            role: 'assistant',
+            tools: [{ id: 'call_2', result_msg_id: 'msg_t2_new' }],
+          },
+          {
+            content: 'inactive branch tool',
+            id: 'msg_t2_new',
+            parentId: 'msg_a2_new',
+            role: 'tool',
+            tool_call_id: 'call_2',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Inactive branch answer',
+            id: 'msg_a3_new',
+            parentId: 'msg_a2_new',
+            role: 'assistant',
+          },
+        ];
+
+        const result = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 1,
+        });
+        expect(result.map((m: any) => m.id)).toEqual(['msg_a1', 'msg_t1', 'msg_a2_old']);
+      });
+
+      it('should resolve activeBranchIndex for regenerated tool-anchored continuations', () => {
+        const messages = [
+          { content: 'User 1', id: 'msg_u1', role: 'user' },
+          {
+            agentId: 'agent-1',
+            content: '',
+            id: 'msg_a1',
+            parentId: 'msg_u1',
+            role: 'assistant',
+            tools: [{ id: 'call_1', result_msg_id: 'msg_t1' }],
+          },
+          {
+            content: 'tool output',
+            id: 'msg_t1',
+            metadata: { activeBranchIndex: 1 },
+            parentId: 'msg_a1',
+            role: 'tool',
+            tool_call_id: 'call_1',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Old answer',
+            id: 'msg_a2_old',
+            parentId: 'msg_t1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Regenerated answer',
+            id: 'msg_a2_new',
+            parentId: 'msg_t1',
+            role: 'assistant',
+          },
+        ];
+
+        const result = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 1,
+        });
+        expect(result.map((m: any) => m.id)).toEqual(['msg_a1', 'msg_t1', 'msg_a2_new']);
+      });
+
+      it('should exclude existing continuations when activeBranchIndex points to a pending optimistic branch', () => {
+        const messages = [
+          { content: 'User 1', id: 'msg_u1', role: 'user' },
+          {
+            agentId: 'agent-1',
+            content: '',
+            id: 'msg_a1',
+            metadata: { activeBranchIndex: 2 },
+            parentId: 'msg_u1',
+            role: 'assistant',
+            tools: [{ id: 'call_1', result_msg_id: 'msg_t1' }],
+          },
+          {
+            content: 'tool output',
+            id: 'msg_t1',
+            parentId: 'msg_a1',
+            role: 'tool',
+            tool_call_id: 'call_1',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Old answer 1',
+            id: 'msg_a2_old',
+            parentId: 'msg_a1',
+            role: 'assistant',
+          },
+          {
+            agentId: 'agent-1',
+            content: 'Old answer 2',
+            id: 'msg_a2_new',
+            parentId: 'msg_a1',
+            role: 'assistant',
+          },
+        ];
+
+        const result = getSlicedMessages(messages, {
+          enableHistoryCount: true,
+          historyCount: 1,
+        });
+        expect(result.map((m: any) => m.id)).toEqual(['msg_a1', 'msg_t1']);
       });
 
       it('should terminate safely on cyclic assistant/tool parent links', () => {
