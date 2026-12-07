@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL } from '@lobechat/business-const';
 import { getConnectorCatalog } from '@lobechat/const';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -415,6 +416,39 @@ describe('gatherContextFacts', () => {
       const types = new Set(ctx.availablePlugins?.map((p) => p.type));
       expect(types).toEqual(new Set(['builtin', 'composio', 'lobehub-skill', 'custom']));
       expect(ctx.availablePlugins?.map((p) => p.identifier)).not.toContain('lobe-agent-builder');
+    });
+
+    // Regression: providers came in database order and only five were kept, so a
+    // user with old rows for aihubmix/azure/bedrock/... never saw LobeHub, and the
+    // builder created agents on a provider the workspace had no key for.
+    it('puts LobeHub first, with the default model first, before the provider cap', async () => {
+      const others = ['aihubmix', 'azure', 'bedrock', 'deepseek', 'google', 'groq'].map((id) => ({
+        id,
+        models: [{ id: `${id}-model`, name: id }],
+        name: id,
+      }));
+      const lobehub = {
+        id: 'lobehub',
+        models: [
+          { id: 'deepseek-pro', name: 'Pro' },
+          { id: DEFAULT_MODEL, name: 'Default' },
+        ],
+        name: 'LobeHub',
+      };
+      const facts = await gatherContextFacts(
+        request({ enabledToolIds: ['lobe-agent-management'] }),
+        { listEnabledProviders: async () => [...others, lobehub] },
+      );
+
+      const providers = facts.step.agentManagementContext!.availableProviders!;
+      expect(providers.map((p) => p.id)).toEqual([
+        'lobehub',
+        'aihubmix',
+        'azure',
+        'bedrock',
+        'deepseek',
+      ]);
+      expect(providers[0].models.map((m) => m.id)).toEqual([DEFAULT_MODEL, 'deepseek-pro']);
     });
 
     it('carries mentioned agents even without the tool or auto mode', async () => {
