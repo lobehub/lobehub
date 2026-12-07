@@ -64,8 +64,11 @@ export const params = {
             ? { maxOutput: model.max_output_tokens ?? model.max_completion_tokens }
             : {}),
           ...(pricing ? { pricing } : {}),
-          ...(Array.isArray(model.reasoning_efforts) && model.reasoning_efforts.length > 0
-            ? { reasoning: true }
+          ...(model.reasoning_efforts !== undefined
+            ? {
+                reasoning:
+                  Array.isArray(model.reasoning_efforts) && model.reasoning_efforts.length > 0,
+              }
             : {}),
           ...(Array.isArray(model.input_modalities)
             ? { vision: model.input_modalities.includes('image') }

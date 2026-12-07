@@ -61,6 +61,19 @@ describe('LobeInferenceNetAI custom features', () => {
               supports_tools: true,
             },
             {
+              context_length: 1_040_000,
+              id: 'deepseek-v4.1-flash-1017-cyber',
+              input_modalities: ['text', 'image'],
+              max_output_tokens: 393_216,
+              pricing: {
+                completion: '0.000001000000',
+                input_cache_read: '0.000000007000',
+                prompt: '0.000000300000',
+              },
+              reasoning_efforts: null,
+              supports_tools: true,
+            },
+            {
               context_length: 128_000,
               id: 'inference-net/schematron-v2-turbo',
               input_modalities: ['text'],
@@ -70,7 +83,7 @@ describe('LobeInferenceNetAI custom features', () => {
                 input_cache_read: '0.000000030000',
                 prompt: '0.000000030000',
               },
-              reasoning_efforts: null,
+              reasoning_efforts: [],
               supports_tools: false,
             },
           ],
@@ -79,7 +92,7 @@ describe('LobeInferenceNetAI custom features', () => {
     };
 
     const models = await params.models!({ client: client as any });
-    expect(models).toHaveLength(2);
+    expect(models).toHaveLength(3);
 
     const flash = models.find((m) => m.id === 'deepseek-v4.1-flash-1017');
     expect(flash).toBeDefined();
@@ -88,10 +101,15 @@ describe('LobeInferenceNetAI custom features', () => {
     expect(flash?.reasoning).toBe(true);
     expect(flash?.vision).toBe(true);
 
+    const cyber = models.find((m) => m.id === 'deepseek-v4.1-flash-1017-cyber');
+    expect(cyber).toBeDefined();
+    expect(cyber?.reasoning).toBe(false);
+
     const schematron = models.find((m) => m.id === 'inference-net/schematron-v2-turbo');
     expect(schematron).toBeDefined();
     expect(schematron?.contextWindowTokens).toBe(128_000);
     expect(schematron?.functionCall).toBe(false);
+    expect(schematron?.reasoning).toBe(false);
     expect(schematron?.vision).toBe(false);
   });
 
