@@ -24,9 +24,16 @@ const log = debug('lobe-server:connector:feishu-cli');
  *
  * Connecting creates a Feishu app in the user's own tenant (scan to create)
  * and then authorizes a user token for it (device flow); neither step uses a
- * redirect URI. The row is a personal `user_connectors` row without an MCP
- * endpoint, so tool discovery never turns it into MCP tools; the sandbox reads
- * it instead ({@link resolveFeishuCliAuth}).
+ * redirect URI. The row is a `user_connectors` row without an MCP endpoint, so
+ * tool discovery never turns it into MCP tools; the sandbox reads it instead
+ * ({@link resolveFeishuCliAuth}).
+ *
+ * Scope: the row lives where it was connected, like every other connector. In
+ * a workspace the first member to connect writes the shared row, so the
+ * workspace's agents use their Feishu; a member connecting once the workspace
+ * already shares one gets a private row, used by their own private agents.
+ * The creator can switch a row between shared and private with
+ * `connector.update`, under the same rules as any workspace connector.
  *
  * Storage:
  * - `metadata.feishuCli`: `{ appId, brand, openId? }` (not secret).
@@ -62,15 +69,62 @@ export const readFeishuCliMetadata = (
 const oauthSlot = (connector: DecryptedConnector): ConnectorOAuthCredentials | undefined =>
   connector.credentials?.type === 'oauth2' ? connector.credentials : undefined;
 
-/**
- * The connector is always the caller's personal row: Feishu authorizes one
- * person, and a workspace run of theirs uses their own Feishu.
- */
-export const createFeishuCliConnectorModel = async (db: LobeChatDatabase, userId: string) =>
-  new ConnectorModel(db, userId, undefined, await KeyVaultsGateKeeper.initWithEnvKey());
+/** The model for the scope the caller is in: their workspace, or their personal space. */
+export const createFeishuCliConnectorModel = async (
+  db: LobeChatDatabase,
+  userId: string,
+  workspaceId?: string | null,
+) =>
+  new ConnectorModel(
+    db,
+    userId,
+    workspaceId || undefined,
+    await KeyVaultsGateKeeper.initWithEnvKey(),
+  );
 
-export const findFeishuCliConnector = (model: ConnectorModel) =>
-  model.findScopedByIdentifier(FEISHU_CLI_CONNECTOR_IDENTIFIER);
+/**
+ * The caller's own Feishu row in the model's scope: in a workspace their
+ * private row, else the shared row when they created it; in the personal space
+ * their row. A shared row another member created is theirs to connect and
+ * disconnect, not the caller's. Without `userId` (callers from before
+ * workspace rows) the shared row counts whoever created it.
+ */
+export const findFeishuCliConnector = async (
+  model: ConnectorModel,
+  userId?: string,
+): Promise<DecryptedConnector | null> => {
+  const own = await model.findScopedByIdentifier(
+    FEISHU_CLI_CONNECTOR_IDENTIFIER,
+    undefined,
+    undefined,
+    'private',
+  );
+  if (own) return own;
+  const shared = await model.findScopedByIdentifier(FEISHU_CLI_CONNECTOR_IDENTIFIER);
+  if (!shared) return null;
+  return userId === undefined || shared.userId === userId ? shared : null;
+};
+
+/**
+ * Whether the run has a usable Feishu CLI connection, read like
+ * {@link resolveFeishuCliAuth} resolves it but without decrypting anything or
+ * refreshing a token: enabled, `connected` and carrying the app metadata. For
+ * gates that decide whether to offer `lark-cli` at all.
+ */
+export const hasFeishuCliConnection = async (
+  db: LobeChatDatabase,
+  userId: string,
+  run: FeishuCliRunTarget = {},
+): Promise<boolean> => {
+  const model = new ConnectorModel(db, userId, run.workspaceId || undefined);
+  const [connector] = await model.resolveByIdentifiers([FEISHU_CLI_CONNECTOR_IDENTIFIER], {
+    agentId: run.agentId,
+    topicId: run.topicId,
+  });
+  return (
+    !!connector?.isEnabled && connector.status === 'connected' && !!readFeishuCliMetadata(connector)
+  );
+};
 
 /** The created app's credentials, or undefined when the row has none. */
 export const readFeishuAppCredentials = (
@@ -98,6 +152,7 @@ const serializeCredentials = (appSecret: string, tokens?: FeishuUserTokens) =>
  */
 export const saveFeishuCliApp = async (
   model: ConnectorModel,
+  userId: string,
   app: FeishuAppCredentials & { openId?: string },
 ): Promise<string> => {
   const metadata = {
@@ -108,7 +163,7 @@ export const saveFeishuCliApp = async (
     } satisfies FeishuCliMetadata,
   };
   const credentials = serializeCredentials(app.appSecret);
-  const existing = await findFeishuCliConnector(model);
+  const existing = await findFeishuCliConnector(model, userId);
 
   if (existing) {
     // The row may be left over from the old Feishu MCP entry (a client with a
@@ -130,7 +185,7 @@ export const saveFeishuCliApp = async (
     return existing.id;
   }
 
-  const created = await model.create({
+  const row = {
     credentials,
     identifier: FEISHU_CLI_CONNECTOR_IDENTIFIER,
     isEnabled: true,
@@ -138,7 +193,12 @@ export const saveFeishuCliApp = async (
     name: app.brand === 'lark' ? 'Lark' : 'Feishu',
     sourceType: 'builtin',
     status: 'disconnected',
-  });
+  } as const;
+  // Shared by default; a workspace that already shares another member's
+  // Feishu keeps it, and this one becomes the caller's private row.
+  const claim = await model.createUnlessIdentifierHeld({ ...row, visibility: 'public' });
+  if ('created' in claim) return claim.created.id;
+  const created = await model.create({ ...row, visibility: 'private' });
   return created.id;
 };
 
@@ -188,20 +248,37 @@ const refreshAndStore = async (
   }
 };
 
+/** The run a Feishu CLI command runs for; see {@link resolveFeishuCliAuth}. */
+export interface FeishuCliRunTarget {
+  agentId?: string;
+  topicId?: string;
+  workspaceId?: string | null;
+}
+
 /**
- * The caller's Feishu CLI credentials with a usable access token, refreshing
- * it when it is about to expire. Undefined when the user has not connected
- * Feishu (or disabled it); null when it is connected but unusable right now.
+ * The run's Feishu CLI credentials with a usable access token, refreshing it
+ * when it is about to expire. The row is resolved like any connector of the
+ * run (`ConnectorModel.resolveByIdentifiers`): a workspace run uses the shared
+ * row, and a private agent's run in its own topic its owner's private row
+ * first. Undefined when no Feishu is connected for the run (or it is
+ * disabled); null when it is connected but unusable right now.
  */
 export const resolveFeishuCliAuth = async (
   db: LobeChatDatabase,
   userId: string,
+  run: FeishuCliRunTarget = {},
 ): Promise<FeishuCliAuth | null | undefined> => {
-  const model = await createFeishuCliConnectorModel(db, userId);
-  const connector = await findFeishuCliConnector(model);
+  const scoped = await createFeishuCliConnectorModel(db, userId, run.workspaceId);
+  const [connector] = await scoped.resolveByIdentifiers([FEISHU_CLI_CONNECTOR_IDENTIFIER], {
+    agentId: run.agentId,
+    topicId: run.topicId,
+  });
   if (!connector?.isEnabled || connector.status === 'disconnected') return;
   // `error` means Feishu refused the stored grant: only reconnecting helps.
   if (connector.status === 'error') return null;
+  // A private agent's workspace run may resolve its owner's personal row,
+  // which only the personal scope can write.
+  const model = scoped.forRow(connector);
 
   const app = readFeishuAppCredentials(connector);
   const slot = oauthSlot(connector);

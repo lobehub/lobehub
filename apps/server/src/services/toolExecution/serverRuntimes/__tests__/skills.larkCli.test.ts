@@ -152,10 +152,12 @@ vi.mock('../resolveWorkspaceScope', () => ({
 }));
 
 const createRuntimeContext = () => ({
+  agentId: 'agent-1',
   serverDB: {} as never,
   toolManifestMap: {},
   topicId: 'topic-1',
   userId: 'user-1',
+  workspaceId: 'ws-1',
 });
 
 /**
@@ -204,7 +206,12 @@ describe('skillsRuntime lark-cli', () => {
         ? runtime.runCommand({ command })
         : runtime.execScript({ activatedSkills: [], command, description: 'List tables' }));
 
-      expect(mocks.resolveFeishuCliAuth).toHaveBeenCalledWith(expect.anything(), 'user-1');
+      // Resolved for this run: its workspace's shared Feishu, or a private agent's own.
+      expect(mocks.resolveFeishuCliAuth).toHaveBeenCalledWith(expect.anything(), 'user-1', {
+        agentId: 'agent-1',
+        topicId: 'topic-1',
+        workspaceId: 'ws-1',
+      });
       const sent = mocks.sandboxService.callTool.mock.calls.at(-1)?.[1]?.command as string;
       expect(sent).toContain("LARKSUITE_CLI_USER_ACCESS_TOKEN='u-token'");
       expect(sent).toContain('LARKSUITE_CLI_STRICT_MODE=user');

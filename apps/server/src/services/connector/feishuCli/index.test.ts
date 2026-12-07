@@ -2,20 +2,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as UserAuthModule from './userAuth';
 
-const model = vi.hoisted(() => ({
-  create: vi.fn(),
-  findById: vi.fn(),
-  findScopedByIdentifier: vi.fn(),
-  update: vi.fn(),
-  updateStatus: vi.fn(),
-}));
+const model = vi.hoisted(() => {
+  const model = {
+    create: vi.fn(),
+    createUnlessIdentifierHeld: vi.fn(),
+    findById: vi.fn(),
+    findScopedByIdentifier: vi.fn(),
+    forRow: vi.fn(),
+    resolveByIdentifiers: vi.fn(),
+    update: vi.fn(),
+    updateStatus: vi.fn(),
+  };
+  return model;
+});
+const ConnectorModel = vi.hoisted(() => vi.fn());
 const refreshFeishuUserToken = vi.hoisted(() => vi.fn());
 
-vi.mock('@/database/models/connector', () => ({
-  ConnectorModel: vi.fn(function () {
-    return model;
-  }),
-}));
+vi.mock('@/database/models/connector', () => ({ ConnectorModel }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: vi.fn().mockResolvedValue({}) },
 }));
@@ -25,8 +28,13 @@ vi.mock('./userAuth', async (importOriginal) => ({
 }));
 
 const { FeishuReauthorizationRequiredError } = await import('./userAuth');
-const { createFeishuCliConnectorModel, resolveFeishuCliAuth, saveFeishuCliApp } =
-  await import('./index');
+const {
+  createFeishuCliConnectorModel,
+  findFeishuCliConnector,
+  hasFeishuCliConnection,
+  resolveFeishuCliAuth,
+  saveFeishuCliApp,
+} = await import('./index');
 
 const HOUR = 60 * 60 * 1000;
 
@@ -48,32 +56,63 @@ const connector = (overrides: Record<string, unknown> = {}, credentials: object 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  ConnectorModel.mockImplementation(function () {
+    return model;
+  });
+  model.forRow.mockReturnValue(model);
 });
+
+/** The run's resolved Feishu row, as `resolveByIdentifiers` returns it. */
+const resolvesTo = (row: unknown) => model.resolveByIdentifiers.mockResolvedValue(row ? [row] : []);
 
 describe('resolveFeishuCliAuth', () => {
   const resolve = () => resolveFeishuCliAuth({} as any, 'user');
 
   it('is undefined when Feishu is not connected', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(null);
+    resolvesTo(null);
     expect(await resolve()).toBeUndefined();
 
-    model.findScopedByIdentifier.mockResolvedValue(connector({ status: 'disconnected' }));
+    resolvesTo(connector({ status: 'disconnected' }));
     expect(await resolve()).toBeUndefined();
 
-    model.findScopedByIdentifier.mockResolvedValue(connector({ isEnabled: false }));
+    resolvesTo(connector({ isEnabled: false }));
     expect(await resolve()).toBeUndefined();
   });
 
+  it('resolves the row for the run, in its workspace', async () => {
+    resolvesTo(connector());
+    await resolveFeishuCliAuth({} as any, 'user', {
+      agentId: 'agent',
+      topicId: 'topic',
+      workspaceId: 'ws',
+    });
+
+    expect(ConnectorModel).toHaveBeenCalledWith({}, 'user', 'ws', {});
+    expect(model.resolveByIdentifiers).toHaveBeenCalledWith(['feishu'], {
+      agentId: 'agent',
+      topicId: 'topic',
+    });
+  });
+
+  it('writes a refresh through the resolved row’s own scope', async () => {
+    const personal = { ...model, update: vi.fn() };
+    model.forRow.mockReturnValue(personal);
+    resolvesTo(connector({}, { expiresAt: Date.now() + 60_000 }));
+    refreshFeishuUserToken.mockResolvedValue({ accessToken: 'u-2', expiresAt: Date.now() + HOUR });
+
+    await resolve();
+    expect(personal.update).toHaveBeenCalled();
+    expect(model.update).not.toHaveBeenCalled();
+  });
+
   it('returns a valid token without refreshing', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(connector());
+    resolvesTo(connector());
     expect(await resolve()).toEqual({ accessToken: 'u-1', appId: 'cli_app', brand: 'feishu' });
     expect(refreshFeishuUserToken).not.toHaveBeenCalled();
   });
 
   it('refreshes a token about to expire and stores the rotated one', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(
-      connector({}, { expiresAt: Date.now() + 60_000 }),
-    );
+    resolvesTo(connector({}, { expiresAt: Date.now() + 60_000 }));
     refreshFeishuUserToken.mockResolvedValue({
       accessToken: 'u-2',
       expiresAt: Date.now() + 2 * HOUR,
@@ -94,9 +133,7 @@ describe('resolveFeishuCliAuth', () => {
   });
 
   it('refreshes once for concurrent callers', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(
-      connector({}, { expiresAt: Date.now() + 60_000 }),
-    );
+    resolvesTo(connector({}, { expiresAt: Date.now() + 60_000 }));
     refreshFeishuUserToken.mockResolvedValue({ accessToken: 'u-2', expiresAt: Date.now() + HOUR });
 
     await Promise.all([resolve(), resolve(), resolve()]);
@@ -104,9 +141,7 @@ describe('resolveFeishuCliAuth', () => {
   });
 
   it('marks the connector for reconnection when Feishu refuses the grant', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(
-      connector({}, { expiresAt: Date.now() + 60_000 }),
-    );
+    resolvesTo(connector({}, { expiresAt: Date.now() + 60_000 }));
     model.findById.mockResolvedValue(connector({}, { expiresAt: Date.now() + 60_000 }));
     refreshFeishuUserToken.mockRejectedValue(new FeishuReauthorizationRequiredError());
 
@@ -115,9 +150,7 @@ describe('resolveFeishuCliAuth', () => {
   });
 
   it('uses a token another process rotated meanwhile', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(
-      connector({}, { expiresAt: Date.now() + 60_000 }),
-    );
+    resolvesTo(connector({}, { expiresAt: Date.now() + 60_000 }));
     model.findById.mockResolvedValue(connector({}, { accessToken: 'u-other' }));
     refreshFeishuUserToken.mockRejectedValue(new FeishuReauthorizationRequiredError());
 
@@ -126,18 +159,21 @@ describe('resolveFeishuCliAuth', () => {
   });
 
   it('does not retry a connection Feishu already refused', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(connector({ status: 'error' }));
+    resolvesTo(connector({ status: 'error' }));
     expect(await resolve()).toBeNull();
     expect(refreshFeishuUserToken).not.toHaveBeenCalled();
   });
 });
 
 describe('saveFeishuCliApp', () => {
-  it('creates a personal, disconnected connector holding only the app secret', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(null);
-    model.create.mockResolvedValue({ id: 'new' });
+  const save = async (app: Parameters<typeof saveFeishuCliApp>[2]) =>
+    saveFeishuCliApp(await createFeishuCliConnectorModel({} as any, 'user', 'ws'), 'user', app);
 
-    const id = await saveFeishuCliApp(await createFeishuCliConnectorModel({} as any, 'user'), {
+  it('creates a shared, disconnected connector holding only the app secret', async () => {
+    model.findScopedByIdentifier.mockResolvedValue(null);
+    model.createUnlessIdentifierHeld.mockResolvedValue({ created: { id: 'new' } });
+
+    const id = await save({
       appId: 'cli_app',
       appSecret: 'secret',
       brand: 'lark',
@@ -145,9 +181,12 @@ describe('saveFeishuCliApp', () => {
     });
 
     expect(id).toBe('new');
-    const params = model.create.mock.calls[0][0];
+    expect(ConnectorModel).toHaveBeenCalledWith({}, 'user', 'ws', {});
+    expect(model.create).not.toHaveBeenCalled();
+    const params = model.createUnlessIdentifierHeld.mock.calls[0][0];
     expect(params).toMatchObject({
       identifier: 'feishu',
+      visibility: 'public',
       metadata: { feishuCli: { appId: 'cli_app', brand: 'lark', openId: 'ou_1' } },
       name: 'Lark',
       status: 'disconnected',
@@ -159,10 +198,24 @@ describe('saveFeishuCliApp', () => {
     });
   });
 
-  it('replaces the app on reconnect and drops the old tokens', async () => {
-    model.findScopedByIdentifier.mockResolvedValue(connector());
+  it('keeps a shared Feishu another member connected and makes this one private', async () => {
+    model.findScopedByIdentifier.mockResolvedValue(null);
+    model.createUnlessIdentifierHeld.mockResolvedValue({ holder: { id: 'theirs' } });
+    model.create.mockResolvedValue({ id: 'mine' });
 
-    await saveFeishuCliApp(await createFeishuCliConnectorModel({} as any, 'user'), {
+    const id = await save({ appId: 'cli_app', appSecret: 'secret', brand: 'feishu' });
+
+    expect(id).toBe('mine');
+    expect(model.create.mock.calls[0][0]).toMatchObject({
+      identifier: 'feishu',
+      visibility: 'private',
+    });
+  });
+
+  it('replaces the app on reconnect and drops the old tokens', async () => {
+    model.findScopedByIdentifier.mockResolvedValue(connector({ userId: 'user' }));
+
+    await save({
       appId: 'cli_new',
       appSecret: 'secret-2',
       brand: 'feishu',
@@ -181,5 +234,67 @@ describe('saveFeishuCliApp', () => {
       clientSecret: 'secret-2',
       type: 'oauth2',
     });
+  });
+});
+
+describe('findFeishuCliConnector', () => {
+  const find = async () =>
+    findFeishuCliConnector(await createFeishuCliConnectorModel({} as any, 'user', 'ws'), 'user');
+
+  it('prefers the caller’s private row', async () => {
+    model.findScopedByIdentifier.mockResolvedValueOnce(connector({ id: 'private' }));
+    expect(await find()).toMatchObject({ id: 'private' });
+    expect(model.findScopedByIdentifier).toHaveBeenCalledWith(
+      'feishu',
+      undefined,
+      undefined,
+      'private',
+    );
+  });
+
+  it('is the shared row only when the caller created it', async () => {
+    model.findScopedByIdentifier
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(connector({ id: 'shared', userId: 'user' }));
+    expect(await find()).toMatchObject({ id: 'shared' });
+
+    model.findScopedByIdentifier
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(connector({ id: 'shared', userId: 'teammate' }));
+    expect(await find()).toBeNull();
+  });
+});
+
+describe('findFeishuCliConnector without a user', () => {
+  it('returns the shared row whoever created it', async () => {
+    model.findScopedByIdentifier
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(connector({ id: 'shared', userId: 'teammate' }));
+    expect(
+      await findFeishuCliConnector(await createFeishuCliConnectorModel({} as any, 'user')),
+    ).toMatchObject({ id: 'shared' });
+  });
+});
+
+describe('hasFeishuCliConnection', () => {
+  it('reads the row the run resolves, in its workspace', async () => {
+    resolvesTo(connector());
+    expect(
+      await hasFeishuCliConnection({} as any, 'user', { agentId: 'agent', workspaceId: 'ws' }),
+    ).toBe(true);
+    expect(ConnectorModel).toHaveBeenCalledWith({}, 'user', 'ws');
+    expect(model.resolveByIdentifiers).toHaveBeenCalledWith(['feishu'], {
+      agentId: 'agent',
+      topicId: undefined,
+    });
+  });
+
+  it('is false when the run has no usable Feishu', async () => {
+    resolvesTo(null);
+    expect(await hasFeishuCliConnection({} as any, 'user')).toBe(false);
+    resolvesTo(connector({ status: 'error' }));
+    expect(await hasFeishuCliConnection({} as any, 'user')).toBe(false);
+    resolvesTo(connector({ metadata: {} }));
+    expect(await hasFeishuCliConnection({} as any, 'user')).toBe(false);
   });
 });

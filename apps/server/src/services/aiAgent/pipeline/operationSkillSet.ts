@@ -98,8 +98,9 @@ export const collectSelectedSkillIds = (
  * connector state is unknown must not be offered.
  */
 export const resolveConnectorSkillIds = async (
-  deps: Pick<OperationSkillSetDeps, 'db' | 'userId'>,
+  deps: Pick<OperationSkillSetDeps, 'db' | 'userId' | 'workspaceId'>,
   facts: {
+    agentId?: string;
     cloudSandboxAvailable: boolean;
     isShareRun: boolean;
     skillActivateMode?: 'auto' | 'manual';
@@ -107,7 +108,12 @@ export const resolveConnectorSkillIds = async (
 ): Promise<BusinessConnectorSkillIds> => {
   if (businessConnectorSkills.length === 0) return { offered: [], withheld: [] };
   try {
-    return await resolveBusinessConnectorSkillIds({ db: deps.db, userId: deps.userId, ...facts });
+    return await resolveBusinessConnectorSkillIds({
+      db: deps.db,
+      userId: deps.userId,
+      workspaceId: deps.workspaceId,
+      ...facts,
+    });
   } catch (error) {
     log('execAgent: failed to resolve business connector skills: %O', error);
     return { offered: [], withheld: businessConnectorSkills.map((skill) => skill.identifier) };
@@ -147,6 +153,7 @@ export const buildOperationSkillSet = async (
   try {
     // Started first: it is independent of every read below.
     const connectorSkillsPromise = resolveConnectorSkillIds(deps, {
+      agentId: resolvedAgentId,
       cloudSandboxAvailable: cloudSandboxAvailable ?? false,
       isShareRun: !!shareGate,
       skillActivateMode: agentConfig.chatConfig?.skillActivateMode,
