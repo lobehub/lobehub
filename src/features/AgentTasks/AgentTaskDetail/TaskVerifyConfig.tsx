@@ -94,6 +94,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     gap: 4px 6px;
     align-items: center;
 
+    padding-inline-start: 24px;
+
     font-size: 12px;
     line-height: 20px;
     color: ${cssVar.colorTextTertiary};
@@ -647,9 +649,18 @@ const TaskVerifyConfig = memo(() => {
                 {t('verifyConfig.generate')}
               </Button>
               <DropdownMenu items={addMenuItems} placement={'bottomRight'}>
-                <ActionIcon icon={MoreHorizontal} size={'small'} />
+                <ActionIcon
+                  aria-label={t('verifyConfig.moreActions')}
+                  icon={MoreHorizontal}
+                  size={'small'}
+                />
               </DropdownMenu>
-              <ActionIcon icon={ChevronUp} size={'small'} onClick={() => setExpanded(false)} />
+              <ActionIcon
+                aria-label={t('taskDetail.runCollapse')}
+                icon={ChevronUp}
+                size={'small'}
+                onClick={() => setExpanded(false)}
+              />
             </Flexbox>
           </Flexbox>
           <Text className={styles.subtitle}>

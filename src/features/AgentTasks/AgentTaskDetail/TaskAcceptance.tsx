@@ -317,7 +317,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
     <Flexbox gap={8}>
       {header}
       <Collapsible open={sectionExpanded}>
-        <Flexbox gap={16}>
+        <Flexbox gap={12}>
           {bundleLoading && <Spin size="middle" />}
           {bundleError ? <AcceptanceError onRetry={() => void mutateBundle()} /> : null}
           {bundle && (
@@ -384,7 +384,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
                               }
                             >
                               <Text fontSize={12}>{group.label}</Text>
-                              <Text fontSize={11} type={'secondary'}>
+                              <Text fontSize={12} type={'secondary'}>
                                 {group.checks.length}
                               </Text>
                               <Flexbox flex={1} />

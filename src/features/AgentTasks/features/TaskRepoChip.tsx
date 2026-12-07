@@ -1,7 +1,7 @@
 'use client';
 
 import { Github } from '@lobehub/icons';
-import { Checkbox, cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import { Block, Checkbox, cssVar, cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
 import { ChevronDownIcon, SquircleDashed } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -125,10 +125,46 @@ const TaskRepoChip = memo<TaskRepoChipProps>(
       </Flexbox>
     );
 
-    // The muted directory trigger, not a chip — see `directoryTrigger`.
-    const trigger = (
-      <div className={cx(className ?? styles.directoryTrigger, disabled && styles.triggerDisabled)}>
-        {selected.length > 0 ? <Github size={14} /> : <Icon icon={SquircleDashed} size={14} />}
+    const isRow = Boolean(className);
+    const repoIcon =
+      selected.length > 0 ? <Github size={14} /> : <Icon icon={SquircleDashed} size={14} />;
+    const trigger = isRow ? (
+      <Block
+        clickable
+        horizontal
+        align="center"
+        className={cx(className, disabled && styles.triggerDisabled)}
+        gap={8}
+        variant={'borderless'}
+      >
+        <span
+          style={{
+            alignItems: 'center',
+            color: cssVar.colorTextTertiary,
+            display: 'inline-flex',
+            flexShrink: 0,
+            justifyContent: 'center',
+            width: 16,
+          }}
+        >
+          {repoIcon}
+        </span>
+        <Text
+          ellipsis
+          weight={selected.length > 0 ? 500 : undefined}
+          style={{
+            color: selected.length > 0 ? undefined : cssVar.colorTextTertiary,
+            flex: 1,
+            fontSize: 'inherit',
+            minWidth: 0,
+          }}
+        >
+          {chipLabel}
+        </Text>
+      </Block>
+    ) : (
+      <div className={cx(styles.directoryTrigger, disabled && styles.triggerDisabled)}>
+        {repoIcon}
         <Text ellipsis className={styles.chipLabel} fontSize={12}>
           {chipLabel}
         </Text>
