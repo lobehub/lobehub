@@ -614,43 +614,53 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
               own devices off screen. A search keeps the tab counts, so the user
               sees which tab holds the matches. */}
           {hasBothKinds && (
-            <Tabs
-              activeKey={activeTab}
-              items={[
-                {
-                  icon: <Icon icon={CloudIcon} />,
-                  key: 'cloud',
-                  label: (
-                    <Flexbox horizontal align={'center'} gap={6}>
-                      {t('devices.sections.cloud')}
-                      <span className={styles.sectionCount}>{managedDevices.length}</span>
-                    </Flexbox>
-                  ),
-                },
-                {
-                  icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
-                  key: 'own',
-                  label: (
-                    <Flexbox horizontal align={'center'} gap={6}>
-                      {t(
-                        isWorkspace
-                          ? 'workspaceSetting.devices.sections.own'
-                          : 'devices.sections.own',
-                      )}
-                      <span className={styles.sectionCount}>{ownDevices.length}</span>
-                    </Flexbox>
-                  ),
-                },
-              ]}
-              onChange={(key) => setTab(key as DeviceTab)}
-            />
+            <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
+              <Tabs
+                activeKey={activeTab}
+                items={[
+                  {
+                    icon: <Icon icon={CloudIcon} />,
+                    key: 'cloud',
+                    label: (
+                      <Flexbox horizontal align={'center'} gap={6}>
+                        {t('devices.sections.cloud')}
+                        <span className={styles.sectionCount}>{managedDevices.length}</span>
+                      </Flexbox>
+                    ),
+                  },
+                  {
+                    icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
+                    key: 'own',
+                    label: (
+                      <Flexbox horizontal align={'center'} gap={6}>
+                        {t(
+                          isWorkspace
+                            ? 'workspaceSetting.devices.sections.own'
+                            : 'devices.sections.own',
+                        )}
+                        <span className={styles.sectionCount}>{ownDevices.length}</span>
+                      </Flexbox>
+                    ),
+                  },
+                ]}
+                onChange={(key) => setTab(key as DeviceTab)}
+              />
+              {/* The cloud note shares the tab row instead of taking a line of its own. */}
+              {activeTab === 'cloud' && (
+                <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                  {t('devices.sections.cloudHint')}
+                </Text>
+              )}
+            </Flexbox>
           )}
 
           {showCloud && (
             <Flexbox gap={12}>
-              <Text color={cssVar.colorTextTertiary} fontSize={12}>
-                {t('devices.sections.cloudHint')}
-              </Text>
+              {!hasBothKinds && (
+                <Text color={cssVar.colorTextTertiary} fontSize={12}>
+                  {t('devices.sections.cloudHint')}
+                </Text>
+              )}
               <DeviceGrid>
                 {managedDevices.map(renderDevice)}
                 {companionCard}
