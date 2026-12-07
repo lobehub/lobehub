@@ -114,7 +114,10 @@ export const agentSkills = pgTable(
     // Names are unique per scope: a library skill within its owner (personal)
     // or workspace, an agent's own skill within its agent. The two never
     // collide at runtime — their identifiers carry different prefixes.
-    uniqueIndex('agent_skills_user_name_idx')
+    // Built CONCURRENTLY ahead of the deploy under new names; the migration
+    // then drops the old `agent_skills_user_name_idx` /
+    // `agent_skills_name_workspace_id_unique` (see 0239's header).
+    uniqueIndex('agent_skills_user_id_name_unique')
       .on(t.userId, t.name)
       .where(sql`${t.workspaceId} IS NULL AND ${t.ownerAgentId} IS NULL`),
     index('agent_skills_identifier_idx').on(t.identifier),
@@ -122,7 +125,7 @@ export const agentSkills = pgTable(
     index('agent_skills_source_idx').on(t.source),
     index('agent_skills_zip_hash_idx').on(t.zipFileHash),
     index('agent_skills_workspace_id_idx').on(t.workspaceId),
-    uniqueIndex('agent_skills_name_workspace_id_unique')
+    uniqueIndex('agent_skills_workspace_id_name_unique')
       .on(t.workspaceId, t.name)
       .where(sql`${t.workspaceId} IS NOT NULL AND ${t.ownerAgentId} IS NULL`),
     uniqueIndex('agent_skills_owner_agent_id_name_unique')

@@ -1326,13 +1326,13 @@ table agent_skills {
   updated_at "timestamp with time zone" [not null, default: `now()`]
 
   indexes {
-    (user_id, name) [name: 'agent_skills_user_name_idx', unique]
+    (user_id, name) [name: 'agent_skills_user_id_name_unique', unique]
     identifier [name: 'agent_skills_identifier_idx']
     user_id [name: 'agent_skills_user_id_idx']
     source [name: 'agent_skills_source_idx']
     zip_file_hash [name: 'agent_skills_zip_hash_idx']
     workspace_id [name: 'agent_skills_workspace_id_idx']
-    (workspace_id, name) [name: 'agent_skills_name_workspace_id_unique', unique]
+    (workspace_id, name) [name: 'agent_skills_workspace_id_name_unique', unique]
     (owner_agent_id, name) [name: 'agent_skills_owner_agent_id_name_unique', unique]
     draft_document_id [name: 'agent_skills_draft_document_id_idx']
   }
