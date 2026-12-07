@@ -146,10 +146,10 @@ const normalizeMessage = (input: unknown): GmailMessage | undefined => {
   const rawSender =
     parsed.data.sender ?? parsed.data.from ?? getHeader(parsed.data.payload, 'From');
   const rawRecipient = parsed.data.to ?? getHeader(parsed.data.payload, 'To');
-  const subject = clipGmailText(
-    parsed.data.subject ?? getHeader(parsed.data.payload, 'Subject') ?? '(No subject)',
-    GMAIL_SUBJECT_MAX_LENGTH,
-  )!;
+  const subject =
+    clipGmailText(parsed.data.subject ?? undefined, GMAIL_SUBJECT_MAX_LENGTH) ||
+    clipGmailText(getHeader(parsed.data.payload, 'Subject'), GMAIL_SUBJECT_MAX_LENGTH) ||
+    '(No subject)';
   const htmlBody = parsed.data.bodyHtml ?? parsed.data.html;
   const preview =
     typeof parsed.data.preview === 'string' ? parsed.data.preview : parsed.data.preview?.body;
