@@ -12,6 +12,7 @@ import {
   acceptanceFlowEdges,
   acceptanceFlowNodes,
   acceptanceFlows,
+  acceptances,
   agents,
   artboardBoards,
   artboardComments,
@@ -907,6 +908,27 @@ describe('ArtboardService.finalize', () => {
       { id: entry.id, patch: { x: -40 }, type: 'updateBoard' },
     ]);
     expect(moved.artboard.revision).toBe(3);
+  });
+
+  it('leaves one task and accepts against it when two finalizes race on a taskless board', async () => {
+    const created = await createJourney(checks(['empty', 'ingest']));
+    const { id, revision } = created.artboard;
+
+    const results = await Promise.allSettled([
+      service().finalize(id, revision),
+      service().finalize(id, revision),
+    ]);
+
+    const won = results.find((r) => r.status === 'fulfilled');
+    expect(won).toBeDefined();
+    const board = (await service().get(id)).artboard;
+    const made = await db.select().from(tasks).where(eq(tasks.createdByUserId, userId));
+    expect(made.map((t) => t.id)).toEqual([board.taskId]);
+    const [acceptance] = await db
+      .select()
+      .from(acceptances)
+      .where(eq(acceptances.id, board.acceptanceId!));
+    expect(acceptance).toMatchObject({ subjectId: board.taskId, subjectType: 'task' });
   });
 
   it('keeps the files of a finalized journey, while other files stay writable', async () => {

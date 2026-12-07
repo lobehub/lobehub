@@ -247,17 +247,26 @@ export class ArtboardService {
     };
   }
 
-  /** Finalize needs a task to accept against; a board made without one gets it here. */
+  /**
+   * Finalize needs a task to accept against; a board made without one gets it here.
+   * Two finalizes racing on one board both create a task, but only the first link
+   * sticks: the loser deletes its own task and accepts against the winner's.
+   */
   private async ensureTask(row: ArtboardRow) {
     if (row.taskId) return row.taskId;
-    const task = await new TaskService(this.db, this.userId, this.workspaceId).createTask({
+    const tasks = new TaskService(this.db, this.userId, this.workspaceId);
+    const task = await tasks.createTask({
       createdByAgentId: this.agentId ?? undefined,
       instruction: row.description || row.title,
       name: row.title,
       projectId: row.projectId ?? undefined,
     });
-    await this.artboards.setTask(row.id, task.id);
-    return task.id;
+    if (await this.artboards.setTaskIfUnset(row.id, task.id)) return task.id;
+
+    await new TaskModel(this.db, this.userId, this.workspaceId).delete(task.id);
+    const linked = (await this.require(row.id)).taskId;
+    if (!linked) throw artboardConflict();
+    return linked;
   }
 
   async update(

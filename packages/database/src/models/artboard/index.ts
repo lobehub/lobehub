@@ -154,6 +154,16 @@ export class ArtboardModel {
     return row;
   };
 
+  /** Link a task only while the board has none; returns undefined when another link won. */
+  setTaskIfUnset = async (id: string, taskId: string): Promise<ArtboardRow | undefined> => {
+    const [row] = await this.db
+      .update(artboards)
+      .set({ taskId, updatedAt: new Date() })
+      .where(and(eq(artboards.id, id), isNull(artboards.taskId), this.scope()))
+      .returning();
+    return row;
+  };
+
   setTask = async (id: string, taskId: string): Promise<ArtboardRow | undefined> => {
     const [row] = await this.db
       .update(artboards)
