@@ -17,6 +17,7 @@ import {
   agentSignalReviewManifest,
   agentSignalSkillManagementManifest,
 } from '@lobechat/builtin-tool-agent-signal';
+import { AgentSkillsManifest } from '@lobechat/builtin-tool-agent-skills';
 import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
@@ -86,6 +87,7 @@ export const defaultToolIds = [
   BrowserManifest.identifier,
   CloudSandboxManifest.identifier,
   AgentDocumentsManifest.identifier,
+  AgentSkillsManifest.identifier,
   TaskManifest.identifier,
   // A runtime media fallback can enable this candidate even without a user pin.
   LobeAgentManifest.identifier,
@@ -445,6 +447,13 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     identifier: AgentDocumentsManifest.identifier,
     manifest: AgentDocumentsManifest,
     resolveRestrictedManifest: resolveAgentDocumentsRestrictedManifest,
+    type: 'builtin',
+  },
+  {
+    // Offered like Agent Documents: on demand through the activator, pinnable
+    // in the picker. Never on a share visitor's run (not in the share allowlist).
+    identifier: AgentSkillsManifest.identifier,
+    manifest: AgentSkillsManifest,
     type: 'builtin',
   },
   {

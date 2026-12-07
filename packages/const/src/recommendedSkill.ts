@@ -18,6 +18,7 @@ export const RECOMMENDED_SKILLS: RecommendedSkillItem[] = [
   { id: 'lobe-cloud-sandbox', type: RecommendedSkillType.Builtin },
   { id: 'lobe-task', type: RecommendedSkillType.Builtin },
   { id: 'lobe-agent-documents', type: RecommendedSkillType.Builtin },
+  { id: 'lobe-agent-skills', type: RecommendedSkillType.Builtin },
   { id: 'lobe-message', type: RecommendedSkillType.Builtin },
   // Opt-in chat image/video generation: default-installed so Tools can pin them without Skill Store first.
   { id: 'lobe-image-generation', type: RecommendedSkillType.Builtin },

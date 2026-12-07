@@ -46,6 +46,12 @@ Confirmed leak paths (a concrete visitor→creator-data route was found):
   model args with no check against `context.agentId`; the messenger APIs act
   on the creator's whole personal messenger account.
 
+- `lobe-agent-skills`: `createSkill` / `updateSkill` publish new versions of
+  the shared agent's own skills under the creator's account, and `getSkill`
+  returns every skill file in full. A visitor could rewrite what the agent
+  does for every later conversation. Authoring belongs to the creator; the
+  server runtime also refuses any run with `agentShareVisitor`.
+
 - `lobe-skill-store`: the `importFrom*` family fetches attacker-chosen
   remote code/zip content and persists it into the creator's skill catalog.
 

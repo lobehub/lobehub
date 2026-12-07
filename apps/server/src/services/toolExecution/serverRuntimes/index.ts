@@ -24,6 +24,7 @@ import { agentSignalFeedbackIntentRuntime } from './agentSignalFeedbackIntent';
 import { agentSignalReflectionRuntime } from './agentSignalReflection';
 import { agentSignalReviewRuntime } from './agentSignalReview';
 import { agentSignalSkillManagementRuntime } from './agentSignalSkillManagement';
+import { agentSkillsRuntime } from './agentSkills';
 import { artboardRuntime } from './artboard';
 import { attachmentsRuntime } from './attachments';
 import { auvRuntime } from './auv';
@@ -93,6 +94,7 @@ registerRuntimes([
   a2uiRuntime,
   calculatorRuntime,
   agentDocumentsRuntime,
+  agentSkillsRuntime,
   agentManagementRuntime,
   skillManagementRuntime,
   notebookRuntime,

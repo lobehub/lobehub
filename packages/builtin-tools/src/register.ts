@@ -24,6 +24,10 @@ import {
   AgentManagementRenders,
   AgentManagementStreamings,
 } from '@lobechat/builtin-tool-agent-management/client';
+import {
+  AgentSkillsInspectors,
+  AgentSkillsManifest,
+} from '@lobechat/builtin-tool-agent-skills/client';
 import { ArtboardInspectors, ArtboardManifest } from '@lobechat/builtin-tool-artboard/client';
 import { AuvIdentifier, AuvInspectors } from '@lobechat/builtin-tool-auv/client';
 import {
@@ -363,6 +367,7 @@ export const registerBuiltinToolSurfaces = (): void => {
       string,
       BuiltinInspector
     >,
+    [AgentSkillsManifest.identifier]: AgentSkillsInspectors as Record<string, BuiltinInspector>,
     [ClaudeCodeIdentifier]: ClaudeCodeInspectors as Record<string, BuiltinInspector>,
     [ANTIGRAVITY_IDENTIFIER]: {
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeInspectors[ClaudeCodeApiName.AskUserQuestion],

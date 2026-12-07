@@ -38,6 +38,7 @@ import {
 import { a2uiExecutor } from './lobe-a2ui';
 import { activatorExecutor } from './lobe-activator';
 import { agentDocumentsExecutor } from './lobe-agent-documents';
+import { agentSkillsExecutor } from './lobe-agent-skills';
 import { attachmentsExecutor } from './lobe-attachments';
 import { canvasExecutor } from './lobe-canvas';
 import { messageExecutor } from './lobe-message';
@@ -70,6 +71,7 @@ export const builtinToolExecutors = [
   agentBuilderExecutor,
   artboardHookExecutor,
   agentDocumentsExecutor,
+  agentSkillsExecutor,
   agentManagementExecutor,
   attachmentsExecutor,
   auvExecutor,

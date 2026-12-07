@@ -191,6 +191,7 @@ describe('AgentModel - characterization', () => {
       { identifier: 'lobe-image-generation', mode: 'auto' },
       { identifier: 'lobe-video-generation', mode: 'auto' },
       { identifier: 'lobe-agent-documents', mode: 'auto' },
+      { identifier: 'lobe-agent-skills', mode: 'auto' },
       { identifier: 'lobe-agent', mode: 'auto' },
     ];
     expect(created.plugins).toEqual(expected);

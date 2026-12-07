@@ -44,6 +44,17 @@ describe('AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS', () => {
     }
   });
 
+  it('keeps skill authoring away from share visitors, even with a grant', () => {
+    expect(AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS.has('lobe-agent-skills')).toBe(false);
+    expect(
+      isShareBlockedBuiltinDispatch(
+        { toolGrants: [{ identifier: 'lobe-agent-skills' }] },
+        'lobe-agent-skills',
+        'createSkill',
+      ),
+    ).toBe(true);
+  });
+
   // `lobe-cloud-sandbox` is allowlisted despite its general-purpose reach: a
   // share visitor's run gets an isolated per-topic sandbox session with no
   // `lh` CLI JWT shim, so it cannot mint or exfiltrate the creator's
