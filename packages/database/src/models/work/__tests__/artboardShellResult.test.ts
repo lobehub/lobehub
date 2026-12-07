@@ -132,27 +132,29 @@ describe('parseArtboardShellChange', () => {
     ).toEqual({ artboardId: 'art_3', changeType: 'updated' });
   });
 
-  it('falls back from output it cannot parse instead of guessing an id', () => {
-    expect(
-      parseArtboardShellChange({
-        command: 'lh artboard create --title x',
-        exitCode: 0,
-        output: 'command failed: not json at all',
-      }),
-    ).toBeNull();
-    expect(
-      parseArtboardShellChange({
+  it('falls back from output it cannot parse without guessing an id', () => {
+    const unparsable = [
+      'command failed: not json at all',
+      JSON.stringify({ changedIds: [] }),
+      JSON.stringify('art_9'),
+    ];
+
+    for (const output of unparsable) {
+      const parsed = parseArtboardShellChange({
         command: 'lh artboard create --json',
         exitCode: 0,
-        output: JSON.stringify({ changedIds: [] }),
-      }),
-    ).toBeNull();
+        output,
+      });
+
+      // A create keeps its change type so the caller can look the board up in
+      // the conversation, but the parser must not invent an id.
+      expect(parsed).toEqual({ changeType: 'created' });
+      expect(parsed?.artboardId).toBeUndefined();
+    }
+
+    // An update with neither a target nor a parsable output carries nothing.
     expect(
-      parseArtboardShellChange({
-        command: 'lh artboard create --json',
-        exitCode: 0,
-        output: JSON.stringify('art_9'),
-      }),
+      parseArtboardShellChange({ command: 'lh artboard update', exitCode: 0, output: 'nope' }),
     ).toBeNull();
   });
 
@@ -248,6 +250,33 @@ describe('WorkModel.registerShellArtboardResult', () => {
           exitCode: 0,
           output: 'artboard art_missing · revision 1 · 0 groups · 0 boards',
         },
+        toolIdentifier: 'codex',
+        toolName: 'command_execution',
+      }),
+    ).toBeNull();
+  });
+
+  it('does not adopt a board created too long ago for this run', async () => {
+    const board = await new ArtboardModel(serverDB, userId).create({ title: '旧画板', topicId });
+    await serverDB
+      .update(artboards)
+      .set({ createdAt: new Date(Date.now() - 60 * 60 * 1000) })
+      .where(eq(artboards.id, board.id));
+
+    expect(
+      await new WorkModel(serverDB, userId).registerShellArtboardResult({
+        data: { command: 'lh artboard create --title 新画板', exitCode: 0, output: 'not json' },
+        toolIdentifier: 'codex',
+        toolName: 'command_execution',
+        topicId,
+      }),
+    ).toBeNull();
+  });
+
+  it('registers nothing for a create with no conversation to look the board up in', async () => {
+    expect(
+      await new WorkModel(serverDB, userId).registerShellArtboardResult({
+        data: { command: 'lh artboard create --title 首次进入', exitCode: 0, output: 'not json' },
         toolIdentifier: 'codex',
         toolName: 'command_execution',
       }),
