@@ -1,4 +1,8 @@
-import { GOAL_CLARIFICATION_TITLE, GOAL_MACHINE_GATE_TITLE } from '@lobechat/const/goal';
+import {
+  APPROVAL_WAIT_ESCALATION_MS,
+  GOAL_CLARIFICATION_TITLE,
+  GOAL_MACHINE_GATE_TITLE,
+} from '@lobechat/const/goal';
 import type {
   GoalGraphDecision,
   GoalGraphEdge,
@@ -123,6 +127,17 @@ export interface GoalNodeView {
   acceptance?: GoalNodeAcceptance;
   /** Problems this finding was linked to with a `supports` edge. */
   answers: GoalGraphNode[];
+  /**
+   * The Task's run is parked on a tool approval nobody has answered. Its lease is
+   * alive and its node `active`, so without this it reads as running.
+   */
+  approvalWait?: {
+    label: string;
+    messageId: string;
+    overdue: boolean;
+    since: Date;
+    topicId: string;
+  };
   /** Deliverables this node produced, newest first. */
   artifacts: GoalArtifactView[];
   /** Agent the dispatched Task is assigned to — who is doing the work. */
@@ -215,7 +230,13 @@ export const hasReviewableResult = (view: GoalNodeView): boolean => {
  */
 export const isRunningNode = (view: GoalNodeView): boolean => {
   if (view.node.kind === 'problem') return false;
-  return view.node.status === 'active' && !view.isStale && !view.halted && !view.quotaRetryAt;
+  return (
+    view.node.status === 'active' &&
+    !view.isStale &&
+    !view.halted &&
+    !view.quotaRetryAt &&
+    !view.approvalWait
+  );
 };
 
 /** A goal in one of these states runs nothing, whatever its nodes still say. */
@@ -224,7 +245,7 @@ const CLOSED_GOAL_STATUSES = new Set<string>(['achieved', 'canceled', 'failed'])
 const GOAL_ENDED_STATUSES = new Set<string>(['achieved', 'canceled']);
 
 export type FrontierItemKind =
-  'gate' | 'stale' | 'quota' | 'verifying' | 'running' | 'ready' | 'done';
+  'gate' | 'stale' | 'approval' | 'quota' | 'verifying' | 'running' | 'ready' | 'done';
 
 export interface FrontierItem {
   key: string;
@@ -356,6 +377,7 @@ export const buildGoalGraphView = (
 ): GoalGraphView => {
   const {
     acceptances,
+    approvalWaits,
     assignees,
     decisions,
     deliveredAt,
@@ -478,6 +500,15 @@ export const buildGoalGraphView = (
     // reopens. Its run has ended, so the heartbeat ages past the lease while
     // nothing is wrong — read as lost, it showed a failure badge on a Task that
     // resumes by itself.
+    const approval = approvalWaits?.[node.id];
+    const approvalWait =
+      node.kind === 'task' && live && !isVerifying && approval
+        ? {
+            ...approval,
+            overdue: now - new Date(approval.since).getTime() >= APPROVAL_WAIT_ESCALATION_MS,
+            since: new Date(approval.since),
+          }
+        : undefined;
     const quotaRetry = quotaRetryAtByNode?.[node.id];
     const quotaRetryAt =
       node.kind === 'task' && live && !isVerifying && quotaRetry ? new Date(quotaRetry) : undefined;
@@ -488,6 +519,7 @@ export const buildGoalGraphView = (
         node.kind === 'experiment'
           ? [...members].flatMap((id) => artifactsByNode.get(id) ?? [])
           : (artifactsByNode.get(node.id) ?? []),
+      ...(approvalWait ? { approvalWait } : {}),
       ...(acceptances?.[node.id] ? { acceptance: nodeAcceptance(node, acceptances[node.id]) } : {}),
       ...(assignees?.[node.id] ? { assigneeAgentId: assignees[node.id] } : {}),
       attempts,
@@ -510,6 +542,7 @@ export const buildGoalGraphView = (
         live &&
         !isVerifying &&
         !quotaRetryAt &&
+        !approvalWait &&
         now - heartbeatAt.getTime() > lease,
       isVerifying,
       ...(halted ? { halted } : {}),
@@ -543,12 +576,14 @@ export const buildGoalGraphView = (
         key: node.id,
         kind: view.isStale
           ? 'stale'
-          : view.quotaRetryAt
-            ? 'quota'
-            : view.isVerifying
-              ? 'verifying'
-              : 'running',
-        rank: view.isStale ? 0 : 1,
+          : view.approvalWait
+            ? 'approval'
+            : view.quotaRetryAt
+              ? 'quota'
+              : view.isVerifying
+                ? 'verifying'
+                : 'running',
+        rank: view.isStale || view.approvalWait ? 0 : 1,
         view,
       });
       continue;
@@ -587,8 +622,8 @@ export const buildGoalGraphView = (
     frontier: [...done, ...frontier],
     goal,
     // A stalled Task leads the list, but the coordinator restarts it on its own:
-    // only a gate actually waits on the person.
-    needsYou: frontier.filter((item) => item.kind === 'gate').length,
+    // only a gate or a run parked on an approval actually waits on the person.
+    needsYou: frontier.filter((item) => item.kind === 'gate' || item.kind === 'approval').length,
     nodes: views,
     report,
     spend,

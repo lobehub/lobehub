@@ -262,6 +262,8 @@ const useStateChip = (data: GraphNodeData): StateChip | null => {
       text: t('goalProcess.tag.needsDecision'),
     };
   if (stale) return { ...TASK_HOLD_VISUALS.stalled, text: t('goalProcess.tag.stalled') };
+  if (view.approvalWait)
+    return { ...TASK_HOLD_VISUALS.waitingApproval, text: t('goalProcess.tag.waitingApproval') };
   if (view.quotaRetryAt)
     return { ...TASK_HOLD_VISUALS.waitingQuota, text: t('goalProcess.tag.waitingQuota') };
   // Running renders the same animated ring the frontier and home surfaces use.

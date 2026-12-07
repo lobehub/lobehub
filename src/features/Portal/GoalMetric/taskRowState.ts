@@ -10,10 +10,18 @@ import {
  * is `stalled`, not "Running".
  */
 export type TaskRowState =
-  'decision' | 'done' | 'queued' | 'retired' | 'running' | 'stalled' | 'waitingQuota';
+  | 'decision'
+  | 'done'
+  | 'queued'
+  | 'retired'
+  | 'running'
+  | 'stalled'
+  | 'waitingApproval'
+  | 'waitingQuota';
 
 export const taskRowState = (view: GoalNodeView): TaskRowState => {
   if (view.isStale) return 'stalled';
+  if (view.approvalWait) return 'waitingApproval';
   if (view.quotaRetryAt) return 'waitingQuota';
   if (view.decision) return 'decision';
   if (isRunningNode(view)) return 'running';
@@ -24,6 +32,7 @@ export const taskRowState = (view: GoalNodeView): TaskRowState => {
 
 export const taskRowStateLabelKey = (view: GoalNodeView, state: TaskRowState) => {
   if (state === 'stalled') return 'goalProcess.tag.stalled' as const;
+  if (state === 'waitingApproval') return 'goalProcess.tag.waitingApproval' as const;
   if (state === 'waitingQuota') return 'goalProcess.tag.waitingQuota' as const;
   if (state === 'decision') return 'goalProcess.tag.needsDecision' as const;
   return `goalProcess.nodeStatus.${view.node.status}` as const;

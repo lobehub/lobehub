@@ -3039,6 +3039,12 @@ export default {
   'goalProcess.tag.verifying': 'Verifying',
   'goalProcess.tag.stalled': 'Stalled',
   'goalProcess.tag.waitingQuota': 'Waiting for quota',
+  'goalProcess.tag.waitingApproval': 'Waiting for approval',
+  'goalProcess.approval.description':
+    'Paused on an approval for {{tool}} for {{duration}}. It will not continue until you answer.',
+  'goalProcess.approval.overdue':
+    'Still waiting on an approval for {{tool}} after {{duration}}. The run is stuck until you answer.',
+  'goalProcess.approval.open': 'Review approval',
   'goalProcess.tag.done': 'Done',
   'goalProcess.tag.retired': 'Retired',
   'goalProcess.gate.decisionPointLabel': 'What needs your decision',

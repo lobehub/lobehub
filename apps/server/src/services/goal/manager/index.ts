@@ -37,7 +37,13 @@ import {
   moveConversationTo,
 } from './conversation';
 import { decideFailedTurn } from './failedTurn';
-import { budgetBlocked, managerUsage, reviewFeedback, verifiedTasks } from './planningInputs';
+import {
+  awaitingApprovals,
+  budgetBlocked,
+  managerUsage,
+  reviewFeedback,
+  verifiedTasks,
+} from './planningInputs';
 import type { GoalPlan } from './planSchema';
 import { submitPlan } from './submit';
 import {
@@ -623,6 +629,7 @@ export class GoalManagerService {
       const startedAt = new Date().toISOString();
       const reviews = await reviewFeedback(this.ctx, current, db);
       const verified = await verifiedTasks(this.ctx, current, db);
+      const approvals = await awaitingApprovals(this.ctx, current, db);
       const next: GoalManagerState = {
         ...(problem
           ? {
@@ -665,6 +672,7 @@ export class GoalManagerService {
         earlierFeedback: listed.filter((n) => !isNew(n)).map(note),
         newFeedback: listed.filter(isNew).map(note),
         verifiedTasks: verified,
+        awaitingApproval: approvals,
         omittedFeedback: {
           earlier: omitted.filter((n) => !isNew(n)).length,
           new: omitted.filter(isNew).length,
@@ -701,6 +709,7 @@ export class GoalManagerService {
           omittedFeedback: claimed.omittedFeedback,
           earlierFeedback: claimed.earlierFeedback,
           verifiedTasks: claimed.verifiedTasks,
+          awaitingApproval: claimed.awaitingApproval,
           problem: problem?.reason,
           problemKind: problem?.kind,
           continuation:

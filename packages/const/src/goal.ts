@@ -315,3 +315,9 @@ export const mergeIslandDismissals = (current: string[], added: string[]): strin
 
 /** Node kinds that are marks: Goal-wide, left by one Task for every later one. */
 export const GOAL_MARK_KINDS = ['pattern', 'tool', 'hazard', 'dead_end'] as const;
+
+/**
+ * How long a run may sit on an unanswered approval before the wait is treated as
+ * overdue: the goal page marks it and the planning turn is told to escalate it.
+ */
+export const APPROVAL_WAIT_ESCALATION_MS = 30 * 60 * 1000;

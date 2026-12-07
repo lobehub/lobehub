@@ -4,6 +4,7 @@ import {
   goalSignOffIslandKey,
 } from '@lobechat/const/goal';
 import type {
+  GoalApprovalWait,
   GoalDecisionOption,
   GoalEventEntityType,
   GoalEventType,
@@ -18,28 +19,39 @@ import pMap from 'p-map';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { UserModel } from '@/database/models/user';
 
+import { findApprovalWaits } from '../approvalWaits';
 import { classifyRunFailure, QUOTA_RESET_MARGIN_MS } from '../recoveryPolicy';
 import { GoalReportStore } from '../reportStore';
 import type { GoalServiceContext } from './types';
 
 export const graph = async (ctx: GoalServiceContext, goalId: string) => {
   const graph = await ctx.requireGraph(goalId);
-  const [runHeartbeats, deliveredAt, quotaRetryAt, acceptances, assignees, spend, report] =
-    await Promise.all([
-      ctx.collectRunHeartbeats(graph),
-      ctx.collectDeliveredAt(graph),
-      ctx.collectQuotaWaits(graph),
-      ctx.collectAcceptances(graph),
-      ctx.collectAssignees(graph),
-      ctx.resolveSpend(graph),
-      new GoalReportStore(ctx.db, ctx.userId, ctx.workspaceId).state(graph),
-    ]);
+  const [
+    runHeartbeats,
+    deliveredAt,
+    quotaRetryAt,
+    approvalWaits,
+    acceptances,
+    assignees,
+    spend,
+    report,
+  ] = await Promise.all([
+    ctx.collectRunHeartbeats(graph),
+    ctx.collectDeliveredAt(graph),
+    ctx.collectQuotaWaits(graph),
+    ctx.collectApprovalWaits(graph),
+    ctx.collectAcceptances(graph),
+    ctx.collectAssignees(graph),
+    ctx.resolveSpend(graph),
+    new GoalReportStore(ctx.db, ctx.userId, ctx.workspaceId).state(graph),
+  ]);
   // Numeric clauses read through the Goal's Widget subscriptions when bound, so
   // the page shows the same verdict the coordinator acts on.
   const metricCriteria = await ctx.evaluateMetricCriteria(graph);
   return {
     ...graph,
     acceptances,
+    approvalWaits,
     assignees,
     deliveredAt,
     metricCriteria,
@@ -236,6 +248,13 @@ export const collectQuotaWaits = async (
 
   return Object.keys(waits).length > 0 ? waits : undefined;
 };
+
+/** Active task nodes whose running run is parked on a human approval; see {@link findApprovalWaits}. */
+export const collectApprovalWaits = (
+  ctx: GoalServiceContext,
+  graph: GoalGraphSnapshot,
+): Promise<Record<string, GoalApprovalWait> | undefined> =>
+  findApprovalWaits(ctx.db, ctx.userId, ctx.workspaceId, graph);
 
 /**
  * Live heartbeat per active task node: the `agent_operations.updatedAt` of

@@ -35,6 +35,26 @@ describe('buildGoalManagerPrompt', () => {
     expect(prompt).toContain('That verdict outranks how a finding or run summary');
   });
 
+  it('tells the turn which Tasks wait on an unanswered approval and which are overdue', () => {
+    const prompt = buildGoalManagerPrompt({
+      ...base,
+      awaitingApproval: [
+        {
+          minutes: 42,
+          overdue: true,
+          taskId: 'task_2',
+          taskTitle: 'Delete frames',
+          tool: 'claude-code · Bash',
+        },
+      ],
+    });
+
+    expect(turnPart(prompt)).toContain('<awaitingApproval');
+    expect(turnPart(prompt)).toContain('taskId="task_2"');
+    expect(turnPart(prompt)).toContain('overdue="true"');
+    expect(turnPart(buildGoalManagerPrompt(base))).not.toContain('<awaitingApproval');
+  });
+
   it('lists no verified Task when there is none', () => {
     expect(turnPart(buildGoalManagerPrompt(base))).not.toContain('<verifiedTask');
   });
@@ -46,7 +66,7 @@ describe('buildGoalManagerPrompt', () => {
     'keeps supervision language tied to the goal rather than the English control prompt: %s',
     (requirement) => {
       const prompt = buildGoalManagerPrompt({ ...base, requirement });
-      expect(GOAL_MANAGER_PROMPT_VERSION).toBe('v16');
+      expect(GOAL_MANAGER_PROMPT_VERSION).toBe('v17');
       expect(cdataOf(prompt, 'requirement')).toBe(requirement);
       expect(prompt).toContain('Use the language of the Goal requirement');
       expect(prompt).toContain(
@@ -185,7 +205,7 @@ describe('buildGoalManagerPrompt', () => {
     });
 
     expect(prompt.split('\n')[0]).toBe(
-      '<goalTurn goal="goal_1" maxTurns="12" trigger="settled" turn="3" version="v16">',
+      '<goalTurn goal="goal_1" maxTurns="12" trigger="settled" turn="3" version="v17">',
     );
     expect(prompt.endsWith('</goalTurn>')).toBe(true);
     // CommonMark ends an HTML block at a blank line; the client needs one block.

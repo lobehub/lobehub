@@ -1,5 +1,5 @@
 import { cssVar } from '@lobehub/ui';
-import { TriangleAlert } from 'lucide-react';
+import { ShieldAlert, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { type ExecutionStatusVisual, TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
@@ -11,6 +11,7 @@ import { type ExecutionStatusVisual, TASK_STATUS_VISUALS } from '@/components/Ex
  * borrows the failed red cross.
  */
 export const TASK_HOLD_VISUALS = {
+  waitingApproval: { color: cssVar.colorWarning, icon: ShieldAlert },
   stalled: { color: cssVar.colorWarning, icon: TriangleAlert },
   waitingQuota: TASK_STATUS_VISUALS.scheduled,
 } satisfies Record<string, ExecutionStatusVisual>;

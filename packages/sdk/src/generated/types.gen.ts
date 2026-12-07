@@ -1397,6 +1397,14 @@ export type GoalGraph = {
             value: number | null;
         }>;
     };
+    approvalWaits?: {
+        [key: string]: {
+            label: string;
+            messageId: string;
+            since: string;
+            topicId: string;
+        };
+    };
     quotaRetryAt?: {
         [key: string]: string;
     };

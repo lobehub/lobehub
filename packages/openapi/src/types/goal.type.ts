@@ -2,6 +2,7 @@ import type { GoalMetricCriteriaState } from '@lobechat/agent-tracing';
 import type {
   AcceptanceStatus,
   GoalAcceptancePolicy,
+  GoalApprovalWait,
   GoalConfig,
   GoalDecisionAuthority,
   GoalDecisionOption,
@@ -683,6 +684,18 @@ export const GoalGraphSchema = z
     deliveredAt: z.record(z.string(), dateTimeSchema).optional(),
     /** Numeric acceptance clauses as they read now. */
     metricCriteria: GoalMetricCriteriaStateSchema,
+    /** Active task nodes whose run is parked on an unanswered tool approval. */
+    approvalWaits: z
+      .record(
+        z.string(),
+        z.object({
+          label: z.string(),
+          messageId: z.string(),
+          since: dateTimeSchema,
+          topicId: z.string(),
+        } satisfies Record<keyof GoalApprovalWait, z.ZodType>),
+      )
+      .optional(),
     /** When the coordinator retries each node a usage window refused. */
     quotaRetryAt: z.record(z.string(), dateTimeSchema).optional(),
     /** The wrap-up report state; absent until a wrap-up was dispatched. */

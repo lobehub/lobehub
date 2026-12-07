@@ -1,5 +1,6 @@
 'use client';
 
+import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import type { AcceptanceStatus } from '@lobechat/types';
 import {
   Block,
@@ -12,13 +13,14 @@ import {
   Tag,
   Text,
 } from '@lobehub/ui';
-import { ChevronDown, ChevronRight, History, ListTodo, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, History, ListTodo, Plus, ShieldAlert } from 'lucide-react';
 import { Fragment, memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
 import { openAddGoalTaskModal } from '@/features/AgentGoals/AddTaskModal';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useChatStore } from '@/store/chat';
 import { useDensityTokens } from '@/styles/density';
@@ -181,6 +183,15 @@ const RowGlyph = memo<{ kind: FrontierItem['kind']; view: GoalNodeView }>(({ kin
         />
       );
     }
+    case 'approval': {
+      return (
+        <Icon
+          color={TASK_HOLD_VISUALS.waitingApproval.color}
+          icon={TASK_HOLD_VISUALS.waitingApproval.icon}
+          size={16}
+        />
+      );
+    }
     case 'quota': {
       return (
         <Icon
@@ -309,6 +320,47 @@ const StaleBody = memo<{ view: GoalNodeView }>(({ view }) => {
 });
 
 StaleBody.displayName = 'GoalStaleBody';
+
+/**
+ * A run parked on a tool approval: names the tool and how long it has waited,
+ * and opens the run's conversation, where the approval card is answered.
+ */
+const ApprovalBody = memo<{ view: GoalNodeView }>(({ view }) => {
+  const { t } = useTranslation('chat');
+  const navigate = useWorkspaceAwareNavigate();
+  const wait = view.approvalWait;
+  const { text } = useActivityTime(wait?.since);
+  if (!wait) return null;
+  const url = view.assigneeAgentId
+    ? AGENT_CHAT_TOPIC_URL(view.assigneeAgentId, wait.topicId)
+    : undefined;
+
+  return (
+    <Flexbox horizontal align={'center'} gap={12} wrap={'wrap'}>
+      <Text fontSize={13} type={'secondary'}>
+        {t(wait.overdue ? 'goalProcess.approval.overdue' : 'goalProcess.approval.description', {
+          duration: text,
+          tool: wait.label,
+        })}
+      </Text>
+      {url && (
+        <Button
+          icon={<Icon icon={ShieldAlert} />}
+          size={'small'}
+          type={'primary'}
+          onClick={(e) => {
+            e.stopPropagation();
+            navigate(url);
+          }}
+        >
+          {t('goalProcess.approval.open')}
+        </Button>
+      )}
+    </Flexbox>
+  );
+});
+
+ApprovalBody.displayName = 'GoalApprovalBody';
 
 /**
  * Whether this task's own delivery held up.
@@ -531,17 +583,19 @@ const FrontierRow = memo<{
         : { color: 'info', text: t('goalProcess.tag.verifying') }
       : item.kind === 'stale'
         ? { color: 'warning', text: t('goalProcess.tag.stalled') }
-        : item.kind === 'quota'
-          ? { color: 'warning', text: t('goalProcess.tag.waitingQuota') }
-          : item.kind === 'done'
-            ? {
-                color: undefined,
-                text:
-                  node.status === 'resolved'
-                    ? t('goalProcess.tag.done')
-                    : t('goalProcess.tag.retired'),
-              }
-            : null;
+        : item.kind === 'approval'
+          ? { color: 'warning', text: t('goalProcess.tag.waitingApproval') }
+          : item.kind === 'quota'
+            ? { color: 'warning', text: t('goalProcess.tag.waitingQuota') }
+            : item.kind === 'done'
+              ? {
+                  color: undefined,
+                  text:
+                    node.status === 'resolved'
+                      ? t('goalProcess.tag.done')
+                      : t('goalProcess.tag.retired'),
+                }
+              : null;
 
   return (
     <Block
@@ -598,7 +652,9 @@ const FrontierRow = memo<{
               {node.description}
             </Text>
           )}
-          {item.kind === 'stale' ? (
+          {item.kind === 'approval' ? (
+            <ApprovalBody view={view} />
+          ) : item.kind === 'stale' ? (
             // The open attempt would read "Running" under a "Stalled" badge; the
             // body already says when it went quiet and what happens next.
             <StaleBody view={view} />

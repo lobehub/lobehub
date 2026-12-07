@@ -4252,6 +4252,28 @@ components:
             - allMet
             - criteria
           additionalProperties: false
+        approvalWaits:
+          type: object
+          propertyNames:
+            type: string
+          additionalProperties:
+            type: object
+            properties:
+              label:
+                type: string
+              messageId:
+                type: string
+              since:
+                type: string
+                format: date-time
+              topicId:
+                type: string
+            required:
+              - label
+              - messageId
+              - since
+              - topicId
+            additionalProperties: false
         quotaRetryAt:
           type: object
           propertyNames:

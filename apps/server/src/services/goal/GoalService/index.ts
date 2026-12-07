@@ -79,6 +79,7 @@ import {
 import { handPlanningToMainAgent, planDecomposition } from './planning';
 import {
   collectAcceptances,
+  collectApprovalWaits,
   collectAssignees,
   collectDeliveredAt,
   collectQuotaWaits,
@@ -201,6 +202,7 @@ export class GoalService {
       collectAcceptances: (...args) => self.collectAcceptances(...args),
       collectAssignees: (...args) => self.collectAssignees(...args),
       collectDeliveredAt: (...args) => self.collectDeliveredAt(...args),
+      collectApprovalWaits: (...args) => self.collectApprovalWaits(...args),
       collectQuotaWaits: (...args) => self.collectQuotaWaits(...args),
       collectRolloutGate: (...args) => self.collectRolloutGate(...args),
       collectRunHeartbeats: (...args) => self.collectRunHeartbeats(...args),
@@ -358,6 +360,9 @@ export class GoalService {
 
   private collectDeliveredAt = (...args: MethodArgs<typeof collectDeliveredAt>) =>
     collectDeliveredAt(this.context, ...args);
+
+  private collectApprovalWaits = (...args: MethodArgs<typeof collectApprovalWaits>) =>
+    collectApprovalWaits(this.context, ...args);
 
   private collectQuotaWaits = (...args: MethodArgs<typeof collectQuotaWaits>) =>
     collectQuotaWaits(this.context, ...args);

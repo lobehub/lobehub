@@ -11,6 +11,7 @@ import { MessageBackgroundSubAgentQueries } from './backgroundSubAgent';
 import { MessageBranchSnapshots } from './branchSnapshots';
 import { MessageDeleteMutations } from './delete';
 import { MessageLookupQueries } from './lookup';
+import { MessagePendingInterventionQueries } from './pendingIntervention';
 import { MessagePluginStore } from './plugin';
 import { MessageConversationQueries } from './query';
 import { MessageByIdsQueries } from './queryByIds';
@@ -124,6 +125,7 @@ export class MessageModel {
   softDeleteTopicless: MessageTrashMutations['softDeleteTopicless'];
   purgeMessages: MessageTrashMutations['purgeMessages'];
 
+  listPendingInterventionsByTopicIds: MessagePendingInterventionQueries['listPendingInterventionsByTopicIds'];
   listBackgroundSubAgentCalls: MessageBackgroundSubAgentQueries['listBackgroundSubAgentCalls'];
   claimBackgroundSubAgentDelivery: MessageBackgroundSubAgentQueries['claimBackgroundSubAgentDelivery'];
   releaseBackgroundSubAgentDelivery: MessageBackgroundSubAgentQueries['releaseBackgroundSubAgentDelivery'];
@@ -151,6 +153,7 @@ export class MessageModel {
     const plugins = new MessagePluginStore(args, { lookups });
     const tools = new MessageToolMutations(...args);
     const backgroundSubAgents = new MessageBackgroundSubAgentQueries(...args);
+    const pendingInterventions = new MessagePendingInterventionQueries(...args);
     const spine = new MessageSpineQueries(...args);
     const annotations = new MessageAnnotationMutations(args, { lookups });
     const snapshots = new MessageBranchSnapshots(...args);
@@ -223,6 +226,8 @@ export class MessageModel {
     this.findToolMessageIdByToolCallId = plugins.findToolMessageIdByToolCallId;
     this.updateToolMessage = tools.updateToolMessage;
     this.updateToolArguments = tools.updateToolArguments;
+    this.listPendingInterventionsByTopicIds =
+      pendingInterventions.listPendingInterventionsByTopicIds;
     this.listBackgroundSubAgentCalls = backgroundSubAgents.listBackgroundSubAgentCalls;
     this.claimBackgroundSubAgentDelivery = backgroundSubAgents.claimBackgroundSubAgentDelivery;
     this.releaseBackgroundSubAgentDelivery = backgroundSubAgents.releaseBackgroundSubAgentDelivery;

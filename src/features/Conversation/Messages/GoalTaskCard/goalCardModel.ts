@@ -66,6 +66,8 @@ export const planStepState = (view: GoalNodeView): PlanStepState => {
   if (status === 'active') {
     if (view.isVerifying) return 'verifying';
     if (view.isStale) return 'stalled';
+    // Parked on a person, like a gate: the chip must not read as progress.
+    if (view.approvalWait) return 'waiting';
     if (view.quotaRetryAt) return 'waitingQuota';
     return 'running';
   }

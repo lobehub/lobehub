@@ -81,6 +81,7 @@ import type {
 import type { handPlanningToMainAgent, planDecomposition } from './planning';
 import type {
   collectAcceptances,
+  collectApprovalWaits,
   collectAssignees,
   collectDeliveredAt,
   collectQuotaWaits,
@@ -204,6 +205,7 @@ export interface GoalServiceContext {
   buildTaskInstruction: Bound<typeof buildTaskInstruction>;
   close: Bound<typeof close>;
   collectAcceptances: Bound<typeof collectAcceptances>;
+  collectApprovalWaits: Bound<typeof collectApprovalWaits>;
   collectAssignees: Bound<typeof collectAssignees>;
   collectDeliveredAt: Bound<typeof collectDeliveredAt>;
   collectQuotaWaits: Bound<typeof collectQuotaWaits>;

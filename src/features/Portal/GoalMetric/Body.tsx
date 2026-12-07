@@ -182,6 +182,7 @@ const STATE_VISUAL = {
   queued: TASK_STATUS_VISUALS.backlog,
   retired: TASK_STATUS_VISUALS.canceled,
   stalled: TASK_HOLD_VISUALS.stalled,
+  waitingApproval: TASK_HOLD_VISUALS.waitingApproval,
   waitingQuota: TASK_HOLD_VISUALS.waitingQuota,
 } as const satisfies Record<Exclude<TaskRowState, 'running'>, unknown>;
 

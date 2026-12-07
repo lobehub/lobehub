@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { APPROVAL_WAIT_ESCALATION_MS } from '@lobechat/const/goal';
 import type { GoalGraphSnapshot, GoalManagerState } from '@lobechat/types';
 import pMap from 'p-map';
 
@@ -8,6 +9,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { VerifyRunModel } from '@/database/models/verifyRun';
 
+import { findApprovalWaits } from '../approvalWaits';
 import { MANAGER_SOURCE_MESSAGE_PREFIX, type ManagerContext } from './turnState';
 
 /** Management spend of a Goal: the planning turns it paid for, across every conversation it planned in. */
@@ -176,3 +178,33 @@ export const budgetFacts = async (ctx: ManagerContext, graph: GoalGraphSnapshot,
 
 export const budgetBlocked = async (ctx: ManagerContext, graph: GoalGraphSnapshot, db = ctx.db) =>
   (await budgetFacts(ctx, graph, db)).blocked;
+
+/**
+ * Tasks parked on an unanswered tool approval, for the planning turn. Their node
+ * status is `active` and their lease is alive, so the graph alone reads them as
+ * progressing; this is the only place the planner learns a run is stuck on a person.
+ */
+export const awaitingApprovals = async (
+  ctx: ManagerContext,
+  graph: GoalGraphSnapshot,
+  db = ctx.db,
+  now = Date.now(),
+) => {
+  const waits = await findApprovalWaits(db, ctx.userId, ctx.workspaceId, graph);
+  if (!waits) return [];
+  const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  return Object.entries(waits).flatMap(([nodeId, wait]) => {
+    const node = nodeById.get(nodeId);
+    if (!node?.taskId) return [];
+    const waited = Math.max(0, now - wait.since.getTime());
+    return [
+      {
+        minutes: Math.floor(waited / 60_000),
+        ...(waited >= APPROVAL_WAIT_ESCALATION_MS && { overdue: true }),
+        taskId: node.taskId,
+        taskTitle: node.title,
+        tool: wait.label,
+      },
+    ];
+  });
+};

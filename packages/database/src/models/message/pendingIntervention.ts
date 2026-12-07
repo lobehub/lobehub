@@ -1,0 +1,48 @@
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+
+import { messagePlugins, messages } from '../../schemas';
+import { MessageScope } from './scope';
+
+export interface PendingInterventionRow {
+  apiName: string | null;
+  /** When the tool call was recorded, i.e. when the run started waiting on it. */
+  createdAt: Date;
+  identifier: string | null;
+  messageId: string;
+  topicId: string;
+}
+
+/**
+ * Tool calls still waiting on a person (`plugin.intervention.status = pending`).
+ * Every producer writes this one marker: the built-in runtime, Claude Code and the
+ * other external agents, so a reader needs no per-runtime knowledge.
+ */
+export class MessagePendingInterventionQueries extends MessageScope {
+  listPendingInterventionsByTopicIds = async (
+    topicIds: string[],
+  ): Promise<PendingInterventionRow[]> => {
+    if (topicIds.length === 0) return [];
+
+    const rows = await this.db
+      .select({
+        apiName: messagePlugins.apiName,
+        createdAt: messages.createdAt,
+        identifier: messagePlugins.identifier,
+        messageId: messages.id,
+        topicId: messages.topicId,
+      })
+      .from(messagePlugins)
+      .innerJoin(messages, eq(messagePlugins.id, messages.id))
+      .where(
+        and(
+          inArray(messages.topicId, topicIds),
+          sql`${messagePlugins.intervention}->>'status' = 'pending'`,
+          this.ownership(),
+          this.pluginsOwnership(),
+        ),
+      )
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+
+    return rows.flatMap((row) => (row.topicId ? [{ ...row, topicId: row.topicId }] : []));
+  };
+}

@@ -843,6 +843,18 @@ export interface GoalNodeAcceptance {
   status: AcceptanceStatus;
 }
 
+/** One run parked on a human approval, as the goal page and the planner read it. */
+export interface GoalApprovalWait {
+  /** Tool or interaction the run waits on, e.g. `claude-code · Bash`. */
+  label: string;
+  /** The tool message holding the pending card. */
+  messageId: string;
+  /** When the run started waiting. */
+  since: Date;
+  /** The run's topic: where the approval is answered. */
+  topicId: string;
+}
+
 export interface GoalGraphSnapshot {
   /**
    * Verification state per task node, keyed by node id. Every dispatched task
@@ -851,6 +863,12 @@ export interface GoalGraphSnapshot {
    * finished without saying whether it held up.
    */
   acceptances?: Record<string, GoalNodeAcceptance>;
+  /**
+   * Active task nodes whose running run is parked on a tool approval (or any
+   * human-intervention card). Such a run holds its node `active` and keeps its
+   * lease alive, so without this the page reads the wait as healthy progress.
+   */
+  approvalWaits?: Record<string, GoalApprovalWait>;
   /**
    * The agent each dispatched task node is assigned to, keyed by node id. A
    * goal can route its tasks to an executor other than the supervising agent,

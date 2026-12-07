@@ -231,6 +231,35 @@ describe('buildGoalGraphView', () => {
     expect(view.needsYou).toBe(0);
   });
 
+  it('reads a run parked on an unanswered approval as waiting for the owner, not running', () => {
+    // The run keeps its lease and its node stays active, so heartbeats alone showed
+    // it as healthy for hours while it waited on a permission card.
+    const wait = (since: Date) => ({
+      label: 'claude-code · Bash',
+      messageId: 'msg_1',
+      since,
+      topicId: 'tpc_1',
+    });
+    const build = (since: Date) =>
+      buildGoalGraphView(
+        snapshot({
+          approvalWaits: { w1: wait(since) },
+          events: [event('w1', 'activated', 30)],
+          nodes: [node('w1', { status: 'active', taskId: 'task-1', updatedAt: at(30) })],
+          runHeartbeats: { w1: new Date(NOW) },
+        }),
+        NOW,
+      );
+
+    const recent = build(new Date(NOW - 5 * 60_000));
+    expect(recent.byId.w1.approvalWait).toMatchObject({ overdue: false, topicId: 'tpc_1' });
+    expect(isRunningNode(recent.byId.w1)).toBe(false);
+    expect(recent.frontier[0]).toMatchObject({ kind: 'approval', rank: 0 });
+    expect(recent.needsYou).toBe(1);
+
+    expect(build(new Date(NOW - 31 * 60_000)).byId.w1.approvalWait?.overdue).toBe(true);
+  });
+
   it('reads a delivered task as verifying, not lost, while the judgment settles', () => {
     // A verify-bound task keeps its node `active` with an already-`completed`
     // topic, so it contributes no heartbeat and the node row goes quiet. The

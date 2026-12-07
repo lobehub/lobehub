@@ -152,7 +152,13 @@ export const batchCellState = (
   if (status === 'retired') return 'stale';
   if (status === 'rejected') return 'human';
   if (status === 'resolved') return 'done';
-  if (status === 'waiting' || view.decision || view.isStale || waitingOn.has(view.node.id))
+  if (
+    status === 'waiting' ||
+    view.decision ||
+    view.isStale ||
+    view.approvalWait ||
+    waitingOn.has(view.node.id)
+  )
     return 'human';
   // Held for a usage window to reopen: still in flight, resumes on its own.
   if (isRunningNode(view) || view.quotaRetryAt) return 'running';
