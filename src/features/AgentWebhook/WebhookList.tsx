@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import LiteTable, { type LiteTableColumn } from '@/components/LiteTable';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 
 import {
   WebhookDeliveryCell,
@@ -13,9 +14,10 @@ import {
   WebhookStatusCell,
   WebhookTargetCell,
 } from './cells';
+import { hasWebhookDetails } from './hasWebhookDetails';
 import RowActions from './RowActions';
 import { type WebhookRowCallbacks } from './useWebhookRowActions';
-import { hasWebhookDetails, openWebhookDetailsModal } from './WebhookDetails';
+import { openWebhookDetailsModal } from './WebhookDetails';
 
 /** Widths for every column but the name, which takes the rest; shared with the loading rows. */
 const COLUMN_WIDTH = {
@@ -43,6 +45,7 @@ interface WebhookListProps extends WebhookRowCallbacks {
 const WebhookList = memo<WebhookListProps>(
   ({ agentId, dataSource, loading, onChange, onRemoved }) => {
     const { t } = useTranslation('agent');
+    const channelsEnabled = useChannelsEnabled();
 
     const columns: LiteTableColumn<InboundWebhookItem>[] = [
       {
@@ -88,8 +91,9 @@ const WebhookList = memo<WebhookListProps>(
     ];
 
     const openDetails = (item: InboundWebhookItem) => {
-      if (!hasWebhookDetails(item)) return;
+      if (!hasWebhookDetails(item, { agentId, channelsEnabled })) return;
       openWebhookDetailsModal({
+        agentId,
         item,
         onChange,
         title: item.name?.trim() || t('webhook.defaultName'),
