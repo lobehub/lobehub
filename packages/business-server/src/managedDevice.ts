@@ -1,3 +1,4 @@
+import type { LobeChatDatabase } from '@lobechat/database';
 import type { ManagedDevicePhase } from '@lobechat/types';
 
 /**
@@ -95,3 +96,25 @@ export interface ManagedDeviceRemoval extends ManagedDeviceScope {
  * workspace is deleted) do not call it. The deployment reconciles those.
  */
 export const onManagedDeviceRemoved = async (_removal: ManagedDeviceRemoval): Promise<void> => {};
+
+/**
+ * A workspace managed cloud device whose `visibility` is changing. `userId` is
+ * the enrolling member (`devices.userId`). `db` is the transaction changing
+ * `devices.visibility`, so the deployment can update companion rows atomically.
+ */
+export interface ManagedDeviceVisibilityChange {
+  db: LobeChatDatabase;
+  deviceId: string;
+  userId: string;
+  visibility: 'private' | 'public';
+  workspaceId: string;
+}
+
+/**
+ * Called when a workspace managed cloud device's visibility changes
+ * (`setWorkspaceDeviceVisibility`). Runs in the same transaction as the
+ * `devices.visibility` update, so a rejection rolls back both writes.
+ */
+export const onManagedDeviceVisibilityChanged = async (
+  _change: ManagedDeviceVisibilityChange,
+): Promise<void> => {};
