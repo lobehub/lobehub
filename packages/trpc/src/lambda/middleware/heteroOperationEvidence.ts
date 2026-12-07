@@ -6,6 +6,7 @@ import type { OIDCAuth } from '../context';
 
 const EVIDENCE: readonly HeteroOperationCapability[] = ['acceptance:evidence'];
 const FILE_STORE: readonly HeteroOperationCapability[] = ['acceptance:evidence', 'hetero:ingest'];
+const AGENT_NOTIFY: readonly HeteroOperationCapability[] = ['agent:notify'];
 
 /**
  * Routes a run's operation token may call, and the capability each needs.
@@ -32,12 +33,18 @@ const FILE_STORE: readonly HeteroOperationCapability[] = ['acceptance:evidence',
  * `file.createFile` files what this token uploads as a private acceptance or
  * tool-result attachment, kept out of the creator's library, folders and
  * knowledge bases, and `user.getUserState` (the report-language check) returns
- * only the response language to it. Every other route keeps rejecting the token.
+ * only the response language to it.
+ *
+ * An external agent run (`agent:notify`) posts its own reply through
+ * `agentNotify.notify`, which binds the call to `heteroOperationScope`: only
+ * that run's topic and agent, only as the assistant, never starting a new turn.
+ * Every other route keeps rejecting the token.
  */
 export const HETERO_OPERATION_ROUTE_CAPABILITIES: ReadonlyMap<
   string,
   readonly HeteroOperationCapability[]
 > = new Map([
+  ['agentNotify.notify', AGENT_NOTIFY],
   ['file.checkFileHash', FILE_STORE],
   ['file.createFile', FILE_STORE],
   ['upload.abortS3Upload', FILE_STORE],
@@ -62,9 +69,16 @@ export const HETERO_OPERATION_ROUTE_CAPABILITIES: ReadonlyMap<
 export const HETERO_CALLER_FALLBACK_ROUTES: ReadonlySet<string> = new Set([
   // An ordinary user read; only the evidence capability narrows it to the language.
   'user.getUserState',
+  // Read-only probe (`lh acceptance plan state`, `lh acceptance run ingest --operation`);
+  // a chat or Channel run has no Task plan round and should receive `null` instead of a
+  // misleading token refusal.
+  'verify.getVerifyState',
   // A chat or Channel run publishes its round as the user, so it attaches the
   // round's evidence as the user too. The route takes no verdict.
   'verify.uploadEvidence',
+  // A local CLI run's `lh notify` has always posted as the user; only an external
+  // agent run's token (`agent:notify`) is bound to its own operation there.
+  'agentNotify.notify',
 ]);
 
 const reject = (message = 'hetero-operation tokens are not accepted on this endpoint') =>

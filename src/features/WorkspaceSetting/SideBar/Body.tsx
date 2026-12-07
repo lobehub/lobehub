@@ -1,6 +1,7 @@
 'use client';
 
-import { Accordion, Flexbox } from '@lobehub/ui';
+import { Accordion, cssVar, Flexbox, Icon } from '@lobehub/ui';
+import { ArrowUpRight } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { Link } from 'react-router';
 
@@ -73,6 +74,19 @@ const Body = memo(() => {
                         active={!item.href && activeTab === item.key}
                         icon={item.icon}
                         title={item.label}
+                        slots={
+                          item.external
+                            ? {
+                                titleSuffix: (
+                                  <Icon
+                                    color={cssVar.colorTextQuaternary}
+                                    icon={ArrowUpRight}
+                                    size={14}
+                                  />
+                                ),
+                              }
+                            : undefined
+                        }
                       />
                     </Link>
                   );

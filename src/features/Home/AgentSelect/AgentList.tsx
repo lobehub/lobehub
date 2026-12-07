@@ -41,6 +41,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     text-align: center;
   `,
   header: css`
+    margin-block-end: 4px;
     padding: 0;
   `,
   item: css`
@@ -60,7 +61,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   searchBar: css`
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: ${densityVars.contentGap};
     border-block-end: 1px solid ${cssVar.colorSplit};
   `,

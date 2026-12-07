@@ -22,5 +22,5 @@ export const deviceToolMessages = {
   'builtins.lobe-remote-device.render.online': 'Online',
   'builtins.lobe-remote-device.render.scope.personal': 'Personal',
   'builtins.lobe-remote-device.render.scope.workspace': 'Workspace',
-  'builtins.lobe-remote-device.title': 'Remote Device',
+  'builtins.lobe-remote-device.title': 'Remote device',
 };

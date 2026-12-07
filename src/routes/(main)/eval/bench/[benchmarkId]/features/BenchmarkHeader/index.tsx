@@ -18,7 +18,7 @@ const RANK_COLORS = [cssVar.colorPrimary, cssVar.colorSuccess, cssVar.colorTextQ
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   heroBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,

@@ -5,6 +5,37 @@ export const openrouterCnVendorModels: AIChatModelCard[] = [
     abilities: {
       functionCall: true,
       reasoning: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
+      'MiniMax M4 is MiniMax’s flagship multimodal model for long-horizon coding and agentic work, with native image and video understanding and tunable thinking depth.',
+    displayName: 'MiniMax M4',
+    enabled: true,
+    family: 'minimax',
+    generation: 'minimax-m4',
+    id: 'minimax/minimax-m4',
+    // OpenRouter serves a larger output limit than the native API (262,144).
+    maxOutput: 524_288,
+    /** @see https://openrouter.ai/minimax/minimax-m4 */
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.05, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.8, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 3.1, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-03',
+    settings: {
+      reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
       structuredOutput: true,
       video: true,
       vision: true,

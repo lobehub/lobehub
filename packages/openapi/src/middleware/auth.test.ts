@@ -88,6 +88,9 @@ const createApp = () => {
   });
 
   app.use('*', userAuthMiddleware);
+  app.get('/api/v1/agent/inbox/runs', requireAuth, (c) => c.json({ userId: c.get('userId') }));
+  app.post('/mcp', requireAuth, (c) => c.json({ userId: c.get('userId') }));
+  app.post('/mcpx', requireAuth, (c) => c.json({ userId: c.get('userId') }));
   app.get('/protected', requireAuth, (c) =>
     c.json({
       apiKeyWorkspaceId: c.get('apiKeyWorkspaceId') ?? null,
@@ -128,7 +131,8 @@ describe('OpenAPI auth middleware', () => {
       userId: 'oidc-user',
     });
     expect(response.status).toBe(200);
-    expect(mockValidateOIDCJWT).toHaveBeenCalledWith('oidc-token');
+    // The path goes along, so a token for a deployment's own resource stays on that resource.
+    expect(mockValidateOIDCJWT).toHaveBeenCalledWith('oidc-token', { pathname: '/protected' });
     expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(mockServerDB, 'oidc-user');
   });
 
@@ -252,6 +256,51 @@ describe('OpenAPI auth middleware', () => {
       ).status,
     ).toBe(401);
     expect(mockApiKeyFindByKey).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts an agent inbox key on the agent inbox only', async () => {
+    mockExtractBearerToken.mockReturnValue(`${API_KEY_PREFIX}inboxkey00001`);
+    mockValidateApiKeyFormat.mockReturnValue(true);
+    mockApiKeyFindByKey.mockResolvedValue({
+      enabled: true,
+      expiresAt: null,
+      id: 'api-key-inbox',
+      name: 'Dot inbox',
+      scopes: ['agent-inbox:agt_dot'],
+      userId: 'user-1',
+      workspaceId: null,
+    });
+    const app = createApp();
+    const headers = { Authorization: `Bearer ${API_KEY_PREFIX}inboxkey00001` };
+
+    const inbox = await app.request('/api/v1/agent/inbox/runs', { headers });
+    expect(inbox.status).toBe(200);
+    expect(await inbox.json()).toEqual({ userId: 'user-1' });
+
+    expect((await app.request('/protected', { headers })).status).toBe(401);
+    expect((await app.request('/api/v1/agent/inboxes', { headers })).status).toBe(404);
+  });
+
+  it('accepts an agent inbox key on the MCP endpoint, which serves the same inbox', async () => {
+    mockExtractBearerToken.mockReturnValue(`${API_KEY_PREFIX}inboxkey00001`);
+    mockValidateApiKeyFormat.mockReturnValue(true);
+    mockApiKeyFindByKey.mockResolvedValue({
+      enabled: true,
+      expiresAt: null,
+      id: 'api-key-inbox',
+      name: 'Dot inbox',
+      scopes: ['agent-inbox:agt_dot'],
+      userId: 'user-1',
+      workspaceId: null,
+    });
+    const app = createApp();
+    const headers = { Authorization: `Bearer ${API_KEY_PREFIX}inboxkey00001` };
+
+    const mcp = await app.request('/mcp', { headers, method: 'POST' });
+    expect(mcp.status).toBe(200);
+    expect(await mcp.json()).toEqual({ userId: 'user-1' });
+    // A path that merely starts with the same letters is not the endpoint.
+    expect((await app.request('/mcpx', { headers, method: 'POST' })).status).toBe(401);
   });
 
   it('should not log API Key fragments', async () => {

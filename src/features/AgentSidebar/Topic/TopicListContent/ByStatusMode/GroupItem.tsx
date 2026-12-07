@@ -67,6 +67,7 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
               showWorkingDirectory={!scope}
               status={topic.status}
               title={topic.title}
+              trigger={topic.trigger}
               userId={topic.userId}
             />
           ))}

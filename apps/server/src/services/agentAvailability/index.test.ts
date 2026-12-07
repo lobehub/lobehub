@@ -58,6 +58,13 @@ vi.mock('@/server/services/agentQuota', () => ({
     };
   },
 }));
+const poolFeatures = vi.hoisted(() => ({ enabled: true, fail: false }));
+vi.mock('@/server/services/agentQuota/poolFeatures', () => ({
+  getAccountPoolFeatures: async () => {
+    if (poolFeatures.fail) throw new Error('config down');
+    return { enabled: poolFeatures.enabled, reorder: false };
+  },
+}));
 vi.mock('@/server/services/agentQuota/accountPool', () => ({
   AgentAccountPoolService: class {
     getStatus = async () => {
@@ -100,6 +107,7 @@ beforeEach(() => {
   mocks.deviceByAgent = {};
   mocks.online = [];
   mocks.pooled = [];
+  poolFeatures.enabled = true;
   mocks.poolStatus = undefined;
   mocks.quota = {};
   mocks.quotaCalls = [];
@@ -196,6 +204,32 @@ describe('AgentAvailabilityService', () => {
 
     expect(result.pooled).toMatchObject({ dispatchable: true, status: 'idle' });
     expect(mocks.quotaCalls).toEqual([]);
+  });
+
+  it('ignores a pool binding where account pools are closed', async () => {
+    mocks.visible = ['pooled'];
+    mocks.pooled = ['pooled'];
+    mocks.deviceByAgent = { pooled: 'old-device' };
+    mocks.poolStatus = { accounts: [], next: { accountId: 'acc-1', deviceId: 'pool-box' } };
+    poolFeatures.enabled = false;
+
+    const result = await service().getAvailability(['pooled'], now);
+
+    // Judged by its own device binding, which is not online: not by the pool.
+    expect(result.pooled).not.toMatchObject({ dispatchable: true, status: 'idle' });
+  });
+
+  it('falls back to the device binding when the pool flag cannot be read', async () => {
+    mocks.visible = ['pooled'];
+    mocks.pooled = ['pooled'];
+    mocks.deviceByAgent = { pooled: 'old-device' };
+    mocks.poolStatus = { accounts: [], next: { accountId: 'acc-1', deviceId: 'pool-box' } };
+    poolFeatures.fail = true;
+
+    const result = await service().getAvailability(['pooled'], now);
+
+    expect(result.pooled).not.toMatchObject({ dispatchable: true, status: 'idle' });
+    poolFeatures.fail = false;
   });
 
   it('reads a pool with every account spent as off duty until the first reset', async () => {

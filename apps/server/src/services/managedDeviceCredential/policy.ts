@@ -1,14 +1,48 @@
 import { CredsApiName, CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { TaskContext, TaskRunTrigger, UserInterventionConfig } from '@lobechat/types';
+import { readChannelRun } from '@lobechat/types';
 
 import { TaskModel } from '@/database/models/task';
 import { TopicModel } from '@/database/models/topic';
+import { CHANNEL_TOPIC_TRIGGER } from '@/database/utils/topicVisibility';
 import { resolveForegroundInterventionConfig } from '@/server/services/aiAgent/foregroundIntervention';
 import { readTaskRun } from '@/server/services/taskRunner/runProvenance';
 import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 
+/** Which variables a managed device accepts; a credential under any other name never reaches it. */
+export { isManagedCredentialEnvName } from '@lobechat/local-file-shell/managed-credential-env';
+
 const AUTHORIZE_TOOL_KEY = `${CredsIdentifier}/${CredsApiName.authorizeDeviceCredential}`;
+
+/**
+ * Operation metadata field listing the keys of saved credentials the requester attached to the
+ * message this run answers, or allowed for its Agent on a credential card. The Channel dispatcher
+ * is the only writer, from a reference the person picked: never from the message's text, which can be pasted or written by others.
+ */
+export const ATTACHED_CREDENTIALS_FIELD = 'attachedCredentials';
+
+export const attachedCredentialKeys = (
+  metadata: Record<string, unknown> | null | undefined,
+): string[] => {
+  const keys = metadata?.[ATTACHED_CREDENTIALS_FIELD];
+  return Array.isArray(keys) ? keys.filter((key) => typeof key === 'string') : [];
+};
+
+const isAttached = (metadata: Record<string, unknown> | null | undefined, key: string) =>
+  attachedCredentialKeys(metadata).includes(key);
+
+/**
+ * The credentials a key may resolve to for this run. The requester's own private one counts only
+ * when they picked it for a run answering nothing but their own words.
+ */
+export const credentialScope = (
+  metadata: Record<string, unknown> | null | undefined,
+  key: string,
+): { includePrivate?: true } =>
+  isAttached(metadata, key) && readChannelRun(metadata)?.requesterAuthored
+    ? { includePrivate: true }
+    : {};
 
 /** The owner's own choice: auto approve, or this tool on their allow list. */
 const ownerOptedIn = (config?: UserInterventionConfig) =>
@@ -16,6 +50,18 @@ const ownerOptedIn = (config?: UserInterventionConfig) =>
 
 /** Triggers nobody can attach a prompt to: the Task runs exactly as it was written. */
 const AUTOMATION_TRIGGERS = new Set<TaskRunTrigger>(['heartbeat', 'schedule']);
+
+export interface ManagedCredentialPolicyRun {
+  db: LobeChatDatabase;
+  /** The credential asked for. */
+  key: string;
+  metadata: Record<string, unknown> | null | undefined;
+  parentOperationId?: string | null;
+  topicId?: string | null;
+  trigger?: string | null;
+  userId: string;
+  workspaceId?: string;
+}
 
 /**
  * Whether an unattended run is the owner's own automation: a scheduled or
@@ -29,12 +75,7 @@ const AUTOMATION_TRIGGERS = new Set<TaskRunTrigger>(['heartbeat', 'schedule']);
  */
 const isOwnerAutomation = async (
   ctx: Pick<ToolExecutionContext, 'botContext' | 'isSubAgent' | 'taskId'>,
-  run: {
-    db: LobeChatDatabase;
-    metadata: Record<string, unknown> | null | undefined;
-    userId: string;
-    workspaceId?: string;
-  },
+  run: ManagedCredentialPolicyRun,
 ) => {
   if (ctx.botContext || ctx.isSubAgent) return false;
   const stamped = readTaskRun(run.metadata);
@@ -59,6 +100,37 @@ const isOwnerAutomation = async (
 };
 
 /**
+ * Whether an unattended run is the requester's own top-level Channel run:
+ * started with `trigger === 'channel'` inside their private Channel topic, not
+ * a shared-agent visitor turn, an inbound webhook wake on that topic, a bot
+ * session or a child operation.
+ *
+ * A Channel run also answers what the requester never typed: another Agent's
+ * question, a relay, an answer brought back. The trigger and the topic are the
+ * same there, so the run counts only when its dispatcher recorded that the
+ * requester typed every request it answers.
+ */
+const isOwnerChannelRun = async (
+  ctx: Pick<ToolExecutionContext, 'agentShareVisitor' | 'botContext' | 'isSubAgent' | 'topicId'>,
+  run: ManagedCredentialPolicyRun,
+) => {
+  if (ctx.botContext || ctx.isSubAgent || ctx.agentShareVisitor) return false;
+  if (run.parentOperationId || run.trigger !== CHANNEL_TOPIC_TRIGGER) return false;
+  if (!readChannelRun(run.metadata)?.requesterAuthored) return false;
+  if (!run.topicId || ctx.topicId !== run.topicId) return false;
+
+  const topic = await new TopicModel(run.db, run.userId, run.workspaceId).findById(run.topicId);
+  return (
+    !!topic &&
+    topic.userId === run.userId &&
+    topic.trigger === CHANNEL_TOPIC_TRIGGER &&
+    !topic.senderId &&
+    !topic.metadata?.bot &&
+    !topic.metadata?.botCreator
+  );
+};
+
+/**
  * Whether the approval policy covers an `authorizeDeviceCredential` call that no
  * person approved on a card.
  *
@@ -67,23 +139,27 @@ const isOwnerAutomation = async (
  *   the call through; deriving it again keeps a call that reached the tool any
  *   other way from granting itself a credential.
  * - An unattended run carries no choice of the owner's, so it is covered only
- *   when it is the owner's own automation and their saved approval setting
- *   would have let the call through in a conversation.
+ *   when it is the owner's own automation or top-level Channel run and their
+ *   saved approval setting would have let the call through in a conversation.
+ * - A credential the requester attached to the message is covered for the run answering it,
+ *   attended or not: attaching it is the approval. It never reaches a sub-agent or a bot channel.
  */
 export const coveredByApprovalPolicy = async (
   ctx: Pick<
     ToolExecutionContext,
-    'botContext' | 'isSubAgent' | 'taskId' | 'userInterventionConfig'
+    | 'agentShareVisitor'
+    | 'botContext'
+    | 'isSubAgent'
+    | 'taskId'
+    | 'topicId'
+    | 'userInterventionConfig'
   >,
-  run: {
-    db: LobeChatDatabase;
-    metadata: Record<string, unknown> | null | undefined;
-    userId: string;
-    workspaceId?: string;
-  },
+  run: ManagedCredentialPolicyRun,
 ) => {
+  if (readChannelRun(run.metadata)?.requesterAuthored === false) return false;
+  if (!ctx.botContext && !ctx.isSubAgent && isAttached(run.metadata, run.key)) return true;
   const config = ctx.userInterventionConfig;
   if (config?.approvalMode !== 'headless') return ownerOptedIn(config);
-  if (!(await isOwnerAutomation(ctx, run))) return false;
+  if (!(await isOwnerAutomation(ctx, run)) && !(await isOwnerChannelRun(ctx, run))) return false;
   return ownerOptedIn(await resolveForegroundInterventionConfig(run.db, run.userId));
 };

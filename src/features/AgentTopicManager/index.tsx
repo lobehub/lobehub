@@ -17,6 +17,7 @@ import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
+import { useDensityTokens } from '@/styles/density';
 import { shinyTextStyles } from '@/styles/loading';
 import type { ChatTopic } from '@/types/topic';
 
@@ -56,6 +57,7 @@ const PAGE_SIZE = 30;
 
 const AgentTopicManager = memo(() => {
   const { t } = useTranslation('topic');
+  const tokens = useDensityTokens();
   const activeAgentId = useChatStore((s) => s.activeAgentId);
   const localDeviceIds = useLocalMachineDeviceIds();
   // Use the management page's dedicated SWR pipeline so the heavier
@@ -122,7 +124,7 @@ const AgentTopicManager = memo(() => {
     agentId: activeAgentId,
     pageSize: PAGE_SIZE,
     // Opt into the heavier card-detail columns (firstUserMessage,
-    // messageCount, cost, tokenUsage, description, trigger). Sidebar paths
+    // messageCount, cost, tokenUsage, description). Sidebar paths
     // omit this so their query stays cheap.
     withDetails: true,
   });
@@ -321,11 +323,11 @@ const AgentTopicManager = memo(() => {
           flexDirection: 'column',
           minWidth: 0,
           overflowY: 'auto',
-          padding: '20px 24px',
+          padding: `${tokens.space2xl}px ${tokens.pagePaddingInline}px`,
         }}
       >
         <Flexbox
-          gap={16}
+          gap={tokens.sectionGap}
           style={{
             marginInline: 'auto',
             maxWidth: 1440,

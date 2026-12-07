@@ -50,7 +50,7 @@ const TaskDetailAssignee = memo(() => {
           {assigneeAgentId ? (
             <>
               <AssigneeAvatar agentId={assigneeAgentId} size={16} />
-              <Text ellipsis style={{ minWidth: 0 }} weight={500}>
+              <Text ellipsis style={{ fontSize: 'inherit', minWidth: 0 }} weight={500}>
                 {assigneeMeta?.title}
               </Text>
               <HeterogeneousTag type={assigneeHeterogeneousType} />
@@ -58,7 +58,7 @@ const TaskDetailAssignee = memo(() => {
           ) : (
             <>
               <UnassignedAssigneeIcon kind={'agent'} size={16} />
-              <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+              <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                 {t('createTask.assignee')}
               </Text>
             </>

@@ -100,8 +100,10 @@ export const API_KEY_SCOPES = [
  * the namespaces they gate.
  *
  * - `acceptance:*` — the acceptance and verify surfaces
+ * - `artboard:*` — project artboards (boards, flows, choices and their comments)
  * - `bot:message` — sending and reading through the user's connected bots
  * - `device:read` — listing the user's devices, to pick one for a run
+ * - `emoji:write` — the user's own custom emojis
  * - `trace:read` — reading agent run traces
  *
  * All of them are for a device run's caller token (`HETERO_CALLER_SCOPES`).
@@ -109,8 +111,11 @@ export const API_KEY_SCOPES = [
 export const INTERNAL_API_KEY_SCOPES = [
   'acceptance:read',
   'acceptance:write',
+  'artboard:read',
+  'artboard:write',
   'bot:message',
   'device:read',
+  'emoji:write',
   'trace:read',
 ] as const;
 
@@ -120,8 +125,8 @@ export type ApiKeyScope =
 /**
  * The scopes of a device run's `caller:act` token, which acts as the user who
  * started the run (`oidcAuth`). Limited to the work an agent does through `lh`
- * — tasks, documents, files, acceptance, bot messages, picking a device and
- * reading traces — so the run cannot reach the account's
+ * — tasks, documents, files, acceptance, artboards, bot messages, custom
+ * emojis, picking a device and reading traces — so the run cannot reach the account's
  * high-risk surfaces: workspace ownership and lifecycle, billing, member and
  * role management, API keys, OAuth apps and account deletion all stay closed,
  * as for any restricted key. Widen it per namespace when an agent needs more.
@@ -129,9 +134,11 @@ export type ApiKeyScope =
 export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
   'acceptance:write',
   'agent:write',
+  'artboard:write',
   'bot:message',
   'chat:write',
   'device:read',
+  'emoji:write',
   'file:write',
   'knowledge:write',
   'model:invoke',
@@ -144,6 +151,23 @@ const API_KEY_SCOPE_SET: ReadonlySet<string> = new Set(API_KEY_SCOPES);
 
 export const isValidApiKeyScope = (scope: string): scope is ApiKeyScope =>
   API_KEY_SCOPE_SET.has(scope);
+
+/**
+ * An agent inbox key: what a hosted External Agent (one that runs on its own platform, with no
+ * machine of ours to run on) holds to take the runs queued for it and post their replies, as that
+ * one agent. Its only scope is `agent-inbox:<agentId>`, which `isValidApiKeyScope` rejects, so it
+ * is minted only by `agent.createInboxKey`. Both API key entry points accept it on the agent
+ * inbox endpoints alone (`/api/v1/agent/inbox`); tRPC refuses it outright.
+ */
+export const AGENT_INBOX_SCOPE_PREFIX = 'agent-inbox:';
+
+export const agentInboxScope = (agentId: string) => `${AGENT_INBOX_SCOPE_PREFIX}${agentId}`;
+
+/** The agent an inbox key speaks for, or `undefined` for every other key. */
+export const resolveAgentInboxAgentId = (scopes?: string[] | null): string | undefined => {
+  const scope = scopes?.find((s) => s.startsWith(AGENT_INBOX_SCOPE_PREFIX));
+  return scope ? scope.slice(AGENT_INBOX_SCOPE_PREFIX.length) || undefined : undefined;
+};
 
 /**
  * `NULL` (legacy key) and `['*']` both mean full access.
@@ -283,6 +307,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   agentDocument: rw('knowledge:read', 'knowledge:write'),
   agentEval: 'blocked',
   agentEvalExternal: 'blocked',
+  // the owner's inbox page lists the agent's inbox keys beside its queued runs; keys are
+  // managed like `apiKey`, so restricted API keys must not read them (the agent itself uses
+  // the REST inbox, `/api/v1/agent/inbox`)
+  agentInbox: 'blocked',
   agentLabel: rw('agent:read', 'agent:write'),
   agentNotify: rw('agent:read', 'agent:write'),
   agentQuota: rw('agent:read', null),
@@ -311,7 +339,10 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // `auth.getScope` only reports which scope the presented credential runs
   // under, so any key — however narrow — can tell where its calls land
   auth: 'open',
-  artboard: 'blocked',
+  // `artboard:*` is internal, so restricted keys stay out; a device run's caller
+  // token drives artboards through `lh artboard`, publishing included (the
+  // router still requires a workspace member for it)
+  artboard: rw('artboard:read', 'artboard:write'),
   artifactShare: rw('chat:read', null),
   // decrypts stored bot/messenger credentials and calls external channel APIs.
   // `bot:message` is internal, so restricted keys stay blocked
@@ -320,8 +351,9 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // publish opens a public site from stored files; no key-based client drives canvases
   canvas: 'blocked',
   changelog: 'open',
-  // Sending wakes Agent runs on members' devices; no key-based client drives Channels yet
-  channel: 'blocked',
+  // Sending wakes Agent runs on members' devices; no key-based client drives Channels yet.
+  // Only `channel.emoji.*` is granted, in TRPC_PROCEDURE_SCOPE_GRANTS
+  channel: rw(null, null),
   // the address book sends and accepts contact requests and grants access to shared Agents
   contact: 'blocked',
   chunk: rw('knowledge:read', 'knowledge:write'),
@@ -375,6 +407,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   knowledgeBase: rw('knowledge:read', 'knowledge:write'),
   // Linear OAuth connections hold workspace tokens and are managed from Settings
   linear: 'blocked',
+  // Public posts only; nothing of the user's.
+  linkPreview: 'open',
   llmGenerationTracing: 'blocked',
   market: rw('agent:read', 'agent:write'),
   // tool execution inside a chat run
@@ -595,6 +629,16 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
  * narrow and only for procedures that enforce their own authorization.
  */
 export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
+  // the caller's own custom emojis, for `lh emoji`; `emoji:write` is internal,
+  // so restricted keys stay blocked
+  'channel.emoji.create': 'emoji:write',
+  'channel.emoji.createBatch': 'emoji:write',
+  'channel.emoji.createPack': 'emoji:write',
+  'channel.emoji.favorites': 'emoji:write',
+  'channel.emoji.packs': 'emoji:write',
+  'channel.emoji.remove': 'emoji:write',
+  'channel.emoji.resolve': 'emoji:write',
+  'channel.emoji.save': 'emoji:write',
   // picking a device for `lh agent run --device`; `device:read` is internal,
   // so restricted keys stay blocked
   'device.listDevices': 'device:read',

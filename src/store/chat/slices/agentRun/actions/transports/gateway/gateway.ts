@@ -13,6 +13,7 @@ import {
   type OperationClientOptions,
   type ToolResultPayload,
 } from '@lobechat/agent-gateway-client';
+import { AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT } from '@lobechat/const';
 import type {
   ChatTopic,
   ChatTopicStatus,
@@ -69,8 +70,10 @@ import {
   markGatewayMuxUnavailable,
 } from './muxRegistry';
 import { flagQueuedMessagesOnRunStart, syncQueuedMessagesFlag } from './queuedMessagesFlag';
+import { watchQuietRun } from './quietRunWatch';
 import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMetadata';
 import { isCompletedRuntimeEnd } from './runtimeEndReason';
+import { handoffCreatedTopic } from './seedNewTopicMessages';
 import * as serverSteerQueue from './serverSteerQueue';
 import { isRunOverByMarker } from './silentEndMarker';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
@@ -598,6 +601,7 @@ export class GatewayActionImpl {
     // treat as this op's to preserve prior behavior).
     client.on('agent_event', (event) => {
       if (superseded) return;
+      quietRun.kick();
       const isOwnOp = !event.operationId || event.operationId === operationId;
       // Same rule the transport ends the session by: a parked LLM call's error
       // is not the run's end.
@@ -659,29 +663,24 @@ export class GatewayActionImpl {
       this.internal_cleanupGatewayConnection(operationId);
     };
 
-    // Reconcile a stream that ended without the run's terminal frame.
+    // Reconcile a stream that ended (or went quiet) without the run's terminal frame.
     //
-    // A terminal agent event has already told the shared run lifecycle to complete
-    // the op, and a session we already fired for has nothing left to settle — both
-    // bail. Otherwise the transport cannot read the end: the socket may merely have
-    // dropped (a reconnect finishes the run), or the run may already be over with
-    // its terminal lost (a hibernated DO buffer, a resumed op that never replied
-    // with its status). Guessing "over" here would settle live runs, and treating
-    // it as "still running" left the local operation stuck `running` forever — the
-    // input stop button never cleared and the status tray kept counting, with
-    // nothing on the server able to repair it because its own marker was already
-    // gone. So defer to the caller, which reads the server's reservation of the
-    // topic and retires the run only once the server proves it ended, through the
-    // terminal-missing `onSessionComplete`.
+    // A terminal agent event or an already fired session has nothing left to
+    // settle. Otherwise the transport cannot read the end: the socket may merely
+    // have dropped (a reconnect finishes the run), or the run may be over with its
+    // terminal lost (a hibernated DO buffer, a dropped push, a resumed op that
+    // never replied). Guessing "over" would settle live runs; assuming "running"
+    // left the op stuck forever (stop button, status tray). So defer to the
+    // caller, which reads the server's reservation of the topic and retires the
+    // run only once the server proves it ended, via the terminal-missing
+    // `onSessionComplete`.
     //
-    // Retiring also tears the transport down, in the same order
-    // `disconnectFromGateway` uses: `internal_cleanupGatewayConnection` only drops
-    // store state, so without the `disconnect()` the discarded handle left a v1
-    // reconnect timer opening sockets and a mux operation still subscribed for a
-    // run nobody will ever read. It also keeps a finished run from reading as
-    // `connecting`/`reconnecting` — `reconnectToGatewayOperation` skips any status
-    // other than `disconnected`. Completion is fired first so the `disconnected`
-    // the teardown provokes is a no-op.
+    // Retiring also tears the transport down, in `disconnectFromGateway`'s order:
+    // `internal_cleanupGatewayConnection` only drops store state, so without the
+    // `disconnect()` a v1 reconnect timer kept opening sockets and a mux op stayed
+    // subscribed, and the run read as `connecting`/`reconnecting` (which
+    // `reconnectToGatewayOperation` skips). Completion fires first so the
+    // `disconnected` the teardown provokes is a no-op.
     const reconcileSilentEnd = (): void => {
       if (superseded || receivedTerminalEvent || sessionCompleted) return;
       if (!onSilentEnd || silentEndReconciling) return;
@@ -746,19 +745,22 @@ export class GatewayActionImpl {
       reconcileSilentEnd();
     });
 
-    // `disconnected` is NOT the signal an unintentional loss produces, so hooking
-    // it alone left the reconcile unreachable for the very cases it targets:
-    // v1 takes its `reconnecting` branch on a socket close
-    // (`packages/agent-gateway-client/src/client.ts`), and the mux only broadcasts
-    // a per-op `status_changed` / `reconnecting` while it backs off
-    // (`packages/agent-gateway-client/src/mux/GatewayMuxClient.ts`). A per-op
-    // `disconnected` instead follows terminal completion, auth failure or an
-    // explicit unsubscribe. Ride the loss signals the transports actually emit;
-    // the backoff retries re-check, so a drop that reconnects reads a row still
-    // naming this run and keeps waiting.
+    // `disconnected` is NOT the signal an unintentional loss produces: v1 takes
+    // its `reconnecting` branch on a socket close and the mux only broadcasts a
+    // per-op `status_changed` / `reconnecting` while it backs off
+    // (`packages/agent-gateway-client`). A per-op `disconnected` follows terminal
+    // completion, auth failure or an explicit unsubscribe. Ride the loss signals
+    // the transports emit (a drop that reconnects reads a row still naming this
+    // run and keeps waiting), and `watchQuietRun` for an open socket gone quiet.
     client.on('reconnecting', () => reconcileSilentEnd());
     client.on('status_changed', (status) => {
       if (status === 'disconnected') reconcileSilentEnd();
+    });
+    const quietRun = watchQuietRun(() => {
+      if (superseded || sessionCompleted || receivedTerminalEvent) return false;
+      if (this.#get().gatewayConnections[operationId]?.client !== client) return false;
+      reconcileSilentEnd();
+      return true;
     });
 
     // Handle auth failures — server-side terminal: the op no longer exists on
@@ -1032,19 +1034,33 @@ export class GatewayActionImpl {
       console.error('[Gateway] onMessageAccepted callback failed:', error);
     }
 
+    // Keep execution identity separate from the conversation bucket that owns
+    // the streamed messages, and pivot `thread_..._new` onto the persisted thread.
+    const resolveThread = <T extends ConversationContext>(context: T): T =>
+      result.createdThreadId
+        ? { ...context, isNew: false, threadId: result.createdThreadId }
+        : context;
+    const resolvedExecutionContext = resolveThread({
+      ...executionContext,
+      topicId: result.topicId,
+    });
+    const resolvedMessageContext = resolveThread({ ...messageContext, topicId: result.topicId });
+    this.#get().moveVoiceMessages(messageContext, resolvedMessageContext);
+
     if (isCreateNewTopic && result.topicId) {
-      try {
-        await onTopicCreated?.(result.topicId);
-      } catch (error) {
-        console.error('[Gateway] onTopicCreated callback failed:', error);
-      }
+      await handoffCreatedTopic(this.#get, {
+        clientIds,
+        onTopicCreated,
+        parentOperationId,
+        resolvedMessageContext,
+        result,
+        sourceContext: messageContext,
+      });
     }
 
     let hasInterruptedAfterPersistence = false;
-    // Owner-scoped late interrupt, resolved to whether the server confirmed it.
     let lateInterruptConfirmed: Promise<boolean> | undefined;
-    // The fire-and-forget sidebar refetch below; it may install the server's
-    // `running` row after the interrupt has already been confirmed.
+    // The fire-and-forget sidebar refetch below may install a `running` row after stop settles.
     let topicRefresh: Promise<void> | undefined;
     const interruptIfCancelledAfterPersistence = () => {
       if (!abortSignal?.aborted) return false;
@@ -1077,22 +1093,6 @@ export class GatewayActionImpl {
       return true;
     };
     let cancelledAfterPersistence = interruptIfCancelledAfterPersistence();
-
-    // Keep execution identity separate from the conversation bucket that owns
-    // the streamed messages. They differ for callAgent/sub-agent runs.
-    // Pivot the optimistic `thread_..._new` bucket onto the persisted thread the
-    // server just created: with `threadId` set, `messageMapKey` ignores `isNew`
-    // and both contexts resolve to the real thread key.
-    const resolveThread = <T extends ConversationContext>(context: T): T =>
-      result.createdThreadId
-        ? { ...context, isNew: false, threadId: result.createdThreadId }
-        : context;
-    const resolvedExecutionContext = resolveThread({
-      ...executionContext,
-      topicId: result.topicId,
-    });
-    const resolvedMessageContext = resolveThread({ ...messageContext, topicId: result.topicId });
-    this.#get().moveVoiceMessages(messageContext, resolvedMessageContext);
 
     if (precreatedResult) {
       // V2 resolves the intervention before returning this continuation. Apply
@@ -1987,21 +1987,19 @@ export class GatewayActionImpl {
     // transport is torn down, so no later loss signal ever retries.
 
     // A share visitor cannot read the creator-owned topic through the owner-scoped
-    // `topicService` — `topic.getTopicDetail` resolves with `findOwnTopicById`, so
-    // a visitor's read fails and reconciliation would always return false, leaving
-    // a terminal-less share run stuck. Read the visitor's own topic through the
-    // share-authorized list instead: it is the same read the share surface already
-    // hands `useGatewayReconnect`, carrying the sanitized `runningOperation`
-    // projection. That projection has no `childOperations` (they describe
-    // creator-side dispatch a visitor must not see), so a marker naming a
-    // different operation is not proof THIS run ended — keep waiting rather than
-    // risk retiring a live run.
+    // `topicService` (`findOwnTopicById` fails), which left a terminal-less share
+    // run stuck. Read the visitor's own topic through the share-authorized list
+    // the share surface hands `useGatewayReconnect`. Its sanitized
+    // `runningOperation` has no `childOperations` (creator-side dispatch), so a
+    // marker naming another operation is not proof THIS run ended. The list is
+    // capped and newest-updated first, so a topic missing from a full page is no
+    // proof either: keep waiting rather than retire a live run.
     if (agentShareId) {
       try {
-        const topics = await shareChatService.getTopics(agentShareId);
-        // The row is gone, or the share-authorized projection names no run on the
-        // topic: both prove this run is over.
-        return !topics?.find((topic) => topic.id === topicId)?.runningOperation;
+        const topics = (await shareChatService.getTopics(agentShareId)) ?? [];
+        const topic = topics.find((item) => item.id === topicId);
+        if (!topic) return topics.length < AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT;
+        return !topic.runningOperation;
       } catch (error) {
         console.error('[Gateway] Silent-end share topic read failed:', error);
         return false;

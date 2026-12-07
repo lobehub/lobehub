@@ -56,7 +56,7 @@ describe('tokenCounter', () => {
   describe('shouldCompress', () => {
     // Regression: Attachments are previewed instead of triggering
     // compression, which would drop their content from older messages.
-    it('previews older attachments instead of compressing for attachment text', () => {
+    it('previews attachments instead of compressing for attachment text', () => {
       const paper = 'Salt gland development in Limonium bicolor. '.repeat(2000);
       const fileItem = { fileType: 'application/pdf', name: 'paper.pdf', size: paper.length };
       const messages = ['old', 'mid', 'new'].map((id) =>
@@ -71,7 +71,7 @@ describe('tokenCounter', () => {
       const result = shouldCompress(messages, { maxWindowToken: 64_000 });
 
       expect(result.needsCompression).toBe(false);
-      expect(result.attachmentPreviewFileIds.sort()).toEqual(['file-mid', 'file-old']);
+      expect(result.attachmentPreviewFileIds.sort()).toEqual(['file-mid', 'file-new', 'file-old']);
     });
 
     it('should return needsCompression=false when under threshold', () => {
@@ -182,6 +182,116 @@ describe('tokenCounter', () => {
 
       expect(withTools.needsCompression).toBe(true);
       expect(withTools.currentTokenCount).toBeGreaterThan(withoutTools.currentTokenCount);
+    });
+
+    it('should NOT trigger compression when only a single oversized user message exceeds threshold', () => {
+      // Single user prompt larger than the 100k threshold (200k * 0.5)
+      const hugeUser = mkMsg({ content: 'error log line '.repeat(40_000), id: 'u1', role: 'user' });
+
+      const result = shouldCompress([hugeUser], { driftMultiplier: 1, maxWindowToken: 200_000 });
+
+      expect(result.currentTokenCount).toBeGreaterThan(100_000);
+      expect(result.needsCompression).toBe(false);
+    });
+
+    it('should NOT re-compress on every small tool turn after an oversized user message until compressible delta meets threshold', () => {
+      // Threshold = 100k (200k * 0.5), minCompressibleTokens = max(15k, 8k) = 15k
+      const hugeUser = mkMsg({ content: 'error log line '.repeat(40_000), id: 'u1', role: 'user' });
+      const smallAssistant = mkMsg({
+        id: 'a1',
+        metadata: { usage: { totalOutputTokens: 1_000 } as any } as any,
+        role: 'assistant',
+      });
+      const smallTool = mkMsg({ content: 'ok '.repeat(500), id: 't1', role: 'tool' });
+
+      const smallDelta = shouldCompress([hugeUser, smallAssistant, smallTool], {
+        driftMultiplier: 1,
+        maxWindowToken: 200_000,
+      });
+      expect(smallDelta.currentTokenCount).toBeGreaterThan(100_000);
+      expect(smallDelta.needsCompression).toBe(false);
+
+      // Once compressible history accumulates >= 15k tokens, compression fires normally
+      const bigAssistant = mkMsg({
+        id: 'a2',
+        metadata: { usage: { totalOutputTokens: 16_000 } as any } as any,
+        role: 'assistant',
+      });
+      const enoughDelta = shouldCompress([hugeUser, smallAssistant, smallTool, bigAssistant], {
+        driftMultiplier: 1,
+        maxWindowToken: 200_000,
+      });
+      expect(enoughDelta.needsCompression).toBe(true);
+    });
+
+    it('should NOT treat a single existing compressedGroup plus oversized user message as compressible delta', () => {
+      const existingSummary = mkMsg({
+        content: 'summary '.repeat(5_000),
+        id: 'cg1',
+        role: 'compressedGroup',
+      });
+      const hugeUser = mkMsg({ content: 'error log line '.repeat(40_000), id: 'u1', role: 'user' });
+      const smallAssistant = mkMsg({
+        id: 'a1',
+        metadata: { usage: { totalOutputTokens: 2_000 } as any } as any,
+        role: 'assistant',
+      });
+
+      const result = shouldCompress([existingSummary, hugeUser, smallAssistant], {
+        driftMultiplier: 1,
+        maxWindowToken: 200_000,
+        thresholdRatio: 0.65,
+      });
+      expect(result.currentTokenCount).toBeGreaterThan(130_000);
+      expect(result.needsCompression).toBe(false);
+    });
+
+    it('should NOT trigger compression when oversized tool definitions alone push tiny history over threshold', () => {
+      const hugeTool = {
+        function: {
+          description: 'x'.repeat(700_000),
+          name: 'huge_mcp_tool',
+          parameters: { properties: {}, type: 'object' },
+        },
+        type: 'function',
+      };
+      const messages = [
+        mkMsg({ content: 'hi', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 1_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompress(messages, {
+        driftMultiplier: 1,
+        maxWindowToken: 200_000,
+        tools: [hugeTool],
+      });
+      expect(result.currentTokenCount).toBeGreaterThan(100_000);
+      expect(result.needsCompression).toBe(false);
+    });
+
+    it('should still allow compressing multiple existing compressedGroups when they exceed the compressible floor', () => {
+      const cg1 = mkMsg({
+        content: 'old summary '.repeat(5_000),
+        id: 'cg1',
+        role: 'compressedGroup',
+      });
+      const cg2 = mkMsg({
+        content: 'newer summary '.repeat(5_000),
+        id: 'cg2',
+        role: 'compressedGroup',
+      });
+      const user = mkMsg({ content: 'continue', id: 'u1', role: 'user' });
+
+      const result = shouldCompress([cg1, cg2, user], {
+        driftMultiplier: 1,
+        maxWindowToken: 30_000,
+        thresholdRatio: 0.5,
+      });
+      expect(result.needsCompression).toBe(true);
     });
   });
 });

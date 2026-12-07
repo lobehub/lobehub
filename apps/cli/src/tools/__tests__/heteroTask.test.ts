@@ -189,6 +189,29 @@ describe.each(['openclaw', 'hermes'] as const)('runHeteroTask (%s) identity', (a
     expect(env.LOBEHUB_ASSISTANT_MESSAGE_ID).toBeUndefined();
     expect(env.LOBEHUB_TASK_ID).toBeUndefined();
   });
+
+  it("signs the agent in with its run's own token, never an inherited one", async () => {
+    vi.stubEnv('LOBEHUB_JWT', 'owner-session-jwt');
+
+    await runHeteroTask({
+      agentType,
+      operationId: 'operation-current',
+      prompt: 'hello',
+      runToken: 'run-scoped-jwt',
+      taskId: 'device-task-current',
+      topicId: 'topic-current',
+    });
+    expect(spawnMock.mock.calls[0][2].env.LOBEHUB_JWT).toBe('run-scoped-jwt');
+    spawnMock.mockClear();
+    await runHeteroTask({
+      agentType,
+      operationId: 'operation-older-server',
+      prompt: 'hello',
+      taskId: 'device-task-older-server',
+      topicId: 'topic-other',
+    });
+    expect(spawnMock.mock.calls[0][2].env.LOBEHUB_JWT).toBeUndefined();
+  });
 });
 
 describe('runHeteroTask (openclaw)', () => {

@@ -52,7 +52,7 @@ const showMessageUsage = (s: UserStore) =>
   false;
 const fontAntialiasing = (s: UserStore) => generalConfig(s).fontAntialiasing ?? true;
 const interfaceDensity = (s: UserStore): InterfaceDensity =>
-  generalConfig(s).interfaceDensity ?? 'loose';
+  generalConfig(s).interfaceDensity ?? 'compact';
 /** The setting is a boolean: either the live tool list is open or it is a
  *  summary row. "Open" means the full list — the height-capped middle level
  *  just hid part of what the user asked to see. */

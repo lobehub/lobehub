@@ -1,4 +1,5 @@
 export { default as ConfigAction } from './ConfigAction';
+export { useGenerationModelAction } from './generationDensity';
 export { default as GenerationInvalidAPIKey } from './GenerationInvalidAPIKey';
 export { default as GenerationMediaModeSegment } from './GenerationMediaModeSegment';
 export { default as GenerationModelNotice } from './GenerationModelNotice';

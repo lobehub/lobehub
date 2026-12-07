@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
 import LibraryCover, { libraryCoverOf } from '@/features/LibraryCover';
+import { useDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 import type { KnowledgeBaseItem } from '@/types/knowledgeBase';
 
@@ -38,7 +39,7 @@ export const libraryCardStyles = stylex.create({
     gap: '8px',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: '196px',
+    minHeight: `calc(172px + 2 * ${densityTokens['--lobe-density-space-base']})`,
     borderWidth: '1px',
     borderStyle: 'dashed',
     borderColor: { 'default': cssVar.colorBorder, ':hover': cssVar.colorTextQuaternary },
@@ -85,11 +86,17 @@ interface LibraryCardProps {
 /** A library as a cover card: cover, name, description, visibility and last update. */
 export const LibraryCard = memo<LibraryCardProps>(({ library, onOpen }) => {
   const { t } = useTranslation('file');
+  const { tokens } = useDensity();
 
   return (
     <button type={'button'} {...stylex.props(styles.card)} onClick={() => onOpen(library.id)}>
       <LibraryCover cover={libraryCoverOf(library.settings)} height={88} seed={library.id} />
-      <Flexbox gap={6} paddingBlock={12} paddingInline={14} width={'100%'}>
+      <Flexbox
+        gap={6}
+        paddingBlock={tokens.spaceBase}
+        paddingInline={tokens.spaceLg}
+        width={'100%'}
+      >
         <Flexbox horizontal align={'center'} gap={6}>
           <LibraryStatusIcon
             memberRestricted={(library as { memberRestricted?: boolean }).memberRestricted}

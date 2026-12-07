@@ -486,6 +486,7 @@ const SkillList = memo<SkillListProps>(
         const brokenAccounts = countAccountsNeedingReauth(c.links);
         return (
           <McpSkillItem
+            avatar={typeof c.metadata?.avatar === 'string' ? c.metadata.avatar : undefined}
             identifier={c.identifier}
             isSelected={selectedIdentifier === c.identifier}
             key={c.id}

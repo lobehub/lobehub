@@ -347,6 +347,26 @@ describe('AiAgentService.execAgent - agent plugin entries (on / off / disabled)'
     expect(disabledPluginIdsArg()).not.toContain('plugin-c');
   });
 
+  it('keeps a legacy custom plugin out until the agent turns it on', async () => {
+    mockPluginQuery.mockResolvedValue([
+      pluginManifest('plugin-a'),
+      { ...pluginManifest('custom-a'), type: 'customPlugin' },
+      { ...pluginManifest('custom-b'), type: 'customPlugin' },
+    ]);
+    mockGetAgentConfig.mockResolvedValue({
+      chatConfig: {},
+      id: 'agent-1',
+      model: 'gpt-4',
+      plugins: [{ identifier: 'custom-b', mode: 'auto' }],
+      provider: 'openai',
+      systemRole: 'You are a helper',
+    });
+
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+    expect(installedPluginsArg().map((p) => p.identifier)).toEqual(['plugin-a', 'custom-b']);
+  });
+
   it('keeps unlisted installed plugins discoverable alongside legacy string entries', async () => {
     mockGetAgentConfig.mockResolvedValue({
       chatConfig: {},

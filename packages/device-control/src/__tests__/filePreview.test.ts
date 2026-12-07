@@ -215,6 +215,41 @@ describe('defaultReadExternalAssetForPublish', () => {
 
     expect(result).toEqual({ error: 'File is too large to publish', success: false });
   });
+
+  it('refuses a file over the caller’s lower limit before reading it', async () => {
+    const file = path.join(outside, 'export.bin');
+    await writeFile(file, '');
+    await truncate(file, 21);
+
+    expect(
+      await defaultReadExternalAssetForPublish({
+        maxBytes: 20,
+        path: file,
+        workingDirectory: root,
+      }),
+    ).toEqual({ error: 'File is too large to publish', success: false });
+    expect(
+      await defaultReadExternalAssetForPublish({
+        maxBytes: 21,
+        path: file,
+        workingDirectory: root,
+      }),
+    ).toMatchObject({ success: true });
+  });
+
+  it('never lets a caller raise the publish limit', async () => {
+    const huge = path.join(outside, 'huge.bin');
+    await writeFile(huge, '');
+    await truncate(huge, EXTERNAL_PUBLISH_ASSET_MAX_BYTES + 1);
+
+    const result = await defaultReadExternalAssetForPublish({
+      maxBytes: EXTERNAL_PUBLISH_ASSET_MAX_BYTES * 2,
+      path: huge,
+      workingDirectory: root,
+    });
+
+    expect(result).toEqual({ error: 'File is too large to publish', success: false });
+  });
 });
 
 describe('defaultCopyAssetForPublish', () => {

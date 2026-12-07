@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   createOperationMetadata: vi.fn(),
   dispatchAgentRun: vi.fn(),
   executeToolCall: vi.fn(),
+  mergeOperationMetadata: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
   planDeviceRouting: vi.fn(),
   poolSchedule: vi.fn(),
@@ -63,6 +64,12 @@ vi.mock('@/server/services/heterogeneousAgent', () => ({
 vi.mock('@/libs/trpc/utils/internalJwt', () => ({
   signHeteroOperationJWT: mocks.signHeteroOperationJWT,
   signUserJWT: mocks.signUserJWT,
+}));
+
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: class {
+    mergeMetadata = mocks.mergeOperationMetadata;
+  },
 }));
 
 vi.mock('@/server/modules/AgentRuntime/factory', () => ({
@@ -138,7 +145,10 @@ const createDeps = (overrides: Partial<HeteroDispatchDeps> = {}) => {
     bindTopicWorkingDirectory: vi.fn().mockResolvedValue(undefined),
     db: {} as any,
     getMarketService: vi.fn().mockRejectedValue(new Error('market unavailable')),
-    messageModel: { query: vi.fn().mockResolvedValue([]) } as any,
+    messageModel: {
+      query: vi.fn().mockResolvedValue([]),
+      updateMetadata: vi.fn().mockResolvedValue(undefined),
+    } as any,
     resolveDeviceWorkspaceId: vi.fn().mockResolvedValue(undefined),
     topicModel: topicModel as any,
     userId: 'user-1',
@@ -475,10 +485,19 @@ describe('dispatchHeteroAgent — external agents', () => {
       operationId: result.operationId,
       platformAgentId: 'platform-agent',
       prompt: 'hello',
+      // The run's own identity on the device, scoped to posting its reply.
+      runToken: 'op-jwt',
       taskId: result.operationId,
       topicId: 'topic-1',
       workspaceId: 'ws-1',
     });
+    expect(mocks.signHeteroOperationJWT).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capabilities: ['agent:notify'],
+        deviceId: 'dev-1',
+        operationId: result.operationId,
+      }),
+    );
     expect(topicModel.updateMetadata).toHaveBeenCalledWith(
       'topic-1',
       expect.objectContaining({
@@ -498,6 +517,59 @@ describe('dispatchHeteroAgent — external agents', () => {
       success: true,
       token: 'user-jwt',
     });
+  });
+});
+
+describe('dispatchHeteroAgent — hosted external agents', () => {
+  const hostedConfig = {
+    heterogeneousProvider: { delivery: 'inbox', externalAgentId: 'dot', type: 'external' },
+  };
+
+  it('queues the run in the agent inbox instead of reaching any device', async () => {
+    mocks.mergeOperationMetadata.mockResolvedValue(true);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(
+      deps,
+      // No device, and a sender who may not use one: nothing here runs on a device.
+      createCtx(hostedConfig, { canUseDevice: false }),
+      createInput('external'),
+    );
+
+    expect(mocks.mergeOperationMetadata).toHaveBeenCalledWith(result.operationId, {
+      externalInbox: {
+        channel: false,
+        prompt: 'hello',
+        queuedAt: expect.any(String),
+        state: 'pending',
+      },
+    });
+    // The reply is written to this placeholder; it carries the run's id like a device run's turns.
+    expect(deps.messageModel.updateMetadata).toHaveBeenCalledWith('asst-1', {
+      operationId: result.operationId,
+    });
+    expect(mocks.executeToolCall).not.toHaveBeenCalled();
+    expect(mocks.publishAgentRuntimeInit).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ heteroType: 'external', status: 'created', success: true });
+  });
+
+  it('fails the run when it cannot be queued', async () => {
+    mocks.mergeOperationMetadata.mockResolvedValue(false);
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(
+      deps,
+      createCtx(hostedConfig),
+      createInput('external'),
+    );
+
+    expect(result).toStrictEqual(
+      errorResult({
+        error: 'Agent inbox unavailable',
+        message: 'Hosted external agent queue failed',
+      }),
+    );
+    expect(mocks.executeToolCall).not.toHaveBeenCalled();
   });
 });
 

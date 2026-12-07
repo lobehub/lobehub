@@ -91,6 +91,8 @@ export interface QueryMessagesOptions {
    * Skip the Work-summary assembly (see `QueryMessageParams.skipWorks`).
    */
   skipWorks?: boolean;
+  /** See `QueryMessageParams.stableHeadChunkSize`. */
+  stableHeadChunkSize?: number;
   timing?: ModelTimingContext;
   /**
    * Topic ID for MessageGroup aggregation queries

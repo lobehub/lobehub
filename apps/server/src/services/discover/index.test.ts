@@ -85,7 +85,7 @@ vi.mock('@/config/modelProviders', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...(actual as any),
-    DEFAULT_MODEL_PROVIDER_LIST: [
+    getDefaultModelProviderList: () => [
       {
         id: 'openai',
         name: 'OpenAI',

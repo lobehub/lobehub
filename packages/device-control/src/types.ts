@@ -204,6 +204,12 @@ export interface CopyAssetForPublishResult {
 }
 
 export interface ExternalAssetForPublishParams {
+  /**
+   * Refuse a larger file before reading it, so a caller with a lower limit
+   * (a 20 MiB export) does not pull the bytes over the gateway only to drop
+   * them. Never raises the publish ceiling. Older clients ignore it.
+   */
+  maxBytes?: number;
   path: string;
   workingDirectory: string;
 }

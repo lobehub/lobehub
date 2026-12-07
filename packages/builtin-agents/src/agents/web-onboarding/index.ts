@@ -6,7 +6,7 @@ import { BUILTIN_AGENT_SLUGS } from '../../types';
 
 /**
  * Owner of the personal onboarding topic. Onboarding never chats with it: the
- * row exists so the topic has an agent until `finishOnboarding` moves it to the inbox.
+ * row exists so the metadata topic has a virtual agent owner outside the inbox.
  */
 export const WEB_ONBOARDING: BuiltinAgentDefinition = {
   avatar: DEFAULT_INBOX_AVATAR,

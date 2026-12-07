@@ -17,6 +17,7 @@ import { useParams } from 'react-router';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { runSelectors, useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 
 import { createBatchResumeModal } from './features/BatchResumeModal';
@@ -41,8 +42,8 @@ const styles = createStaticStyles(({ css }) => ({
   panelBody: css`
     display: flex;
     flex-direction: column;
-    gap: 20px;
-    padding: 20px;
+    gap: ${densityVars.space2xl};
+    padding: ${densityVars.space2xl};
   `,
   panelHeader: css`
     display: flex;
@@ -51,7 +52,7 @@ const styles = createStaticStyles(({ css }) => ({
     justify-content: space-between;
 
     padding-block: ${densityVars.contentGap};
-    padding-inline: 20px;
+    padding-inline: ${densityVars.space2xl};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   panelLabel: css`
@@ -65,7 +66,7 @@ const styles = createStaticStyles(({ css }) => ({
     justify-content: center;
 
     min-height: 430px;
-    padding: 20px;
+    padding: ${densityVars.space2xl};
   `,
 }));
 
@@ -82,6 +83,7 @@ const RunDetail = memo(() => {
   const runResults = useEvalStore(runSelectors.getRunResultsById(runId!));
   const isActive = useEvalStore(runSelectors.isRunActive(runId!));
   const [retrying, setRetrying] = useState(false);
+  const { tokens } = useDensity();
 
   const pollingConfig = { refreshInterval: isActive ? POLLING_INTERVAL : 0 };
 
@@ -121,7 +123,11 @@ const RunDetail = memo(() => {
       onRetry={() => void revalidate()}
     >
       {runDetail && (
-        <Flexbox gap={24} padding={24} style={{ margin: '0 auto', maxWidth: 1440, width: '100%' }}>
+        <Flexbox
+          gap={tokens.space3xl}
+          padding={tokens.space3xl}
+          style={{ margin: '0 auto', maxWidth: 1440, width: '100%' }}
+        >
           <RunHeader
             benchmarkId={benchmarkId!}
             hideStart={runDetail.status === 'idle'}

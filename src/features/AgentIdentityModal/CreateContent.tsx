@@ -4,7 +4,7 @@ import { ClaudeCode, Codex, HermesAgent } from '@lobehub/icons';
 import { Button, Divider, Flexbox, Icon, Text, useModalContext } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ChevronRightIcon } from 'lucide-react';
+import { ChevronRightIcon, CloudIcon, ServerIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,6 +15,8 @@ import { ConnectAgentContent } from '@/features/ConnectAgent';
 import CreateVisibilityField, { useCreateVisibility } from '@/features/CreateVisibilityField';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
+import { useDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import DeviceField from './DeviceField';
 import IdentityFields from './IdentityFields';
@@ -25,6 +27,33 @@ import {
 } from './useCreateAgentIdentityForm';
 
 const styles = stylex.create({
+  boundDeviceCard: {
+    alignItems: 'center',
+    backgroundColor: cssVar.colorFillQuaternary,
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    borderStyle: 'solid',
+    borderWidth: 1,
+    columnGap: densityTokens['--lobe-density-space-base'],
+    display: 'flex',
+    paddingBlock: densityTokens['--lobe-density-space-md'],
+    paddingInline: densityTokens['--lobe-density-space-base'],
+  },
+  boundDeviceIcon: {
+    alignItems: 'center',
+    backgroundColor: cssVar.colorFillSecondary,
+    borderRadius: cssVar.borderRadius,
+    color: cssVar.colorText,
+    display: 'flex',
+    flexShrink: 0,
+    height: 32,
+    justifyContent: 'center',
+    width: 32,
+  },
+  boundDeviceIconCloud: {
+    backgroundColor: cssVar.colorInfoBg,
+    color: cssVar.colorInfoText,
+  },
   draftBar: {
     alignItems: 'center',
     backgroundColor: cssVar.colorFillQuaternary,
@@ -55,11 +84,11 @@ const styles = stylex.create({
     borderStyle: 'none',
     borderWidth: 0,
     color: cssVar.colorText,
-    columnGap: 12,
+    columnGap: densityTokens['--lobe-density-space-base'],
     cursor: 'pointer',
     display: 'flex',
-    paddingBlock: 10,
-    paddingInline: 12,
+    paddingBlock: densityTokens['--lobe-density-space-md'],
+    paddingInline: densityTokens['--lobe-density-space-base'],
     textAlign: 'start',
     width: '100%',
   },
@@ -87,18 +116,36 @@ const runtimeBrands = [ClaudeCode, Codex, HermesAgent];
 
 /** Create directly, or choose an installed runtime on the user's own machine. */
 const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
-  ({ groupId, onCreated, onModeChange, visibility }) => {
+  ({ boundDevice, groupId, onCreated, onModeChange, visibility }) => {
     const { t } = useTranslation(['setting', 'common']);
     const { close } = useModalContext();
     const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
+    const { compact, tokens } = useDensity();
+    const avatarSize = compact ? 52 : 60;
     // `visibility` is only the starting point; in a workspace the user sees and
-    // can change who the agent is for before it exists.
-    const visibilityState = useCreateVisibility({ groupId, visibility });
+    // can change who the agent is for before it exists. A private workspace
+    // device cannot be set as the shared default of a public workspace agent, so
+    // block switching to `public` unless a folder already locked the choice.
+    const rawVisibilityState = useCreateVisibility({
+      groupId,
+      visibility: visibility ?? (boundDevice?.visibility === 'private' ? 'private' : undefined),
+    });
+    const privateDeviceLocksVisibility =
+      boundDevice?.visibility === 'private' && !rawVisibilityState.locked;
+    const visibilityState = privateDeviceLocksVisibility
+      ? {
+          ...rawVisibilityState,
+          canPublish: false,
+          publishBlockedReason: t('settingAgent.devicePolicy.privateDevicePublicAgent'),
+          value: 'private' as const,
+        }
+      : rawVisibilityState;
     /** Shown under the identity row: the modal stays open, so the refusal belongs next to the control. */
     const [avatarError, setAvatarError] = useState('');
     const { pickingRuntime, runtimeCreating, setRuntimeCreating, setRuntimeMode } =
       useCreateRuntimeMode(onModeChange);
     const form = useCreateAgentIdentityForm({
+      boundDevice,
       groupId,
       onCreated: (agentId, created) => {
         close();
@@ -115,7 +162,11 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
       const hasCustomIdentity = Boolean(customAvatar || customName);
 
       return (
-        <Flexbox gap={8} paddingBlock={'4px 16px'} paddingInline={20}>
+        <Flexbox
+          gap={8}
+          paddingBlock={`4px ${tokens.spaceXl}px`}
+          paddingInline={tokens.modalPadding}
+        >
           {hasCustomIdentity && (
             <div {...stylex.props(styles.draftBar)}>
               {customAvatar && (
@@ -158,9 +209,9 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
     }
 
     return (
-      <Flexbox gap={16} padding={20}>
-        <Flexbox gap={6}>
-          <Flexbox horizontal align={'flex-end'} gap={14}>
+      <Flexbox gap={tokens.spaceXl} padding={tokens.modalPadding}>
+        <Flexbox gap={tokens.spaceXs}>
+          <Flexbox horizontal align={'flex-end'} gap={tokens.spaceLg}>
             <EmojiPicker
               allowUpload
               allowDelete={form.avatar !== form.initialAvatar}
@@ -169,7 +220,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
               locale={locale}
               popupProps={{ placement: 'bottom' }}
               shape={'square'}
-              size={60}
+              size={avatarSize}
               value={form.avatar}
               // Same avatar the agent will keep after creation: drawn once when
               // the form opens and submitted directly unless the user picks another.
@@ -178,7 +229,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
                   avatar={form.avatar}
                   className={'lobe-emoji-picker-avatar'}
                   name={form.name}
-                  size={60}
+                  size={avatarSize}
                 />
               )}
               onDelete={() => form.setAvatar(undefined)}
@@ -205,31 +256,76 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
             </Text>
           )}
         </Flexbox>
-        <DeviceField cloudHost={form.cloudHost} value={form.device} onChange={form.setDevice} />
-        <CreateVisibilityField state={visibilityState} />
-        <Divider {...stylex.props(styles.orDivider)}>{t('or', { ns: 'common' })}</Divider>
-        <button
-          disabled={runtimeEntryDisabled}
-          type={'button'}
-          {...stylex.props(
-            styles.runtimeEntry,
-            runtimeEntryDisabled && styles.runtimeEntryDisabled,
-          )}
-          onClick={() => setRuntimeMode(true)}
-        >
-          <Flexbox aria-hidden horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
-            {runtimeBrands.map((brand) => (
-              <brand.Avatar key={brand.title} size={22} />
-            ))}
-          </Flexbox>
-          <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-            <Text weight={500}>{t('settingAgent.identity.externalRuntimeEntry')}</Text>
-            <Text fontSize={12} type={'secondary'}>
-              {t('settingAgent.identity.externalRuntimeDesc')}
+        {boundDevice ? (
+          <Flexbox gap={tokens.spaceXs}>
+            <Text
+              fontSize={tokens.fontSize}
+              lineHeight={`${tokens.lineHeight}px`}
+              type={'secondary'}
+            >
+              {t('settingAgent.device.label')}
             </Text>
+            <div {...stylex.props(styles.boundDeviceCard)}>
+              <span
+                {...stylex.props(
+                  styles.boundDeviceIcon,
+                  boundDevice.isCloud && styles.boundDeviceIconCloud,
+                )}
+              >
+                <Icon icon={boundDevice.isCloud ? CloudIcon : ServerIcon} size={16} />
+              </span>
+              <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
+                <Text
+                  ellipsis
+                  fontSize={tokens.fontSize}
+                  lineHeight={`${tokens.lineHeight}px`}
+                  weight={500}
+                >
+                  {boundDevice.displayName || boundDevice.deviceId}
+                </Text>
+                <Text fontSize={12} type={'secondary'}>
+                  {t('settingAgent.device.preboundDesc')}
+                </Text>
+              </Flexbox>
+            </div>
           </Flexbox>
-          <Icon icon={ChevronRightIcon} size={16} {...stylex.props(styles.runtimeEntryChevron)} />
-        </button>
+        ) : (
+          <DeviceField cloudHost={form.cloudHost} value={form.device} onChange={form.setDevice} />
+        )}
+        <CreateVisibilityField state={visibilityState} />
+        {!boundDevice && (
+          <>
+            <Divider {...stylex.props(styles.orDivider)}>{t('or', { ns: 'common' })}</Divider>
+            <button
+              disabled={runtimeEntryDisabled}
+              type={'button'}
+              {...stylex.props(
+                styles.runtimeEntry,
+                runtimeEntryDisabled && styles.runtimeEntryDisabled,
+              )}
+              onClick={() => setRuntimeMode(true)}
+            >
+              <Flexbox aria-hidden horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
+                {runtimeBrands.map((brand) => (
+                  <brand.Avatar key={brand.title} size={tokens.largeIconSize} />
+                ))}
+              </Flexbox>
+              <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
+                <Text fontSize={tokens.fontSize} lineHeight={`${tokens.lineHeight}px`} weight={500}>
+                  {t('settingAgent.identity.externalRuntimeEntry')}
+                </Text>
+                <Text fontSize={12} type={'secondary'}>
+                  {t('settingAgent.identity.externalRuntimeDesc')}
+                </Text>
+              </Flexbox>
+              <Icon
+                icon={ChevronRightIcon}
+                size={16}
+                {...stylex.props(styles.runtimeEntryChevron)}
+              />
+            </button>
+          </>
+        )}
         {form.error && (
           <Text fontSize={12} role={'alert'} type={'danger'}>
             {form.error}

@@ -244,6 +244,13 @@ export const TaskConfigSchema = z
 /** Runtime state the scheduler and lifecycle keep on the task; read-only. */
 export const TaskContextSchema = z
   .object({
+    cancellation: z
+      .object({
+        /** The running operation that asked to cancel its own task. */
+        requestedByOperationId: z.string().optional(),
+      })
+      .strict()
+      .optional(),
     completion: z
       .object({
         /** The running operation that asked to complete its own task. */
@@ -674,6 +681,8 @@ const TaskBriefSchema = z.object({ id: z.string(), identifier: z.string() }).str
 export const TaskStatusUpdateResultSchema = z
   .object({
     allSubtasksDone: z.boolean().optional(),
+    /** Cancellation was requested by the task's own run and lands when that run ends. */
+    cancellationDeferred: z.boolean().optional(),
     checkpointTriggered: z.boolean().optional(),
     /** Completion was requested by the task's own run and lands when that run ends. */
     completionDeferred: z.boolean().optional(),

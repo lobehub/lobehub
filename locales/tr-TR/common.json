@@ -356,8 +356,6 @@
   "makePrivate.error": "Özel yapma işlemi başarısız oldu",
   "makePrivate.success": "Özel yapıldı",
   "manageOnlyCreator": "Bunu yalnızca oluşturucu veya bir çalışma alanı sahibi yapabilir",
-  "messengerBanner.dismiss": "Kapat",
-  "messengerBanner.title": "Lobe AI ile favori mesajlaşma uygulamalarınızda konuşun",
   "more": "Daha Fazla",
   "navPanel.agent": "Ajanlar",
   "navPanel.browseAllAgents": "Tüm ajanlar",

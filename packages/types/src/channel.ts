@@ -1,10 +1,11 @@
-import type { LobeAgentAgencyConfig, LobeAgentConfig } from './agent';
+import type { LobeAgentConfig } from './agent';
 import {
   EXTERNAL_AGENT_TYPES,
   LocalExecutionHeterogeneousAgentTypeSchema,
 } from './agent/heterogeneousAgent';
 import type { ChannelAgentAccessCard } from './agentAccess';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
+import type { ChannelMessageCredential } from './channelCredential';
 import type { ChannelPublicMember } from './channelMember';
 import type {
   ChannelConnectorRequest,
@@ -14,7 +15,6 @@ import type {
 import type { ChannelReplyError } from './channelReplyError';
 import type { ChannelMessageVoice } from './channelVoice';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
-import { getWorkingDirEffectivePath } from './device';
 import type { UIChatMessage } from './message/ui/chat';
 import type { BotWakeKind } from './signal';
 import type { WorkSummaryItem } from './work';
@@ -42,42 +42,8 @@ export const CHANNEL_RUNTIMES = [
   ...LocalExecutionHeterogeneousAgentTypeSchema.options,
   ...EXTERNAL_RUNTIMES,
 ] as const;
+
 export type ChannelRuntime = (typeof CHANNEL_RUNTIMES)[number];
-
-export const isChannelRuntime = (runtime: string): runtime is ChannelRuntime =>
-  (CHANNEL_RUNTIMES as readonly string[]).includes(runtime);
-
-/** A runtime that runs on its own host: a Channel picks no device or directory for it. */
-export const isExternalChannelRuntime = (runtime: string) =>
-  (EXTERNAL_RUNTIMES as readonly string[]).includes(runtime);
-
-/** @deprecated Use `isExternalChannelRuntime`. */
-export const isRemoteChannelRuntime = isExternalChannelRuntime;
-
-/** The directory on that device: the Agent's own choice there, else the device's default. */
-export const defaultChannelAgentDirectory = (
-  agencyConfig: Pick<LobeAgentAgencyConfig, 'workingDirByDevice'> | null | undefined,
-  deviceId: string,
-  deviceDefaultCwd?: string | null,
-): string | undefined =>
-  getWorkingDirEffectivePath(agencyConfig?.workingDirByDevice?.[deviceId]) ||
-  deviceDefaultCwd ||
-  undefined;
-
-export const CHANNEL_LIMITS = {
-  /** Files attached to one message. */
-  attachments: 20,
-  /** Characters in a channel's custom avatar: an emoji or an uploaded image's URL. */
-  avatarLength: 2048,
-  /** Characters in one message. */
-  contentLength: 100_000,
-  /** Characters in a channel name. */
-  titleLength: 100,
-} as const;
-
-/** Display name for a person whose account was deleted; their member row stays. */
-export const CHANNEL_DELETED_USER_NAME = 'Deleted user';
-export const CHANNEL_DELETED_AGENT_NAME = 'Deleted agent';
 
 /** Discoverability inside a workspace. Ignored for personal channels (`workspace_id IS NULL`). */
 export type ChannelVisibility = 'private' | 'public';
@@ -203,21 +169,6 @@ export type ChannelMessageMetadata = Record<string, unknown> & {
 
 export * from './channelReplyError';
 
-/** `metadata.replyError` of a failed reply's card, or undefined for anything else. */
-export const channelMessageReplyError = (
-  metadata: ChannelMessageMetadata | null | undefined,
-): ChannelReplyError | undefined => {
-  const error = metadata?.replyError as Partial<ChannelReplyError> | undefined;
-  return typeof error?.jobId === 'string' && typeof error.summary === 'string'
-    ? ({
-        ...error,
-        actions: Array.isArray(error.actions) ? error.actions : [],
-        attempts: typeof error.attempts === 'number' ? error.attempts : 1,
-        occurredAt: typeof error.occurredAt === 'string' ? error.occurredAt : '',
-      } as ChannelReplyError)
-    : undefined;
-};
-
 /**
  * The Agent that posted a request in its own Channel on its requester's behalf (a Thread it
  * opened, a steer, a scheduled report). The person stays the sender and execution identity; this
@@ -228,25 +179,20 @@ export interface ChannelMessageVia {
   name: string;
 }
 
-/** Where an exchange between Agents began, so what the asking Agent concludes is posted there. */
-export interface ChannelRelayOrigin {
-  channelId: string;
-  threadId: string | null;
-}
-
 /**
  * `metadata.receipt` of a request that brings another Channel's reply back to the Agent that
  * relayed the original message. Its `via` names the Agent that answered.
  */
 export interface ChannelMessageReceipt {
   /**
-   * The Agent whose answer the message reports, on an Agent's report from a conversation between
-   * Agents. Absent on a relay receipt, which names that Agent in `via`.
+   * The other Agent of a conversation between Agents: the one whose answer an Agent's report
+   * brings back, or the one an Agent's reply says it asked. Absent on a relay receipt, which
+   * names that Agent in `via`.
    */
   agent?: { agentId: string; name: string };
   channelId: string;
   channelTitle: string;
-  /** The published reply in that Channel. */
+  /** The published reply in that Channel, or the ask on an Agent's reply that asked. */
   messageId: string;
 }
 
@@ -256,6 +202,8 @@ export interface ChannelMessageReceipt {
  * report lands in see it without a way in.
  */
 export interface ChannelPublicMessageReceipt extends ChannelMessageReceipt {
+  /** The Agent it was with, with its current avatar (null once deleted). */
+  agent?: ChannelMessageReceipt['agent'] & { avatar?: string | null };
   /** Whether the reader is an active member of the linked Channel. Absent without a reader. */
   canOpen?: boolean;
   /**
@@ -264,64 +212,6 @@ export interface ChannelPublicMessageReceipt extends ChannelMessageReceipt {
    */
   requesterUserId?: string | null;
 }
-
-/**
- * `metadata.exchange` of a request one Agent wrote to another in their conversation: where the
- * asking began (what the asking Agent concludes is posted there), and how many asks the exchange
- * has taken, counting this one. A request it carries is never a relay, so it has no `via`.
- */
-export interface ChannelAgentExchange {
-  hops: number;
-  origin: ChannelRelayOrigin;
-}
-
-export const channelAgentExchange = (
-  metadata: ChannelMessageMetadata | null | undefined,
-): ChannelAgentExchange | undefined => {
-  const exchange = metadata?.exchange as
-    { hops?: unknown; origin?: Partial<ChannelRelayOrigin> } | undefined;
-  const { hops, origin } = exchange ?? {};
-  if (typeof origin?.channelId !== 'string') return;
-  return {
-    hops: typeof hops === 'number' && Number.isSafeInteger(hops) && hops > 0 ? hops : 1,
-    origin: { channelId: origin.channelId, threadId: origin.threadId ?? null },
-  };
-};
-
-export const channelMessageReceipt = (
-  metadata: ChannelMessageMetadata | null | undefined,
-): ChannelMessageReceipt | undefined => {
-  const receipt = metadata?.receipt as Partial<ChannelMessageReceipt> | undefined;
-  return typeof receipt?.channelId === 'string' &&
-    typeof receipt.channelTitle === 'string' &&
-    typeof receipt.messageId === 'string'
-    ? {
-        ...(typeof receipt.agent?.agentId === 'string' &&
-          typeof receipt.agent.name === 'string' && {
-            agent: { agentId: receipt.agent.agentId, name: receipt.agent.name },
-          }),
-        channelId: receipt.channelId,
-        channelTitle: receipt.channelTitle,
-        messageId: receipt.messageId,
-      }
-    : undefined;
-};
-
-/** When the message was deleted (`metadata.deletedAt`); null while it stands. */
-export const channelMessageDeletedAt = (
-  metadata: ChannelMessageMetadata | null | undefined,
-): Date | null => {
-  const deletedAt = metadata?.deletedAt;
-  return typeof deletedAt === 'string' ? new Date(deletedAt) : null;
-};
-
-/** When a person last edited their message (`metadata.editedAt`); null if never. */
-export const channelMessageEditedAt = (
-  metadata: ChannelMessageMetadata | null | undefined,
-): Date | null => {
-  const editedAt = metadata?.editedAt;
-  return typeof editedAt === 'string' ? new Date(editedAt) : null;
-};
 
 /**
  * `metadata.postedFor` of an Agent's post (`lobe-channel.postMessage`) somewhere the person who
@@ -336,33 +226,6 @@ export interface ChannelMessagePostedFor {
   source?: { channelId: string; title: string; url: string };
   userId: string;
 }
-
-/** `metadata.postedFor` of an Agent's post, or undefined for anything else. */
-export const channelMessagePostedFor = (
-  metadata: ChannelMessageMetadata | null | undefined,
-): ChannelMessagePostedFor | undefined => {
-  const postedFor = metadata?.postedFor as Partial<ChannelMessagePostedFor> | undefined;
-  if (typeof postedFor?.userId !== 'string' || typeof postedFor.name !== 'string') return;
-  const source = postedFor.source;
-  return {
-    name: postedFor.name,
-    userId: postedFor.userId,
-    ...(typeof source?.channelId === 'string' &&
-      typeof source.url === 'string' && {
-        source: { channelId: source.channelId, title: source.title ?? '', url: source.url },
-      }),
-  };
-};
-
-/** `metadata.via` of a relayed request, or undefined for anything else. */
-export const channelMessageVia = (
-  metadata: ChannelMessageMetadata | null | undefined,
-): ChannelMessageVia | undefined => {
-  const via = metadata?.via as Partial<ChannelMessageVia> | undefined;
-  return typeof via?.agentId === 'string' && typeof via.name === 'string'
-    ? { agentId: via.agentId, name: via.name }
-    : undefined;
-};
 
 /** Effective Agent settings and Channel environment, frozen once when a job is claimed. */
 /**
@@ -403,12 +266,6 @@ export type ChannelMessageRoutingStatus =
  * - `fallback`: no decision model is configured, so every available Agent was picked.
  */
 export type ChannelMessageRoutingSource = 'decision' | 'explicit' | 'fallback';
-
-/**
- * How a human message without @mentions is routed: `decision` when a decision model is
- * configured, otherwise `fallback` to every candidate Agent.
- */
-export type ChannelRoutingMode = 'decision' | 'fallback';
 
 /**
  * - `queued`: waiting at the member's FIFO.
@@ -464,7 +321,16 @@ export type ChannelJobBlockCode =
   | 'device_offline'
   | 'device_required'
   | 'directory_locked'
+  /**
+   * The member's Agent reads its work from an inbox (it runs on its own platform): the request is
+   * delivered there and not read yet, or read (`inbox_seen`) and not being worked on. Waiting on
+   * that Agent is never a failure; it shows as working only while the Agent reports typing.
+   */
+  | 'inbox_pending'
+  | 'inbox_seen'
   | 'member_busy'
+  | 'topic_awaiting_human'
+  | 'topic_busy'
   | 'unavailable'
   | 'workspace_changed';
 
@@ -488,6 +354,7 @@ export interface ChannelContextMessage {
   /** `id` is the actual user/Agent id, or NULL after author deletion. */
   author: { id: string | null; name: string; type: ChannelMemberActorType };
   content: string;
+  credentials?: ChannelMessageCredential[];
   /** Stable references; URLs and document contents are resolved at execution time. */
   fileIds?: string[];
   id: string;
@@ -646,13 +513,6 @@ export interface ChannelThreadSummary {
   threadId: string;
 }
 
-export interface ChannelThreadPage {
-  hasMore: boolean;
-  /** Cursor for the next older page: the last threadId here. `null` when this is the last page. */
-  nextBefore: string | null;
-  threads: ChannelThreadSummary[];
-}
-
 /** Opens a new Thread in the current Channel and gives an Agent its first request there. */
 export interface ChannelCreateThreadParams {
   /** Agent to answer in the Thread; defaults to you. Must be an Agent member of this Channel. */
@@ -670,56 +530,11 @@ export interface ChannelCreatedThread {
   title: string;
 }
 
-export interface ChannelStopThreadParams {
-  reason?: string;
-  threadId: string;
-}
-
-export interface ChannelStoppedThread {
-  /** Replies that were queued or running and are now stopped. */
-  stopped: number;
-  threadId: string;
-}
-
-/** A correction for your reply in another Thread of the current Channel. */
-export interface ChannelSteerThreadParams {
-  content: string;
-  threadId: string;
-}
-
-export interface ChannelSteeredThread {
-  /**
-   * `steered`: the running reply reads it at its next step. `queued`: nothing was running (or it
-   * could not be reached), so it was posted in the Thread as a new request for you.
-   */
-  delivery: 'queued' | 'steered';
-  messageId?: string;
-  threadId: string;
-}
-
-/** Periodic progress reports on Threads, posted to the main timeline as requests for you. */
-export interface ChannelWatchThreadsParams {
-  /** Minutes between reports, 1–120. */
-  intervalMinutes: number;
-  /** Reports at most this many times (default 12, max 48); stops earlier when all are done. */
-  maxReports?: number;
-  /**
-   * What each report should cover, in your requester's language. It is posted on the main
-   * timeline as their request to you, followed by the watched Threads.
-   */
-  prompt?: string;
-  threadIds: string[];
-}
-
-export interface ChannelWatchedThreads {
-  intervalMinutes: number;
-  maxReports: number;
-  threadIds: string[];
-  watchId: string;
-}
-
-export interface ChannelUnwatchThreadsParams {
-  watchId: string;
+export interface ChannelThreadPage {
+  hasMore: boolean;
+  /** Cursor for the next older page: the last threadId here. `null` when this is the last page. */
+  nextBefore: string | null;
+  threads: ChannelThreadSummary[];
 }
 
 export interface ChannelHistoryMessageDetail {
@@ -766,18 +581,6 @@ export interface ChannelInputManifest {
 
 /** Flat audit payload: routing decisions, claims, stops, isolation reasons. */
 export type ChannelAuditDetails = Record<string, boolean | number | string | string[] | null>;
-
-/** A public group Channel the caller has not joined yet, as the browse list shows it. */
-export interface ChannelJoinableItem {
-  createdAt: Date;
-  /** What clients show as its name; see `ChannelListItem.displayTitle`. */
-  displayTitle: string;
-  id: string;
-  /** Active people in it, Agents not counted. */
-  memberCount: number;
-  projectId: string | null;
-  title: string;
-}
 
 /** A member pictured in a Channel's list avatar. */
 export interface ChannelAvatarMember {
@@ -950,24 +753,6 @@ export interface ChannelListItem {
   /** Ignored for a direct conversation, which is always private. */
   visibility: ChannelVisibility;
   workspaceId: string | null;
-}
-
-/** A request on one of the caller's private devices, as the device owner reviews it. */
-export interface ChannelDeviceGrantItem {
-  agentId: string | null;
-  agentName: string | null;
-  channelId: string;
-  channelTitle: string;
-  createdAt: Date;
-  decidedAt: Date | null;
-  deviceId: string;
-  deviceName: string | null;
-  id: string;
-  memberId: string;
-  requesterName: string | null;
-  requesterUserId: string | null;
-  status: ChannelMemberGrantStatus;
-  workingDirectory: string;
 }
 
 export interface ChannelPublicMessage {

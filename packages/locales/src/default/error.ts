@@ -18,9 +18,9 @@ export default {
   'chatOnboardingRequired.title': 'Finish onboarding to continue',
   'saveState.retry': 'Retry',
   'saveState.saveFailed': 'Failed to save your changes. Please try again.',
-  'error.backHome': 'Back to Home',
+  'error.backHome': 'Back to home',
   'error.desc': 'Give it a try later, or go back to the known world.',
-  'error.stack': 'Error Stack',
+  'error.stack': 'Error stack',
   'error.retry': 'Reload',
   'error.title': 'Oops, something went wrong..',
   'fetchError.detail': 'Error details',
@@ -29,22 +29,22 @@ export default {
     'Couldn’t open this repository or branch. Check the link and your GitHub account’s access.',
   'import.github.connect': 'Private repositories need a GitHub account with read access.',
   'import.importConfigFile.description': 'Error reason: {{reason}}',
-  'import.importConfigFile.title': 'Import Failed',
+  'import.importConfigFile.title': 'Import failed',
   'import.incompatible.description':
     'This file was exported from a higher version. Please try upgrading to the latest version and then re-importing.',
   'import.incompatible.title': 'Current application does not support importing this file',
   'loginRequired.desc': 'You will be redirected to the sign-in page shortly',
   'loginRequired.title': 'Please sign in to use this feature',
-  'forbidden.backHome': 'Back to Home',
+  'forbidden.backHome': 'Back to home',
   'forbidden.desc':
     "You don't have permission to view this page. Please contact a workspace owner if you need access.",
   'forbidden.title': 'Access denied',
-  'notFound.backHome': 'Back to Home',
+  'notFound.backHome': 'Back to home',
   'notFound.check': 'Please check if your URL is correct.',
   'notFound.desc': "We couldn't find the page you were looking for.",
-  'notFound.title': 'Entered Unknown Territory?',
+  'notFound.title': 'Entered unknown territory?',
   'pluginSettings.desc': 'Complete the following configuration to start using this connector',
-  'pluginSettings.title': '{{name}} Connector Settings',
+  'pluginSettings.title': '{{name}} connector settings',
   'response.400':
     'Sorry, the server does not understand your request. Please make sure your request parameters are correct.',
   'response.401':
@@ -114,16 +114,16 @@ export default {
     'We apologize, the server timed out while waiting for a response, possibly due to a slow reply. Please try again later.',
   'response.CreateMessageError':
     'Sorry, the message could not be sent successfully. Please copy the content and try sending it again. This message will not be retained after refreshing the page.',
-  'exceededContext.compact': 'Compact Context',
+  'exceededContext.compact': 'Compact context',
   'exceededContext.desc':
     'The conversation has exceeded the context window limit. You can compact the context to compress history and continue chatting.',
-  'exceededContext.title': 'Context Window Exceeded',
+  'exceededContext.title': 'Context window exceeded',
 
   'requestBodyTooLarge.desc':
     'This request is too large for the model provider, often because the conversation contains many large images or files. Compact the context to summarize the history into text and try again. If the large files are in the message you just sent, edit it to remove some of them first.',
-  'requestBodyTooLarge.title': 'Request Too Large',
+  'requestBodyTooLarge.title': 'Request too large',
 
-  'unknownError.copyTraceId': 'Trace ID Copied',
+  'unknownError.copyTraceId': 'Trace ID copied',
   'unknownError.copyTraceIdTooltip': 'Click to copy',
   'unknownError.desc': 'An unexpected error occurred. You can retry or report on',
   'unknownError.retry': 'Retry',
@@ -161,18 +161,18 @@ export default {
   'response.GoogleAIBlockReason.default':
     'The content was blocked ({{blockReason}}). Please adjust it and try again.',
   'response.InvalidAccessCode':
-    'Invalid access code or empty. Please enter the correct access code or add a custom API Key.',
+    'Invalid access code or empty. Please enter the correct access code or add a custom API key.',
   'response.ModelContentModerationCooldown':
     'This request could not use the selected model or related models because of a temporary content safety restriction. Try again later or choose a different model.',
   'response.ModelContentModerationCooldownUntil':
     'The selected model and related models are temporarily unavailable due to content safety restrictions. Access is expected to resume at {{time}}. You can use a different model meanwhile.',
-  'response.NoOpenAIAPIKey': 'OpenAI API Key is empty, please add a custom OpenAI API Key',
+  'response.NoOpenAIAPIKey': 'OpenAI API key is empty, please add a custom OpenAI API key',
   'response.PluginApiNotFound':
     "Sorry, the API does not exist in the connector's manifest. Please check if your request method matches the connector manifest API",
   'response.PluginApiParamsError':
     'Sorry, the input parameter validation for the tool request failed. Please check if the input parameters match the API description',
   'response.PluginFailToTransformArguments':
-    'Sorry, the tool call arguments could not be parsed. Please try regenerating the agent message or switch to a more powerful AI model with Tools Calling capability and try again',
+    'Sorry, the tool call arguments could not be parsed. Please try regenerating the agent message or switch to a more powerful AI model with tools calling capability and try again',
   'response.PluginGatewayError':
     'Sorry, there was an error with the connector gateway. Please check if the connector gateway configuration is correct.',
   'response.PluginManifestInvalid':
@@ -195,8 +195,16 @@ export default {
     'This connector needs to be correctly configured before it can be used. Please check if your configuration is correct',
   'response.ProviderContentModeration':
     'Content policy check failed. Revise your prompt and try again.',
+  'response.ProviderContentModerationChatText':
+    "The provider's safety policy blocked this request without giving a reason. Try adjusting your message, or switch to another model or agent.",
+  'response.ProviderContentModerationChatWithImage':
+    "The provider's safety policy blocked this request without giving a reason. Try a different image, or switch to another model or agent.",
   'response.ProviderContentModerationWarning':
     'Repeated content policy rejections detected. Please revise your prompt before retrying.',
+  'response.ProviderImageContentModeration':
+    'This generation was blocked by a safety policy, and no specific reason was given. Try adjusting the description, using a different reference image, or switching to another image model.',
+  'response.ProviderImageContentModerationWarningChat':
+    'Repeated safety rejections detected. Another one may pause image models for a while. Try adjusting your message, or switch to another model or agent.',
   'response.ProviderImageContentModerationWarning':
     'Repeated image safety rejections detected. Similar prompts may temporarily pause image generation.',
   'response.ProviderImageContentModerationCooldown':
@@ -207,6 +215,10 @@ export default {
     'This generation was paused due to content safety restrictions. Its waiting period has ended. Revise your prompt and try again.',
   'response.DeviceGatewayNotConfigured':
     "Couldn't reach a run device for this agent. Connect a device, or configure the device gateway on the server, then try again.",
+  'response.ManagedDeviceEnded':
+    "This agent's cloud device was deleted because its service period ended.",
+  'response.ManagedDeviceFrozen':
+    "This agent's cloud device is paused because its service period ended.",
   'response.AccountPoolUnavailable':
     'No account in the account pool can take this run right now. Check the pool, then try again.',
   'response.DeviceRejected': 'The device declined to start this run.',
@@ -225,7 +237,7 @@ export default {
   'response.RemoteServerUnreachable':
     'The server could not be reached. This usually indicates a local network problem — please check your internet connection, proxy, or VPN settings and try again.',
   'response.ServerAgentRuntimeError':
-    'Sorry, the Agent service is currently unavailable. Please try again later or contact us via email for support.',
+    'Sorry, the agent service is currently unavailable. Please try again later or contact us via email for support.',
   'response.SubscriptionPlanLimit':
     'You have reached your subscription usage limit, so this feature is unavailable. Upgrade your plan or configure a custom model API to continue.',
   'response.SubscriptionPlanLimitUltimate':
@@ -275,7 +287,7 @@ export default {
   'workspaceFrozenByRiskControl.topup': 'Top up',
   'stt.responseError': 'Service request failed, please check the configuration or try again',
   'supervisor.decisionFailed':
-    'The group host is unable to function. Please check your host configuration to ensure the correct model, API Key, and API endpoint are set.',
+    'The group host is unable to function. Please check your host configuration to ensure the correct model, API key, and API endpoint are set.',
   'testConnectionFailed': 'Test connection failed: {{error}}',
   'transfer.agentOwnedByGroup':
     'This agent belongs to a chat group and cannot be moved on its own. Move the group instead, or remove the agent from it first.',
@@ -295,7 +307,7 @@ export default {
     'This resource is already in the selected workspace. Choose another target.',
   'transfer.targetIsCurrentOwner': 'This agent already belongs to that member. Pick someone else.',
   'transfer.targetNoWriteAccess':
-    'You need Member or Owner access to move resources into the target workspace.',
+    'You need member or owner access to move resources into the target workspace.',
   'transfer.targetNotWorkspaceMember':
     'The selected recipient is not an active member of this workspace. Refresh the member list and try again.',
   'transfer.transferRequestPending':
@@ -305,15 +317,15 @@ export default {
   'transfer.transferRequestStale':
     'The agent changed since this request was created, so it can no longer complete.',
   'unlock.addProxyUrl': 'Add OpenAI proxy URL (optional)',
-  'unlock.apiKey.description': 'Enter your {{name}} API Key to start the session',
-  'unlock.apiKey.imageGenerationDescription': 'Enter your {{name}} API Key to start generating',
-  'unlock.apiKey.title': 'Use custom {{name}} API Key',
+  'unlock.apiKey.description': 'Enter your {{name}} API key to start the session',
+  'unlock.apiKey.imageGenerationDescription': 'Enter your {{name}} API key to start generating',
+  'unlock.apiKey.title': 'Use custom {{name}} API key',
   'unlock.closeMessage': 'Close message',
   'unlock.comfyui.description': 'Enter valid {{name}} credentials to start generating images.',
   'unlock.comfyui.modifyBaseUrl': 'Edit ComfyUI service URL',
   'unlock.comfyui.title': 'Verify your {{name}} credentials',
-  'unlock.confirm': 'Confirm and Retry',
-  'unlock.goToSettings': 'Go to Settings',
+  'unlock.confirm': 'Confirm and retry',
+  'unlock.goToSettings': 'Go to settings',
   'unlock.oauth.description':
     'The administrator has enabled unified sign-in authentication. Click the button below to sign in and unlock the application.',
   'unlock.oauth.success': 'Sign-in successful',
@@ -322,9 +334,10 @@ export default {
   'unlock.password.description':
     'The application encryption has been enabled by the administrator. Enter the application password to unlock the application. The password only needs to be filled in once.',
   'unlock.password.placeholder': 'Please enter password',
-  'unlock.password.title': 'Enter Password to Unlock Application',
-  'unlock.tabs.apiKey': 'Custom API Key',
+  'unlock.password.title': 'Enter password to unlock application',
+  'unlock.tabs.apiKey': 'Custom API key',
   'unlock.tabs.password': 'Password',
+  'unlock.visitWebsite': 'Visit Website',
   'upload.desc': 'Details: {{detail}}',
   'upload.fileOnlySupportInServerMode':
     'The current deployment mode does not support uploading non-image files. To upload files in {{ext}} format, please switch to server database deployment or use the {{cloud}} service.',

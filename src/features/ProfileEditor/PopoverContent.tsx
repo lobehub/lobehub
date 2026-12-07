@@ -8,6 +8,7 @@ import { ScrollSignalProvider } from '@/features/ChatInput/ActionBar/Tools/Scrol
 import ToolsList, { toolsListStyles } from '@/features/ChatInput/ActionBar/Tools/ToolsList';
 import { MARKETPLACE_INSTALLED_CONNECTORS_PATH } from '@/features/Marketplace/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityVars } from '@/styles/densityVars';
 
 import Empty from './Empty';
 
@@ -47,7 +48,7 @@ const styles = createStaticStyles(({ css }) => ({
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
   header: css`
-    padding-block: 8px;
+    padding-block: ${densityVars.spaceSm};
     padding-inline: 8px;
     border-block-end: 1px solid ${cssVar.colorFill};
     background: transparent;

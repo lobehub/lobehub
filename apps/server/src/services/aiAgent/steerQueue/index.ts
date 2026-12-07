@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import type { AgentSenderMetadata, ComposerUserMessage, MessageMetadata } from '@lobechat/types';
+import type {
+  AgentSenderMetadata,
+  ComposerUserMessage,
+  FollowUpBehavior,
+  MessageMetadata,
+} from '@lobechat/types';
 import {
   COMPOSER_USER_MESSAGE_METADATA_KEYS,
   mergeMcpAppSource,
@@ -17,7 +22,11 @@ import { redisService } from '@/server/services/redis';
 import type { SteerQueueEntry, SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import { type ComposerRunContext, type ComposerRunRequest, startComposerRun } from '../composerRun';
-import { readFollowUpMode } from './followUpMode';
+import {
+  createFollowUpModeResolver,
+  entryFollowUpMode,
+  takeLeadingSteers,
+} from './entryFollowUpMode';
 import { findOwnLiveRuns, isRunAlive } from './liveRuns';
 
 const log = debug('lobe-server:steer-queue');
@@ -61,6 +70,11 @@ export interface QueuedFollowUp extends SteerQueueEntry {
    * mentions). Never used to run it.
    */
   composer?: { editorData?: Record<string, unknown>; filesPreview?: Record<string, unknown>[] };
+  /**
+   * The Follow-up behavior it was sent with, when not the owner's setting
+   * (Cmd/Ctrl+Enter sends with the opposite one). Unset: the setting decides.
+   */
+  followUpMode?: FollowUpBehavior;
   request: QueuedFollowUpRequest;
   /**
    * Queued by a parent agent for its running `callSubAgent` child (see
@@ -234,6 +248,8 @@ export const drainOwnFollowUps = async (
   ctx: Pick<ComposerRunContext, 'db' | 'userId' | 'workspaceId'>,
   scope: SteerQueueScope,
   operationId: string,
+  /** Whether to take the join-only follow-ups this run holds (it can join them now). */
+  { joinOnly = true }: { joinOnly?: boolean } = {},
 ): Promise<DrainedFollowUps> => {
   const drainId = randomUUID();
   const { operationIds, total } = await redisService.steerQueue.boundOperations(scope);
@@ -247,7 +263,9 @@ export const drainOwnFollowUps = async (
     if (id !== operationId && !(await isRunAlive(ctx, ctx.userId, id))) ended.push(id);
   }
   const drain = () =>
-    redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId);
+    redisService.steerQueue.drain<QueuedFollowUp>(scope, operationId, ended, drainId, {
+      joinOnly,
+    });
   const drained = await drain().catch((error) => {
     log('[%s] Drain %s failed, reading it back once: %O', operationId, drainId, error);
     return drain();
@@ -362,17 +380,23 @@ export const startQueuedFollowUp = async (
 ): Promise<{ operationId: string } | undefined> => {
   const { scope } = params;
 
-  const drained = await drainOwnFollowUps(ctx, scope, params.operationId);
+  // A join-only follow-up the run never took stays held by it, for whoever
+  // queued it to take out: it is never started as a turn of its own.
+  const drained = await drainOwnFollowUps(ctx, scope, params.operationId, { joinOnly: false });
   if (drained.entries.length === 0) return;
 
   // One author per turn; the run this starts picks the others up when it ends.
-  // Queue mode starts one follow-up per turn the same way.
+  // A head sent in Queue mode starts alone, one follow-up per turn; Steer
+  // ones go together, up to the first follow-up sent in Queue mode.
   const sameSender = takeSameSenderFollowUps(drained.entries);
   const { agentSender } = sameSender;
-  const oneEach = (await readFollowUpMode(ctx.db, ctx.userId)) === 'queue';
-  const entries = oneEach ? sameSender.taken.slice(0, 1) : sameSender.taken;
+  const resolveMode = createFollowUpModeResolver(ctx.db, ctx.userId);
+  const oneEach = (await resolveMode(entryFollowUpMode(sameSender.taken[0]))) === 'queue';
+  const entries = oneEach
+    ? sameSender.taken.slice(0, 1)
+    : await takeLeadingSteers(sameSender.taken, resolveMode);
   const rest = drained.entries.filter((entry) => !entries.includes(entry));
-  await returnFollowUps(scope, drained, rest, oneEach ? 'one turn each' : 'sent by another author');
+  await returnFollowUps(scope, drained, rest, oneEach ? 'one turn each' : 'waits for its own turn');
 
   const merged = mergeQueuedFollowUps(entries);
   const userMessageId = queuedUserMessageId(ctx.userId, entries, merged);

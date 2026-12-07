@@ -15,6 +15,7 @@ import { getWebhookEventSource } from '@/features/Conversation/Markdown/plugins/
 import { useMessageCommentCount } from '@/features/TopicComment/hooks';
 import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useUserAvatar } from '@/hooks/useUserAvatar';
+import { useChatStore } from '@/store/chat';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { useUserStore } from '@/store/user';
@@ -32,6 +33,9 @@ import { CardActionSourceFooter } from './CardActionSourceFooter';
 import AgentSenderSourceLink from './components/AgentSenderSourceLink';
 import { McpEventAvatar, McpEventSenderTitle } from './components/McpEventSender';
 import UserMessageContent from './components/MessageContent';
+import PendingUploadActions from './components/PendingUploadActions';
+import ReplyHeaderLine from './components/ReplyHeaderLine';
+import { resolveReplyLine } from './components/replyLine';
 import { ScmEventAvatar, ScmEventSenderTitle } from './components/ScmEventSender';
 import { WebhookEventAvatar, WebhookEventSenderTitle } from './components/WebhookEventSender';
 import { UserMessageExtra } from './Extra';
@@ -54,6 +58,10 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const item = useConversationStore(dataSelectors.getDisplayMessageById(id), isEqual)!;
   const { content, createdAt, error, role, extra, targetId, sender, metadata } = item;
   const botSender = getBotSender(item);
+  const replyLine = useMemo(
+    () => resolveReplyLine(content, metadata?.contextSelections),
+    [content, metadata?.contextSelections],
+  );
   // An agent → agent turn (a sibling agent's `lh agent run`): the row belongs to
   // the receiving agent's topic, so the sending agent — not the human owner —
   // is who the bubble must be attributed to.
@@ -76,6 +84,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const selfAvatar = useUserAvatar();
   const selfTitle = useUserStore(userProfileSelectors.displayUserName);
   const activeWorkspaceId = useActiveWorkspaceId();
+  const isUploadPending = useChatStore((s) => s.voiceMessageUploadMap[id]?.kind === 'attachments');
   const { count: commentCount, topicId: commentTopicId } = useMessageCommentCount(id);
 
   // In workspaces every user bubble shows its sender avatar so ownership is
@@ -149,6 +158,7 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       actions={<Actions data={item} disableEditing={editingDisabled} id={id} />}
       avatar={{ avatar, title }}
       editing={editing}
+      headerLine={replyLine && <ReplyHeaderLine line={replyLine} />}
       id={id}
       message={content}
       messageExtra={<UserMessageExtra extra={extra} id={id} />}
@@ -157,7 +167,9 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
       showTitle={showSender && !scmSource && !mcpSource}
       time={createdAt}
       actionAddon={
-        commentCount > 0 && commentTopicId ? (
+        isUploadPending ? (
+          <PendingUploadActions imageList={item.imageList} messageId={id} />
+        ) : commentCount > 0 && commentTopicId ? (
           <MessageCommentBadge count={commentCount} messageId={id} topicId={commentTopicId} />
         ) : undefined
       }

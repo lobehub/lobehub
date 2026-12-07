@@ -147,6 +147,18 @@ export const FeatureFlagsSchema = z.object({
   workspace_unified_plans: FeatureFlagValue.optional(),
 
   /**
+   * Master gate for subscription account pools in a personal scope: the pool settings, the
+   * agent's pool binding, and routing runs through a pool. Array values are user ids (or
+   * `rollout:<n>`). Unset or false: off — pools are hidden, their API refuses the call, and a
+   * bound agent runs on its own device as if unbound.
+   */
+  account_pool: FeatureFlagValue.optional(),
+  /**
+   * The same gate for workspace pools. `true`: every workspace; an array lists workspace ids
+   * (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  account_pool_workspaces: FeatureFlagValue.optional(),
+  /**
    * Rollout gate for setting an account pool's priority order by drag and drop, in a personal
    * scope. Array values are user ids (or `rollout:<n>`). Off: the pool keeps the priority number
    * field, and the reorder API refuses the call.

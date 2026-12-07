@@ -362,6 +362,16 @@ export interface ChatTopicMetadata {
    */
   ownedWorktrees?: OwnedWorktree[];
   /**
+   * A folder on the caller's own personal device this project conversation
+   * moves to when its next turn starts — set by the Project tool's
+   * `switchToPersonalDevice`. Unlike a project folder it is no project runner:
+   * the move only pins this conversation to the device and folder. Server-only;
+   * cleared once applied, and replaced by a later `switchRunner`. `userId` is
+   * the device's owner: the move waits for a turn that member starts, since
+   * the device is reachable only through their personal pool.
+   */
+  pendingPersonalDeviceMove?: { deviceId: string; path: string; userId: string };
+  /**
    * A project folder this conversation moves to when its next turn starts —
    * set by the Project tool's `switchRunner`, which runs inside a turn and so
    * cannot move the conversation under it. Server-only; cleared once applied.
@@ -1017,9 +1027,9 @@ export interface QueryTopicParams {
   triggers?: string[];
   /**
    * When true, the response includes heavier card-detail fields
-   * (`firstUserMessage`, `messageCount`, `description`, `trigger`, plus mock
-   * `cost` / `tokenUsage`). Only the per-agent Topics management page opts
-   * in — sidebar paths stay lean.
+   * (`firstUserMessage`, `messageCount`, `description`, plus mock `cost` /
+   * `tokenUsage`). Only the per-agent Topics management page opts in —
+   * sidebar paths stay lean. `trigger` is returned either way.
    */
   withDetails?: boolean;
 }

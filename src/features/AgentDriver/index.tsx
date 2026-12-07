@@ -32,7 +32,7 @@ const HARNESS = 'lobehub';
 
 interface AgentDriverSelectProps {
   agentId: string;
-  /** False when something else owns the choice, e.g. a workspace agent. */
+  /** False when the viewer may not edit this agent. */
   canEdit: boolean;
 }
 
@@ -94,6 +94,7 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
   );
   const heterogeneousProvider = agencyConfig?.heterogeneousProvider;
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
+  const isPrivateAgent = useAgentStore((s) => s.agentMap[agentId]?.visibility === 'private');
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const defaults = useUserStore(settingsSelectors.defaultAgentConfig);
   const { isShared } = useAgentShareSupported(agentId);
@@ -170,6 +171,7 @@ const AgentDriverSelect = memo<AgentDriverSelectProps>(({ agentId, canEdit }) =>
         externalAgentId: resolveExternalAgentId(heterogeneousProvider ?? undefined),
         type: heterogeneousProvider?.type,
       },
+      isPrivateAgent,
       isWorkspaceAgent,
       onConfirm: ({ deviceId, externalAgentId, title, type }: ExternalAgentPick) =>
         switchTo({ deviceId, externalAgentId, kind: 'external', type }, title),

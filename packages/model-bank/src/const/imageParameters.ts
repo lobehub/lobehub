@@ -79,6 +79,10 @@ export const nanoBanana2LiteParameters: ModelParamsSchema = {
     default: [],
   },
   prompt: { default: '' },
+  thinkingLevel: {
+    default: 'minimal',
+    enum: ['minimal', 'high'],
+  },
 };
 
 export const nanoBanana2Parameters: ModelParamsSchema = {
@@ -96,4 +100,15 @@ export const nanoBanana2Parameters: ModelParamsSchema = {
     // See https://ai.google.dev/gemini-api/docs/image-generation
     enum: ['512', '1K', '2K', '4K'],
   },
+  thinkingLevel: {
+    default: 'minimal',
+    enum: ['minimal', 'high'],
+  },
+};
+
+export const nanoBanana21Parameters: ModelParamsSchema = {
+  ...nanoBanana2Parameters,
+  resolution: { default: '1K', enum: ['1K', '2K', '4K'] },
+  // https://ai.google.dev/gemini-api/docs/image-generation#thinking-levels
+  thinkingLevel: { default: 'medium', enum: ['minimal', 'medium', 'high'] },
 };

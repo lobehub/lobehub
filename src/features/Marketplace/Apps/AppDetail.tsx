@@ -23,6 +23,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
 import { connectorSelectors, isIntegrationInConnectorTab } from '@/store/tool/slices/connector';
+import { useDensityTokens } from '@/styles/density';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { catalogStyles } from '../Catalog/styles';
@@ -36,6 +37,7 @@ import {
   hasAppConnection,
   type MarketplaceApp,
 } from './catalog';
+import { CliConnectorConnectButton, CliConnectorConnectionCard } from './CliConnectorActions';
 import { CardSection } from './MarketCard';
 import { useAppSummary } from './useAppSummary';
 import { useMarketplaceApps } from './useMarketplaceApps';
@@ -198,6 +200,7 @@ export default function AppDetail() {
   const navigate = useWorkspaceAwareNavigate();
   const { t } = useTranslation(['discover', 'setting']);
   const summaryOf = useAppSummary();
+  const { heroIconSize, space3xl, titleFontSize } = useDensityTokens();
   const { apps, composioServers, lobehubEnabled, loading, error, retry } = useMarketplaceApps();
   const app = apps.find((entry) => entry.id === appId);
   const tool = app?.tool;
@@ -247,12 +250,12 @@ export default function AppDetail() {
           onRetry={retry}
         >
           {app && (
-            <Flexbox gap={24}>
+            <Flexbox gap={space3xl}>
               <Flexbox horizontal align={'center'} gap={16}>
-                <AppTile app={app} size={56} />
+                <AppTile app={app} size={heroIconSize} />
                 <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
                   <Flexbox horizontal align={'center'} gap={8}>
-                    <Text as={'h1'} fontSize={18} style={{ margin: 0 }} weight={600}>
+                    <Text as={'h1'} fontSize={titleFontSize} style={{ margin: 0 }} weight={600}>
                       {app.name}
                     </Text>
                     {hasAppConnection(app) && (
@@ -264,7 +267,14 @@ export default function AppDetail() {
                   </Text>
                 </Flexbox>
                 {inlineTool && <ConnectButton app={{ ...app, tool: inlineTool }} />}
+                {app.cliConnector && <CliConnectorConnectButton />}
               </Flexbox>
+              {app.cliConnector && (
+                <>
+                  <CliConnectorConnectionCard app={app} />
+                  <InfoCard app={app} />
+                </>
+              )}
               {channel && tool && (
                 <Segmented<'channel' | 'tools'>
                   style={{ alignSelf: 'flex-start' }}

@@ -36,6 +36,7 @@ import { agentDocumentRouter } from './agentDocument';
 import { agentEvalRouter } from './agentEval';
 import { agentEvalExternalRouter } from './agentEvalExternal';
 import { agentGroupRouter } from './agentGroup';
+import { agentInboxRouter } from './agentInbox';
 import { agentLabelRouter } from './agentLabel';
 import { agentNotifyRouter } from './agentNotify';
 import { agentQuotaRouter } from './agentQuota';
@@ -87,6 +88,7 @@ import { klavisRouter } from './klavis';
 import { knowledgeRouter } from './knowledge';
 import { knowledgeBaseRouter } from './knowledgeBase';
 import { linearRouter } from './linear';
+import { linkPreviewRouter } from './linkPreview';
 import { llmGenerationTracingRouter } from './llmGenerationTracing';
 import { marketRouter } from './market';
 import { mcpElicitationRouter } from './mcpElicitation';
@@ -156,6 +158,7 @@ export const lambdaRouter = router({
   agentTrace: agentTraceRouter,
   expertise: expertiseRouter,
   agentRunBoard: agentRunBoardRouter,
+  agentInbox: agentInboxRouter,
   agentSignal: agentSignalRouter,
   agentSteerQueue: agentSteerQueueRouter,
   a2ui: a2uiRouter,
@@ -206,6 +209,7 @@ export const lambdaRouter = router({
   knowledge: knowledgeRouter,
   knowledgeBase: knowledgeBaseRouter,
   linear: linearRouter,
+  linkPreview: linkPreviewRouter,
   llmGenerationTracing: llmGenerationTracingRouter,
   market: marketRouter,
   meeting: meetingRouter,

@@ -16,6 +16,7 @@
     "test:coverage": "vitest --coverage --silent='passed-only'"
   },
   "dependencies": {
+    "@lobehub/a2ui": "^1.7.1",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "htmlparser2": "^10.1.0",

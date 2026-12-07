@@ -126,6 +126,8 @@ export type HeterogeneousApiConfig =
  *   `executionTarget` is `local`, or on a machine connected via `lh connect` when it
  *   is `device`. `externalAgentId` selects which one (see its doc).
  */
+export type ExternalAgentDelivery = 'device' | 'inbox';
+
 export interface HeterogeneousProviderConfig {
   /** Credential-free API binding used when `authMode` is `api`. */
   apiConfig?: HeterogeneousApiConfig;
@@ -135,6 +137,14 @@ export interface HeterogeneousProviderConfig {
   authMode?: HeterogeneousAuthMode;
   /** Command to spawn the agent (e.g. 'claude') (local CLI only). */
   command?: string;
+  /**
+   * How an `external` agent's runs reach it.
+   * - `device` (default): sent to the machine it is registered on (`lh connect external`);
+   * - `inbox`: queued for a hosted agent that runs on its own platform. It takes them with its
+   *   agent inbox key (`/api/v1/agent/inbox`) and posts each reply there; nothing runs on any
+   *   machine of ours.
+   */
+  delivery?: ExternalAgentDelivery;
   /**
    * Reasoning effort, surfaced through the chat-input model selector and
    * translated into the provider-specific CLI flags/config at spawn time.

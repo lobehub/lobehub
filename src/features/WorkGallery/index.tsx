@@ -15,6 +15,7 @@ import {
 } from '@/features/CanvasStorage/useCanvasStorage';
 import NavHeader from '@/features/NavHeader';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
+import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 import { isMobileSurface } from '@/utils/mobileSurface';
 import { formatWorkVersionCost } from '@/utils/workVersionCost';
@@ -77,7 +78,7 @@ const styles = createStaticStyles(({ css }) => ({
     flex: none;
 
     padding-block: ${densityVars.contentGap} 10px;
-    padding-inline: 24px;
+    padding-inline: ${densityVars.pagePaddingInline};
 
     &::-webkit-scrollbar {
       display: none;
@@ -92,7 +93,7 @@ const styles = createStaticStyles(({ css }) => ({
     display: flex;
     gap: 10px;
     align-items: baseline;
-    margin-block-end: 12px;
+    margin-block-end: ${densityVars.spaceBase};
   `,
   groupTitle: css`
     font-size: ${densityVars.fontSize};
@@ -132,15 +133,15 @@ const styles = createStaticStyles(({ css }) => ({
   typeBar: css`
     flex: none;
     padding-block: ${densityVars.contentGap} 0;
-    padding-inline: 24px;
+    padding-inline: ${densityVars.pagePaddingInline};
   `,
   scroll: css`
     overflow: hidden auto;
     flex: 1;
 
     min-height: 0;
-    padding-block: 8px 24px;
-    padding-inline: 24px;
+    padding-block: 8px ${densityVars.pagePaddingBlockEnd};
+    padding-inline: ${densityVars.pagePaddingInline};
   `,
 }));
 
@@ -188,6 +189,7 @@ interface WorkGalleryProps {
 const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
   const { t, i18n } = useTranslation('file');
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null);
+  const { tokens } = useDensity();
   useFetchAgentList();
 
   const { items, error, hasMore, isLoadingInitial, isLoadingMore, loadMore, reload } =
@@ -295,7 +297,7 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
 
     return (
       <>
-        <Flexbox gap={32}>
+        <Flexbox gap={tokens.space4xl}>
           {groups.map((group) => (
             <section key={group.key}>
               <div className={styles.groupHeader}>

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type * as ConstVersion from '@/const/version';
 import { aiAgentService } from '@/services/aiAgent';
+import { messageService } from '@/services/message';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import type { GatewayConnection } from '../transports/gateway/gateway';
 import { GatewayActionImpl } from '../transports/gateway/gateway';
@@ -289,5 +291,67 @@ describe('GatewayActionImpl new topic refresh', () => {
       newTopicModel,
     });
     expect(vi.mocked(aiAgentService.execAgentTask).mock.lastCall?.[0]).not.toHaveProperty('model');
+  });
+
+  it('seeds the new topic bucket from optimistic messages before calling onTopicCreated', async () => {
+    const { action, replaceMessages, state } = createExecuteTestAction();
+    const sourceContext = { agentId: 'agent-1', isolatedTopic: true, scope: 'main' as const };
+    const sourceKey = messageMapKey(sourceContext);
+    const targetKey = messageMapKey({ ...sourceContext, topicId: 'topic-created' });
+
+    state.dbMessagesMap = {
+      [sourceKey]: [
+        { content: 'hi', createdAt: 1, id: 'usr-1', role: 'user', updatedAt: 1 },
+        { content: '...', createdAt: 2, id: 'ast-1', role: 'assistant', updatedAt: 2 },
+      ],
+    };
+
+    const events: string[] = [];
+    replaceMessages.mockImplementation((messages: any[], params: any) => {
+      const key = messageMapKey(params.context);
+      state.dbMessagesMap[key] = messages;
+      if (params.action === 'executeGatewayAgent/seedNewTopicMessages') events.push('seed');
+    });
+    vi.mocked(messageService.getMessages).mockImplementationOnce(async () => {
+      events.push('hydrate');
+      return state.dbMessagesMap[targetKey];
+    });
+    vi.mocked(aiAgentService.execAgentTask).mockResolvedValue({
+      agentId: 'agent-1',
+      assistantMessageId: 'ast-1',
+      autoStarted: true,
+      createdAt: new Date().toISOString(),
+      message: 'ok',
+      operationId: 'server-op-1',
+      status: 'created',
+      success: true,
+      timestamp: new Date().toISOString(),
+      token: 'test-token',
+      topicId: 'topic-created',
+      userMessageId: 'usr-1',
+    });
+
+    const onTopicCreated = vi.fn((topicId: string) => {
+      events.push('onTopicCreated');
+      // Destination ChatList reads this bucket synchronously on route switch;
+      // it must already hold the optimistic pair so SkeletonList never flashes.
+      expect(topicId).toBe('topic-created');
+      expect(state.dbMessagesMap[targetKey]).toHaveLength(2);
+      expect(state.dbMessagesMap[targetKey][0]).toMatchObject({
+        content: 'hi',
+        id: 'usr-1',
+        topicId: 'topic-created',
+      });
+    });
+
+    await action.executeGatewayAgent({
+      clientIds: { assistantMessageId: 'ast-1', userMessageId: 'usr-1' },
+      context: sourceContext,
+      message: 'hi',
+      onTopicCreated,
+    });
+
+    expect(onTopicCreated).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(['seed', 'onTopicCreated', 'hydrate']);
   });
 });

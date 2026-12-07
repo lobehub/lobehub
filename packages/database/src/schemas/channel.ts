@@ -31,6 +31,7 @@ import type {
 import { sql } from 'drizzle-orm';
 import type { AnyPgColumn, PgTableExtraConfigValue } from 'drizzle-orm/pg-core';
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -116,6 +117,13 @@ export const channels = pgTable(
     avatar: text('avatar'),
     /** Last allocated message sequence; incremented under the row lock when a message lands. */
     sequence: integer('sequence').notNull().default(0),
+    /**
+     * Sync cursor: incremented under the row lock on every change a member's view can see (a
+     * message sent, edited, deleted or reacted to; a Thread, member or job changing). The changed
+     * row takes the new value as its own `version`, so a client that holds version N reads the
+     * rows above N instead of the whole view. Unlike `sequence`, it orders changes, not messages.
+     */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
     /** Lifecycle (`ChannelStatus`); trashing is the separate `is_deleted` below. */
     status: text('status').$type<ChannelStatus>().notNull().default('active'),
 
@@ -229,11 +237,14 @@ export const channelMembers = pgTable(
 
     /** Former members keep their row for job and Thread references (`ChannelMemberStatus`). */
     status: text('status').$type<ChannelMemberStatus>().notNull().default('active'),
+    /** `channels.version` of the last change to this row; 0 for rows untouched since it was added. */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique('channel_members_scope_unique').on(t.channelId, t.id),
+    index('channel_members_channel_version_idx').on(t.channelId, t.version),
     uniqueIndex('channel_members_channel_user_unique')
       .on(t.channelId, t.userId)
       .where(sql`${t.userId} IS NOT NULL`),
@@ -428,6 +439,8 @@ export const channelThreads = pgTable(
      */
     status: text('status').$type<ChannelThreadStatus>().notNull().default('active'),
     metadata: jsonb('metadata').$type<ChannelThreadMetadata>().default({}),
+    /** `channels.version` of the last change to this row; 0 for rows untouched since it was added. */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
     /** Recycle bin — see `schemas/trash.ts`. */
     ...softDeleteColumns(),
     createdAt: createdAt(),
@@ -435,6 +448,7 @@ export const channelThreads = pgTable(
   // Threads and messages reference each other; the annotation breaks the type cycle.
   (t): PgTableExtraConfigValue[] => [
     unique('channel_threads_scope_unique').on(t.channelId, t.id),
+    index('channel_threads_channel_version_idx').on(t.channelId, t.version),
     // One live Thread per root message; a trashed Thread keeps its row until restore or purge.
     uniqueIndex('channel_threads_root_unique')
       .on(t.channelId, t.rootMessageId)
@@ -486,12 +500,18 @@ export const channelMessages = pgTable(
     /** Agent member ids that actually received a job for this message. */
     recipientMemberIds: jsonb('recipient_member_ids').$type<string[]>().notNull().default([]),
     metadata: jsonb('metadata').$type<ChannelMessageMetadata>().default({}),
+    /**
+     * `channels.version` of the last change to this message, its reactions or its attachments;
+     * 0 for messages untouched since it was added.
+     */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
 
     createdAt: createdAt(),
   },
   // Threads and messages reference each other; the annotation breaks the type cycle.
   (t): PgTableExtraConfigValue[] => [
     unique('channel_messages_scope_unique').on(t.channelId, t.id),
+    index('channel_messages_channel_version_idx').on(t.channelId, t.version),
     uniqueIndex('channel_messages_sequence_unique').on(t.channelId, t.sequence),
     uniqueIndex('channel_messages_request_key_unique').on(t.channelId, t.requestKey),
     index('channel_messages_thread_sequence_idx').on(t.channelId, t.threadId, t.sequence),
@@ -647,12 +667,15 @@ export const channelJobs = pgTable(
     /** A revoked job never publishes. Set by stops, failures and isolation. */
     publicationRevoked: boolean('publication_revoked').notNull().default(false),
     publishedMessageId: uuid('published_message_id'),
+    /** `channels.version` of the last change to this row; 0 for rows untouched since it was added. */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
 
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique('channel_jobs_scope_unique').on(t.channelId, t.id),
+    index('channel_jobs_channel_version_idx').on(t.channelId, t.version),
     uniqueIndex('channel_jobs_delivery_unique').on(t.messageId, t.memberId),
     index('channel_jobs_channel_status_idx').on(t.channelId, t.status),
     index('channel_jobs_continuation_idx').on(

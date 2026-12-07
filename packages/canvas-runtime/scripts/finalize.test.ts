@@ -13,13 +13,19 @@ it('emits a content-addressed release without copying assets to the app public d
     for (const file of [
       'canvas-runtime.js',
       'canvas-runtime-highlight.js',
+      'canvas-runtime-math.js',
       'canvas-runtime-mermaid.js',
     ])
       await writeFile(path.join(dist, file), 'window.runtime=true;');
     await writeFile(path.join(dist, 'canvas-runtime.css'), 'body{color:inherit}');
     const first = await finalizeCanvasRuntime(dist, 1);
     expect(first.revision).toMatch(/^[\da-f]{64}$/);
-    expect(first.files).toHaveLength(3);
+    expect(first.files.map((file) => file.path)).toEqual([
+      'canvas-runtime-highlight.js',
+      'canvas-runtime-math.js',
+      'canvas-runtime-mermaid.js',
+      'canvas-runtime.js',
+    ]);
     expect(first.revision).toBe(
       createHash('sha256')
         .update(JSON.stringify([1, first.files.map((file) => [file.path, file.sha256, file.size])]))

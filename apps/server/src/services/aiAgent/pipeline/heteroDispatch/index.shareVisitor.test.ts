@@ -1,4 +1,8 @@
-import { lobeHubIdentityPrompt, shareVisitorWorkPrompt } from '@lobechat/heterogeneous-agents';
+import {
+  lobeHubIdentityPrompt,
+  remoteViewerFilePrompt,
+  shareVisitorWorkPrompt,
+} from '@lobechat/heterogeneous-agents';
 import { ChatErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -196,7 +200,7 @@ describe('dispatchHeteroAgent — share visitor run', () => {
     await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
     expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
-        systemPrompt: `${lobeHubIdentityPrompt}\n\n${shareVisitorWorkPrompt}`,
+        systemPrompt: `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${shareVisitorWorkPrompt}`,
       }),
     );
 
@@ -207,7 +211,9 @@ describe('dispatchHeteroAgent — share visitor run', () => {
       input,
     );
     expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
-      expect.objectContaining({ systemPrompt: lobeHubIdentityPrompt }),
+      expect.objectContaining({
+        systemPrompt: `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}`,
+      }),
     );
   });
 
