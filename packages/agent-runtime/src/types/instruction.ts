@@ -44,6 +44,7 @@ export interface AgentRuntimeContext {
     | 'human_response'
     | 'human_approved_tool'
     | 'human_abort'
+    | 'compression_required'
     | 'compression_result'
     | 'error';
 
@@ -119,6 +120,14 @@ export interface Agent {
 
 // ── Payloads ──────────────────────────────────────────────
 
+export interface CompressionBudget {
+  driftMultiplier?: number;
+  existingSummary?: string;
+  maxWindowToken?: number;
+  minCompressibleTokens?: number;
+  thresholdRatio?: number;
+}
+
 export interface CallLLMPayload {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   allowedToolNames?: string[];
@@ -127,6 +136,12 @@ export interface CallLLMPayload {
    * `shouldCompress` so attachment text fits under the compression threshold.
    */
   attachmentPreviewFileIds?: string[];
+  /**
+   * Compression budget evaluated inside `call_llm` after `contextBuilder.build()`
+   * assembles the final request payload. Omitted when compression is disabled or
+   * immediately following a completed compression turn.
+   */
+  compressionBudget?: CompressionBudget;
   isFirstMessage?: boolean;
   messages: any[];
   model: string;
