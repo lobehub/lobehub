@@ -5972,6 +5972,8 @@ When I am ___, I need ___
   'market.skills.github.update': 'Update ({{count}})',
   'market.skills.github.updateFailed': "Couldn't update. Try again later.",
   'market.skills.github.updateOne': 'Update',
+  'market.skills.import.archive': 'Import local archive',
+  'market.skills.import.url': 'Import from link',
   'market.skills.install': 'Install',
   'market.skills.installFailed': "Couldn't install. Try again later.",
   'market.skills.installed': 'Installed',
