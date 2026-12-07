@@ -1,4 +1,4 @@
-import { ClipboardCheckIcon, FolderClosedIcon } from 'lucide-react';
+import { ClipboardCheckIcon, DraftingCompassIcon, FolderClosedIcon } from 'lucide-react';
 import { lazy } from 'react';
 
 import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
@@ -74,4 +74,11 @@ export const projectTasksRouteMeta = routeMeta({
 export const projectDashboardsRouteMeta = routeMeta({
   ...dashboardsRouteMeta,
   DynamicMeta: ProjectSectionDynamicMeta,
+});
+
+export const projectArtboardRouteMeta = routeMeta({
+  DynamicMeta: ProjectSectionDynamicMeta,
+  icon: DraftingCompassIcon,
+  Skeleton: createSurfaceSkeleton('detail'),
+  titleKey: 'project:artboard.title',
 });

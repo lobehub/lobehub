@@ -3,6 +3,7 @@ import { Navigate, type RouteObject, useLocation, useParams } from 'react-router
 import { projectChannelRoutes } from '@/business/client/channel/routes';
 import { dashboardRouteMeta } from '@/features/Dashboard/routeMeta';
 import {
+  projectArtboardRouteMeta,
   projectConversationRouteMeta,
   projectDashboardsRouteMeta,
   projectDirectoriesRouteMeta,
@@ -106,6 +107,14 @@ export const projectWorkspaceRoute: RouteObject = {
       path: 'dashboard',
     },
     projectAcceptanceRoute,
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/project/[projectId]/artboard/[artboardId]'),
+        'Desktop > Project Artboard',
+      ),
+      handle: { meta: projectArtboardRouteMeta },
+      path: 'artboard/:artboardId',
+    },
   ],
   element: dynamicLayout(
     () => import('@/routes/(main)/project/_layout'),

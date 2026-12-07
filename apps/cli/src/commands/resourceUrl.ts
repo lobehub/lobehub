@@ -22,6 +22,11 @@ const docsFilePath = (id: string) => `/resource/file/${seg(id)}`;
 export const resourcePath = {
   acceptance: (id: Id) => (id ? `/acceptance/${seg(id)}` : undefined),
   agent: (id: Id) => (id ? `/agent/${seg(id)}` : undefined),
+  /** A board opens inside its project; every artboard belongs to one. */
+  artboard: (artboard: { id?: Id; projectId?: Id }) =>
+    artboard.id && artboard.projectId
+      ? `/project/${seg(artboard.projectId)}/artboard/${seg(artboard.id)}`
+      : undefined,
   dashboard: (dashboard: { id?: Id; projectId?: Id }) => {
     if (!dashboard.id) return undefined;
     return dashboard.projectId

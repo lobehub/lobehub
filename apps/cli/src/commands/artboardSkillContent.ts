@@ -33,6 +33,8 @@ Run \`lh man artboard\` for the exact flags and \`lh artboard ops\` for the shap
 
 A board of type "decision" needs no source.
 
+**Links.** \`lh artboard create\`, \`update\`, \`read\` and \`list\` print the artboard's page as \`url:\`. Put that link in your reply whenever you create or change an artboard: anyone in the workspace who can see its task opens it there. When the user asks for a link people outside the workspace can open, \`lh artboard publish <id>\` publishes the artboard as a public site and prints its address; run it again to update the site, and \`lh artboard unpublish <id>\` takes it offline. Only delete an artboard when the user asks: \`lh artboard delete <id> --yes\` removes it with its files, comments and public site, and keeps its task.
+
 If no screen can be made (writing the files is refused or times out), tell the user in one line which step failed and hold the discussion in chat. Never stand a decision board or a text card in for a screen: a decision board marks where the journey branches and shows only a short title.
 
 **Layout.**

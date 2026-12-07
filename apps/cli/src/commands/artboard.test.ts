@@ -7,26 +7,44 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerArtboardCommand } from './artboard';
+import type * as ResourceUrlModule from './resourceUrl';
 
-const { create, list, listFiles, output, prepareFileUploads, read, readFile, update, writeFiles } =
-  vi.hoisted(() => ({
-    create: vi.fn(),
-    list: vi.fn(),
-    listFiles: vi.fn(),
-    output: vi.fn(),
-    prepareFileUploads: vi.fn(),
-    read: vi.fn(),
-    readFile: vi.fn(),
-    update: vi.fn(),
-    writeFiles: vi.fn(),
-  }));
+const {
+  confirm,
+  create,
+  deleteBoard,
+  list,
+  listFiles,
+  output,
+  prepareFileUploads,
+  publish,
+  read,
+  readFile,
+  update,
+  writeFiles,
+} = vi.hoisted(() => ({
+  confirm: vi.fn(),
+  create: vi.fn(),
+  deleteBoard: vi.fn(),
+  list: vi.fn(),
+  listFiles: vi.fn(),
+  output: vi.fn(),
+  prepareFileUploads: vi.fn(),
+  publish: vi.fn(),
+  read: vi.fn(),
+  readFile: vi.fn(),
+  update: vi.fn(),
+  writeFiles: vi.fn(),
+}));
 vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     artboard: {
       create: { mutate: create },
+      delete: { mutate: deleteBoard },
       list: { query: list },
       listFiles: { query: listFiles },
       prepareFileUploads: { mutate: prepareFileUploads },
+      publish: { mutate: publish },
       read: { query: read },
       readFile: { query: readFile },
       update: { mutate: update },
@@ -34,7 +52,12 @@ vi.mock('../api/client', () => ({
     },
   }),
 }));
-vi.mock('../utils/format', () => ({ outputJson: output }));
+vi.mock('../utils/format', () => ({ confirm, outputJson: output }));
+vi.mock('./resourceUrl', async (importOriginal) => ({
+  ...(await importOriginal<typeof ResourceUrlModule>()),
+  resolveUrlBuilder: async () => (pathname?: string) =>
+    pathname ? `https://app.test/team${pathname}` : undefined,
+}));
 
 const board = {
   content: {
@@ -142,6 +165,47 @@ describe('lh artboard', () => {
     await run(['artboard', 'list']);
     expect(list).toHaveBeenCalledWith({ taskId: undefined, topicId: 'tpc_run' });
     expect(log).toHaveBeenCalledWith('art_8f2k  首次进入  discuss  revision 2');
+  });
+
+  describe('links', () => {
+    const projected = { ...board, projectId: 'prj_1' };
+    const url = 'https://app.test/team/project/prj_1/artboard/art_8f2k';
+
+    it('prints the board page after the result line of a create', async () => {
+      create.mockResolvedValue({ artboard: projected, changedIds: [] });
+      await run(['artboard', 'create', '--title', '首次进入']);
+      expect(log.mock.calls.map(([line]) => line)).toEqual([
+        'artboard art_8f2k · revision 2 · 1 groups · 1 boards',
+        `url: ${url}`,
+      ]);
+    });
+
+    it('adds the board page to JSON output and to each listed board', async () => {
+      update.mockResolvedValue({ artboard: projected, changedIds: [] });
+      await run(['artboard', 'update', 'art_8f2k', '--revision', '1', '--ops', '[]', '--json']);
+      expect(output).toHaveBeenCalledWith({ artboard: projected, changedIds: [], url });
+
+      list.mockResolvedValue([projected]);
+      await run(['artboard', 'list']);
+      expect(log).toHaveBeenCalledWith(`art_8f2k  首次进入  discuss  revision 2  ${url}`);
+    });
+  });
+
+  it('publishes a board and prints its public link', async () => {
+    publish.mockResolvedValue({ url: 'https://onboarding.lobe.page' });
+    await run(['artboard', 'publish', 'art_8f2k']);
+    expect(publish).toHaveBeenCalledWith({ id: 'art_8f2k' });
+    expect(log).toHaveBeenCalledWith('published https://onboarding.lobe.page');
+  });
+
+  it('deletes a board only after confirmation unless --yes is given', async () => {
+    confirm.mockResolvedValue(false);
+    await run(['artboard', 'delete', 'art_8f2k']);
+    expect(deleteBoard).not.toHaveBeenCalled();
+
+    await run(['artboard', 'delete', 'art_8f2k', '--yes']);
+    expect(deleteBoard).toHaveBeenCalledWith({ id: 'art_8f2k' });
+    expect(log).toHaveBeenCalledWith('deleted art_8f2k');
   });
 
   it('reads a board and prints its content', async () => {
