@@ -77,16 +77,6 @@ export interface AnthropicCompatibleFactoryOptions<T extends Record<string, any>
   baseURL?: string;
   chatCompletion?: {
     /**
-     * Whether requests declare tools activated mid-conversation inside the activating tool
-     * result instead of the top-level `tools` list. Only for upstreams that accept calls to
-     * a function declared that way.
-     */
-    anchorToolsInToolResults?: (context: {
-      baseURL?: string;
-      model: string;
-      options: ConstructorOptions<T>;
-    }) => boolean;
-    /**
      * Build an Anthropic Messages API payload from ChatStreamPayload.
      * This is required because Anthropic-compatible providers have different
      * parameter constraints than OpenAI-compatible ones.
@@ -197,6 +187,18 @@ export const handleDefaultAnthropicError = <T extends Record<string, any> = any>
         };
       }
       case 403: {
+        // A relay or provider may use 403 for reasons other than geo-blocking (e.g.
+        // New API returns 403 when user quota is exhausted). Classify by body first;
+        // fall back to the location semantics only when nothing else matches.
+        const { message } = handleAnthropicError(error);
+        if (ErrorClassifier.isInsufficientQuota(message)) {
+          return {
+            endpoint: desensitizedEndpoint,
+            error: error as any,
+            errorType: AgentRuntimeErrorType.InsufficientQuota,
+            message,
+          };
+        }
         return {
           endpoint: desensitizedEndpoint,
           error: error as any,
