@@ -1,4 +1,12 @@
 export default {
+  'modal.created.connectSsh': 'SSH & SDK connect',
+  'modal.created.createNewAgent': 'Create new cloud agent',
+  'modal.created.desc':
+    'Your cloud machine is starting in the background and sleeps automatically when idle. Bind an agent now to start running tasks on it.',
+  'modal.created.done': 'Set up later',
+  'modal.created.openTerminal': 'Open terminal',
+  'modal.created.otherActions': 'Or start another way',
+  'modal.created.title': '{{name}} is created',
   'modal.topUpCredits': 'Manage credits',
   'modal.upgradePlan': 'Upgrade plan',
   'modal.workspaceCap':
@@ -62,6 +70,7 @@ export default {
     'Files stay persistent, idle machines sleep after 5 minutes, and SSH or SDK access is built in.',
   'showcase.hero.workspace.pillars.sleep.title': 'Auto-sleep & SSH access',
   'showcase.hero.workspace.title': 'Run workspace agents on a cloud machine',
+  'showcase.menu.ctaUpgrade': 'Upgrade',
   'showcase.toolbar.ctaCreate': 'Create cloud machine',
   'showcase.toolbar.ctaUpgrade': 'Get cloud machine',
   'picker.offlineGroup': 'Offline ({{count}})',

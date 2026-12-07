@@ -1,20 +1,37 @@
 'use client';
 
 import { AGENT_CHAT_URL } from '@lobechat/const';
-import { agentDisplayName, type DeviceBoundAgentItem } from '@lobechat/types';
-import { ActionIcon, createStaticStyles, cssVar, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
-import { ArrowUpRightIcon, LockIcon } from 'lucide-react';
+import {
+  agentDisplayName,
+  type DeviceBoundAgentItem,
+  type DeviceListItem,
+  isManagedCloudDevice,
+} from '@lobechat/types';
+import {
+  ActionIcon,
+  Button,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  Tag,
+  Text,
+} from '@lobehub/ui';
+import { ArrowUpRightIcon, LinkIcon, LockIcon, PlusIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { useOpenCreateAgentModal } from '@/features/AgentIdentityModal/useOpenCreateAgentModal';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import TopicRow, { getTopicChatUrl } from '@/features/HomeInbox/TopicRow';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { usePermission } from '@/hooks/usePermission';
 import { useClientDataSWR } from '@/libs/swr';
 import { type DeviceRunningTopic, deviceService } from '@/services/device';
 import { densityVars } from '@/styles/densityVars';
 
+import { openBindAgentModal } from '../BindAgent';
 import { RunUserAvatar } from './RunningUsers';
 
 /** Runs start and finish on their own, so keep the list close to live while the page is open. */
@@ -160,25 +177,91 @@ const BoundAgentRow = memo<{ agent: DeviceBoundAgentItem }>(({ agent }) => {
 
 BoundAgentRow.displayName = 'BoundAgentRow';
 
+export interface BoundAgentListProps {
+  /** Whether the caller may run / bind workloads on this device. */
+  canOperate?: boolean;
+  /** Full device row when available, enabling empty-state bind and create actions. */
+  device?: DeviceListItem;
+  deviceId: string;
+}
+
 /** Agents whose execution is routed to this device. */
-export const BoundAgentList = memo<{ deviceId: string }>(({ deviceId }) => {
-  const { t } = useTranslation('setting');
-  const { data, error, isLoading } = useDeviceActivity(deviceId);
+export const BoundAgentList = memo<BoundAgentListProps>(
+  ({ canOperate = true, device, deviceId }) => {
+    const { t } = useTranslation('setting');
+    const { data, error, isLoading } = useDeviceActivity(deviceId);
+    const { allowed: canCreateAgent } = usePermission('create_content');
+    const { allowed: canEditAgent } = usePermission('edit_own_content');
+    const openCreateAgentModal = useOpenCreateAgentModal();
 
-  if (isLoading) return <Placeholder>{t('devices.activity.loading')}</Placeholder>;
-  if (error && !data) return <Placeholder>{t('devices.activity.error')}</Placeholder>;
+    if (isLoading) return <Placeholder>{t('devices.activity.loading')}</Placeholder>;
+    if (error && !data) return <Placeholder>{t('devices.activity.error')}</Placeholder>;
 
-  const agents = data?.agents ?? [];
-  if (agents.length === 0)
-    return <Placeholder>{t('devices.activity.boundAgents.empty')}</Placeholder>;
+    const agents = data?.agents ?? [];
+    if (agents.length === 0) {
+      const showActions = !!device && canOperate && (canEditAgent || canCreateAgent);
+      if (!showActions) {
+        return <Placeholder>{t('devices.activity.boundAgents.empty')}</Placeholder>;
+      }
 
-  return (
-    <Flexbox className={styles.list}>
-      {agents.map((agent) => (
-        <BoundAgentRow agent={agent} key={agent.id} />
-      ))}
-    </Flexbox>
-  );
-});
+      const displayName = device.friendlyName || device.hostname || device.deviceId;
+      const scope = device.scope ?? 'personal';
+
+      return (
+        <Flexbox className={styles.placeholder} gap={12}>
+          <Text fontSize={13} type={'secondary'}>
+            {t('devices.activity.boundAgents.empty')}
+          </Text>
+          <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+            {canEditAgent && (
+              <Button
+                icon={<Icon icon={LinkIcon} size={13} />}
+                size={'small'}
+                variant={'outline'}
+                onClick={() =>
+                  openBindAgentModal({
+                    deviceId: device.deviceId,
+                    deviceName: displayName,
+                    deviceVisibility: device.visibility ?? undefined,
+                    scope,
+                  })
+                }
+              >
+                {t('devices.activity.boundAgents.bindExisting')}
+              </Button>
+            )}
+            {canCreateAgent && (
+              <Button
+                icon={<Icon icon={PlusIcon} size={13} />}
+                size={'small'}
+                variant={'text'}
+                onClick={() =>
+                  openCreateAgentModal({
+                    boundDevice: {
+                      deviceId: device.deviceId,
+                      displayName,
+                      isCloud: isManagedCloudDevice(device),
+                      visibility: device.visibility ?? undefined,
+                    },
+                  })
+                }
+              >
+                {t('devices.activity.boundAgents.createNew')}
+              </Button>
+            )}
+          </Flexbox>
+        </Flexbox>
+      );
+    }
+
+    return (
+      <Flexbox className={styles.list}>
+        {agents.map((agent) => (
+          <BoundAgentRow agent={agent} key={agent.id} />
+        ))}
+      </Flexbox>
+    );
+  },
+);
 
 BoundAgentList.displayName = 'BoundAgentList';

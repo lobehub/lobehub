@@ -908,9 +908,23 @@ export default {
   'devices.channel.connected': 'Connected {{time}}',
   'devices.channel.unknown': 'Unknown client',
   'devices.currentBadge': 'This device',
+  'devices.activity.boundAgents.bindExisting': 'Bind existing agent',
+  'devices.activity.boundAgents.createNew': 'New agent',
   'devices.activity.boundAgents.empty': 'No agents are set to run on this device',
   'devices.activity.boundAgents.open': 'Open agent',
   'devices.activity.boundAgents.title': 'Bound agents',
+  'devices.bindAgent.empty':
+    'No agents available to bind yet. Create a new agent to run on this device.',
+  'devices.bindAgent.heteroHint':
+    'External CLI agents open on their execution environment page so you can verify or install the CLI on this device.',
+  'devices.bindAgent.label': 'Bind to an existing agent',
+  'devices.bindAgent.modalDesc':
+    'Choose an agent to run its commands and file tools on "{{device}}".',
+  'devices.bindAgent.modalTitle': 'Bind agent to device',
+  'devices.bindAgent.placeholder': 'Select an agent',
+  'devices.bindAgent.submit': 'Bind & chat',
+  'devices.bindAgent.submitConfigure': 'Bind & configure',
+  'devices.bindAgent.success': 'Bound "{{name}}" to this device',
   'devices.activity.error': "Couldn't load this device's activity",
   'devices.activity.loading': 'Loading…',
   'devices.activity.runningTopics.empty': 'Nothing is running on this device right now',
@@ -1678,6 +1692,8 @@ export default {
   'settingAgent.device.local.desc': 'Uses the files and tools on this computer.',
   'settingAgent.device.none.title': 'No device',
   'settingAgent.device.none.desc': 'Chat only: no files, no commands.',
+  'settingAgent.device.preboundDesc':
+    'The new agent will run its files and commands on this device.',
   'settingAgent.modelPolicy.fixedTip':
     'The model is fixed in Agent profile and cannot be switched while chatting.',
   'settingAgent.modelPolicy.title': 'Model',
