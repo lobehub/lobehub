@@ -1082,7 +1082,7 @@ export default {
   'devices.search.placeholder': 'Search name or hostname',
   'devices.sections.cloud': 'Cloud machines',
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
-  'devices.sections.own': 'Your devices',
+  'devices.sections.own': 'Self-hosted servers',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.confirm': 'Share',

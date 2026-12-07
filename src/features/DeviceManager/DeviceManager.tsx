@@ -12,7 +12,9 @@ import {
   Flexbox,
   Icon,
   SearchBar,
+  Tabs,
   Text,
+  Tooltip,
 } from '@lobehub/ui';
 import {
   ChevronRightIcon,
@@ -28,14 +30,16 @@ import {
   TerminalIcon,
   ZapIcon,
 } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, use, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import VisibilityFilter from '@/components/VisibilityFilter';
-import SettingsPageActions from '@/features/Settings/features/SettingsPageActions';
+import SettingsPageActions, {
+  SettingsPageActionsContext,
+} from '@/features/Settings/features/SettingsPageActions';
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -187,6 +191,8 @@ const styles = createStaticStyles(({ css }) => ({
     background: ${cssVar.colorFillTertiary};
   `,
 }));
+
+type DeviceTab = 'cloud' | 'own';
 
 interface ConnectOptionProps {
   badge?: string;
@@ -531,13 +537,67 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     </Flexbox>
   );
 
+  // Cloud / own tabs. Default to cloud when the user has any; an explicit pick
+  // sticks. With one kind only there is nothing to switch, so no tabs show.
+  const [pickedTab, setTab] = useState<DeviceTab>();
+  const hasBothKinds = managedCount > 0 && devices.length > managedCount;
+  const activeTab: DeviceTab = !hasBothKinds
+    ? managedCount > 0
+      ? 'cloud'
+      : 'own'
+    : (pickedTab ?? 'cloud');
+  const showCloud = managedDevices.length > 0 && activeTab === 'cloud';
+  const showOwn = ownDevices.length > 0 && activeTab === 'own';
+
+  // Both kinds exist: one tab each, so a long cloud list never pushes the own
+  // devices off screen. The counts follow the search, so the user sees which
+  // tab holds the matches.
+  const tabs = hasBothKinds && (
+    // Tabs fills its parent; sized to its content the toolbar actions stay on its row.
+    <div style={{ flex: '0 1 auto', maxWidth: '100%', minWidth: 0, overflowX: 'auto' }}>
+      <Tabs
+        activeKey={activeTab}
+        items={[
+          {
+            icon: <Icon icon={CloudIcon} />,
+            key: 'cloud',
+            label: (
+              <Tooltip title={t('devices.sections.cloudHint')}>
+                <Flexbox horizontal align={'center'} gap={6}>
+                  {t('devices.sections.cloud')}
+                  <span className={styles.sectionCount}>{managedDevices.length}</span>
+                </Flexbox>
+              </Tooltip>
+            ),
+          },
+          {
+            icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
+            key: 'own',
+            label: (
+              <Flexbox horizontal align={'center'} gap={6}>
+                {t(isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own')}
+                <span className={styles.sectionCount}>{ownDevices.length}</span>
+              </Flexbox>
+            ),
+          },
+        ]}
+        onChange={(key) => setTab(key as DeviceTab)}
+      />
+    </div>
+  );
+  // The settings frame moves the actions into its header row, leaving the body
+  // no toolbar: the tabs then open the body. Elsewhere they share the toolbar row.
+  const inSettingsFrame = !!use(SettingsPageActionsContext);
+
   // How many devices the filter leaves, on the left of the toolbar, as the
   // subscription accounts summary does.
   const toolbar = (
     <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
-      <Text fontSize={13} type={'secondary'}>
-        {devices.length > 0 && t('devices.summary', { count: visibleDevices.length })}
-      </Text>
+      {tabs || (
+        <Text fontSize={13} type={'secondary'}>
+          {devices.length > 0 && t('devices.summary', { count: visibleDevices.length })}
+        </Text>
+      )}
       {renderActions()}
     </Flexbox>
   );
@@ -594,53 +654,36 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           />
         )
       ) : (
-        <Flexbox gap={28}>
-          {managedDevices.length > 0 && (
+        <Flexbox gap={16}>
+          {showCloud && (
             <Flexbox gap={12}>
-              <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
-                <Icon icon={CloudIcon} size={15} style={{ color: cssVar.colorInfoText }} />
-                <Text fontSize={14} weight={600}>
-                  {t('devices.sections.cloud')}
-                </Text>
-                <span className={styles.sectionCount}>{managedDevices.length}</span>
+              {!hasBothKinds && (
                 <Text color={cssVar.colorTextTertiary} fontSize={12}>
                   {t('devices.sections.cloudHint')}
                 </Text>
-              </Flexbox>
-
+              )}
               <DeviceGrid>
                 {managedDevices.map(renderDevice)}
-                {ownDevices.length === 0 && companionCard}
+                {companionCard}
               </DeviceGrid>
             </Flexbox>
           )}
 
-          {ownDevices.length > 0 && (
-            <Flexbox gap={12}>
-              {managedCount > 0 && (
-                <Flexbox horizontal align={'center'} gap={8}>
-                  <Icon
-                    icon={isWorkspace ? ServerIcon : LaptopIcon}
-                    size={15}
-                    style={{ color: cssVar.colorTextSecondary }}
-                  />
-                  <Text fontSize={14} weight={600}>
-                    {t(
-                      isWorkspace
-                        ? 'workspaceSetting.devices.sections.own'
-                        : 'devices.sections.own',
-                    )}
-                  </Text>
-                  <span className={styles.sectionCount}>{ownDevices.length}</span>
-                </Flexbox>
-              )}
-
-              <DeviceGrid>{ownDevices.map(renderDevice)}</DeviceGrid>
-            </Flexbox>
+          {showOwn && <DeviceGrid>{ownDevices.map(renderDevice)}</DeviceGrid>}
+          {hasBothKinds && !showCloud && !showOwn && (
+            // The filters left this tab empty while the other still matches.
+            <Empty
+              icon={emptyKind === 'search' ? SearchXIcon : undefined}
+              style={{ paddingBlock: 48 }}
+              description={
+                emptyKind === 'search'
+                  ? t('devices.search.empty', { keyword: keyword.trim() })
+                  : t('visibilityFilter.empty', { ns: 'common' })
+              }
+            />
           )}
           {/* Creation eligibility and quota arrive independently of the device replica.
-              Keep late entries after the last device so they cannot push a section down. */}
-          {ownDevices.length > 0 && companionCard && <DeviceGrid>{companionCard}</DeviceGrid>}
+              The banner stays below the grid so a late entry cannot push cards down. */}
           {isManagedFeatured && !isSearching && managedCount === 0 && (
             <ManagedDeviceCreateEntry
               placement={'banner'}
@@ -656,6 +699,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   return (
     <Flexbox gap={16}>
       {toolbarSlot}
+      {inSettingsFrame && tabs}
       {list}
     </Flexbox>
   );
