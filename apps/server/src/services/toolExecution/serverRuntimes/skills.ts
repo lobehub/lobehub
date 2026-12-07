@@ -21,6 +21,7 @@ import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
+import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import { FileService } from '@/server/services/file';
@@ -34,6 +35,7 @@ import {
 import type { SandboxInitialization } from '@/server/services/sandbox/environmentInit';
 import { SkillResourceService } from '@/server/services/skill/resource';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
+import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
   buildDeviceLhEnv,
   isLhCommand,
@@ -299,10 +301,21 @@ class SkillServerRuntimeService implements SkillRuntimeService {
    * between them by manifest wording alone (`execScript` is the one described
    * as "run the CLI commands a skill's instructions tell you to"), so a hole in
    * either one is a hole in the whole `lh` surface.
+   *
+   * `lark-cli` gets the user's Feishu credentials first, exactly as in the
+   * `lobe-cloud-sandbox` runtime: the `lark-cli` skill's commands run through
+   * either tool.
    */
   private preprocessSandboxCommand = async (
     command: string,
   ): Promise<{ command: string; error?: string }> => {
+    const { serverDB, userId } = this;
+    const lark = await preprocessLarkCliCommand(command, {
+      resolveAuth: () => resolveFeishuCliAuth(serverDB, userId),
+      shareVisitorBlocked: this.shareVisitorBlocked,
+    });
+    if (lark.error) return { command, error: lark.error };
+
     const workspaceId =
       this.workspaceId ?? (isLhCommand(command) ? await this.resolveWorkspaceId() : undefined);
     // `lobe-skills` IS reachable in an Agent Share visitor's run now (only its
@@ -313,7 +326,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // strips `runCommand` / `execScript` before dispatch — so this is the
     // backstop for the day Agent Share grows an approval step and they open.
     const result = await preprocessLhCommand(
-      command,
+      lark.command,
       this.userId,
       workspaceId,
       this.shareVisitorBlocked,

@@ -1,6 +1,7 @@
 import type { AgentRuntimeContext } from '@lobechat/agent-runtime';
 import { extractActivatedToolIdsFromMessages } from '@lobechat/agent-runtime';
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
+import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { getShellSyntaxGuidance } from '@lobechat/builtin-tool-local-system';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
@@ -888,6 +889,7 @@ export const prepareOperation = async (
     agentConfig,
     agentPlugins,
     autoSkillIds: ctx.autoSkillIds,
+    cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
     implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
     disabledPluginIds,
     executionPlan,
