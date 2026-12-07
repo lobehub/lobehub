@@ -133,7 +133,7 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
 
     const updated = await repo.replaceCoordinator(project.id, lead.id);
 
-    expect(updated?.coordinatorAgentId).toBe(lead.id);
+    expect(updated?.project.coordinatorAgentId).toBe(lead.id);
     expect(await serverDB.select().from(agents).where(eq(agents.id, coordinatorId))).toEqual([]);
     expect(await serverDB.select().from(topics).where(eq(topics.id, topic.id))).toEqual([
       expect.objectContaining({ agentId: lead.id }),
@@ -260,7 +260,7 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
     await repo.replaceCoordinator(project.id, first.id);
     const updated = await repo.replaceCoordinator(project.id, second.id);
 
-    expect(updated?.coordinatorAgentId).toBe(second.id);
+    expect(updated?.project.coordinatorAgentId).toBe(second.id);
     expect(await serverDB.select().from(agents).where(eq(agents.id, first.id))).toHaveLength(1);
     // The agent the project created is the user's own agent, so it stays too.
     expect(await model.listAgents(project.id)).toEqual([
@@ -285,7 +285,7 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
 
     const updated = await repo.replaceCoordinator(project.id, lead.id);
 
-    expect(updated?.coordinatorAgentId).toBe(lead.id);
+    expect(updated?.project.coordinatorAgentId).toBe(lead.id);
     expect(await model.listAgents(project.id)).toEqual([
       expect.objectContaining({ agent: expect.objectContaining({ id: lead.id }) }),
     ]);
