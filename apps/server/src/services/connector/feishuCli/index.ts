@@ -86,11 +86,12 @@ export const createFeishuCliConnectorModel = async (
  * The caller's own Feishu row in the model's scope: in a workspace their
  * private row, else the shared row when they created it; in the personal space
  * their row. A shared row another member created is theirs to connect and
- * disconnect, not the caller's.
+ * disconnect, not the caller's. Without `userId` (callers from before
+ * workspace rows) the shared row counts whoever created it.
  */
 export const findFeishuCliConnector = async (
   model: ConnectorModel,
-  userId: string,
+  userId?: string,
 ): Promise<DecryptedConnector | null> => {
   const own = await model.findScopedByIdentifier(
     FEISHU_CLI_CONNECTOR_IDENTIFIER,
@@ -100,7 +101,29 @@ export const findFeishuCliConnector = async (
   );
   if (own) return own;
   const shared = await model.findScopedByIdentifier(FEISHU_CLI_CONNECTOR_IDENTIFIER);
-  return shared?.userId === userId ? shared : null;
+  if (!shared) return null;
+  return userId === undefined || shared.userId === userId ? shared : null;
+};
+
+/**
+ * Whether the run has a usable Feishu CLI connection, read like
+ * {@link resolveFeishuCliAuth} resolves it but without decrypting anything or
+ * refreshing a token: enabled, `connected` and carrying the app metadata. For
+ * gates that decide whether to offer `lark-cli` at all.
+ */
+export const hasFeishuCliConnection = async (
+  db: LobeChatDatabase,
+  userId: string,
+  run: FeishuCliRunTarget = {},
+): Promise<boolean> => {
+  const model = new ConnectorModel(db, userId, run.workspaceId || undefined);
+  const [connector] = await model.resolveByIdentifiers([FEISHU_CLI_CONNECTOR_IDENTIFIER], {
+    agentId: run.agentId,
+    topicId: run.topicId,
+  });
+  return (
+    !!connector?.isEnabled && connector.status === 'connected' && !!readFeishuCliMetadata(connector)
+  );
 };
 
 /** The created app's credentials, or undefined when the row has none. */

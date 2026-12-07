@@ -31,6 +31,7 @@ const { FeishuReauthorizationRequiredError } = await import('./userAuth');
 const {
   createFeishuCliConnectorModel,
   findFeishuCliConnector,
+  hasFeishuCliConnection,
   resolveFeishuCliAuth,
   saveFeishuCliApp,
 } = await import('./index');
@@ -261,5 +262,39 @@ describe('findFeishuCliConnector', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(connector({ id: 'shared', userId: 'teammate' }));
     expect(await find()).toBeNull();
+  });
+});
+
+describe('findFeishuCliConnector without a user', () => {
+  it('returns the shared row whoever created it', async () => {
+    model.findScopedByIdentifier
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(connector({ id: 'shared', userId: 'teammate' }));
+    expect(
+      await findFeishuCliConnector(await createFeishuCliConnectorModel({} as any, 'user')),
+    ).toMatchObject({ id: 'shared' });
+  });
+});
+
+describe('hasFeishuCliConnection', () => {
+  it('reads the row the run resolves, in its workspace', async () => {
+    resolvesTo(connector());
+    expect(
+      await hasFeishuCliConnection({} as any, 'user', { agentId: 'agent', workspaceId: 'ws' }),
+    ).toBe(true);
+    expect(ConnectorModel).toHaveBeenCalledWith({}, 'user', 'ws');
+    expect(model.resolveByIdentifiers).toHaveBeenCalledWith(['feishu'], {
+      agentId: 'agent',
+      topicId: undefined,
+    });
+  });
+
+  it('is false when the run has no usable Feishu', async () => {
+    resolvesTo(null);
+    expect(await hasFeishuCliConnection({} as any, 'user')).toBe(false);
+    resolvesTo(connector({ status: 'error' }));
+    expect(await hasFeishuCliConnection({} as any, 'user')).toBe(false);
+    resolvesTo(connector({ metadata: {} }));
+    expect(await hasFeishuCliConnection({} as any, 'user')).toBe(false);
   });
 });

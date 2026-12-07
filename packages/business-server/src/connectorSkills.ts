@@ -13,6 +13,8 @@ import type { BuiltinSkill } from '@lobechat/types';
 export const businessConnectorSkills: BuiltinSkill[] = [];
 
 export interface BusinessConnectorSkillContext {
+  /** The agent the run is for, so connectors resolve as they will in the run. */
+  agentId?: string;
   /**
    * The run has the cloud sandbox tool (`lobe-cloud-sandbox`) enabled, where
    * connector CLIs are given the user's credentials.
@@ -25,6 +27,8 @@ export interface BusinessConnectorSkillContext {
   skillActivateMode?: 'auto' | 'manual';
   /** The user the run executes as. */
   userId: string;
+  /** The workspace the run belongs to; connectors resolve in its scope. */
+  workspaceId?: string;
 }
 
 export interface BusinessConnectorSkillIds {
