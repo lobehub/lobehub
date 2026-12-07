@@ -1673,6 +1673,13 @@
       "when": 1796466050708,
       "tag": "0238_channel_sync_version",
       "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1796664934408,
+      "tag": "0239_agent_skill_registry",
+      "breakpoints": true
     }
   ],
   "version": "6"

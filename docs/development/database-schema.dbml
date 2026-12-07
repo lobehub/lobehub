@@ -1258,6 +1258,48 @@ table agent_shares {
   }
 }
 
+table agent_skill_bindings {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  agent_id text [not null]
+  skill_id text [not null]
+  user_id text [not null]
+  workspace_id text
+  version_policy text [not null, default: 'latest']
+  pinned_version integer
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (agent_id, skill_id) [name: 'agent_skill_bindings_agent_id_skill_id_unique', unique]
+    skill_id [name: 'agent_skill_bindings_skill_id_idx']
+    user_id [name: 'agent_skill_bindings_user_id_idx']
+    workspace_id [name: 'agent_skill_bindings_workspace_id_idx']
+  }
+}
+
+table agent_skill_versions {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  skill_id text [not null]
+  user_id text [not null]
+  workspace_id text
+  version integer [not null]
+  content text [not null]
+  manifest jsonb [not null, default: `{}`]
+  resources jsonb [default: `{}`]
+  zip_file_hash varchar(64)
+  note text
+  origin jsonb
+  created_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (skill_id, version) [name: 'agent_skill_versions_skill_id_version_unique', unique]
+    user_id [name: 'agent_skill_versions_user_id_idx']
+    workspace_id [name: 'agent_skill_versions_workspace_id_idx']
+    zip_file_hash [name: 'agent_skill_versions_zip_hash_idx']
+  }
+}
+
 table agent_skills {
   id text [pk, not null]
   name text [not null]
@@ -1270,8 +1312,13 @@ table agent_skills {
   editor_data jsonb
   resources jsonb [default: `{}`]
   zip_file_hash varchar(64)
+  latest_version integer
+  draft_document_id varchar(255)
+  forked_from jsonb
   user_id text [not null]
   workspace_id text
+  owner_agent_id text
+  visibility text [not null, default: 'public']
   deleted_at "timestamp with time zone"
   is_deleted boolean
   accessed_at "timestamp with time zone" [not null, default: `now()`]
@@ -1279,13 +1326,15 @@ table agent_skills {
   updated_at "timestamp with time zone" [not null, default: `now()`]
 
   indexes {
-    (user_id, name) [name: 'agent_skills_user_name_idx', unique]
+    (user_id, name) [name: 'agent_skills_user_id_name_unique', unique]
     identifier [name: 'agent_skills_identifier_idx']
     user_id [name: 'agent_skills_user_id_idx']
     source [name: 'agent_skills_source_idx']
     zip_file_hash [name: 'agent_skills_zip_hash_idx']
     workspace_id [name: 'agent_skills_workspace_id_idx']
-    (workspace_id, name) [name: 'agent_skills_name_workspace_id_unique', unique]
+    (workspace_id, name) [name: 'agent_skills_workspace_id_name_unique', unique]
+    (owner_agent_id, name) [name: 'agent_skills_owner_agent_id_name_unique', unique]
+    draft_document_id [name: 'agent_skills_draft_document_id_idx']
   }
 }
 
@@ -6397,6 +6446,14 @@ table workspaces {
     primary_owner_id [name: 'workspaces_primary_owner_id_idx']
   }
 }
+
+ref: agent_skill_bindings.agent_id - agents.id
+
+ref: agent_skill_bindings.skill_id > agent_skills.id
+
+ref: agent_skill_versions.skill_id > agent_skills.id
+
+ref: agent_skills.owner_agent_id - agents.id
 
 ref: agent_skills.user_id - users.id
 
