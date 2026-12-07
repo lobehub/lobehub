@@ -311,7 +311,12 @@ class SkillServerRuntimeService implements SkillRuntimeService {
   ): Promise<{ command: string; error?: string }> => {
     const { serverDB, userId } = this;
     const lark = await preprocessLarkCliCommand(command, {
-      resolveAuth: () => resolveFeishuCliAuth(serverDB, userId),
+      resolveAuth: async () =>
+        resolveFeishuCliAuth(serverDB, userId, {
+          agentId: this.agentId,
+          topicId: this.topicId,
+          workspaceId: await this.resolveWorkspaceId(),
+        }),
       shareVisitorBlocked: this.shareVisitorBlocked,
     });
     if (lark.error) return { command, error: lark.error };

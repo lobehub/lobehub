@@ -202,7 +202,12 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
     const serverDB = context.serverDB;
     const userId = context.userId;
     const preprocessed = withLhPreprocessing(sandboxService, {
-      feishuAuth: () => resolveFeishuCliAuth(serverDB, userId),
+      feishuAuth: () =>
+        resolveFeishuCliAuth(serverDB, userId, {
+          agentId: context.agentId,
+          topicId: context.topicId,
+          workspaceId,
+        }),
       isShareVisitor: Boolean(context.agentShareVisitor),
       operationId: context.operationId,
       userId: context.userId,
