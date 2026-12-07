@@ -662,9 +662,13 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
           {hasBothKinds && !showCloud && !showOwn && (
             // The filters left this tab empty while the other still matches.
             <Empty
-              description={t('devices.search.empty', { keyword: keyword.trim() })}
-              icon={SearchXIcon}
+              icon={emptyKind === 'search' ? SearchXIcon : undefined}
               style={{ paddingBlock: 48 }}
+              description={
+                emptyKind === 'search'
+                  ? t('devices.search.empty', { keyword: keyword.trim() })
+                  : t('visibilityFilter.empty', { ns: 'common' })
+              }
             />
           )}
           {/* Creation eligibility and quota arrive independently of the device replica.
