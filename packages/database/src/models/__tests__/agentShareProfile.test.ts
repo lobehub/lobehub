@@ -531,10 +531,18 @@ describe('AgentShareProfileModel', () => {
       lastDeliveredAt: latest.createdAt,
       workCount: 1,
     });
-    expect((await model.listEligibleWorks(agent)).items).toEqual([]);
-    await expect(model.validateFeaturedWorks(agent, ['teammate-work'])).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
+    expect((await model.listEligibleWorks(agent)).items.map(({ id }) => id)).toEqual([
+      'teammate-work',
+    ]);
+    await expect(model.validateFeaturedWorks(agent, ['teammate-work'])).resolves.toBeUndefined();
+    for (const id of ['outsider-work', 'share-page-work', 'mixed-work']) {
+      await expect(model.validateFeaturedWorks(agent, [id])).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+    }
+    expect((await model.listFeaturedWorks(agent, ['teammate-work'])).map(({ id }) => id)).toEqual([
+      'teammate-work',
+    ]);
 
     // A personal agent has no Workspace to be a member of.
     await db.update(agents).set({ workspaceId: null }).where(eq(agents.id, agent));
@@ -544,6 +552,7 @@ describe('AgentShareProfileModel', () => {
     const personal = await model.getStats(agent);
     expect(personal.workCount).toBe(0);
     expect(personal.averageOperationDurationSeconds).toBe(10);
+    expect(await model.listFeaturedWorks(agent, ['teammate-work'])).toEqual([]);
   });
 
   it('stops exposing profile data for a trashed agent', async () => {

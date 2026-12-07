@@ -58,33 +58,23 @@ const outsideAgentScope = (workspaceId: AnyColumn) =>
   sql`${workspaceId} is distinct from ${agents.workspaceId}`;
 
 /**
- * Which topics count as the creator's own delivery runs.
- *
- * - `creator`: only the owner's own topics (`senderId` empty). Featuring a Work
- *   publishes its content on the public profile, so it stays limited to runs the
- *   creator drove.
- * - `team`: also a Channel run requested by a current member of the agent's own
- *   Workspace. A Channel request to someone else's agent runs as the owner with
- *   the requester as `senderId`, the same row a share-page visit writes, so
- *   `senderId` alone cannot tell a teammate from a visitor. Aggregate stats
- *   (count, latest delivery, cost, duration) reveal no content and should count
- *   that work; share-page visitors (no Channel trigger, or not a member) never do.
- *   Personal agents have no Workspace, so only `creator` rows qualify there.
+ * Which topics count as the creator's own delivery runs: the owner's own topics
+ * (`senderId` empty), plus a Channel run requested by a current member of the
+ * agent's own Workspace. A Channel request to someone else's agent runs as the
+ * owner with the requester as `senderId`, the same row a share-page visit writes,
+ * so `senderId` alone cannot tell a teammate from a visitor. Share-page visitors
+ * (no Channel trigger, or not a member) never qualify, and personal agents have
+ * no Workspace, so only the owner's own topics qualify there. Featuring stays an
+ * explicit creator choice in share settings, so teammates' Works are candidates
+ * there, not published automatically.
  *
  * Callers must join `agents` on the shared agent id.
  */
-type DeliveryScope = 'creator' | 'team';
-
-const isDeliveryTopic = (
-  topic: { senderId: AnyColumn; trigger: AnyColumn },
-  scope: DeliveryScope,
-) => {
-  if (scope === 'creator') return isNull(topic.senderId);
-  return or(
+const isDeliveryTopic = (topic: { senderId: AnyColumn; trigger: AnyColumn }) =>
+  or(
     isNull(topic.senderId),
     sql`(${topic.trigger} = ${CHANNEL_TOPIC_TRIGGER} AND ${agents.workspaceId} IS NOT NULL AND EXISTS (SELECT 1 FROM ${workspaceMembers} WHERE ${workspaceMembers.workspaceId} = ${agents.workspaceId} AND ${workspaceMembers.userId} = ${topic.senderId} AND ${workspaceMembers.deletedAt} IS NULL))`,
   )!;
-};
 
 /**
  * The images of a collection Work, the only file links a share profile exposes:
@@ -118,11 +108,7 @@ export class AgentShareProfileModel {
    * provenance at both ends; a deleted topic must never turn a visitor Work
    * into an eligible creator Work through ON DELETE SET NULL.
    */
-  private eligibleWorks = (
-    agentId: string,
-    ids?: string[],
-    deliveryScope: DeliveryScope = 'creator',
-  ) =>
+  private eligibleWorks = (agentId: string, ids?: string[]) =>
     this.db
       .select({
         createdAt: works.createdAt,
@@ -159,12 +145,12 @@ export class AgentShareProfileModel {
           sql`${works.isDeleted} is not true`,
           eq(originTopics.userId, this.userId),
           inAgentScope(originTopics.workspaceId),
-          isDeliveryTopic(originTopics, deliveryScope),
+          isDeliveryTopic(originTopics),
           isNull(originTopics.deletedAt),
           sql`${originTopics.isDeleted} is not true`,
           eq(currentTopics.userId, this.userId),
           inAgentScope(currentTopics.workspaceId),
-          isDeliveryTopic(currentTopics, deliveryScope),
+          isDeliveryTopic(currentTopics),
           isNull(currentTopics.deletedAt),
           sql`${currentTopics.isDeleted} is not true`,
           /** Later creator edits can inherit text from a visitor version; reject mixed provenance. */
@@ -179,7 +165,7 @@ export class AgentShareProfileModel {
                   or(
                     isNull(historyTopics.id),
                     // coalesce: a NULL trigger must not let a visitor version slip through NOT.
-                    sql`NOT coalesce((${isDeliveryTopic(historyTopics, deliveryScope)}), false)`,
+                    sql`NOT coalesce((${isDeliveryTopic(historyTopics)}), false)`,
                     ne(historyTopics.userId, this.userId),
                     outsideAgentScope(historyTopics.workspaceId),
                   ),
@@ -331,7 +317,7 @@ export class AgentShareProfileModel {
   };
 
   getStats = async (agentId: string): Promise<SharedAgentDeliveryStats> => {
-    const eligible = this.eligibleWorks(agentId, undefined, 'team').as('share_eligible_works');
+    const eligible = this.eligibleWorks(agentId).as('share_eligible_works');
     /** Same cost rule as Work gallery: MAX snapshot per Work/operation, then SUM per Work. */
     const operationKey = sql<string>`coalesce(${workVersions.rootOperationId}, ${workVersions.id}::text)`;
     const operationCosts = this.db
@@ -383,7 +369,7 @@ export class AgentShareProfileModel {
             inAgentScope(agentOperations.workspaceId),
             eq(topics.userId, this.userId),
             inAgentScope(topics.workspaceId),
-            isDeliveryTopic(topics, 'team'),
+            isDeliveryTopic(topics),
             isNull(topics.deletedAt),
             sql`${topics.isDeleted} is not true`,
             inArray(agentOperations.status, ['done', 'error', 'interrupted', 'abandoned']),
