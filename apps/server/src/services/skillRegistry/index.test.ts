@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentSkillModel } from '@/database/models/agentSkill';
-import { agents, globalFiles, users } from '@/database/schemas';
+import { agents, agentSkills, globalFiles, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { SkillRegistryError, SkillRegistryService } from './index';
@@ -172,6 +172,22 @@ describe('SkillRegistryService', () => {
     await expect(
       service().createAgentSkill({ agentId: 'missing', body: 'x', description: 'd', name: 'x' }),
     ).rejects.toMatchObject({ code: 'AGENT_NOT_FOUND' });
+  });
+
+  it('refuses to promote over a library skill of the same name', async () => {
+    const skill = await createBom();
+    await serverDB.insert(agentSkills).values({
+      description: 'library copy',
+      identifier: 'bom-dedupe',
+      manifest: { description: 'library copy', name: 'bom-dedupe' },
+      name: 'bom-dedupe',
+      source: 'user',
+      userId,
+    });
+
+    await expect(service().promoteAgentSkill(agentId, skill.id, 'private')).rejects.toMatchObject({
+      code: 'NAME_TAKEN',
+    });
   });
 
   it('promotes a skill to the library and keeps it bound to its agent', async () => {

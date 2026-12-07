@@ -334,7 +334,20 @@ export class SkillRegistryService {
     visibility: SkillVisibility,
   ): Promise<RegistrySkill> => {
     await this.resolveAgent(agentId);
-    const row = await this.model.promoteToLibrary(agentId, skillId, visibility);
+    let row: RegistrySkill | undefined;
+    try {
+      row = await this.model.promoteToLibrary(agentId, skillId, visibility);
+    } catch (error) {
+      // The library already has a skill of this name (unique per owner / workspace).
+      const code =
+        (error as { code?: string }).code ?? (error as { cause?: { code?: string } }).cause?.code;
+      if (code === '23505')
+        throw new SkillRegistryError(
+          'NAME_TAKEN',
+          'The skill library already has a skill with this name; rename one of them first.',
+        );
+      throw error;
+    }
     if (!row) throw new SkillRegistryError('NOT_FOUND', `This agent has no skill ${skillId}.`);
     return row;
   };
