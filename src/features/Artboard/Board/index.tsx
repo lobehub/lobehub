@@ -6,6 +6,8 @@ import * as stylex from '@stylexjs/stylex';
 import { useSize } from 'ahooks';
 import { type ReactNode, useEffect, useRef } from 'react';
 
+import { isTrpcErrorCode } from '@/utils/trpcError';
+
 import { BoardProvider, useBoard } from '../BoardContext';
 import Canvas from '../Canvas';
 import AppBoardCapabilities from '../Canvas/AppCapabilities';
@@ -18,7 +20,7 @@ import VerifyPanel from '../Verify';
 import CheckTable from '../Verify/CheckTable';
 import Header from './Header';
 import Outline from './Outline';
-import { BoardEmpty, BoardError, BoardLoading } from './States';
+import { BoardEmpty, BoardError, type BoardLeave, BoardLoading, BoardMissing } from './States';
 import SubmitBar from './SubmitBar';
 
 const NARROW_WIDTH = 768;
@@ -107,9 +109,9 @@ const SidePanel = ({
   );
 };
 
-type BoardLayoutProps = Pick<BoardViewProps, 'onClose' | 'onExitFullscreen'>;
+type BoardLayoutProps = Pick<BoardViewProps, 'leave' | 'onClose' | 'onExitFullscreen'>;
 
-const BoardLayout = ({ onClose, onExitFullscreen }: BoardLayoutProps) => {
+const BoardLayout = ({ leave, onClose, onExitFullscreen }: BoardLayoutProps) => {
   const board = useBoard();
   useArtboardRevisionWatch(board.artboard);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -129,7 +131,7 @@ const BoardLayout = ({ onClose, onExitFullscreen }: BoardLayoutProps) => {
 
   return (
     <Flexbox data-artboard-root flex={1} height={'100%'} ref={rootRef} style={{ minWidth: 0 }}>
-      <Header narrow={narrow} onClose={onClose} onExitFullscreen={onExitFullscreen} />
+      <Header leave={leave} narrow={narrow} onClose={onClose} onExitFullscreen={onExitFullscreen} />
       <div {...stylex.props(styles.body)}>
         <Stage narrow={narrow} />
         {mode === 'verify' && (
@@ -146,13 +148,15 @@ const BoardLayout = ({ onClose, onExitFullscreen }: BoardLayoutProps) => {
 
 interface BoardViewProps {
   artboardId: string;
+  /** Where the reader goes once the board is gone (deleted here, or no longer readable). */
+  leave?: BoardLeave;
   /** Shown in the Works modal: the header offers to close it. */
   onClose?: () => void;
   /** Shown covering the whole window: the header offers to return to the side panel. */
   onExitFullscreen?: () => void;
 }
 
-const BoardView = ({ artboardId, onClose, onExitFullscreen }: BoardViewProps) => {
+const BoardView = ({ artboardId, leave, onClose, onExitFullscreen }: BoardViewProps) => {
   const { enabled } = useArtboardFeature();
   const { data, error, isLoading, mutate } = useArtboard(artboardId);
 
@@ -162,6 +166,9 @@ const BoardView = ({ artboardId, onClose, onExitFullscreen }: BoardViewProps) =>
 
   if (!enabled) return null;
 
+  // Checked before the cached data: a board deleted while open keeps its last copy in the cache.
+  if (isTrpcErrorCode(error, 'NOT_FOUND')) return <BoardMissing leave={leave} />;
+
   if (!data) {
     if (error && !isLoading) return <BoardError onRetry={() => void mutate()} />;
     return <BoardLoading />;
@@ -170,7 +177,7 @@ const BoardView = ({ artboardId, onClose, onExitFullscreen }: BoardViewProps) =>
   return (
     <BoardProvider artboard={data.artboard} fileBaseUrl={resolveArtboardFileBase(data.fileBaseUrl)}>
       <AppBoardCapabilities>
-        <BoardLayout onClose={onClose} onExitFullscreen={onExitFullscreen} />
+        <BoardLayout leave={leave} onClose={onClose} onExitFullscreen={onExitFullscreen} />
       </AppBoardCapabilities>
     </BoardProvider>
   );

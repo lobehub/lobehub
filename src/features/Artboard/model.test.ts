@@ -116,6 +116,7 @@ const board = (id: string, patch: Partial<ArtboardBoardView> = {}): ArtboardBoar
   groupId: 'g2',
   id,
   pageId: 'p1',
+  props: null,
   rect: rect(0, 0),
   roundId: null,
   source: { hash: 'h1', kind: 'file', path: 'pages/b.html' },
@@ -333,9 +334,32 @@ describe('boardFileUrl', () => {
     expect(
       boardFileUrl(
         model,
-        board('x', { source: { hash: '0123456789abcdef', kind: 'file', path: 'shots/a@2x.png' } }),
+        board('x', {
+          source: { hash: '0123456789abcdef', kind: 'file', path: 'shots/a@2x.png' },
+          type: 'image',
+        }),
       ),
     ).toBe('/artboard-files/tok/shots/a%402x.png?v=0123456789ab');
+  });
+
+  it('names the board and the app theme for an HTML page, so the page gets that board’s props', () => {
+    const model = buildBoardModel(item, '/artboard-files/tok/', null, 'dark');
+
+    expect(boardFileUrl(model, board('b-1'))).toBe(
+      '/artboard-files/tok/pages/b.html?v=h1&board=b-1&appearance=dark',
+    );
+  });
+
+  it('gives a board a new page URL when only its props change, so the frame reloads', () => {
+    const model = buildBoardModel(item, '/artboard-files/tok/', null, 'light');
+    const blue = boardFileUrl(model, board('b-1', { props: { accent: 'blue' } }));
+    const orange = boardFileUrl(model, board('b-1', { props: { accent: 'orange' } }));
+
+    expect(blue).not.toBe(orange);
+    expect(boardFileUrl(model, board('b-1', { props: { accent: 'blue' } }))).toBe(blue);
+    expect(boardFileUrl(model, board('b-1'))).toBe(
+      '/artboard-files/tok/pages/b.html?v=h1&board=b-1&appearance=light',
+    );
   });
 
   it('has no URL without a base URL or a source', () => {

@@ -24,7 +24,11 @@ const ArtboardPage = memo(() => {
 
   return (
     <Flexbox height={'100%'} style={{ minHeight: 0 }} width={'100%'}>
-      <BoardView artboardId={id} onClose={() => navigate(ARTBOARD_LIST_PATH)} />
+      <BoardView
+        artboardId={id}
+        leave={{ kind: 'backToList', onLeave: () => navigate(ARTBOARD_LIST_PATH) }}
+        onClose={() => navigate(ARTBOARD_LIST_PATH)}
+      />
     </Flexbox>
   );
 });

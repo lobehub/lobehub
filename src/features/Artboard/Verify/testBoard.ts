@@ -16,6 +16,7 @@ export const testBoard = (
   groupId: 'g1',
   id,
   pageId: 'p1',
+  props: null,
   rect: { h: 400, w: 640, x: 0, y: 0 },
   roundId: null,
   source: { hash: `hash_${id}`, kind: 'file', path: `pages/${id}.html` },

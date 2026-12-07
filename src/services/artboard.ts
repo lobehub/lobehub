@@ -42,6 +42,9 @@ class ArtboardService {
   countUndeliveredComments = (id: string): Promise<number> =>
     lambdaClient.artboard.countUndeliveredComments.query({ id });
 
+  delete = (id: string): Promise<{ workIds: string[] }> =>
+    lambdaClient.artboard.delete.mutate({ id });
+
   finalize = (id: string, revision: number): Promise<ArtboardFinalize> =>
     lambdaClient.artboard.finalize.mutate({ id, revision });
 

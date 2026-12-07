@@ -1,4 +1,5 @@
 import type { ArtboardItem } from '@lobechat/types';
+import { useThemeMode } from '@lobehub/ui';
 import { createContext, type ReactNode, use, useMemo } from 'react';
 
 import { type BoardModel, buildBoardModel } from './model';
@@ -14,9 +15,11 @@ interface BoardProviderProps {
 
 export const BoardProvider = ({ artboard, children, fileBaseUrl }: BoardProviderProps) => {
   const pageId = useArtboardStore((s) => s.pageId);
+  const { isDarkMode } = useThemeMode();
+  const appearance = isDarkMode ? 'dark' : 'light';
   const model = useMemo(
-    () => buildBoardModel(artboard, fileBaseUrl, pageId),
-    [artboard, fileBaseUrl, pageId],
+    () => buildBoardModel(artboard, fileBaseUrl, pageId, appearance),
+    [appearance, artboard, fileBaseUrl, pageId],
   );
   return <BoardContext value={model}>{children}</BoardContext>;
 };

@@ -228,6 +228,26 @@ describe('ArtboardExecutionRuntime', () => {
     expect(result.content).toContain('file pages/empty.html (missing: write it)');
   });
 
+  it('shows the props a board hands its page', async () => {
+    const base = snapshot();
+    const read = vi.fn().mockResolvedValue({
+      artboard: {
+        ...base,
+        content: {
+          ...base.content,
+          boards: [{ ...base.content.boards[0], props: { label: '开始' } }],
+        },
+      },
+      files: [],
+      ok: true,
+    });
+    const result = await new ArtboardExecutionRuntime(service({ read })).readArtboard({
+      id: 'art_1',
+    });
+
+    expect(result.content).toContain('props {"label":"开始"}');
+  });
+
   it('writes artboard files and reports what changed', async () => {
     const writeFiles = vi.fn().mockResolvedValue({ ok: true, paths: ['pages/empty.html'] });
     const result = await new ArtboardExecutionRuntime(service({ writeFiles })).writeArtboardFiles({

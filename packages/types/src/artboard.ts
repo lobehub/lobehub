@@ -39,6 +39,15 @@ export interface ArtboardRoundMetadata {
 }
 export interface ArtboardGroupMetadata {}
 export interface ArtboardBoardMetadata {}
+/**
+ * What one board's page differs by when several boards show the same HTML file: a JSON object
+ * the page reads as `window.artboardProps` before its own scripts run. Values that differ by
+ * theme sit under `light` and `dark`.
+ */
+export type ArtboardBoardProps = Record<string, unknown>;
+/** Serialized size limit of a board's props. */
+export const ARTBOARD_PROPS_MAX_CHARS = 4096;
+const artboardBoardPropsSchema = z.record(z.string(), z.unknown());
 export interface ArtboardCommentMetadata {
   anchorSpace?: 'board' | 'group' | 'page';
   sourceHash?: string;
@@ -96,6 +105,8 @@ export interface ArtboardBoardView {
   groupId: string | null;
   id: string;
   pageId: string;
+  // null when the board shows its file as it is.
+  props: ArtboardBoardProps | null;
   // Page coordinates, also for a board inside a group.
   rect: ArtboardRect;
   roundId: string | null;
@@ -177,6 +188,7 @@ const boardFields = {
   groupId: id.optional(),
   h: size.optional(),
   pageId: id.optional(),
+  props: artboardBoardPropsSchema.optional(),
   recommended: z.boolean().optional(),
   roundId: id.optional(),
   source: artboardBoardSourceInputSchema.optional(),
@@ -218,6 +230,7 @@ export const artboardOpSchema = z.discriminatedUnion('type', [
       .object({
         ...boardFields,
         groupId: id.nullable(),
+        props: artboardBoardPropsSchema.nullable(),
         roundId: id.nullable(),
       })
       .omit({ pageId: true, type: true })

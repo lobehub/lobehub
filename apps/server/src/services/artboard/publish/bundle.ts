@@ -6,6 +6,8 @@ import {
   type CanvasPublishFile,
 } from '@lobechat/types';
 
+import { scriptSafeJson } from '../propsScript';
+
 export interface ArtboardPublishFile {
   bytes: Uint8Array;
   contentType: string;
@@ -24,12 +26,6 @@ const escapeHtml = (value: string) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
-
-const scriptSafeJson = (value: unknown) =>
-  JSON.stringify(value)
-    .replaceAll('<', String.raw`\u003c`)
-    .replaceAll('\u2028', String.raw`\u2028`)
-    .replaceAll('\u2029', String.raw`\u2029`);
 
 const indexHtml = (snapshot: ArtboardPublishSnapshot, viewerUrl: string) =>
   [

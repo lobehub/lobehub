@@ -33,6 +33,7 @@ const board = (overrides: Partial<ArtboardBoardView>): ArtboardBoardView => ({
   flowNodeId: null,
   groupId: null,
   id: 'brd_1',
+  props: null,
   pageId: 'pg_1',
   rect,
   roundId: null,
@@ -148,6 +149,70 @@ describe('ArtboardPublishService', () => {
       'art_1',
       expect.objectContaining({ deploymentId: 'dep_1', publishedRevision: 2, url: 'https://x' }),
     );
+  });
+
+  it('ships a copy of the page per board that has props, carrying its own props', async () => {
+    const listFiles = async () => [fileRow('pages/a.html'), fileRow('pages/app.css')];
+    const readFile = vi.fn(async () =>
+      new TextEncoder().encode('<!doctype html><html><head><title>A</title></head></html>'),
+    );
+    const boards = [
+      { ...htmlBoard('a', 'pages/a.html'), props: { label: '开始' } },
+      { ...htmlBoard('b', 'pages/a.html'), props: { label: '接入' } },
+      htmlBoard('c', 'pages/a.html'),
+    ];
+
+    await service(boards, { listFiles, readFile }).publish('art_1');
+
+    const { bundle } = site.publishArtboardSite.mock.calls[0][0];
+    const files = new Map<string, string>(
+      bundle.files.map((file: { content: string; path: string }) => [
+        file.path,
+        Buffer.from(file.content, 'base64').toString(),
+      ]),
+    );
+    const snapshot = JSON.parse(
+      /<script type="application\/json"[^>]*>(.*)<\/script>/.exec(bundle.html)![1],
+    );
+    const pathOf = (id: string) =>
+      snapshot.boards.find((b: { id: string }) => b.id === id).source.path;
+
+    expect(pathOf('c')).toBe('pages/a.html');
+    for (const [id, label] of [
+      ['a', '开始'],
+      ['b', '接入'],
+    ]) {
+      expect(pathOf(id)).toMatch(new RegExp(`^pages/a\\.${id}\\.[\\da-f]{8}\\.html$`));
+      const copy = files.get(`/files/${pathOf(id)}`)!;
+      expect(copy).toContain(`window.artboardProps={"label":"${label}"}`);
+      expect(copy).toContain('prefers-color-scheme');
+    }
+    // A board without props on the same page reads `{}` there too, as the agent guidance promises.
+    const original = files.get('/files/pages/a.html')!;
+    expect(original).toContain('window.artboardProps={}');
+    expect(original).toContain('prefers-color-scheme');
+    expect(files.get('/files/pages/app.css')).not.toContain('artboardProps');
+  });
+
+  it('reports updates once a board’s props change', async () => {
+    const listFiles = async () => [fileRow('pages/a.html')];
+    const withProps = (label: string) => [{ ...htmlBoard('a', 'pages/a.html'), props: { label } }];
+    await service(withProps('开始'), { listFiles }).publish('art_1');
+    const { snapshotHash } = work.recordArtboardPublish.mock.calls[0][1];
+    work.findArtboardWork.mockResolvedValue({
+      metadata: {
+        artboardPublish: { deploymentId: 'dep_1', publisherUserId: 'user_1', snapshotHash },
+      },
+      url: 'https://x',
+      userId: 'user_1',
+    });
+
+    expect(await service(withProps('开始'), { listFiles }).getPublish('art_1')).toMatchObject({
+      hasUpdates: false,
+    });
+    expect(await service(withProps('接入'), { listFiles }).getPublish('art_1')).toMatchObject({
+      hasUpdates: true,
+    });
   });
 
   it('reports updates once a file the shared pages load has changed', async () => {

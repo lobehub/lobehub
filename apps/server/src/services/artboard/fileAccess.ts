@@ -1,12 +1,33 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { artboardFileContentType, normalizeArtboardFilePath } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import {
+  artboardFileContentType,
+  isArtboardHtmlPath,
+  normalizeArtboardFilePath,
+} from '@lobechat/types';
+import { and, eq } from 'drizzle-orm';
 
-import { artboards } from '@/database/schemas';
+import { artboardBoards, artboards } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { type ArtboardBlobStore, artboardFileKey } from './files';
+import { type ArtboardPageAppearance, injectArtboardProps } from './propsScript';
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+// Only a board of this token's artboard hands its props over; any other id gets `{}`.
+const boardProps = async (db: LobeChatDatabase, artboardId: string, boardId: string) => {
+  if (!UUID.test(boardId)) return null;
+  const [row] = await db
+    .select({ props: artboardBoards.props })
+    .from(artboardBoards)
+    .where(and(eq(artboardBoards.id, boardId), eq(artboardBoards.artboardId, artboardId)))
+    .limit(1);
+  return row?.props ?? null;
+};
+
+const appearanceOf = (value: string | null): ArtboardPageAppearance | undefined =>
+  value === 'dark' || value === 'light' ? value : undefined;
 
 const DOMAIN = 'lobehub:artboard-file:v1';
 
@@ -65,6 +86,8 @@ const notFound = () => new Response('Not found', { headers: baseHeaders, status:
 interface ServeArtboardFileParams {
   db: LobeChatDatabase;
   path: string;
+  /** `board` names the board showing the page, `appearance` the app's theme. */
+  searchParams?: URLSearchParams;
   storeFor: (owner: { userId: string; workspaceId: string | null }) => ArtboardBlobStore;
   token: string;
 }
@@ -72,6 +95,7 @@ interface ServeArtboardFileParams {
 export const serveArtboardFile = async ({
   db,
   path,
+  searchParams,
   storeFor,
   token,
 }: ServeArtboardFileParams): Promise<Response> => {
@@ -98,6 +122,14 @@ export const serveArtboardFile = async ({
     'Cache-Control': 'private, no-cache',
     'Content-Type': artboardFileContentType(normalized)!,
   };
+  const boardId = searchParams?.get('board');
+  if (boardId && isArtboardHtmlPath(normalized)) {
+    const html = injectArtboardProps(new TextDecoder().decode(bytes), {
+      appearance: appearanceOf(searchParams!.get('appearance')),
+      props: await boardProps(db, artboardId, boardId),
+    });
+    return new Response(html, { headers, status: 200 });
+  }
   // Object-store reads are backed by a plain ArrayBuffer, never a SharedArrayBuffer.
   return new Response(bytes as Uint8Array<ArrayBuffer>, { headers, status: 200 });
 };

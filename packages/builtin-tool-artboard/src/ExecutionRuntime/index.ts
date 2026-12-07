@@ -58,7 +58,7 @@ const formatSource = (board: ArtboardBoardView) => {
   if (board.type === 'decision') return 'decision';
   if (!board.source) return `${board.type} source unavailable`;
   // The board shows nothing until the file exists: tell the agent so it writes it.
-  return `file ${board.source.path}${board.source.hash ? '' : ' (missing: write it)'}`;
+  return `file ${board.source.path}${board.source.hash ? '' : ' (missing: write it)'}${board.props ? ` props ${JSON.stringify(board.props)}` : ''}`;
 };
 
 const formatAnchor = (target: {

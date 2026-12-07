@@ -14,10 +14,12 @@ import { FileService } from '@/server/services/file';
 
 import { ARTBOARD_TOOL_IDENTIFIER, ArtboardService, describeArtboard } from '..';
 import { artboardFileKey, createFileServiceArtboardBlobStore } from '../files';
+import { injectArtboardProps } from '../propsScript';
 import { ARTBOARD_SOURCE_CONCURRENCY } from '../sources';
 import { buildArtboardPublishBundle } from './bundle';
 import { type ArtboardShareOwner, unpublishArtboardWork } from './offline';
 import {
+  artboardPropsCopies,
   type ArtboardPublishFileRef,
   buildArtboardPublishSnapshot,
   hashArtboardSnapshot,
@@ -136,10 +138,42 @@ export class ArtboardPublishService {
       },
       { concurrency: ARTBOARD_SOURCE_CONCURRENCY },
     );
+    // A static site can't inject per request: every page a board shows carries its props (and
+    // follows the visitor's theme) in the file itself. Boards with props get a copy of the page;
+    // the original page serves the boards without props, reading `{}`.
+    const withProps = (
+      page: (typeof files)[number],
+      props: Record<string, unknown> | null,
+      path = page.path,
+    ) => ({
+      bytes: new TextEncoder().encode(
+        injectArtboardProps(new TextDecoder().decode(page.bytes), { appearance: 'system', props }),
+      ),
+      contentType: page.contentType,
+      path,
+    });
+    const plainPages = new Set(
+      artboard.content.boards.flatMap((board) =>
+        board.type === 'html' && board.source && !board.props ? [board.source.path] : [],
+      ),
+    );
+    const byPath = new Map(files.map((file) => [file.path, file]));
+    // A copy of a page whose file is missing is skipped like the file; the viewer shows it missing.
+    const copies = artboardPropsCopies(artboard.content.boards).flatMap((copy) => {
+      const page = byPath.get(copy.sourcePath);
+      return page ? [withProps(page, copy.props, copy.path)] : [];
+    });
     const snapshot = buildArtboardPublishSnapshot(artboard, {
       publishedAt: new Date().toISOString(),
     });
-    const bundle = buildArtboardPublishBundle({ files, snapshot, viewerUrl });
+    const bundle = buildArtboardPublishBundle({
+      files: [
+        ...files.map((file) => (plainPages.has(file.path) ? withProps(file, null) : file)),
+        ...copies,
+      ],
+      snapshot,
+      viewerUrl,
+    });
 
     if (!work)
       await this.workModel.registerArtboard({

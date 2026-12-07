@@ -16,7 +16,13 @@ export const snapshotToBoard = (snapshot: ArtboardPublishSnapshot): ViewerBoard 
     artboard: {
       acceptanceId: null,
       content: {
-        boards: snapshot.boards.map((board) => ({ ...board, expected: null, flowNodeId: null })),
+        // A published board's props live in its own copy of the page; the viewer passes none.
+        boards: snapshot.boards.map((board) => ({
+          ...board,
+          expected: null,
+          flowNodeId: null,
+          props: null,
+        })),
         edges: snapshot.edges.map((edge) => ({ ...edge, flowEdgeId: null })),
         groups: snapshot.groups,
         pages: snapshot.pages,

@@ -10,7 +10,13 @@ import { useArtboardFeature } from '../useArtboardFeature';
 
 const exitFullscreen = () => artboardActions.setFullscreen(false);
 
-const FullscreenPlaceholder = ({ artboardId }: { artboardId: string }) => {
+const FullscreenPlaceholder = ({
+  artboardId,
+  onClose,
+}: {
+  artboardId: string;
+  onClose?: () => void;
+}) => {
   const { t } = useTranslation('project');
   useEffect(() => exitFullscreen, []);
   return (
@@ -19,17 +25,33 @@ const FullscreenPlaceholder = ({ artboardId }: { artboardId: string }) => {
       <Button icon={<Icon icon={Minimize2Icon} />} onClick={exitFullscreen}>
         {t('artboard.header.exitFullscreen')}
       </Button>
-      <ArtboardFullscreen artboardId={artboardId} onClose={exitFullscreen} />
+      <ArtboardFullscreen
+        artboardId={artboardId}
+        // Leaving a board that is gone exits the full window and closes its panel tab.
+        leave={{
+          kind: 'close',
+          onLeave: () => {
+            exitFullscreen();
+            onClose?.();
+          },
+        }}
+        onClose={exitFullscreen}
+      />
     </Center>
   );
 };
 
-const BoardPane = ({ artboardId }: { artboardId: string }) => {
+const BoardPane = ({ artboardId, onClose }: { artboardId: string; onClose?: () => void }) => {
   const { enabled } = useArtboardFeature();
   const fullscreen = useArtboardStore((s) => s.fullscreen && s.boardId === artboardId);
   if (!enabled) return null;
-  if (fullscreen) return <FullscreenPlaceholder artboardId={artboardId} />;
-  return <BoardView artboardId={artboardId} />;
+  if (fullscreen) return <FullscreenPlaceholder artboardId={artboardId} onClose={onClose} />;
+  return (
+    <BoardView
+      artboardId={artboardId}
+      leave={onClose ? { kind: 'close', onLeave: onClose } : undefined}
+    />
+  );
 };
 
 export default BoardPane;

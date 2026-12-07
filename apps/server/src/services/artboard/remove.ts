@@ -35,4 +35,6 @@ export const deleteArtboard = async (
     deleteTaskArtboardRecords({ ...owner, db: tx as unknown as typeof owner.db }, target),
   );
   await releaseTaskArtboards(owner, target, store);
+  // The caller drops these cards from the Work lists it keeps.
+  return { workIds: works.map((work) => work.id) };
 };

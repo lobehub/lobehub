@@ -1,0 +1,180 @@
+<doc>
+  <h1 id="fFJWofXc">LobeHub Artboard 对齐 Ryugi Artboard：参数化 board 与画板链接体验</h1>
+  <p id="PXFKLzCE">给 LobeHub 画板加上 Ryugi 式的参数化 board（一个 HTML 文件配多组 props 生成多个变体），并补齐画板链接的三处体验：没开项目功能的人也能看画板、画板没了时说清楚原因、界面上能删画板。</p>
+  <h2 id="U0OyeuE_">意图</h2>
+  <p id="V8Zl_XA-">LobeHub 的画板和 Ryugi（Artideck）的画板相比差距明显。最常见的情形是做方案对比：几个方案只差一个颜色、一行文案或一个状态，Ryugi 里 agent 写一个文件、给每块 board 一份 props 就行；LobeHub 里得为每个变体单独写一份 HTML，生成慢，改一处要改好几份。参数化 board 是第一个要补的差距。</p>
+  <p id="-8nekH9C">上一轮 PR #24586 给画板加了直达链接，本地验收又暴露出三个问题：没在 Labs 里开「Project workspaces」的同事点链接看到的是实验功能提示页；画板被删后显示的像网络故障；人想删画板只能找 agent。这三项和参数化一起做。</p>
+  <h2 id="4CI9SW8m">目标</h2>
+  <ol id="I5rUoE9Q">
+    <li id="JrlohJla">agent（CLI 和内置工具）可以给 HTML board 写 <code>props</code>：同一个文件被多块 board 使用，每块显示自己的变体。</li>
+    <li id="7w5pk_HD">画板页面、会话侧栏、Works 弹窗和公开发布的站点里，变体都按各自的 props 显示。</li>
+    <li id="RgPABivN">没开项目功能的人点画板链接，直接看到画板。</li>
+    <li id="fTu-bp51">画板已删除或没有权限时，页面说清楚原因。</li>
+    <li id="6Ua1tWKM">人在画板头部就能删除画板。</li>
+  </ol>
+  <h2 id="svMRHazg">不做</h2>
+  <ul id="urQvcwl3">
+    <li id="PqMG1lNa">tweaks（看画板的人在画板上调参数）：以后单独做。（你定的）</li>
+    <li id="pp6xyrog"><code>window.ryugiProps</code> 别名：只注入 <code>window.artboardProps</code>。（你定的）</li>
+    <li id="2qSGWkRK">人在界面上编辑 props：只有 agent 写，人用评论提修改。（你定的）</li>
+    <li id="xS20B9qQ">评论回执、verify 分组、决策写回文档、导出导入：评论回执是下一份设计，其余排在后面。</li>
+    <li id="b9Lxl20T">和 Ryugi 的 <code>canvas.json</code> 互通：两边数据模型各自演进。（你定的）</li>
+  </ul>
+  <h2 id="eRGt9KZJ">已定</h2>
+  <ul id="vlPQRXPK">
+    <li id="DK5WaN7D">画板有直达链接 <code>/project/:projectId/artboard/:artboardId</code>，CLI 输出这个链接。（你定的，已在 PR #24586）</li>
+    <li id="N_BKHjYA">画板的 Work 卡片在团队空间里跟随任务可见性。（你定的，已在 PR #24586）</li>
+    <li id="3DILjOCg">CLI 可以发布和取消发布公开链接。（你定的，已在 PR #24586）</li>
+    <li id="xpVv-9Gu">删除画板只删画板本身，任务保留。（你定的，已在 PR #24586）</li>
+    <li id="ypl9-JiH">对齐方式：在 LobeHub 里补齐能力，两边数据模型各自演进。（你定的）</li>
+    <li id="9lI_otAb">第一个补参数化 board，第二个补评论回执。（你定的；第二个采纳了推荐）</li>
+    <li id="Rc__rp6F">参数化只做 props，不做 tweaks。（采纳了推荐）</li>
+    <li id="N7SG6MBS">页面只通过 <code>window.artboardProps</code> 读 props，不提供 Ryugi 的别名。（你定的）</li>
+    <li id="ejPBMwLs">只有 agent 写 props。（采纳了推荐）</li>
+    <li id="jes_3VIs">从画板链接进来时跳过 Labs「Project workspaces」门槛；跳过的人只看到画板，不显示项目侧栏和项目里的其他入口。（跳过是你定的，范围采纳了推荐）</li>
+    <li id="MRzOnZrp">画板已删除或没有权限时显示「画板已删除或你没有访问权限」，带回到项目的按钮。（采纳了推荐）</li>
+    <li id="dWYuS0kn">画板头部加删除，需要二次确认。（采纳了推荐）</li>
+    <li id="x7sRa5ty">「最近一次觉得不如 Ryugi」没有回答，按对比表里的差距推进。（我的假设）</li>
+  </ul>
+  <h2 id="oREy-odj">设计</h2>
+  <h3 id="Q64a0LzP">1. 参数化 board</h3>
+  <p id="a0J-a8hR"><b>规则（照搬 Ryugi 的 props 规则）</b>：几个方案只差几个值（一个颜色、一行文案、一个状态），或只是同一页加减、换样式一个部分，就用同一个文件加不同 props；布局本身不同的方案各写一个文件，共享的部分抽到公共样式或脚本。props 是一个 JSON 对象，序列化后不超过 4096 字符。只记录这个变体和页面默认值不同的地方；按浅色和深色给不同值时，分成 <code>light</code> 和 <code>dark</code> 两层，页面自己把它们写成对应主题下的 CSS 变量。</p>
+  <p id="JkWz014S"><b>数据</b>：<code>artboard_boards</code> 增加可空的 <code>props</code> jsonb 列，走常规 Drizzle 迁移（<code>bun run db:generate</code>）。<code>ArtboardBoardView</code> 增加 <code>props</code>，<code>lh artboard read</code> 和内置工具读到的内容里都带上。</p>
+  <p id="vL_Qt-4i"><b>写入</b>：<code>packages/types/src/artboard.ts</code> 的 <code>addBoard</code> 加可选 <code>props</code>，<code>updateBoard</code> 的 patch 加 <code>props</code>，传 <code>null</code> 表示清除。只有 HTML board 能带 props：image、video、decision 带了直接拒绝。超过 4096 字符、不是对象也拒绝。schema 是 CLI 和内置工具共用的，<code>lh artboard ops</code> 会自动显示新字段。</p>
+  <p id="SY_K6yIG"><b>注入</b>：board 的 iframe 地址在现有的 <code>?v=&lt;hash&gt;</code> 后面加上 board id（<code>src/features/Artboard/model.ts</code> 的 <code>boardFileUrl</code>）。<code>serveArtboardFile</code>（<code>apps/server/src/services/artboard/fileAccess.ts</code>）返回 HTML 时，如果带了 board id，就查出这块 board 的 props（必须属于 token 对应的画板），在页面所有脚本之前插入 <code>&lt;script&gt;window.artboardProps = …&lt;/script&gt;</code>；没有 props 时注入 <code>{}</code>，页面读的时候不用判空。JSON 里的 <code>&lt;</code> 要转义，避免提前闭合 script。现有 CSP 已允许内联脚本，不需要改。（我的决定）</p>
+  <p id="hgCJk-wO"><b>主题</b>：iframe 地址同时带上当前应用的主题，服务端在 <code>&lt;html&gt;</code> 上写 <code>data-appearance=&quot;light|dark&quot;</code>，页面按这个属性取 props 里 <code>light</code> 或 <code>dark</code> 的值。（我的决定）</p>
+  <p id="2SuLWHGq"><b>评论过期</b>：评论记录的 <code>sourceHash</code> 改成文件哈希加 props 哈希（<code>apps/server/src/services/artboard/opInputs.ts</code> 的 <code>sourceHashKey</code>）。改 props 和改文件一样，这块 board 上已有的评论会被标记为「内容已变」。没有 props 的 board 维持原来的哈希，存量评论不受影响。（我的决定）</p>
+  <p id="mciuguOO"><b>公开发布</b>：发布的站点是静态文件，没法在请求时注入。打包时（<code>apps/server/src/services/artboard/publish/bundle.ts</code>），每块带 props 的 HTML board 在原文件同目录写一份副本 <code>&lt;文件名&gt;.&lt;boardId&gt;.html</code>，开头插入同样的脚本，快照里这块 board 指向副本。放在同一目录是为了让页面里的相对路径照常可用，查看器不用改。（我的决定）</p>
+  <p id="j_l-iaMF"><b>公开站点的主题</b>：静态副本里没法知道应用当前的主题，注入的脚本在页面启动前按访问者系统的浅色或深色偏好（<code>prefers-color-scheme</code>）写 <code>data-appearance</code>，系统切换时跟着变。查看器不用改。云端验证时要分别在浅色和深色系统下打开一次。（我的决定）</p>
+  <p id="JurSgujP"><b>给 agent 的说明</b>：CLI 的画板 skill（<code>apps/cli/src/commands/artboardSkillContent.ts</code>）和内置工具的 system prompt（<code>packages/builtin-tool-artboard/src/systemRole.ts</code>）都加上上面的规则：什么时候用同一个文件加 props，页面怎么读 <code>window.artboardProps</code>，浅色和深色怎么分。</p>
+  <h3 id="rOPC-PYl">2. 没开项目功能的人点画板链接</h3>
+  <p id="GRCRVQt7">没开 Labs「Project workspaces」的人打开 <code>/project/:projectId/artboard/:artboardId</code> 时，不再显示实验功能提示页，而是只显示画板本身：没有项目侧栏，头部没有回到项目的 ✕，也没有「打开会话」按钮（会话在项目里）。开了的人保持现在的样子。只有这个路由放行，项目的其他页面照旧需要开启。（范围是你定的，具体去掉哪些入口是我的决定）</p>
+  <h3 id="KRND3hV3">3. 画板已删除或没有权限</h3>
+  <p id="Tz_GERmq">读取画板时如果服务端返回 not found（画板已删除，或者这个人看不到它所在的任务），显示新的状态：「画板已删除或你没有访问权限」。在画板页面上，按钮是「回到项目」，回到项目首页；在会话侧栏和 Works 弹窗里，按钮是「关闭」。网络错误等其他失败仍显示现在的「加载失败，重试」。文案加在 <code>project</code> 命名空间，手写英文和简体中文，其他语言交给每日自动翻译。</p>
+  <h3 id="o5bTg5t_">4. 头部删除</h3>
+  <p id="LjvaPejn">画板头部现在没有菜单，新增一个「更多」按钮，里面放「删除画板」。点了弹确认框：「删除后画板、其中的文件、评论和公开链接都会移除，所属任务保留。此操作无法撤销。」确认后调用 <code>artboard.delete</code>。删除后：在画板页面上回到项目首页；在会话侧栏里关闭画板面板；在 Works 弹窗里关闭弹窗。没有删除权限的人照样能看到这个入口，服务端拒绝时用提示说明原因。（我的决定）</p>
+  <h2 id="Ua18UzpZ">交给实现者决定</h2>
+  <ul id="9COCaoMt">
+    <li id="XZa3Xwum">URL 参数名、迁移文件名、i18n 键名、确认框组件的具体选型。</li>
+    <li id="9eiecT1K">注入脚本插在 <code>&lt;head&gt;</code> 开头还是第一个 <code>&lt;script&gt;</code> 之前，只要保证在页面自己的脚本之前执行。</li>
+    <li id="F7fExrml">路由层怎么实现「没开项目功能时只显示画板」：在项目布局里识别画板路由，或者把画板路由放到项目布局外面单独做一层判断都可以，只要满足第 2 节的行为。</li>
+  </ul>
+  <h2 id="NT3wyxgP">约束</h2>
+  <ul id="mLP7xry_">
+    <li id="1Vll9AKO">源文件和测试文件不超过 1200 行，超过的不能再变长。</li>
+    <li id="P1mGSx-O">改到用户能看到的界面，要做产品验收：画板页面、会话侧栏、Works 弹窗里的变体显示，删除流程，没开项目功能时的显示，已删除状态。公开站点里的变体只能在云端验证。</li>
+    <li id="JstKGNFY">注入只发生在画板文件路由上，页面仍然在带 sandbox 的不透明来源里运行，不能借此读到应用的 cookie 或存储。</li>
+  </ul>
+  <h2 id="T_6rMMwP">验证</h2>
+  <ul id="fr4RZXq5">
+    <li id="eXFOw4UD">同一个 HTML 文件，两块 board 配不同 props，在画板页面、会话侧栏、Works 弹窗里各自显示自己的变体；切换应用的浅色和深色主题，变体跟着变。</li>
+    <li id="Ugk5xkyb">只改一块 board 的 props：这块 board 上的评论标记为内容已变，另一块不受影响。</li>
+    <li id="AcMKh28o">给 image 或 decision board 写 props、写超过 4096 字符的 props，操作被拒绝，整批 ops 都不生效。</li>
+    <li id="aB9fdZkf">公开发布后（云端），站点里两块 board 显示各自的变体。</li>
+    <li id="C3BhkOEE">没开项目功能的账号打开画板链接：只看到画板，没有项目侧栏。</li>
+    <li id="K45LSGue">打开已删除画板的链接：显示「画板已删除或你没有访问权限」和回到项目的按钮。</li>
+    <li id="Z2UQ2Chm">在头部删除画板：确认后画板消失，按所在位置正确跳转或关闭，任务仍在。</li>
+  </ul>
+  <h2 id="FCHlwFML">相关材料</h2>
+  <ul id="0n58V7ja">
+    <li id="C0t-WGgq">本设计文档：<code>.artideck/artifacts/document/artboard-ryugi-alignment/doc.xml</code>，经两轮问答收敛，上面的「已定」就是结论。</li>
+    <li id="Onz8I5c7">上一轮的实现：PR #24586（画板直达链接、Work 可见性、CLI 删除和发布），验收 <a href="https://app.lobehub.com/lobehub/acceptance/0451afe4-5b5b-4d01-bdad-d0d546dbb5e5">0451afe4</a>：没开项目功能时打不开画板、删除后的错误文案像网络故障，这两处都是在这次验收中发现的。</li>
+    <li id="UVlLIIqs">Ryugi 画板格式：Artideck 插件 <code>adeck start --artifact artboard/&lt;id&gt; --help</code> 里 canvas.json 的 Props 规则，以及 <code>skills/brainstorming/artboard-rounds.md</code>。</li>
+  </ul>
+  <h2 id="fKgJCqmC">批准</h2>
+  <p id="MZNFDVtF">这份设计可以开工了吗？<ask id="approve"><option value="approve">批准，开始实现</option><option value="revise">需要修改</option></ask></p>
+  <hr id="kDFjarcl" />
+  <details id="3JI5rmLL" summary="对比表：Ryugi Artboard 与 LobeHub Artboard（快速扫读，props 部分已核实）" open="false">
+    <table>
+      <tr>
+        <th>
+          <p>能力</p>
+        </th>
+        <th>
+          <p>Ryugi / Artideck</p>
+        </th>
+        <th>
+          <p>LobeHub 现状</p>
+        </th>
+      </tr>
+      <tr>
+        <td>
+          <p>内容模型和 board 类型</p>
+        </td>
+        <td>
+          <p>文件式 <code>canvas.json</code>，页面、定位的 board、本地资源；HTML board 可带每个实例自己的 props</p>
+        </td>
+        <td>
+          <p>部分：页面、分组、轮次、连线，board 指向一个 HTML、图片、视频或决策节点，没有 props（本设计补上）</p>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <p>布局与流程</p>
+        </td>
+        <td>
+          <p>多页面、带标签的连线、轮次里可以放说明便签</p>
+        </td>
+        <td>
+          <p>部分：坐标、分组、连线、视口；位置由 agent 摆，用户不拖动</p>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <p>评论与评审</p>
+        </td>
+        <td>
+          <p>线程、回复、解决；按快照分页读取，只对读到的消息回执</p>
+        </td>
+        <td>
+          <p>部分：锚定评论、源文件变更后标记过期、agent 回复和解决；一读即标记已投递（下一份设计）</p>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <p>轮次与决策</p>
+        </td>
+        <td>
+          <p>方案分组、推荐项、提交；历史轮次留在画布上，选中项写回文档</p>
+        </td>
+        <td>
+          <p>有：开放和已提交的轮次、选中和推荐、一次提交所有轮次并带上评论进会话</p>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <p>分享与链接</p>
+        </td>
+        <td>
+          <p>稳定链接、按页面的链接、云发布时选公开或私有</p>
+        </td>
+        <td>
+          <p>部分：项目内直达链接；公开快照发布只在云端</p>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <p>验证与验收</p>
+        </td>
+        <td>
+          <p>verify 分组按模块或 bug 建，设计旁放真实截图或录屏</p>
+        </td>
+        <td>
+          <p>部分：定稿把旅程映射成验收检查；只来自单条旅程</p>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <p>导出与可移植</p>
+        </td>
+        <td>
+          <p>项目内原生文件，云端可下载</p>
+        </td>
+        <td>
+          <p>部分：可读单个文件，发布时会打包；没有完整导出和导入</p>
+        </td>
+      </tr>
+    </table>
+  </details>
+</doc>
+

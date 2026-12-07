@@ -1386,6 +1386,7 @@ table artboard_boards {
   expected text
   rect jsonb [not null]
   source_path text
+  props jsonb
   metadata jsonb
   accessed_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]

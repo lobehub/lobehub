@@ -28,8 +28,10 @@ import { artboardActions, useArtboardStore } from '../store';
 import type { BoardMode, VerifyView } from '../types';
 import { floatStyles } from '../Viewport/floatStyles';
 import { headerChrome } from './headerChrome';
+import MoreMenu from './MoreMenu';
 import PageMenu from './PageMenu';
 import ShareButton from './ShareButton';
+import type { BoardLeave } from './States';
 import { useTitleBarInset } from './useTitleBarInset';
 
 const BAR_PADDING = 10;
@@ -78,6 +80,8 @@ const styles = stylex.create({
 });
 
 interface HeaderProps {
+  /** Where the reader goes once the board is deleted from the header. */
+  leave?: BoardLeave;
   narrow: boolean;
   /** The board is in the Works modal; the header closes it. */
   onClose?: () => void;
@@ -85,7 +89,7 @@ interface HeaderProps {
   onExitFullscreen?: () => void;
 }
 
-const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
+const Header = ({ leave, narrow, onClose, onExitFullscreen }: HeaderProps) => {
   const { t } = useTranslation(['project', 'common']);
   const { radius } = useDensityTokens();
   const headerActionSize = useHeaderActionSize();
@@ -238,6 +242,7 @@ const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
         />
       )}
       {gallery && <OpenConversation onLeave={onClose} />}
+      <MoreMenu leave={leave} size={toolSize} />
       <ActionIcon
         icon={exitButton.icon}
         size={toolSize}

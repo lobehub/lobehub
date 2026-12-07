@@ -1,5 +1,6 @@
 import type {
   ArtboardBoardMetadata,
+  ArtboardBoardProps,
   ArtboardBoardType,
   ArtboardCommentAnchor,
   ArtboardCommentMetadata,
@@ -203,6 +204,7 @@ export const artboardBoards = pgTable(
     expected: text('expected'),
     rect: jsonb('rect').$type<ArtboardRect>().notNull(),
     sourcePath: text('source_path'),
+    props: jsonb('props').$type<ArtboardBoardProps>(),
     metadata: jsonb('metadata').$type<ArtboardBoardMetadata>(),
     ...timestamps,
   },

@@ -421,6 +421,58 @@ describe('ArtboardService.update and read', () => {
     expect(read.artboard.content.groups).toHaveLength(1);
   });
 
+  it('keeps each board’s props, replaces them on update and clears them with null', async () => {
+    const { artboard } = await createJourney();
+    const [first, second] = artboard.content.boards;
+
+    const { artboard: withProps } = await service().update(artboard.id, 1, [
+      { id: first.id, patch: { props: { label: '开始', recs: true } }, type: 'updateBoard' },
+      {
+        board: {
+          groupId: artboard.content.groups[0].id,
+          props: { label: '接入' },
+          source: { kind: 'file', path: 'pages/empty.html' },
+          title: '变体',
+          x: 1440,
+          y: 0,
+        },
+        type: 'addBoard',
+      },
+    ]);
+    const propsById = new Map(withProps.content.boards.map((board) => [board.id, board.props]));
+    expect(propsById.get(first.id)).toEqual({ label: '开始', recs: true });
+    expect(propsById.get(second.id)).toBeNull();
+    expect([...propsById.values()]).toContainEqual({ label: '接入' });
+
+    const { artboard: cleared } = await service().update(artboard.id, 2, [
+      { id: first.id, patch: { props: null }, type: 'updateBoard' },
+    ]);
+    expect(cleared.content.boards.find((board) => board.id === first.id)?.props).toBeNull();
+  });
+
+  it('refuses props on a board that is not an HTML page, and props over the size limit', async () => {
+    const { artboard } = await createJourney();
+    const [first] = artboard.content.boards;
+
+    const decision = await errorOf(
+      service().update(artboard.id, 1, [
+        {
+          board: { props: { a: 1 }, title: '付费?', type: 'decision', x: 0, y: 900 },
+          type: 'addBoard',
+        },
+      ]),
+    );
+    expect(decision.code).toBe('invalid');
+
+    const oversize = await errorOf(
+      service().update(artboard.id, 1, [
+        { id: first.id, patch: { props: { copy: 'x'.repeat(5000) } }, type: 'updateBoard' },
+      ]),
+    );
+    expect(oversize.code).toBe('invalid');
+    expect((await service().read(artboard.id)).artboard.revision).toBe(1);
+  });
+
   it('moves the group and its siblings’ stored rects when a board moves left', async () => {
     const { artboard } = await createJourney();
     const [first] = artboard.content.boards;

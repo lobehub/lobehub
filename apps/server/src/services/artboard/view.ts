@@ -84,6 +84,7 @@ export const toArtboardContent = (
       groupId: board.groupId,
       id: board.id,
       pageId: board.pageId,
+      props: board.props ?? null,
       rect: toPageRect(board.rect, board.groupId ? groupRects.get(board.groupId) : undefined),
       roundId: board.roundId,
       source: sourceOf(board),

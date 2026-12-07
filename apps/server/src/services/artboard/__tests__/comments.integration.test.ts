@@ -297,6 +297,22 @@ describe('ArtboardService comment anchors', () => {
     expect((await threadOf(artboard.id, onBoard.id)).stale).toBe(true);
   });
 
+  it('flags a board thread as stale once the board’s props change', async () => {
+    const { artboard, journey } = await create();
+    const onBoard = await asUser().addComment(artboard.id, {
+      anchor: { type: 'canvas', x: 0.5, y: 0.5 },
+      boardId: journey.id,
+      clientId: 'c1',
+      content: '按钮颜色',
+    });
+
+    await asUser().update(artboard.id, artboard.revision, [
+      { id: journey.id, patch: { props: { accent: '#f50' } }, type: 'updateBoard' },
+    ]);
+
+    expect((await threadOf(artboard.id, onBoard.id)).stale).toBe(true);
+  });
+
   it('drops the anchor of a thread whose board was removed', async () => {
     const { artboard, journey } = await create();
     const thread = await asUser().addComment(artboard.id, {

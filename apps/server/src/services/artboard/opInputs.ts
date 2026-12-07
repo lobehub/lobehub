@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   type ArtboardBoardSourceInput,
   type ArtboardBoardType,
@@ -15,10 +17,20 @@ export const sourcePathOf = (source: ArtboardBoardSourceInput) =>
   normalizeArtboardFilePath(source.path) ??
   failArtboard('invalid', `"${source.path}" is not a valid artboard file path.`);
 
+/**
+ * The version of what a board shows: its file's hash, plus its props when it has some, so a
+ * props change marks the board's comments stale like a file change. Boards without props keep
+ * the bare file hash their existing comments recorded.
+ */
 export const sourceHashKey = (
-  board: Pick<ArtboardBoardRow, 'sourcePath'>,
+  board: Pick<ArtboardBoardRow, 'props' | 'sourcePath'>,
   hashes: ReadonlyMap<string, string>,
-): string | undefined => (board.sourcePath ? hashes.get(board.sourcePath) : undefined);
+): string | undefined => {
+  const fileHash = board.sourcePath ? hashes.get(board.sourcePath) : undefined;
+  if (!fileHash || !board.props) return fileHash;
+  const propsHash = createHash('sha1').update(JSON.stringify(board.props)).digest('hex');
+  return `${fileHash}:${propsHash.slice(0, 12)}`;
+};
 
 const derivedBoardType = (sourcePath: string): ArtboardBoardType => {
   if (isArtboardImagePath(sourcePath)) return 'image';

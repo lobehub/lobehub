@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 
 import BoardView from '.';
+import type { BoardLeave } from './States';
 
 const styles = stylex.create({
   overlay: {
@@ -18,10 +19,12 @@ const styles = stylex.create({
 
 interface ArtboardFullscreenProps {
   artboardId: string;
+  /** Where the reader goes once the board is gone, so the full-window view never strands them. */
+  leave?: BoardLeave;
   onClose: () => void;
 }
 
-export const ArtboardFullscreen = ({ artboardId, onClose }: ArtboardFullscreenProps) => {
+export const ArtboardFullscreen = ({ artboardId, leave, onClose }: ArtboardFullscreenProps) => {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.querySelector('[role="dialog"]')) onClose();
@@ -32,7 +35,7 @@ export const ArtboardFullscreen = ({ artboardId, onClose }: ArtboardFullscreenPr
 
   return createPortal(
     <div {...stylex.props(styles.overlay)}>
-      <BoardView artboardId={artboardId} onExitFullscreen={onClose} />
+      <BoardView artboardId={artboardId} leave={leave} onExitFullscreen={onClose} />
     </div>,
     document.body,
   );

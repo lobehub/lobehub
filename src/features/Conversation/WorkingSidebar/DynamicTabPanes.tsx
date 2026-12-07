@@ -200,7 +200,7 @@ const DynamicTabPanes = memo<DynamicTabPanesProps>(
           <Activity key={tab} mode={visible && activeTab === tab ? 'visible' : 'hidden'}>
             <Flexbox flex={1} style={BOARD_PANE}>
               <Suspense fallback={null}>
-                <BoardPane artboardId={artboardIdOfTab(tab)!} />
+                <BoardPane artboardId={artboardIdOfTab(tab)!} onClose={() => onCloseTab(tab)} />
               </Suspense>
             </Flexbox>
           </Activity>

@@ -4,7 +4,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { artboards, users } from '@/database/schemas';
+import { artboardBoards, artboardPages, artboards, users } from '@/database/schemas';
 
 import {
   ARTBOARD_FILE_CSP,
@@ -132,5 +132,72 @@ describe('serveArtboardFile', () => {
     expect((await serve('nope', 'pages/home.html')).status).toBe(404);
     const token = signArtboardFileToken(artboardId, Date.now())!;
     expect((await serve(token, '../a.css')).status).toBe(404);
+  });
+
+  describe('a board that shows the page', () => {
+    const addBoard = async (owner: string, props: Record<string, unknown> | null) => {
+      const [page] = await db
+        .insert(artboardPages)
+        .values({ artboardId: owner, name: 'Page 1', userId })
+        .returning();
+      const [board] = await db
+        .insert(artboardBoards)
+        .values({
+          artboardId: owner,
+          pageId: page.id,
+          props,
+          rect: { h: 400, w: 640, x: 0, y: 0 },
+          sourcePath: 'pages/home.html',
+          title: 'Home',
+          type: 'html',
+          userId,
+        })
+        .returning();
+      return board.id;
+    };
+    const serveBoard = (path: string, query: Record<string, string>) =>
+      serveArtboardFile({
+        db,
+        path,
+        searchParams: new URLSearchParams(query),
+        storeFor: () => store,
+        token: signArtboardFileToken(artboardId, Date.now())!,
+      });
+    const injected = (body: string) => {
+      const match = /window\.artboardProps=(.*?);/.exec(body);
+      return match ? JSON.parse(match[1]) : undefined;
+    };
+
+    it('hands the page that board’s props and the app theme before any page script', async () => {
+      const boardId = await addBoard(artboardId, { label: '</script><b>开始', recs: true });
+
+      const body = await (
+        await serveBoard('pages/home.html', { appearance: 'dark', board: boardId })
+      ).text();
+
+      expect(injected(body)).toEqual({ label: '</script><b>开始', recs: true });
+      expect(body).not.toContain('</script><b>');
+      expect(body).toContain(`setAttribute('data-appearance','dark')`);
+      expect(body.indexOf('window.artboardProps')).toBeLessThan(body.indexOf('<link'));
+      expect(body.endsWith(html.slice(html.indexOf('<link')))).toBe(true);
+    });
+
+    it('hands an empty object to a board without props and to a board of another artboard', async () => {
+      const plain = await addBoard(artboardId, null);
+      const foreign = await addBoard(otherArtboardId, { secret: 1 });
+
+      for (const board of [plain, foreign, 'not-a-board']) {
+        const body = await (await serveBoard('pages/home.html', { board })).text();
+        expect(injected(body)).toEqual({});
+      }
+    });
+
+    it('leaves files other than HTML pages as stored', async () => {
+      const boardId = await addBoard(artboardId, { a: 1 });
+
+      const body = await (await serveBoard('a.css', { board: boardId })).text();
+
+      expect(body).toBe('h1{font-size:40px}');
+    });
   });
 });

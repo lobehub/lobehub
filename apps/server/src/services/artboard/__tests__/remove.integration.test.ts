@@ -91,7 +91,11 @@ describe('deleteArtboard', () => {
   it('removes the board, its Work, stored files and share, and keeps the task', async () => {
     const { artboard, task } = await sharedArtboard();
 
-    await deleteArtboard({ db, userId }, artboard.id, store);
+    const [work] = await db.select().from(works).where(eq(works.resourceId, artboard.id));
+    const result = await deleteArtboard({ db, userId }, artboard.id, store);
+
+    // The client drops these cards from every Work list it keeps.
+    expect(result).toEqual({ workIds: [work.id] });
 
     expect(await db.select().from(artboards).where(eq(artboards.id, artboard.id))).toEqual([]);
     expect(await db.select().from(works).where(eq(works.resourceId, artboard.id))).toEqual([]);

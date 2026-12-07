@@ -13,7 +13,7 @@ const AppBoardCapabilities = ({ children }: { children: ReactNode }) => {
   const board = useBoard();
   const journey = useJourneyView();
   const artboardId = board.artboard.id;
-  const { fileBaseUrl } = board;
+  const { appearance, fileBaseUrl } = board;
   const agentRunning = useAgentRunningInTopic(board.artboard.topicId);
   const value = useMemo<BoardCapabilities>(
     () => ({
@@ -24,11 +24,11 @@ const AppBoardCapabilities = ({ children }: { children: ReactNode }) => {
           toast.error((error as Error).message),
         ),
       renderCanvas: (item) => {
-        const src = boardFileUrl({ fileBaseUrl }, item);
+        const src = boardFileUrl({ appearance, fileBaseUrl }, item);
         return src ? <BoardFrame src={src} title={item.title} /> : null;
       },
     }),
-    [agentRunning, artboardId, fileBaseUrl, journey],
+    [agentRunning, appearance, artboardId, fileBaseUrl, journey],
   );
   return <BoardCapabilitiesProvider value={value}>{children}</BoardCapabilitiesProvider>;
 };

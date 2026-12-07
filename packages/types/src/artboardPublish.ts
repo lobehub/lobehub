@@ -13,7 +13,8 @@ export const ARTBOARD_SNAPSHOT_ELEMENT_ID = 'artboard-snapshot';
 /** Directory of the published site that holds the artboard's own files, keyed by their path. */
 export const ARTBOARD_SITE_FILES_DIR = 'files/';
 
-export type ArtboardPublishBoard = Omit<ArtboardBoardView, 'expected' | 'flowNodeId'>;
+// A published board's props are baked into its own copy of the page, so the snapshot omits them.
+export type ArtboardPublishBoard = Omit<ArtboardBoardView, 'expected' | 'flowNodeId' | 'props'>;
 
 export type ArtboardPublishEdge = Omit<ArtboardEdgeView, 'flowEdgeId'>;
 

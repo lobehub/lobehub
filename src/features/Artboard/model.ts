@@ -51,6 +51,8 @@ export type BoardBlocker =
     };
 
 export interface BoardModel {
+  /** The app's theme, handed to each HTML page so it picks its `light` or `dark` props. */
+  appearance?: 'dark' | 'light';
   artboard: ArtboardItem;
   blockers: BoardBlocker[];
   boardById: Record<string, ArtboardBoardView>;
@@ -215,18 +217,41 @@ const union = (rects: Rect[]): Rect =>
       }
     : EMPTY_BOUNDS;
 
+// FNV-1a over the props JSON: a short, stable version so changed props are a new frame URL.
+const propsVersion = (props: NonNullable<ArtboardBoardView['props']>) => {
+  let hash = 0x81_1c_9d_c5;
+  for (const char of JSON.stringify(props)) {
+    hash ^= char.codePointAt(0)!;
+    hash = Math.imul(hash, 0x01_00_01_93);
+  }
+  return (hash >>> 0).toString(36);
+};
+
+/**
+ * An HTML page also names the board showing it (the server hands the page that board's props),
+ * the version of those props (so a props change reloads the frame) and the app's theme; an
+ * image is the file as it is.
+ */
 export const boardFileUrl = (
-  model: Pick<BoardModel, 'fileBaseUrl'>,
-  board: Pick<ArtboardBoardView, 'source'>,
-): string | undefined =>
-  model.fileBaseUrl && board.source?.hash
-    ? `${model.fileBaseUrl}${board.source.path.split('/').map(encodeURIComponent).join('/')}?v=${board.source.hash.slice(0, 12)}`
-    : undefined;
+  model: Pick<BoardModel, 'appearance' | 'fileBaseUrl'>,
+  board: Pick<ArtboardBoardView, 'id' | 'props' | 'source' | 'type'>,
+): string | undefined => {
+  if (!model.fileBaseUrl || !board.source?.hash) return undefined;
+  const path = board.source.path.split('/').map(encodeURIComponent).join('/');
+  const query = new URLSearchParams({ v: board.source.hash.slice(0, 12) });
+  if (board.type === 'html') {
+    query.set('board', board.id);
+    if (board.props) query.set('p', propsVersion(board.props));
+    if (model.appearance) query.set('appearance', model.appearance);
+  }
+  return `${model.fileBaseUrl}${path}?${query}`;
+};
 
 export const buildBoardModel = (
   artboard: ArtboardItem,
   fileBaseUrl: string | null,
   requestedPageId?: string | null,
+  appearance?: BoardModel['appearance'],
 ): BoardModel => {
   const { content } = artboard;
   const pageId = (content.pages.find((p) => p.id === requestedPageId) ?? content.pages[0])?.id;
@@ -310,6 +335,7 @@ export const buildBoardModel = (
     edges,
     finalized: artboard.phase === 'finalized',
     fileBaseUrl,
+    appearance,
     groups,
     journeyBoards,
     journeyEdges,

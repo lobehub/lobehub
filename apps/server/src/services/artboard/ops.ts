@@ -1,6 +1,9 @@
 import {
   ARTBOARD_BOARD_SIZE,
+  ARTBOARD_PROPS_MAX_CHARS,
+  type ArtboardBoardProps,
   type ArtboardBoardSourceInput,
+  type ArtboardBoardType,
   type ArtboardOp,
   type ArtboardPhase,
   type ArtboardRect,
@@ -40,6 +43,18 @@ type OpOf<T extends ArtboardOp['type']> = Extract<ArtboardOp, { type: T }>;
 interface DraftBoard extends ArtboardBoardRow {
   stored: ArtboardRect;
 }
+
+const checkProps = (props: ArtboardBoardProps | null | undefined, type: ArtboardBoardType) => {
+  if (props === undefined || props === null) return;
+  if (type !== 'html') failArtboard('invalid', 'Only a board that shows an HTML page takes props');
+  if (typeof props !== 'object' || Array.isArray(props))
+    failArtboard('invalid', 'Props must be a JSON object');
+  if (JSON.stringify(props).length > ARTBOARD_PROPS_MAX_CHARS)
+    failArtboard(
+      'invalid',
+      `Props must stay within ${ARTBOARD_PROPS_MAX_CHARS} characters of JSON`,
+    );
+};
 
 const LAYOUT_KEYS = new Set(['h', 'w', 'x', 'y']);
 
@@ -299,6 +314,7 @@ class Draft {
       failArtboard('locked', `Round ${round.id} is submitted; its options can no longer change`);
     const sourcePath = this.sourcePath(board.source);
     const type = boardTypeOf(board.type, sourcePath);
+    checkProps(board.props, type);
     const journey = this.inJourney(group?.id);
     if (journey) this.assertJourneyOpen('journey boards');
     if (board.expected !== undefined && (!journey || type === 'decision'))
@@ -314,6 +330,7 @@ class Draft {
     };
     const row = await this.model.createBoard(this.artboard.id, {
       sourcePath: sourcePath ?? null,
+      props: board.props ?? null,
       expected: board.expected ?? null,
       groupId: group?.id ?? null,
       pageId: page.id,
@@ -376,6 +393,7 @@ class Draft {
       sourcePath === undefined
         ? board.type
         : boardTypeOf(board.type === 'decision' ? 'decision' : undefined, sourcePath);
+    checkProps(patch.props === undefined ? board.props : patch.props, type);
     const carriesCheck = journey && type !== 'decision';
     if (patch.expected !== undefined && !carriesCheck)
       failArtboard('invalid', 'Only journey boards that show a screen carry a check');
@@ -384,6 +402,7 @@ class Draft {
     const values = {
       ...(sourcePath === undefined ? {} : { sourcePath, type }),
       ...(patch.title === undefined ? {} : { title: patch.title }),
+      ...(patch.props === undefined ? {} : { props: patch.props }),
       ...(expected === board.expected ? {} : { expected }),
       ...((group?.id ?? null) === board.groupId ? {} : { groupId: group?.id ?? null }),
       ...(roundChanges ? { roundId: round?.id ?? null } : {}),
