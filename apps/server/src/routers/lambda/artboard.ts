@@ -19,6 +19,7 @@ import {
   type ArtboardServiceErrorCode,
 } from '@/server/services/artboard';
 import { ArtboardPublishService } from '@/server/services/artboard/publish';
+import { deleteArtboard } from '@/server/services/artboard/remove';
 
 const TRPC_CODES: Record<ArtboardServiceErrorCode, TRPCError['code']> = {
   conflict: 'CONFLICT',
@@ -67,7 +68,8 @@ const artboardProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts)
 
 const artboardProcedureWrite = artboardProcedure.use(withScopedPermission('agent:update'));
 
-const artboardPublishProcedure = artboardProcedureWrite.use(
+// Publishing and deleting reach past the board (a public site, stored files): members only.
+const artboardMemberProcedure = artboardProcedureWrite.use(
   requireWorkspaceRoleWhenScoped('member'),
 );
 
@@ -140,6 +142,17 @@ export const artboardRouter = router({
       return run('create', () => ctx.artboardService.create(rest, { topicId }));
     }),
 
+  delete: artboardMemberProcedure
+    .input(idInput)
+    .mutation(({ ctx, input }) =>
+      run('delete', () =>
+        deleteArtboard(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+          input.id,
+        ),
+      ),
+    ),
+
   finalize: artboardProcedureWrite
     .input(revisionInput)
     .mutation(({ ctx, input }) =>
@@ -205,7 +218,7 @@ export const artboardRouter = router({
       ),
     ),
 
-  publish: artboardPublishProcedure
+  publish: artboardMemberProcedure
     .input(idInput)
     .mutation(({ ctx, input }) =>
       run('publish', () => ctx.artboardPublishService.publish(input.id)),
@@ -289,7 +302,7 @@ export const artboardRouter = router({
       run('submitRounds', () => ctx.artboardService.submitOpenRounds(input.id, input.roundIds)),
     ),
 
-  unpublish: artboardPublishProcedure
+  unpublish: artboardMemberProcedure
     .input(idInput)
     .mutation(({ ctx, input }) =>
       run('unpublish', () => ctx.artboardPublishService.unpublish(input.id)),

@@ -73,7 +73,9 @@ export const registerArtboardWork = async (
       resourceType: 'artboard',
       type: 'artboard',
       userId: ctx.userId,
-      visibility: 'private',
+      // Teammates find the board through its card; `artboardVisibilityGuard` hides
+      // a board whose task is private to someone else.
+      visibility: 'public',
     },
     {
       agentId: params.agentId,

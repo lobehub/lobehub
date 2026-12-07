@@ -11,14 +11,12 @@ import {
 const APP = { appId: 'cli_app', appSecret: 'secret', brand: 'feishu' as const };
 
 const mockFetch = (status: number, body: unknown) => {
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue(
-      new Response(JSON.stringify(body), {
-        headers: { 'content-type': 'application/json' },
-        status,
-      }),
-    );
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(JSON.stringify(body), {
+      headers: { 'content-type': 'application/json' },
+      status,
+    }),
+  );
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 };

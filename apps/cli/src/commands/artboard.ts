@@ -9,13 +9,13 @@ import {
 } from '@lobechat/types';
 import type { Command } from 'commander';
 
-import { getTrpcClient } from '../api/client';
-import { outputJson } from '../utils/format';
+import { getTrpcClient, type TrpcClient } from '../api/client';
+import { confirm, outputJson } from '../utils/format';
 import { registerArtboardCommentCommands } from './artboardComments';
 import { registerArtboardOpsCommand } from './artboardOps';
 import { pushArtboardDir, toLocalArtboardFile, writeArtboardFiles } from './artboardPush';
 import { registerArtboardSkillCommand } from './artboardSkill';
-import { resolveAppUrl } from './task/url';
+import { resolveUrlBuilder, resourcePath, withUrls } from './resourceUrl';
 
 interface BoardLike {
   content: ArtboardContent;
@@ -32,18 +32,19 @@ const resultLine = (artboard: BoardLike) =>
   });
 
 /**
- * The board's own page in the app, so a reply can link it. The id and link come
- * first in `--json` too: agents often cut that output with `| head`.
+ * The result line, then the board's own page in the app so a reply can link it. The id and
+ * link come first in `--json` too: agents often cut that output with `| head`. The link is
+ * best-effort: a run refused the workspace lookup still gets its result.
  */
-const printWrite = async (
-  client: Awaited<ReturnType<typeof getTrpcClient>>,
-  result: { artboard: BoardLike },
+const printBoard = async <T extends { artboard: BoardLike }>(
+  client: TrpcClient,
+  result: T,
   json?: boolean,
 ) => {
-  const url = await resolveAppUrl(client, artboardPagePath(result.artboard.id));
-  if (json) return outputJson({ id: result.artboard.id, url, ...result });
+  const url = (await resolveUrlBuilder(client))(artboardPagePath(result.artboard.id));
+  if (json) return outputJson({ id: result.artboard.id, ...(url && { url }), ...result });
   console.log(resultLine(result.artboard));
-  console.log(`url: ${url}`);
+  if (url) console.log(`url: ${url}`);
 };
 
 const parseOps = (value?: string) => {
@@ -113,7 +114,7 @@ export const registerArtboardCommand = (program: Command) => {
           title: options.title,
           topicId: topicId(),
         });
-        await printWrite(client, result, options.json);
+        return printBoard(client, result, options.json);
       },
     );
 
@@ -141,7 +142,7 @@ export const registerArtboardCommand = (program: Command) => {
           ops: parseOps(options.ops),
           revision: options.revision,
         });
-        await printWrite(client, result, options.json);
+        return printBoard(client, result, options.json);
       },
     );
 
@@ -152,9 +153,41 @@ export const registerArtboardCommand = (program: Command) => {
     .action(async (id: string, options: { json?: boolean }) => {
       const client = await getTrpcClient();
       const result = await client.artboard.read.query({ id });
+      await printBoard(client, result, options.json);
+      if (!options.json) console.log(JSON.stringify(result.artboard.content, null, 2));
+    });
+
+  artboard
+    .command('publish <id>')
+    .description(
+      'Publish the artboard as a public site anyone with the link can open; run again to update it',
+    )
+    .option('--json', 'Print structured JSON')
+    .action(async (id: string, options: { json?: boolean }) => {
+      const client = await getTrpcClient();
+      const result = await client.artboard.publish.mutate({ id });
       if (options.json) return outputJson(result);
-      console.log(resultLine(result.artboard));
-      console.log(JSON.stringify(result.artboard.content, null, 2));
+      console.log(`published ${result.url}`);
+    });
+
+  artboard
+    .command('unpublish <id>')
+    .description('Take the public site of the artboard offline')
+    .action(async (id: string) => {
+      const client = await getTrpcClient();
+      await client.artboard.unpublish.mutate({ id });
+      console.log(`unpublished ${id}`);
+    });
+
+  artboard
+    .command('delete <id>')
+    .description('Delete the artboard with its files, comments and public site; its task stays')
+    .option('-y, --yes', 'Skip confirmation')
+    .action(async (id: string, options: { yes?: boolean }) => {
+      if (!options.yes && !(await confirm(`Delete artboard ${id}? This cannot be undone.`))) return;
+      const client = await getTrpcClient();
+      await client.artboard.delete.mutate({ id });
+      console.log(`deleted ${id}`);
     });
 
   artboard
@@ -232,9 +265,20 @@ export const registerArtboardCommand = (program: Command) => {
     .action(async (options: { json?: boolean; task?: string }) => {
       const client = await getTrpcClient();
       const boards = await client.artboard.list.query({ taskId: options.task, topicId: topicId() });
-      if (options.json) return outputJson(boards);
+      const toUrl = await resolveUrlBuilder(client);
+      if (options.json) return outputJson(withUrls(boards, toUrl, resourcePath.artboard));
       for (const board of boards)
-        console.log(`${board.id}  ${board.title}  ${board.phase}  revision ${board.revision}`);
+        console.log(
+          [
+            board.id,
+            board.title,
+            board.phase,
+            `revision ${board.revision}`,
+            toUrl(resourcePath.artboard(board)),
+          ]
+            .filter(Boolean)
+            .join('  '),
+        );
     });
   registerArtboardCommentCommands(artboard);
   registerArtboardOpsCommand(artboard);
