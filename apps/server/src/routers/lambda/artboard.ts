@@ -179,9 +179,16 @@ export const artboardRouter = router({
     ),
 
   listRecent: artboardProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(200).optional() }).optional())
+    .input(
+      z
+        .object({
+          limit: z.number().int().min(1).max(200).optional(),
+          offset: z.number().int().min(0).optional(),
+        })
+        .optional(),
+    )
     .query(({ ctx, input }) =>
-      run('listRecent', () => ctx.artboardService.listRecent(input?.limit)),
+      run('listRecent', () => ctx.artboardService.listRecent(input?.limit, input?.offset)),
     ),
 
   listByProject: artboardProcedure

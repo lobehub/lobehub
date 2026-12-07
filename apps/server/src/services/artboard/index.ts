@@ -357,9 +357,9 @@ export class ArtboardService {
     return this.items(await this.artboards.listRecent());
   }
 
-  /** The Docs artboard list: every board the caller can reach, newest first. */
-  async listRecent(limit?: number): Promise<ArtboardSummary[]> {
-    const rows = await this.artboards.listRecent(limit);
+  /** The Docs artboard list: one page of every board the caller can reach, newest first. */
+  async listRecent(limit?: number, offset?: number): Promise<ArtboardSummary[]> {
+    const rows = await this.artboards.listRecent(limit, offset);
     return rows.map((row) => ({
       description: row.description,
       id: row.id,

@@ -133,14 +133,26 @@ export class ArtboardModel {
       .where(and(eq(artboards.topicId, topicId), this.scope()))
       .orderBy(desc(artboards.updatedAt));
 
-  /** Every artboard the caller can reach, newest first, for the Docs artboard list. */
-  listRecent = (limit = 100): Promise<ArtboardRow[]> =>
+  /** One page of every artboard the caller can reach, newest first, for the Docs artboard list. */
+  listRecent = (limit = 100, offset = 0): Promise<ArtboardRow[]> =>
     this.db
       .select()
       .from(artboards)
       .where(this.scope())
-      .orderBy(desc(artboards.updatedAt))
-      .limit(limit);
+      .orderBy(desc(artboards.updatedAt), desc(artboards.id))
+      .limit(limit)
+      .offset(offset);
+
+  /** The board most recently created in a conversation (not the most recently edited). */
+  findNewestCreatedInTopic = async (topicId: string): Promise<ArtboardRow | undefined> => {
+    const [row] = await this.db
+      .select()
+      .from(artboards)
+      .where(and(eq(artboards.topicId, topicId), this.scope()))
+      .orderBy(desc(artboards.createdAt))
+      .limit(1);
+    return row;
+  };
 
   setTask = async (id: string, taskId: string): Promise<ArtboardRow | undefined> => {
     const [row] = await this.db

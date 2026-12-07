@@ -34,6 +34,7 @@
   "docs.allLibraries": "All knowledge bases",
   "docs.artboards.emptyDesc": "Artboards an agent lays out in a conversation appear here, with or without a project.",
   "docs.artboards.emptyTitle": "No artboards yet",
+  "docs.artboards.loadMore": "Load more",
   "docs.cover.defaultHint": "A cover is generated if you skip this",
   "docs.cover.reset": "Use default",
   "docs.cover.tooLarge": "Cover images must be 5 MB or smaller",

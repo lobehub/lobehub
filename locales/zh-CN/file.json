@@ -34,6 +34,7 @@
   "docs.allLibraries": "全部知识库",
   "docs.artboards.emptyDesc": "Agent 在对话里画的画板都会出现在这里，不管是否属于项目。",
   "docs.artboards.emptyTitle": "还没有画板",
+  "docs.artboards.loadMore": "加载更多",
   "docs.cover.defaultHint": "不选择时将自动生成封面",
   "docs.cover.reset": "恢复默认",
   "docs.cover.tooLarge": "封面图片不能超过 5 MB",

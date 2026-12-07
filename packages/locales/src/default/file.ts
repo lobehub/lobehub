@@ -92,6 +92,7 @@ export default {
   'docs.artboards.emptyDesc':
     'Artboards an agent lays out in a conversation appear here, with or without a project.',
   'docs.artboards.emptyTitle': 'No artboards yet',
+  'docs.artboards.loadMore': 'Load more',
   'docs.section.artboards': 'Artboards',
   'docs.section.drive': 'Drive',
   'docs.section.home': 'Home',

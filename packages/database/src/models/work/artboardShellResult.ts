@@ -85,7 +85,8 @@ const asShellRecord = (data: unknown): ShellRecord | undefined =>
 /** A create whose output lost the id: the board this conversation made just now. */
 const newestBoardOfConversation = async (artboards: ArtboardModel, topicId?: string | null) => {
   if (!topicId) return undefined;
-  const [newest] = await artboards.listByTopic(topicId);
+  // By creation, not update: a later edit of an older board must not hide the new one.
+  const newest = await artboards.findNewestCreatedInTopic(topicId);
   if (!newest) return undefined;
   const age = Date.now() - newest.createdAt.getTime();
   return age <= CREATED_LOOKUP_WINDOW_MS ? newest : undefined;

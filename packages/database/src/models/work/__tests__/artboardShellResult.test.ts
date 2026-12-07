@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { projects, tasks } from '../../../schemas';
+import { artboards, projects, tasks } from '../../../schemas';
 import { ArtboardModel } from '../../artboard';
 import { WorkModel } from '..';
 import { parseArtboardShellChange } from '../artboardShellResult';
@@ -189,6 +189,31 @@ describe('WorkModel.registerShellArtboardResult', () => {
     });
 
     expect(work).toMatchObject({ resourceId: made.id, title: '门户', type: 'artboard' });
+  });
+
+  it('picks the board created last, even after an older board of the conversation was edited', async () => {
+    const model = new ArtboardModel(serverDB, userId);
+    const older = await model.create({ title: '旧画板', topicId });
+    await serverDB
+      .update(artboards)
+      .set({ createdAt: new Date(Date.now() - 60 * 60 * 1000) })
+      .where(eq(artboards.id, older.id));
+    const made = await model.create({ title: '新画板', topicId });
+    await model.touch(older.id);
+
+    const work = await new WorkModel(serverDB, userId).registerShellArtboardResult({
+      data: {
+        command: `lh artboard create --title 新画板 --json >/dev/null; lh artboard update ${older.id} --revision 1 --ops '[]' >/dev/null`,
+        exitCode: 0,
+        output: '',
+      },
+      rootOperationId: 'op-hetero-4',
+      toolIdentifier: 'claude-code',
+      toolName: 'Bash',
+      topicId,
+    });
+
+    expect(work).toMatchObject({ resourceId: made.id, title: '新画板' });
   });
 
   it('registers nothing for a board id it cannot find', async () => {

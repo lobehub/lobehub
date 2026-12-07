@@ -104,6 +104,11 @@ describe('ArtboardModel', () => {
     );
     expect(await personal.listRecent()).toHaveLength(3);
     expect(await personal.listRecent(1)).toHaveLength(1);
+    // Pages cover every board once, so boards past the first page stay reachable.
+    const paged = [...(await personal.listRecent(2, 0)), ...(await personal.listRecent(2, 2))].map(
+      (row) => row.id,
+    );
+    expect(new Set(paged).size).toBe(3);
   });
 
   it('allows several artboards per task, and an artboard with no task', async () => {

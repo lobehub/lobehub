@@ -1,12 +1,13 @@
 'use client';
 
 import { ARTBOARD_LIST_PATH, artboardPagePath } from '@lobechat/types';
-import { cssVar, Empty, Flexbox, Tag, Text } from '@lobehub/ui';
+import { Button, cssVar, Empty, Flexbox, Tag, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import { FrameIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import useSWRInfinite from 'swr/infinite';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import {
@@ -16,7 +17,6 @@ import {
 import { libraryCardStyles } from '@/features/LibraryGallery/LibraryCard';
 import NavHeader from '@/features/NavHeader';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { useClientDataSWR } from '@/libs/swr';
 import { artboardService } from '@/services/artboard';
 import { useDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
@@ -40,6 +40,7 @@ const styles = stylex.create({
 });
 
 export const ARTBOARD_LIST_SWR_KEY = ['artboard-list', ARTBOARD_LIST_PATH] as const;
+export const ARTBOARD_LIST_PAGE_SIZE = 60;
 
 /**
  * Docs → Artboards: every artboard the user can reach, whether or not it
@@ -51,10 +52,22 @@ const ArtboardLibrary = memo(() => {
   const { tokens } = useDensity();
   const navigate = useWorkspaceAwareNavigate();
   const { enabled } = useArtboardFeature();
-  const { data, error, isLoading, mutate } = useClientDataSWR(
-    enabled ? ARTBOARD_LIST_SWR_KEY : null,
-    () => artboardService.listRecent(),
+  // A page at a time, so boards past the first page stay reachable with "Load more".
+  const pages = useSWRInfinite(
+    (index: number, previous: unknown[] | null) => {
+      if (!enabled) return null;
+      if (previous && previous.length < ARTBOARD_LIST_PAGE_SIZE) return null;
+      return [...ARTBOARD_LIST_SWR_KEY, index] as const;
+    },
+    ([, , index]: readonly [string, string, number]) =>
+      artboardService.listRecent(ARTBOARD_LIST_PAGE_SIZE, index * ARTBOARD_LIST_PAGE_SIZE),
+    { revalidateFirstPage: false },
   );
+  const { error, isLoading, mutate, setSize, size } = pages;
+  const data = pages.data?.flat();
+  const lastPage = pages.data?.at(-1);
+  const hasMore = !!lastPage && lastPage.length === ARTBOARD_LIST_PAGE_SIZE;
+  const loadingMore = !!pages.data && pages.data.length < size;
 
   return (
     <Flexbox height={'100%'}>
@@ -116,6 +129,13 @@ const ArtboardLibrary = memo(() => {
                 </button>
               ))}
             </div>
+            {hasMore && (
+              <Flexbox align={'center'} paddingBlock={24}>
+                <Button loading={loadingMore} onClick={() => void setSize(size + 1)}>
+                  {t('docs.artboards.loadMore')}
+                </Button>
+              </Flexbox>
+            )}
           </AsyncBoundary>
         </div>
       </div>
