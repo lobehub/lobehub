@@ -332,13 +332,6 @@ export const dispatchToCliDevice = async (
     ),
   ]);
 
-  // Only an authorized run may widen the device's file-route allowlist.
-  if (!authorizationError) {
-    await traceHeteroStage('device register_working_directory', () =>
-      registerDeviceRunWorkingDirectory(deviceModelForCwd, boundDevice, deviceCwdConfig),
-    );
-  }
-
   // Build only device-relevant context instead of reusing the cloud-sandbox one
   // (which describes an ephemeral /workspace + pre-cloned repos and would mislead
   // the agent). The spawned CLI already receives deviceCwd as its actual cwd.
@@ -387,6 +380,14 @@ export const dispatchToCliDevice = async (
   if (!authorizationError && (await isStopped?.())) {
     log('execAgent: op=%s stopped while its dispatch prepared, not dispatching', operationId);
     return undefined;
+  }
+
+  // Only a run that is authorized and actually going out may widen the
+  // device's file-route allowlist.
+  if (!authorizationError) {
+    await traceHeteroStage('device register_working_directory', () =>
+      registerDeviceRunWorkingDirectory(deviceModelForCwd, boundDevice, deviceCwdConfig),
+    );
   }
 
   // A credential the deployment supplies for this run travels with the

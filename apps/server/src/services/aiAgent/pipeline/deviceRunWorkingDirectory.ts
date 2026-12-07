@@ -25,10 +25,10 @@ interface RunDevice {
  * opened ("Unable to load this file") on a device whose list never held that
  * directory, such as a fresh managed cloud device.
  *
- * Call only after the dispatch authorization passed: the run is about to
- * execute in this directory, so listing it grants no wider read than the run
- * itself has. Existing entries are left as they are (no MRU reorder, cache
- * kept); a failed write never fails the run.
+ * Call only once the run is authorized and about to be dispatched (not stopped
+ * while it prepared): it is going to execute in this directory, so listing it
+ * grants no wider read than the run itself has. Existing entries are left as
+ * they are (no MRU reorder, cache kept); a failed write never fails the run.
  */
 export const registerDeviceRunWorkingDirectory = async (
   deviceModel: DeviceModel,
@@ -44,13 +44,11 @@ export const registerDeviceRunWorkingDirectory = async (
   const add = (dirs: WorkingDirEntry[]) => (listed(dirs) ? dirs : upsertWorkingDir(config, dirs));
 
   try {
-    if (device.workspaceId) {
-      // Members share a workspace device's list: add under the row lock so a
-      // concurrent picker write is not overwritten by this run's snapshot.
-      await deviceModel.mutateWorkspaceDeviceWorkingDirs(device.deviceId, add);
-    } else {
-      await deviceModel.update(device.deviceId, { workingDirs: add(device.workingDirs ?? []) });
-    }
+    // Add under the row lock, against the stored list rather than this run's
+    // snapshot, so a picker save or removal landing meanwhile is kept.
+    await (device.workspaceId
+      ? deviceModel.mutateWorkspaceDeviceWorkingDirs(device.deviceId, add)
+      : deviceModel.mutatePersonalDeviceWorkingDirs(device.deviceId, add));
   } catch (error) {
     log('execAgent: registerDeviceRunWorkingDirectory failed (non-fatal): %O', error);
   }

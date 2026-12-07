@@ -336,5 +336,18 @@ describe('run credential', () => {
 
       expect(mocks.mutateWorkspaceDeviceWorkingDirs).not.toHaveBeenCalled();
     });
+
+    it('does not list the cwd for a run stopped while its dispatch prepared', async () => {
+      mocks.findByDeviceId.mockResolvedValue(workspaceDevice);
+      // Still running once the device is online, stopped by the final pre-dispatch check.
+      mocks.isRunningOnTopic.mockResolvedValueOnce(true).mockResolvedValue(false);
+      const { deps } = createDeps();
+
+      await dispatch(deps, { agentType: 'claude-code' }, agencyConfig);
+      await runScheduledWork();
+
+      expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+      expect(mocks.mutateWorkspaceDeviceWorkingDirs).not.toHaveBeenCalled();
+    });
   });
 });

@@ -7,17 +7,17 @@ import { registerDeviceRunWorkingDirectory } from './deviceRunWorkingDirectory';
 
 const createModel = (stored: WorkingDirEntry[] = []) => {
   const writes: WorkingDirEntry[][] = [];
+  const lockedMutate = async (
+    _id: string,
+    mutate: (dirs: WorkingDirEntry[]) => WorkingDirEntry[],
+  ) => {
+    const next = mutate(stored);
+    writes.push(next);
+    return next;
+  };
   const model = {
-    mutateWorkspaceDeviceWorkingDirs: vi.fn(
-      async (_id: string, mutate: (dirs: WorkingDirEntry[]) => WorkingDirEntry[]) => {
-        const next = mutate(stored);
-        writes.push(next);
-        return next;
-      },
-    ),
-    update: vi.fn(async (_id: string, value: { workingDirs?: WorkingDirEntry[] }) => {
-      if (value.workingDirs) writes.push(value.workingDirs);
-    }),
+    mutatePersonalDeviceWorkingDirs: vi.fn(lockedMutate),
+    mutateWorkspaceDeviceWorkingDirs: vi.fn(lockedMutate),
   };
   return { model, writes };
 };
@@ -52,8 +52,9 @@ describe('registerDeviceRunWorkingDirectory', () => {
     expect(writes).toEqual([[{ path: '/home/agent' }, { path: '/srv/other' }]]);
   });
 
-  it('writes a personal device through the user-scoped update', async () => {
-    const { model } = createModel();
+  it('adds to the stored list of a personal device, not the run snapshot', async () => {
+    // The picker removed /old and added /new after the run read the row.
+    const { model, writes } = createModel([{ path: '/new' }]);
     const repo = { git: { activeWorktree: '/repo/.worktrees/a' }, path: '/repo' };
 
     await registerDeviceRunWorkingDirectory(
@@ -62,9 +63,11 @@ describe('registerDeviceRunWorkingDirectory', () => {
       repo,
     );
 
-    expect(model.update).toHaveBeenCalledWith('dev-1', {
-      workingDirs: [repo, { path: '/old' }],
-    });
+    expect(model.mutatePersonalDeviceWorkingDirs).toHaveBeenCalledWith(
+      'dev-1',
+      expect.any(Function),
+    );
+    expect(writes).toEqual([[repo, { path: '/new' }]]);
     expect(model.mutateWorkspaceDeviceWorkingDirs).not.toHaveBeenCalled();
   });
 
@@ -78,7 +81,7 @@ describe('registerDeviceRunWorkingDirectory', () => {
     );
 
     expect(model.mutateWorkspaceDeviceWorkingDirs).not.toHaveBeenCalled();
-    expect(model.update).not.toHaveBeenCalled();
+    expect(model.mutatePersonalDeviceWorkingDirs).not.toHaveBeenCalled();
   });
 
   it('does nothing without a resolved directory or device row', async () => {
@@ -94,12 +97,12 @@ describe('registerDeviceRunWorkingDirectory', () => {
     );
 
     expect(model.mutateWorkspaceDeviceWorkingDirs).not.toHaveBeenCalled();
-    expect(model.update).not.toHaveBeenCalled();
+    expect(model.mutatePersonalDeviceWorkingDirs).not.toHaveBeenCalled();
   });
 
   it('never fails the run when the write fails', async () => {
     const { model } = createModel();
-    model.update.mockRejectedValueOnce(new Error('db down'));
+    model.mutatePersonalDeviceWorkingDirs.mockRejectedValueOnce(new Error('db down'));
 
     await expect(
       registerDeviceRunWorkingDirectory(
