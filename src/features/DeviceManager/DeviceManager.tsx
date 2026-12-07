@@ -553,34 +553,37 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // devices off screen. The counts follow the search, so the user sees which
   // tab holds the matches.
   const tabs = hasBothKinds && (
-    <Tabs
-      activeKey={activeTab}
-      items={[
-        {
-          icon: <Icon icon={CloudIcon} />,
-          key: 'cloud',
-          label: (
-            <Tooltip title={t('devices.sections.cloudHint')}>
+    // Tabs fills its parent; sized to its content the toolbar actions stay on its row.
+    <div style={{ flex: '0 1 auto', maxWidth: '100%', minWidth: 0, overflowX: 'auto' }}>
+      <Tabs
+        activeKey={activeTab}
+        items={[
+          {
+            icon: <Icon icon={CloudIcon} />,
+            key: 'cloud',
+            label: (
+              <Tooltip title={t('devices.sections.cloudHint')}>
+                <Flexbox horizontal align={'center'} gap={6}>
+                  {t('devices.sections.cloud')}
+                  <span className={styles.sectionCount}>{managedDevices.length}</span>
+                </Flexbox>
+              </Tooltip>
+            ),
+          },
+          {
+            icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
+            key: 'own',
+            label: (
               <Flexbox horizontal align={'center'} gap={6}>
-                {t('devices.sections.cloud')}
-                <span className={styles.sectionCount}>{managedDevices.length}</span>
+                {t(isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own')}
+                <span className={styles.sectionCount}>{ownDevices.length}</span>
               </Flexbox>
-            </Tooltip>
-          ),
-        },
-        {
-          icon: <Icon icon={isWorkspace ? ServerIcon : LaptopIcon} />,
-          key: 'own',
-          label: (
-            <Flexbox horizontal align={'center'} gap={6}>
-              {t(isWorkspace ? 'workspaceSetting.devices.sections.own' : 'devices.sections.own')}
-              <span className={styles.sectionCount}>{ownDevices.length}</span>
-            </Flexbox>
-          ),
-        },
-      ]}
-      onChange={(key) => setTab(key as DeviceTab)}
-    />
+            ),
+          },
+        ]}
+        onChange={(key) => setTab(key as DeviceTab)}
+      />
+    </div>
   );
   // The settings frame moves the actions into its header row, leaving the body
   // no toolbar: the tabs then open the body. Elsewhere they share the toolbar row.
