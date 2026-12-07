@@ -138,3 +138,52 @@ describe('preprocessLarkCliCommand in a shell', () => {
     expect(existsSync(wrapper)).toBe(false);
   });
 });
+
+describe('preprocessLarkCliCommand with a preinstalled CLI', () => {
+  let dir: string;
+
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'lark-cli-preinstalled-'));
+    const write = (name: string, body: string) => {
+      writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(path.join(dir, name), 0o755);
+    };
+    write(
+      'lark-cli-current',
+      'if [ "$1" = --version ]; then echo "lark-cli version 1.0.100"; exit 0; fi\necho "preinstalled token=$LARKSUITE_CLI_USER_ACCESS_TOKEN args=$*"',
+    );
+    write(
+      'lark-cli-old',
+      'if [ "$1" = --version ]; then echo "lark-cli version 1.0.99"; exit 0; fi\necho old',
+    );
+    write('npx', 'echo "npx token=$LARKSUITE_CLI_USER_ACCESS_TOKEN"');
+  });
+
+  afterAll(() => {
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  const run = async (preinstalledPath: string) => {
+    const prepared = (
+      await preprocessLarkCliCommand('lark-cli base +table-list', {
+        preinstalledPath,
+        resolveAuth: async () => AUTH,
+      })
+    ).command;
+    return execFileSync('/bin/sh', ['-c', prepared], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+    });
+  };
+
+  it('runs the preinstalled binary when it is the pinned version', async () => {
+    expect(await run(path.join(dir, 'lark-cli-current'))).toContain(
+      "preinstalled token=u-tok'en args=base +table-list",
+    );
+  });
+
+  it('falls back to npx for another version or a missing binary', async () => {
+    expect(await run(path.join(dir, 'lark-cli-old'))).toContain("npx token=u-tok'en");
+    expect(await run(path.join(dir, 'missing'))).toContain("npx token=u-tok'en");
+  });
+});

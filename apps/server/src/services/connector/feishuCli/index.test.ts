@@ -170,6 +170,12 @@ describe('saveFeishuCliApp', () => {
 
     const patch = model.update.mock.calls[0][1];
     expect(patch.status).toBe('disconnected');
+    // A leftover custom MCP row from the old Feishu entry becomes a CLI connector.
+    expect(patch).toMatchObject({
+      mcpServerUrl: null,
+      oidcConfig: null,
+      sourceType: 'builtin',
+    });
     expect(JSON.parse(patch.credentials)).toEqual({
       accessToken: '',
       clientSecret: 'secret-2',
