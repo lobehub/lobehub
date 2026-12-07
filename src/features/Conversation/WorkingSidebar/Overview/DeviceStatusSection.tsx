@@ -187,7 +187,10 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
             <Text fontSize={12} type={'secondary'}>
               {t('devices.card.runningTopics')}
             </Text>
-            <DeviceRunningSummaryValue deviceId={device.deviceId} />
+            <DeviceRunningSummaryValue
+              deviceId={device.deviceId}
+              online={online || Boolean(device.onlineUnknown)}
+            />
           </Flexbox>
         </div>
 

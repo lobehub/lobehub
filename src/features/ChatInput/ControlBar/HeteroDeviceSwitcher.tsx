@@ -529,12 +529,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // machine is enrolled into the workspace pool.
   const showWebDownloadCard = !isDesktop && !isWorkspaceAgent && isPoolEmpty;
   const showWorkspaceEnrollHint = isWorkspaceAgent && isPoolEmpty;
-  // This machine is never "another device", so a pool holding only its own rows
-  // still gets the hint to connect a second machine.
-  const showNoOtherDevicesHint =
-    isDesktop &&
-    !isWorkspaceAgent &&
-    (isPoolEmpty || (poolStatus === 'devices' && otherDevices.length === 0));
   const isThisComputerBound =
     isDesktop && !!boundDevice && isThisComputerDevice(boundDevice, localMachineDeviceIds);
 
@@ -729,8 +723,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {/* The first level is one plain list with no section labels: the choices
           that run nowhere in particular (no device, auto), the sandboxes, then
           a row per device group whose choices open beside it. A
-          heterogeneous agent has neither of the first two rows. */}
-      {isHetero ? null : (
+          heterogeneous agent has neither of the first two rows. "No device" is
+          not offered as a choice any more — an agent always has somewhere to
+          run by default. It stays listed only while it is the current target
+          (an earlier explicit pick, or a host without a sandbox). */}
+      {isHetero || !isActive('none') ? null : (
         <OptionRow
           compact
           active={isActive('none')}
@@ -957,9 +954,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
             size={13}
           />
         </a>
-      ) : null}
-      {showNoOtherDevicesHint ? (
-        <div {...stylex.props(styles.empty)}>{t('heteroAgent.executionTarget.noDevices')}</div>
       ) : null}
     </Flexbox>
   );

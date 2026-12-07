@@ -71,6 +71,7 @@ import SkillRow from './SkillRow';
 import ToolItemDetailPopover from './ToolItemDetailPopover';
 import { ToolPickerHeader } from './ToolPickerHeader';
 import { useActivationSets } from './useActivationSets';
+import { useCliConnectorItems } from './useCliConnectorItems';
 import { styles } from './useControls.styles';
 import { usePluginRowUninstall } from './usePluginRowUninstall';
 
@@ -791,6 +792,8 @@ export const useControls = ({
     [isLobehubSkillEnabled, lobehubConnections, agentId, t, createManagedSkillItem],
   );
 
+  const cliConnectorItems = useCliConnectorItems(createManagedSkillItem);
+
   // Builtin tool list items (excluding Composio and LobeHub Skill)
   const builtinItems = useMemo(
     () =>
@@ -1023,6 +1026,7 @@ export const useControls = ({
     ...builtinItems,
     ...lobehubSkillItems,
     ...composioServerItems,
+    ...cliConnectorItems,
   ];
 
   // User-installed skills are selected in the Skills panel, not enabled here.

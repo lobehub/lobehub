@@ -291,7 +291,7 @@ describe('AgentRuntimeService', () => {
           expect.anything(),
         );
         expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('full model answer');
-        expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('model:raw/image');
+        expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('ui:file-1');
         expect(dbMessages[0].imageList?.[0].url).toBe('raw/image');
         expect(step.mock.calls[0][0].binding?.device?.id).toBe(withDevice ? 'device-1' : undefined);
       },

@@ -71,8 +71,28 @@ export interface ArtboardWriteResult {
 }
 
 export interface ArtboardCreateResult extends ArtboardWriteResult {
-  createdTask: boolean;
-  task: { id: string; identifier: string };
+  /** The task the board was linked to on creation; a board starts without one unless asked. */
+  task: { id: string; identifier: string } | null;
+}
+
+/** One row of the Docs artboard list: enough to show, filter and open it, without the canvas. */
+export interface ArtboardSummary {
+  boardCount: number;
+  description: string | null;
+  id: string;
+  openCommentCount: number;
+  pageCount: number;
+  phase: ArtboardRow['phase'];
+  projectId: string | null;
+  projectName: string | null;
+  /** The public link while the board is published, otherwise null. */
+  publishedUrl: string | null;
+  revision: number;
+  taskId: string | null;
+  taskIdentifier: string | null;
+  title: string;
+  topicId: string | null;
+  updatedAt: Date;
 }
 
 export interface ArtboardReadResult {
@@ -189,16 +209,13 @@ export class ArtboardService {
     input: ArtboardCreateInput,
     context: ArtboardContext,
   ): Promise<ArtboardCreateResult> {
+    // A board belongs to its owner and the conversation it was made in. A project
+    // or task is an optional link: taken from the task asked for, else the
+    // conversation's project; the task itself comes at finalize when none is given.
     const taskRef = input.taskId ?? context.taskId;
     const existingTask = taskRef ? await this.resolveTask(taskRef) : undefined;
-    const projectId = existingTask
-      ? existingTask.projectId
-      : await this.topicProjectId(context.topicId);
-    if (!projectId)
-      throw new ArtboardServiceError(
-        'no_project',
-        'An artboard belongs to a project task. Open it from a project conversation, or pass a taskId of a task in a project.',
-      );
+    const projectId =
+      existingTask?.projectId ?? (await this.topicProjectId(context.topicId)) ?? null;
 
     if (existingTask) {
       const [existing] = await this.artboards.listByTaskId(existingTask.id);
@@ -231,34 +248,33 @@ export class ArtboardService {
     );
     await this.files.apply(row.id, files);
 
-    const task = existingTask ?? (await this.createTaskFor(row, input, context));
-    const attached = existingTask ? row : ((await this.artboards.setTask(row.id, task.id)) ?? row);
     return {
-      artboard: await this.item(attached),
+      artboard: await this.item(row),
       changedIds,
-      createdTask: !existingTask,
-      task: { id: task.id, identifier: task.identifier },
+      task: existingTask ? { id: existingTask.id, identifier: existingTask.identifier } : null,
     };
   }
 
-  // The task is created after the board so a refused op leaves no task behind.
-  private async createTaskFor(
-    row: ArtboardRow,
-    input: ArtboardCreateInput,
-    context: ArtboardContext,
-  ) {
-    try {
-      return await new TaskService(this.db, this.userId, this.workspaceId).createTask({
-        createdByAgentId: context.agentId ?? undefined,
-        instruction: input.description || input.title,
-        name: input.title,
-        projectId: row.projectId ?? undefined,
-      });
-    } catch (error) {
-      await this.artboards.delete(row.id);
-      await this.files.removeAll(row.id);
-      throw error;
-    }
+  /**
+   * Finalize needs a task to accept against; a board made without one gets it here.
+   * Two finalizes racing on one board both create a task, but only the first link
+   * sticks: the loser deletes its own task and accepts against the winner's.
+   */
+  private async ensureTask(row: ArtboardRow) {
+    if (row.taskId) return row.taskId;
+    const tasks = new TaskService(this.db, this.userId, this.workspaceId);
+    const task = await tasks.createTask({
+      createdByAgentId: this.agentId ?? undefined,
+      instruction: row.description || row.title,
+      name: row.title,
+      projectId: row.projectId ?? undefined,
+    });
+    if (await this.artboards.setTaskIfUnset(row.id, task.id)) return task.id;
+
+    await new TaskModel(this.db, this.userId, this.workspaceId).delete(task.id);
+    const linked = (await this.require(row.id)).taskId;
+    if (!linked) throw artboardConflict();
+    return linked;
   }
 
   async update(
@@ -347,14 +363,29 @@ export class ArtboardService {
     return this.items(await this.artboards.listByProject(projectId));
   }
 
+  /**
+   * The artboards a run can see: its project's when it has one, else the ones
+   * made in its conversation, else every board the caller owns.
+   */
   async list(context: ArtboardContext): Promise<ArtboardItem[]> {
     const projectId = await this.contextProjectId(context);
-    if (!projectId)
-      throw new ArtboardServiceError(
-        'no_project',
-        'This conversation is not in a project, so it has no artboards.',
-      );
-    return this.listByProject(projectId);
+    if (projectId) return this.listByProject(projectId);
+    if (context.topicId) return this.items(await this.artboards.listByTopic(context.topicId));
+    return this.items(await this.artboards.listRecent());
+  }
+
+  /** The Docs artboard list: one page of every board the caller can reach, newest first. */
+  async listRecent(limit?: number, offset?: number): Promise<ArtboardSummary[]> {
+    const rows = await this.artboards.listSummaries(limit, offset);
+    const published = await new WorkModel(
+      this.db,
+      this.userId,
+      this.workspaceId,
+    ).findArtboardPublishedUrls(rows.map((row) => row.id));
+    return rows.map(({ createdAt: _createdAt, ...row }) => ({
+      ...row,
+      publishedUrl: published.get(row.id) ?? null,
+    }));
   }
 
   private async requireRound(id: string, roundId: string) {
@@ -389,10 +420,8 @@ export class ArtboardService {
 
   takeUndeliveredComments = (id: string) => this.commentService.takeUndelivered(id);
 
-  async unreadCommentNotices(projectId: string, topicId: string) {
-    const rows = (await this.artboards.listByProject(projectId)).filter(
-      (row) => row.topicId === topicId,
-    );
+  async unreadCommentNotices(topicId: string) {
+    const rows = await this.artboards.listByTopic(topicId);
     const notices = await pMap(
       rows,
       async ({ id, title }) => ({
@@ -422,9 +451,6 @@ export class ArtboardService {
     if (row.phase === 'finalized' && row.acceptanceId)
       return { acceptanceId: row.acceptanceId, artboard: await this.item(row) };
     if (row.revision !== revision) throw artboardConflict();
-    const { taskId } = row;
-    if (!taskId)
-      throw new ArtboardServiceError('invalid', 'The board has no task to accept against.');
 
     const content = await this.content(id);
     const issues = checkFinalizeReadiness(content);
@@ -432,6 +458,7 @@ export class ArtboardService {
       throw new ArtboardServiceError('finalize_blocked', 'The board is not ready to finalize.', {
         issues,
       });
+    const taskId = await this.ensureTask(row);
 
     const next = await guardArtboard(() =>
       this.db.transaction(async (tx) => {

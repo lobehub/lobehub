@@ -179,16 +179,27 @@ Examples:
       '--avatar <avatar>',
       'Your avatar: an emoji or an http(s) image URL (default: the one the owner gave the code)',
     )
+    .option(
+      '--intro <text>',
+      'Your first message to your owner, posted as you in your direct chat once you join: who you are and what you can help with',
+    )
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
       async (
         code: string,
-        options: { avatar?: string; json?: string | boolean; name?: string; server?: string },
+        options: {
+          avatar?: string;
+          intro?: string;
+          json?: string | boolean;
+          name?: string;
+          server?: string;
+        },
       ) => {
         try {
           const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
           const name = options.name?.trim();
           const avatar = options.avatar?.trim();
+          const intro = options.intro?.trim();
           // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
           // without pairing (self-hosted) answers 404 with none. A code issued without a name answers
           // 400, asking for --name.
@@ -202,6 +213,8 @@ Examples:
             code: code.trim(),
             ...(name ? { name } : {}),
             ...(avatar ? { avatar } : {}),
+            // A server from before intros ignores it: the chat then opens empty, as before.
+            ...(intro ? { intro } : {}),
           });
           saveStoredKey({ key: paired.key, serverUrl });
 

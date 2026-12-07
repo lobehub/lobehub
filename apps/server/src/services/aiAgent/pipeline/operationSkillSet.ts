@@ -4,9 +4,18 @@ import { mentionsTopic } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { assembleSkillPool } from '@lobechat/mecha';
 import { resourcesTreePrompt } from '@lobechat/prompts';
-import { FILESYSTEM_SKILL_SELECTION_PREFIX, getActivePluginIds } from '@lobechat/types';
+import {
+  FILESYSTEM_SKILL_SELECTION_PREFIX,
+  getActivePluginIds,
+  getConnectorMode,
+} from '@lobechat/types';
 import debug from 'debug';
 
+import {
+  type BusinessConnectorSkillIds,
+  businessConnectorSkills,
+  resolveBusinessConnectorSkillIds,
+} from '@/business/server/connectorSkills';
 import type { AgentModel } from '@/database/models/agent';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { TaskModel } from '@/database/models/task';
@@ -37,6 +46,12 @@ export interface OperationSkillSetInput {
    * agent, so one that is neither here nor pinned / selected is not listed.
    */
   autoSkillIds: string[];
+  /**
+   * The run has the cloud sandbox tool (`lobe-cloud-sandbox` in its enabled
+   * tools) — where connector CLIs get the user's credentials. Passed to the
+   * business connector skill decision ({@link resolveConnectorSkillIds}).
+   */
+  cloudSandboxAvailable?: boolean;
   /** Tri-state disabled plugin identifiers — excluded from the skill pool. */
   disabledPluginIds: string[];
   executionPlan: ToolDiscoveryResult['executionPlan'];
@@ -81,6 +96,36 @@ export const collectSelectedSkillIds = (
 };
 
 /**
+ * Which business connector skills ({@link businessConnectorSkills}) this run
+ * is offered or withheld; the business build decides, the open-source build
+ * has none. A failed decision withholds every one of them: a skill whose
+ * connector state is unknown must not be offered.
+ */
+export const resolveConnectorSkillIds = async (
+  deps: Pick<OperationSkillSetDeps, 'db' | 'userId' | 'workspaceId'>,
+  facts: {
+    agentId?: string;
+    cloudSandboxAvailable: boolean;
+    isConnectorEnabled: (identifier: string) => boolean;
+    isShareRun: boolean;
+    skillActivateMode?: 'auto' | 'manual';
+  },
+): Promise<BusinessConnectorSkillIds> => {
+  if (businessConnectorSkills.length === 0) return { offered: [], withheld: [] };
+  try {
+    return await resolveBusinessConnectorSkillIds({
+      db: deps.db,
+      userId: deps.userId,
+      workspaceId: deps.workspaceId,
+      ...facts,
+    });
+  } catch (error) {
+    log('execAgent: failed to resolve business connector skills: %O', error);
+    return { offered: [], withheld: businessConnectorSkills.map((skill) => skill.identifier) };
+  }
+};
+
+/**
  * Stage 18 of {@link AiAgentService.execAgent}: build the OperationSkillSet via SkillEngine.
  *
  * Combines builtin skills + user DB skills + agent-document skill bundles,
@@ -99,6 +144,7 @@ export const buildOperationSkillSet = async (
     agentConfig,
     agentPlugins,
     autoSkillIds,
+    cloudSandboxAvailable,
     disabledPluginIds,
     executionPlan,
     prompt,
@@ -110,10 +156,22 @@ export const buildOperationSkillSet = async (
   } = input;
 
   try {
+    // Started first: it is independent of every read below.
+    const connectorSkillsPromise = resolveConnectorSkillIds(deps, {
+      agentId: resolvedAgentId,
+      cloudSandboxAvailable: cloudSandboxAvailable ?? false,
+      // The agent's connector switch, read the way the Tools page writes it.
+      isConnectorEnabled: (identifier) =>
+        getConnectorMode(agentConfig.plugins, identifier, agentConfig.chatConfig) === 'auto',
+      isShareRun: !!shareGate,
+      skillActivateMode: agentConfig.chatConfig?.skillActivateMode,
+    });
     const injectedSkillIds = new Set(
       selectedSkillIds.filter((id) => !id.startsWith(FILESYSTEM_SKILL_SELECTION_PREFIX)),
     );
-    const builtinMetas = builtinSkills.map((s) => ({
+    // Business connector skills join the builtin source: same precedence, same
+    // device gate, listed only when offered, turned on or selected.
+    const builtinMetas = [...builtinSkills, ...businessConnectorSkills].map((s) => ({
       content: injectedSkillIds.has(s.identifier) ? s.content : undefined,
       description: s.description,
       identifier: s.identifier,
@@ -271,6 +329,8 @@ export const buildOperationSkillSet = async (
     // allowed by this share's skill grants; nothing else widens.
     const shareEnabledSkillIds = shareAllowedSkillIds?.filter((id) => pinnedSkillIds.has(id)) ?? [];
 
+    const connectorSkills = await connectorSkillsPromise;
+
     // Device-only builtin skills are gated on the run's execution plan, not
     // the compile-time `isDesktop` constant (always false on the server). Use
     // the device-CAPABLE plan rather than `activeDeviceId`: a
@@ -292,9 +352,12 @@ export const buildOperationSkillSet = async (
         // skill grant is the creator opting the visitor in by name, so a
         // granted skill stays reachable without also being turned on.
         autoSkillIds: [...autoSkillIds, ...(shareAllowedSkillIds ?? [])],
-        implicitBuiltinSkillIds: input.implicitBuiltinSkillIds,
+        implicitBuiltinSkillIds: [
+          ...(input.implicitBuiltinSkillIds ?? []),
+          ...connectorSkills.offered,
+        ],
         canExecuteOnDevice: executionPlan ? isDeviceCapablePlan(executionPlan) : false,
-        disabledIds: disabledPluginIds,
+        disabledIds: [...disabledPluginIds, ...connectorSkills.withheld],
         // Selected skills join the enabled set so the resolver auto-activates
         // them; a share allowlist or a disabled entry still drops them above.
         enabledPluginIds: [

@@ -95,6 +95,12 @@ const requestRegistration = async (
 
 export const beginFeishuAppRegistration = async (
   preset: FeishuAppPreset = {},
+  /**
+   * Scopes, events and callbacks pre-filled on the confirm page. Defaults to
+   * what an agent bot needs; other callers (the Feishu CLI connector) pass
+   * their own.
+   */
+  addons: object = AGENT_BOT_APP_ADDONS,
 ): Promise<FeishuRegistrationBegin> => {
   // Always begins on Feishu, like the SDK; a Lark tenant is detected while polling.
   const res = await requestRegistration('feishu', {
@@ -115,7 +121,7 @@ export const beginFeishuAppRegistration = async (
   if (preset.name) url.searchParams.set('name', preset.name);
   if (preset.desc) url.searchParams.set('desc', preset.desc);
   if (preset.avatar) url.searchParams.set('avatar', preset.avatar);
-  url.searchParams.set('addons', encodeAppAddons(AGENT_BOT_APP_ADDONS));
+  url.searchParams.set('addons', encodeAppAddons(addons));
 
   return {
     deviceCode: res.device_code,

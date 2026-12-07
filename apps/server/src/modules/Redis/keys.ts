@@ -242,8 +242,6 @@ export const RedisKeys = {
   agentRun: {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
-    contextReplay: (userId: string, messageId: string): string =>
-      `context_replay:v1:${userId}:${messageId}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
@@ -260,6 +258,19 @@ export const RedisKeys = {
      * Full key: agentRun:task_run_delivery:v1:{operationId}
      */
     taskRunDelivery: (operationId: string): string => `task_run_delivery:v1:${operationId}`,
+  },
+  /**
+   * Context-replay snapshots, kept in the `agentRun` namespace. A scope of its own so its
+   * circuit opens only on its own failures: a failed run-lease or task-delivery command must
+   * not hide the snapshots every later step replays its context from.
+   */
+  contextReplay: {
+    /**
+     * The replay snapshot one agent step committed.
+     * Full key: agentRun:context_replay:v1:{userId}:{messageId}
+     */
+    snapshot: (userId: string, messageId: string): string =>
+      `context_replay:v1:${userId}:${messageId}`,
   },
   /**
    * Steer queue scope — see {@link RedisKeyNamespace.AGENT_STEER}.
@@ -502,6 +513,7 @@ export const RedisKeyScopeNamespace = {
   inboundWebhook: RedisKeyNamespace.INBOUND_WEBHOOK,
   agentIdentity: RedisKeyNamespace.AGENT_IDENTITY,
   agentRun: RedisKeyNamespace.AGENT_RUN,
+  contextReplay: RedisKeyNamespace.AGENT_RUN,
   agentSignal: RedisKeyNamespace.AGENT_SIGNAL,
   agentSteer: RedisKeyNamespace.AGENT_STEER,
   agentTrace: RedisKeyNamespace.AGENT_TRACE,

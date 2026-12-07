@@ -43,6 +43,18 @@ describe('getConnectorIdentifiers', () => {
       'linear',
     ]);
   });
+
+  it('leaves a CLI connector out: its switch lives in the agent plugins alone', () => {
+    const withFeishu = {
+      ...toolState,
+      connectors: [
+        ...(toolState.connectors ?? []),
+        { identifier: 'feishu', isEnabled: true, sourceType: 'builtin', status: 'connected' },
+      ],
+    } as unknown as ToolStoreState;
+
+    expect(getConnectorIdentifiers(withFeishu)).not.toContain('feishu');
+  });
 });
 
 describe('resolveAgentConnectorActivation', () => {

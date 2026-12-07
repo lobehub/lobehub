@@ -1,9 +1,9 @@
 export const artboardSkillDescription =
-  'Lay out a feature or requirement on a LobeHub artboard so the user decides on the canvas. Use when the user wants to discuss, explore, shape or confirm a feature or requirement and this session runs inside a LobeHub project conversation (`LOBEHUB_TOPIC_ID` is set). In that case this skill takes the place of a generic brainstorming or requirements skill: the open decisions go on the artboard as choices, not into a run of questions in chat. Not for bug fixes, small or already specified changes, or questions about existing code.';
+  'Lay out a feature or requirement on a LobeHub artboard so the user decides on the canvas. Use when the user wants to discuss, explore, shape or confirm a feature or requirement and this session runs inside a LobeHub conversation (`LOBEHUB_TOPIC_ID` is set). In that case this skill takes the place of a generic brainstorming or requirements skill: the open decisions go on the artboard as choices, not into a run of questions in chat. Not for bug fixes, small or already specified changes, or questions about existing code.';
 
 export const artboardSkillBody = `# Requirement artboard
 
-An artboard is a canvas in the user's LobeHub project. You lay a requirement out on it: the screens, the flow between them, and the decisions you are unsure of as choices. The user picks on the canvas and submits; you carry on from their picks. You work on it through the \`lh\` CLI, which is already installed and signed in for this run.
+An artboard is a canvas in the user's LobeHub space, kept with the conversation it was made in (and its project, if any). You lay a requirement out on it: the screens, the flow between them, and the decisions you are unsure of as choices. The user picks on the canvas and submits; you carry on from their picks. You work on it through the \`lh\` CLI, which is already installed and signed in for this run.
 
 ## 1. Check first
 
@@ -18,7 +18,7 @@ Read the repository for the data and the screens the requirement touches, so the
 
 ## 3. Lay it out
 
-Run \`lh man artboard\` for the exact flags and \`lh artboard ops\` for the shape of every op; both come from the installed CLI and are not repeated here. One requirement gets one artboard: \`lh artboard create\` makes it for this conversation's project, \`lh artboard list\` shows the ones that already exist.
+Run \`lh man artboard\` for the exact flags and \`lh artboard ops\` for the shape of every op; both come from the installed CLI and are not repeated here. One requirement gets one artboard: \`lh artboard create\` makes it for this conversation (no task is created until it is finalized), \`lh artboard list\` shows the ones that already exist.
 
 **Screens.** A board shows a screen. Write each screen as a plain HTML page, a real screen of the product at the board's size with its own layout, colors, type and inline SVG, in a folder laid out like the artboard (for example \`pages/checkout/a.html\`, shared CSS in \`shared/base.css\`, screenshots in \`shots/\`, all referenced by relative paths). A board points at its page with source \`{"kind":"file","path":"pages/checkout/a.html"}\`; the file may not be written yet, and the board shows the page as soon as it is. Build the artboard in this order, so the user watches it fill in:
 
@@ -32,6 +32,8 @@ Run \`lh man artboard\` for the exact flags and \`lh artboard ops\` for the shap
 - a screenshot of the current product can be an image board: write it under \`shots/\` and point a board at it.
 
 A board of type "decision" needs no source.
+
+**Sharing and deleting.** \`lh artboard read\` and \`list\` also print each artboard's page as \`url:\`. When the user asks for a link people outside the workspace can open, \`lh artboard publish <id>\` publishes the artboard as a public site and prints its address; run it again to update the site, and \`lh artboard unpublish <id>\` takes it offline. Only delete an artboard when the user asks: \`lh artboard delete <id> --yes\` removes it with its files, comments and public site; a task it is linked to stays.
 
 If no screen can be made (writing the files is refused or times out), tell the user in one line which step failed and hold the discussion in chat. Never stand a decision board or a text card in for a screen: a decision board marks where the journey branches and shows only a short title.
 
@@ -59,7 +61,7 @@ If no screen can be made (writing the files is refused or times out), tell the u
 
 ## 4. Hand over
 
-Reply with what is on the artboard and what is waiting for the user's choice. Do not ask the same questions again in chat. A question about something on the artboard goes there with \`lh artboard ask\`; ask in your reply only what concerns no screen.
+Reply with the artboard's link (the \`url\` line \`lh artboard create\` prints), what is on it and what is waiting for the user's choice. Do not ask the same questions again in chat. A question about something on the artboard goes there with \`lh artboard ask\`; ask in your reply only what concerns no screen.
 
 ## 5. After the user submits
 
