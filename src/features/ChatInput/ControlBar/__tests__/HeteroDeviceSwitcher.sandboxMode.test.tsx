@@ -46,6 +46,9 @@ vi.mock('../localSandboxEntry', () => ({
   },
 }));
 
+vi.mock('@/business/client/features/ManagedDeviceCreateEntry', () => ({
+  default: () => <div data-testid="managed-device-create-entry" />,
+}));
 vi.mock('@/features/ChatInput/hooks/useChatInputResourceAccess', () => ({
   useChatInputResourceAccess: () => ({ canUseResource: true }),
 }));
@@ -386,5 +389,12 @@ describe('HeteroDeviceSwitcher — local sandbox entry on desktop', () => {
     expect(screen.getByText(LOCAL_SANDBOX)).toBeInTheDocument();
     expect(screen.getByText(SET_UP)).toBeInTheDocument();
     expect(state.useLocalSandboxCapability).toHaveBeenCalledWith(true);
+  });
+
+  it('ends with the cloud machine card without rendering the no-other-devices hint', () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getByTestId('managed-device-create-entry')).toBeInTheDocument();
+    expect(screen.queryByText('heteroAgent.executionTarget.noDevices')).toBeNull();
   });
 });
