@@ -1,4 +1,10 @@
 import { ModelProvider } from 'model-bank';
+import {
+  type AiModelReasoningEffortSettings,
+  createReasoningEffortSettings,
+  REASONING_EFFORT_LEVELS,
+  type ReasoningEffortLevel,
+} from 'model-bank/aiModel';
 
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
@@ -19,10 +25,23 @@ export interface UncensoredLabsModelCard {
   reasoning_efforts?: string[];
 }
 
+const VALID_REASONING_EFFORT_LEVELS = new Set<string>(REASONING_EFFORT_LEVELS);
+const NON_REASONING_EFFORT_LEVELS = new Set<ReasoningEffortLevel>(['none', 'no_think']);
+
 const nanoPerMillionToUsd = (value?: string | number | null): number | undefined => {
   if (value === null || value === undefined || value === '') return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed / 1e9 : undefined;
+};
+
+const parseReasoningEffort = (efforts?: string[]): AiModelReasoningEffortSettings | undefined => {
+  if (!Array.isArray(efforts)) return undefined;
+  const levels = efforts.filter((level): level is ReasoningEffortLevel =>
+    VALID_REASONING_EFFORT_LEVELS.has(level),
+  );
+  const hasActiveReasoning = levels.some((level) => !NON_REASONING_EFFORT_LEVELS.has(level));
+  if (!hasActiveReasoning) return undefined;
+  return createReasoningEffortSettings(levels);
 };
 
 export const params = {
@@ -42,9 +61,10 @@ export const params = {
         const input = nanoPerMillionToUsd(model.pricing?.input_nano_per_million);
         const output = nanoPerMillionToUsd(model.pricing?.output_nano_per_million);
         const cachedInput = nanoPerMillionToUsd(model.pricing?.cached_nano_per_million);
-        const hasPricing =
-          input !== undefined || output !== undefined || cachedInput !== undefined;
+        const hasPricing = input !== undefined || output !== undefined || cachedInput !== undefined;
         const hasCapabilities = Array.isArray(model.capabilities);
+        const hasReasoningEfforts = Array.isArray(model.reasoning_efforts);
+        const reasoningEffort = parseReasoningEffort(model.reasoning_efforts);
 
         return {
           ...(model.context_length !== undefined && {
@@ -67,8 +87,13 @@ export const params = {
               ...(output !== undefined && { output }),
             },
           }),
-          ...(Array.isArray(model.reasoning_efforts) && {
-            reasoning: model.reasoning_efforts.length > 0,
+          ...(hasReasoningEfforts && {
+            reasoning: Boolean(reasoningEffort),
+          }),
+          ...(reasoningEffort && {
+            settings: {
+              reasoningEffort,
+            },
           }),
         };
       });
