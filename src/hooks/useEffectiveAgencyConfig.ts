@@ -12,14 +12,13 @@ import {
   isTopicDeviceUnknown,
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
-import { useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
+import { getGatewayServerConfig, useIsGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 
 export interface UseEffectiveAgencyConfigResult {
@@ -117,16 +116,17 @@ export const useEffectiveAgencyConfig = (
   // The web default falls back to the cloud sandbox, the same way the server's
   // plan does (`resolveExecutionPlan`), which applies it only behind a device
   // gateway. Desktop keeps `local`.
-  const webSandboxDefaultAvailable = useServerConfigStore(
-    (s) =>
-      !isDesktop &&
-      gatewayModeEnabled &&
-      !!s.serverConfig.deviceGatewayConfigured &&
-      isSandboxDefaultAvailable(
-        serverConfigSelectors.sandbox(s),
-        serverConfigSelectors.enableMarketTrustedClient(s),
-      ),
-  );
+  // Deployment config is loaded at startup, so it is read without the
+  // server-config context (this hook also runs outside that provider).
+  const serverConfig = getGatewayServerConfig();
+  const webSandboxDefaultAvailable =
+    !isDesktop &&
+    gatewayModeEnabled &&
+    !!serverConfig?.deviceGatewayConfigured &&
+    isSandboxDefaultAvailable(
+      serverConfig?.sandbox ?? 'market',
+      !!serverConfig?.enableMarketTrustedClient,
+    );
   const { canManageAgent, isAccessLoading } = useAgentManagementAccess(agentId);
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManageAgent;

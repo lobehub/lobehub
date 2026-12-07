@@ -22,15 +22,12 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
   },
 }));
 vi.mock('@/helpers/gatewayMode', () => ({
+  getGatewayServerConfig: () => ({
+    deviceGatewayConfigured: constState.deviceGateway,
+    enableMarketTrustedClient: constState.trustedClient,
+    sandbox: constState.sandbox,
+  }),
   useIsGatewayModeEnabled: () => constState.gatewayMode,
-}));
-vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: {
-    enableMarketTrustedClient: () => constState.trustedClient,
-    sandbox: () => constState.sandbox,
-  },
-  useServerConfigStore: (selector: (s: unknown) => unknown) =>
-    selector({ serverConfig: { deviceGatewayConfigured: constState.deviceGateway } }),
 }));
 
 const managementAccess = vi.hoisted(() => ({
