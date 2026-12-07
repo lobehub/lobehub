@@ -1,13 +1,24 @@
-import { ActionIcon, Button, Center, Flexbox, Text } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Button,
+  Center,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
 import { GithubIcon } from '@lobehub/ui/icons';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { useInViewport, useMemoizedFn } from 'ahooks';
-import { ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileArchive, Link } from 'lucide-react';
 import { memo, type ReactNode, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { openSingleSkillImportModal } from '@/features/SkillStore/SkillImportModal';
+import { usePermission } from '@/hooks/usePermission';
 import { SCROLL_PARENT_ID } from '@/routes/(main)/community/features/const';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
@@ -29,6 +40,7 @@ import {
 } from './github/GithubSkillGroups';
 import { parseGithubSource } from './github/githubSource';
 import { RowGridSkeleton, SectionSkeleton } from './MarketSkeleton';
+import { type MarketSkillImportChoice, selectMarketSkillImport } from './skillImportMenu';
 import SkillRow, { type SkillSummary } from './SkillRow';
 import { useSkillsNav } from './useSkillsNav';
 import VirtualGrid, { MarketScrollProvider } from './VirtualGrid';
@@ -40,6 +52,9 @@ const PAGE_SIZE = 40;
 const INSTALLED_GROUP = 'installed';
 
 const styles = stylex.create({
+  disabledTrigger: {
+    display: 'inline-flex',
+  },
   divider: {
     height: 1,
     backgroundColor: cssVar.colorBorderSecondary,
@@ -372,15 +387,73 @@ const GroupPage = memo<{ group: string }>(({ group }) => {
 
 GroupPage.displayName = 'MarketSkillGroupPage';
 
+const SkillImportMenu = ({ onOpenGithub }: { onOpenGithub: () => void }) => {
+  const { t } = useTranslation('setting');
+  const { allowed: canCreate, reason } = usePermission('create_content');
+
+  const pick = (choice: MarketSkillImportChoice) =>
+    selectMarketSkillImport(choice, {
+      onOpenGithub,
+      onOpenSingleModal: openSingleSkillImportModal,
+    });
+
+  const button = (
+    <Button
+      disabled={!canCreate}
+      icon={ChevronDown}
+      iconPosition={'end'}
+      title={!canCreate ? reason : undefined}
+      variant={'secondary'}
+    >
+      {t('agentSkillModal.title')}
+    </Button>
+  );
+
+  if (!canCreate) {
+    return (
+      <Tooltip title={reason}>
+        <span {...stylex.props(styles.disabledTrigger)}>{button}</span>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <DropdownMenu
+      placement={'bottomRight'}
+      items={[
+        {
+          icon: <Icon icon={GithubIcon} />,
+          key: 'github',
+          label: t('market.skills.github.entry'),
+          onClick: () => pick('github'),
+        },
+        {
+          icon: <Icon icon={Link} />,
+          key: 'url',
+          label: t('market.skills.import.url'),
+          onClick: () => pick('url'),
+        },
+        {
+          icon: <Icon icon={FileArchive} />,
+          key: 'file',
+          label: t('market.skills.import.archive'),
+          onClick: () => pick('file'),
+        },
+      ]}
+    >
+      {button}
+    </DropdownMenu>
+  );
+};
+
 /**
  * The Skills page: my skills (from the Market, from GitHub, then custom), then the LobeHub
  * Market's skills by category, each a short preview whose arrow opens the whole
  * group. Searching lists every match, then public GitHub repositories; a pasted
- * GitHub address offers that repository instead. "Add from GitHub" opens the
- * GitHub import page with an empty address.
+ * GitHub address offers that repository instead. The import menu opens the
+ * GitHub import page, or the link / local archive import modal.
  */
 const SkillsPageContent = memo(() => {
-  const { t } = useTranslation('setting');
   // The shared catalog header keeps the (debounced) search in `?q=`.
   const [params] = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
@@ -395,12 +468,8 @@ const SkillsPageContent = memo(() => {
   return (
     <>
       <DiscoverCatalogHeader
+        action={<SkillImportMenu onOpenGithub={() => setGithubUrl('')} />}
         kind={'skill'}
-        action={
-          <Button icon={GithubIcon} variant={'secondary'} onClick={() => setGithubUrl('')}>
-            {t('market.skills.github.entry')}
-          </Button>
-        }
       />
       <Flexbox gap={20}>{q ? <SearchResults query={q} /> : <Catalog />}</Flexbox>
     </>

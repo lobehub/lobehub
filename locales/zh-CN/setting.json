@@ -1489,6 +1489,8 @@
   "market.skills.github.update": "更新（{{count}}）",
   "market.skills.github.updateFailed": "更新失败，请稍后再试。",
   "market.skills.github.updateOne": "更新",
+  "market.skills.import.archive": "导入本地压缩包",
+  "market.skills.import.url": "从链接导入",
   "market.skills.install": "安装",
   "market.skills.installFailed": "安装失败，请稍后重试",
   "market.skills.installed": "已安装",
