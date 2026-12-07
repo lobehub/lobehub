@@ -249,6 +249,13 @@ export interface ArtboardResultLineInput {
   revision: number;
 }
 
+/** Where every artboard is listed in the app: under Docs, beside the knowledge bases. */
+export const ARTBOARD_LIST_PATH = '/resource/artboards';
+
+/** An artboard's own page, without the workspace prefix (navigation adds it). */
+export const artboardPagePath = (artboardId: string) =>
+  `${ARTBOARD_LIST_PATH}/${encodeURIComponent(artboardId)}`;
+
 export const formatArtboardResultLine = ({
   boardCount,
   groupCount,

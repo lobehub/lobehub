@@ -7,6 +7,7 @@ export * from './apiKeyScope';
 export * from './bot';
 export * from './builtinToolIds';
 export * from './channel';
+export * from './cliConnectors';
 export * from './composio';
 export * from './connectorCatalog';
 export * from './connectorCategory';

@@ -66,6 +66,7 @@ export default {
   'navigation.recentView': 'Recent pages',
   'navigation.resources': 'Library',
   'navigation.resourceAll': 'All',
+  'navigation.resourceArtboards': 'Artboards',
   'navigation.resourceAudios': 'Audio',
   'navigation.resourceDocuments': 'Documents',
   'navigation.resourceFiles': 'Files',

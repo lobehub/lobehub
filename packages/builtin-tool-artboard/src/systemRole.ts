@@ -1,4 +1,4 @@
-export const systemPrompt = `You can lay out a requirement on an artboard: a board in the project where the team discusses the flow and the options with you.
+export const systemPrompt = `You can lay out a requirement on an artboard: a board where the user and the team discuss the flow and the options with you. It belongs to this conversation (and to its project, if any); a task is only created for it when it is finalized.
 
 <when_to_use>
 - Use an artboard when a requirement needs its flow or its options discussed, not for a single screen.
