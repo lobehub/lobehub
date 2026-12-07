@@ -6,6 +6,8 @@ import { redisService } from './index';
 
 const getRedisServiceClient = vi.hoisted(() => vi.fn());
 vi.mock('./client', () => ({ getRedisServiceClient }));
+const redisConfig = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/envs/redis', () => ({ getRedisConfig: () => redisConfig }));
 
 const createFakeRedis = () => {
   const values = new Map<string, string>();
@@ -60,6 +62,7 @@ describe('redisService.contextReplay', () => {
   afterEach(() => {
     vi.useRealTimers();
     getRedisServiceClient.mockReset();
+    redisConfig.enabled = false;
   });
 
   it('keeps the first committed snapshot of an invocation', async () => {
@@ -135,6 +138,15 @@ describe('redisService.contextReplay', () => {
     expect(read).toEqual({ snapshots: {}, storeFailed: true });
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('reports a read that could not reach an enabled Redis', async () => {
+    redisConfig.enabled = true;
+    getRedisServiceClient.mockResolvedValue(null);
+
+    const read = await redisService.contextReplay.getMany('user-1', ['msg-unreachable']);
+
+    expect(read).toEqual({ snapshots: {}, storeFailed: true });
   });
 
   it('retries a failed commit once so other instances can read it', async () => {
