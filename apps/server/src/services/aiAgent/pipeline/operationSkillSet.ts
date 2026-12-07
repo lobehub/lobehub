@@ -4,7 +4,11 @@ import { mentionsTopic } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { assembleSkillPool } from '@lobechat/mecha';
 import { resourcesTreePrompt } from '@lobechat/prompts';
-import { FILESYSTEM_SKILL_SELECTION_PREFIX, getActivePluginIds } from '@lobechat/types';
+import {
+  FILESYSTEM_SKILL_SELECTION_PREFIX,
+  getActivePluginIds,
+  getConnectorMode,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -102,6 +106,7 @@ export const resolveConnectorSkillIds = async (
   facts: {
     agentId?: string;
     cloudSandboxAvailable: boolean;
+    isConnectorEnabled: (identifier: string) => boolean;
     isShareRun: boolean;
     skillActivateMode?: 'auto' | 'manual';
   },
@@ -155,6 +160,9 @@ export const buildOperationSkillSet = async (
     const connectorSkillsPromise = resolveConnectorSkillIds(deps, {
       agentId: resolvedAgentId,
       cloudSandboxAvailable: cloudSandboxAvailable ?? false,
+      // The agent's connector switch, read the way the Tools page writes it.
+      isConnectorEnabled: (identifier) =>
+        getConnectorMode(agentConfig.plugins, identifier, agentConfig.chatConfig) === 'auto',
       isShareRun: !!shareGate,
       skillActivateMode: agentConfig.chatConfig?.skillActivateMode,
     });

@@ -1,4 +1,5 @@
 import { getLegacyDisabledBuiltinToolIds, onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
+import { CLI_CONNECTORS } from '@lobechat/const';
 import { type AgentPluginEntry, getBuiltinOverrides } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { useMemo } from 'react';
@@ -38,6 +39,7 @@ export const resolveActivationSets = ({
   uninstalled?: readonly string[];
 }) => {
   const connectorIds = new Set(connectorIdList);
+  const cliConnectorIds = CLI_CONNECTORS.map((connector) => connector.identifier);
   const connected = new Set(connectedConnectorIds);
   const optInIds = new Set(discoverBuiltins ? optInConnectorIds : connectorIdList);
 
@@ -49,7 +51,9 @@ export const resolveActivationSets = ({
       ...connectorIdList.filter((id) => !connected.has(id)),
       ...resolveDisabledIds(
         rawPlugins,
-        discoverBuiltins ? optInIds : [...optInIds, ...onDemandBuiltinToolIds],
+        // A CLI connector (Feishu) is a connector like GitHub: on by default in
+        // Agent mode, off without an entry in Chat / Custom modes (`getConnectorMode`).
+        discoverBuiltins ? optInIds : [...optInIds, ...onDemandBuiltinToolIds, ...cliConnectorIds],
       ),
     ]),
     /** Identifiers that are off without an entry, so Auto must be written explicitly. */

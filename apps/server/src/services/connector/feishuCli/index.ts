@@ -1,6 +1,7 @@
-import type { ConnectorOAuthCredentials } from '@lobechat/types';
+import { type ConnectorOAuthCredentials, getConnectorMode } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel, type DecryptedConnector } from '@/database/models/connector';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -256,18 +257,54 @@ export interface FeishuCliRunTarget {
 }
 
 /**
+ * Whether the run's agent has the Feishu connector on: the per-agent switch
+ * every connector has (`getConnectorMode`), on by default in agent mode. A run
+ * without an agent, or whose agent is not found, keeps the account's
+ * connection, as before the switch existed; a failed read hands nothing over.
+ */
+export const isFeishuCliOnForAgent = async (
+  db: LobeChatDatabase,
+  userId: string,
+  agent: Pick<FeishuCliRunTarget, 'agentId' | 'workspaceId'> | undefined,
+): Promise<boolean> => {
+  if (!agent?.agentId) return true;
+  let config: Awaited<ReturnType<AgentModel['getAgentToolPolicy']>>;
+  try {
+    config = await new AgentModel(db, userId, agent.workspaceId ?? undefined).getAgentToolPolicy(agent.agentId);
+  } catch (error) {
+    // Unknown switch: hand nothing over, but do not blame the Feishu connection
+    // (a throw here would read as "reauthorize Feishu" to the user).
+    log('Failed to read the Feishu switch of agent=%s: %O', agent.agentId, error);
+    return false;
+  }
+  if (!config) return true;
+  return (
+    getConnectorMode(
+      config.plugins ?? undefined,
+      FEISHU_CLI_CONNECTOR_IDENTIFIER,
+      config.chatConfig,
+    ) === 'auto'
+  );
+};
+
+/**
  * The run's Feishu CLI credentials with a usable access token, refreshing it
  * when it is about to expire. The row is resolved like any connector of the
  * run (`ConnectorModel.resolveByIdentifiers`): a workspace run uses the shared
  * row, and a private agent's run in its own topic its owner's private row
  * first. Undefined when no Feishu is connected for the run (or it is
- * disabled); null when it is connected but unusable right now.
+ * disabled), or the run's agent has Feishu turned off; null when it is
+ * connected but unusable right now.
  */
 export const resolveFeishuCliAuth = async (
   db: LobeChatDatabase,
   userId: string,
   run: FeishuCliRunTarget = {},
 ): Promise<FeishuCliAuth | null | undefined> => {
+  if (!(await isFeishuCliOnForAgent(db, userId, run))) {
+    log('Feishu is turned off for agent=%s', run.agentId);
+    return;
+  }
   const scoped = await createFeishuCliConnectorModel(db, userId, run.workspaceId);
   const [connector] = await scoped.resolveByIdentifiers([FEISHU_CLI_CONNECTOR_IDENTIFIER], {
     agentId: run.agentId,
