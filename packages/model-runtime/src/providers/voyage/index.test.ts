@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { CURRENT_VERSION } from '@lobechat/const';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import { voyage as voyageModels } from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -255,6 +256,53 @@ describe('LobeVoyageAI', () => {
         .catch((e) => e);
 
       expect(error.errorType).toBe(AgentRuntimeErrorType.ProviderBizError);
+    });
+  });
+
+  describe('request headers', () => {
+    const headersOf = (call: number) =>
+      new Headers((fetchMock.mock.calls[call][1] as RequestInit).headers);
+
+    it('identifies the SDK and LobeHub, and mirrors the model of an embeddings request', async () => {
+      await runtime.embeddings({ input: 'hello', model: 'voyage-4-lite' });
+
+      const headers = headersOf(0);
+      expect(headers.get('user-agent')).toMatch(/^voyageai-typescript\/\d+\.\d+\.\d+/);
+      expect(headers.get('x-voyage-wrapper')).toBe(`lobehub/${CURRENT_VERSION}`);
+      expect(headers.get('x-voyage-model')).toBe('voyage-4-lite');
+      expect(requestBodies()[0].model).toBe(headers.get('x-voyage-model'));
+    });
+
+    it('mirrors the model of a contextualized request too', async () => {
+      fetchMock.mockResolvedValue(
+        json({
+          data: [
+            {
+              data: [{ embedding: [1], index: 0, object: 'embedding', text: 'a' }],
+              index: 0,
+              object: 'list',
+            },
+          ],
+          model: 'voyage-context-3',
+          object: 'list',
+          usage: { total_tokens: 3 },
+        }),
+      );
+
+      await runtime.embeddings({ input: 'doc', model: 'voyage-context-3' });
+
+      const headers = headersOf(0);
+      expect(headers.get('x-voyage-model')).toBe('voyage-context-3');
+      expect(headers.get('x-voyage-wrapper')).toBe(`lobehub/${CURRENT_VERSION}`);
+    });
+
+    it('does not let a caller-supplied header replace the model header', async () => {
+      await runtime.embeddings(
+        { input: 'hello', model: 'voyage-4' },
+        { headers: { 'X-Voyage-Model': 'something-else' } },
+      );
+
+      expect(headersOf(0).get('x-voyage-model')).toBe('voyage-4');
     });
   });
 

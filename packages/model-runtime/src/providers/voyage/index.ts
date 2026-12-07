@@ -1,3 +1,4 @@
+import { CURRENT_VERSION } from '@lobechat/const';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import debug from 'debug';
 import { ModelProvider } from 'model-bank';
@@ -100,6 +101,9 @@ export class LobeVoyageAI implements LobeRuntimeAI {
     this.baseURL = trimTrailing(baseURL?.trim() || DEFAULT_VOYAGE_BASE_URL, '/');
     this.id = id || ModelProvider.Voyage;
     this.client = new VoyageAIClient({ apiKey: apiKey.trim(), baseUrl: this.baseURL });
+    // Sent as `X-Voyage-Wrapper: lobehub/<version>` on every request; the SDK adds its own
+    // `User-Agent` and an `X-Voyage-Model` that mirrors the request's model.
+    this.client.appendClientMetadata({ name: 'lobehub', version: CURRENT_VERSION });
   }
 
   async embeddings(payload: EmbeddingsPayload, options?: EmbeddingsOptions): Promise<Embeddings[]> {
