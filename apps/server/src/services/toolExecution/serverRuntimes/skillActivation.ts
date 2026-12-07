@@ -9,6 +9,7 @@ import { resolveShareAllowedSkillIds } from '@lobechat/const';
 import type { BuiltinSkill } from '@lobechat/types';
 import debug from 'debug';
 
+import { businessConnectorSkills } from '@/business/server/connectorSkills';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { TaskModel } from '@/database/models/task';
 import type { LobeChatDatabase } from '@/database/type';
@@ -290,6 +291,14 @@ export const resolveSkillActivationResources = async (
       ...filterBuiltinSkills(builtinSkills, {
         canExecuteOnDevice: context.deviceCapable ?? !!activeDeviceId,
       }).filter((skill) => isLibrarySkillReachable(skill.identifier)),
+      // Business connector skills resolve like builtins, but only when this
+      // operation's pool offered them: whether their connector works was
+      // decided there, and an agent's own `auto` must not reach around that.
+      ...businessConnectorSkills.filter(
+        (skill) =>
+          !!context.runSkillIds?.includes(skill.identifier) &&
+          isLibrarySkillReachable(skill.identifier),
+      ),
       ...agentSkillBuiltins,
     ],
     deviceFileAccess,

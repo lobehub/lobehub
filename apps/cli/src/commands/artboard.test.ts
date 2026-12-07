@@ -56,7 +56,7 @@ vi.mock('../utils/format', () => ({ confirm, outputJson: output }));
 vi.mock('./resourceUrl', async (importOriginal) => ({
   ...(await importOriginal<typeof ResourceUrlModule>()),
   resolveUrlBuilder: async () => (pathname?: string) =>
-    pathname ? `https://app.test/team${pathname}` : undefined,
+    pathname ? `https://app.test/acme${pathname}` : undefined,
 }));
 
 const board = {
@@ -133,12 +133,16 @@ describe('lh artboard', () => {
       topicId: 'tpc_run',
     });
     expect(log).toHaveBeenCalledWith('artboard art_8f2k · revision 2 · 1 groups · 1 boards');
+    expect(log).toHaveBeenCalledWith('url: https://app.test/acme/resource/artboards/art_8f2k');
   });
 
-  it('needs --task when the run carries no conversation', async () => {
+  it('creates a board with neither a conversation nor a task', async () => {
     delete process.env.LOBEHUB_TOPIC_ID;
-    await expect(run(['artboard', 'create', '--title', 'x'])).rejects.toThrow('--task');
-    expect(create).not.toHaveBeenCalled();
+    create.mockResolvedValue({ artboard: board, changedIds: [] });
+    await run(['artboard', 'create', '--title', 'x']);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: undefined, topicId: undefined }),
+    );
   });
 
   it('updates with the revision it read and prints JSON on request', async () => {
@@ -156,39 +160,24 @@ describe('lh artboard', () => {
     ]);
 
     expect(update).toHaveBeenCalledWith({ files: undefined, id: 'art_8f2k', ops, revision: 1 });
-    expect(output).toHaveBeenCalledWith({ artboard: board, changedIds: ['brd-1'] });
+    expect(output).toHaveBeenCalledWith({
+      artboard: board,
+      changedIds: ['brd-1'],
+      id: 'art_8f2k',
+      url: 'https://app.test/acme/resource/artboards/art_8f2k',
+    });
+    // The id and link lead the JSON, so `| head` keeps them.
+    expect(Object.keys(output.mock.calls[0][0]).slice(0, 2)).toEqual(['id', 'url']);
     expect(log).not.toHaveBeenCalled();
   });
 
-  it('lists the boards of the run’s project', async () => {
+  it('lists the boards of the run’s project with each board’s page', async () => {
     list.mockResolvedValue([board]);
     await run(['artboard', 'list']);
     expect(list).toHaveBeenCalledWith({ taskId: undefined, topicId: 'tpc_run' });
-    expect(log).toHaveBeenCalledWith('art_8f2k  首次进入  discuss  revision 2');
-  });
-
-  describe('links', () => {
-    const projected = { ...board, projectId: 'prj_1' };
-    const url = 'https://app.test/team/project/prj_1/artboard/art_8f2k';
-
-    it('prints the board page after the result line of a create', async () => {
-      create.mockResolvedValue({ artboard: projected, changedIds: [] });
-      await run(['artboard', 'create', '--title', '首次进入']);
-      expect(log.mock.calls.map(([line]) => line)).toEqual([
-        'artboard art_8f2k · revision 2 · 1 groups · 1 boards',
-        `url: ${url}`,
-      ]);
-    });
-
-    it('adds the board page to JSON output and to each listed board', async () => {
-      update.mockResolvedValue({ artboard: projected, changedIds: [] });
-      await run(['artboard', 'update', 'art_8f2k', '--revision', '1', '--ops', '[]', '--json']);
-      expect(output).toHaveBeenCalledWith({ artboard: projected, changedIds: [], url });
-
-      list.mockResolvedValue([projected]);
-      await run(['artboard', 'list']);
-      expect(log).toHaveBeenCalledWith(`art_8f2k  首次进入  discuss  revision 2  ${url}`);
-    });
+    expect(log).toHaveBeenCalledWith(
+      'art_8f2k  首次进入  discuss  revision 2  https://app.test/acme/resource/artboards/art_8f2k',
+    );
   });
 
   it('publishes a board and prints its public link', async () => {

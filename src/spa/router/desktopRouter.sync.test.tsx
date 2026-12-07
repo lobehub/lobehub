@@ -240,7 +240,6 @@ describe('desktop router shared definition', () => {
         'goals',
         'dashboard',
         'acceptance',
-        'artboard/:artboardId',
       ]);
       for (const section of ['general', 'members', 'knowledge', 'environments', 'directories']) {
         const matches = matchRoutes(
@@ -271,17 +270,6 @@ describe('desktop router shared definition', () => {
       expect(record?.at(-1)?.route.path).toBe(':acceptanceId');
       expect(record?.at(-1)?.params.acceptanceId).toBe('acc_1');
       expect(check?.at(-1)?.params.checkId).toBe('chk_1');
-    },
-  );
-
-  it.each(mainAreaVariants)(
-    '%s opens an artboard as a project page, personal and under a workspace',
-    (_, factory) => {
-      for (const url of ['/project/prj_1/artboard/art_1', '/acme/project/prj_1/artboard/art_1']) {
-        const board = matchRoutes(createMainAreaRoutes(factory), url);
-        expect(board?.at(-1)?.route.path).toBe('artboard/:artboardId');
-        expect(board?.at(-1)?.params).toMatchObject({ artboardId: 'art_1', projectId: 'prj_1' });
-      }
     },
   );
 
