@@ -72,6 +72,7 @@ describe('deriveSidebarTopicListQuery', () => {
         'cron',
         'document',
         'goal_supervision',
+        'onboarding',
         'webhook',
         'api',
         'task',
