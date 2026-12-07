@@ -166,8 +166,8 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
     <Block
       className={styles.commentCard}
       gap={8}
-      paddingBlock={12}
-      paddingInline={8}
+      paddingBlock={10}
+      paddingInline={12}
       style={{ borderRadius: cssVar.borderRadiusLG }}
       variant={'outlined'}
     >
@@ -242,7 +242,11 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
       {!isEditing && commentId && !isOptimisticActivityId(commentId) && (
         <div className={`${styles.commentActions} comment-actions`}>
           <DropdownMenu items={menuItems}>
-            <ActionIcon icon={MoreHorizontal} size={'small'} />
+            <ActionIcon
+              aria-label={t('taskDetail.comment.edit')}
+              icon={MoreHorizontal}
+              size={'small'}
+            />
           </DropdownMenu>
         </div>
       )}

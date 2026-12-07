@@ -65,13 +65,16 @@ const TaskTriggerTag = memo<TaskTriggerTagProps>(
       // plus timezone on hover, so no information is lost.
       return (
         <Tooltip title={data?.tooltip}>
-          <Flexbox horizontal align="center" gap={10} style={FLEX_MIN_WIDTH_0}>
-            <Icon color={cssVar.colorTextDescription} icon={ClockIcon} size={16} />
+          <Flexbox horizontal align="center" gap={8} style={FLEX_MIN_WIDTH_0}>
+            <Icon color={cssVar.colorTextTertiary} icon={ClockIcon} size={16} />
             <Text
               ellipsis
-              style={FLEX_MIN_WIDTH_0}
-              type={data ? undefined : 'secondary'}
               weight={data ? 500 : undefined}
+              style={{
+                color: data ? undefined : cssVar.colorTextTertiary,
+                fontSize: 'inherit',
+                ...FLEX_MIN_WIDTH_0,
+              }}
             >
               {data?.primary ?? t('taskSchedule.tag.add')}
             </Text>

@@ -111,7 +111,7 @@ const TaskProperties = memo(() => {
             ) : (
               <TaskStatusTag disableDropdown size={16} status={status} taskIdentifier={taskId} />
             )}
-            <Text weight={500}>
+            <Text style={{ fontSize: 'inherit' }} weight={500}>
               {acceptanceWait
                 ? t('taskDetail.status.awaitingAcceptance')
                 : t(`taskDetail.${statusMeta.labelKey}` as never)}
@@ -129,8 +129,8 @@ const TaskProperties = memo(() => {
             gap={8}
             variant={'borderless'}
           >
-            <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={16} />
-            <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+            <Icon color={cssVar.colorTextTertiary} icon={ArchiveIcon} size={16} />
+            <Text style={{ color: cssVar.colorTextSecondary, fontSize: 'inherit' }} weight={500}>
               {t('taskList.archived')}
             </Text>
           </Block>
@@ -150,7 +150,15 @@ const TaskProperties = memo(() => {
               size={16}
               taskIdentifier={taskId}
             />
-            <Text weight={500}>{t(`taskDetail.${priorityMeta.labelKey}` as never)}</Text>
+            <Text
+              weight={priority ? 500 : undefined}
+              style={{
+                color: priority ? undefined : cssVar.colorTextTertiary,
+                fontSize: 'inherit',
+              }}
+            >
+              {t(`taskDetail.${priorityMeta.labelKey}` as never)}
+            </Text>
           </Block>
         </TaskPriorityTag>
 
@@ -172,14 +180,14 @@ const TaskProperties = memo(() => {
               {assigneeUserId ? (
                 <>
                   <AssigneeUserAvatar size={16} userId={assigneeUserId} />
-                  <Text ellipsis style={{ minWidth: 0 }} weight={500}>
+                  <Text ellipsis style={{ fontSize: 'inherit', minWidth: 0 }} weight={500}>
                     {memberMeta?.title}
                   </Text>
                 </>
               ) : (
                 <>
                   <UnassignedAssigneeIcon kind={'human'} size={16} />
-                  <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+                  <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                     {t('taskDetail.assignee')}
                   </Text>
                 </>
@@ -246,8 +254,8 @@ const TaskProperties = memo(() => {
               <TaskLabelChips wrap labels={labels} max={6} />
             ) : (
               <>
-                <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={16} />
-                <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+                <Icon color={cssVar.colorTextTertiary} icon={TagIcon} size={16} />
+                <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                   {t('taskLabel.add')}
                 </Text>
               </>
@@ -279,7 +287,8 @@ const TaskProperties = memo(() => {
                 emptyLabel={t('taskProject.add')}
                 iconSize={16}
                 projectId={projectId}
-                weight={500}
+                textStyle={{ fontSize: 'inherit' }}
+                weight={projectId ? 500 : undefined}
               />
             </Block>
           </ProjectSelector>

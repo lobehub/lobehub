@@ -25,6 +25,7 @@ import { showContextMenu } from '@/libs/contextMenu';
 import { taskService } from '@/services/task';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
+import { useDensityTokens } from '@/styles/density';
 
 import CreateTaskInlineEntry from '../AgentTaskList/CreateTaskInlineEntry';
 import AssigneeAgentSelector from '../features/AssigneeAgentSelector';
@@ -61,28 +62,31 @@ const TASK_STATUS_SET = new Set<TaskStatus>([
 const toTaskStatus = (status: string): TaskStatus =>
   TASK_STATUS_SET.has(status as TaskStatus) ? (status as TaskStatus) : 'backlog';
 
-// The empty section's add target: a dashed full-width row under the heading,
-// so "no subtasks yet" and "add one" read as one place.
+// The empty section's add target: a calm inline trigger aligned under the
+// section title rather than a full-width dashed dropzone box, so an empty
+// subtasks section never outweighs the task's instruction above it.
 const emptyStyles = stylex.create({
   add: {
     alignItems: 'center',
     backgroundColor: { 'default': 'transparent', ':hover': sxVar.colorFillTertiary },
-    borderColor: sxVar.colorBorder,
-    borderRadius: sxVar.borderRadius,
-    borderStyle: 'dashed',
+    borderColor: 'transparent',
+    borderRadius: sxVar.borderRadiusSM,
+    borderStyle: 'solid',
     borderWidth: 1,
     color: { 'default': sxVar.colorTextTertiary, ':hover': sxVar.colorTextSecondary },
     cursor: 'pointer',
-    display: 'flex',
+    display: 'inline-flex',
     font: 'inherit',
-    gap: 6,
-    height: 36,
+    fontSize: 12,
+    gap: 4,
+    height: 28,
+    marginInlineStart: 16,
     outlineColor: sxVar.colorPrimary,
     outlineOffset: 2,
     outlineStyle: { 'default': 'none', ':focus-visible': 'solid' },
     outlineWidth: 2,
-    paddingInline: 12,
-    width: '100%',
+    paddingInline: 8,
+    width: 'fit-content',
   },
   disabled: {
     cursor: 'not-allowed',
@@ -121,12 +125,14 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
       onPointerDown={hoverPrefetch.onPointerDown}
     >
       <span
+        role={'presentation'}
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
         <TaskPriorityTag priority={task.priority} size={14} taskIdentifier={task.id} />
       </span>
       <span
+        role={'presentation'}
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -135,16 +141,17 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
         </TaskStatusTag>
       </span>
       {hasName && (
-        <Text fontSize={13} style={{ flex: 'none' }} type={'secondary'}>
+        <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
           {task.identifier}
         </Text>
       )}
       {task.archivedAt && <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={14} />}
-      <Text ellipsis fontSize={13} style={{ flex: 1, minWidth: 0 }}>
+      <Text ellipsis style={{ flex: 1, fontSize: 'inherit', minWidth: 0 }}>
         {task.name || task.identifier}
       </Text>
       {task.automationMode ? (
         <span
+          role={'presentation'}
           style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -213,6 +220,7 @@ const toTreeData = (tree: TaskTreeNode[]): TreeDataNode[] => {
 
 const TaskSubtasks = memo(() => {
   const { t } = useTranslation('chat');
+  const { rowHeight } = useDensityTokens();
 
   const navigate = useWorkspaceAwareNavigate();
   const taskListOriginState = useTaskListOriginState();
@@ -358,6 +366,7 @@ const TaskSubtasks = memo(() => {
   if (!taskId) return null;
 
   const hasSubtasks = subtasks.length > 0;
+  const hasNestedSubtasks = subtasks.some((item) => Boolean(item.children?.length));
 
   return (
     <Flexbox gap={8}>
@@ -412,10 +421,16 @@ const TaskSubtasks = memo(() => {
               <Tree
                 blockNode
                 defaultExpandAll
-                showLine
                 classNames={{ title: styles.subtaskTreeTitle }}
-                styles={{ node: { height: 36 } }}
+                showLine={hasNestedSubtasks}
                 treeData={treeData}
+                styles={{
+                  node: {
+                    height: rowHeight,
+                    paddingInlineStart: hasNestedSubtasks ? undefined : 0,
+                  },
+                  switcher: hasNestedSubtasks ? undefined : { display: 'none' },
+                }}
                 onRightClick={handleRightClick}
                 onSelect={(keys) => {
                   if (keys[0]) handleNavigate(keys[0]);
@@ -425,20 +440,8 @@ const TaskSubtasks = memo(() => {
           </Collapsible>
         </>
       ) : (
-        <>
-          <TaskSectionHeader
-            icon={ListTodoIcon}
-            title={t('taskDetail.subtasks')}
-            extra={
-              <ActionIcon
-                disabled={!canEditTask}
-                icon={Plus}
-                size="small"
-                title={canEditTask ? t('taskDetail.addSubtask') : reason}
-                onClick={toggleCreating}
-              />
-            }
-          />
+        <Flexbox gap={4}>
+          <TaskSectionHeader icon={ListTodoIcon} title={t('taskDetail.subtasks')} />
           {isCreating ? (
             <CreateTaskInlineEntry
               autoFocus
@@ -459,11 +462,11 @@ const TaskSubtasks = memo(() => {
               onClick={toggleCreating}
               {...stylex.props(emptyStyles.add, !canEditTask && emptyStyles.disabled)}
             >
-              <Icon icon={Plus} size={14} />
+              <Icon icon={Plus} size={13} />
               {t('taskDetail.addSubtask')}
             </button>
           )}
-        </>
+        </Flexbox>
       )}
     </Flexbox>
   );

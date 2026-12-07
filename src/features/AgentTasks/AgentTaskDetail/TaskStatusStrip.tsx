@@ -32,27 +32,33 @@ const styles = stylex.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  badge: {
-    alignItems: 'center',
-    backgroundColor: cssVar.colorFillTertiary,
-    borderRadius: '50%',
-    display: 'flex',
-    flexShrink: 0,
-    height: densityTokens['--lobe-density-control-height'],
-    justifyContent: 'center',
-    width: densityTokens['--lobe-density-control-height'],
-  },
-  root: {
+  callout: {
     alignItems: 'center',
     backgroundColor: cssVar.colorBgContainerSecondary,
     borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadiusLG,
+    borderRadius: cssVar.borderRadius,
     borderStyle: 'solid',
     borderWidth: 1,
     display: 'flex',
     flexWrap: 'wrap',
     gap: densityTokens['--lobe-density-content-gap'],
-    padding: densityTokens['--lobe-density-content-gap'],
+    justifyContent: 'space-between',
+    paddingBlock: 8,
+    paddingInline: 12,
+  },
+  inline: {
+    alignItems: 'center',
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingBlockStart: 2,
+  },
+  statusPill: {
+    alignItems: 'center',
+    color: cssVar.colorTextSecondary,
+    display: 'inline-flex',
+    gap: 6,
+    minWidth: 0,
   },
   text: {
     flex: '1',
@@ -120,40 +126,68 @@ const TaskStatusStrip = memo(() => {
     subtitle = t('taskList.unassignedAgentHint');
   }
 
-  return (
-    <div {...stylex.props(styles.root)} role={'status'}>
-      <Flexbox
-        horizontal
-        align={'center'}
-        gap={densityVars.contentGap}
-        {...stylex.props(styles.text)}
-      >
-        <span {...stylex.props(styles.badge)}>{badge}</span>
-        <Flexbox style={{ minWidth: 0 }}>
-          <Text ellipsis weight={600}>
-            {title}
-          </Text>
-          {subtitle && (
-            <Text ellipsis fontSize={12} type={'secondary'}>
-              {subtitle}
+  if (needsDecision) {
+    return (
+      <div {...stylex.props(styles.callout)} role={'status'}>
+        <Flexbox
+          horizontal
+          align={'center'}
+          gap={densityVars.contentGap}
+          {...stylex.props(styles.text)}
+        >
+          {badge}
+          <Flexbox style={{ minWidth: 0 }}>
+            <Text ellipsis weight={600}>
+              {title}
             </Text>
-          )}
+            {subtitle && (
+              <Text ellipsis fontSize={12} type={'secondary'}>
+                {subtitle}
+              </Text>
+            )}
+          </Flexbox>
         </Flexbox>
-      </Flexbox>
+        <div {...stylex.props(styles.actions)}>
+          <TaskDetailRunPauseAction emphasis={'default'} />
+          {lead.kind === 'acceptance' && acceptance && (
+            <Button
+              icon={Stamp}
+              variant={'primary'}
+              onClick={() => openAcceptanceInPanel(acceptance.acceptanceId)}
+            >
+              {t('taskDetail.statusStrip.openAcceptance')}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div {...stylex.props(styles.inline)} role={'status'}>
       <div {...stylex.props(styles.actions)}>
-        <TaskDetailRunPauseAction emphasis={needsDecision ? 'default' : 'primary'} />
+        <TaskDetailRunPauseAction emphasis={'primary'} />
         {lead.kind === 'acceptance' && acceptance && (
           <Button
-            icon={needsDecision ? Stamp : ExternalLink}
-            variant={needsDecision ? 'primary' : 'outline'}
+            icon={ExternalLink}
+            variant={'outline'}
             onClick={() => openAcceptanceInPanel(acceptance.acceptanceId)}
           >
-            {needsDecision
-              ? t('taskDetail.statusStrip.openAcceptance')
-              : t('taskDetail.acceptance.openReport')}
+            {t('taskDetail.acceptance.openReport')}
           </Button>
         )}
       </div>
+      <span {...stylex.props(styles.statusPill)}>
+        {badge}
+        <Text ellipsis fontSize={13} type={'secondary'} weight={500}>
+          {title}
+        </Text>
+      </span>
+      {subtitle && (
+        <Text ellipsis fontSize={12} type={'secondary'}>
+          · {subtitle}
+        </Text>
+      )}
     </div>
   );
 });

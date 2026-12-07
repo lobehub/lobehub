@@ -5,7 +5,7 @@ import {
   isManagedCloudDevice,
   isWakeableManagedDevice,
 } from '@lobechat/types';
-import { Block, cx, Flexbox, Icon, Popover, Switch, Text, Tooltip } from '@lobehub/ui';
+import { Block, cssVar, cx, Flexbox, Icon, Popover, Switch, Text, Tooltip } from '@lobehub/ui';
 import { CheckIcon, ChevronDownIcon, FolderIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -292,28 +292,52 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
       </Flexbox>
     );
 
+    const isRow = Boolean(className);
+    const iconNode =
+      !following && pinnedDeviceId ? (
+        <ExecutionTargetIcon devicePlatform={pinned?.platform} target={'device'} />
+      ) : (
+        <ExecutionTargetIcon target={inheritedTarget} />
+      );
     const chip = (
       <Block
         clickable
         horizontal
         align="center"
         className={cx(className ?? styles.chip, isLocked && styles.triggerDisabled)}
-        gap={6}
+        gap={isRow ? 8 : 6}
         variant={'borderless'}
       >
-        {!following && pinnedDeviceId ? (
-          <ExecutionTargetIcon devicePlatform={pinned?.platform} target={'device'} />
+        {isRow ? (
+          <span
+            style={{
+              alignItems: 'center',
+              color: cssVar.colorTextTertiary,
+              display: 'inline-flex',
+              flexShrink: 0,
+              justifyContent: 'center',
+              width: 16,
+            }}
+          >
+            {iconNode}
+          </span>
         ) : (
-          <ExecutionTargetIcon target={inheritedTarget} />
+          iconNode
         )}
-        <Text ellipsis className={styles.chipLabel} fontSize={12}>
+        <Text
+          ellipsis
+          className={isRow ? undefined : styles.chipLabel}
+          fontSize={isRow ? undefined : 12}
+          style={isRow ? { flex: 1, fontSize: 'inherit', minWidth: 0 } : undefined}
+          weight={isRow ? 500 : undefined}
+        >
           {following
             ? t('taskExecution.followAgent')
             : pinnedDeviceId
               ? pinnedLabel
               : inheritedLabel}
         </Text>
-        <Icon icon={ChevronDownIcon} size={12} />
+        {!isRow && <Icon icon={ChevronDownIcon} size={12} />}
       </Block>
     );
 

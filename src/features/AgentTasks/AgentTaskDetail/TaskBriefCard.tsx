@@ -109,7 +109,11 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
             />
           )}
           <DropdownMenu items={menuItems}>
-            <ActionIcon icon={MoreHorizontal} size={'small'} />
+            <ActionIcon
+              aria-label={t('more', { defaultValue: 'More', ns: 'common' })}
+              icon={MoreHorizontal}
+              size={'small'}
+            />
           </DropdownMenu>
         </Flexbox>
         {showFull && (

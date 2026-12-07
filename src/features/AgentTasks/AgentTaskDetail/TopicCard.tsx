@@ -285,9 +285,9 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
     // summary line all belong to the list presentation; a report drops them and
     // lets the delivery own the surface.
     <Block
-      gap={primary ? 12 : 8}
-      paddingBlock={primary ? 0 : 8}
-      paddingInline={primary ? 0 : 8}
+      gap={primary ? 12 : 10}
+      paddingBlock={primary ? 0 : 10}
+      paddingInline={primary ? 0 : 12}
       style={primary ? undefined : { borderRadius: cssVar.borderRadiusLG }}
       variant={primary ? 'borderless' : 'outlined'}
     >
@@ -375,18 +375,32 @@ const TopicCard = memo<TopicCardProps>(({ activity, defaultExpanded = true, prim
           )}
           <Flexbox onClick={stopPropagation}>
             <DropdownMenu items={menuItems}>
-              <ActionIcon icon={MoreHorizontal} size={'small'} />
+              <ActionIcon
+                aria-label={t('more', { defaultValue: 'More', ns: 'common' })}
+                icon={MoreHorizontal}
+                size={'small'}
+              />
             </DropdownMenu>
           </Flexbox>
         </Flexbox>
       </Flexbox>
 
       {hasBody && bodyExpanded && (
-        <Flexbox gap={primary ? 12 : 8} paddingInline={primary ? 0 : 4}>
+        <Flexbox
+          gap={primary ? 12 : 8}
+          style={
+            primary
+              ? undefined
+              : {
+                  borderBlockStart: `1px solid ${cssVar.colorBorderSecondary}`,
+                  paddingBlockStart: 10,
+                }
+          }
+        >
           {activity.summary && !(primary && activity.content) && (
             <Text
-              fontSize={13}
-              style={{ color: cssVar.colorTextDescription, whiteSpace: 'pre-wrap' }}
+              fontSize={12}
+              style={{ color: cssVar.colorTextSecondary, whiteSpace: 'pre-wrap' }}
             >
               {activity.summary}
             </Text>
