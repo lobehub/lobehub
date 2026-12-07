@@ -16,6 +16,7 @@
   "apps.connect": "连接",
   "apps.connected": "已连接的应用",
   "apps.continue": "继续绑定",
+  "apps.customMcp": "自定义 MCP",
   "apps.description": "连接常用应用，与 Agent 对话或为它添加工具。",
   "apps.detail.category": "分类",
   "apps.detail.connected": "已连接",
