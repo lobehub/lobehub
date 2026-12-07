@@ -48,6 +48,7 @@ export const findApprovalWaits = async (
     const nodeId = nodeByTopicId.get(row.topicId);
     if (!nodeId || waits[nodeId]) continue;
     waits[nodeId] = {
+      ...(row.agentId && { agentId: row.agentId }),
       label: [row.identifier, row.apiName].filter(Boolean).join(' · '),
       messageId: row.messageId,
       since: row.createdAt,

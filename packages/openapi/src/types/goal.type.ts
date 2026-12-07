@@ -689,6 +689,7 @@ export const GoalGraphSchema = z
       .record(
         z.string(),
         z.object({
+          agentId: z.string().optional(),
           label: z.string(),
           messageId: z.string(),
           since: dateTimeSchema,

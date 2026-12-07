@@ -845,6 +845,8 @@ export interface GoalNodeAcceptance {
 
 /** One run parked on a human approval, as the goal page and the planner read it. */
 export interface GoalApprovalWait {
+  /** The agent that owns the run's conversation, which can differ from the task's current assignee. */
+  agentId?: string;
   /** Tool or interaction the run waits on, e.g. `claude-code · Bash`. */
   label: string;
   /** The tool message holding the pending card. */

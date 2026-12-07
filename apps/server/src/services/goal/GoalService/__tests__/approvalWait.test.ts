@@ -64,7 +64,11 @@ describe('GoalService.graph approvalWaits', () => {
 
     const fresh = await awaitingApprovals({ db: serverDB, userId }, waiting, serverDB);
     expect(fresh).toEqual([
-      expect.objectContaining({ taskId: moved.taskId, tool: 'claude-code · Bash' }),
+      expect.objectContaining({
+        taskId: moved.taskId,
+        tool: 'claude-code · Bash',
+        since: expect.any(String),
+      }),
     ]);
     expect(fresh[0]).not.toHaveProperty('overdue');
     const late = await awaitingApprovals(

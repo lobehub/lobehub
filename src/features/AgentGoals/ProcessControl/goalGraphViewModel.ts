@@ -132,6 +132,7 @@ export interface GoalNodeView {
    * alive and its node `active`, so without this it reads as running.
    */
   approvalWait?: {
+    agentId?: string;
     label: string;
     messageId: string;
     overdue: boolean;

@@ -199,8 +199,8 @@ export const awaitingApprovals = async (
     const waited = Math.max(0, now - wait.since.getTime());
     return [
       {
-        minutes: Math.floor(waited / 60_000),
         ...(waited >= APPROVAL_WAIT_ESCALATION_MS && { overdue: true }),
+        since: wait.since.toISOString(),
         taskId: node.taskId,
         taskTitle: node.title,
         tool: wait.label,

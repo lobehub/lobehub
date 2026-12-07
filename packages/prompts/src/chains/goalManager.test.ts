@@ -40,8 +40,8 @@ describe('buildGoalManagerPrompt', () => {
       ...base,
       awaitingApproval: [
         {
-          minutes: 42,
           overdue: true,
+          since: '2026-12-07T07:30:00.000Z',
           taskId: 'task_2',
           taskTitle: 'Delete frames',
           tool: 'claude-code · Bash',
@@ -52,6 +52,7 @@ describe('buildGoalManagerPrompt', () => {
     expect(turnPart(prompt)).toContain('<awaitingApproval');
     expect(turnPart(prompt)).toContain('taskId="task_2"');
     expect(turnPart(prompt)).toContain('overdue="true"');
+    expect(turnPart(prompt)).toContain('since="2026-12-07T07:30:00.000Z"');
     expect(turnPart(buildGoalManagerPrompt(base))).not.toContain('<awaitingApproval');
   });
 

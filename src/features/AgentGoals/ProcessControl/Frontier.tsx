@@ -331,9 +331,9 @@ const ApprovalBody = memo<{ view: GoalNodeView }>(({ view }) => {
   const wait = view.approvalWait;
   const { text } = useActivityTime(wait?.since);
   if (!wait) return null;
-  const url = view.assigneeAgentId
-    ? AGENT_CHAT_TOPIC_URL(view.assigneeAgentId, wait.topicId)
-    : undefined;
+  // The run's own agent: reassigning the task mid-run leaves the topic with the old one.
+  const agentId = wait.agentId ?? view.assigneeAgentId;
+  const url = agentId ? AGENT_CHAT_TOPIC_URL(agentId, wait.topicId) : undefined;
 
   return (
     <Flexbox horizontal align={'center'} gap={12} wrap={'wrap'}>

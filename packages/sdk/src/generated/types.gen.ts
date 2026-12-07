@@ -1399,6 +1399,7 @@ export type GoalGraph = {
     };
     approvalWaits?: {
         [key: string]: {
+            agentId?: string;
             label: string;
             messageId: string;
             since: string;

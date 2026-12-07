@@ -4259,6 +4259,8 @@ components:
           additionalProperties:
             type: object
             properties:
+              agentId:
+                type: string
               label:
                 type: string
               messageId:

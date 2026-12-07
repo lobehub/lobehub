@@ -13,11 +13,27 @@ const userId = 'pending-intervention-user';
 const otherUserId = 'pending-intervention-other';
 const model = new MessageModel(serverDB, userId);
 
-const seed = async (id: string, intervention: Record<string, unknown> | null, ownerId = userId) => {
+const seedAssistant = async (id: string, at: string) =>
+  serverDB.insert(messages).values({
+    content: '',
+    createdAt: new Date(at),
+    id,
+    role: 'assistant',
+    topicId: 'pi-topic',
+    userId,
+  });
+
+const seed = async (
+  id: string,
+  intervention: Record<string, unknown> | null,
+  ownerId = userId,
+  parentId?: string,
+) => {
   await serverDB.insert(messages).values({
     content: '',
     createdAt: new Date('2026-10-01T00:00:00Z'),
     id,
+    parentId,
     role: 'tool',
     topicId: 'pi-topic',
     userId: ownerId,
@@ -55,6 +71,17 @@ describe('MessageModel.listPendingInterventionsByTopicIds', () => {
         topicId: 'pi-topic',
       }),
     ]);
+  });
+
+  it('ignores an approval left pending by an earlier turn once a newer assistant turn exists', async () => {
+    await seedAssistant('pi-a-old', '2026-10-01T00:00:00Z');
+    await seedAssistant('pi-a-new', '2026-10-01T01:00:00Z');
+    await seed('pi-stale', { status: 'pending' }, userId, 'pi-a-old');
+    await seed('pi-current', { status: 'pending' }, userId, 'pi-a-new');
+
+    const rows = await model.listPendingInterventionsByTopicIds(['pi-topic']);
+
+    expect(rows.map((row) => row.messageId)).toEqual(['pi-current']);
   });
 
   it('does not leak another user’s rows and tolerates an empty list', async () => {

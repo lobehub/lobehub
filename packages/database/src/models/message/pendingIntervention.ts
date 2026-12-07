@@ -4,6 +4,8 @@ import { messagePlugins, messages } from '../../schemas';
 import { MessageScope } from './scope';
 
 export interface PendingInterventionRow {
+  /** The agent the run's message belongs to; the conversation to open the approval in. */
+  agentId: string | null;
   apiName: string | null;
   /** When the tool call was recorded, i.e. when the run started waiting on it. */
   createdAt: Date;
@@ -16,6 +18,11 @@ export interface PendingInterventionRow {
  * Tool calls still waiting on a person (`plugin.intervention.status = pending`).
  * Every producer writes this one marker: the built-in runtime, Claude Code and the
  * other external agents, so a reader needs no per-runtime knowledge.
+ *
+ * Only the active turn counts: a topic continued after an abandoned approval keeps
+ * that row `pending` forever, so a call whose parent assistant message has a newer
+ * assistant message after it is history, the same rule the runtime applies when it
+ * picks the pending batch.
  */
 export class MessagePendingInterventionQueries extends MessageScope {
   listPendingInterventionsByTopicIds = async (
@@ -25,6 +32,7 @@ export class MessagePendingInterventionQueries extends MessageScope {
 
     const rows = await this.db
       .select({
+        agentId: messages.agentId,
         apiName: messagePlugins.apiName,
         createdAt: messages.createdAt,
         identifier: messagePlugins.identifier,
@@ -37,6 +45,16 @@ export class MessagePendingInterventionQueries extends MessageScope {
         and(
           inArray(messages.topicId, topicIds),
           sql`${messagePlugins.intervention}->>'status' = 'pending'`,
+          // Written with literal aliases: drizzle renders an aliased table by alias alone,
+          // which drops the `messages AS ...` a self-join needs.
+          sql`(${messages.parentId} is null or not exists (
+            select 1 from messages as parent_msg join messages as newer_msg
+              on newer_msg.topic_id = parent_msg.topic_id
+              and newer_msg.role = 'assistant'
+              and newer_msg.is_deleted is not true
+              and newer_msg.created_at > parent_msg.created_at
+            where parent_msg.id = ${messages.parentId}
+          ))`,
           this.ownership(),
           this.pluginsOwnership(),
         ),
