@@ -28,7 +28,7 @@ describe('LobeUncensoredLabsAI', () => {
   });
 
   describe('models fetcher', () => {
-    it('should normalize fetched /v1/models metadata (limits, displayName, abilities, pricing)', async () => {
+    it('should normalize fetched /v1/models metadata (limits, displayName, abilities, pricing, reasoningEffort)', async () => {
       const mockClient = {
         apiKey: 'test',
         baseURL: 'https://uncensoredlabs.dev/v1',
@@ -47,7 +47,7 @@ describe('LobeUncensoredLabsAI', () => {
                   input_nano_per_million: '120000000',
                   output_nano_per_million: '450000000',
                 },
-                reasoning_efforts: ['none', 'low', 'high', 'max'],
+                reasoning_efforts: ['max', 'none', 'high', 'low', 'unsupported', 'low'],
               },
               {
                 capabilities: ['text', 'streaming', 'tools'],
@@ -57,6 +57,14 @@ describe('LobeUncensoredLabsAI', () => {
                 name: 'GLM-5.3 Abliterated Updated',
                 reasoning_efforts: ['low', 'high', 'max'],
               },
+              {
+                capabilities: ['text', 'streaming'],
+                context_length: 131_072,
+                id: 'non-reasoning-custom',
+                max_output_tokens: 16_384,
+                name: 'Non Reasoning Custom',
+                reasoning_efforts: ['none'],
+              },
             ],
           }),
         },
@@ -65,7 +73,7 @@ describe('LobeUncensoredLabsAI', () => {
       const models = await params.models({ client: mockClient as any });
 
       expect(mockClient.models.list).toHaveBeenCalledTimes(1);
-      expect(models).toHaveLength(2);
+      expect(models).toHaveLength(3);
       expect(models[0]).toMatchObject({
         contextWindowTokens: 1_048_576,
         displayName: 'Custom New Abliterated',
@@ -73,6 +81,11 @@ describe('LobeUncensoredLabsAI', () => {
         id: 'custom-new-abliterated',
         maxOutput: 131_072,
         reasoning: true,
+        settings: {
+          reasoningEffort: {
+            levels: ['none', 'low', 'high', 'max'],
+          },
+        },
         vision: true,
       });
       expect(models[0]?.pricing?.units).toEqual(
@@ -89,8 +102,23 @@ describe('LobeUncensoredLabsAI', () => {
         id: 'glm-5.3-abliterated',
         maxOutput: 262_144,
         reasoning: true,
+        settings: {
+          reasoningEffort: {
+            levels: ['low', 'high', 'max'],
+          },
+        },
         vision: false,
       });
+      expect(models[2]).toMatchObject({
+        contextWindowTokens: 131_072,
+        displayName: 'Non Reasoning Custom',
+        functionCall: false,
+        id: 'non-reasoning-custom',
+        maxOutput: 16_384,
+        reasoning: false,
+        vision: false,
+      });
+      expect(models[2]?.settings?.reasoningEffort).toBeUndefined();
     });
 
     it('should handle empty model list', async () => {
