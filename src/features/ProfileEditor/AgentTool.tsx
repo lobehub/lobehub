@@ -173,9 +173,10 @@ const AgentTool = memo<AgentToolProps>(
         : builtinToolSelectors.metaList,
       isEqual,
     );
-    // A user-defined MCP is left out: it is on only once this agent turns it on.
+    const createdAt = useAgentStore((s) => s.agentMap?.[effectiveAgentId]?.createdAt);
+    // A user-defined MCP is left out unless this agent predates opt-in along with the MCP.
     const connectedIds = useToolStore((s) => {
-      const optIn = new Set(getOptInConnectorIds(s, effectiveAgentId));
+      const optIn = new Set(getOptInConnectorIds(s, effectiveAgentId, createdAt));
       return getConnectedConnectorIds(s, effectiveAgentId).filter((id) => !optIn.has(id));
     }, isEqual);
     const installedBuiltinSkills = useToolStore(
@@ -192,7 +193,6 @@ const AgentTool = memo<AgentToolProps>(
       ],
       isEqual,
     );
-    const createdAt = useAgentStore((s) => s.agentMap[effectiveAgentId]?.createdAt);
     const implicitSkills = getImplicitBuiltinSkillIds(createdAt, config?.chatConfig);
     const implicitToolIds = useMemo(
       () =>

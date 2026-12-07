@@ -69,12 +69,14 @@ const connectorTools = [
 ];
 
 interface RunOptions {
+  agentCreatedAt?: Date | string;
   agentId?: string;
   /** The agent's `auto` entries: what turns a connector on without a legacy pin. */
   autoSkillIds?: string[];
   chatConfig?: Record<string, unknown>;
   /** Override the connector's transport (`http` by default). */
   connection?: { mcpConnectionType: string; mcpServerUrl: string | null };
+  connectorCreatedAt?: Date | string;
   disabledPluginIds?: string[];
   installed?: boolean;
   metadata?: Record<string, unknown>;
@@ -100,6 +102,7 @@ const run = (options: RunOptions = {}) => {
   const connector = {
     ...customConnector,
     ...options.connection,
+    ...(options.connectorCreatedAt && { createdAt: options.connectorCreatedAt }),
     ...(options.metadata && { metadata: options.metadata }),
     agentId: options.agentId ?? null,
     sourceType: options.sourceType ?? 'custom',
@@ -130,7 +133,11 @@ const run = (options: RunOptions = {}) => {
       userId: 'user-1',
     } as never,
     {
-      agentConfig: { chatConfig: options.chatConfig ?? {}, plugins: options.plugins ?? [] },
+      agentConfig: {
+        chatConfig: options.chatConfig ?? {},
+        createdAt: options.agentCreatedAt,
+        plugins: options.plugins ?? [],
+      },
       appContext: undefined,
       autoSkillIds: options.autoSkillIds ?? [],
       canUseDevice: false,
@@ -329,6 +336,46 @@ describe('discoverTools — custom MCP connector discovery', () => {
     // …and a previous turn's activation cannot bring it back.
     const restored = result.toolsEngine!.generateToolsDetailed(explicitConnectorInput(YINGMI));
     expect(restored.enabledToolIds).not.toContain(YINGMI);
+  });
+
+  it.each([
+    {
+      agentCreatedAt: '2026-11-25T00:00:00Z',
+      connectorCreatedAt: '2026-11-20T00:00:00Z',
+      discoverable: true,
+      label: 'existing agent + pre-cutoff custom MCP',
+    },
+    {
+      agentCreatedAt: '2026-11-25T00:00:00Z',
+      connectorCreatedAt: '2026-12-07T00:00:00Z',
+      discoverable: true,
+      label: 'existing agent + migrated legacy customPlugin',
+      metadata: { migratedFromCustomPlugin: true },
+    },
+    {
+      agentCreatedAt: '2026-12-07T00:00:00Z',
+      connectorCreatedAt: '2026-11-20T00:00:00Z',
+      discoverable: false,
+      label: 'new agent + pre-cutoff custom MCP',
+    },
+    {
+      agentCreatedAt: '2026-11-25T00:00:00Z',
+      connectorCreatedAt: '2026-12-07T00:00:00Z',
+      discoverable: false,
+      label: 'existing agent + newly added custom MCP',
+    },
+    {
+      agentCreatedAt: '2026-11-25T00:00:00Z',
+      connectorCreatedAt: '2026-11-20T00:00:00Z',
+      disabledPluginIds: [YINGMI],
+      discoverable: false,
+      label: 'existing agent that explicitly turned off the pre-cutoff MCP',
+    },
+  ])('handles legacy compatibility for $label', async (scenario) => {
+    const result = await run(scenario);
+
+    expect(Boolean(result.toolManifestMap[YINGMI])).toBe(scenario.discoverable);
+    expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
   });
 
   it.each([
