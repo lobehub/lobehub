@@ -181,7 +181,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   sectionCount: css`
     padding-block: 1px;
-    padding-inline: 7px;
+    padding-inline: 6px;
     border-radius: 999px;
 
     font-size: ${cssVar.fontSizeSM};
@@ -331,6 +331,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // Computed over the whole list, so a filter never changes what a card shows.
   const idFragments = useMemo(() => duplicateNameIdFragments(devices), [devices]);
   const isSearching = keyword.trim().length > 0;
+  const showSearch = devices.length >= 4 || isSearching;
   // A device connected from here starts private; its card menu publishes it.
   const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'private' : undefined;
   // A persisted copy with no row for this scope is not proof the pool is
@@ -481,7 +482,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       style={{ flex: 'none', maxWidth: '100%' }}
       wrap={'wrap'}
     >
-      {devices.length > 0 && (
+      {showSearch && (
         <SearchBar
           allowClear
           aria-label={t('devices.search.placeholder')}
@@ -618,7 +619,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       onOpen={() => onOpenDevice(device.deviceId)}
     />
   );
-  const companionCard = isManagedFeatured && !isSearching && managedDevices.length > 0 && (
+  const companionCard = isManagedFeatured && !isSearching && (
     <ManagedDeviceCreateEntry
       key={managedCount}
       placement={'card'}
@@ -669,7 +670,12 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
             </Flexbox>
           )}
 
-          {showOwn && <DeviceGrid>{ownDevices.map(renderDevice)}</DeviceGrid>}
+          {showOwn && (
+            <DeviceGrid>
+              {ownDevices.map(renderDevice)}
+              {managedCount === 0 && companionCard}
+            </DeviceGrid>
+          )}
           {hasBothKinds && !showCloud && !showOwn && (
             // The filters left this tab empty while the other still matches.
             <Empty
@@ -680,15 +686,6 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   ? t('devices.search.empty', { keyword: keyword.trim() })
                   : t('visibilityFilter.empty', { ns: 'common' })
               }
-            />
-          )}
-          {/* Creation eligibility and quota arrive independently of the device replica.
-              The banner stays below the grid so a late entry cannot push cards down. */}
-          {isManagedFeatured && !isSearching && managedCount === 0 && (
-            <ManagedDeviceCreateEntry
-              placement={'banner'}
-              scope={scope}
-              visibility={createVisibility}
             />
           )}
         </Flexbox>
