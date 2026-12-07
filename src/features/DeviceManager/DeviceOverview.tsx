@@ -440,7 +440,7 @@ const DeviceOverview = ({ canOperate, device, isCurrent }: DeviceOverviewProps) 
           <RunningTopicList deviceId={device.deviceId} />
         </DetailCard>
         <DetailCard icon={BotIcon} padded={false} title={t('devices.activity.boundAgents.title')}>
-          <BoundAgentList deviceId={device.deviceId} />
+          <BoundAgentList canOperate={canOperate} device={device} deviceId={device.deviceId} />
         </DetailCard>
       </div>
 

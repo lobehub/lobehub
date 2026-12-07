@@ -497,6 +497,58 @@ describe('useCreateAgentIdentityForm cloud host', () => {
     expect(mocks.updateAgentConfigById).not.toHaveBeenCalled();
     expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'none' });
   });
+
+  it('binds a pre-existing device directly on create without provisioning a second cloud host', async () => {
+    const provision = vi.fn();
+    mocks.cloudHost = { provision, state: 'available' };
+    const { result, onCreated } = setup({
+      boundDevice: {
+        deviceId: 'dev-existing-cloud',
+        displayName: 'My Cloud Box',
+        isCloud: true,
+      },
+    });
+
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    const created = mocks.createAgent.mock.calls[0][0] as { config: Record<string, unknown> };
+    expect(created.config.agencyConfig).toEqual({
+      boundDeviceId: 'dev-existing-cloud',
+      executionTarget: 'device',
+    });
+    expect(provision).not.toHaveBeenCalled();
+    expect(mocks.updateAgentConfigById).not.toHaveBeenCalled();
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'device' });
+  });
+
+  it('keeps a private prebound workspace device out of a public workspace agent shared config', async () => {
+    mocks.workspaceId = 'ws-1';
+    const { result, onCreated } = setup({
+      boundDevice: {
+        deviceId: 'dev-private-cloud',
+        displayName: 'Private Box',
+        isCloud: true,
+        visibility: 'private',
+      },
+      visibility: 'public',
+    });
+
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    const created = mocks.createAgent.mock.calls[0][0] as { config: Record<string, unknown> };
+    expect(created.config).not.toHaveProperty('agencyConfig');
+    expect(mocks.updateWorkspaceUserPreference).toHaveBeenCalledExactlyOnceWith({
+      agentDeviceOverrides: {
+        'agent-new': { boundDeviceId: 'dev-private-cloud', executionTarget: 'device' },
+        'agent-other': { executionTarget: 'sandbox' },
+      },
+    });
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith('agent-new', { device: 'device' });
+  });
 });
 
 describe('useCreateRuntimeMode', () => {

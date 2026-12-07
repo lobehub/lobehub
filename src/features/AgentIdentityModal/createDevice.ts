@@ -9,6 +9,14 @@ import type { CreateAgentCloudHostState } from '@/business/client/hooks/useBusin
  */
 export type CreateAgentDevice = 'cloudHost' | 'local' | 'none' | 'sandbox';
 
+/** An existing device the create-agent form binds the new agent to directly. */
+export interface PreboundAgentDevice {
+  deviceId: string;
+  displayName?: string | null;
+  isCloud?: boolean;
+  visibility?: 'private' | 'public';
+}
+
 /**
  * The rows in reading order: chat-only first, this computer
  * where there is one (the desktop app), then the cloud sandbox. The cloud host
