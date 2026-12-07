@@ -14,9 +14,10 @@ const debug = createDebug('lobe-server:edge-config');
  * Edge Config reads go to one of two stores:
  *
  * - `INTERNAL_REDIS_URL` set: the internal Redis, one key per item (see `./redis`).
- *   Redis errors and invalid values read as "item not set" and are logged.
- * - otherwise `VERCEL_EDGE_CONFIG`: Vercel Edge Config, unchanged, including that
- *   its read errors are thrown to the caller.
+ * - otherwise `VERCEL_EDGE_CONFIG`: Vercel Edge Config, unchanged.
+ *
+ * Both throw read errors to the caller, which decides how to degrade. On Redis, an
+ * item whose value is not valid JSON reads as not set and is logged.
  *
  * When both are set, Redis wins.
  */

@@ -19,6 +19,7 @@ const FAILURE_COOLDOWN_MS = 5000;
 
 const lastWarnedAt = new Map<string, number>();
 let skipUntil = 0;
+let lastFailure = '';
 
 /** console.warn, at most once a minute per topic, so an outage does not flood the logs. */
 const warnThrottled = (topic: string, message: string) => {
@@ -50,10 +51,10 @@ const fetchRaw = async (client: Redis, redisKeys: string[]): Promise<(string | n
  * Reads Edge Config items from the internal Redis (`INTERNAL_REDIS_URL`) with one MGET.
  *
  * The result holds only the items that are set, like the Vercel SDK's `getAll`.
- * It never throws: when the store cannot be read, every item counts as not set
- * (and the store is skipped for a few seconds), and an item whose value is not
- * valid JSON counts as not set on its own. Both are logged, so callers fall back
- * exactly as they do for a missing item.
+ * When the store cannot be read (unreachable, timed out, auth rejected) it throws,
+ * as the Vercel SDK does, so each caller keeps its own fallback; for a few seconds
+ * afterwards it throws at once without contacting the store. An item whose value
+ * is not valid JSON counts as not set on its own. Both are logged.
  */
 export const readEdgeConfigFromRedis = async (
   keys: readonly string[],
@@ -62,7 +63,7 @@ export const readEdgeConfigFromRedis = async (
   if (keys.length === 0) return values;
   if (Date.now() < skipUntil) {
     debug('Redis read skipped after a recent failure: %o', keys);
-    return values;
+    throw new Error(`Edge Config Redis is skipped after a failed read: ${lastFailure}`);
   }
 
   let raw: (string | null)[];
@@ -71,12 +72,10 @@ export const readEdgeConfigFromRedis = async (
     if (!client) throw new Error('INTERNAL_REDIS_URL is not set');
     raw = await fetchRaw(client, keys.map(toEdgeConfigRedisKey));
   } catch (error) {
+    lastFailure = errorMessage(error);
     skipUntil = Date.now() + FAILURE_COOLDOWN_MS;
-    warnThrottled(
-      'read',
-      `Redis read failed, treating items as not set (${keys.join(', ')}): ${errorMessage(error)}`,
-    );
-    return values;
+    warnThrottled('read', `Redis read failed (${keys.join(', ')}): ${lastFailure}`);
+    throw new Error(`Edge Config Redis read failed: ${lastFailure}`, { cause: error });
   }
 
   keys.forEach((key, index) => {
@@ -96,4 +95,5 @@ export const readEdgeConfigFromRedis = async (
 export const resetEdgeConfigRedisState = () => {
   lastWarnedAt.clear();
   skipUntil = 0;
+  lastFailure = '';
 };

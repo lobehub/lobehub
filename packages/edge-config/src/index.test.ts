@@ -173,26 +173,32 @@ describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
     );
   });
 
-  it('reads every item as unset when a command fails or times out, and logs it', async () => {
+  it('throws to the caller when a command fails or times out, like Vercel, and logs it', async () => {
     redis.mget.mockRejectedValue(new Error('Command timed out'));
 
-    await expect(new EdgeConfig().getAgentRestrictions()).resolves.toEqual({
-      blacklist: undefined,
-      whitelist: undefined,
-    });
+    // A failed read must not look like "no whitelist or blacklist": the caller decides.
+    await expect(new EdgeConfig().getAgentRestrictions()).rejects.toThrow('Command timed out');
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Command timed out'));
     expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('secret'));
   });
 
-  it('skips the store for a few seconds after a failed read, then reads it again', async () => {
+  it('throws when the server rejects the credentials', async () => {
+    redis.mget.mockRejectedValue(new Error('WRONGPASS invalid username-password pair'));
+
+    await expect(new EdgeConfig().getValue('billboards')).rejects.toThrow('WRONGPASS');
+  });
+
+  it('throws without contacting the store for a few seconds after a failed read', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
     redis.mget.mockRejectedValueOnce(new Error('Command timed out'));
 
     const edgeConfig = new EdgeConfig();
-    expect(await edgeConfig.getValue('billboards')).toBeUndefined();
+    await expect(edgeConfig.getValue('billboards')).rejects.toThrow('Command timed out');
     // A hung store would cost every request the command timeout; within the cooldown it costs none.
     now.mockReturnValue(1_004_000);
-    expect(await edgeConfig.getValue('billboards')).toBeUndefined();
+    await expect(edgeConfig.getValue('billboards')).rejects.toThrow(
+      'skipped after a failed read: Command timed out',
+    );
     expect(redis.mget).toHaveBeenCalledTimes(1);
 
     now.mockReturnValue(1_006_000);
@@ -204,7 +210,9 @@ describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
   it('fails at once while the connection is down instead of queueing the read', async () => {
     redis.status = 'reconnecting';
 
-    expect(await new EdgeConfig().getValue('billboards')).toBeUndefined();
+    await expect(new EdgeConfig().getValue('billboards')).rejects.toThrow(
+      'connection is reconnecting',
+    );
     expect(redis.mget).not.toHaveBeenCalled();
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('connection is reconnecting'),

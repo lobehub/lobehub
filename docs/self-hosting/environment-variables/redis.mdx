@@ -80,6 +80,6 @@ Supported URL formats:
 
 Currently it holds the Edge Config items, such as the assistant whitelist and blacklist. When `INTERNAL_REDIS_URL` is set, Edge Config is read only from it and Vercel Edge Config is no longer requested, even when `VERCEL_EDGE_CONFIG` is also set. When it is unset or empty, Edge Config is read from `VERCEL_EDGE_CONFIG` as before.
 
-Each Edge Config item is stored in its own string key `edge-config:<item>` (for example `edge-config:assistant_whitelist`), whose value is the item's value as JSON. A missing key means the item is not set. If the store cannot be read, or an item's value is not valid JSON, the item is treated as not set and a warning is logged.
+Each Edge Config item is stored in its own string key `edge-config:<item>` (for example `edge-config:assistant_whitelist`), whose value is the item's value as JSON. A missing key means the item is not set. If the store cannot be read (unreachable, timed out, or the credentials are rejected), the read fails as a Vercel Edge Config read error does, and each feature falls back the same way; the store is then skipped for a few seconds. An item whose value is not valid JSON is treated as not set. Both are logged as warnings.
 
 Point it at a non-cluster endpoint or a single-shard store; keys are not routed across cluster shards.
