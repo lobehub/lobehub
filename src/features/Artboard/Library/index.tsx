@@ -1,7 +1,7 @@
 'use client';
 
 import { ARTBOARD_LIST_PATH, artboardPagePath } from '@lobechat/types';
-import { Button, cssVar, Empty, Flexbox, SearchBar } from '@lobehub/ui';
+import { Button, cssVar, Empty, Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { FrameIcon, SearchXIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
@@ -19,7 +19,7 @@ import { artboardService } from '@/services/artboard';
 
 import { useArtboardFeature } from '../useArtboardFeature';
 import Detail from './Detail';
-import FilterPanel from './FilterPanel';
+import FilterBar from './FilterBar';
 import { type ArtboardListFilters, facetArtboards, filterArtboards } from './filters';
 import ListRow from './ListRow';
 
@@ -57,8 +57,8 @@ export const ARTBOARD_LIST_PAGE_SIZE = 200;
 
 /**
  * Docs → Artboards: every artboard the user can reach, whether or not it
- * belongs to a project or a task. Filters on the left, the boards in the
- * middle, the selected board's preview, sharing and details on the right.
+ * belongs to a project or a task. Status, project and visibility filters on
+ * top of the list; the selected board's preview, sharing and details on the right.
  */
 const ArtboardLibrary = memo(() => {
   const { t } = useTranslation('file');
@@ -111,20 +111,13 @@ const ArtboardLibrary = memo(() => {
         onRetry={() => void mutate()}
       >
         <div {...stylex.props(styles.body)}>
-          <FilterPanel
-            facets={facets}
-            filters={filters}
-            total={data?.length ?? 0}
-            onChange={setFilters}
-          />
           <div {...stylex.props(styles.main)}>
             <div {...stylex.props(styles.toolbar)}>
-              <SearchBar
-                allowClear
-                placeholder={t('docs.artboards.search')}
-                value={filters.query}
-                variant={'filled'}
-                onChange={(event) => setFilters({ ...filters, query: event.target.value })}
+              <FilterBar
+                facets={facets}
+                filters={filters}
+                total={data?.length ?? 0}
+                onChange={setFilters}
               />
             </div>
             <div {...stylex.props(styles.list)}>
