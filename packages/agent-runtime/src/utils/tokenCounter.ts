@@ -113,9 +113,9 @@ function sumCompressibleRawTokens(
  */
 export interface CompressionCheckResult {
   /**
-   * Attachments to send as a preview plus file id so attachment text stays
-   * within the room the rest of the context leaves under the threshold. Pass
-   * them to the context engine with the `call_llm` payload.
+   * Attachments to send as a preview plus file id because the request with
+   * every attachment inlined exceeds the threshold. Pass them to the context
+   * engine with the `call_llm` payload.
    */
   attachmentPreviewFileIds: string[];
   /**
@@ -138,9 +138,10 @@ export interface CompressionCheckResult {
  *
  * Uses {@link countContextTokens} under the hood, so the input estimate
  * accounts for tool calls, reasoning, and tool definitions in addition to
- * `content` (see for the calibration data). Attachment text is fitted into the
- * remaining room first (see {@link planAttachmentPreviews}), so attachments
- * alone never trigger compression; the estimate reflects the planned previews.
+ * `content` (see for the calibration data). Attachments are previewed first
+ * once the full request exceeds the threshold (see {@link planAttachmentPreviews}),
+ * so attachments alone never trigger compression; the estimate reflects the
+ * planned previews.
  */
 export function shouldCompress(
   messages: UIChatMessage[],

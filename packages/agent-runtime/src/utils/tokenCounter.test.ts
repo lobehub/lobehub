@@ -56,7 +56,7 @@ describe('tokenCounter', () => {
   describe('shouldCompress', () => {
     // Regression: Attachments are previewed instead of triggering
     // compression, which would drop their content from older messages.
-    it('previews older attachments instead of compressing for attachment text', () => {
+    it('previews attachments instead of compressing for attachment text', () => {
       const paper = 'Salt gland development in Limonium bicolor. '.repeat(2000);
       const fileItem = { fileType: 'application/pdf', name: 'paper.pdf', size: paper.length };
       const messages = ['old', 'mid', 'new'].map((id) =>
@@ -71,7 +71,7 @@ describe('tokenCounter', () => {
       const result = shouldCompress(messages, { maxWindowToken: 64_000 });
 
       expect(result.needsCompression).toBe(false);
-      expect(result.attachmentPreviewFileIds.sort()).toEqual(['file-mid', 'file-old']);
+      expect(result.attachmentPreviewFileIds.sort()).toEqual(['file-mid', 'file-new', 'file-old']);
     });
 
     it('should return needsCompression=false when under threshold', () => {
