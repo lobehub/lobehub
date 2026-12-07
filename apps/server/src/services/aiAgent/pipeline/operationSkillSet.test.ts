@@ -73,6 +73,7 @@ describe('resolveConnectorSkillIds', () => {
   const deps = { db: {} as any, userId: 'user-1' };
   const facts = {
     cloudSandboxAvailable: true,
+    isConnectorEnabled: () => true,
     isShareRun: false,
     skillActivateMode: 'auto' as const,
   };
@@ -175,4 +176,20 @@ describe('buildOperationSkillSet — business connector skills', () => {
       }),
     );
   });
+
+  it.each([
+    ['on by default in agent mode', undefined, { enableAgentMode: true }, true],
+    ['turned off on this agent', [{ identifier: 'feishu', mode: 'disabled' }], undefined, false],
+    ['turned on explicitly', [{ identifier: 'feishu', mode: 'auto' }], undefined, true],
+    ['off by default in chat mode', undefined, { enableAgentMode: false }, false],
+  ])(
+    "hands the decision the agent's connector switch: %s",
+    async (_label, plugins, chatConfig, expected) => {
+      business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
+
+      await build({ agentConfig: { chatConfig, plugins } });
+      const [ctx] = business.resolveBusinessConnectorSkillIds.mock.calls.at(-1)!;
+      expect(ctx.isConnectorEnabled('feishu')).toBe(expected);
+    },
+  );
 });

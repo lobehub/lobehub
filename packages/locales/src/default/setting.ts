@@ -1558,6 +1558,7 @@ export default {
   'settingAgent.tools.remove': 'Remove from this agent',
   'settingAgent.tools.type.builtin': 'Built-in tool',
   'settingAgent.tools.type.composio': 'Connected app',
+  'settingAgent.tools.type.cli-connector': 'Connected app',
   'settingAgent.tools.type.custom-connector': 'Custom connector',
   'settingAgent.tools.type.lobehub-skill': 'Connected app',
   'settingAgent.tools.type.plugin': 'Connector',
@@ -4753,6 +4754,18 @@ When I am ___, I need ___
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',
   'tools.builtins.lobe-activator.title': 'Tools & skills activator',
+  'tools.cliConnectors.feishu.title': 'Feishu',
+  'tools.cliConnectors.feishu.description':
+    'Read and edit Feishu Base, Docs, Sheets and Wiki as you, through lark-cli in the cloud sandbox',
+  'tools.builtins.lobe-a2ui.title': 'Cards',
+  'tools.builtins.lobe-a2ui.description':
+    'Answer with visual cards: reports, comparisons, schedules, charts, tables and forms',
+  'tools.builtins.lobe-work.title': 'Works',
+  'tools.builtins.lobe-work.description':
+    'Show what you produced as a Work card under your reply, such as an image collection or a published link',
+  'tools.builtins.lobe-webhook.title': 'Webhooks',
+  'tools.builtins.lobe-webhook.description':
+    'Manage the custom webhooks of this agent: create a URL other systems call to run it, then test, pause or delete it',
   'tools.builtins.lobe-agent-builder.description':
     'Configure agent metadata, model settings, plugins, and the system prompt',
   'tools.builtins.lobe-agent-builder.title': 'Agent builder',

@@ -1,5 +1,5 @@
 import { getUserDisabledToolIds } from '@lobechat/builtin-tools';
-import { isOptInMcpConnector } from '@lobechat/const';
+import { CLI_CONNECTORS, isOptInMcpConnector } from '@lobechat/const';
 import {
   applyConnectorActivation,
   type ConnectorActivation,
@@ -26,9 +26,14 @@ import type { LobeAgentChatConfig } from '@/types/agent';
  * and LobeHub connections, installed plugins. A builtin tool or a skill that
  * shares a row with one of those sources is not a connector — it keeps its own
  * three-state policy.
+ *
+ * A CLI connector (Feishu) brings no tools of its own: its personal row is not
+ * in a workspace's list, so its switch is read from the agent's plugins alone
+ * (`useActivationSets`) and is left out here in every scope.
  */
 export const getConnectorIdentifiers = (s: ToolStoreState = getToolStoreState()): string[] => {
   const notConnectors = new Set([
+    ...CLI_CONNECTORS.map((connector) => connector.identifier),
     ...(s.builtinTools || []).map((tool) => tool.identifier),
     ...(s.builtinSkills || []).map((skill) => skill.identifier),
     ...agentSkillsSelectors.getAgentSkills(s).map((skill) => skill.identifier),

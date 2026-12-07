@@ -17,6 +17,15 @@ const model = vi.hoisted(() => {
 });
 const ConnectorModel = vi.hoisted(() => vi.fn());
 const refreshFeishuUserToken = vi.hoisted(() => vi.fn());
+const getAgentToolPolicy = vi.hoisted(() => vi.fn());
+const agentModelCtor = vi.hoisted(() => vi.fn());
+
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: vi.fn(function (...args: unknown[]) {
+    agentModelCtor(...args);
+    return { getAgentToolPolicy };
+  }),
+}));
 
 vi.mock('@/database/models/connector', () => ({ ConnectorModel }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
@@ -162,6 +171,51 @@ describe('resolveFeishuCliAuth', () => {
     resolvesTo(connector({ status: 'error' }));
     expect(await resolve()).toBeNull();
     expect(refreshFeishuUserToken).not.toHaveBeenCalled();
+  });
+});
+
+describe("resolveFeishuCliAuth — the run agent's Feishu switch", () => {
+  const resolve = () =>
+    resolveFeishuCliAuth({} as any, 'user', { agentId: 'agt-1', workspaceId: 'ws-1' });
+
+  beforeEach(() => {
+    resolvesTo(connector());
+  });
+
+  it('withholds the credentials when the agent turned Feishu off', async () => {
+    getAgentToolPolicy.mockResolvedValue({
+      chatConfig: {},
+      plugins: [{ identifier: 'feishu', mode: 'disabled' }],
+    });
+
+    expect(await resolve()).toBeUndefined();
+    expect(model.resolveByIdentifiers).not.toHaveBeenCalled();
+    expect(agentModelCtor).toHaveBeenCalledWith({}, 'user', 'ws-1');
+    expect(getAgentToolPolicy).toHaveBeenCalledWith('agt-1');
+  });
+
+  it('hands them over when Feishu is on by default in agent mode', async () => {
+    getAgentToolPolicy.mockResolvedValue({ chatConfig: {}, plugins: [] });
+
+    expect(await resolve()).toEqual({ accessToken: 'u-1', appId: 'cli_app', brand: 'feishu' });
+  });
+
+  it('hands nothing over, without asking to reauthorize, when the switch cannot be read', async () => {
+    getAgentToolPolicy.mockRejectedValue(new Error('db down'));
+
+    expect(await resolve()).toBeUndefined();
+    expect(model.resolveByIdentifiers).not.toHaveBeenCalled();
+  });
+
+  it('keeps the account connection for a run without a readable agent', async () => {
+    getAgentToolPolicy.mockResolvedValue(undefined);
+    expect(await resolve()).toEqual({ accessToken: 'u-1', appId: 'cli_app', brand: 'feishu' });
+
+    expect(await resolveFeishuCliAuth({} as any, 'user')).toEqual({
+      accessToken: 'u-1',
+      appId: 'cli_app',
+      brand: 'feishu',
+    });
   });
 });
 
