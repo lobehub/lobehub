@@ -37,6 +37,8 @@ interface SkillsListProps {
    * (see `writeSkillDragData`), letting the chat input resolve it on drop.
    */
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
+  /** Trailing content of a row, e.g. a source tag, a version or a row menu. */
+  renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
 }
 
 const COMPACT_CHEVRON_SLOT = 16;
@@ -289,6 +291,7 @@ interface SkillRowProps {
   onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
   onToggle: (id: string) => void;
+  renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
   reserveChevronSlot: boolean;
 }
 
@@ -306,6 +309,7 @@ const SkillRow = memo<SkillRowProps>(
     onSkillContextMenu,
     onSkillDragStart,
     onToggle,
+    renderSkillExtra,
     reserveChevronSlot,
   }) => {
     const density = useDensityTokens();
@@ -395,6 +399,7 @@ const SkillRow = memo<SkillRowProps>(
         ) : (
           nameNode
         )}
+        {renderSkillExtra?.(item)}
       </Flexbox>
     );
 
@@ -431,6 +436,7 @@ const SkillsList = memo<SkillsListProps>(
     onSelectSkill,
     onSkillContextMenu,
     onSkillDragStart,
+    renderSkillExtra,
   }) => {
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
@@ -456,6 +462,7 @@ const SkillsList = memo<SkillsListProps>(
             expanded={expanded.has(item.id)}
             item={item}
             key={item.id}
+            renderSkillExtra={renderSkillExtra}
             reserveChevronSlot={reserveChevronSlot}
             onOpenFile={onOpenFile}
             onOpenSkill={onOpenSkill}

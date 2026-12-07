@@ -52,6 +52,7 @@ import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 import { standardizeIdentifier } from '@/utils/identifier';
 
+import AgentOwnedSkillsList, { useAgentOwnedSkills } from './AgentOwnedSkills';
 import DeviceLevelSkills from './DeviceLevelSkills';
 import { webDocumentRowMarker } from './markers.stylex';
 import ProjectLevelSkills from './ProjectLevelSkills';
@@ -388,6 +389,14 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     // Both hooks are SWR-deduped against their respective child fetches.
     // Include disabled inventory so the management entry survives disabling every skill.
     const userSkillItems = useUserSkills(enabled, canManageSkills);
+    // The agent's own registry skills: they belong to this agent alone, so they
+    // list in the agent section next to its document skills.
+    const {
+      error: ownedSkillsError,
+      isLoading: isOwnedSkillsLoading,
+      items: ownedSkillItems,
+      revalidate: revalidateOwnedSkills,
+    } = useAgentOwnedSkills(agentId || undefined, enabled);
     const {
       deviceItems: deviceSkillItems,
       error: projectSkillsError,
@@ -437,6 +446,11 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     const matchedSkillItems = useMemo(
       () => filterSkillItems(skillItems, skillSearchQuery),
       [skillItems, skillSearchQuery],
+    );
+
+    const matchedOwnedSkillItems = useMemo(
+      () => filterSkillItems(ownedSkillItems, skillSearchQuery),
+      [ownedSkillItems, skillSearchQuery],
     );
 
     const openAgentDocument = useCallback(
@@ -605,15 +619,37 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     };
 
     const renderAgentSkillsList = () => (
-      <SkillsList
-        compact
-        items={matchedSkillItems}
-        onOpenFile={openAgentSkillFile}
-        onOpenSkill={openAgentSkill}
-        onSelectSkill={isDocumentMode ? undefined : selectAgentSkill}
-        onSkillContextMenu={canManageUserSkills ? handleAgentSkillContextMenu : undefined}
-        onSkillDragStart={handleAgentSkillDragStart}
-      />
+      <Flexbox gap={1}>
+        {matchedSkillItems.length > 0 && (
+          <SkillsList
+            compact
+            items={matchedSkillItems}
+            onOpenFile={openAgentSkillFile}
+            onOpenSkill={openAgentSkill}
+            onSelectSkill={isDocumentMode ? undefined : selectAgentSkill}
+            onSkillContextMenu={canManageUserSkills ? handleAgentSkillContextMenu : undefined}
+            onSkillDragStart={handleAgentSkillDragStart}
+          />
+        )}
+        {matchedOwnedSkillItems.length > 0 && (
+          <AgentOwnedSkillsList
+            agentId={agentId}
+            canManage={canManageSkills}
+            items={matchedOwnedSkillItems}
+            selectable={!isDocumentMode}
+          />
+        )}
+        {!!ownedSkillsError && (
+          <AsyncError
+            align={'start'}
+            error={ownedSkillsError}
+            variant={'inline'}
+            onRetry={() => {
+              void revalidateOwnedSkills();
+            }}
+          />
+        )}
+      </Flexbox>
     );
 
     const renderSkills = () => {
@@ -625,7 +661,8 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       // items we drop the group header and render the list flat (no redundant
       // "User skills 1" label above a single row). When everything is empty we
       // fall back to a single placeholder.
-      const hasAgent = skillItems.length > 0;
+      // A failed own-skill fetch keeps the agent section up, carrying its retry.
+      const hasAgent = skillItems.length > 0 || ownedSkillItems.length > 0 || !!ownedSkillsError;
       const hasProject = showProjectSkills && projectSkillItems.length > 0;
       const hasDevice = showProjectSkills && deviceSkillItems.length > 0;
       const hasUser = userSkillItems.length > 0;
@@ -640,7 +677,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         // Project skills refetch on a working-directory switch (new SWR key →
         // empty items while in flight). Show the loader instead of flashing the
         // empty placeholder when there's nothing else to render yet.
-        if (showProjectSkills && isProjectSkillsLoading) {
+        if ((showProjectSkills && isProjectSkillsLoading) || isOwnedSkillsLoading) {
           return <SkeletonList compact rows={6} />;
         }
         return (
@@ -652,7 +689,8 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
       // `flat` keys off the unfiltered sources so typing doesn't make headers jump.
       const flat = activeCount === 1;
-      const hasMatchedAgent = matchedSkillItems.length > 0;
+      const agentMatchCount = matchedSkillItems.length + matchedOwnedSkillItems.length;
+      const hasMatchedAgent = agentMatchCount > 0 || !!ownedSkillsError;
       const hasMatchedProject =
         hasProject && filterSkillItems(projectSkillItems, skillSearchQuery).length > 0;
       const hasMatchedDevice =
@@ -675,7 +713,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
               <SkillSection
                 compact
                 sectionHeader={{
-                  count: matchedSkillItems.length,
+                  count: agentMatchCount,
                   title: t('workingPanel.skills.section.agent'),
                 }}
               >
