@@ -352,6 +352,18 @@ export const partitionAssistantGroupBlocks = (
  * Split semantic segments into process and final-answer runs. Trailing workflow
  * segments remain process even when they follow the final answer.
  */
+const workflowProjectsAnswer = <Block extends AssistantContentBlock>(
+  workflow: AssistantGroupWorkflowSegment<Block>,
+  answer: AssistantGroupAnswerSegment<Block>,
+): boolean =>
+  workflow.blocks.length > 0 && workflow.blocks.every((block) => block.id === answer.block.id);
+
+/**
+ * Split semantic segments into process and final-answer runs. Trailing workflow
+ * segments remain process even when they follow the final answer. A workflow
+ * projection of the same block as an answer does not break a final-answer run,
+ * so answer text that shared a block with tool calls stays visible outside the fold.
+ */
 export const splitAssistantGroupFinalAnswer = <Block extends AssistantContentBlock>(
   segments: AssistantGroupSegment<Block>[],
 ): SplitAssistantGroupSegments<Block> => {
@@ -367,14 +379,38 @@ export const splitAssistantGroupFinalAnswer = <Block extends AssistantContentBlo
     return { finalSegments: [], processSegments: segments };
   }
 
-  let runStart = lastAnswerIndex;
-  while (runStart > 0 && segments[runStart - 1]!.kind === 'answer') {
-    runStart -= 1;
+  const finalAnswerIndexes: number[] = [];
+  let index = lastAnswerIndex;
+  while (index >= 0) {
+    const segment = segments[index]!;
+    if (segment.kind === 'answer') {
+      finalAnswerIndexes.push(index);
+      index -= 1;
+      continue;
+    }
+
+    const previous = index > 0 ? segments[index - 1] : undefined;
+    if (
+      segment.kind === 'workflow' &&
+      previous?.kind === 'answer' &&
+      workflowProjectsAnswer(segment, previous) &&
+      !isAssistantGroupStatusText(previous.block.content)
+    ) {
+      // Same-block tool projection of a substantive answer: keep tools in process,
+      // keep walking so that answer stays outside the fold.
+      index -= 1;
+      continue;
+    }
+
+    break;
   }
 
+  finalAnswerIndexes.reverse();
+  const finalIndexSet = new Set(finalAnswerIndexes);
+
   return {
-    finalSegments: segments.slice(runStart, lastAnswerIndex + 1),
-    processSegments: [...segments.slice(0, runStart), ...segments.slice(lastAnswerIndex + 1)],
+    finalSegments: finalAnswerIndexes.map((answerIndex) => segments[answerIndex]!),
+    processSegments: segments.filter((_, segmentIndex) => !finalIndexSet.has(segmentIndex)),
   };
 };
 
@@ -384,13 +420,19 @@ interface AssistantGroupAuthoredContent {
 }
 
 const resolveLatestAnswerContent = (segments: AssistantGroupSegment[]): string | undefined => {
+  let fallback: string | undefined;
+
   for (let index = segments.length - 1; index >= 0; index -= 1) {
     const segment = segments[index];
     if (segment?.kind !== 'answer') continue;
 
     const content = normalizeAuthoredContent(segment.block.content);
-    if (content) return content;
+    if (!content) continue;
+    if (!isAssistantGroupStatusText(content)) return content;
+    fallback ??= content;
   }
+
+  return fallback;
 };
 
 const resolveSegmentedAuthoredContent = (
