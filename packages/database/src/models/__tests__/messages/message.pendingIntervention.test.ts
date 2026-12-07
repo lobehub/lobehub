@@ -13,10 +13,11 @@ const userId = 'pending-intervention-user';
 const otherUserId = 'pending-intervention-other';
 const model = new MessageModel(serverDB, userId);
 
-const seedAssistant = async (id: string, at: string, threadId?: string) =>
+const seedAssistant = async (id: string, at: string, threadId?: string, tools = true) =>
   serverDB.insert(messages).values({
     content: '',
     threadId,
+    tools: tools ? [{ apiName: 'Bash', id: `tc-${id}`, identifier: 'claude-code' }] : null,
     createdAt: new Date(at),
     id,
     role: 'assistant',
@@ -83,6 +84,16 @@ describe('MessageModel.listPendingInterventionsByTopicIds', () => {
     const rows = await model.listPendingInterventionsByTopicIds(['pi-topic']);
 
     expect(rows.map((row) => row.messageId)).toEqual(['pi-current']);
+  });
+
+  it('keeps a parked approval when only a text-only assistant message follows it', async () => {
+    await seedAssistant('pi-a-tools', '2026-10-01T00:00:00Z');
+    await seedAssistant('pi-a-text', '2026-10-01T03:00:00Z', undefined, false);
+    await seed('pi-parked-text', { status: 'pending' }, userId, 'pi-a-tools');
+
+    const rows = await model.listPendingInterventionsByTopicIds(['pi-topic']);
+
+    expect(rows.map((row) => row.messageId)).toEqual(['pi-parked-text']);
   });
 
   it('keeps a parked approval when only another isolation thread has a newer assistant turn', async () => {

@@ -21,7 +21,8 @@ export interface PendingInterventionRow {
  *
  * Only the active turn counts: a topic continued after an abandoned approval keeps
  * that row `pending` forever, so a call whose parent assistant message has a newer
- * assistant message after it in the same thread is history, the same rule the runtime applies when it
+ * tool-calling assistant message after it in the same thread is history (a trailing text-only
+ * reply does not end the turn, as in the runtime), the same rule the runtime applies when it
  * picks the pending batch.
  */
 export class MessagePendingInterventionQueries extends MessageScope {
@@ -52,6 +53,8 @@ export class MessagePendingInterventionQueries extends MessageScope {
               on newer_msg.topic_id = parent_msg.topic_id
               and newer_msg.thread_id is not distinct from parent_msg.thread_id
               and newer_msg.role = 'assistant'
+              and jsonb_typeof(newer_msg.tools) = 'array'
+              and jsonb_array_length(newer_msg.tools) > 0
               and newer_msg.is_deleted is not true
               and newer_msg.created_at > parent_msg.created_at
             where parent_msg.id = ${messages.parentId}
