@@ -2,7 +2,7 @@
 title: Using Eden AI API Key in LobeHub
 description: >-
   Learn how to configure and use Eden AI in LobeHub, obtain your API key, and
-  start chatting with 100+ OpenAI-compatible models through one EU-hosted API.
+  start chatting with OpenAI-compatible models from many vendors through one API.
 tags:
   - LobeHub
   - Eden AI
@@ -13,7 +13,7 @@ tags:
 
 # Using Eden AI in LobeHub
 
-[Eden AI](https://www.edenai.co) provides unified, OpenAI-compatible access to 100+ models from many providers (OpenAI, Anthropic, Google, Mistral, DeepSeek, and more) through a single EU-hosted endpoint and API key. Models use the `provider/model` naming scheme (e.g. `anthropic/claude-sonnet-4-5`, `mistral/codestral-latest`).
+[Eden AI](https://www.edenai.co) provides unified, OpenAI-compatible access to models from many vendors (OpenAI, Anthropic, Google, Mistral, DeepSeek, and more) behind a single API key. A model id is the `id` that `GET https://api.edenai.run/v3/models` returns, for example `claude-sonnet-4.5` or `codestral-latest`.
 
 This guide will walk you through how to use Eden AI in LobeHub:
 
@@ -30,8 +30,10 @@ This guide will walk you through how to use Eden AI in LobeHub:
   - Pick an Eden AI model and start chatting.
 
   <Callout type={'info'}>
-    The default endpoint is `https://api.edenai.run/v3`. For EU-only data
-    residency you can point the proxy URL to `https://api.eu.edenai.run/v3`.
+    The default endpoint is `https://api.edenai.run/v3`. Eden AI documents a
+    second one that keeps inference inside the EU: point the proxy URL at
+    `https://api.eu.edenai.run/v3` and pick an id from that endpoint's own
+    listing.
   </Callout>
 </Steps>
 

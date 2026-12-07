@@ -1,14 +1,14 @@
 import type { ModelProviderCard } from '@/types/llm';
 
-// ref: https://docs.edenai.co
+// ref: https://www.edenai.co/docs/v3
 const EdenAI: ModelProviderCard = {
   chatModels: [],
-  checkModel: 'mistral/mistral-small-latest',
+  checkModel: 'mistral-small-latest',
   description:
-    'Eden AI provides unified, OpenAI-compatible access to 100+ models from many providers (OpenAI, Anthropic, Google, Mistral, DeepSeek, and more) through a single EU-hosted endpoint and API key.',
+    'Eden AI provides unified, OpenAI-compatible access to models from many vendors (OpenAI, Anthropic, Google, Mistral, DeepSeek, and more) behind a single API key. A second endpoint keeps inference inside the EU.',
   id: 'edenai',
   modelList: { showModelFetcher: true },
-  modelsUrl: 'https://www.edenai.co/product/models',
+  modelsUrl: 'https://www.edenai.co/models',
   name: 'Eden AI',
   settings: {
     proxyUrl: {

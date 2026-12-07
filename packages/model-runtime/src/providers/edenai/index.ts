@@ -4,8 +4,9 @@ import { createOpenAICompatibleRuntime } from '../../core/openaiCompatibleFactor
 
 /**
  * Eden AI (https://www.edenai.co) is an OpenAI-compatible aggregator that
- * exposes 100+ models from many providers through a single EU-hosted endpoint
- * and API key. Models use the `provider/model` naming scheme.
+ * reaches models from many vendors behind a single API key. Model ids are the
+ * `id` values returned by `GET /v3/models`, and a second base URL,
+ * https://api.eu.edenai.run/v3, keeps inference inside the EU.
  */
 export const LobeEdenAIAI = createOpenAICompatibleRuntime({
   baseURL: 'https://api.edenai.run/v3',
