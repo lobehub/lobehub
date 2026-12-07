@@ -228,6 +228,43 @@ describe('parseGmailMessages', () => {
     ).toMatchObject([{ id: 'first' }]);
   });
 
+  it('falls back to "(No subject)" when subject is an empty or whitespace string', () => {
+    expect(
+      parseGmailMessages({
+        data: [
+          {
+            id: 'empty-subject',
+            sender: 'sender@example.com',
+            snippet: 'Quick follow-up without subject header',
+            subject: '',
+          },
+          {
+            id: 'whitespace-subject',
+            payload: { headers: [{ name: 'Subject', value: 'Header subject' }] },
+            sender: 'sender@example.com',
+            subject: '   ',
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: 'empty-subject',
+        labels: [],
+        sender: 'sender@example.com',
+        snippet: 'Quick follow-up without subject header',
+        sourceUrl: 'gmail:message:empty-subject',
+        subject: '(No subject)',
+      },
+      {
+        id: 'whitespace-subject',
+        labels: [],
+        sender: 'sender@example.com',
+        sourceUrl: 'gmail:message:whitespace-subject',
+        subject: 'Header subject',
+      },
+    ]);
+  });
+
   it('rejects unsupported recursive envelope shapes', () => {
     expect(
       parseGmailMessages({ response: { items: [message('unexpected-recursive-envelope')] } }),
