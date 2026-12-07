@@ -35,6 +35,7 @@ import {
 import { resolveDeviceWorkingDirectoryConfig } from '../../resolveDeviceWorkingDirectory';
 import type { ExecRunContext } from '../../types';
 import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
+import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
 import { traceHeteroStage } from '../sendTracing';
 import {
   describePoolScheduleFailure,
@@ -330,6 +331,13 @@ export const dispatchToCliDevice = async (
       ),
     ),
   ]);
+
+  // Only an authorized run may widen the device's file-route allowlist.
+  if (!authorizationError) {
+    await traceHeteroStage('device register_working_directory', () =>
+      registerDeviceRunWorkingDirectory(deviceModelForCwd, boundDevice, deviceCwdConfig),
+    );
+  }
 
   // Build only device-relevant context instead of reusing the cloud-sandbox one
   // (which describes an ephemeral /workspace + pre-cloned repos and would mislead
