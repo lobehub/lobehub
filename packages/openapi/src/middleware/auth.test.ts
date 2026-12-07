@@ -131,7 +131,8 @@ describe('OpenAPI auth middleware', () => {
       userId: 'oidc-user',
     });
     expect(response.status).toBe(200);
-    expect(mockValidateOIDCJWT).toHaveBeenCalledWith('oidc-token');
+    // The path goes along, so a token for a deployment's own resource stays on that resource.
+    expect(mockValidateOIDCJWT).toHaveBeenCalledWith('oidc-token', { pathname: '/protected' });
     expect(mockAssertOIDCUserActive).toHaveBeenCalledWith(mockServerDB, 'oidc-user');
   });
 
