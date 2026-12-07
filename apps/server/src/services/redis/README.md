@@ -9,6 +9,11 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   as unknown and the caller does the live read.
 - `deviceSystemInfo.remember`: principal/device scoped answers, three minute default freshness;
   callers may request a freshness bound through the existing gateway API.
+- `edgeConfig.read`: Edge Config items in the private-network Redis at `INTERNAL_REDIS_URL`, one
+  `edge-config:<item>` key of JSON per item (no `REDIS_PREFIX`), read with one MGET. A missing
+  key or invalid JSON reads as not set; a failed read throws, like Vercel Edge Config, and the
+  store is skipped for five seconds after it. Server code reads it through `EdgeConfig` from
+  `@/server/services/edgeConfig`.
 - `ephemeralSandbox`: per user and topic, when the conversation's temporary cloud sandbox was last
   used by the agent, last reached alive, and found recycled — kept 30 days, so the Files panel can say
   a sandbox is gone without starting a new one to find out. Reads answer `undefined` without Redis.
@@ -76,7 +81,8 @@ the client's key prefix under `REDIS_PREFIX`. A domain therefore names the scope
 prefix. The send-path domains keep `sendPathCache`, preserving deployed cache/claim compatibility;
 `agentSignal` maps to `agent-signal`. Each scope has its own cooldown, so one domain's Redis
 failures do not switch off another's. Add a separate connection only for a
-transport requirement such as pub/sub or blocking commands. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
+transport requirement such as pub/sub or blocking commands, or for another Redis instance:
+`getInternalRedisClient()` is the `INTERNAL_REDIS_URL` connection, with no scope prefix; its one domain, `edgeConfig`, keeps its own cooldown. Client/provider code and its tests live in `apps/server/src/modules/Redis`.
 The service composes this infrastructure through domain methods.
 `cache.ts` holds the generic cache/claim policy (read-through caching, the atomic claim with its
 process-local fallback) internal to this directory: it is not re-exported, so callers cannot reach
