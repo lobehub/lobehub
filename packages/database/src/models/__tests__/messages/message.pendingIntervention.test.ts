@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { messagePlugins, messages, topics, users } from '../../../schemas';
+import { messagePlugins, messages, threads, topics, users } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { MessageModel } from '../../message';
 
@@ -13,9 +13,10 @@ const userId = 'pending-intervention-user';
 const otherUserId = 'pending-intervention-other';
 const model = new MessageModel(serverDB, userId);
 
-const seedAssistant = async (id: string, at: string) =>
+const seedAssistant = async (id: string, at: string, threadId?: string) =>
   serverDB.insert(messages).values({
     content: '',
+    threadId,
     createdAt: new Date(at),
     id,
     role: 'assistant',
@@ -82,6 +83,20 @@ describe('MessageModel.listPendingInterventionsByTopicIds', () => {
     const rows = await model.listPendingInterventionsByTopicIds(['pi-topic']);
 
     expect(rows.map((row) => row.messageId)).toEqual(['pi-current']);
+  });
+
+  it('keeps a parked approval when only another isolation thread has a newer assistant turn', async () => {
+    await serverDB.insert(threads).values([
+      { id: 'pi-th-a', topicId: 'pi-topic', type: 'isolation', userId },
+      { id: 'pi-th-b', topicId: 'pi-topic', type: 'isolation', userId },
+    ]);
+    await seedAssistant('pi-a-th-a', '2026-10-01T00:00:00Z', 'pi-th-a');
+    await seedAssistant('pi-a-th-b', '2026-10-01T02:00:00Z', 'pi-th-b');
+    await seed('pi-parked', { status: 'pending' }, userId, 'pi-a-th-a');
+
+    const rows = await model.listPendingInterventionsByTopicIds(['pi-topic']);
+
+    expect(rows.map((row) => row.messageId)).toEqual(['pi-parked']);
   });
 
   it('does not leak another user’s rows and tolerates an empty list', async () => {
