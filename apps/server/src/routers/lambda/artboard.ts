@@ -178,6 +178,12 @@ export const artboardRouter = router({
       run('listComments', () => ctx.artboardService.listComments(input.id)),
     ),
 
+  listRecent: artboardProcedure
+    .input(z.object({ limit: z.number().int().min(1).max(200).optional() }).optional())
+    .query(({ ctx, input }) =>
+      run('listRecent', () => ctx.artboardService.listRecent(input?.limit)),
+    ),
+
   listByProject: artboardProcedure
     .input(z.object({ projectId: z.string().min(1) }))
     .query(({ ctx, input }) =>

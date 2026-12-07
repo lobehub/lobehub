@@ -175,7 +175,7 @@ describe('ArtboardService.create', () => {
       taskId: task.id,
       topicId: looseTopicId,
     });
-    expect(result.createdTask).toBe(false);
+    expect(result.task).toEqual({ id: task.id, identifier: task.identifier });
     const { boards, edges, groups, pages } = result.artboard.content;
     expect(pages).toHaveLength(1);
     expect(boards.map((b) => b.source)).toEqual([
@@ -240,15 +240,15 @@ describe('ArtboardService.create', () => {
     expect(artboard.content.edges.map((edge) => edge.label)).toEqual(['']);
   });
 
-  it('creates a task in the conversation’s project when none is given', async () => {
+  it('links the conversation’s project but creates no task when none is given', async () => {
     const result = await service().create(
       { files: baseFiles, description: '讨论首次进入的流程', title: '首次进入' },
       context,
     );
 
-    expect(result.createdTask).toBe(true);
-    const [task] = await db.select().from(tasks).where(eq(tasks.id, result.artboard.taskId!));
-    expect(task).toMatchObject({ name: '首次进入', projectId });
+    expect(result.task).toBeNull();
+    expect(result.artboard).toMatchObject({ projectId, taskId: null });
+    expect(await db.select().from(tasks).where(eq(tasks.createdByUserId, userId))).toEqual([]);
   });
 
   it('creates neither a board nor a task when an op is refused', async () => {
@@ -273,11 +273,18 @@ describe('ArtboardService.create', () => {
     );
   });
 
-  it('refuses a board outside any project', async () => {
-    const error = await errorOf(
-      service().create({ files: baseFiles, title: '画板' }, { topicId: looseTopicId }),
+  it('creates a board outside any project, owned by its conversation', async () => {
+    const { artboard, task } = await service().create(
+      { files: baseFiles, title: '画板' },
+      { topicId: looseTopicId },
     );
-    expect(error.code).toBe('no_project');
+
+    expect(task).toBeNull();
+    expect(artboard).toMatchObject({ projectId: null, taskId: null, topicId: looseTopicId });
+    expect((await service().list({ topicId: looseTopicId })).map((a) => a.id)).toEqual([
+      artboard.id,
+    ]);
+    expect((await service().listRecent()).map((a) => a.id)).toContain(artboard.id);
   });
 
   it('refuses a second board for one task and names the first', async () => {
@@ -858,12 +865,17 @@ describe('ArtboardService.finalize', () => {
   it('publishes the journey as an acceptance flow once, and locks it', async () => {
     const created = await createJourney(checks(['empty', 'ingest']));
 
+    expect(created.artboard.taskId).toBeNull();
+
     const result = await service().finalize(created.artboard.id, created.artboard.revision);
     expect(result.artboard).toMatchObject({
       acceptanceId: result.acceptanceId,
       phase: 'finalized',
       revision: 2,
     });
+    // The task is created on finalize, in the board's project, to accept against.
+    const [task] = await db.select().from(tasks).where(eq(tasks.id, result.artboard.taskId!));
+    expect(task).toMatchObject({ name: created.artboard.title, projectId });
     const [entry, next] = result.artboard.content.boards;
     const [edge] = result.artboard.content.edges;
     const [flow] = await db

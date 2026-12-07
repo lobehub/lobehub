@@ -89,6 +89,10 @@ export default {
   'docs.myDocs.empty': 'Create a page',
   'docs.myDocs.title': 'My docs',
   'docs.recentLibraries': 'Recent knowledge bases',
+  'docs.artboards.emptyDesc':
+    'Artboards an agent lays out in a conversation appear here, with or without a project.',
+  'docs.artboards.emptyTitle': 'No artboards yet',
+  'docs.section.artboards': 'Artboards',
   'docs.section.drive': 'Drive',
   'docs.section.home': 'Home',
   'docs.section.library': 'Knowledge bases',

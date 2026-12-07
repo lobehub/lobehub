@@ -17,8 +17,14 @@ const OpenConversation = ({ onLeave }: { onLeave?: () => void }) => {
   const { data: topic } = useClientDataSWR(topicId ? ['artboard-topic', topicId] : null, () =>
     artboardService.getConversation(topicId!),
   );
-  const projectId = topic?.projectId;
-  if (!topicId || !projectId) return null;
+  if (!topicId || !topic) return null;
+  // A board made outside a project opens its plain agent conversation.
+  const path = topic.projectId
+    ? getProjectTopicPath(topic.projectId, topicId)
+    : topic.agentId
+      ? `/agent/${topic.agentId}/${topicId}`
+      : null;
+  if (!path) return null;
 
   return (
     <ActionIcon
@@ -27,7 +33,7 @@ const OpenConversation = ({ onLeave }: { onLeave?: () => void }) => {
       title={t('artboard.gallery.openConversation')}
       onClick={() => {
         onLeave?.();
-        navigate(`${getProjectTopicPath(projectId, topicId)}?${ARTBOARD_SEARCH_PARAM}=${id}`);
+        navigate(`${path}?${ARTBOARD_SEARCH_PARAM}=${id}`);
       }}
     />
   );

@@ -785,7 +785,7 @@ export const prepareOperation = async (
         ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
         : undefined,
     toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
-      ? buildArtboardCommentsPrompt(deps, appContext?.projectId, topicId)
+      ? buildArtboardCommentsPrompt(deps, topicId)
       : undefined,
   ]);
   const projectPrompt =

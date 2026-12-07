@@ -126,6 +126,22 @@ export class ArtboardModel {
       .where(and(eq(artboards.projectId, projectId), this.scope()))
       .orderBy(desc(artboards.updatedAt));
 
+  listByTopic = (topicId: string): Promise<ArtboardRow[]> =>
+    this.db
+      .select()
+      .from(artboards)
+      .where(and(eq(artboards.topicId, topicId), this.scope()))
+      .orderBy(desc(artboards.updatedAt));
+
+  /** Every artboard the caller can reach, newest first, for the Docs artboard list. */
+  listRecent = (limit = 100): Promise<ArtboardRow[]> =>
+    this.db
+      .select()
+      .from(artboards)
+      .where(this.scope())
+      .orderBy(desc(artboards.updatedAt))
+      .limit(limit);
+
   setTask = async (id: string, taskId: string): Promise<ArtboardRow | undefined> => {
     const [row] = await this.db
       .update(artboards)

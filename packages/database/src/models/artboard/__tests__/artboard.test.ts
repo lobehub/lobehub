@@ -92,6 +92,20 @@ describe('ArtboardModel', () => {
     expect(await personal.listByProject('prj_art')).toHaveLength(2);
   });
 
+  it('lists the artboards of a conversation, and every reachable artboard newest first', async () => {
+    const first = await personal.create({ title: '第一块', topicId: null });
+    const loose = await personal.create({ title: '没有项目的画板' });
+    const inProject = await create(personal, 'task_art_1');
+    await inWorkspace.create({ title: '工作区画板' });
+
+    expect(await personal.listByTopic('tpc_none')).toEqual([]);
+    expect((await personal.listRecent()).map((row) => row.id)).toEqual(
+      expect.arrayContaining([first.id, loose.id, inProject.id]),
+    );
+    expect(await personal.listRecent()).toHaveLength(3);
+    expect(await personal.listRecent(1)).toHaveLength(1);
+  });
+
   it('allows several artboards per task, and an artboard with no task', async () => {
     await create(personal, 'task_art_1');
     await create(personal, 'task_art_1');

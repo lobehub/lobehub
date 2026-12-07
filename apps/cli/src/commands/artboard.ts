@@ -3,6 +3,7 @@ import { buffer } from 'node:stream/consumers';
 
 import {
   type ArtboardContent,
+  artboardPagePath,
   formatArtboardResultLine,
   normalizeArtboardFilePath,
 } from '@lobechat/types';
@@ -14,6 +15,7 @@ import { registerArtboardCommentCommands } from './artboardComments';
 import { registerArtboardOpsCommand } from './artboardOps';
 import { pushArtboardDir, toLocalArtboardFile, writeArtboardFiles } from './artboardPush';
 import { registerArtboardSkillCommand } from './artboardSkill';
+import { resolveAppUrl } from './task/url';
 
 interface BoardLike {
   content: ArtboardContent;
@@ -28,6 +30,21 @@ const resultLine = (artboard: BoardLike) =>
     id: artboard.id,
     revision: artboard.revision,
   });
+
+/**
+ * The board's own page in the app, so a reply can link it. The id and link come
+ * first in `--json` too: agents often cut that output with `| head`.
+ */
+const printWrite = async (
+  client: Awaited<ReturnType<typeof getTrpcClient>>,
+  result: { artboard: BoardLike },
+  json?: boolean,
+) => {
+  const url = await resolveAppUrl(client, artboardPagePath(result.artboard.id));
+  if (json) return outputJson({ id: result.artboard.id, url, ...result });
+  console.log(resultLine(result.artboard));
+  console.log(`url: ${url}`);
+};
 
 const parseOps = (value?: string) => {
   if (value === undefined) return undefined;
@@ -67,11 +84,11 @@ export const registerArtboardCommand = (program: Command) => {
   artboard
     .command('create')
     .description(
-      "Create the artboard for a task; without --task it uses the run's conversation project",
+      'Create an artboard in this conversation (and its project, if any); --task links an existing task, otherwise a task is made when the board is finalized',
     )
     .requiredOption('--title <title>', 'Board title')
     .option('--description <text>', 'One line shown on the board card')
-    .option('--task <task>', 'Task id or identifier, such as PRJ-12')
+    .option('--task <task>', 'Existing task to link, by id or identifier such as PRJ-12')
     .option('--files <json>', FILES_HELP)
     .option(
       '--ops <json>',
@@ -87,8 +104,6 @@ export const registerArtboardCommand = (program: Command) => {
         task?: string;
         title: string;
       }) => {
-        if (!options.task && !topicId())
-          throw new Error('Pass --task: this shell has no LOBEHUB_TOPIC_ID to find the project');
         const client = await getTrpcClient();
         const result = await client.artboard.create.mutate({
           description: options.description,
@@ -98,8 +113,7 @@ export const registerArtboardCommand = (program: Command) => {
           title: options.title,
           topicId: topicId(),
         });
-        if (options.json) return outputJson(result);
-        console.log(resultLine(result.artboard));
+        await printWrite(client, result, options.json);
       },
     );
 
@@ -127,8 +141,7 @@ export const registerArtboardCommand = (program: Command) => {
           ops: parseOps(options.ops),
           revision: options.revision,
         });
-        if (options.json) return outputJson(result);
-        console.log(resultLine(result.artboard));
+        await printWrite(client, result, options.json);
       },
     );
 
@@ -211,7 +224,9 @@ export const registerArtboardCommand = (program: Command) => {
 
   artboard
     .command('list')
-    .description("List the artboards in the run's project")
+    .description(
+      "List the artboards of the run's project, or of its conversation outside a project",
+    )
     .option('--task <task>', 'Find the project through this task instead')
     .option('--json', 'Print structured JSON')
     .action(async (options: { json?: boolean; task?: string }) => {

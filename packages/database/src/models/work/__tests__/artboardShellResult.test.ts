@@ -75,6 +75,53 @@ describe('parseArtboardShellChange', () => {
       ).toEqual({ artboardId: 'art_4', changeType: 'created' });
   });
 
+  it('recognises the CLI held in a variable of any name, in a script after a heredoc', () => {
+    // A real run: the agent kept the CLI in $LH and wrote the ops with a heredoc first.
+    const command = [
+      `cd /tmp/portal && cat > ops.json <<'EOF'`,
+      `[{"type":"addGroup","ref":"gj","group":{"kind":"journey","title":"发现与使用"}}]`,
+      'EOF',
+      `LH=\${LOBEHUB_CLI:-lh}; $LH artboard create --title "门户" --ops @ops.json 2>&1 | head -40`,
+    ].join('\n');
+
+    expect(
+      parseArtboardShellChange({
+        command,
+        exitCode: 0,
+        output: line().replace(artboardId, 'art_5'),
+      }),
+    ).toEqual({ artboardId: 'art_5', changeType: 'created' });
+    expect(
+      parseArtboardShellChange({
+        command: `"\${CLI}" artboard update art_6 --revision 1 --ops '[]'`,
+        exitCode: 0,
+        output: 'artboard art_6 · revision 2 · 1 groups · 1 boards',
+      }),
+    ).toEqual({ artboardId: 'art_6', changeType: 'updated' });
+  });
+
+  it('reads the board id from --json output cut short, or leaves a create without one', () => {
+    const json = JSON.stringify(
+      { id: 'art_7', url: 'https://x/resource/artboards/art_7', artboard: { content: {} } },
+      null,
+      2,
+    );
+    const cut = (text: string) => text.split('\n').slice(0, 3).join('\n');
+    const command = 'lh artboard create --title x --json | head -3';
+
+    expect(parseArtboardShellChange({ command, exitCode: 0, output: cut(json) })).toEqual({
+      artboardId: 'art_7',
+      changeType: 'created',
+    });
+    expect(
+      parseArtboardShellChange({
+        command,
+        exitCode: 0,
+        output: cut(JSON.stringify({ artboard: { acceptanceId: null, content: {} } }, null, 2)),
+      }),
+    ).toEqual({ changeType: 'created' });
+  });
+
   it('reads an update as a new version of the board named in the command', () => {
     expect(
       parseArtboardShellChange({
@@ -124,6 +171,24 @@ describe('WorkModel.registerShellArtboardResult', () => {
       rootOperationIds: ['op-hetero-1'],
     });
     expect(summaries['op-hetero-1']).toHaveLength(1);
+  });
+
+  it('registers the newest board of the conversation for a create whose output lost the id', async () => {
+    const made = await new ArtboardModel(serverDB, userId).create({ title: '门户', topicId });
+
+    const work = await new WorkModel(serverDB, userId).registerShellArtboardResult({
+      data: {
+        command: `LH=\${LOBEHUB_CLI:-lh}; $LH artboard create --title 门户 --json | head -5`,
+        exitCode: 0,
+        output: '{\n  "artboard": {\n    "acceptanceId": null,',
+      },
+      rootOperationId: 'op-hetero-3',
+      toolIdentifier: 'claude-code',
+      toolName: 'Bash',
+      topicId,
+    });
+
+    expect(work).toMatchObject({ resourceId: made.id, title: '门户', type: 'artboard' });
   });
 
   it('registers nothing for a board id it cannot find', async () => {

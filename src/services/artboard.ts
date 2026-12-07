@@ -55,6 +55,8 @@ class ArtboardService {
 
   listByProject = (projectId: string) => lambdaClient.artboard.listByProject.query({ projectId });
 
+  listRecent = (limit?: number) => lambdaClient.artboard.listRecent.query({ limit });
+
   listComments = (id: string): Promise<ArtboardCommentThreadView[]> =>
     lambdaClient.artboard.listComments.query({ id });
 
