@@ -111,6 +111,7 @@ export default {
   'apps.connect': 'Connect',
   'apps.connected': 'Connected apps',
   'apps.continue': 'Continue setup',
+  'apps.customMcp': 'Custom MCP',
   'apps.description': 'Connect the apps you use to chat with your agent or give it tools.',
   'apps.empty': 'No apps available',
   'apps.manage': 'Manage',
