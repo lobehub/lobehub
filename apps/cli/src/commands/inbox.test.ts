@@ -247,6 +247,23 @@ describe('lh inbox', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('sends the intro the agent wrote', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        data: { agentId: 'agt_claw', expiresAt: null, key: 'ibx_real', title: 'Claw' },
+        success: true,
+      }),
+    );
+
+    await run('pair', 'lhp_paircode', '--name', 'Claw', '--intro', ' Hi, I am Claw. ', '--json');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/agent/channel/pair', {
+      body: JSON.stringify({ code: 'lhp_paircode', name: 'Claw', intro: 'Hi, I am Claw.' }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+  });
+
   it('warns when the server keeps the owner’s name over --name', async () => {
     fetchMock.mockResolvedValue(
       json(200, {
