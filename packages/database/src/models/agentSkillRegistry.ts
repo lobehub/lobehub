@@ -35,6 +35,22 @@ export interface PublishVersionInput extends SkillPackage {
   origin?: SkillVersionOrigin;
 }
 
+/** One version of a skill brought over from a legacy store, under its own number. */
+export interface ImportedVersionInput extends PublishVersionInput {
+  createdAt?: Date;
+  version: number;
+}
+
+export interface ImportLibrarySkillInput {
+  createdAt?: Date;
+  identifier: string;
+  name: string;
+  updatedAt?: Date;
+  /** Oldest first; the last one becomes the skill's current content. */
+  versions: ImportedVersionInput[];
+  visibility: SkillVisibility;
+}
+
 export interface CreateOwnedSkillInput extends PublishVersionInput {
   agentId: string;
   identifier: string;
@@ -198,10 +214,12 @@ export class AgentSkillRegistryModel {
     skillId: string,
     version: number,
     input: PublishVersionInput,
+    createdAt?: Date,
   ) => {
     await tx.insert(agentSkillVersions).values(
       buildWorkspacePayload(this.ctx(), {
         content: input.content,
+        ...(createdAt && { createdAt }),
         manifest: input.manifest,
         note: input.note ?? null,
         origin: input.origin ?? null,
@@ -236,7 +254,6 @@ export class AgentSkillRegistryModel {
       return row;
     });
 
-  /** Keeps an agent's own skills at the agent's visibility. */
   /**
    * Keeps an agent's own skills at the agent's visibility. Every owned skill
    * of the agent follows, whoever wrote it and whatever its current
@@ -256,6 +273,73 @@ export class AgentSkillRegistryModel {
     this.workspaceId
       ? eq(table.workspaceId, this.workspaceId)
       : and(eq(table.userId, this.userId), isNull(table.workspaceId));
+
+  // ========== Library skills ==========
+
+  /**
+   * The library skill holding `name` in the scope its unique index covers: the
+   * workspace (every member, any visibility) or the personal library. Trashed
+   * rows count, since they still hold the name.
+   */
+  findLibraryByName = async (name: string): Promise<RegistrySkill | undefined> => {
+    const [row] = await this.db
+      .select(skillColumns)
+      .from(agentSkills)
+      .where(
+        and(
+          isNull(agentSkills.ownerAgentId),
+          eq(agentSkills.name, name),
+          this.ownershipScope(agentSkills),
+        ),
+      )
+      .limit(1);
+    return row;
+  };
+
+  /**
+   * Creates a library skill together with a version history carried over from
+   * another store, each version under its own number and packaged as it was.
+   * The skill row mirrors the last version, as after any publish.
+   */
+  importLibrarySkill = async (input: ImportLibrarySkillInput): Promise<RegistrySkill> => {
+    const versions = [...input.versions].sort((a, b) => a.version - b.version);
+    const latest = versions.at(-1);
+    if (!latest) throw new Error('A skill needs at least one version');
+    if (
+      versions.some(
+        (v, i) =>
+          !Number.isInteger(v.version) ||
+          v.version < 1 ||
+          (i > 0 && v.version === versions[i - 1].version),
+      )
+    )
+      throw new Error('Version numbers must be distinct positive integers');
+
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(agentSkills)
+        .values(
+          buildWorkspacePayload(this.ctx(), {
+            content: latest.content,
+            ...(input.createdAt && { createdAt: input.createdAt }),
+            description: latest.description,
+            identifier: input.identifier,
+            latestVersion: latest.version,
+            manifest: latest.manifest,
+            name: input.name,
+            resources: latest.resources,
+            source: 'user' as const,
+            ...(input.updatedAt && { updatedAt: input.updatedAt }),
+            visibility: input.visibility,
+            zipFileHash: latest.zipFileHash ?? null,
+          }),
+        )
+        .returning(skillColumns);
+      for (const version of versions)
+        await this.insertVersion(tx, row.id, version.version, version, version.createdAt);
+      return row;
+    });
+  };
 
   // ========== Versions ==========
 

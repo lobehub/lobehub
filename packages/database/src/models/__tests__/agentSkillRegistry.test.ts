@@ -224,4 +224,77 @@ describe('AgentSkillRegistryModel', () => {
     expect((await theirs.listOwned(agentA))[0].visibility).toBe('public');
     expect((await mine.listOwned(agentA))[0]?.visibility).toBe('public');
   });
+
+  it('finds a library name in its unique-index scope, trashed or another member’s', async () => {
+    const [ws] = await serverDB
+      .insert(workspaces)
+      .values({ name: 'skill-registry-ws2', primaryOwnerId: userId, slug: 'skill-registry-ws2' })
+      .returning();
+    await serverDB.insert(agentSkills).values({
+      ...library('theirs'),
+      userId: otherUserId,
+      visibility: 'private',
+      workspaceId: ws.id,
+    });
+    await serverDB.insert(agentSkills).values({ ...library('gone'), isDeleted: true });
+    await registry.createOwned(owned(agentA, 'own'));
+
+    expect(
+      (await new AgentSkillRegistryModel(serverDB, userId, ws.id).findLibraryByName('theirs'))
+        ?.userId,
+    ).toBe(otherUserId);
+    expect(await registry.findLibraryByName('theirs')).toBeUndefined();
+    expect(await registry.findLibraryByName('gone')).toBeDefined();
+    expect(await registry.findLibraryByName('own')).toBeUndefined();
+  });
+
+  it('imports a library skill with its versions under their own numbers', async () => {
+    const createdAt = new Date('2026-01-02T00:00:00Z');
+    const version = (n: number) => ({
+      content: `# v${n}`,
+      createdAt,
+      description: `v${n} description`,
+      manifest: { description: `v${n} description`, name: 'imported' },
+      origin: { kind: 'migration' as const, sourceDocumentId: 'docs_1' },
+      resources: {},
+      version: n,
+    });
+
+    const skill = await registry.importLibrarySkill({
+      identifier: 'user-skills:imported',
+      name: 'imported',
+      versions: [version(2), version(1)],
+      visibility: 'private',
+    });
+
+    expect(skill).toMatchObject({
+      content: '# v2',
+      description: 'v2 description',
+      latestVersion: 2,
+      ownerAgentId: null,
+      visibility: 'private',
+    });
+    const versions = await registry.listVersions(skill.id);
+    expect(versions.map((v) => v.version)).toEqual([2, 1]);
+    expect(versions[1]).toMatchObject({
+      createdAt,
+      origin: { kind: 'migration', sourceDocumentId: 'docs_1' },
+    });
+    await expect(
+      registry.importLibrarySkill({
+        identifier: 'user-skills:imported',
+        name: 'imported',
+        versions: [version(1)],
+        visibility: 'private',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      registry.importLibrarySkill({
+        identifier: 'user-skills:empty',
+        name: 'empty',
+        versions: [],
+        visibility: 'private',
+      }),
+    ).rejects.toThrow('at least one version');
+  });
 });
