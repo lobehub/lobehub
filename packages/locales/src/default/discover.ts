@@ -129,6 +129,7 @@ export default {
   'apps.summary.tool.clickup': 'Create tasks and track project progress',
   'apps.summary.tool.confluence': 'Search and organize team documentation',
   'apps.summary.tool.dropbox': 'Share files and manage versions',
+  'apps.summary.tool.feishu': 'Work with Base, Docs, Sheets and Wiki',
   'apps.summary.tool.figma': 'Browse components and export design assets',
   'apps.summary.tool.github': 'Review pull requests and track issues',
   'apps.summary.tool.gmail': 'Search, draft, and send email',

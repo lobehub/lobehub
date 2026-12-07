@@ -1,3 +1,4 @@
+import { getFeishuCliConnectionState } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -18,8 +19,9 @@ import {
   saveFeishuCliApp,
   saveFeishuCliUserTokens,
 } from '@/server/services/connector/feishuCli';
+import { removeByConnector } from '@/server/services/inboundWebhook/lifecycle';
 
-import { connectorWriteProcedure } from './procedures';
+import { connectorProcedure, connectorWriteProcedure } from './procedures';
 
 /**
  * Connecting the Feishu CLI connector, in two device-flow steps the client
@@ -34,12 +36,33 @@ import { connectorWriteProcedure } from './procedures';
  *    connector is `connected`.
  *
  * The connector is always personal, also when called from a workspace: Feishu
- * authorizes one person, and their runs use their own Feishu.
+ * authorizes one person, and their runs use their own Feishu. A workspace's
+ * `connector.list` / `connector.delete` never see a personal row, so the
+ * client reads and removes it through `feishuCliStatus` / `feishuCliDisconnect`.
  */
 const personalModel = (ctx: { serverDB: LobeChatDatabase; userId: string }) =>
   createFeishuCliConnectorModel(ctx.serverDB, ctx.userId);
 
 export const connectorFeishuCliRouter = router({
+  /** Disconnect: remove the personal row with the app secret and user tokens. */
+  feishuCliDisconnect: connectorWriteProcedure.mutation(async ({ ctx }) => {
+    const model = await personalModel(ctx);
+    const connector = await findFeishuCliConnector(model);
+    if (!connector) return;
+    await removeByConnector(ctx.serverDB, { userId: ctx.userId }, connector.id);
+    await model.delete(connector.id);
+  }),
+
+  /** The caller's personal Feishu connection, from personal and workspace scope alike. */
+  feishuCliStatus: connectorProcedure.query(async ({ ctx }) => {
+    const model = await personalModel(ctx);
+    const connector = await findFeishuCliConnector(model);
+    return {
+      connectorId: connector?.id ?? null,
+      state: getFeishuCliConnectionState(connector),
+    };
+  }),
+
   feishuCliAppBegin: connectorWriteProcedure.mutation(async () =>
     beginFeishuAppRegistration(
       { desc: 'Lets LobeHub agents use Feishu as you', name: 'LobeHub · {user}' },
