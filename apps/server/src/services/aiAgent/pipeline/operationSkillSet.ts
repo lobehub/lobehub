@@ -177,7 +177,9 @@ export const buildOperationSkillSet = async (
       identifier: s.identifier,
       name: s.name,
     }));
-    const skillModel = new AgentSkillModel(deps.db, deps.userId, deps.workspaceId);
+    // With the run's agent, the registry also returns the skills this agent
+    // owns (`ownerAgentId`); without it, the library alone.
+    const skillModel = new AgentSkillModel(deps.db, deps.userId, deps.workspaceId, resolvedAgentId);
     const { data: dbSkills } = await skillModel.findAll();
 
     // Only a topic selection requests a body up front. A saved (legacy)
@@ -193,15 +195,28 @@ export const buildOperationSkillSet = async (
           hasResources && s.resources
             ? `${s.content ?? ''}\n\n${resourcesTreePrompt(s.name, s.resources)}`
             : (s.content ?? undefined);
-        return [s.identifier, content] as const;
+        return [s.id, content] as const;
       }),
     );
-    const dbMetas = dbSkills.map((s) => ({
-      content: pinnedDbContent.get(s.identifier),
+    const toDbMeta = (s: (typeof dbSkills)[number]) => ({
+      content: pinnedDbContent.get(s.id),
       description: s.description ?? '',
       identifier: s.identifier,
       name: s.name,
-    }));
+    });
+
+    // Skills the agent owns belong to it: always listed for its own runs, like
+    // agent-document skills, with no per-agent opt-in. Library skills stay
+    // opt-in per agent (the `db` group). On a name both define, the agent's own
+    // skill wins — `activateSkill` resolves the name the same way
+    // (`AgentSkillModel.findByName`) — so the library one is not listed.
+    const ownedSkills = dbSkills.filter((s) => !!s.ownerAgentId);
+    const ownedNames = new Set(ownedSkills.map((s) => s.name.toLowerCase()));
+    const ownedIdentifiers = new Set(ownedSkills.map((s) => s.identifier));
+    const dbMetas = dbSkills
+      .filter((s) => !s.ownerAgentId && !ownedNames.has(s.name.toLowerCase()))
+      .map(toDbMeta);
+    const ownedSkillMetas = ownedSkills.map(toDbMeta);
 
     // Agent-document skill bundles surfaced as runtime skills via the shared
     // `getAgentSkills` source of truth (prefix + index-child resolution lives
@@ -209,17 +224,20 @@ export const buildOperationSkillSet = async (
     // prefixed (`agent-skills:<filename>`) so it can't collide with builtin
     // / DB skill names, and we re-use it as `name` so the prompt's
     // `<skill name="...">` line and the model's `activateSkill(name)` call
-    // carry the same value.
+    // carry the same value. A registry skill the agent owns uses the same
+    // identifier prefix; where both exist the registry row is the skill.
     const agentSkills = await deps.agentDocumentsService.getAgentSkills(resolvedAgentId);
-    const agentSkillMetas = agentSkills.map((skill) => ({
-      // `getAgentSkills` already resolves the bundle body, so pinned
-      // agent-document skills inject directly without an extra fetch; only
-      // attach it for the pinned subset to keep the payload lean.
-      content: injectedSkillIds.has(skill.identifier) ? skill.content : undefined,
-      description: skill.description,
-      identifier: skill.identifier,
-      name: skill.name,
-    }));
+    const agentSkillMetas = agentSkills
+      .filter((skill) => !ownedIdentifiers.has(skill.identifier))
+      .map((skill) => ({
+        // `getAgentSkills` already resolves the bundle body, so pinned
+        // agent-document skills inject directly without an extra fetch; only
+        // attach it for the pinned subset to keep the payload lean.
+        content: injectedSkillIds.has(skill.identifier) ? skill.content : undefined,
+        description: skill.description,
+        identifier: skill.identifier,
+        name: skill.name,
+      }));
 
     // The user's own skill library: listed to every run, and injected up front
     // when the agent pins one or the run names it in its plugins — a goal
@@ -312,9 +330,14 @@ export const buildOperationSkillSet = async (
     // load time.
     const shareAllowedSkillIds = shareGate
       ? filterSkillsByShareGate(
-          [...projectMetas, ...dbMetas, ...agentSkillMetas, ...userSkillMetas, ...builtinMetas].map(
-            (skill) => skill.identifier,
-          ),
+          [
+            ...projectMetas,
+            ...dbMetas,
+            ...ownedSkillMetas,
+            ...agentSkillMetas,
+            ...userSkillMetas,
+            ...builtinMetas,
+          ].map((skill) => skill.identifier),
           shareGate,
         )
       : undefined;
@@ -341,7 +364,7 @@ export const buildOperationSkillSet = async (
     // command execution is gated at the device tool layer.
     return assembleSkillPool(
       {
-        agentSkills: [...agentSkillMetas, ...userSkillMetas],
+        agentSkills: [...ownedSkillMetas, ...agentSkillMetas, ...userSkillMetas],
         builtin: builtinMetas,
         db: dbMetas,
         project: projectMetas,

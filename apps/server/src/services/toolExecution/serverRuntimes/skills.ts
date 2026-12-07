@@ -44,7 +44,7 @@ import {
 import { canonicalUserSkillIdentifier } from '@/server/services/userSkill';
 
 import { exportDeviceFile } from './exportDeviceFile';
-import { readSkillUserSettings } from './librarySkillGate';
+import { readSkillUserSettings, requiresLibraryOptIn, type SkillGateRow } from './librarySkillGate';
 import { pageSandboxWrapper, type SandboxWrapper } from './pageSandboxSync';
 import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
 import { createSandboxMarketService } from './sandboxMarket';
@@ -254,12 +254,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
    *
    * This runs on RESOLVED rows, not on the caller's argument, because
    * `activateSkill` / `readReference` take a model-supplied NAME: only the row
-   * carries the identifier the grant is written against.
+   * carries the identifier the grant is written against — and whether it is a
+   * library skill at all: a skill the run's agent owns needs no opt-in.
    */
-  private isSkillReachable = (identifier: string): boolean =>
-    !this.disabledSkillIds.has(identifier) &&
-    (this.isLibrarySkillEnabled?.(identifier) ?? true) &&
-    (this.isSkillGranted?.(identifier) ?? true);
+  private isSkillReachable = (skill: SkillGateRow): boolean =>
+    !this.disabledSkillIds.has(skill.identifier) &&
+    (!requiresLibraryOptIn(skill) || (this.isLibrarySkillEnabled?.(skill.identifier) ?? true)) &&
+    (this.isSkillGranted?.(skill.identifier) ?? true);
 
   findAll = async (): Promise<{ data: SkillListItem[]; total: number }> => {
     const result = await this.skillModel.findAll();
@@ -272,18 +273,18 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // is not just an internal lookup: `activateSkill` echoes it back in its
     // not-found message ("Available skills: ..."), handing every name and
     // description to the model.
-    const data = result.data.filter((skill) => this.isSkillReachable(skill.identifier));
+    const data = result.data.filter((skill) => this.isSkillReachable(skill));
     return { data, total: data.length };
   };
 
   findById = async (id: string): Promise<SkillItem | undefined> => {
     const skill = await this.skillModel.findById(id);
-    return skill && this.isSkillReachable(skill.identifier) ? skill : undefined;
+    return skill && this.isSkillReachable(skill) ? skill : undefined;
   };
 
   findByName = async (name: string): Promise<SkillItem | undefined> => {
     const skill = await this.skillModel.findByName(name);
-    return skill && this.isSkillReachable(skill.identifier) ? skill : undefined;
+    return skill && this.isSkillReachable(skill) ? skill : undefined;
   };
 
   private resolveWorkspaceId = async (): Promise<string | undefined> => {
@@ -919,7 +920,13 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       workspaceId,
     } = activation;
 
-    const skillModel = new AgentSkillModel(context.serverDB, context.userId, workspaceId);
+    // With the run's agent, so the skills it owns resolve by name / id too.
+    const skillModel = new AgentSkillModel(
+      context.serverDB,
+      context.userId,
+      workspaceId,
+      context.agentId,
+    );
     const resourceService = new SkillResourceService(context.serverDB, context.userId, workspaceId);
     /**
      * `workspaceId` decides which sandbox session this runtime reaches: the
