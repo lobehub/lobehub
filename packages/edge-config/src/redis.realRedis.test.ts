@@ -22,16 +22,6 @@ const env = vi.hoisted(() => ({
 vi.mock('@/envs/app', () => ({ appEnv: env }));
 vi.mock('@/envs/redis', () => ({ redisEnv: env }));
 
-/** How long `work` takes to reject, and its error. */
-const timedRejection = async (work: Promise<unknown>) => {
-  const startedAt = performance.now();
-  const error = await work.then(
-    () => undefined,
-    (reason: unknown) => reason,
-  );
-  return { error, ms: performance.now() - startedAt };
-};
-
 describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
   let raw: IORedis;
 
@@ -85,32 +75,34 @@ describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'));
   });
 
-  it('throws within the timeout on a wrong password', async () => {
+  // Failure paths assert the outcome only; the timeout settings that bound them are
+  // covered deterministically in index.test.ts.
+  it('throws on a wrong password', async () => {
     const wrong = new URL(url!);
     wrong.username = 'default';
     wrong.password = 'definitely-wrong';
     env.INTERNAL_REDIS_URL = wrong.toString();
 
-    const { error, ms } = await timedRejection(new EdgeConfig().getValue('billboards'));
-    expect(error).toBeInstanceOf(Error);
-    expect(ms).toBeLessThan(2500);
+    await expect(new EdgeConfig().getValue('billboards')).rejects.toThrow(
+      'Edge Config Redis read failed',
+    );
     expect(console.warn).toHaveBeenCalled();
   });
 
-  it('throws at once when nothing listens on the port', async () => {
+  it('throws when nothing listens on the port', async () => {
     env.INTERNAL_REDIS_URL = 'redis://127.0.0.1:1';
 
-    const { error, ms } = await timedRejection(new EdgeConfig().getAgentRestrictions());
-    expect(error).toBeInstanceOf(Error);
-    expect(ms).toBeLessThan(2500);
+    await expect(new EdgeConfig().getAgentRestrictions()).rejects.toThrow(
+      'Edge Config Redis read failed',
+    );
   });
 
-  it('throws within the connect timeout when the host never answers', async () => {
-    // A non-routable address: the TCP handshake is never answered.
+  it('throws when the host never answers', async () => {
+    // A non-routable address: the TCP handshake is never answered, so the connect timeout ends it.
     env.INTERNAL_REDIS_URL = 'redis://10.255.255.1:6379';
 
-    const { error, ms } = await timedRejection(new EdgeConfig().getValue('billboards'));
-    expect(error).toBeInstanceOf(Error);
-    expect(ms).toBeLessThan(2500);
+    await expect(new EdgeConfig().getValue('billboards')).rejects.toThrow(
+      'Edge Config Redis read failed',
+    );
   });
 });
