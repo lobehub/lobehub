@@ -2129,7 +2129,7 @@ describe('GeneralChatAgent', () => {
       })) as any;
 
     it.each([true, false])(
-      'calls the LLM with older attachments previewed (compression enabled: %s)',
+      'calls the LLM with every attachment previewed (compression enabled: %s)',
       async (enabled) => {
         const agent = new GeneralChatAgent({
           agentConfig: { maxSteps: 100 },
@@ -2145,7 +2145,7 @@ describe('GeneralChatAgent', () => {
         )) as any;
 
         expect(result.type).toBe('call_llm');
-        expect(result.payload.attachmentPreviewFileIds.sort()).toEqual(['file-mid', 'file-old']);
+        expect(result.payload.attachmentPreviewFileIds).toHaveLength(3);
       },
     );
 
@@ -2153,7 +2153,7 @@ describe('GeneralChatAgent', () => {
       const agent = new GeneralChatAgent({
         agentConfig: { maxSteps: 100 },
         // Each paper is ~20k tokens; after compression the 0.65 recompression
-        // ratio leaves ~31k raw tokens, room for one of the two new papers.
+        // ratio leaves ~31k raw tokens, not enough for both new papers.
         compressionConfig: { enabled: true, maxWindowToken: 60_000 },
         modelRuntimeConfig: mockModelRuntimeConfig,
         operationId: 'test-session',
@@ -2174,7 +2174,7 @@ describe('GeneralChatAgent', () => {
       )) as any;
 
       expect(result.type).toBe('call_llm');
-      expect(result.payload.attachmentPreviewFileIds).toEqual(['file-new-2']);
+      expect(result.payload.attachmentPreviewFileIds.sort()).toEqual(['file-new', 'file-new-2']);
     });
   });
 

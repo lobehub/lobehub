@@ -1058,7 +1058,7 @@ export default {
   'heteroAgent.executionTarget.unselected': 'Not selected',
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
-  'heteroAgent.executionTarget.auto': 'Auto',
+  'heteroAgent.executionTarget.auto': 'Auto-select device',
   'heteroAgent.executionTarget.autoAgentPicks': 'Auto · Agent picks',
   'heteroAgent.executionTarget.autoDesc':
     'Use an online device automatically, picking one when several are available',
@@ -1083,7 +1083,7 @@ export default {
   'heteroAgent.executionTarget.localSandboxUnavailable': 'Not available on this device: {{reason}}',
   'heteroAgent.executionTarget.manage': 'Manage',
   'heteroAgent.executionTarget.noDevices':
-    'No other devices yet. Run `lh connect` on another computer to add one.',
+    'No other devices yet. Run lh connect on another computer to add one.',
   'heteroAgent.executionTarget.noWorkspaceDevices':
     'No workspace devices yet. Run `{{cmd}}` on a machine to enroll it for every member.',
   'heteroAgent.executionTarget.none': 'No device',

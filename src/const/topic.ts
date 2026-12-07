@@ -9,6 +9,8 @@
  * `GoalSupervision` marks the conversation a goal's supervising agent plans in
  * (and the recovery supervisor's); it is read from the goal page's supervision
  * panel, not from the agent's chat history.
+ * `Onboarding` marks the personal onboarding metadata carrier topic used by
+ * Understanding and task recommendations; it never holds user chat history.
  * `Channel` marks an agent's execution context for a Channel conversation;
  * its messages are surfaced through the Channel UI.
  * `Webhook` marks a topic a generic inbound webhook call started. Unlike the
@@ -21,15 +23,16 @@ export const TopicTrigger = {
   Document: 'document',
   Eval: 'eval',
   GoalSupervision: 'goal_supervision',
+  Onboarding: 'onboarding',
   RunTask: 'task',
   Webhook: 'webhook',
 } as const;
 
 /**
  * Triggers to exclude from the main chat sidebar so system-owned topics
- * (channel runs, cron jobs, evals, task runs, doc chats, goal supervision)
- * don't pollute the user's main history. Webhook topics are deliberately not
- * listed: they show in the sidebar with a webhook icon.
+ * (channel runs, cron jobs, evals, onboarding metadata, task runs, doc chats,
+ * goal supervision) don't pollute the user's main history. Webhook topics are
+ * deliberately not listed: they show in the sidebar with a webhook icon.
  */
 export const MAIN_SIDEBAR_EXCLUDE_TRIGGERS: string[] = [
   TopicTrigger.Channel,
@@ -37,13 +40,14 @@ export const MAIN_SIDEBAR_EXCLUDE_TRIGGERS: string[] = [
   TopicTrigger.Document,
   TopicTrigger.Eval,
   TopicTrigger.GoalSupervision,
+  TopicTrigger.Onboarding,
   TopicTrigger.RunTask,
 ];
 
 /**
  * Sources the agent sidebar can narrow its topic list by. A topic's source is
  * its `trigger`, with untagged / interactive topics (`null`, `chat`,
- * onboarding, share-link chats, …) all counting as `chat`.
+ * share-link chats, …) all counting as `chat`.
  */
 export type SidebarTopicSource = 'chat' | 'bot' | 'webhook' | 'api' | 'task' | 'eval';
 
@@ -62,13 +66,14 @@ export const DEFAULT_SIDEBAR_TOPIC_SOURCES: SidebarTopicSource[] = ['chat', 'bot
 /**
  * Triggers that never show in the agent sidebar whatever sources are picked:
  * they have a home of their own (Channel UI, document panel, goal page,
- * scheduled-task page).
+ * onboarding metadata, scheduled-task page).
  */
 export const SIDEBAR_HIDDEN_TRIGGERS: string[] = [
   TopicTrigger.Channel,
   TopicTrigger.Cron,
   TopicTrigger.Document,
   TopicTrigger.GoalSupervision,
+  TopicTrigger.Onboarding,
 ];
 
 /** Selectable sources that map one-to-one to a `topic.trigger` value. */

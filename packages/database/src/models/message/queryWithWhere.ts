@@ -12,7 +12,7 @@ import {
   runTimedSinkStage as runTimedStage,
 } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
-import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, lt, or } from 'drizzle-orm';
 
 import { messagePlugins, messages, messageTranslates, messageTTS, users } from '../../schemas';
 import {
@@ -67,6 +67,7 @@ export class MessagePageQueries extends MessageScope {
       pageSize = 1000,
       postProcessUrl,
       skipCompressedMembers,
+      stableHeadChunkSize,
       skipWorks,
       topicId,
       timing,
@@ -92,6 +93,35 @@ export class MessagePageQueries extends MessageScope {
           and(eq(messages.createdAt, before.createdAt), lt(messages.id, before.id)),
         )
       : undefined;
+
+    const pageCondition = and(
+      scope,
+      // Filter out messages that belong to MessageGroups
+      isNull(messages.messageGroupId),
+      where,
+      beforeCondition,
+    );
+
+    // Stable-head window (see `QueryMessageParams.stableHeadChunkSize`): drop the
+    // oldest rows in whole chunks, so the window's first row only moves once the
+    // conversation has grown by a full chunk instead of with every new round.
+    let limit = pageSize;
+    if (stableHeadChunkSize && current === 0 && !before) {
+      if (stableHeadChunkSize >= pageSize) {
+        throw new RangeError(
+          `stableHeadChunkSize (${stableHeadChunkSize}) must be below pageSize (${pageSize})`,
+        );
+      }
+      const [{ total }] = await runTimedStage(
+        timing,
+        'db.message.queryWithWhere.stableHeadCount',
+        () => this.db.select({ total: count() }).from(messages).where(pageCondition),
+        { pageSize, stableHeadChunkSize },
+      );
+      if (total > pageSize) {
+        limit = total - Math.ceil((total - pageSize) / stableHeadChunkSize) * stableHeadChunkSize;
+      }
+    }
 
     // 1. get basic messages with joins, excluding messages that belong to MessageGroups
     const result = await runTimedStage(
@@ -162,15 +192,7 @@ export class MessagePageQueries extends MessageScope {
             ttsVoice: messageTTS.voice,
           })
           .from(messages)
-          .where(
-            and(
-              scope,
-              // Filter out messages that belong to MessageGroups
-              isNull(messages.messageGroupId),
-              where,
-              beforeCondition,
-            ),
-          )
+          .where(pageCondition)
           .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
           .leftJoin(messageTranslates, eq(messageTranslates.id, messages.id))
           .leftJoin(messageTTS, eq(messageTTS.id, messages.id))
@@ -184,9 +206,9 @@ export class MessagePageQueries extends MessageScope {
           // ascending immediately below, so every downstream consumer is
           // unaffected; only *which* rows are fetched changed. See.
           .orderBy(desc(messages.createdAt), desc(messages.id))
-          .limit(pageSize)
+          .limit(limit)
           .offset(offset),
-      { current, pageSize },
+      { current, limit, pageSize },
     );
     logTiming(timing, 'db.message.queryWithWhere.baseSelect:rows', { rowCount: result.length });
 
@@ -195,7 +217,7 @@ export class MessagePageQueries extends MessageScope {
     // behaves exactly as before the newest-first fetch above.
     result.reverse();
 
-    // When the newest page is truncated (it filled `pageSize`), its oldest rows
+    // When the newest page is truncated (it filled its limit), its oldest rows
     // may sit mid-round. The renderer roots a slice at a single parent, so a slice
     // cut inside a round can strand sibling chains and drop them from the screen.
     // Align the lower boundary to a round start — a mainline `user` message — so
@@ -210,7 +232,7 @@ export class MessagePageQueries extends MessageScope {
     // offset-exact: rows dropped from one page reappear at the TOP of the next
     // `before` page (its cursor is the trimmed page's oldest kept row), so the
     // round-cursor walk loses nothing by construction.
-    if (topicId && (current === 0 || before) && result.length >= pageSize) {
+    if (topicId && (current === 0 || before) && result.length >= limit) {
       const firstRoundStart = result.findIndex((message) => message.role === 'user');
       if (firstRoundStart > 0) result.splice(0, firstRoundStart);
     }

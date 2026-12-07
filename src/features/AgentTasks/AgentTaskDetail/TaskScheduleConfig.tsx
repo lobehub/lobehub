@@ -409,7 +409,11 @@ const TaskScheduleConfig = memo(function TaskScheduleConfig({
       trigger="click"
     >
       {children ? (
-        <div title={canEditTask ? undefined : reason} onClick={handleTriggerClick}>
+        <div
+          role={'presentation'}
+          title={canEditTask ? undefined : reason}
+          onClick={handleTriggerClick}
+        >
           {children}
         </div>
       ) : (

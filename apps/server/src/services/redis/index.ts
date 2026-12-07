@@ -12,6 +12,7 @@ import { channelWatch } from './channelWatch';
 import { connectorOAuth } from './connectorOAuth';
 import { contextReplay } from './contextReplay';
 import { deviceSystemInfo } from './deviceSystemInfo';
+import { edgeConfig } from './edgeConfig';
 import { ephemeralSandbox } from './ephemeralSandbox';
 import { gitHubRefs } from './gitHubRefs';
 import { heteroControl } from './heteroControl';
@@ -48,6 +49,7 @@ export const redisService = {
   connectorOAuth,
   contextReplay,
   deviceSystemInfo,
+  edgeConfig,
   ephemeralSandbox,
   gitHubRefs,
   heteroControl,

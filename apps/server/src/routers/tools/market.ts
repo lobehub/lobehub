@@ -28,6 +28,7 @@ import {
 } from '@/server/services/mcp/contentProcessor';
 import { redisService } from '@/server/services/redis';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import { readSandboxCommandStatus } from '@/server/services/sandbox/commandStatus';
 import {
   type EphemeralSandboxFilesResult,
   EphemeralSandboxListError,
@@ -510,6 +511,15 @@ export const marketRouter = router({
   execInSandbox: marketToolWriteProcedure
     .input(execInSandboxSchema)
     .mutation(({ input, ctx }) => execInSandboxHandler({ ctx, input })),
+
+  getSandboxCommandStatus: marketToolProcedure
+    .input(z.object({ commandId: z.string(), topicId: z.string() }))
+    .mutation(async ({ input, ctx }) =>
+      readSandboxCommandStatus(
+        await createTopicSandboxService(ctx, input.topicId, { activity: 'viewer' }),
+        input.commandId,
+      ),
+    ),
 
   // ============================== LobeHub Skill ==============================
   /**

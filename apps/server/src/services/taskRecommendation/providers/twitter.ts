@@ -1,15 +1,26 @@
 import { ConnectorDataError } from '@lobechat/connector-data';
-import type { TwitterPost } from '@lobechat/connector-data/twitter';
+import type { TwitterPost, TwitterProfile } from '@lobechat/connector-data/twitter';
 import { DEFAULT_ONBOARDING_TASK_RECOMMENDATION_PROMPT_CONFIG } from '@lobechat/prompts';
 import type { OnboardingTaskSource } from '@lobechat/types';
 
 import type { TwitterTaskRecommendationProviderConfig } from '../config';
 import type { TaskRecommendationProvider } from '../types';
 
-interface TwitterSignal {
+interface TwitterPostSignal {
   kind: 'authored_post' | 'mention';
   post: TwitterPost;
 }
+
+type TwitterSignal =
+  | TwitterPostSignal
+  | {
+      kind: 'profile_overview';
+      profile: Pick<TwitterProfile, 'description' | 'name' | 'sourceUrl' | 'username'>;
+    };
+
+const PROFILE_FALLBACK_PRINCIPLES = [
+  'No authored posts or public mentions were returned in the bounded 7-day search window. Return exactly one read-only onboarding task grounded in the supplied profile URL (for example, preparing a private content topic brief or industry watch checklist tailored to the profile bio and display name) without claiming unverified recent posts or performing any X action.',
+] as const;
 
 /**
  * Creates the independent X task recommendation collector.
@@ -65,36 +76,51 @@ export const createTwitterTaskRecommendationProvider = (
           ]
         : [],
     );
-    const candidates = settled.flatMap((result, index): TwitterSignal[] =>
+    const candidates = settled.flatMap((result, index): TwitterPostSignal[] =>
       result.status === 'fulfilled'
         ? result.value.map((post) => ({ kind: searches[index].kind, post }))
         : [],
     );
-    const signals = [
+    const postSignals = [
       ...new Map(candidates.map((signal) => [signal.post.id, signal])).values(),
     ].slice(0, config.maxSignals);
-    const sources = [
-      ...new Map(
-        signals.map(({ post }) => [
-          post.sourceUrl,
+    const hasFulfilledSearch = settled.some(({ status }) => status === 'fulfilled');
+    const usedProfileFallback =
+      postSignals.length === 0 && hasFulfilledSearch && Boolean(profile.sourceUrl);
+    const profileSnapshot = {
+      description: profile.description,
+      name: profile.name,
+      sourceUrl: profile.sourceUrl,
+      username: profile.username,
+    };
+    const signals: TwitterSignal[] = usedProfileFallback
+      ? [{ kind: 'profile_overview', profile: profileSnapshot }]
+      : postSignals;
+    const sources: OnboardingTaskSource[] = usedProfileFallback
+      ? [
           {
-            title: post.text.replaceAll(/\s+/g, ' ').slice(0, 160),
+            title: `@${profile.username}`.slice(0, 160),
             type: 'twitter',
-            url: post.sourceUrl,
-          } satisfies OnboardingTaskSource,
-        ]),
-      ).values(),
-    ];
+            url: profile.sourceUrl,
+          },
+        ]
+      : [
+          ...new Map(
+            postSignals.map(({ post }) => [
+              post.sourceUrl,
+              {
+                title: post.text.replaceAll(/\s+/g, ' ').slice(0, 160),
+                type: 'twitter',
+                url: post.sourceUrl,
+              } satisfies OnboardingTaskSource,
+            ]),
+          ).values(),
+        ];
 
     return {
       context: JSON.stringify(
         {
-          profile: {
-            description: profile.description,
-            name: profile.name,
-            sourceUrl: profile.sourceUrl,
-            username: profile.username,
-          },
+          profile: profileSnapshot,
           provider: 'twitter',
           recentSearchWindowDays: 7,
           signals,
@@ -108,6 +134,9 @@ export const createTwitterTaskRecommendationProvider = (
         failedCount: errors.length,
         succeededCount: 1 + settled.filter(({ status }) => status === 'fulfilled').length,
       },
+      ...(usedProfileFallback
+        ? { promptPrinciples: PROFILE_FALLBACK_PRINCIPLES, recommendationLimit: 1 }
+        : {}),
       signalCount: signals.length,
       sources,
     };

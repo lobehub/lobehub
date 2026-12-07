@@ -11,6 +11,7 @@ import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { HookDispatcher } from '@/server/services/agentRuntime/hooks';
 
 import * as ClientToolDispatch from '../dispatchClientTool';
+import { RUNTIME_HISTORY_WINDOW } from '../historyWindow';
 import { createRuntimeExecutors, type RuntimeExecutorContext } from '../RuntimeExecutors';
 import type { StreamEvent } from '../StreamEventManager';
 import { VISIBLE_OUTPUT_END_PUBLISHED_STEP_INDEX_METADATA_KEY } from '../visibleOutputEnd';
@@ -4200,9 +4201,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Should query messages from database with agentId, threadId, and topicId
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-123',
           threadId: 'thread-123',
           topicId: 'topic-123',
@@ -4210,7 +4211,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         expect.any(Object),
       );
 
-      // Messages should be refreshed from database (4 messages from mock)
       expect(result.newState.messages).toHaveLength(4);
     });
 
@@ -4426,9 +4426,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       await executors.call_tools_batch!(instruction, state);
 
-      // Should query messages with agentId, threadId, and topicId from state.metadata
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-abc',
           threadId: 'thread-xyz',
           topicId: 'topic-abc-123',
@@ -4548,9 +4548,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Verify agentId is passed in the query
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-123',
           threadId: 'thread-123',
           topicId: undefined,

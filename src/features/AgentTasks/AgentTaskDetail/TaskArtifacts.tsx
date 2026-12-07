@@ -129,6 +129,7 @@ const ArtifactCard = memo<{ divided: boolean; node: TaskDetailWorkspaceNode }>(
         {node.createdAt && <Time date={node.createdAt} />}
         <DropdownMenu items={menuItems}>
           <ActionIcon
+            aria-label={t('taskDetail.artifactMenu.delete')}
             icon={MoreHorizontal}
             size="small"
             onClick={(e) => {

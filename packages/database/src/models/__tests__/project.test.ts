@@ -200,7 +200,9 @@ describe('ProjectModel', () => {
       .set({ coordinatorAgentId: inbox.id })
       .where(eq(projects.id, project.id));
 
-    expect(await repo.delete(project.id)).toEqual(expect.objectContaining({ id: project.id }));
+    expect((await repo.delete(project.id))?.project).toEqual(
+      expect.objectContaining({ id: project.id }),
+    );
     expect(await serverDB.select().from(agents).where(eq(agents.id, inbox.id))).toHaveLength(1);
   });
 
@@ -221,7 +223,9 @@ describe('ProjectModel', () => {
     expect(await model.resolveCoordinatorAgents([cleared])).toEqual([
       expect.objectContaining({ coordinatorAgentId: inbox?.id, id: project.id }),
     ]);
-    expect(await repo.delete(project.id)).toEqual(expect.objectContaining({ id: project.id }));
+    expect((await repo.delete(project.id))?.project).toEqual(
+      expect.objectContaining({ id: project.id }),
+    );
   });
 
   it('tells whether replacing a main agent retires it', async () => {
@@ -332,7 +336,9 @@ describe('ProjectModel', () => {
 
     const updated = await model.update(project.id, { name: 'Apollo 2' });
     expect(updated?.name).toBe('Apollo 2');
-    expect(await repo.delete(project.id)).toEqual(expect.objectContaining({ id: project.id }));
+    expect((await repo.delete(project.id))?.project).toEqual(
+      expect.objectContaining({ id: project.id }),
+    );
     expect(await model.findById(project.id)).toBeNull();
     // The main agent is an ordinary agent and stays with the user.
     expect(

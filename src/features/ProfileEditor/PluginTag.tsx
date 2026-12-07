@@ -1,7 +1,7 @@
 'use client';
 
 import type { ComposioAppType, LobehubSkillProviderType } from '@lobechat/const';
-import { resolveConnectorCatalogItem } from '@lobechat/const';
+import { getCliConnectorById, resolveConnectorCatalogItem } from '@lobechat/const';
 import {
   ActionIcon,
   Avatar,
@@ -301,6 +301,23 @@ const PluginTag = memo<PluginTagProps>(
         };
       }
 
+      // A CLI connector (Feishu): a connected app like GitHub, run through its CLI
+      const cliConnector = getCliConnectorById(identifier);
+      if (cliConnector) {
+        return {
+          availableInWeb: true,
+          avatar: cliConnector.icon,
+          description: t(`tools.cliConnectors.${identifier}.description` as any, {
+            defaultValue: cliConnector.description,
+          }),
+          isInstalled: true,
+          title: t(`tools.cliConnectors.${identifier}.title` as any, {
+            defaultValue: cliConnector.label,
+          }),
+          type: 'cli-connector' as const,
+        };
+      }
+
       // Check if it's a custom connector
       const customConnector = customConnectors.find((c) => c.identifier === identifier);
       if (customConnector) {
@@ -457,7 +474,11 @@ const PluginTag = memo<PluginTagProps>(
       }
 
       // Builtin type has avatar
-      if (meta.type === 'builtin' && 'avatar' in meta && meta.avatar) {
+      if (
+        (meta.type === 'builtin' || meta.type === 'cli-connector') &&
+        'avatar' in meta &&
+        meta.avatar
+      ) {
         return <Avatar avatar={meta.avatar} shape={'square'} size={16} style={{ flexShrink: 0 }} />;
       }
 

@@ -3,27 +3,37 @@
 import type { DeviceScope, DeviceVisibility } from '@lobechat/types';
 import { memo } from 'react';
 
+export type ManagedDeviceCreateSurface = 'agent_env' | 'chat_switcher' | 'device_list';
+
 export interface ManagedDeviceCreateEntryProps {
+  /** Initial display name when creating from a named context (such as an agent). */
+  defaultName?: string;
+  /** Runs right before opening the create or unlock flow (for example, closing a host menu). */
+  onBeforeOpen?: () => void;
+  /** Called once a device is created, for callers that immediately bind it. */
+  onCreated?: (device: { deviceId: string; friendlyName: string | null }) => void;
   /**
-   * Where the device list renders the entry:
+   * Where the surface renders the entry:
    * - `empty`: primary showcase in the empty state
-   * - `banner`: showcase after a list of self-connected devices
-   * - `card`: create / upgrade card after the devices when the list includes a cloud device
-   * - `toolbar`: action button in the page toolbar
+   * - `banner`: standalone showcase banner below a device list
+   * - `card`: in-grid create / unlock card alongside listed devices
+   * - `menu`: compact card inside an execution-target picker menu
+   * - `toolbar`: action button in a toolbar
    */
-  placement: 'banner' | 'card' | 'empty' | 'toolbar';
-  /** Which device pool the list manages. */
+  placement: 'banner' | 'card' | 'empty' | 'menu' | 'toolbar';
+  /** Which device pool the surface manages. */
   scope: DeviceScope;
   /** Compact control sizing forwarded from the toolbar. */
   size?: 'small';
-  /** Workspace scope only: the visibility tab the list is filtered to. */
+  /** Which surface mounts this entry. */
+  surface?: ManagedDeviceCreateSurface;
+  /** Workspace scope only: the visibility pool the created device joins. */
   visibility?: DeviceVisibility;
 }
 
 /**
- * An entry for creating or unlocking a managed cloud device, rendered by the
- * device list at the slot given by `placement`. The list renders it only while
- * the `managed_cloud_device` flag is on for the user.
+ * An entry for creating or unlocking a managed cloud device, rendered at the
+ * slot given by `placement` while the `managed_cloud_device` flag is on.
  *
  * Nothing in the open-source build: it has no managed device provider.
  * Downstream builds override this module through their own `@/business/...`

@@ -15,6 +15,7 @@ import {
   runtimeManagedToolIds,
 } from '@lobechat/builtin-tools';
 import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
+import { isOptInCustomPlugin } from '@lobechat/const';
 import type {
   AgentGroupConfig,
   LobeToolManifest,
@@ -383,7 +384,7 @@ export const discoverTools = async (
         !boundConnectorIds.has(p.identifier) &&
         !disabledPluginIdSet.has(p.identifier) &&
         isConnectorOn(p.identifier) &&
-        (p.type !== 'customPlugin' || isOptInConnectorOn(p.identifier)) &&
+        (!isOptInCustomPlugin(p, agentConfig.createdAt) || isOptInConnectorOn(p.identifier)) &&
         (!shareGrantedExtensionIds || shareGrantedExtensionIds.has(p.identifier)),
     );
     log(

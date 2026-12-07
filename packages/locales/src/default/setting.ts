@@ -908,9 +908,23 @@ export default {
   'devices.channel.connected': 'Connected {{time}}',
   'devices.channel.unknown': 'Unknown client',
   'devices.currentBadge': 'This device',
+  'devices.activity.boundAgents.bindExisting': 'Bind existing agent',
+  'devices.activity.boundAgents.createNew': 'New agent',
   'devices.activity.boundAgents.empty': 'No agents are set to run on this device',
   'devices.activity.boundAgents.open': 'Open agent',
   'devices.activity.boundAgents.title': 'Bound agents',
+  'devices.bindAgent.empty':
+    'No agents available to bind yet. Create a new agent to run on this device.',
+  'devices.bindAgent.heteroHint':
+    'External CLI agents open on their execution environment page so you can verify or install the CLI on this device.',
+  'devices.bindAgent.label': 'Bind to an existing agent',
+  'devices.bindAgent.modalDesc':
+    'Choose an agent to run its commands and file tools on "{{device}}".',
+  'devices.bindAgent.modalTitle': 'Bind agent to device',
+  'devices.bindAgent.placeholder': 'Select an agent',
+  'devices.bindAgent.submit': 'Bind & chat',
+  'devices.bindAgent.submitConfigure': 'Bind & configure',
+  'devices.bindAgent.success': 'Bound "{{name}}" to this device',
   'devices.activity.error': "Couldn't load this device's activity",
   'devices.activity.loading': 'Loading…',
   'devices.activity.runningTopics.empty': 'Nothing is running on this device right now',
@@ -969,8 +983,15 @@ export default {
   'devices.card.cpuUsage': 'CPU usage',
   'devices.card.diskUsage': 'Disk usage',
   'devices.card.hostname': 'Hostname',
+  'devices.card.idle': 'Idle',
   'devices.card.memoryUsage': 'Memory usage',
+  'devices.card.offlineDesc':
+    'Tasks cannot run on this device while offline. Open the desktop app or run the CLI to reconnect.',
+  'devices.card.offlineTitle': 'Device offline',
   'devices.card.runningTopics': 'Running topics',
+  'devices.card.sleepingDesc':
+    'Wakes automatically when a new task starts without consuming runtime while asleep.',
+  'devices.card.sleepingTitle': 'Sleeping while idle',
   'devices.card.workingDir': 'Working directory',
   'devices.connectWizard.button': 'Connect device',
   'devices.connectWizard.cli.connectDesc':
@@ -1082,7 +1103,7 @@ export default {
   'devices.search.placeholder': 'Search name or hostname',
   'devices.sections.cloud': 'Cloud machines',
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
-  'devices.sections.own': 'Your devices',
+  'devices.sections.own': 'Self-hosted servers',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.confirm': 'Share',
@@ -1537,6 +1558,7 @@ export default {
   'settingAgent.tools.remove': 'Remove from this agent',
   'settingAgent.tools.type.builtin': 'Built-in tool',
   'settingAgent.tools.type.composio': 'Connected app',
+  'settingAgent.tools.type.cli-connector': 'Connected app',
   'settingAgent.tools.type.custom-connector': 'Custom connector',
   'settingAgent.tools.type.lobehub-skill': 'Connected app',
   'settingAgent.tools.type.plugin': 'Connector',
@@ -1678,6 +1700,8 @@ export default {
   'settingAgent.device.local.desc': 'Uses the files and tools on this computer.',
   'settingAgent.device.none.title': 'No device',
   'settingAgent.device.none.desc': 'Chat only: no files, no commands.',
+  'settingAgent.device.preboundDesc':
+    'The new agent will run its files and commands on this device.',
   'settingAgent.modelPolicy.fixedTip':
     'The model is fixed in Agent profile and cannot be switched while chatting.',
   'settingAgent.modelPolicy.title': 'Model',
@@ -4730,6 +4754,18 @@ When I am ___, I need ___
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',
   'tools.builtins.lobe-activator.title': 'Tools & skills activator',
+  'tools.cliConnectors.feishu.title': 'Feishu',
+  'tools.cliConnectors.feishu.description':
+    'Read and edit Feishu Base, Docs, Sheets and Wiki as you, through lark-cli in the cloud sandbox',
+  'tools.builtins.lobe-a2ui.title': 'Cards',
+  'tools.builtins.lobe-a2ui.description':
+    'Answer with visual cards: reports, comparisons, schedules, charts, tables and forms',
+  'tools.builtins.lobe-work.title': 'Works',
+  'tools.builtins.lobe-work.description':
+    'Show what you produced as a Work card under your reply, such as an image collection or a published link',
+  'tools.builtins.lobe-webhook.title': 'Webhooks',
+  'tools.builtins.lobe-webhook.description':
+    'Manage the custom webhooks of this agent: create a URL other systems call to run it, then test, pause or delete it',
   'tools.builtins.lobe-agent-builder.description':
     'Configure agent metadata, model settings, plugins, and the system prompt',
   'tools.builtins.lobe-agent-builder.title': 'Agent builder',
@@ -5972,6 +6008,8 @@ When I am ___, I need ___
   'market.skills.github.update': 'Update ({{count}})',
   'market.skills.github.updateFailed': "Couldn't update. Try again later.",
   'market.skills.github.updateOne': 'Update',
+  'market.skills.import.archive': 'Import local archive',
+  'market.skills.import.url': 'Import from link',
   'market.skills.install': 'Install',
   'market.skills.installFailed': "Couldn't install. Try again later.",
   'market.skills.installed': 'Installed',

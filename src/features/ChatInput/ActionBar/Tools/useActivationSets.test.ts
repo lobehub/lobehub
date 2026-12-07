@@ -52,6 +52,17 @@ describe('resolveActivationSets', () => {
     expect(disabledIdSet.has('lobe-image-generation')).toBe(false);
   });
 
+  it('switches Feishu (a CLI connector) like a connected app: on in agent mode, off in chat', () => {
+    expect(resolve([]).disabledIdSet.has('feishu')).toBe(false);
+    expect(resolve([{ identifier: 'feishu', mode: 'disabled' }]).disabledIdSet.has('feishu')).toBe(
+      true,
+    );
+    expect(resolve([], false).disabledIdSet.has('feishu')).toBe(true);
+    expect(
+      resolve([{ identifier: 'feishu', mode: 'auto' }], false).disabledIdSet.has('feishu'),
+    ).toBe(false);
+  });
+
   it('keeps an explicitly disabled connector under Disabled', () => {
     const { disabledIdSet } = resolve([{ identifier: 'slack', mode: 'disabled' }]);
 

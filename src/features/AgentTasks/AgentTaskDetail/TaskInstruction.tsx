@@ -33,7 +33,8 @@ const taskLockClient: EditLockClient = {
 const INSTRUCTION_MAX_HEIGHT = 320;
 
 const INSTRUCTION_TEXT_STYLE = {
-  '--common-font-size': densityVars.pageTitleFontSize,
+  '--common-font-size': densityVars.fontSize,
+  '--lobe-markdown-header-multiple': 0.35,
 } as CSSProperties;
 
 const TaskInstruction = memo(() => {
@@ -124,7 +125,7 @@ const TaskInstruction = memo(() => {
   const showAttach = !overflowing || expanded;
 
   return (
-    <Flexbox gap={4}>
+    <Flexbox gap={8}>
       <TaskSectionHeader
         icon={AlignLeftIcon}
         title={t('taskDetail.instruction')}

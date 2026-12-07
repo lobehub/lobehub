@@ -447,6 +447,7 @@ export class HeteroToolBridge {
     });
     const optedInIds = getOptedInPluginIds(policy?.plugins ?? undefined);
     return {
+      agentCreatedAt: policy?.createdAt,
       chatConfig,
       disabledIds: new Set([
         ...getFeatureDisabledToolIds(featureFlags),
@@ -571,7 +572,7 @@ export class HeteroToolBridge {
     this.connectorCatalog ??= (async () => {
       const ctx = await this.connectorContext();
       if (!(await ctx.agentModel.existsById(this.run.agentId))) return [];
-      const [rows, allowed, mcpApps, { optedInIds }] = await Promise.all([
+      const [rows, allowed, mcpApps, { agentCreatedAt, optedInIds }] = await Promise.all([
         ctx.connectorModel.resolveToolSets({
           agentId: this.run.agentId,
           topicId: this.run.topicId,
@@ -589,7 +590,7 @@ export class HeteroToolBridge {
           row.status !== 'pending_oauth' &&
           hasCallableMcpEndpoint(row) &&
           // A user-defined MCP is off until the agent turns it on, as in native discovery.
-          (!isOptInMcpConnector(row) || optedInIds.has(row.identifier)),
+          (!isOptInMcpConnector(row, agentCreatedAt) || optedInIds.has(row.identifier)),
       );
       const tools = await ctx.connectorToolModel.queryAllByConnectorIds(
         connectors.map((row) => row.id),

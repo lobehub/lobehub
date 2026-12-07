@@ -33,7 +33,9 @@ const TaskSectionHeader = memo<TaskSectionHeaderProps>(
     const content = (
       <>
         <Icon color={cssVar.colorTextDescription} icon={icon} size={smallIconSize} />
-        <Text weight={500}>{title}</Text>
+        <Text color={cssVar.colorTextSecondary} style={{ fontSize: 'inherit' }} weight={600}>
+          {title}
+        </Text>
         {hasCount &&
           (typeof count === 'string' || typeof count === 'number' ? (
             <Text color={cssVar.colorTextDescription} fontSize={12}>

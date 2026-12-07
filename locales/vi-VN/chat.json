@@ -1503,7 +1503,6 @@
   "heteroAgent.codexQuota.tooltip": "Xem hạn mức Codex",
   "heteroAgent.codexQuota.totalEarned_one": "{{count}} đã kiếm được tổng cộng",
   "heteroAgent.codexQuota.totalEarned_other": "{{count}} đã kiếm được tổng cộng",
-  "heteroAgent.executionTarget.auto": "Tự động",
   "heteroAgent.executionTarget.autoDesc": "Tự động sử dụng một thiết bị trực tuyến, chọn một thiết bị khi có nhiều thiết bị khả dụng",
   "heteroAgent.executionTarget.downloadDesktop": "Tải ứng dụng máy tính",
   "heteroAgent.executionTarget.downloadDesktopDesc": "Chạy các tác nhân với quyền truy cập vào máy tính của bạn",
