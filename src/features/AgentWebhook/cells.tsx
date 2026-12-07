@@ -20,6 +20,7 @@ import ChannelTarget, {
   channelTargetOf,
 } from '@/features/Automations/ChannelTarget';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 
 const styles = stylex.create({
   agentLink: {
@@ -121,7 +122,8 @@ WebhookStatusCell.displayName = 'AgentWebhookStatusCell';
  */
 export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item }) => {
   const { t } = useTranslation('agent');
-  const routes = item.routes?.filter((route) => route.enabled) ?? [];
+  const channelsEnabled = useChannelsEnabled();
+  const routes = channelsEnabled ? (item.routes?.filter((route) => route.enabled) ?? []) : [];
 
   if (routes.length > 0) {
     const [first] = routes;
@@ -144,7 +146,7 @@ export const WebhookDeliveryCell = memo<{ item: InboundWebhookItem }>(({ item })
       </Flexbox>
     );
   }
-  if (channelTargetOf(item)) return <ChannelTarget item={item} />;
+  if (channelsEnabled && channelTargetOf(item)) return <ChannelTarget item={item} />;
   if (item.agent && item.topic) {
     const title = item.topic.title?.trim() || t('webhook.topic.untitled');
     return (
