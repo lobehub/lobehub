@@ -634,6 +634,7 @@ export default {
   'plans.cloud.history': 'Unlimited conversation history',
   'plans.cloud.sync': 'Global cloud sync',
   'plans.cloud.title': 'Cloud service',
+  'plans.cloudMachine.title': 'Cloud Machines',
   'plans.compare.agentMemory': 'Agent memory',
   'plans.compare.agentRunCredit.runs': '{{runs}} runs (no model usage)',
   'plans.compare.agentRunFee': 'Fee per agent task',
@@ -641,10 +642,18 @@ export default {
   'plans.compare.artifactSites': 'Active artifact sites',
   'plans.compare.baselineNote':
     'Each limit is shown as a multiple of the plan marked Standard in its row.',
+  'plans.compare.cloudMachineAccess': 'SSH & IDE direct connect',
+  'plans.compare.cloudMachineAccess.tooltip':
+    'Connect directly from your terminal, VS Code / Cursor Remote-SSH, or E2B and OpenSandbox SDKs.',
   'plans.compare.concurrentAgentRuns': 'Concurrent agent tasks',
+  'plans.compare.deviceMonthlySpend': 'Monthly runtime',
   'plans.compare.documentCharacters': 'Characters per document',
   'plans.compare.earlyAccess': 'Early access to new features',
   'plans.compare.included': 'Included',
+  'plans.compare.managedDeviceClasses': 'Max machine size',
+  'plans.compare.managedDeviceClasses.tooltip':
+    'Largest configuration available per cloud machine (CPU · memory · persistent disk).',
+  'plans.compare.managedDevices': 'Cloud machines',
   'plans.compare.noLimit': 'No limit',
   'plans.compare.none': 'None',
   'plans.compare.notIncluded': 'Not included',
