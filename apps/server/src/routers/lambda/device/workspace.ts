@@ -3,7 +3,7 @@ import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { onManagedDeviceVisibilityChanged } from '@/business/server/managedDevice';
+import { managedDeviceProvider } from '@/business/server/managedDevice';
 import {
   requireWorkspaceRole,
   type WorkspaceRole,
@@ -317,7 +317,7 @@ export const workspaceRouter = router({
           ).setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
           if (!updated) return;
 
-          await onManagedDeviceVisibilityChanged({
+          await managedDeviceProvider.onVisibilityChanged?.({
             db,
             deviceId: updated.deviceId,
             userId: updated.userId,

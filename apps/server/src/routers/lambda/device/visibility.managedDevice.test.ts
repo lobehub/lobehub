@@ -7,14 +7,16 @@ import { workspaceRouter } from './workspace';
 const mocks = vi.hoisted(() => ({
   findWorkspaceDeviceById: vi.fn(),
   hasFixedAgentBinding: vi.fn(),
-  onManagedDeviceVisibilityChanged: vi.fn(),
+  onVisibilityChanged: vi.fn(),
   setWorkspaceDeviceVisibility: vi.fn(),
   transaction: vi.fn(),
 }));
 
 vi.mock('@/business/server/managedDevice', () => ({
+  managedDeviceProvider: {
+    onVisibilityChanged: mocks.onVisibilityChanged,
+  },
   onManagedDeviceRemoved: vi.fn(),
-  onManagedDeviceVisibilityChanged: mocks.onManagedDeviceVisibilityChanged,
 }));
 vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
   const mod = await vi.importActual<{ trpc: any }>('@/libs/trpc/lambda/init');
@@ -81,7 +83,7 @@ describe('changing visibility of a workspace managed cloud device', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.hasFixedAgentBinding.mockResolvedValue(false);
-    mocks.onManagedDeviceVisibilityChanged.mockResolvedValue(undefined);
+    mocks.onVisibilityChanged.mockResolvedValue(undefined);
     mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
       callback(txHandle),
     );
@@ -106,7 +108,7 @@ describe('changing visibility of a workspace managed cloud device', () => {
       'device-1',
       'public',
     );
-    expect(mocks.onManagedDeviceVisibilityChanged).toHaveBeenCalledExactlyOnceWith({
+    expect(mocks.onVisibilityChanged).toHaveBeenCalledExactlyOnceWith({
       db: txHandle,
       deviceId: 'device-1',
       userId: 'user-1',
@@ -135,7 +137,7 @@ describe('changing visibility of a workspace managed cloud device', () => {
       'device-1',
       'private',
     );
-    expect(mocks.onManagedDeviceVisibilityChanged).toHaveBeenCalledExactlyOnceWith({
+    expect(mocks.onVisibilityChanged).toHaveBeenCalledExactlyOnceWith({
       db: txHandle,
       deviceId: 'device-1',
       userId: 'user-1',
@@ -151,7 +153,7 @@ describe('changing visibility of a workspace managed cloud device', () => {
       ...current,
       visibility: 'public' as const,
     });
-    mocks.onManagedDeviceVisibilityChanged.mockRejectedValue(new Error('sync failed'));
+    mocks.onVisibilityChanged.mockRejectedValue(new Error('sync failed'));
 
     await expect(
       workspaceCaller().setWorkspaceDeviceVisibility({
@@ -177,7 +179,7 @@ describe('changing visibility of a workspace managed cloud device', () => {
     ).resolves.toEqual({ success: true });
 
     expect(mocks.transaction).not.toHaveBeenCalled();
-    expect(mocks.onManagedDeviceVisibilityChanged).not.toHaveBeenCalled();
+    expect(mocks.onVisibilityChanged).not.toHaveBeenCalled();
   });
 
   it('does nothing when the managed device already has the requested visibility', async () => {
@@ -194,6 +196,6 @@ describe('changing visibility of a workspace managed cloud device', () => {
 
     expect(mocks.transaction).not.toHaveBeenCalled();
     expect(mocks.setWorkspaceDeviceVisibility).not.toHaveBeenCalled();
-    expect(mocks.onManagedDeviceVisibilityChanged).not.toHaveBeenCalled();
+    expect(mocks.onVisibilityChanged).not.toHaveBeenCalled();
   });
 });
