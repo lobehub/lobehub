@@ -1,7 +1,9 @@
+import type { LobeChatDatabase } from '@lobechat/database';
 import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { managedDeviceProvider } from '@/business/server/managedDevice';
 import {
   requireWorkspaceRole,
   type WorkspaceRole,
@@ -305,7 +307,27 @@ export const workspaceRouter = router({
       if (input.visibility === 'private') {
         await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
       }
-      await model.setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+      if (isManagedCloudDevice(row)) {
+        await ctx.serverDB.transaction(async (tx) => {
+          const db = tx as LobeChatDatabase;
+          const updated = await new DeviceModel(
+            db,
+            ctx.userId,
+            ctx.workspaceId,
+          ).setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+          if (!updated) return;
+
+          await managedDeviceProvider.onVisibilityChanged?.({
+            db,
+            deviceId: updated.deviceId,
+            userId: updated.userId,
+            visibility: input.visibility,
+            workspaceId: ctx.workspaceId,
+          });
+        });
+      } else {
+        await model.setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+      }
       return { success: true };
     }),
   /**

@@ -1,3 +1,4 @@
+import type { LobeChatDatabase } from '@lobechat/database';
 import type { ManagedDevicePhase } from '@lobechat/types';
 
 /**
@@ -12,6 +13,19 @@ export interface ManagedDeviceScope {
   userId: string;
   /** Set for a workspace device. Not set for a personal device. */
   workspaceId?: string;
+}
+
+/**
+ * A workspace managed cloud device whose `visibility` is changing. `userId` is
+ * the enrolling member (`devices.userId`). `db` is the transaction changing
+ * `devices.visibility`, so the deployment can update companion rows atomically.
+ */
+export interface ManagedDeviceVisibilityChange {
+  db: LobeChatDatabase;
+  deviceId: string;
+  userId: string;
+  visibility: 'private' | 'public';
+  workspaceId: string;
 }
 
 /** Why a managed device is no longer available to run on. */
@@ -36,6 +50,13 @@ export interface ManagedDeviceProvider {
   isAvailable: () => Promise<boolean>;
   /** Phases of the caller's managed devices, keyed by `devices.deviceId`. */
   listStates: (scope: ManagedDeviceScope) => Promise<Record<string, ManagedDevicePhase>>;
+  /**
+   * Called when a workspace managed cloud device's visibility changes
+   * (`setWorkspaceDeviceVisibility`). Runs in the same transaction as the
+   * `devices.visibility` update, so a rejection rolls back both writes.
+   * Optional: a provider without it leaves companion rows unchanged.
+   */
+  onVisibilityChanged?: (change: ManagedDeviceVisibilityChange) => Promise<void>;
   /**
    * Ask a managed device to run. Resolves when the request is accepted, not
    * when the device is online. Callers watch device presence for that.
