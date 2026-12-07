@@ -4205,6 +4205,7 @@ When I am ___, I need ___
   'workspace.wizard.step1.slug.placeholder': 'example-team',
   'workspace.wizard.step1.slug.required': 'Workspace URL is required',
   'workspace.wizard.step1.slug.taken': 'This URL is already taken',
+  'workspace.wizard.step1.slug.useSuggestion': 'Use "{{slug}}"',
   'workspace.wizard.step1.subtitle': 'Unlock agent collaboration with your teammates',
   'workspace.wizard.step1.title': 'Workspace details',
   'workspace.wizard.step2.billing.basicSummary': 'Up to 3 members · free',
