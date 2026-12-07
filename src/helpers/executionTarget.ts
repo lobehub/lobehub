@@ -159,25 +159,50 @@ export const resolveSoleOwnDeviceId = (
 };
 
 /**
- * The web default for an agent with no stored target: its user's only own
- * device (`resolveSoleOwnDeviceId`) as a `device` binding. Without one the
- * config is unchanged and resolves to `none`. The desktop default (`local`)
- * never comes here.
+ * Whether an agent with no stored target may default to the cloud sandbox.
+ * Decided from deployment facts only — the sandbox provider and whether the
+ * Market trusted client is configured — so the browser (server config) and
+ * the server plan reach the same answer. A user's own Market authorization
+ * does not count: the browser cannot see it everywhere the default is read,
+ * and a mismatch would show "cloud sandbox" for a run that has none. Such a
+ * user can still pick the sandbox explicitly.
  */
-export const applySoleOwnDeviceDefault = (
+export const isSandboxDefaultAvailable = (
+  deployment: 'market' | 'onlyboxes' | 'unconfigured' | undefined,
+  marketTrustedClient: boolean,
+): boolean => deployment === 'onlyboxes' || (deployment === 'market' && marketTrustedClient);
+
+/**
+ * The web default for an agent with no stored target: its user's only own
+ * device (`resolveSoleOwnDeviceId`) as a `device` binding, otherwise the cloud
+ * sandbox when this deployment offers it (`isSandboxDefaultAvailable`). Without either the config is unchanged
+ * and resolves to `none`. The desktop default (`local`) never comes here.
+ *
+ * An agent created through a path that never writes a target (an agent built
+ * by another agent's tool, the CLI, a duplicate) would otherwise open with no
+ * execution environment at all, so the sandbox is the default rather than
+ * `none`. A stored `none` is the user's explicit pick and is kept.
+ */
+export const applyWebDefaultTarget = (
   agencyConfig: LobeAgentAgencyConfig | undefined,
-  soleOwnDeviceId: string | undefined,
-  isHetero: boolean | undefined,
-): LobeAgentAgencyConfig | undefined =>
-  soleOwnDeviceId && takesPlatformDefaultTarget(agencyConfig, isHetero)
-    ? { ...agencyConfig, boundDeviceId: soleOwnDeviceId, executionTarget: 'device' }
-    : agencyConfig;
+  {
+    isHetero,
+    sandboxAvailable,
+    soleOwnDeviceId,
+  }: { isHetero: boolean | undefined; sandboxAvailable: boolean; soleOwnDeviceId?: string },
+): LobeAgentAgencyConfig | undefined => {
+  if (!takesPlatformDefaultTarget(agencyConfig, isHetero)) return agencyConfig;
+  if (soleOwnDeviceId)
+    return { ...agencyConfig, boundDeviceId: soleOwnDeviceId, executionTarget: 'device' };
+  if (sandboxAvailable) return { ...agencyConfig, executionTarget: 'sandbox' };
+  return agencyConfig;
+};
 
 /**
  * Single source of truth for where an agent executes — one global
  * `agencyConfig.executionTarget` drives both desktop and web.
  *
- * - `none`    → no device (the web default)
+ * - `none`    → no device (an explicit pick, or the fallback when no sandbox)
  * - `auto`    → auto-pick an online device (opt-in; the only mode that
  *               activates a device the user did not explicitly select)
  * - `local`   → this machine (in-process; desktop only)
@@ -192,9 +217,8 @@ export const applySoleOwnDeviceDefault = (
  * `device(currentDeviceId)` into the in-process path.
  *
  * Defaults: desktop → `local` (this machine), web → `none` (no device), with
- * or without a device-gateway. On web a user with exactly one own device gets
- * that device instead, applied to the config before this resolver
- * (`applySoleOwnDeviceDefault`). `auto` is never a default; the user opts into
+ * or without a device-gateway. Behind a gateway, web callers first apply
+ * `applyWebDefaultTarget`: the user's only own device, else the cloud sandbox. `auto` is never a default; the user opts into
  * it. The server plan follows the same split by request origin (see
  * `resolveExecutionPlan`). On web `local` isn't available
  * (no local filesystem). A desktop `local` pick pins that desktop's own
@@ -532,6 +556,12 @@ export interface ResolveExecutionPlanParams {
   chatConfig?: LobeAgentChatConfig;
   /** See {@link ResolveExecutionTargetOptions.clientExecutionAvailable}. */
   clientExecutionAvailable: boolean;
+  /**
+   * Whether the cloud sandbox can be the web default for an agent with no
+   * stored target (`isSandboxDefaultAvailable`, `applyWebDefaultTarget`).
+   * Unset means unknown, so the default stays `none`.
+   */
+  defaultSandboxAvailable?: boolean;
   isHetero?: boolean;
   /** This desktop's device ID. Used only when the resolved target is `local`. */
   localDeviceId?: string;
@@ -618,6 +648,7 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
     canUseDevice = true,
     chatConfig,
     clientExecutionAvailable,
+    defaultSandboxAvailable,
     isHetero,
     localDeviceId,
     onlineDeviceIds,
@@ -642,18 +673,28 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
   // the default the picker shows where the request came from: a desktop sends
   // its own `localDeviceId` and keeps `local` (this machine); every other
   // origin gets the web default — the user's only own device when there is
-  // exactly one, otherwise `none` (no device). Bot triggers keep their
+  // exactly one, otherwise the cloud sandbox when the deployment offers it, and
+  // `none` (no device) only when neither exists. Bot triggers keep their
   // `local` → `auto` upgrade: a bot has no picker to choose a device with.
   const takesWebDefault =
     clientExecutionAvailable &&
     !localDeviceId &&
     trigger !== RequestTrigger.Bot &&
     takesPlatformDefaultTarget(agencyConfig, isHetero);
-  const planAgencyConfig: LobeAgentAgencyConfig | undefined = !takesWebDefault
-    ? agencyConfig
-    : soleOwnDeviceId
-      ? applySoleOwnDeviceDefault(agencyConfig, soleOwnDeviceId, isHetero)
-      : { ...agencyConfig, executionTarget: 'none' };
+  const webDefaultConfig = takesWebDefault
+    ? applyWebDefaultTarget(agencyConfig, {
+        isHetero,
+        sandboxAvailable: defaultSandboxAvailable ?? false,
+        soleOwnDeviceId,
+      })
+    : agencyConfig;
+  // Nothing applied (no own device, no sandbox): pin `none` explicitly so the
+  // gateway's `clientExecutionAvailable` does not resolve the unset target as
+  // an unrouted `local` run.
+  const planAgencyConfig: LobeAgentAgencyConfig | undefined =
+    takesWebDefault && webDefaultConfig === agencyConfig
+      ? { ...agencyConfig, executionTarget: 'none' }
+      : webDefaultConfig;
   const target = resolveExecutionTarget(planAgencyConfig, {
     isHetero,
     clientExecutionAvailable,

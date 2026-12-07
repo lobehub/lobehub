@@ -227,11 +227,23 @@ describe('HeteroDeviceSwitcher — first level', () => {
   it('shows the first-level rows by title only', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
-    expect(screen.getByText('heteroAgent.executionTarget.none')).toBeTruthy();
     expect(screen.getByText('heteroAgent.executionTarget.auto')).toBeTruthy();
     expect(screen.queryByText('heteroAgent.executionTarget.noneDesc')).toBeNull();
     expect(screen.queryByText('heteroAgent.executionTarget.autoDesc')).toBeNull();
     expect(screen.queryByText('heteroAgent.executionTarget.sandboxDesc')).toBeNull();
+  });
+
+  it('does not offer "no device" as a choice', () => {
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.queryByText('heteroAgent.executionTarget.none')).toBeNull();
+  });
+
+  it('keeps "no device" listed while it is the current target', () => {
+    state.agencyConfig = { executionTarget: 'none' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(screen.getAllByText('heteroAgent.executionTarget.none')).toHaveLength(2);
   });
 
   it('lists the cloud sandbox after auto and before the device groups', () => {
