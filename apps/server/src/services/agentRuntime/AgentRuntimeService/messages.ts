@@ -6,6 +6,7 @@ import {
 import { parse } from '@lobechat/conversation-flow';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
+import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -148,6 +149,7 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
   // model is supposed to remember.
   const messages = await deps.messageModel.query(
     {
+      ...RUNTIME_HISTORY_WINDOW,
       agentId: state.origin?.agentId,
       // Group runs must pass groupId, else the query filters `groupId IS NULL`
       // and returns no group messages — the next LLM step then gets an empty
@@ -276,6 +278,7 @@ export async function queryStepEntryMessages(
     const messagePatch = usesGatewayMessagePatch(state);
     messages = await deps.messageModel.query(
       {
+        ...RUNTIME_HISTORY_WINDOW,
         agentId: state.origin.agentId,
         groupId: state.origin.groupId,
         skipCompressedMembers: messagePatch,
