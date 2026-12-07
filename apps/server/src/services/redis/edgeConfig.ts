@@ -1,7 +1,7 @@
 import createDebug from 'debug';
 import type { Redis } from 'ioredis';
 
-import { getInternalRedisClient } from './internalRedis';
+import { getInternalRedisClient } from './client';
 
 const debug = createDebug('lobe-server:edge-config');
 
@@ -10,7 +10,7 @@ const debug = createDebug('lobe-server:edge-config');
  * holding the item's value as `JSON.stringify` wrote it. A missing key means the
  * item is not set. Whatever writes the store must follow the same layout.
  */
-export const toEdgeConfigRedisKey = (key: string) => `edge-config:${key}`;
+const toEdgeConfigRedisKey = (key: string) => `edge-config:${key}`;
 
 const WARN_INTERVAL_MS = 60_000;
 // After a failed read, skip the store for a while: a hung server would otherwise
@@ -56,9 +56,7 @@ const fetchRaw = async (client: Redis, redisKeys: string[]): Promise<(string | n
  * afterwards it throws at once without contacting the store. An item whose value
  * is not valid JSON counts as not set on its own. Both are logged.
  */
-export const readEdgeConfigFromRedis = async (
-  keys: readonly string[],
-): Promise<Record<string, unknown>> => {
+const read = async (keys: readonly string[]): Promise<Record<string, unknown>> => {
   const values: Record<string, unknown> = {};
   if (keys.length === 0) return values;
   if (Date.now() < skipUntil) {
@@ -91,9 +89,12 @@ export const readEdgeConfigFromRedis = async (
   return values;
 };
 
-/** Clears the read cooldown and log throttling. */
+/** Clears the read cooldown and log throttling, for tests. */
 export const resetEdgeConfigRedisState = () => {
   lastWarnedAt.clear();
   skipUntil = 0;
   lastFailure = '';
 };
+
+/** Edge Config items in the internal Redis; `EdgeConfig` from `@/server/services/edgeConfig` reads through it. */
+export const edgeConfig = { read };

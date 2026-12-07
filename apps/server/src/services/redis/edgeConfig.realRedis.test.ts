@@ -1,16 +1,25 @@
+// @vitest-environment node
+import { EdgeConfig as EdgeConfigReader } from '@lobechat/edge-config';
 import IORedis from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { EdgeConfig } from './index';
-import { closeInternalRedisClient } from './internalRedis';
-import { resetEdgeConfigRedisState } from './redis';
+import { closeInternalRedisClient } from '@/server/modules/Redis/internal';
+
+import { edgeConfig, resetEdgeConfigRedisState } from './edgeConfig';
+
+/** The package's EdgeConfig reading through this domain, as `@/server/services/edgeConfig` builds it. */
+class EdgeConfig extends EdgeConfigReader {
+  constructor() {
+    super({ readRedis: edgeConfig.read });
+  }
+}
 
 /**
  * Reads Edge Config from a real Redis. Skipped unless `EDGE_CONFIG_REAL_REDIS_URL`
  * points at a disposable instance (its `edge-config:*` keys are overwritten):
  *
  *   docker run -d --rm -p 127.0.0.1:6392:6379 valkey/valkey:8-alpine --requirepass pw
- *   EDGE_CONFIG_REAL_REDIS_URL=redis://:pw@127.0.0.1:6392 bunx vitest run src/redis.realRedis.test.ts
+ *   EDGE_CONFIG_REAL_REDIS_URL=redis://:pw@127.0.0.1:6392 bunx vitest run apps/server/src/services/redis/edgeConfig.realRedis.test.ts
  */
 const url = process.env.EDGE_CONFIG_REAL_REDIS_URL;
 
@@ -76,7 +85,7 @@ describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
   });
 
   // Failure paths assert the outcome only; the timeout settings that bound them are
-  // covered deterministically in index.test.ts.
+  // covered deterministically in edgeConfig.test.ts.
   it('throws on a wrong password', async () => {
     const wrong = new URL(url!);
     wrong.username = 'default';

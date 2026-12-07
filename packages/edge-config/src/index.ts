@@ -3,30 +3,53 @@ import { createClient } from '@vercel/edge-config';
 import createDebug from 'debug';
 
 import { appEnv } from '@/envs/app';
+import { redisEnv } from '@/envs/redis';
 
-import { getInternalRedisUrl } from './internalRedis';
-import { readEdgeConfigFromRedis } from './redis';
 import type { EdgeConfigData, EdgeConfigKeys } from './types';
 
 const debug = createDebug('lobe-server:edge-config');
 
 /**
+ * Reads Edge Config items from the internal Redis: the values of the items that are set.
+ * Throws when the store cannot be read.
+ */
+export type EdgeConfigRedisReader = (keys: readonly string[]) => Promise<Record<string, unknown>>;
+
+export interface EdgeConfigOptions {
+  /** The internal Redis store. Server code gets it from `EdgeConfig` in `@/server/services/edgeConfig`. */
+  readRedis?: EdgeConfigRedisReader;
+}
+
+const getInternalRedisUrl = () => redisEnv.INTERNAL_REDIS_URL || undefined;
+
+/**
  * Edge Config reads go to one of two stores:
  *
- * - `INTERNAL_REDIS_URL` set: the internal Redis, one key per item (see `./redis`).
+ * - `INTERNAL_REDIS_URL` set: the internal Redis, through `options.readRedis`. Without
+ *   a reader every read throws, so Vercel is never read in its place.
  * - otherwise `VERCEL_EDGE_CONFIG`: Vercel Edge Config, unchanged.
  *
- * Both throw read errors to the caller, which decides how to degrade. On Redis, an
- * item whose value is not valid JSON reads as not set and is logged.
+ * Both throw read errors to the caller, which decides how to degrade.
  *
  * When both are set, Redis wins.
  */
 export class EdgeConfig {
+  constructor(private readonly options: EdgeConfigOptions = {}) {}
+
   get client(): EdgeConfigClient {
     if (!appEnv.VERCEL_EDGE_CONFIG) {
       throw new Error('VERCEL_EDGE_CONFIG is not set');
     }
     return createClient(appEnv.VERCEL_EDGE_CONFIG);
+  }
+
+  private readRedis(keys: readonly string[]) {
+    if (!this.options.readRedis) {
+      throw new Error(
+        'INTERNAL_REDIS_URL is set but this EdgeConfig has no Redis reader; use EdgeConfig from @/server/services/edgeConfig',
+      );
+    }
+    return this.options.readRedis(keys);
   }
 
   /**
@@ -45,7 +68,7 @@ export class EdgeConfig {
 
   async getValue<K extends EdgeConfigKeys>(key: K): Promise<EdgeConfigData[K] | undefined> {
     if (getInternalRedisUrl()) {
-      const values = await readEdgeConfigFromRedis([key]);
+      const values = await this.readRedis([key]);
       return values[key] as EdgeConfigData[K] | undefined;
     }
     return this.client.get<EdgeConfigData[K]>(key);
@@ -53,7 +76,7 @@ export class EdgeConfig {
 
   async getValues<const K extends EdgeConfigKeys>(keys: K[]): Promise<Pick<EdgeConfigData, K>> {
     if (getInternalRedisUrl()) {
-      return (await readEdgeConfigFromRedis(keys)) as Pick<EdgeConfigData, K>;
+      return (await this.readRedis(keys)) as Pick<EdgeConfigData, K>;
     }
     return this.client.getAll<Pick<EdgeConfigData, K>>(keys);
   }

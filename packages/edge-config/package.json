@@ -10,7 +10,6 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@lobechat/business-config": "workspace:*",
-    "ioredis": "^5.11.1"
+    "@lobechat/business-config": "workspace:*"
   }
 }

@@ -11,9 +11,8 @@ import { redisEnv } from '@/envs/redis';
  * process. These settings apply to every user of the connection; pub/sub and
  * blocking commands need a connection of their own.
  *
- * It lives in this package, not in `apps/server/src/services/redis`, because Edge
- * Config is its only user and packages do not import server code. When server code
- * needs this Redis, move the connection into that service and its lint boundary.
+ * Only the Redis service (`@/server/services/redis`) uses it; business code reads
+ * through that service's domains.
  */
 const CONNECT_TIMEOUT_MS = 1000;
 const COMMAND_TIMEOUT_MS = 1000;

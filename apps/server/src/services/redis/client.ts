@@ -146,3 +146,10 @@ export const getPatientRedisServiceClient = async (
   }
   return pending;
 };
+
+/**
+ * The private-network Redis at `INTERNAL_REDIS_URL`, a separate instance from the
+ * `REDIS_URL` one above: its keys carry no `REDIS_PREFIX`, and a read failure throws
+ * instead of returning `null`. `null` when the variable is not set.
+ */
+export { getInternalRedisClient } from '@/server/modules/Redis/internal';
