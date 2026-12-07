@@ -1,0 +1,208 @@
+import { eq } from 'drizzle-orm';
+import { afterEach, expect, it } from 'vitest';
+
+import { getTestDB } from '@/database/core/getTestDB';
+import { agents, messages, topics, users } from '@/database/schemas';
+
+import { assertCurrentToolDispatch, getCurrentExecutionBinding } from './toolDispatch';
+
+const db = await getTestDB();
+const userId = 'fresh-tool-policy';
+afterEach(async () => {
+  await db.delete(users).where(eq(users.id, userId));
+});
+it('reads current policy on every call and blocks a previously permitted builtin', async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  await db.insert(topics).values({
+    id: 'policy-topic',
+    userId,
+    agentId: 'policy-agent',
+    metadata: { conversationMode: 'agent' },
+  });
+  const call = {
+    db,
+    userId,
+    agentId: 'policy-agent',
+    topicId: 'policy-topic',
+    identifier: 'lobe-web-browsing',
+    apiName: 'search',
+  };
+  await expect(assertCurrentToolDispatch(call)).resolves.toBeUndefined();
+  await db
+    .update(agents)
+    .set({ plugins: [{ identifier: 'lobe-web-browsing', mode: 'disabled' }] })
+    .where(eq(agents.id, 'policy-agent'));
+  await expect(assertCurrentToolDispatch(call)).rejects.toThrow(/enabled/i);
+});
+
+it('compares explicit live pins with the invocation binding despite a stale running-device marker', async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  await db.insert(topics).values({
+    id: 'policy-topic',
+    userId,
+    agentId: 'policy-agent',
+    metadata: {
+      boundDeviceId: 'A',
+      runningOperation: {
+        operationId: 'op',
+        assistantMessageId: 'device-assistant',
+        deviceId: 'A',
+        startedAt: new Date().toISOString(),
+      },
+    },
+  });
+  await db.insert(messages).values({
+    id: 'device-assistant',
+    role: 'assistant',
+    userId,
+    topicId: 'policy-topic',
+    agentId: 'policy-agent',
+  });
+  const call = {
+    db,
+    userId,
+    agentId: 'policy-agent',
+    topicId: 'policy-topic',
+    expectedBinding: { topicDeviceId: 'A', agentDeviceId: null },
+    identifier: 'lobe-local-system',
+    apiName: 'runCommand',
+    expectedDeviceId: 'A',
+  };
+  const topic = await db.query.topics.findFirst({ where: eq(topics.id, 'policy-topic') });
+  for (const boundDeviceId of ['B', undefined]) {
+    await db
+      .update(topics)
+      .set({ metadata: { ...topic?.metadata, boundDeviceId } })
+      .where(eq(topics.id, 'policy-topic'));
+    await expect(assertCurrentToolDispatch(call)).rejects.toThrow(/device/i);
+    await expect(
+      assertCurrentToolDispatch({ ...call, identifier: 'lobe-web-browsing', apiName: 'search' }),
+    ).resolves.toBeUndefined();
+  }
+});
+
+/**
+ * T-15152 regression: 378 tool results / 56 users refused with "Execution
+ * device changed" in a loop, because dispatch compared the persisted pin with
+ * the device the run was routed to.
+ */
+const seedPinned = async (metadata: Record<string, unknown>, agencyConfig?: object) => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId, agencyConfig: agencyConfig as any });
+  await db.insert(topics).values({
+    id: 'policy-topic',
+    userId,
+    agentId: 'policy-agent',
+    metadata: { conversationMode: 'agent', ...metadata },
+  });
+  const base = { db, userId, agentId: 'policy-agent', topicId: 'policy-topic' };
+  // What the run snapshots on its first step (`state.binding.executionBinding`).
+  const expectedBinding = await getCurrentExecutionBinding(base);
+  return { ...base, expectedBinding };
+};
+
+it('records the execution target in the run binding snapshot', async () => {
+  const run = await seedPinned(
+    { boundDeviceId: 'pc' },
+    { boundDeviceId: 'agent-pc', executionTarget: 'device' },
+  );
+  expect(run.expectedBinding).toEqual({
+    agentDeviceId: 'agent-pc',
+    executionTarget: 'device',
+    topicDeviceId: 'pc',
+  });
+});
+
+it('bound device offline -> the run falls back to the cloud sandbox and its calls are not refused', async () => {
+  // The reported case: the pin names a device the gateway reports offline, so
+  // the run is `device-unrouted` and has no routed device.
+  const run = await seedPinned(
+    { boundDeviceId: 'offline-pc', deviceBindingPinned: true },
+    { executionTarget: 'device' },
+  );
+  for (const apiName of ['runCommand', 'globFiles', 'writeFile'])
+    await expect(
+      assertCurrentToolDispatch({
+        ...run,
+        identifier: 'lobe-local-system',
+        apiName,
+        expectedDeviceId: undefined,
+      }),
+    ).resolves.toBeUndefined();
+  await expect(
+    assertCurrentToolDispatch({ ...run, identifier: 'lobe-skills', apiName: 'runCommand' }),
+  ).resolves.toBeUndefined();
+});
+
+it('device reconnects or another device is picked -> the binding follows and calls pass', async () => {
+  const run = await seedPinned({ boundDeviceId: 'stale-pc' }, { boundDeviceId: 'agent-pc' });
+  // A run routed elsewhere by design (`auto` pick / composer pick / mid-run
+  // activateDevice) while the topic still carries the stale pin.
+  await expect(
+    assertCurrentToolDispatch({
+      ...run,
+      identifier: 'lobe-local-system',
+      apiName: 'runCommand',
+      expectedDeviceId: 'agent-pc',
+    }),
+  ).resolves.toBeUndefined();
+  // The user moves the conversation to the reconnected device: the NEXT run
+  // snapshots the new pin, is routed there, and its calls pass.
+  await db
+    .update(topics)
+    .set({ metadata: { conversationMode: 'agent', boundDeviceId: 'agent-pc' } })
+    .where(eq(topics.id, 'policy-topic'));
+  const nextRun = { ...run, expectedBinding: await getCurrentExecutionBinding(run) };
+  await expect(
+    assertCurrentToolDispatch({
+      ...nextRun,
+      identifier: 'lobe-local-system',
+      apiName: 'writeFile',
+      expectedDeviceId: 'agent-pc',
+    }),
+  ).resolves.toBeUndefined();
+  // ...while the run that started on the stale pin and is still routed to
+  // it is told exactly what moved and what to do.
+  await expect(
+    assertCurrentToolDispatch({
+      ...run,
+      identifier: 'lobe-local-system',
+      apiName: 'runCommand',
+      expectedDeviceId: 'stale-pc',
+    }),
+  ).rejects.toThrow(/moved from device stale-pc to device agent-pc.*send a new message/s);
+});
+
+it('execution turned off mid-run refuses execution but not skill reads', async () => {
+  const run = await seedPinned({}, { executionTarget: 'sandbox' });
+  await db
+    .update(agents)
+    .set({ agencyConfig: { executionTarget: 'none' } })
+    .where(eq(agents.id, 'policy-agent'));
+  await expect(
+    assertCurrentToolDispatch({ ...run, identifier: 'lobe-cloud-sandbox', apiName: 'runCommand' }),
+  ).rejects.toThrow(/changed from "sandbox" to "none"/);
+  await expect(
+    assertCurrentToolDispatch({ ...run, identifier: 'lobe-skills', apiName: 'activateSkill' }),
+  ).resolves.toBeUndefined();
+});
+
+it('an unset target switched to "none" mid-run refuses execution', async () => {
+  // No persisted target at run start: the snapshot records `null`, not "unknown".
+  const run = await seedPinned({ boundDeviceId: 'pc' });
+  expect(run.expectedBinding.executionTarget).toBeNull();
+  await db
+    .update(agents)
+    .set({ agencyConfig: { executionTarget: 'none' } })
+    .where(eq(agents.id, 'policy-agent'));
+  await expect(
+    assertCurrentToolDispatch({
+      ...run,
+      identifier: 'lobe-local-system',
+      apiName: 'runCommand',
+      expectedDeviceId: 'pc',
+    }),
+  ).rejects.toThrow(/from the default to "none"/);
+});

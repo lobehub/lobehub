@@ -24,7 +24,7 @@ const SourceLink = memo<{ source?: MemorySource | null }>(({ source }) => {
         icon={<Icon icon={Link2} />}
         size={'small'}
         title={title}
-        type={'text'}
+        variant={'ghost'}
         style={{
           flex: 1,
           maxWidth: '100%',

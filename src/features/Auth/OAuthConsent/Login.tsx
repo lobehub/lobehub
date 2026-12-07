@@ -60,7 +60,7 @@ const LoginConfirmClient = memo<LoginConfirmProps>(({ uid, clientMetadata }) => 
               htmlType="submit"
               loading={isLoading}
               size="large"
-              type="primary"
+              variant="primary"
             >
               {buttonText}
             </Button>

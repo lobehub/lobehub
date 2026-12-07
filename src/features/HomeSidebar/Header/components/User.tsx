@@ -4,11 +4,12 @@ import { Block, Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronDownIcon } from 'lucide-react';
-import { memo } from 'react';
+import { memo, use } from 'react';
 
 import { useActiveIdentity } from '@/business/client/hooks/useActiveIdentity';
 import { ProductLogo } from '@/components/Branding';
 import { USER_DROPDOWN_ICON_ID } from '@/features/NavPanel/constants';
+import { NavPanelDensityContext, useNavItemMetrics } from '@/features/NavPanel/density';
 import UserAvatar from '@/features/User/UserAvatar';
 import UserPanel from '@/features/User/UserPanel';
 import { useUserStore } from '@/store/user';
@@ -32,6 +33,14 @@ const User = memo<{ lite?: boolean }>(({ lite }) => {
   // (avatar + name) instead of the user's identity. Personal workspaces and
   // OSS builds fall back to the user-level display.
   const activeIdentity = useActiveIdentity();
+  const compact = use(NavPanelDensityContext) === 'compact';
+  const {
+    gap,
+    headerAvatarSize,
+    headerLabelFontSize,
+    headerLabelWeight,
+    headerPaddingInlineStart,
+  } = useNavItemMetrics();
   const displayAvatar = activeIdentity?.avatar ?? undefined;
   const displayName = activeIdentity?.name ?? (nickname || username);
 
@@ -42,28 +51,33 @@ const User = memo<{ lite?: boolean }>(({ lite }) => {
         horizontal
         align={'center'}
         className={stylex.props(styles.trigger).className}
-        gap={8}
+        gap={gap}
         paddingBlock={2}
         variant={'borderless'}
         style={{
           minWidth: 32,
           overflow: 'hidden',
           paddingInlineEnd: lite ? 2 : 8,
-          paddingInlineStart: 2,
+          paddingInlineStart: headerPaddingInlineStart,
         }}
       >
         <UserAvatar
           avatarOverride={displayAvatar}
           nameOverride={activeIdentity?.name ?? undefined}
           shape={'square'}
-          size={28}
+          size={headerAvatarSize}
         />
         {!lite && (
           <Flexbox horizontal align={'center'} gap={4} style={{ overflow: 'hidden' }}>
             {!isSignedIn && !activeIdentity ? (
-              <ProductLogo color={cssVar.colorText} size={28} type={'text'} />
+              <ProductLogo color={cssVar.colorText} size={compact ? 22 : 28} type={'text'} />
             ) : (
-              <Text ellipsis style={{ flex: 1 }} weight={500}>
+              <Text
+                ellipsis
+                fontSize={headerLabelFontSize}
+                style={{ flex: 1 }}
+                weight={headerLabelWeight}
+              >
                 {displayName}
               </Text>
             )}

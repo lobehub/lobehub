@@ -8,6 +8,19 @@ import { merge } from '@/utils/merge';
 
 import { topicSelectors } from './selectors';
 
+const topicState = <T>(key: string, topics: T[], total: number) => ({
+  topicDataMap: {
+    [key]: {
+      items: topics,
+      total,
+      currentPage: 0,
+      hasMore: false,
+      pageSize: 20,
+    },
+  },
+  activeAgentId: 'test',
+});
+
 // Mock i18next
 vi.mock('i18next', () => ({
   t: vi.fn().mockImplementation((key) => key),
@@ -234,6 +247,44 @@ describe('topicSelectors', () => {
     });
   });
 
+  describe('currentTopicDeviceId', () => {
+    const stateWithTopicMetadata = (topicMeta: Record<string, unknown> | undefined) =>
+      merge(initialStore, {
+        ...topicState(
+          topicMapKey({ agentId: 'test' }),
+          [{ id: 'topic-device', metadata: topicMeta }],
+          1,
+        ),
+        activeTopicId: 'topic-device',
+      }) as ChatStore;
+
+    it('prefers the running operation device over the bound device', () => {
+      const state = stateWithTopicMetadata({
+        boundDeviceId: 'device-bound',
+        runningOperation: { deviceId: 'device-running', operationId: 'op-1' },
+      });
+
+      expect(topicSelectors.currentTopicDeviceId(state)).toBe('device-running');
+    });
+
+    it('falls back to the bound device when no run is in flight', () => {
+      const state = stateWithTopicMetadata({
+        boundDeviceId: 'device-bound',
+        runningOperation: null,
+      });
+
+      expect(topicSelectors.currentTopicDeviceId(state)).toBe('device-bound');
+    });
+
+    it('returns undefined when the topic has neither', () => {
+      expect(topicSelectors.currentTopicDeviceId(stateWithTopicMetadata({}))).toBeUndefined();
+      expect(
+        topicSelectors.currentTopicDeviceId(stateWithTopicMetadata(undefined)),
+      ).toBeUndefined();
+      expect(topicSelectors.currentTopicDeviceId(initialStore)).toBeUndefined();
+    });
+  });
+
   describe('currentActiveTopic', () => {
     it('should return undefined if there is no active topic', () => {
       const topic = topicSelectors.currentActiveTopic(initialStore);
@@ -340,6 +391,24 @@ describe('topicSelectors', () => {
 
       expect(topicSelectors.displayTopics(state)).toEqual(topicItems);
       expect(topicSelectors.currentTopicLength(state)).toBe(topicItems.length);
+    });
+
+    it('should keep webhook-triggered topics in the sidebar list', () => {
+      const withWebhook = [...topicItems, { id: 'webhook1', name: 'Webhook', trigger: 'webhook' }];
+      const state = merge(initialStore, {
+        activeAgentId: 'test',
+        topicDataMap: {
+          [topicMapKey({ agentId: 'test' })]: {
+            currentPage: 0,
+            hasMore: false,
+            items: withWebhook,
+            pageSize: 20,
+            total: withWebhook.length,
+          },
+        },
+      });
+
+      expect(topicSelectors.displayTopics(state)?.map((topic) => topic.id)).toContain('webhook1');
     });
   });
 
@@ -467,18 +536,10 @@ describe('topicSelectors', () => {
         { id: 'topic2', name: 'Topic 2', favorite: false, createAt: '2023-01-01' },
       ];
 
-      const state = merge(initialStore, {
-        topicDataMap: {
-          [topicMapKey({ agentId: 'test' })]: {
-            items: topics,
-            total: topics.length,
-            currentPage: 0,
-            hasMore: false,
-            pageSize: 20,
-          },
-        },
-        activeAgentId: 'test',
-      });
+      const state = merge(
+        initialStore,
+        topicState(topicMapKey({ agentId: 'test' }), topics, topics.length),
+      );
 
       const grouped = topicSelectors.groupedTopicsSelector()(state);
       expect(grouped).toHaveLength(1); // One time-based group
@@ -492,18 +553,10 @@ describe('topicSelectors', () => {
         { id: 'topic3', name: 'Topic 3', favorite: true, createAt: '2023-01-01' },
       ];
 
-      const state = merge(initialStore, {
-        topicDataMap: {
-          [topicMapKey({ agentId: 'test' })]: {
-            items: topics,
-            total: topics.length,
-            currentPage: 0,
-            hasMore: false,
-            pageSize: 20,
-          },
-        },
-        activeAgentId: 'test',
-      });
+      const state = merge(
+        initialStore,
+        topicState(topicMapKey({ agentId: 'test' }), topics, topics.length),
+      );
 
       const grouped = topicSelectors.groupedTopicsSelector()(state);
 
@@ -526,18 +579,10 @@ describe('topicSelectors', () => {
         { id: 'topic2', name: 'Topic 2', favorite: false, createAt: '2023-02-01' },
       ];
 
-      const state = merge(initialStore, {
-        topicDataMap: {
-          [topicMapKey({ agentId: 'test' })]: {
-            items: topics,
-            total: topics.length,
-            currentPage: 0,
-            hasMore: false,
-            pageSize: 20,
-          },
-        },
-        activeAgentId: 'test',
-      });
+      const state = merge(
+        initialStore,
+        topicState(topicMapKey({ agentId: 'test' }), topics, topics.length),
+      );
 
       const grouped = topicSelectors.groupedTopicsSelector()(state);
 
@@ -831,18 +876,7 @@ describe('topicSelectors', () => {
     ];
 
     const createStateWithTopics = (topics: any[]) =>
-      merge(initialStore, {
-        topicDataMap: {
-          [topicMapKey({ agentId: 'test' })]: {
-            items: topics,
-            total: topics.length,
-            currentPage: 0,
-            hasMore: false,
-            pageSize: 20,
-          },
-        },
-        activeAgentId: 'test',
-      });
+      merge(initialStore, topicState(topicMapKey({ agentId: 'test' }), topics, topics.length));
 
     it('should group by createdAt when sortBy is createdAt', () => {
       const state = createStateWithTopics(topicsWithDifferentTimes);

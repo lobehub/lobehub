@@ -6,7 +6,7 @@ import {
   manifestMeta,
   readReferenceApi,
 } from './manifest.base';
-import { systemPrompt } from './systemRole';
+import { systemPrompt } from './systemRole.desktop';
 import { SkillsApiName, SkillsIdentifier } from './types';
 
 export const SkillsManifest: BuiltinToolManifest = {
@@ -15,7 +15,7 @@ export const SkillsManifest: BuiltinToolManifest = {
     readReferenceApi,
     {
       description:
-        "Execute a shell command or script specified in a skill's instructions. Use this when a skill's content instructs you to run CLI commands (e.g., npx, npm, pip). Commands run directly on the local system. The system automatically uses the current skill context from the most recent activateSkill call. Returns the command output.",
+        'Execute a command that needs resources bundled with the activated skill (its scripts, packages or config files). Commands run directly on the local system. The system automatically uses the current skill context from the most recent activateSkill call. Run other commands, including generic CLI commands a skill mentions, with the Local System runCommand. Returns the command output.',
       humanIntervention: 'required',
       name: SkillsApiName.execScript,
       parameters: {

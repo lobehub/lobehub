@@ -47,7 +47,7 @@ const RunReplyEditor = memo<RunReplyEditorProps>(({ onSubmit, onCancel, placehol
             icon={<ChevronLeft size={14} />}
             size={'small'}
             style={{ color: cssVar.colorTextDescription }}
-            type={'text'}
+            variant={'ghost'}
             onClick={onCancel}
           >
             {t('cancel', { ns: 'common' })}

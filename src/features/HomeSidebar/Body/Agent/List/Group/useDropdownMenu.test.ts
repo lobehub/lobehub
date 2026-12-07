@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { useGroupDropdownMenu } from './useDropdownMenu';
 
-const createConnectAgentMenuItemMock = vi.hoisted(() => vi.fn(() => ({ key: 'newPlatformAgent' })));
+const createAgentMenuItem = vi.hoisted(() => vi.fn(() => ({ key: 'newAgent' })));
 
 vi.mock('@lobehub/ui', () => ({
   Icon: () => null,
@@ -27,8 +27,7 @@ vi.mock('@/store/home', () => ({
 
 vi.mock('../../../../hooks', () => ({
   useCreateMenuItems: () => ({
-    createAgentMenuItem: () => ({ key: 'newAgent' }),
-    createConnectAgentMenuItem: createConnectAgentMenuItemMock,
+    createAgentMenuItem,
     createGroupChatMenuItem: () => ({ key: 'newGroupChat' }),
   }),
   useSessionGroupMenuItems: () => ({
@@ -51,7 +50,7 @@ const getMenuLayout = (items: ReturnType<typeof useGroupDropdownMenu>) =>
   });
 
 describe('Category useGroupDropdownMenu', () => {
-  it('includes Connect External Agents with the current category context', () => {
+  it('offers one agent creation entry with the current category context', () => {
     const { result } = renderHook(() =>
       useGroupDropdownMenu({
         anchor: null,
@@ -67,15 +66,13 @@ describe('Category useGroupDropdownMenu', () => {
       'newAgent',
       'newGroupChat',
       'divider',
-      'newPlatformAgent',
-      'divider',
       'rename',
       'config',
       'hideFromSidebar',
       'divider',
       'delete',
     ]);
-    expect(createConnectAgentMenuItemMock).toHaveBeenCalledWith({
+    expect(createAgentMenuItem).toHaveBeenCalledWith({
       groupId: 'group-1',
       visibility: 'private',
     });

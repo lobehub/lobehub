@@ -61,7 +61,7 @@ const LOCAL_SYSTEM_FILE_APIS = new Map<string, StructuredFileApiKind>([
 
 /**
  * Codex heterogeneous agent.
- * Source: `@lobechat/heterogeneous-agents` `adapters/codex.ts` — `toToolPayload`
+ * Source: `@lobechat/heterogeneous-agents` `adapters/codex/` — `toToolPayload`
  * stamps every Codex tool call with `identifier = 'codex'` (`CODEX_IDENTIFIER`)
  * and `synthesizeFileChangePluginState` produces apiName `file_change`, state
  * shape `{ changes: [{ path, kind, diffText?, linesAdded, linesDeleted }] }`
@@ -75,7 +75,7 @@ const CODEX_FILE_CHANGE_API = 'file_change';
 
 /**
  * Claude Code heterogeneous agent.
- * Source: `@lobechat/heterogeneous-agents` `adapters/claudeCode.ts` — the
+ * Source: `@lobechat/heterogeneous-agents` `adapters/claudeCode/adapter.ts` — the
  * `tool_use` mapping stamps `identifier = 'claude-code'`
  * (`CLAUDE_CODE_IDENTIFIER`), `apiName = block.name`, and
  * `arguments = JSON.stringify(input)`. The file-editing tools all carry a single
@@ -95,10 +95,10 @@ const CLAUDE_CODE_EDIT_APIS = new Set(['Edit', 'Write', 'MultiEdit']);
  *   `LocalSystemIdentifier` + `LocalSystemApiName.runCommand`; state
  *   `@lobechat/tool-runtime` `RunCommandState` (`{ exitCode?, success, … }`).
  * - claude-code Bash. Source: `@lobechat/heterogeneous-agents`
- *   `transcript/claudeCode.ts` `CLAUDE_CODE_IDENTIFIER` + tool name `Bash`;
+ *   `adapters/claudeCode/transcript/index.ts` `CLAUDE_CODE_IDENTIFIER` + tool name `Bash`;
  *   failures surface via the tool-result `error` (is_error), not a state field.
  * - codex command_execution. Source: `@lobechat/heterogeneous-agents`
- *   `adapters/codex.ts` `CODEX_IDENTIFIER` + `CODEX_COMMAND_API`; state pluginState
+ *   `adapters/codex/` `CODEX_IDENTIFIER` + `CODEX_COMMAND_API`; state pluginState
  *   carries `{ exitCode?, success, … }`.
  *
  * - lobe-skills runCommand / execScript, DEVICE rows only. Source:

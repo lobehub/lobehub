@@ -52,7 +52,7 @@ const DiscordLinkBody = memo<DiscordLinkBodyProps>(({ appId, disabled, name }) =
         href={disabled ? undefined : installHref}
         size="large"
         target="_blank"
-        type="primary"
+        variant="primary"
       >
         {t('messenger.discord.connectModal.inviteButton')}
       </Button>

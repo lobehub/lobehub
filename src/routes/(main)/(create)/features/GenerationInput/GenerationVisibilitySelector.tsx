@@ -10,6 +10,7 @@ import {
   getTaskVisibilityLabelKey,
 } from '@/features/AgentTasks/features/taskVisibilityLabel';
 import TaskVisibilityTag from '@/features/AgentTasks/features/TaskVisibilityTag';
+import { densityVars } from '@/styles/densityVars';
 
 interface GenerationVisibilitySelectorProps {
   disabledReason?: string;
@@ -23,7 +24,7 @@ const styles = createStaticStyles(({ css }) => ({
 
     min-width: 76px;
     max-width: 128px;
-    height: 36px;
+    height: ${densityVars.rowHeight};
 
     white-space: nowrap;
   `,
@@ -32,8 +33,8 @@ const styles = createStaticStyles(({ css }) => ({
 
     min-width: 0;
 
-    font-size: 14px;
-    line-height: 1;
+    font-size: ${densityVars.fontSize};
+    line-height: 1.3;
     color: ${cssVar.colorText};
     text-overflow: ellipsis;
     white-space: nowrap;

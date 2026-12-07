@@ -14,7 +14,21 @@ export interface ManagedDeviceScope {
   workspaceId?: string;
 }
 
+/** Why a managed device is no longer available to run on. */
+export type ManagedDeviceUnavailableReason = 'ended' | 'frozen';
+
 export interface ManagedDeviceProvider {
+  /**
+   * Why a device a run could not find is gone, when it was a managed device
+   * whose service ended: `frozen` (paused, can still be restored) or `ended`
+   * (deleted). `undefined` when the device is not one this deployment knows,
+   * so the caller keeps its generic "device unavailable" answer. Optional:
+   * a provider without it answers like `undefined`.
+   */
+  describeUnavailable?: (
+    scope: ManagedDeviceScope,
+    deviceId: string,
+  ) => Promise<ManagedDeviceUnavailableReason | undefined>;
   /**
    * Whether this deployment offers managed cloud devices at all. Async: a
    * deployment may read this from its database.
@@ -25,6 +39,8 @@ export interface ManagedDeviceProvider {
   /**
    * Ask a managed device to run. Resolves when the request is accepted, not
    * when the device is online. Callers watch device presence for that.
+   * A refusal the user can act on throws an error carrying `wakeRefusal`
+   * (`ManagedDeviceWakeRefusal` in `@/server/services/deviceGateway/managedDeviceWake`).
    */
   wake: (scope: ManagedDeviceScope, deviceId: string) => Promise<void>;
 }

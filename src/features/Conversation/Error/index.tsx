@@ -41,6 +41,7 @@ import { topicSelectors } from '@/store/chat/selectors';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { getRuntimeErrorMessage } from '@/utils/locale/runtimeErrorMessage';
 
+import { readAccountPoolUnavailable } from './accountPoolUnavailable';
 import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
@@ -149,6 +150,14 @@ const QuotaLimitError = dynamic(() => import('./QuotaLimitError'), { loading, ss
 
 const TraceIdError = dynamic(() => import('./TraceIdError'), { loading, ssr: false });
 
+const DeviceRejectedCard = dynamic(() => import('./DeviceRejectedCard'), {
+  loading,
+  ssr: false,
+});
+const AccountPoolUnavailableCard = dynamic(() => import('./AccountPoolUnavailableCard'), {
+  loading,
+  ssr: false,
+});
 const ClientLlmWaitingCard = dynamic(() => import('./ClientLlmWaitingCard'), {
   loading,
   ssr: false,
@@ -545,6 +554,32 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         />
       );
     }
+
+    // A pool-bound agent whose pool had no account and device for the run: a
+    // card of its own with the reason and the way to the pool. It names no
+    // provider, so no business card claims it.
+    const accountPoolUnavailable = readAccountPoolUnavailable(error);
+    if (accountPoolUnavailable)
+      return (
+        <AccountPoolUnavailableCard
+          data={accountPoolUnavailable}
+          onRetry={canRetry ? handleManualRetry : undefined}
+        />
+      );
+
+    // A run the device refused: the device's reason is the headline.
+    if (error?.type === ChatErrorType.DeviceRejected)
+      return (
+        <DeviceRejectedCard
+          reason={
+            // A rejection without a reason carries the bare code, which is no reason.
+            typeof error.message === 'string' && error.message !== 'DEVICE_REJECTED'
+              ? error.message
+              : undefined
+          }
+          onRetry={canRetry ? handleManualRetry : undefined}
+        />
+      );
 
     if (enableBusinessFeatures && businessChatErrorMessageExtra)
       return businessChatErrorMessageExtra;

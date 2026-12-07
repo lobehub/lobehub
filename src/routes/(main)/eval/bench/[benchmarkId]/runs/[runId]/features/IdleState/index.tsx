@@ -149,7 +149,7 @@ const IdleState = memo<IdleStateProps>(({ run }) => {
         icon={<Play size={14} />}
         loading={starting}
         style={{ marginTop: 12 }}
-        type="primary"
+        variant="primary"
         onClick={handleStart}
       >
         {t('run.actions.start')}

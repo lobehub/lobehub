@@ -1,15 +1,13 @@
 import { ENABLE_TOOL_CHANNEL_SETTINGS } from '@lobechat/business-const';
-import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   AppWindowIcon,
-  Blocks,
   Brain,
   BrainCircuit,
   ChartColumnBigIcon,
-  Coins,
+  ChartPieIcon,
+  CodeXmlIcon,
   CreditCard,
   Database,
-  EllipsisIcon,
   Gift,
   Info,
   KeyIcon,
@@ -24,6 +22,7 @@ import {
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
 import { type CellProps } from '@/components/Cell';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { SettingsTabs } from '@/store/global/initialState';
@@ -34,11 +33,10 @@ import {
 } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
-import { userGeneralSettingsSelectors } from '@/store/user/slices/settings/selectors';
 
 export enum SettingsGroupKey {
   Agent = 'agent',
-  Developer = 'developer',
+  Connection = 'connection',
   General = 'general',
   Subscription = 'subscription',
   System = 'system',
@@ -59,7 +57,7 @@ export const useCategory = (): CategoryGroup[] => {
   const { t } = useTranslation(['setting', 'auth', 'subscription']);
   const { hideDocs, showApiKeyManage, showProvider } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const isDevMode = useUserStore((s) => userGeneralSettingsSelectors.config(s).isDevMode);
+  const codingPlansTab = useCodingPlansTab();
   const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
 
   return useMemo(() => {
@@ -84,15 +82,18 @@ export const useCategory = (): CategoryGroup[] => {
     const subscription: CategoryItem[] = enableBusinessFeatures
       ? [
           makeItem({ icon: Map, key: SettingsTabs.Plans, label: t('subscription:tab.plans') }),
+          // An optional business tab, sold alongside the subscription: listed
+          // only where its slot supplies a label.
+          codingPlansTab &&
+            makeItem({
+              icon: CodeXmlIcon,
+              key: SettingsTabs.CodingPlans,
+              label: codingPlansTab.label,
+            }),
           makeItem({
-            icon: ChartColumnBigIcon,
+            icon: ChartPieIcon,
             key: SettingsTabs.Usage,
-            label: t('setting:tab.usage'),
-          }),
-          makeItem({
-            icon: Coins,
-            key: SettingsTabs.Credits,
-            label: t('subscription:tab.credits'),
+            label: t('subscription:tab.usage'),
           }),
           makeItem({
             icon: CreditCard,
@@ -104,7 +105,7 @@ export const useCategory = (): CategoryGroup[] => {
             key: SettingsTabs.Referral,
             label: t('subscription:tab.referral'),
           }),
-        ]
+        ].filter((item): item is CategoryItem => Boolean(item))
       : [];
 
     const agent: CategoryItem[] = [
@@ -117,35 +118,26 @@ export const useCategory = (): CategoryGroup[] => {
         key: SettingsTabs.ServiceModel,
         label: t('setting:tab.serviceModel'),
       }),
-      makeItem({ icon: SkillsIcon, key: SettingsTabs.Skill, label: t('setting:tab.skill') }),
       makeItem({ icon: TagIcon, key: SettingsTabs.Labels, label: t('setting:tab.labels') }),
-      makeItem({ icon: Blocks, key: SettingsTabs.Connector, label: t('setting:tab.connector') }),
       makeItem({ icon: BrainCircuit, key: SettingsTabs.Memory, label: t('setting:tab.memory') }),
       ENABLE_TOOL_CHANNEL_SETTINGS &&
         makeItem({ icon: Wrench, key: SettingsTabs.Tools, label: t('setting:tab.tools') }),
-      makeItem({ icon: KeyRound, key: SettingsTabs.Creds, label: t('setting:tab.creds') }),
-      showApiKeyManage &&
-        makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
     ].filter((item): item is CategoryItem => Boolean(item));
 
-    const developer: CategoryItem[] = [
+    const connection: CategoryItem[] = [
+      makeItem({ icon: KeyRound, key: SettingsTabs.Creds, label: t('setting:tab.creds') }),
+    ];
+
+    const system: CategoryItem[] = [
+      makeItem({ icon: Database, key: SettingsTabs.Storage, label: t('setting:tab.storage') }),
+      showApiKeyManage &&
+        makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
       enableOAuthApps &&
         makeItem({
           icon: AppWindowIcon,
           key: SettingsTabs.OAuthApps,
           label: t('auth:tab.oauthApps'),
         }),
-    ].filter((item): item is CategoryItem => Boolean(item));
-
-    const system: CategoryItem[] = [
-      makeItem({ icon: Database, key: SettingsTabs.Storage, label: t('setting:tab.storage') }),
-      isDevMode &&
-        makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
-      makeItem({
-        icon: EllipsisIcon,
-        key: SettingsTabs.Advanced,
-        label: t('setting:tab.advanced'),
-      }),
       !hideDocs && makeItem({ icon: Info, key: SettingsTabs.About, label: t('setting:tab.about') }),
     ].filter((item): item is CategoryItem => Boolean(item));
 
@@ -157,20 +149,16 @@ export const useCategory = (): CategoryGroup[] => {
         title: t('setting:group.subscription'),
       },
       { items: agent, key: SettingsGroupKey.Agent, title: t('setting:group.aiConfig') },
-      { items: system, key: SettingsGroupKey.System, title: t('setting:group.system') },
-      {
-        items: developer,
-        key: SettingsGroupKey.Developer,
-        title: t('setting:group.developer'),
-      },
+      { items: connection, key: SettingsGroupKey.Connection, title: t('setting:group.connection') },
+      { items: system, key: SettingsGroupKey.System, title: t('setting:group.systemDeveloper') },
     ].filter((group) => group.items.length > 0);
   }, [
     t,
     enableBusinessFeatures,
+    codingPlansTab,
     hideDocs,
     showApiKeyManage,
     showProvider,
-    isDevMode,
     enableOAuthApps,
     navigate,
   ]);

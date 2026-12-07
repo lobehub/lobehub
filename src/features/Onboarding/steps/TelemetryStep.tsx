@@ -157,7 +157,7 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
       <Button
         disabled={isNavigating}
         size={'large'}
-        type="primary"
+        variant="primary"
         style={{
           marginBlock: 8,
           maxWidth: 240,

@@ -19,11 +19,13 @@ import type { ServiceResult } from '../types';
 import type {
   ImMessage,
   ImReadRequest,
+  ImReadResult,
   ImSendRequest,
   ImSendResult,
   ImSyncQuery,
   ImSyncResult,
   PushTokenRegisterRequest,
+  PushTokenRegistration,
 } from '../types/im.type';
 import { IM_SYNC_MAX_WAIT_MS } from '../types/im.type';
 
@@ -158,9 +160,18 @@ const isDeliveredAgentRow = (row: {
  */
 export class ImRestService extends BaseService {
   private readonly topicModel: TopicModel;
+  private readonly apiKeyId?: string;
+  private readonly oauthClientId?: string;
 
-  constructor(db: LobeChatDatabase, userId: string | null, workspaceId?: string) {
+  constructor(
+    db: LobeChatDatabase,
+    userId: string | null,
+    workspaceId?: string,
+    caller: { apiKeyId?: string; oauthClientId?: string } = {},
+  ) {
     super(db, userId, workspaceId);
+    this.apiKeyId = caller.apiKeyId;
+    this.oauthClientId = caller.oauthClientId;
     this.topicModel = new TopicModel(db, this.userId, workspaceId);
   }
 
@@ -217,6 +228,8 @@ export class ImRestService extends BaseService {
         supervisorId && input.groupId
           ? await aiAgentService.execGroupAgent({
               agentId: supervisorId,
+              apiKeyId: this.apiKeyId,
+              oauthClientId: this.oauthClientId,
               clientIds,
               ...(input.fileIds?.length ? { fileIds: input.fileIds } : {}),
               groupId: input.groupId,
@@ -226,6 +239,8 @@ export class ImRestService extends BaseService {
             })
           : await aiAgentService.execAgent({
               agentId: input.agentId,
+              apiKeyId: this.apiKeyId,
+              oauthClientId: this.oauthClientId,
               appContext: input.topicId ? { topicId: input.topicId } : undefined,
               clientIds,
               ...(input.fileIds?.length ? { fileIds: input.fileIds } : {}),
@@ -286,7 +301,7 @@ export class ImRestService extends BaseService {
     }
   }
 
-  async markRead(topicId: string, input: ImReadRequest): ServiceResult<{ unread: number }> {
+  async markRead(topicId: string, input: ImReadRequest): ServiceResult<ImReadResult> {
     await this.requireTopic(topicId);
 
     const message = await this.findOwnMessage(input.messageId);
@@ -319,10 +334,7 @@ export class ImRestService extends BaseService {
   async registerPushToken(
     deviceId: string,
     input: PushTokenRegisterRequest,
-  ): ServiceResult<{
-    deviceId: string;
-    platform: string;
-  }> {
+  ): ServiceResult<PushTokenRegistration> {
     this.assertPersonalPushScope();
 
     const row = await new PushTokenModel(this.db, this.userId).upsert({

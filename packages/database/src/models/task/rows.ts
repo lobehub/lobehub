@@ -347,6 +347,41 @@ export const completeIfCompletionRequested = async (
   return task ?? null;
 };
 
+/** `context.cancellation.requestedByOperationId` — the run a deferred cancellation waits for. */
+const cancellationRequest = sql`${tasks.context} -> 'cancellation' ->> 'requestedByOperationId'`;
+const withoutCancellationRequest = sql`${tasks.context} #- '{cancellation}'`;
+
+/**
+ * Cancels a running task whose deferred cancellation `operationId` still
+ * holds, consuming the request in the same write. Returns null when the
+ * request is not (or no longer) this run's, or the task left `running`.
+ */
+export const cancelIfCancellationRequested = async (
+  ctx: TaskModelContext,
+  id: string,
+  operationId: string,
+): Promise<TaskItem | null> => {
+  const [task] = await ctx.db
+    .update(tasks)
+    .set({
+      completedAt: new Date(),
+      context: withoutCancellationRequest,
+      status: 'canceled',
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(tasks.id, id),
+        eq(tasks.status, 'running'),
+        sql`${cancellationRequest} = ${operationId}`,
+        taskOwnership(ctx),
+      ),
+    )
+    .returning();
+
+  return task ?? null;
+};
+
 /**
  * Withdraws a running task's deferred completion by `operationId`. Returns
  * false when the run already consumed it (or the task left `running`).

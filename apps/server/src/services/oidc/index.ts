@@ -5,11 +5,14 @@ import { eq } from 'drizzle-orm';
 
 import { defaultClients } from '@/libs/oidc-provider/config';
 import { createContextForInteractionDetails } from '@/libs/oidc-provider/http-adapter';
-import { type OIDCProvider } from '@/libs/oidc-provider/provider';
+import { API_AUDIENCE, type OIDCProvider } from '@/libs/oidc-provider/provider';
 
 import { getOIDCProvider } from './oidcProvider';
 
 const log = debug('lobe-oidc:service');
+
+const CLI_CLIENT_ID = 'lobehub-cli';
+const CLI_SCOPES = 'openid profile email offline_access';
 
 const firstPartyClientIds = new Set(defaultClients.map((client) => client.client_id));
 
@@ -96,6 +99,45 @@ export class OIDCService {
     }
 
     return grant;
+  }
+
+  /**
+   * Mint a one-time pairing code that `lh login --pair <code>` redeems without a browser.
+   *
+   * The code is a device code the signed-in user has already approved: it carries the same
+   * account, grant, scope and resource the browser confirm step would have written, so the CLI
+   * redeems it at the ordinary device-code token endpoint and gets the same tokens (refresh
+   * token included) as an interactive `lh login`. The provider enforces the rest — the code
+   * expires with the DeviceCode TTL and is consumed on first redemption.
+   */
+  async createCliPairingCode(accountId: string) {
+    const client = await this.provider.Client.find(CLI_CLIENT_ID);
+    if (!client) throw new Error(`OIDC client ${CLI_CLIENT_ID} is not registered`);
+
+    // Mirrors what consent grants an interactive `lh login`: the OIDC scopes it requests. Those
+    // name no resource scope, so the API audience still lands on the access token through the
+    // code's `resource`, exactly as in the browser flow.
+    const grant = new this.provider.Grant({ accountId, clientId: CLI_CLIENT_ID });
+    grant.addOIDCScope(CLI_SCOPES);
+    const grantId = await grant.save();
+
+    const deviceCode = new this.provider.DeviceCode({
+      accountId,
+      authTime: Math.floor(Date.now() / 1000),
+      client,
+      deviceInfo: {},
+      grantId,
+      params: { client_id: CLI_CLIENT_ID, resource: API_AUDIENCE, scope: CLI_SCOPES },
+      resource: API_AUDIENCE,
+      scope: CLI_SCOPES,
+      // Approved up front, so there is no user code to type in; empty keeps it out of the
+      // adapter's user-code column and unreachable from the verification page.
+      userCode: '',
+    });
+    const code = await deviceCode.save();
+    log('Created CLI pairing code for account %s (grant %s)', accountId, grantId);
+
+    return { code, expiresIn: deviceCode.expiration };
   }
 
   async getClientMetadata(clientId: string) {

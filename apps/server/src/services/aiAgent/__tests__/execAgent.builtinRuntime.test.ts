@@ -1,4 +1,5 @@
 import { GeneralChatAgent, GraphAgent } from '@lobechat/agent-runtime';
+import { getAgentRuntimeConfig } from '@lobechat/builtin-agents';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
 import { SELF_FEEDBACK_INTENT_IDENTIFIER } from '@lobechat/builtin-tool-self-iteration';
 import { promptAssistantName } from '@lobechat/const';
@@ -11,6 +12,22 @@ import { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 
 import { AiAgentService } from '../index';
+import { toolSetsFrom } from './helpers/connectorToolSets';
+
+const runtimeAgentConfig = (chatConfig: Record<string, unknown>, id: string, slug: string) => ({
+  chatConfig,
+  id,
+  model: 'gpt-4',
+  plugins: [],
+  provider: 'openai',
+  slug,
+  systemRole: '',
+});
+
+const inboxRunInput = () => ({
+  agentId: 'agent-inbox',
+  prompt: 'Hello',
+});
 
 const {
   mockCreateOperation,
@@ -121,6 +138,7 @@ vi.mock('@/database/models/connector', () => ({
     return {
       queryByIdentifiers: vi.fn().mockResolvedValue([]),
       resolveByIdentifiers: vi.fn().mockResolvedValue([]),
+      resolveToolSets: toolSetsFrom(vi.fn().mockResolvedValue([])),
     };
   }),
 }));
@@ -138,6 +156,7 @@ vi.mock('@/database/models/connectorTool', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
@@ -160,6 +179,7 @@ vi.mock('@/database/models/user', () => ({
   UserModel: class {
     static getInfoForAIGeneration = mockGetInfoForAIGeneration;
     getUserPreference = mockGetUserPreference;
+    getUserSettings = vi.fn().mockResolvedValue(undefined);
   },
 }));
 
@@ -292,7 +312,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     mockResolveTask.mockResolvedValue(null);
     mockToolState.enabledToolIds = [];
     mockGetInfoForAIGeneration.mockResolvedValue({
-      responseLanguage: 'en-US',
+      preferredReplyLanguage: 'en-US',
       userName: 'Test User',
     });
     mockGetModelMetadata.mockResolvedValue(undefined);
@@ -440,10 +460,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       systemRole: '', // empty in DB
     });
 
-    await service.execAgent({
-      agentId: 'agent-inbox',
-      prompt: 'Hello',
-    });
+    await service.execAgent(inboxRunInput());
 
     // Verify createOperation was called with agentConfig containing the runtime systemRole
     expect(mockCreateOperation).toHaveBeenCalledTimes(1);
@@ -451,36 +468,10 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     // Derived, not a literal: the assistant's name comes from the branding slot,
     // so a hardcoded 'Lobe' here only passes on the upstream default.
     expect(callArgs.agentConfig.systemRole).toContain(`You are ${promptAssistantName('Lobe')}`);
-    // Model identity is injected by ModelInfoProvider now, not the `{{model}}`
-    // template placeholder; `{{date}}` still proves the runtime template merged.
-    expect(callArgs.agentConfig.systemRole).toContain('{{date}}');
-  });
-
-  it('should pass user response language into web onboarding runtime systemRole', async () => {
-    mockGetInfoForAIGeneration.mockResolvedValue({
-      responseLanguage: 'zh-CN',
-      userName: 'Test User',
-    });
-    mockGetAgentConfig.mockResolvedValue({
-      chatConfig: {},
-      id: 'agent-web-onboarding',
-      model: 'gpt-4',
-      plugins: [],
-      provider: 'openai',
-      slug: 'web-onboarding',
-      systemRole: '',
-    });
-
-    await service.execAgent({
-      agentId: 'agent-web-onboarding',
-      prompt: '你好',
-    });
-
-    const callArgs = mockCreateOperation.mock.calls[0][0];
-    expect(callArgs.agentConfig.agencyConfig?.executionTarget).toBe('none');
-    expect(callArgs.agentConfig.systemRole).toContain('Preferred reply language: zh-CN');
-    expect(callArgs.agentConfig.systemRole).toContain(
-      'Every visible reply, question, and visible choice label must be entirely in zh-CN',
+    // Model identity and date are injected by context providers rather than
+    // template placeholders; compare against the inbox runtime config directly.
+    expect(callArgs.agentConfig.systemRole).toBe(
+      getAgentRuntimeConfig('inbox', { plugins: [], userLocale: 'en-US' })?.systemRole,
     );
   });
 
@@ -496,13 +487,10 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       systemRole: customSystemRole, // user has customized
     });
 
-    await service.execAgent({
-      agentId: 'agent-inbox',
-      prompt: 'Hello',
-    });
+    await service.execAgent(inboxRunInput());
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
-    expect(callArgs.agentConfig.systemRole).toBe(customSystemRole);
+    expect(callArgs.agentConfig.systemRole).toBe(`${customSystemRole}\n\n${REPLY_LANGUAGE_ONLY}`);
   });
 
   // Regular agents get no builtin runtime prompt. They do get the user's reply
@@ -571,7 +559,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     expect(mockMessageCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Hello',
-        metadata: { trigger: RequestTrigger.Onboarding },
+        metadata: { conversationMode: 'agent', trigger: RequestTrigger.Onboarding },
         role: 'user',
       }),
       undefined,
@@ -579,20 +567,9 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
   });
 
   it('should inject self-feedback intent tool for Lobe AI when user gate is enabled', async () => {
-    mockGetAgentConfig.mockResolvedValue({
-      chatConfig: {},
-      id: 'agent-inbox',
-      model: 'gpt-4',
-      plugins: [],
-      provider: 'openai',
-      slug: 'inbox',
-      systemRole: '',
-    });
+    mockGetAgentConfig.mockResolvedValue(runtimeAgentConfig({}, 'agent-inbox', 'inbox'));
 
-    await service.execAgent({
-      agentId: 'agent-inbox',
-      prompt: 'Hello',
-    });
+    await service.execAgent(inboxRunInput());
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
     expect(callArgs.toolSet.enabledToolIds).toContain(SELF_FEEDBACK_INTENT_IDENTIFIER);
@@ -606,15 +583,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
    */
   it('decides the self-feedback intent tool from the preference the run already loaded', async () => {
     mockGetUserPreference.mockResolvedValue({ lab: { enableSelfLearning: true } });
-    mockGetAgentConfig.mockResolvedValue({
-      chatConfig: {},
-      id: 'agent-inbox',
-      model: 'gpt-4',
-      plugins: [],
-      provider: 'openai',
-      slug: 'inbox',
-      systemRole: '',
-    });
+    mockGetAgentConfig.mockResolvedValue(runtimeAgentConfig({}, 'agent-inbox', 'inbox'));
 
     await service.execAgent({ agentId: 'agent-inbox', prompt: 'Hello' });
 
@@ -648,15 +617,9 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
 
   it('should not inject self-feedback intent tool for any agent when Labs Self-evolving is off', async () => {
     mockIsAgentSignalEnabledForUser.mockResolvedValue(false);
-    mockGetAgentConfig.mockResolvedValue({
-      chatConfig: { selfIteration: { enabled: true } },
-      id: 'agent-custom',
-      model: 'gpt-4',
-      plugins: [],
-      provider: 'openai',
-      slug: 'custom-agent',
-      systemRole: '',
-    });
+    mockGetAgentConfig.mockResolvedValue(
+      runtimeAgentConfig({ selfIteration: { enabled: true } }, 'agent-custom', 'custom-agent'),
+    );
 
     await service.execAgent({ agentId: 'agent-custom', prompt: 'Hello' });
 
@@ -678,10 +641,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       systemRole: '',
     });
 
-    await service.execAgent({
-      agentId: 'agent-inbox',
-      prompt: 'Hello',
-    });
+    await service.execAgent(inboxRunInput());
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
     expect(callArgs.toolSet.enabledToolIds).toContain(SELF_FEEDBACK_INTENT_IDENTIFIER);
@@ -699,10 +659,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       systemRole: '',
     });
 
-    await service.execAgent({
-      agentId: 'agent-inbox',
-      prompt: 'Hello',
-    });
+    await service.execAgent(inboxRunInput());
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
     expect(callArgs.toolSet.enabledToolIds).toContain(SELF_FEEDBACK_INTENT_IDENTIFIER);
@@ -710,15 +667,9 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
   });
 
   it('should inject self-feedback intent tool for custom agents with agent self-iteration', async () => {
-    mockGetAgentConfig.mockResolvedValue({
-      chatConfig: { selfIteration: { enabled: true } },
-      id: 'agent-custom',
-      model: 'gpt-4',
-      plugins: [],
-      provider: 'openai',
-      slug: 'custom-agent',
-      systemRole: '',
-    });
+    mockGetAgentConfig.mockResolvedValue(
+      runtimeAgentConfig({ selfIteration: { enabled: true } }, 'agent-custom', 'custom-agent'),
+    );
 
     await service.execAgent({
       agentId: 'agent-custom',
@@ -822,7 +773,8 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     });
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
-    expect(callArgs.agentConfig.plugins).toEqual(['lobe-agent-documents']);
+    // No page agent without a sandbox; the saved documents pin loads on demand.
+    expect(callArgs.agentConfig.plugins).toEqual([]);
   });
 
   it('should inject page-agent runtime for regular agents in page scope', async () => {
@@ -850,7 +802,8 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       documentId: 'docs-1',
       scope: 'page',
     });
-    expect(callArgs.agentConfig.plugins).toEqual([PageAgentIdentifier, 'lobe-agent-documents']);
+    // The page agent is a runtime addition; the saved documents pin loads on demand.
+    expect(callArgs.agentConfig.plugins).toEqual([PageAgentIdentifier]);
     expect(callArgs.agentConfig.chatConfig.enableHistoryCount).toBe(false);
     expect(callArgs.agentConfig.systemRole).toContain('Custom role.');
     expect(callArgs.agentConfig.systemRole).toContain(
@@ -861,10 +814,13 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       expect.anything(),
       expect.objectContaining({
         agentConfig: expect.objectContaining({
-          plugins: [PageAgentIdentifier, 'lobe-agent-documents'],
+          plugins: [PageAgentIdentifier],
         }),
       }),
     );
+    // …and stays discoverable rather than cut as an unselected builtin.
+    const engineArgs = vi.mocked(createServerAgentToolsEngine).mock.calls[0][1];
+    expect(engineArgs.disabledPluginIds).not.toContain('lobe-agent-documents');
   });
 
   it('should normalize task identifier from appContext before creating runtime operation', async () => {

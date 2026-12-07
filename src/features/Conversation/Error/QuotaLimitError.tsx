@@ -31,7 +31,7 @@ const QuotaLimitError = memo<QuotaLimitErrorProps>(({ id, onRetry }) => {
           icon={<Icon icon={RotateCw} />}
           loading={loading}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => (onRetry ? onRetry() : retryParentMessage())}
         >
           {t('unknownError.retry')}

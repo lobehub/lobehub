@@ -26,7 +26,7 @@ interface DiscordDetailProps {
   appId?: string;
   botUsername?: string;
   name: string;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 // Discord: a single global user link (Discord uses an env-side bot token, so
@@ -41,15 +41,10 @@ const DiscordDetail = memo<DiscordDetailProps>(({ appId, botUsername, name, onBa
 
   const data = useMessengerData('discord');
   const { handleSetActive, handleUnlink } = useLinkActions({
-    installationsMutate: data.installationsMutate,
-    linksMutate: data.linksMutate,
     name,
     platform: 'discord',
   });
-  const disconnectInstallation = useDisconnectInstallation({
-    installationsMutate: data.installationsMutate,
-    linksMutate: data.linksMutate,
-  });
+  const disconnectInstallation = useDisconnectInstallation();
 
   const handleDisconnectInstallation = (id: string) =>
     canEdit &&
@@ -77,7 +72,7 @@ const DiscordDetail = memo<DiscordDetailProps>(({ appId, botUsername, name, onBa
     <Button
       disabled={!canCreate || !canEdit}
       icon={<Icon icon={LinkIcon} />}
-      type={hasInstallations ? 'default' : 'primary'}
+      variant={hasInstallations ? 'outline' : 'primary'}
       onClick={handleOpenLink}
     >
       {hasInstallations ? t('messenger.detail.addServer') : t('messenger.linkCta')}
@@ -133,7 +128,7 @@ const DiscordDetail = memo<DiscordDetailProps>(({ appId, botUsername, name, onBa
                 icon={<Icon icon={LinkIcon} />}
                 size="small"
                 target="_blank"
-                type="primary"
+                variant="primary"
               >
                 {t('messenger.discord.userPending.cta')}
               </Button>

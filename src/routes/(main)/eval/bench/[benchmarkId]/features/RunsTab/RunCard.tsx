@@ -25,6 +25,8 @@ import { useTranslation } from 'react-i18next';
 
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import SegmentBar from '../../../../features/SegmentBar';
 import StatusBadge from '../../../../features/StatusBadge';
@@ -41,7 +43,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   card: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -105,7 +107,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   // Tonal hero band carrying the headline outcome — the first thing the eye lands on.
   hero: css`
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border-radius: ${cssVar.borderRadius};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -181,17 +183,20 @@ const styles = createStaticStyles(({ css }) => ({
 
 interface RunCardProps {
   benchmarkId: string;
+  /** A note shown beside the status, e.g. how many of the set's cases the run picked. */
+  note?: string;
   onEdit?: (run: AgentEvalRunListItem) => void;
   onRefresh?: () => Promise<void>;
   run: AgentEvalRunListItem;
 }
 
-const RunCard = memo<RunCardProps>(({ benchmarkId, run, onRefresh, onEdit }) => {
+const RunCard = memo<RunCardProps>(({ benchmarkId, run, note, onRefresh, onEdit }) => {
   const { t } = useTranslation('eval');
 
   const deleteRun = useEvalStore((s) => s.deleteRun);
   const startRun = useEvalStore((s) => s.startRun);
   const abortRun = useEvalStore((s) => s.abortRun);
+  const { tokens } = useDensity();
 
   const metrics = run.metrics;
   const totalCases = metrics?.totalCases ?? 0;
@@ -325,13 +330,14 @@ const RunCard = memo<RunCardProps>(({ benchmarkId, run, onRefresh, onEdit }) => 
 
   return (
     <WorkspaceLink className={styles.cardLink} to={`/eval/bench/${benchmarkId}/runs/${run.id}`}>
-      <Flexbox className={styles.card} gap={16}>
+      <Flexbox className={styles.card} gap={tokens.sectionGap}>
         {/* Identity row */}
         <Flexbox horizontal align="flex-start" gap={12} justify="space-between">
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
             <Flexbox horizontal align="center" gap={8}>
               <span className={styles.name}>{run.name}</span>
               <StatusBadge status={run.status} />
+              {note && <span className={styles.metaHighlight}>{note}</span>}
             </Flexbox>
             {metaParts.length > 0 && (
               <Flexbox horizontal align="center" className={styles.meta} gap={4} wrap="wrap">

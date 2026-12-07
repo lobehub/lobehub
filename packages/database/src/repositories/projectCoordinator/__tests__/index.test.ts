@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
+import { deleteTestUsers } from '../../../core/testCleanup';
 import { AgentModel } from '../../../models/agent';
 import { ProjectModel } from '../../../models/project';
 import { TaskModel } from '../../../models/task';
@@ -11,6 +12,7 @@ import {
   agents,
   briefs,
   channelMembers,
+  channels,
   chatGroups,
   chatGroupsAgents,
   dashboards,
@@ -22,19 +24,20 @@ import {
   users,
   widgets,
 } from '../../../schemas';
-import { ChannelRepository } from '../../channel';
+import { ProjectRepository } from '../../project';
 import { ProjectCoordinatorRepository } from '../index';
 
 const serverDB = await getTestDB();
 const userId = 'project-coordinator-user';
 const otherUserId = 'project-coordinator-other-user';
 const model = new ProjectModel(serverDB, userId);
+const projectRepo = new ProjectRepository(serverDB, userId);
 const repo = new ProjectCoordinatorRepository(serverDB, userId);
 const otherRepo = new ProjectCoordinatorRepository(serverDB, otherUserId);
 let identifierSequence = 0;
 
 const createProject = (input: { coordinatorAgentId?: string; name: string }) =>
-  model.create({ ...input, identifier: `C${String(++identifierSequence).padStart(5, '0')}` });
+  projectRepo.create({ ...input, identifier: `C${String(++identifierSequence).padStart(5, '0')}` });
 
 /** Projects created before main agents were ordinary agents got a virtual coordinator. */
 const createLegacyProject = async (name: string) => {
@@ -47,12 +50,12 @@ const createLegacyProject = async (name: string) => {
 
 describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
   beforeEach(async () => {
-    await serverDB.delete(users);
+    await deleteTestUsers(serverDB);
     await serverDB.insert(users).values([{ id: userId }, { id: otherUserId }]);
   });
 
   afterEach(async () => {
-    await serverDB.delete(users);
+    await deleteTestUsers(serverDB);
   });
 
   it('hands a dedicated coordinator history to the new main agent, then deletes it', async () => {
@@ -216,11 +219,20 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
   it('keeps a coordinator that answers in a Channel when it is replaced', async () => {
     const project = await createProject({ name: 'Default channel' });
     const coordinatorId = project.coordinatorAgentId;
-    const { channel } = await new ChannelRepository(serverDB, userId).create({
-      agents: [{ agentId: coordinatorId }],
-      projectId: project.id,
-      title: 'General',
-    });
+    const [channel] = await serverDB
+      .insert(channels)
+      .values({ projectId: project.id, title: 'General', userId })
+      .returning();
+    await serverDB.insert(channelMembers).values([
+      { actorType: 'user', channelId: channel.id, role: 'owner', userId },
+      {
+        actorType: 'agent',
+        agentId: coordinatorId,
+        channelId: channel.id,
+        config: {},
+        name: 'Coordinator',
+      },
+    ]);
     const lead = await new AgentModel(serverDB, userId).create({ title: 'Lead' });
 
     await repo.replaceCoordinator(project.id, lead.id);

@@ -112,7 +112,18 @@ export class AgentRuntime {
           // Tools will be allowed to complete, but the next LLM call will produce
           // a final text response (tools stripped, summary prompt injected)
           newState.forceFinish = true;
+          newState.forceFinishReason = 'step_limit';
         }
+      }
+      // Same wrap-up once the wall-clock budget is spent. Checked only at step
+      // start: a step already running finishes its tools first, like maxSteps.
+      if (
+        !newState.forceFinish &&
+        newState.timeLimit &&
+        Date.now() >= Date.parse(newState.timeLimit.deadline)
+      ) {
+        newState.forceFinish = true;
+        newState.forceFinishReason = 'time_limit';
       }
 
       // Use provided context or create initial context
@@ -283,7 +294,6 @@ export class AgentRuntime {
         // Update state
         currentState = result.newState;
         latestState = currentState;
-
 
         // A call_llm consumes any resume-seeded assistant placeholder exactly
         // once — it has now either reused that message id or created its own —
@@ -755,7 +765,10 @@ export class AgentRuntime {
 
       for (const toolCalling of payload.toolsCalling) {
         const result = {
-          content: payload.blockedContent ?? 'Blocked by security/privacy.',
+          content:
+            payload.blockedContentByCallId?.[toolCalling.id] ??
+            payload.blockedContent ??
+            'Blocked by security/privacy.',
           ...(payload.blockedReason && { error: payload.blockedReason }),
           success: false,
         };

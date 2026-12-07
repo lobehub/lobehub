@@ -22,7 +22,7 @@ const BatchResumeFooter: FC<FooterProps> = ({ confirming, onConfirm, selectedCou
       <Button
         disabled={selectedCount === 0}
         loading={confirming}
-        type="primary"
+        variant="primary"
         onClick={onConfirm}
       >
         {t('run.actions.batchResume.modal.confirm')} ({selectedCount})

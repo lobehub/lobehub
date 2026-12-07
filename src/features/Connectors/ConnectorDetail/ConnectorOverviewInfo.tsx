@@ -6,33 +6,27 @@ import type { ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { ConnectorSourceType, ConnectorStatus } from '@/database/schemas';
+import { useLobehubSkillScope } from '@/features/Settings/skill/features/useLobehubSkillScope';
 import { useToolStore } from '@/store/tool';
-import { builtinToolSelectors } from '@/store/tool/selectors';
 import type { ConnectorWithTools } from '@/store/tool/slices/connector/types';
+import { lobehubSkillStoreSelectors } from '@/store/tool/slices/lobehubSkillStore/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 
+// A quiet key–value list: labels in a fixed column, no boxes or row rules.
 const styles = stylex.create({
   label: {
     color: cssVar.colorTextTertiary,
     flexShrink: 0,
-    fontSize: 13,
-    width: 96,
+    fontSize: densityTokens['--lobe-density-font-size'],
+    width: 160,
   },
   list: {
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: 8,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    paddingBlock: 4,
-    paddingInline: 12,
+    display: 'flex',
+    flexDirection: 'column',
   },
   row: {
-    borderBlockEndColor: {
-      ':last-child': 'transparent',
-      'default': cssVar.colorBorderSecondary,
-    },
-    borderBlockEndStyle: 'solid',
-    borderBlockEndWidth: 1,
     minHeight: 40,
   },
 });
@@ -62,32 +56,55 @@ const Row = ({ children, label }: { children: ReactNode; label: string }) => (
   </Flexbox>
 );
 
+/**
+ * Who authorized the connector, as the overview names it. A LobeHub Skill
+ * connection is held on Market, not by the connector row: inside a workspace it
+ * is the workspace's own grant or a member's personal authorization it
+ * borrows, so the row's creator (often the viewer) would be wrong. Name the
+ * borrowed member, and nobody for the workspace's own grant.
+ */
+const useConnectorAuthorizer = (
+  connector: ConnectorWithTools,
+): { avatar?: string | null; name?: string | null } => {
+  const isLobehubSkill = !!getLobehubSkillProviderById(connector.identifier);
+  const server = useToolStore(
+    lobehubSkillStoreSelectors.getServerByIdentifier(connector.identifier),
+  );
+  const workspaceId = useActiveWorkspaceId();
+  const scope = useLobehubSkillScope(
+    isLobehubSkill ? server : undefined,
+    connector.name || connector.identifier,
+  );
+
+  if (!isLobehubSkill) {
+    return { avatar: connector.authorizedByAvatar, name: connector.authorizedByName };
+  }
+  if (scope.sourceName) return { name: scope.sourceName };
+  if (workspaceId) return {};
+  return { avatar: connector.authorizedByAvatar, name: connector.authorizedByName };
+};
+
 interface ConnectorOverviewInfoProps {
   connector: ConnectorWithTools;
 }
 
 /**
- * Overview facts of a connector: whether it is authorized and who authorized
- * it. The kind of object sits under the page title; tool permissions live in
- * the Tools tab.
+ * Overview facts of a connector: whether it is authorized and, for a single
+ * credential, who authorized it. The kind of object sits under the page title;
+ * tool permissions live in the Tools tab.
  */
 const ConnectorOverviewInfo = memo<ConnectorOverviewInfoProps>(({ connector }) => {
   const { t } = useTranslation('tool');
 
+  const authorizer = useConnectorAuthorizer(connector);
   const kind = getConnectorKind(connector);
   const isBuiltin = kind === 'builtin';
-  // Uninstalling a built-in only records it in a user preference; the connector
-  // row stays, so read the same installation state the list shows.
-  const isBuiltinInstalled = useToolStore(
-    builtinToolSelectors.isBuiltinToolInstalled(connector.identifier),
-  );
-  const status = isBuiltin
-    ? isBuiltinInstalled
-      ? { color: 'success' as const, label: t('connector.enabled') }
-      : { label: t('tools.builtins.uninstalled', { ns: 'setting' }) }
-    : // Disconnect only clears `isEnabled` and leaves the stored status (connected
-      // or error) behind, so a disabled connector reads not connected first.
-      !connector.isEnabled
+  // Bundled tools have no library authorization or installation status.
+  if (isBuiltin) return null;
+
+  const status = // Disconnect only clears `isEnabled` and leaves the stored status (connected
+    // or error) behind, so a disabled connector reads not connected first.
+    !connector.isEnabled
       ? { label: t('connector.notConnected') }
       : connector.status === ConnectorStatus.connected
         ? { color: 'success' as const, label: t('connector.connected') }
@@ -95,17 +112,21 @@ const ConnectorOverviewInfo = memo<ConnectorOverviewInfoProps>(({ connector }) =
           ? { color: 'error' as const, label: t('connector.authError') }
           : { label: t('connector.notConnected') };
 
+  // An OAuth connector is authorized per account, and each account names its
+  // own authorizer under Accounts. A connector-wide "Authorized by" would name
+  // only the creator — even before anyone has authorized an account.
+  const showAuthorizer =
+    !!authorizer.name && connector.authKind !== 'oauth2' && !connector.links?.length;
+
   return (
     <div {...stylex.props(styles.list)}>
       <Row label={t('connector.overview.status')}>
         <Tag color={status.color}>{status.label}</Tag>
       </Row>
-      {connector.authorizedByName && (
+      {showAuthorizer && (
         <Row label={t('connector.overview.authorizedBy')}>
-          {connector.authorizedByAvatar && (
-            <Avatar avatar={connector.authorizedByAvatar} shape={'circle'} size={20} />
-          )}
-          <Text ellipsis>{connector.authorizedByName}</Text>
+          {authorizer.avatar && <Avatar avatar={authorizer.avatar} shape={'circle'} size={20} />}
+          <Text ellipsis>{authorizer.name}</Text>
         </Row>
       )}
     </div>

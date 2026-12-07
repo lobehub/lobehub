@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import { electronHeteroSessionService } from '@/services/electron/heteroSession';
 import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
+import { densityVars } from '@/styles/densityVars';
 
 import { SessionRow } from './SessionList';
 import SidebarTree, { type TreeScope } from './SidebarTree';
@@ -33,8 +34,8 @@ import { deriveSessionStatus, dirKeyOf, fmtTokens, type ImportRowState, selectab
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   footer: css`
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
 }));
@@ -348,7 +349,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
           </Text>
           <Flexbox horizontal gap={8}>
             <Button onClick={scan}>{t('heteroImport.footer.rescan')}</Button>
-            <Button disabled={selected.size === 0} type="primary" onClick={runImport}>
+            <Button disabled={selected.size === 0} variant="primary" onClick={runImport}>
               {selected.size > 0
                 ? t('heteroImport.footer.import', { count: selected.size })
                 : t('heteroImport.footer.importEmpty')}
@@ -391,7 +392,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
               {doneStats.failed > 0 && t('heteroImport.done.failed', { count: doneStats.failed })}
             </Text>
           </Flexbox>
-          <Button type="primary" onClick={close}>
+          <Button variant="primary" onClick={close}>
             {t('heteroImport.done.cta')}
           </Button>
         </Flexbox>

@@ -2,6 +2,7 @@ import { type AgentState } from '@lobechat/agent-runtime';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { type AgentGroupConfig, ToolNameResolver } from '@lobechat/context-engine';
 import { consumeStreamUntilDone, ModelEmptyError } from '@lobechat/model-runtime';
+import type { ChatToolPayload } from '@lobechat/types';
 import type * as ModelBank from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +14,11 @@ import * as ClientToolDispatch from '../dispatchClientTool';
 import { createRuntimeExecutors, type RuntimeExecutorContext } from '../RuntimeExecutors';
 import type { StreamEvent } from '../StreamEventManager';
 import { VISIBLE_OUTPUT_END_PUBLISHED_STEP_INDEX_METADATA_KEY } from '../visibleOutputEnd';
+import {
+  createRuntimeCost as createMockCost,
+  createRuntimeMessageModelMock,
+  withCompressionThread,
+} from './mocks/messageModelMock';
 
 type PublishedStreamEvent = Omit<StreamEvent, 'operationId' | 'timestamp'>;
 type PublishStreamEventCall = [string, PublishedStreamEvent];
@@ -51,7 +57,25 @@ const mockBuiltinModels = vi.hoisted(() => [
   },
 ]);
 
-// Mock dependencies
+// Snapshots outlive a test in the process-memory fallback; each test starts with none.
+vi.mock('@/server/services/redis/contextReplay', () => ({
+  contextReplay: {
+    commit: vi.fn(async (userId: string, snapshot: object) => ({ ...snapshot, createdBy: userId })),
+    getMany: vi.fn(async () => ({ snapshots: {}, storeFailed: false })),
+  },
+}));
+vi.mock('@/server/services/contextReplay', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  revokedContextSources: vi.fn(async () => []),
+}));
+// Authorization and device-binding rules have their own service integration tests.
+vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
+  assertCurrentToolDispatch: vi.fn().mockResolvedValue(undefined),
+  getCurrentExecutionBinding: vi
+    .fn()
+    .mockResolvedValue({ agentDeviceId: null, topicDeviceId: null }),
+}));
+
 vi.mock('@/server/modules/ModelRuntime', async () => {
   const { createModelRuntimeMock } = await import('./mocks/modelRuntimeMock');
 
@@ -84,6 +108,9 @@ vi.mock('@lobechat/model-runtime', async () => {
   // implementation instead of a drifting stub.
   const { resolveEffectiveReasoningChatConfig } =
     await import('../../../../../../packages/model-runtime/src/utils/modelExtendParams');
+  // Pure too: the executor records the prompt cache lifetime with it on every call.
+  const { cacheTTLToSeconds } =
+    await import('../../../../../../packages/model-runtime/src/core/protocols/anthropicMessages/resolveCacheTTL');
   const errorCodeSpecs = {
     RemoteMediaDownloadTimeout: {
       code: 'RemoteMediaDownloadTimeout',
@@ -98,6 +125,7 @@ vi.mock('@lobechat/model-runtime', async () => {
       return {};
     }),
     resolveEffectiveReasoningChatConfig,
+    cacheTTLToSeconds,
     consumeStreamUntilDone: vi.fn().mockResolvedValue(undefined),
     // `llmErrorClassification.ts` reads these at module-load time. Keep the
     // terminal media-timeout transport contract available to the executor test below.
@@ -127,10 +155,8 @@ vi.mock('@/business/client/model-bank/loadModels', () => ({
 
 // model-bank is a TypeScript source file that cannot be dynamically imported in vitest
 vi.mock('model-bank', async (importOriginal) => ({
-  // serverCallLlmContextHints gates the model-instance reasoning-config DB
-  // read on the real MODEL_REASONING_EXTEND_PARAMS list
-  MODEL_REASONING_EXTEND_PARAMS: (await importOriginal<typeof ModelBank>())
-    .MODEL_REASONING_EXTEND_PARAMS,
+  // Reasoning helpers and schemas stay real; only the bundled list is stubbed.
+  ...(await importOriginal<typeof ModelBank>()),
   LOBE_DEFAULT_MODEL_LIST: mockBuiltinModels,
   ModelProvider: {
     LobeHub: 'lobehub',
@@ -234,21 +260,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       }),
     } as any);
 
-    mockMessageModel = {
-      create: vi.fn().mockResolvedValue({ id: 'msg-123' }),
-      deleteMessage: vi.fn().mockResolvedValue({ success: true }),
-      // call_llm does a parent existence preflight; return a truthy row by
-      // default so existing tests don't have to stub it.
-      findById: vi.fn().mockResolvedValue({ id: 'msg-existing' }),
-      findMessagePlugin: vi.fn().mockResolvedValue(undefined),
-      // The abort settle asks whether a row already holds the call. Null by
-      // default: these tests exercise calls that never got one.
-      findToolMessageIdByToolCallId: vi.fn().mockResolvedValue(null),
-      query: vi.fn().mockResolvedValue([]),
-      update: vi.fn().mockResolvedValue({}),
-      updateMessagePlugin: vi.fn().mockResolvedValue({ success: true }),
-      updateToolMessage: vi.fn().mockResolvedValue({ success: true }),
-    };
+    mockMessageModel = createRuntimeMessageModelMock();
 
     mockStreamManager = {
       publishStreamChunk: vi.fn().mockResolvedValue('event-1'),
@@ -313,21 +325,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
   });
 
   // Helper to create a valid mock cost object
-  const createMockCost = () => ({
-    calculatedAt: new Date().toISOString(),
-    currency: 'USD',
-    llm: {
-      byModel: [],
-      currency: 'USD',
-      total: 0,
-    },
-    tools: {
-      byTool: [],
-      currency: 'USD',
-      total: 0,
-    },
-    total: 0,
-  });
 
   const createCompressContextInstruction = (messages: any[]) => ({
     payload: {
@@ -335,6 +332,36 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       messages,
     },
     type: 'compress_context' as const,
+  });
+
+  const createSearchToolCall = () => ({
+    apiName: 'search',
+    arguments: '{}',
+    id: 'tool-call-1',
+    identifier: 'web-search',
+    type: 'default' as const,
+  });
+
+  const createCrawlToolCall = () => ({
+    apiName: 'crawl',
+    arguments: '{}',
+    id: 'tool-call-2',
+    identifier: 'web-browsing',
+    type: 'default' as const,
+  });
+
+  const createCallLlmInstruction = () => ({
+    payload: {
+      messages: [{ content: 'Hello', role: 'user' }],
+      model: 'gpt-4',
+      provider: 'openai',
+    },
+    type: 'call_llm' as const,
+  });
+
+  const createBatchToolInstruction = (toolsCalling: ChatToolPayload[]) => ({
+    payload: { parentMessageId: 'assistant-msg-123', toolsCalling },
+    type: 'call_tools_batch' as const,
   });
 
   describe('call_llm executor', () => {
@@ -605,17 +632,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         },
       });
 
-      await executors.call_llm!(
-        {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        },
-        state,
-      );
+      await executors.call_llm!(createCallLlmInstruction(), state);
 
       expect(
         mockChat.mock.calls[0][0].tools.map((tool: { function: { name: string } }) => {
@@ -938,14 +955,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const executors = createRuntimeExecutors(ctx);
         const state = createMockState();
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         const result = await executors.call_llm!(instruction, state);
         const assistant = result.newState.messages.at(-1) as any;
@@ -1177,14 +1187,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           },
         });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         const result = await executors.call_llm!(instruction, state);
         const assistant = result.newState.messages.at(-1) as any;
@@ -1577,10 +1580,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1596,12 +1601,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'x '.repeat(70000), role: 'user' }],
+        messages: [{ content: 'x '.repeat(70000), id: 'msg-history', role: 'user' }],
       });
 
-      const instruction = createCompressContextInstruction([
-        { content: 'x '.repeat(70000), role: 'user' },
-      ]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
@@ -1615,10 +1618,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         role: 'compressedGroup',
       });
       expect((result.nextContext?.payload as any).compressedMessages).toBeUndefined();
-      expect((result.nextContext?.payload as any).parentMessageId).toBe('assistant-existing');
+      expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
       expect(result.events).toContainEqual({
         groupId: 'group-123',
-        parentMessageId: 'assistant-existing',
+        parentMessageId: undefined,
         type: 'compression_complete',
       });
       expect(result.newState.usage.llm.tokens.total).toBe(15);
@@ -1629,13 +1632,13 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         ...ctx,
       });
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
         origin: {
           agentId: 'agent-123',
         },
       });
 
-      const instruction = createCompressContextInstruction([{ content: 'history', role: 'user' }]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
@@ -1649,10 +1652,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         userId: undefined,
       });
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
       });
 
-      const instruction = createCompressContextInstruction([{ content: 'history', role: 'user' }]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
@@ -1682,26 +1685,30 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     });
 
     it('should skip compress_context when compression model config is missing', async () => {
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
 
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
         modelRuntimeConfig: undefined,
       });
 
-      const instruction = createCompressContextInstruction([{ content: 'history', role: 'user' }]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
       expect(mockCreateCompressionGroup).not.toHaveBeenCalled();
       expect(mockFinalizeCompression).not.toHaveBeenCalled();
-      expect(result.newState.messages).toEqual([{ content: 'history', role: 'user' }]);
+      expect(result.newState.messages).toEqual([
+        { content: 'history', id: 'msg-history', role: 'user' },
+      ]);
       expect(result.nextContext?.payload as any).toMatchObject({
-        parentMessageId: 'assistant-existing',
+        parentMessageId: undefined,
         skipped: true,
       });
     });
@@ -1709,15 +1716,15 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should continue when compress_context fails', async () => {
       mockCreateCompressionGroup.mockRejectedValueOnce(new Error('compression failed'));
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([{ content: 'history', id: 'msg-history', role: 'user' }]),
+      );
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
       });
 
-      const instruction = createCompressContextInstruction([{ content: 'history', role: 'user' }]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
@@ -1735,10 +1742,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1763,7 +1772,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       expect(mockCreateCompressionGroup).toHaveBeenCalledWith(
         'topic-123',
-        ['msg-history', 'assistant-existing'],
+        ['msg-history'],
         expect.any(Object),
       );
       expect(result.newState.messages).toEqual([
@@ -1779,10 +1788,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1795,7 +1806,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
       });
 
       const instruction = createCompressContextInstruction(state.messages);
@@ -1820,11 +1831,13 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-        preservedMessage,
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+          preservedMessage,
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1860,10 +1873,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1872,7 +1887,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
       });
 
       const instruction = createCompressContextInstruction(state.messages);
@@ -1912,10 +1927,8 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
         await executors.call_llm!(instruction, state);
 
-        // Should NOT create a new assistant message
         expect(mockMessageModel.create).not.toHaveBeenCalled();
 
-        // Should publish stream_start event with existing assistant message ID
         expect(mockStreamManager.publishStreamEvent).toHaveBeenCalledWith(
           'op-123',
           expect.objectContaining({
@@ -1969,7 +1982,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
         await executors.call_llm!(instruction, state);
 
-        // Should create a new assistant message
         expect(mockMessageModel.create).toHaveBeenCalledWith(
           expect.objectContaining({
             agentId: 'agent-123',
@@ -1981,7 +1993,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           }),
         );
 
-        // Should publish stream_start event with newly created message ID
         expect(mockStreamManager.publishStreamEvent).toHaveBeenCalledWith(
           'op-123',
           expect.objectContaining({
@@ -2013,7 +2024,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
         await executors.call_llm!(instruction, state);
 
-        // Should NOT create a new message
         expect(mockMessageModel.create).not.toHaveBeenCalled();
 
         // Stream event should reference the existing message
@@ -2114,14 +2124,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         ];
         const state = createMockState({ tools: tools as any });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -2141,14 +2144,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         ];
         const state = createMockState({ tools: stateTools as any });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -2170,14 +2166,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           ] as any,
         });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -2508,14 +2497,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           },
         });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -2531,8 +2513,8 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
             role: 'system',
           }),
         );
-        // Original user message should be preserved
-        expect(chatMessages.at(-1)).toEqual(
+        // Original user text stays intact before appended runtime context.
+        expect(chatMessages).toContainEqual(
           expect.objectContaining({ content: 'Hello', role: 'user' }),
         );
       });
@@ -2591,14 +2573,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           },
         });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -2915,14 +2890,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           forceFinish: true,
         });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -2934,7 +2902,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const hasForceFinishMessage = chatMessages.some(
           (m: any) =>
             m.role === 'system' &&
-            m.content.includes('maximum step limit') &&
+            m.content.includes('list what remains unfinished') &&
             m.content.includes('Do not attempt to use any tools'),
         );
         expect(hasForceFinishMessage).toBe(true);
@@ -2950,14 +2918,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           world: { agent: { plugins: [], systemRole: 'test' }, eval: evalContext as any },
         });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -3020,14 +2981,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           },
         });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -3041,14 +2995,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const executors = createRuntimeExecutors(ctxWithConfig);
         const state = createMockState({ world: { agent: { plugins: [], systemRole: 'test' } } });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -3101,14 +3048,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           },
         });
 
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
+        const instruction = createCallLlmInstruction();
 
         await executors.call_llm!(instruction, state);
 
@@ -3181,43 +3121,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         // resolveTopicReferences ran but found no <refer_topic> tags → topicReferences is undefined
         const callArgs = engineSpy.mock.calls[0][0];
         expect(callArgs).not.toHaveProperty('topicReferences');
-      });
-
-      it('should skip rebuilding onboarding context when messages already contain onboarding injection', async () => {
-        const ctxWithConfig: RuntimeExecutorContext = {
-          ...ctx,
-        };
-        const executors = createRuntimeExecutors(ctxWithConfig);
-        const state = createMockState({
-          world: {
-            agent: {
-              plugins: ['lobe-web-onboarding'],
-              slug: 'web-onboarding',
-              systemRole: 'test',
-            } as any,
-          },
-        });
-
-        const instruction = {
-          payload: {
-            messages: [
-              {
-                content:
-                  '<onboarding_context>\n<phase>existing</phase>\n</onboarding_context>\nHello',
-                role: 'user',
-              },
-            ],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
-
-        await executors.call_llm!(instruction, state);
-
-        expect(engineSpy).toHaveBeenCalledTimes(1);
-        const callArgs = engineSpy.mock.calls[0][0];
-        expect(callArgs).not.toHaveProperty('onboardingContext');
       });
     });
 
@@ -3383,13 +3286,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'assistant-msg-123',
-          toolCalling: {
-            apiName: 'search',
-            arguments: '{}',
-            id: 'tool-call-1',
-            identifier: 'web-search',
-            type: 'default' as const,
-          },
+          toolCalling: createSearchToolCall(),
         },
         type: 'call_tool' as const,
       };
@@ -3561,13 +3458,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'assistant-msg-123',
-          toolCalling: {
-            apiName: 'search',
-            arguments: '{}',
-            id: 'tool-call-1',
-            identifier: 'web-search',
-            type: 'default' as const,
-          },
+          toolCalling: createSearchToolCall(),
         },
         type: 'call_tool' as const,
       };
@@ -3592,13 +3483,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'deleted-parent',
-          toolCalling: {
-            apiName: 'search',
-            arguments: '{}',
-            id: 'tool-call-1',
-            identifier: 'web-search',
-            type: 'default' as const,
-          },
+          toolCalling: createSearchToolCall(),
         },
         type: 'call_tool' as const,
       };
@@ -3809,13 +3694,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           payload: {
             parentMessageId: 'pending-tool-msg-1',
             skipCreateToolMessage: true,
-            toolCalling: {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
+            toolCalling: createSearchToolCall(),
           },
           type: 'call_tool' as const,
         };
@@ -4130,38 +4009,29 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{"query": "test1"}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{"url": "https://example.com"}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
+      const instruction = createBatchToolInstruction([
+        {
+          apiName: 'search',
+          arguments: '{"query": "test1"}',
+          id: 'tool-call-1',
+          identifier: 'web-search',
+          type: 'default' as const,
         },
-        type: 'call_tools_batch' as const,
-      };
+        {
+          apiName: 'crawl',
+          arguments: '{"url": "https://example.com"}',
+          id: 'tool-call-2',
+          identifier: 'web-browsing',
+          type: 'default' as const,
+        },
+      ]);
 
       await executors.call_tools_batch!(instruction, state);
 
-      // Should execute both tools
       expect(mockToolExecutionService.executeTool).toHaveBeenCalledTimes(2);
 
-      // Should create two tool messages
       expect(mockMessageModel.create).toHaveBeenCalledTimes(2);
 
-      // Verify first tool message
       expect(mockMessageModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: 'agent-123',
@@ -4171,7 +4041,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         }),
       );
 
-      // Verify second tool message
       expect(mockMessageModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: 'agent-123',
@@ -4213,28 +4082,22 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'createTask',
-              arguments: '{"name":"A"}',
-              id: 'tool-call-1',
-              identifier: 'lobe-task',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'updateTask',
-              arguments: '{"name":"B"}',
-              id: 'tool-call-2',
-              identifier: 'lobe-task',
-              type: 'default' as const,
-            },
-          ],
+      const instruction = createBatchToolInstruction([
+        {
+          apiName: 'createTask',
+          arguments: '{"name":"A"}',
+          id: 'tool-call-1',
+          identifier: 'lobe-task',
+          type: 'default' as const,
         },
-        type: 'call_tools_batch' as const,
-      };
+        {
+          apiName: 'updateTask',
+          arguments: '{"name":"B"}',
+          id: 'tool-call-2',
+          identifier: 'lobe-task',
+          type: 'default' as const,
+        },
+      ]);
 
       await executors.call_tools_batch!(instruction, state);
 
@@ -4301,28 +4164,22 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-retry-batch',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-stop-batch',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
+      const instruction = createBatchToolInstruction([
+        {
+          apiName: 'search',
+          arguments: '{}',
+          id: 'tool-call-retry-batch',
+          identifier: 'web-search',
+          type: 'default' as const,
         },
-        type: 'call_tools_batch' as const,
-      };
+        {
+          apiName: 'search',
+          arguments: '{}',
+          id: 'tool-call-stop-batch',
+          identifier: 'web-search',
+          type: 'default' as const,
+        },
+      ]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
@@ -4339,21 +4196,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({ messages: [{ content: 'old', role: 'user' }] });
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([createSearchToolCall()]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
@@ -4371,37 +4214,20 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       expect(result.newState.messages).toHaveLength(4);
     });
 
-    it('should include id in refreshed messages', async () => {
+    it('leaves the topic read to the next step entry', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([createSearchToolCall()]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Each message should have an id
-      result.newState.messages.forEach((msg: any) => {
-        expect(msg.id).toBeDefined();
-        expect(typeof msg.id).toBe('string');
-      });
-
-      // Verify specific message ids
-      expect(result.newState.messages[0].id).toBe('msg-1');
-      expect(result.newState.messages[2].id).toBe('tool-msg-1');
+      // The server rebuilds state.messages from the DB at every step entry,
+      // and refreshes it in place when the step stops (`runStep.ts`).
+      expect(mockMessageModel.query).not.toHaveBeenCalled();
+      expect(result.newState.messages).toEqual(state.messages);
+      expect(result.newState.messagesStale).toBe(true);
+      expect(result.nextContext?.phase).toBe('tools_batch_result');
     });
 
     it('anchors the next turn on the calling assistant, not the last tool message', async () => {
@@ -4414,28 +4240,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([
+        createSearchToolCall(),
+        createCrawlToolCall(),
+      ]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
@@ -4461,15 +4269,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'original-parent-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
+          toolsCalling: [createSearchToolCall()],
         },
         type: 'call_tools_batch' as const,
       };
@@ -4495,15 +4295,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'deleted-parent',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
+          toolsCalling: [createSearchToolCall()],
         },
         type: 'call_tools_batch' as const,
       };
@@ -4529,28 +4321,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([
+        createSearchToolCall(),
+        createCrawlToolCall(),
+      ]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
@@ -4576,28 +4350,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([
+        createSearchToolCall(),
+        createCrawlToolCall(),
+      ]);
 
       await expect(executors.call_tools_batch!(instruction, state)).rejects.toThrow(
         'Database error',
@@ -4608,38 +4364,18 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([
+        createSearchToolCall(),
+        createCrawlToolCall(),
+      ]);
 
       await executors.call_tools_batch!(instruction, state);
 
-      // Should publish tool_start for each tool
       expect(mockStreamManager.publishStreamEvent).toHaveBeenCalledWith(
         'op-123',
         expect.objectContaining({ type: 'tool_start' }),
       );
 
-      // Should publish tool_end for each tool
       expect(mockStreamManager.publishStreamEvent).toHaveBeenCalledWith(
         'op-123',
         expect.objectContaining({ type: 'tool_end' }),
@@ -4653,28 +4389,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([
+        createSearchToolCall(),
+        createCrawlToolCall(),
+      ]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
@@ -4696,6 +4414,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should query messages with correct metadata fields when state.metadata is defined', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
+        messages: [{ content: 'ephemeral, id-less: forces the read', role: 'user' }],
         origin: {
           agentId: 'agent-abc',
           threadId: 'thread-xyz',
@@ -4703,21 +4422,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         },
       });
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([createSearchToolCall()]);
 
       await executors.call_tools_batch!(instruction, state);
 
@@ -4758,6 +4463,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       // State before tool execution: messages are raw UIChatMessage[]
       const state = createMockState({
         messages: [
+          { content: 'ephemeral, id-less: forces the read', role: 'user' },
           { id: 'msg-1', content: 'What is quantum computing?', role: 'user' },
           {
             id: 'msg-2',
@@ -4771,15 +4477,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'msg-2',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
+          toolsCalling: [createSearchToolCall()],
         },
         type: 'call_tools_batch' as const,
       };
@@ -4846,21 +4544,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         },
       });
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([createSearchToolCall()]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
@@ -4899,28 +4583,22 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{"query": "test"}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{"url": "https://example.com"}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
+      const instruction = createBatchToolInstruction([
+        {
+          apiName: 'search',
+          arguments: '{"query": "test"}',
+          id: 'tool-call-1',
+          identifier: 'web-search',
+          type: 'default' as const,
         },
-        type: 'call_tools_batch' as const,
-      };
+        {
+          apiName: 'crawl',
+          arguments: '{"url": "https://example.com"}',
+          id: 'tool-call-2',
+          identifier: 'web-browsing',
+          type: 'default' as const,
+        },
+      ]);
 
       const result = await executors.call_tools_batch!(instruction, state);
 
@@ -4965,28 +4643,22 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{"query": "test"}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{"url": "https://example.com"}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
+      const instruction = createBatchToolInstruction([
+        {
+          apiName: 'search',
+          arguments: '{"query": "test"}',
+          id: 'tool-call-1',
+          identifier: 'web-search',
+          type: 'default' as const,
         },
-        type: 'call_tools_batch' as const,
-      };
+        {
+          apiName: 'crawl',
+          arguments: '{"url": "https://example.com"}',
+          id: 'tool-call-2',
+          identifier: 'web-browsing',
+          type: 'default' as const,
+        },
+      ]);
 
       await executors.call_tools_batch!(instruction, state);
 
@@ -5021,21 +4693,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         },
       });
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
-        },
-        type: 'call_tools_batch' as const,
-      };
+      const instruction = createBatchToolInstruction([createSearchToolCall()]);
 
       await executors.call_tools_batch!(instruction, state);
 
@@ -5058,21 +4716,15 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         },
       });
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'createDocument',
-              arguments: '{"title":"Test","content":"Hello"}',
-              id: 'tool-call-1',
-              identifier: 'lobe-agent-documents',
-              type: 'builtin' as const,
-            },
-          ],
+      const instruction = createBatchToolInstruction([
+        {
+          apiName: 'createDocument',
+          arguments: '{"title":"Test","content":"Hello"}',
+          id: 'tool-call-1',
+          identifier: 'lobe-agent-documents',
+          type: 'builtin' as const,
         },
-        type: 'call_tools_batch' as const,
-      };
+      ]);
 
       await executors.call_tools_batch!(instruction, state);
 
@@ -5099,21 +4751,15 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         },
       });
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'generateImage',
-              arguments: '{"prompt":"A lighthouse"}',
-              id: 'tool-call-1',
-              identifier: 'lobe-image-generation',
-              type: 'builtin' as const,
-            },
-          ],
+      const instruction = createBatchToolInstruction([
+        {
+          apiName: 'generateImage',
+          arguments: '{"prompt":"A lighthouse"}',
+          id: 'tool-call-1',
+          identifier: 'lobe-image-generation',
+          type: 'builtin' as const,
         },
-        type: 'call_tools_batch' as const,
-      };
+      ]);
 
       await executors.call_tools_batch!(instruction, state);
 
@@ -5136,21 +4782,15 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         },
       });
 
-      const instruction = {
-        payload: {
-          parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'createDocument',
-              arguments: '{"title":"Test","content":"Hello"}',
-              id: 'tool-call-1',
-              identifier: 'lobe-agent-documents',
-              type: 'builtin' as const,
-            },
-          ],
+      const instruction = createBatchToolInstruction([
+        {
+          apiName: 'createDocument',
+          arguments: '{"title":"Test","content":"Hello"}',
+          id: 'tool-call-1',
+          identifier: 'lobe-agent-documents',
+          type: 'builtin' as const,
         },
-        type: 'call_tools_batch' as const,
-      };
+      ]);
 
       await executors.call_tools_batch!(instruction, state);
 
@@ -5321,15 +4961,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
+          toolsCalling: [createSearchToolCall()],
         },
         type: 'resolve_aborted_tools' as const,
       };
@@ -5346,15 +4978,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
+          toolsCalling: [createSearchToolCall()],
         },
         type: 'resolve_aborted_tools' as const,
       };
@@ -5377,15 +5001,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-          ],
+          toolsCalling: [createSearchToolCall()],
         },
         type: 'resolve_aborted_tools' as const,
       };
@@ -5423,22 +5039,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
+          toolsCalling: [createSearchToolCall(), createCrawlToolCall()],
         },
         type: 'resolve_aborted_tools' as const,
       };
@@ -5474,22 +5075,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       const instruction = {
         payload: {
           parentMessageId: 'assistant-msg-123',
-          toolsCalling: [
-            {
-              apiName: 'search',
-              arguments: '{}',
-              id: 'tool-call-1',
-              identifier: 'web-search',
-              type: 'default' as const,
-            },
-            {
-              apiName: 'crawl',
-              arguments: '{}',
-              id: 'tool-call-2',
-              identifier: 'web-browsing',
-              type: 'default' as const,
-            },
-          ],
+          toolsCalling: [createSearchToolCall(), createCrawlToolCall()],
         },
         type: 'resolve_aborted_tools' as const,
       };
@@ -6094,6 +5680,16 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
   });
 
   describe('hooks integration', () => {
+    const createMockDispatcher = () => ({
+      dispatch: vi.fn().mockResolvedValue(undefined),
+      hasAfterToolCallControl: vi.fn().mockReturnValue(false),
+      evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
+      evaluateToolCall: vi.fn().mockResolvedValue({
+        status: 'allow',
+      }),
+      dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
+    });
+
     const createToolState = (overrides?: Partial<AgentState>): AgentState => ({
       cost: createMockCost(),
       createdAt: new Date().toISOString(),
@@ -6197,15 +5793,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       it.each([false, true])(
         'keeps runtime owner identity in shared-session tool hooks (throws: %s)',
         async (throws) => {
-          const mockDispatcher = {
-            dispatch: vi.fn().mockResolvedValue(undefined),
-            hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-            evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-            evaluateToolCall: vi.fn().mockResolvedValue({
-              status: 'allow',
-            }),
-            dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-          };
+          const mockDispatcher = createMockDispatcher();
           if (throws)
             mockToolExecutionService.executeTool.mockRejectedValue(new Error('Tool failed'));
           const state = createToolState({
@@ -6250,15 +5838,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       );
 
       it('should preserve native identity and structured results across tool notifications', async () => {
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
         const toolResult = {
           content: 'device output',
           deviceExecutionTime: 17,
@@ -6338,15 +5918,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should report structured blocked results as unsuccessful notifications, not exceptions', async () => {
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
         const toolResult = {
           content: 'Tool unavailable in this scope',
           executionTime: 0,
@@ -6379,15 +5951,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should correlate repeated tool names in a batch by native call ids', async () => {
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
         const tool = createToolInstruction().payload.toolCalling;
         await createRuntimeExecutors({ ...ctx, hookDispatcher: mockDispatcher as any })
           .call_tools_batch!(
@@ -6422,15 +5986,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should retain client routing and structured client results in notifications', async () => {
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
         const result = {
           content: 'client result',
           executionTime: 11,
@@ -6469,15 +6025,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should dispatch beforeToolCall and afterToolCall hooks', async () => {
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
 
         const ctxWithHooks = { ...ctx, hookDispatcher: mockDispatcher as any };
         const executors = createRuntimeExecutors(ctxWithHooks);
@@ -6548,15 +6096,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         // time it lands, `executeStep` has emitted the terminal hooks and the
         // operation is unregistered, so a local consumer drops it silently and a
         // webhook consumer would see `afterToolCall` after `onComplete`.
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
 
         const controller = new AbortController();
         mockToolExecutionService.executeTool.mockImplementationOnce(async () => {
@@ -6668,15 +6208,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       it('should dispatch onToolCallError when tool throws', async () => {
         mockToolExecutionService.executeTool.mockRejectedValue(new Error('Connection refused'));
 
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
 
         const ctxWithHooks = { ...ctx, hookDispatcher: mockDispatcher as any };
         const executors = createRuntimeExecutors(ctxWithHooks);
@@ -6699,15 +6231,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should derive callIndex from state.usage.tools.byTool', async () => {
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
 
         const ctxWithHooks = { ...ctx, hookDispatcher: mockDispatcher as any };
         const executors = createRuntimeExecutors(ctxWithHooks);
@@ -6753,15 +6277,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
     describe('compress_context hooks', () => {
       it('should dispatch beforeCompact and afterCompact hooks', async () => {
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
 
         const ctxWithHooks = {
           ...ctx,
@@ -6836,15 +6352,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should dispatch beforeHumanIntervention hook', async () => {
-        const mockDispatcher = {
-          dispatch: vi.fn().mockResolvedValue(undefined),
-          hasAfterToolCallControl: vi.fn().mockReturnValue(false),
-          evaluateAfterToolCall: vi.fn().mockResolvedValue({ status: 'allow' }),
-          evaluateToolCall: vi.fn().mockResolvedValue({
-            status: 'allow',
-          }),
-          dispatchBeforeToolCall: vi.fn().mockResolvedValue(null),
-        };
+        const mockDispatcher = createMockDispatcher();
 
         const ctxWithHooks = { ...ctx, hookDispatcher: mockDispatcher as any };
         const executors = createRuntimeExecutors(ctxWithHooks);

@@ -8,8 +8,9 @@ import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessMode
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
 
 import { getPrice } from '../../hooks/useModelDetailPanel';
-import { formatPriceMultiplier, getInputPriceMultiplier } from '../../utils';
+import { formatPriceMultiplier } from '../../utils';
 import {
+  getRowPriceMultiplier,
   META_COLUMN_GAP,
   PRICE_COLUMN_WIDTH,
   RATING_COLORS,
@@ -47,6 +48,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
 interface ModelRowMetaProps {
   model: AiModelForSelect;
+  /** Shown in the price column when the model has no price to compare. */
+  pricePlaceholder?: string;
   provider: string;
 }
 
@@ -58,7 +61,7 @@ interface ModelRowMetaProps {
  * Values carry no labels to keep rows quiet; each one's tooltip says what it
  * measures and its exact score or price.
  */
-export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, provider }) => {
+export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, provider }) => {
   const { t } = useTranslation('components');
   const resolvePricing = useBusinessModelPricing();
   const resolveRating = useBusinessModelRating();
@@ -73,7 +76,7 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, provider }) => {
   );
 
   const columns = useMetaColumns();
-  const multiplier = getInputPriceMultiplier(pricing);
+  const multiplier = getRowPriceMultiplier(provider, pricing);
   const bars = RATING_KEYS.map((key) => {
     const score = rating?.[key]?.score;
     return { key, score: typeof score === 'number' ? score : undefined };
@@ -129,7 +132,7 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, provider }) => {
         )}
       {columns.price &&
         (multiplier === undefined ? (
-          <div style={{ flex: 'none', width: PRICE_COLUMN_WIDTH }} />
+          <div className={styles.price}>{pricePlaceholder}</div>
         ) : (
           <Tooltip title={priceTooltip}>
             <div className={styles.price}>

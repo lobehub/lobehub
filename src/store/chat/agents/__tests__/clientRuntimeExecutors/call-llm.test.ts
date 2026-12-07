@@ -9,6 +9,15 @@ import { messageService } from '@/services/message';
 import { createClientRuntimeExecutors } from '@/store/chat/agents/transports/createClientRuntimeExecutors';
 import type { ChatStore } from '@/store/chat/store';
 
+const createClientExecutorContext = (
+  store: ChatStore,
+): Parameters<typeof createClientRuntimeExecutors>[0] => ({
+  agentConfig: createResolvedAgentConfig(),
+  get: () => store,
+  messageKey,
+  operationId,
+});
+
 const messageKey = 'agent-1_topic-1';
 const operationId = 'operation-1';
 
@@ -64,7 +73,7 @@ const createStore = (messages: UIChatMessage[]) => {
     internal_confirmClientMessages: vi.fn(),
     internal_dispatchMessage: vi.fn((action: any) => {
       if (action.type === 'createMessage') {
-        dbMessagesMap[messageKey].push(action.value);
+        dbMessagesMap[messageKey].push({ id: action.id, ...action.value });
         return;
       }
 
@@ -114,6 +123,10 @@ describe('createClientRuntimeExecutors call_llm', () => {
       })),
       success: true,
     }));
+    vi.spyOn(messageService, 'createMessage').mockImplementation(async (params) => {
+      const id = 'assistant-created';
+      return { id, messages: [{ ...params, id } as UIChatMessage] };
+    });
   });
 
   afterEach(() => {
@@ -133,12 +146,7 @@ describe('createClientRuntimeExecutors call_llm', () => {
       });
       return new Response();
     });
-    const executor = createClientRuntimeExecutors({
-      agentConfig: createResolvedAgentConfig(),
-      get: () => store,
-      messageKey,
-      operationId,
-    }).call_llm!;
+    const executor = createClientRuntimeExecutors(createClientExecutorContext(store)).call_llm!;
 
     const result = await executor(
       createInstruction({ messages: [userMessage] }),
@@ -153,14 +161,17 @@ describe('createClientRuntimeExecutors call_llm', () => {
       search: null,
       traceId: 'trace-1',
     });
+    expect(messageService.createMessage).toHaveBeenCalledTimes(1);
+    expect(messageService.createMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientId: expect.stringContaining(`agent-runtime:${operationId}:`),
+        content: '',
+        role: 'assistant',
+      }),
+    );
     expect(messageService.batchMutate).toHaveBeenNthCalledWith(1, [
       expect.objectContaining({
-        message: expect.objectContaining({ content: '', role: 'assistant' }),
-        type: 'createMessage',
-      }),
-    ]);
-    expect(messageService.batchMutate).toHaveBeenNthCalledWith(2, [
-      expect.objectContaining({
+        id: 'assistant-created',
         type: 'updateMessage',
         value: expect.objectContaining({ content: 'Answer', search: null }),
       }),
@@ -185,12 +196,7 @@ describe('createClientRuntimeExecutors call_llm', () => {
       await options?.onFinish?.('Answer after compression', { type: 'stop' });
       return new Response();
     });
-    const executor = createClientRuntimeExecutors({
-      agentConfig: createResolvedAgentConfig(),
-      get: () => store,
-      messageKey,
-      operationId,
-    }).call_llm!;
+    const executor = createClientRuntimeExecutors(createClientExecutorContext(store)).call_llm!;
 
     const result = await executor(
       createInstruction({
@@ -201,12 +207,9 @@ describe('createClientRuntimeExecutors call_llm', () => {
     );
 
     expect(result.nextContext?.phase).toBe('llm_result');
-    expect(messageService.batchMutate).toHaveBeenNthCalledWith(1, [
-      expect.objectContaining({
-        message: expect.objectContaining({ parentId: compressedAssistant.id }),
-        type: 'createMessage',
-      }),
-    ]);
+    expect(messageService.createMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ parentId: compressedAssistant.id, role: 'assistant' }),
+    );
   });
 
   it('treats image content parts as a non-empty completion', async () => {
@@ -224,12 +227,7 @@ describe('createClientRuntimeExecutors call_llm', () => {
         await options?.onFinish?.('', { type: 'stop' });
         return new Response();
       });
-    const executor = createClientRuntimeExecutors({
-      agentConfig: createResolvedAgentConfig(),
-      get: () => store,
-      messageKey,
-      operationId,
-    }).call_llm!;
+    const executor = createClientRuntimeExecutors(createClientExecutorContext(store)).call_llm!;
 
     const result = await executor(
       createInstruction({ messages: [userMessage] }),
@@ -262,12 +260,7 @@ describe('createClientRuntimeExecutors call_llm', () => {
       await options?.onFinish?.('Regenerated', { type: 'stop' });
       return new Response();
     });
-    const executor = createClientRuntimeExecutors({
-      agentConfig: createResolvedAgentConfig(),
-      get: () => store,
-      messageKey,
-      operationId,
-    }).call_llm!;
+    const executor = createClientRuntimeExecutors(createClientExecutorContext(store)).call_llm!;
 
     await executor(
       createInstruction({
@@ -301,12 +294,7 @@ describe('createClientRuntimeExecutors call_llm', () => {
       await options?.onFinish?.('Partial', { type: 'abort' });
       return new Response();
     });
-    const executor = createClientRuntimeExecutors({
-      agentConfig: createResolvedAgentConfig(),
-      get: () => store,
-      messageKey,
-      operationId,
-    }).call_llm!;
+    const executor = createClientRuntimeExecutors(createClientExecutorContext(store)).call_llm!;
 
     const result = await executor(
       createInstruction({ messages: [userMessage] }),
@@ -329,12 +317,7 @@ describe('createClientRuntimeExecutors call_llm', () => {
       operation.abortController.abort();
       throw new DOMException('The operation was aborted', 'AbortError');
     });
-    const executor = createClientRuntimeExecutors({
-      agentConfig: createResolvedAgentConfig(),
-      get: () => store,
-      messageKey,
-      operationId,
-    }).call_llm!;
+    const executor = createClientRuntimeExecutors(createClientExecutorContext(store)).call_llm!;
 
     const result = await executor(
       createInstruction({ messages: [userMessage] }),

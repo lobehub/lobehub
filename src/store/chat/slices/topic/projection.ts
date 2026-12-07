@@ -13,6 +13,7 @@ export interface TopicListParams {
   excludeStatuses?: string[];
   excludeTriggers?: string[];
   groupId?: string;
+  includeTriggers?: string[];
   isInbox?: boolean;
   onlyMine?: boolean;
   pageSize: number;
@@ -45,6 +46,7 @@ export const normalizeTopicListParams = (
     excludeStatuses,
     excludeTriggers,
     groupId,
+    includeTriggers,
     isInbox,
     onlyMine,
     pageSize,
@@ -59,6 +61,7 @@ export const normalizeTopicListParams = (
     excludeStatuses: excludeStatuses?.length ? excludeStatuses : undefined,
     excludeTriggers: excludeTriggers?.length ? excludeTriggers : undefined,
     groupId,
+    includeTriggers: includeTriggers?.length ? includeTriggers : undefined,
     isInbox,
     onlyMine: onlyMine || undefined,
     pageSize: pageSize || DEFAULT_TOPIC_PAGE_SIZE,
@@ -85,9 +88,19 @@ export const topicListResource = definePagedReplica<TopicListParams, ChatTopic, 
   key: ({ agentId, groupId }) => topicMapKey({ agentId, groupId }),
   name: 'topicList',
   paging: topicPaging,
-  query: ({ excludeStatuses, excludeTriggers, isInbox, onlyMine, sortBy, withDetails }) => ({
+  query: ({
     excludeStatuses,
     excludeTriggers,
+    includeTriggers,
+    isInbox,
+    onlyMine,
+    sortBy,
+    withDetails,
+  }) => ({
+    excludeStatuses,
+    excludeTriggers,
+    // Omitted when unset so pages persisted before the source filter still match.
+    ...(includeTriggers ? { includeTriggers } : {}),
     isInbox: Boolean(isInbox),
     // Omitted when off so pages persisted before the filter existed still match.
     onlyMine: onlyMine || undefined,
@@ -102,6 +115,7 @@ export const topicListResource = definePagedReplica<TopicListParams, ChatTopic, 
 export const topicListViewFields = ({
   excludeStatuses,
   excludeTriggers,
+  includeTriggers,
   isInbox,
   onlyMine,
   sortBy,
@@ -109,6 +123,7 @@ export const topicListViewFields = ({
 }: TopicListParams): Partial<TopicData> => ({
   excludeStatuses,
   excludeTriggers,
+  includeTriggers,
   isInbox: Boolean(isInbox),
   onlyMine,
   sortBy,
@@ -126,11 +141,13 @@ export const topicListFilterOf = (
   data: TopicData | undefined,
 ): SendMessageServerParams['topicFilter'] => {
   if (!data) return undefined;
-  const { excludeStatuses, excludeTriggers, onlyMine } = data;
-  if (!excludeStatuses?.length && !excludeTriggers?.length && !onlyMine) return undefined;
+  const { excludeStatuses, excludeTriggers, includeTriggers, onlyMine } = data;
+  if (!excludeStatuses?.length && !excludeTriggers?.length && !includeTriggers?.length && !onlyMine)
+    return undefined;
   return {
     ...(excludeStatuses?.length ? { excludeStatuses } : {}),
     ...(excludeTriggers?.length ? { excludeTriggers } : {}),
+    ...(includeTriggers?.length ? { includeTriggers } : {}),
     ...(onlyMine ? { onlyMine } : {}),
   };
 };
@@ -159,6 +176,39 @@ export const topicAgentViewResource = definePagedReplica<
 export const topicDetailResource = defineReplica<string, ChatTopic, ChatTopic | null>({
   key: (topicId) => topicId,
   name: 'topicDetail',
+  storage: 'indexedDB',
+  version: 1,
+});
+
+export type TopicShareVisibility = 'private' | 'link';
+
+/** A topic's share record as the owner sees it (`topic.getShareInfo`). */
+export interface TopicShareInfo {
+  id: string;
+  topicId: string;
+  userId: string;
+  visibility: TopicShareVisibility;
+}
+
+/**
+ * The value of one share entry. A topic without a record is private — the
+ * record is created on the first visibility change — so `share: null` is a
+ * settled answer, distinct from "nothing loaded yet" (no entry).
+ */
+export interface TopicShareEntry {
+  share: TopicShareInfo | null;
+}
+
+/**
+ * The share record behind the topic Share popover, by topic id
+ * (`topicShareMap[topicId]`). Only an existing record is persisted: "no record"
+ * reads as private, and a stale copy of that could hide a link published from
+ * another device, so a reload waits for the server instead.
+ */
+export const topicShareResource = defineReplica<string, TopicShareEntry>({
+  key: (topicId) => topicId,
+  name: 'topicShareInfo',
+  persist: { maxEntries: 50 },
   storage: 'indexedDB',
   version: 1,
 });

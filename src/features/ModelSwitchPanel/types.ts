@@ -4,19 +4,36 @@ import { type ComponentType } from 'react';
 
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
 
-export type GroupMode = 'byModel' | 'byProvider';
-
 export type PricingMode = 'image' | 'video';
+
+/**
+ * A model listed in its own section above the provider list. Declared here rather than imported
+ * from the business guard, because a host overriding that module may not export the type.
+ */
+export interface FeaturedModel {
+  /** Short tag after the model name saying what sets it apart, e.g. `Free`. */
+  badge?: string;
+  /**
+   * @deprecated The panel ignores this; the row's hover detail panel describes the model. Kept so
+   * hosts that still pass it type-check; remove once none do.
+   */
+  description?: string;
+  modelId: string;
+  providerId: string;
+}
+
+/** What the panel shows of a provider: its rail entry and the provider choices of a row. */
+export interface ProviderSummary {
+  id: string;
+  logo?: string;
+  name: string;
+  source?: EnabledProviderWithModels['source'];
+}
 
 export interface ModelWithProviders {
   displayName: string;
   model: AiModelForSelect;
-  providers: Array<{
-    id: string;
-    logo?: string;
-    name: string;
-    source?: EnabledProviderWithModels['source'];
-  }>;
+  providers: ProviderSummary[];
 }
 
 export type ListItem =
@@ -29,17 +46,10 @@ export type ListItem =
       type: 'model-item-multiple';
     }
   | {
-      provider: EnabledProviderWithModels;
-      type: 'group-header';
-    }
-  | {
+      badge?: string;
       model: AiModelForSelect;
       provider: EnabledProviderWithModels;
-      type: 'provider-model-item';
-    }
-  | {
-      provider: EnabledProviderWithModels;
-      type: 'empty-model';
+      type: 'featured-model-item';
     }
   | {
       type: 'no-provider';

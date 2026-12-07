@@ -1,5 +1,10 @@
 import type { QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
-import type { QuotaDeviceAccount } from '@lobechat/types';
+import type {
+  AccountPoolBindings,
+  AccountPoolStatus,
+  AccountPoolWithMembers,
+  QuotaDeviceAccount,
+} from '@lobechat/types';
 
 import { defineReplica } from '@/libs/replica';
 import type { agentQuotaService } from '@/services/agentQuota';
@@ -11,6 +16,12 @@ export type QuotaLatestReading = Awaited<
 >[number];
 export type QuotaWindowRow = Awaited<ReturnType<typeof agentQuotaService.getWindows>>[number];
 export type QuotaUsageTurn = Awaited<ReturnType<typeof agentQuotaService.listUsageTurns>>[number];
+/**
+ * A pool as the list returns it. `bindings` is optional: a list hydrated from
+ * storage may predate it.
+ */
+export type QuotaPool = AccountPoolWithMembers & { bindings?: AccountPoolBindings };
+export type { AccountPoolStatus as QuotaPoolStatus } from '@lobechat/types';
 
 /** The calendar reads 90 days of history: complete data for this month and the last. */
 export const QUOTA_HISTORY_DAYS = 90;
@@ -51,6 +62,26 @@ export const quotaAccountsResource = defineReplica<string, QuotaAccount[]>({
   key: (key) => key,
   name: 'agentQuotaAccounts',
   storage: 'indexedDB',
+  version: 1,
+});
+
+/** The scope's account pools with their members, one entry (`QUOTA_ACCOUNTS_KEY`). */
+export const quotaPoolsResource = defineReplica<string, QuotaPool[]>({
+  key: (key) => key,
+  name: 'agentQuotaPools',
+  storage: 'indexedDB',
+  version: 1,
+});
+
+/**
+ * One pool's scheduling view (each account's quota, devices and order), keyed
+ * by pool id. It moves with every run and device connection, so it is never
+ * persisted: a stale "next account" would mislead.
+ */
+export const quotaPoolStatusResource = defineReplica<string, AccountPoolStatus>({
+  key: (poolId) => poolId,
+  name: 'agentQuotaPoolStatus',
+  storage: 'memory',
   version: 1,
 });
 

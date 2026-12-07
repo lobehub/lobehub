@@ -19,13 +19,18 @@ import {
 import type {
   BriefArtifacts,
   BriefDecision,
+  TaskAutomationPauseCause,
   TaskItem,
   TaskLifecycleAudit,
   TaskRunTrigger,
   TaskSchedulerContext,
   TaskTopicHandoff,
 } from '@lobechat/types';
-import { DEFAULT_BRIEF_ACTIONS, RequestTrigger } from '@lobechat/types';
+import {
+  DEFAULT_BRIEF_ACTIONS,
+  RequestTrigger,
+  TASK_AUTOMATION_FAILURE_FUSE,
+} from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -46,9 +51,12 @@ import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 import { getLLMGenerationTracingService } from '@/server/services/llmGenerationTracing';
 import { SystemAgentService } from '@/server/services/systemAgent';
+import { postTaskRunToChannel } from '@/server/services/task/channelDelivery';
 import { TaskResultBridgeService } from '@/server/services/taskResultBridge';
 import { createTaskSchedulerModule } from '@/server/services/taskScheduler';
 
+import { cancelOnOwnRunEnd, hasRequest } from './ownRunRequests';
+import { resolveAutomationPauseCause } from './pauseCause';
 import { RUN_REPORT_LOOKBACK, selectEarlierRunReport } from './runReport';
 import {
   isTrivialAssistantContent,
@@ -74,14 +82,13 @@ const log = debug('task-lifecycle');
 const TERMINAL_STATUSES = new Set(['canceled', 'completed', 'failed']);
 const isTerminal = (status: string) => TERMINAL_STATUSES.has(status);
 
-// Consecutive automation-tick 'error' reasons after which we pause the task /
-// stop re-arming and let the urgent brief surface for human attention. A single
-// transient upstream hiccup (429 / network / upstream 500) must NOT permanently
-// stop a recurring task — only this many *consecutive* failures do. Hardcoded
-// for now; move to task.config later if it needs to be tunable per-task.
-const AUTOMATION_FAILURE_FUSE = 3;
+// Hardcoded for now; move to task.config later if it needs to be tunable per-task.
+const AUTOMATION_FAILURE_FUSE = TASK_AUTOMATION_FAILURE_FUSE;
 
 export interface TopicCompleteParams {
+  /** Normalized error category (e.g. `quota`) of a failed run, read with `errorCode`
+   *  to tell apart refusals that share one type. */
+  errorCategory?: string;
   /** Structured terminal error type (e.g. `InsufficientBudgetForModel`) from the
    *  completion lifecycle event, forwarded to the failure notification. */
   errorCode?: string;
@@ -107,12 +114,12 @@ export class TaskLifecycleService {
   private db: LobeChatDatabase;
   private messageModel: MessageModel;
   private systemAgentService: SystemAgentService;
-  private taskModel: TaskModel;
+  readonly taskModel: TaskModel;
   private taskTopicModel: TaskTopicModel;
   private topicModel: TopicModel;
-  private userId: string;
+  readonly userId: string;
 
-  private workspaceId?: string;
+  readonly workspaceId?: string;
 
   constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
     this.db = db;
@@ -140,6 +147,7 @@ export class TaskLifecycleService {
       lastAssistantContent,
       errorMessage,
       errorCode,
+      errorCategory,
     } = params;
 
     log('onTopicComplete: task=%s topic=%s reason=%s', taskIdentifier, topicId, reason);
@@ -174,6 +182,9 @@ export class TaskLifecycleService {
       // 1. Update topic status
       if (topicId && !(await this.settleRunRow(taskId, topicId, params.operationId, 'completed')))
         return;
+
+      // 1b. The run asked to cancel its own task: cancel now, skip the delivery steps.
+      if (await cancelOnOwnRunEnd(this, currentTask, params.operationId)) return;
 
       // 2. Generate handoff summary + topic title (best-effort LLM synthesis).
       //    It also says which output the run delivered: its earlier report when
@@ -293,12 +304,7 @@ export class TaskLifecycleService {
       }
 
       if (currentTask) {
-        const completionRequestedByCurrentOperation =
-          (
-            currentTask.context as {
-              completion?: { requestedByOperationId?: string | null };
-            } | null
-          )?.completion?.requestedByOperationId === params.operationId;
+        const completionRequestedByCurrentOperation = hasRequest(currentTask, params.operationId);
 
         if (currentTask.automationMode && completionRequestedByCurrentOperation) {
           log('automation task=%s retired by its own tick — end condition met', taskIdentifier);
@@ -392,6 +398,23 @@ export class TaskLifecycleService {
           error,
         );
       }
+
+      // 8. A task with a Channel delivery posts the run's answer (text and cards) there as its
+      //    Agent's message, once per run. A Channel that refuses the post skips only this run.
+      //    A verify-bound run posts only once Verify accepts it (driveTaskFromVerify), so the
+      //    Channel never reads an output a later verdict rejects.
+      if (currentTask && !verifyBound)
+        await postTaskRunToChannel(this.db, {
+          operationId: params.operationId,
+          scope: { userId: this.userId, workspaceId: this.workspaceId },
+          task: currentTask,
+        }).catch((error) =>
+          console.error(
+            '[TaskLifecycle] Channel delivery failed for task=%s (non-fatal):',
+            taskIdentifier,
+            error,
+          ),
+        );
     } else if (reason === 'error') {
       if (
         topicId &&
@@ -403,6 +426,8 @@ export class TaskLifecycleService {
         ))
       )
         return;
+      // A cancel the run asked for still applies when the run then fails.
+      if (await cancelOnOwnRunEnd(this, currentTask, params.operationId)) return;
 
       const errorText = errorMessage || 'Unknown error';
 
@@ -414,6 +439,10 @@ export class TaskLifecycleService {
       // and auto-paused the task.
       let scheduleConsecutiveFailures: number | undefined;
       let pausedByFuse = false;
+      // A failure only the account owner can clear (no usage left, a paid-only
+      // model) — named in the notification and kept on a fuse pause so the
+      // task says why it stopped and what to do.
+      const failureCause = resolveAutomationPauseCause({ errorCategory, errorCode });
 
       if (!currentTask) {
         // Task vanished mid-run — nothing to transition.
@@ -428,8 +457,28 @@ export class TaskLifecycleService {
         // flipped it to 'running') so the next scheduled tick still fires, and
         // record the error for visibility — but do NOT pause and do NOT touch
         // the consecutive-failure fuse (only automation ticks count).
-        await this.recordAutomationError(currentTask, errorText, runTrigger);
-        await this.taskModel.updateStatus(taskId, 'scheduled', { error: errorText });
+        // A fuse-paused task stays paused with the latest cause: its counter
+        // still sits at the fuse, so 'scheduled' would re-pause on the next tick.
+        const fuseCount =
+          (currentTask.context as { scheduler?: TaskSchedulerContext } | null)?.scheduler
+            ?.consecutiveFailures ?? 0;
+        const fuseHeld =
+          currentTask.automationMode === 'schedule' && fuseCount >= AUTOMATION_FAILURE_FUSE;
+        await this.recordAutomationError(
+          currentTask,
+          errorText,
+          runTrigger,
+          fuseHeld
+            ? {
+                consecutiveFailures: fuseCount,
+                pauseCause: failureCause ?? null,
+                pauseReason: `${fuseCount} consecutive scheduled-run failures`,
+              }
+            : undefined,
+        );
+        await this.taskModel.updateStatus(taskId, fuseHeld ? 'paused' : 'scheduled', {
+          error: errorText,
+        });
       } else if (currentTask.automationMode === 'schedule') {
         // a scheduled tick failed. A single transient error must not
         // permanently pause a recurring task. Count consecutive failures and
@@ -449,6 +498,7 @@ export class TaskLifecycleService {
           );
           await this.recordAutomationError(currentTask, errorText, runTrigger, {
             consecutiveFailures,
+            pauseCause: failureCause ?? null,
             pauseReason: `${consecutiveFailures} consecutive scheduled-run failures`,
           });
           await this.taskModel.updateStatus(taskId, 'paused', { error: errorText });
@@ -497,10 +547,13 @@ export class TaskLifecycleService {
         // task deleted mid-run has no page left to link to.
       } else if (currentTask.automationMode && isAutomationTick) {
         if (runTrigger === 'schedule' || pausedByFuse) {
+          // Spread from a variable so an override slot without `failureCause` still type-checks.
+          const cause = { failureCause };
           void notifyScheduledTaskFailed({
             agentId: currentTask.assigneeAgentId ?? undefined,
             consecutiveFailures: scheduleConsecutiveFailures,
             errorCode,
+            ...cause,
             operationId: params.operationId,
             paused: pausedByFuse,
             runTrigger: runTrigger === 'schedule' ? 'schedule' : 'heartbeat',
@@ -711,7 +764,12 @@ export class TaskLifecycleService {
     task: TaskItem,
     errorText: string,
     trigger: TaskRunTrigger,
-    extra?: { consecutiveFailures?: number; pauseReason?: string },
+    extra?: {
+      consecutiveFailures?: number;
+      /** Why the fuse paused the task; only written together with `pauseReason`. */
+      pauseCause?: TaskAutomationPauseCause | null;
+      pauseReason?: string;
+    },
   ): Promise<void> {
     const ctx = (task.context as { lifecycle?: TaskLifecycleAudit } | null) ?? {};
     const now = new Date().toISOString();
@@ -727,7 +785,9 @@ export class TaskLifecycleService {
 
     const patch: Record<string, unknown> = { lifecycle };
     if (extra?.consecutiveFailures !== undefined) {
-      patch.scheduler = { consecutiveFailures: extra.consecutiveFailures };
+      const scheduler: TaskSchedulerContext = { consecutiveFailures: extra.consecutiveFailures };
+      if (extra.pauseReason) scheduler.pauseCause = extra.pauseCause ?? null;
+      patch.scheduler = scheduler;
     }
 
     await this.taskModel.updateContext(task.id, patch);
@@ -748,7 +808,7 @@ export class TaskLifecycleService {
     const patch: Record<string, unknown> = {
       lifecycle: { lastRecoveredAt: new Date().toISOString() },
     };
-    if (consecutiveFailures > 0) patch.scheduler = { consecutiveFailures: 0 };
+    if (consecutiveFailures > 0) patch.scheduler = { consecutiveFailures: 0, pauseCause: null };
 
     await this.taskModel.updateContext(task.id, patch);
   }

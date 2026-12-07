@@ -10,10 +10,13 @@ import { useTranslation } from 'react-i18next';
 import { getPlatformIcon } from '@/features/AgentChannel/const';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActivityTime } from '@/hooks/useActivityTime';
+import { useDensityTokens } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 import type { ChatTopic } from '@/types/topic';
 
 import StatusDot from './StatusDot';
 import { useTopicsViewStore } from './store';
+import { topicPreviewText } from './topicPreview';
 import { getProjectInfo } from './utils';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -28,7 +31,7 @@ const styles = createStaticStyles(({ css }) => ({
     /* min-height keeps short cards consistent without forcing tall empty
        whitespace — preview + footer can still grow the card naturally. */
     min-height: 140px;
-    padding: 14px;
+    padding: ${densityVars.spaceLg};
 
     transition:
       transform 0.18s,
@@ -39,6 +42,10 @@ const styles = createStaticStyles(({ css }) => ({
       transform: translateY(-1px);
       box-shadow: 0 4px 12px rgb(0 0 0 / 6%);
     }
+
+    html[data-density='compact'] & {
+      min-height: 120px;
+    }
   `,
   cardSelected: css`
     border-color: ${cssVar.colorPrimary};
@@ -47,8 +54,8 @@ const styles = createStaticStyles(({ css }) => ({
   checkbox: css`
     position: absolute;
     z-index: 1;
-    inset-block-start: 10px;
-    inset-inline-end: 10px;
+    inset-block-start: ${densityVars.spaceMd};
+    inset-inline-end: ${densityVars.spaceMd};
   `,
   checkboxBox: css`
     border-color: ${cssVar.colorBorder};
@@ -62,7 +69,7 @@ const styles = createStaticStyles(({ css }) => ({
   footer: css`
     /* push to bottom so cards with short content keep the stats row anchored */
     margin-block-start: auto;
-    padding-block-start: 10px;
+    padding-block-start: ${densityVars.spaceMd};
     border-block-start: 1px solid ${cssVar.colorSplit};
   `,
   projectLabel: css`
@@ -103,6 +110,7 @@ interface TopicCardProps {
 const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
   const { t } = useTranslation('topic');
   const navigate = useWorkspaceAwareNavigate();
+  const tokens = useDensityTokens();
 
   const selectMode = useTopicsViewStore((s) => s.selectMode);
   const selected = useTopicsViewStore((s) => s.selectedIds.includes(topic.id));
@@ -137,8 +145,11 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
   const BotPlatformIcon = botPlatform ? getPlatformIcon(botPlatform) : undefined;
   // Preview priority: user-written description → AI history summary → first user
   // message (sliced server-side when neither richer field exists).
+  const firstMessage = topic.firstUserMessage?.trim();
   const preview =
-    topic.description?.trim() || topic.historySummary?.trim() || topic.firstUserMessage?.trim();
+    topic.description?.trim() ||
+    topic.historySummary?.trim() ||
+    (firstMessage && topicPreviewText(firstMessage));
   const updatedAt = useActivityTime(topic.updatedAt);
   // Postgres `numeric` / `int` round-trip through TRPC/JSON as strings in
   // some shapes, so coerce defensively before any `.toFixed` / format call.
@@ -149,7 +160,7 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
   return (
     <Block
       className={[styles.card, selected && styles.cardSelected].filter(Boolean).join(' ')}
-      gap={8}
+      gap={tokens.spaceSm}
       variant={'outlined'}
       onClick={handleClick}
     >
@@ -173,7 +184,12 @@ const TopicCard = memo<TopicCardProps>(({ topic, agentId }) => {
             style={{ flexShrink: 0 }}
           />
         )}
-        <Text className={styles.title} fontSize={14} weight={600}>
+        <Text
+          className={styles.title}
+          fontSize={tokens.fontSize}
+          lineHeight={`${tokens.lineHeight}px`}
+          weight={600}
+        >
           {topic.title || t('defaultTitle')}
         </Text>
       </Flexbox>

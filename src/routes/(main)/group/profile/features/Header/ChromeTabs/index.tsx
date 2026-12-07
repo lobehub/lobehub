@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Avatar,
   createStaticStyles,
   cx,
   type DropdownItem,
@@ -14,6 +13,9 @@ import { type ReactNode } from 'react';
 import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
+import { densityVars } from '@/styles/densityVars';
+
 const styles = createStaticStyles(({ css, cssVar: cv }) => ({
   addButton: css`
     cursor: pointer;
@@ -23,9 +25,9 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
     align-items: center;
     justify-content: center;
 
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+    width: ${densityVars.iconBox};
+    height: ${densityVars.iconBox};
+    border-radius: ${densityVars.radius};
 
     color: ${cv.colorTextTertiary};
 
@@ -72,10 +74,12 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
     gap: 6px;
     align-items: center;
 
-    height: 32px;
-    padding-block: 6px;
-    padding-inline: 12px;
-    border-radius: 8px;
+    height: ${densityVars.controlHeight};
+    padding-block: 4px;
+    padding-inline: ${densityVars.contentGap};
+    border-radius: ${densityVars.radius};
+
+    font-size: ${densityVars.fontSize};
 
     color: ${cv.colorTextTertiary};
 
@@ -103,7 +107,7 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
     max-width: 120px;
 
     font-size: 13px;
-    line-height: 1.2;
+    line-height: 1.3;
     text-overflow: ellipsis;
     white-space: nowrap;
   `,
@@ -111,6 +115,7 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
 
 export interface ChromeTabItem {
   avatar?: string;
+  backgroundColor?: string;
   icon?: ReactNode;
   id: string;
   isExternal?: boolean;
@@ -165,11 +170,15 @@ const ChromeTabs = memo<ChromeTabsProps>(
               onClick={() => onChange(item.id)}
             >
               <Flexbox horizontal align="center" gap={6}>
-                {item.icon ? (
-                  item.icon
-                ) : item.avatar ? (
-                  <Avatar avatar={item.avatar} size={18} />
-                ) : null}
+                {item.icon || (
+                  <AgentAvatar
+                    agentId={item.id}
+                    avatar={item.avatar}
+                    background={item.backgroundColor}
+                    name={item.title}
+                    size={18}
+                  />
+                )}
                 <span className={styles.tabTitle}>{item.title}</span>
                 {item.isExternal && (
                   <span className={styles.externalTag}>{t('group.profile.external')}</span>

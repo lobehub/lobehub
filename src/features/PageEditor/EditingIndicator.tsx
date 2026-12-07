@@ -65,7 +65,7 @@ const EditingIndicator = memo(() => {
           {t('pageEditor.collab.status.error')}
         </Text>
         {retryCollab && (
-          <Button size={'small'} type={'text'} onClick={retryCollab}>
+          <Button size={'small'} variant={'ghost'} onClick={retryCollab}>
             {t('pageEditor.collab.retry')}
           </Button>
         )}
@@ -84,7 +84,7 @@ const EditingIndicator = memo(() => {
       </Flexbox>
     );
   }
-  if (collabStatus || !isWorkspacePage) return null;
+  if (!isWorkspacePage || (collabStatus && !isLockedByOther)) return null;
 
   const locked = isLockedByOther || isLockedBySelf || saveBlockedByLock;
 

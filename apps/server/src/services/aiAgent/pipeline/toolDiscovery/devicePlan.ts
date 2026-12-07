@@ -34,8 +34,10 @@ const log = debug('lobe-server:ai-agent-service');
  * that bypass at the source.
  *
  * `clientExecutionAvailable` is `gatewayConfigured` here: a server with a
- * device gateway can tunnel a `local` target to the user's device, so the
- * unset-target default resolves to `local` there and `none` otherwise.
+ * device gateway can tunnel a `local` target to the user's device. An unset
+ * target still takes the platform default by request origin: `local` for a
+ * desktop request (it carries `localDeviceId`); for everything else the user's
+ * only own device (`soleOwnDeviceId`) when there is exactly one, else `none`.
  *
  * Chat mode is orthogonal to `executionTarget` (the UI toggle only writes
  * `enableAgentMode`), so a default/stored `local` target would otherwise
@@ -69,6 +71,8 @@ export const resolveDevicePlan = async (
     boundDeviceId?: string | null;
     gatewayConfigured: boolean;
     onlineDevices: DeviceAttachment[];
+    /** See `DevicePool.soleOwnDeviceId`. */
+    soleOwnDeviceId?: string;
   },
 ) => {
   const { agentConfig, assistantMessageId, canUseDevice, shareGate, topicId } = ctx;
@@ -80,7 +84,7 @@ export const resolveDevicePlan = async (
     requestedDeviceId,
     requireDevice,
   } = input;
-  const { boundDeviceId, gatewayConfigured, onlineDevices } = devices;
+  const { boundDeviceId, gatewayConfigured, onlineDevices, soleOwnDeviceId } = devices;
   const onlineDeviceIds = onlineDevices.map((device) => device.deviceId);
 
   // A bound managed cloud device that is offline is woken instead of leaving
@@ -103,6 +107,7 @@ export const resolveDevicePlan = async (
     onlineDeviceIds,
     requestedDeviceId,
     sandboxFallback: shareGate ? shareGateGrantsCloudSandbox(shareGate) : false,
+    soleOwnDeviceId,
     trigger: requestTrigger,
     wakeableDeviceIds: wakeableDevices.map((device) => device.deviceId),
   });

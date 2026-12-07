@@ -13,11 +13,14 @@ import { normalizeLocale } from '@/locales/resources';
 import { findSiteForOrigin } from '@/server/services/projectReview/sites';
 
 import {
-  accessTokenTTL,
   defaultResourceFor,
+  expiresWithSession,
   extensionCorsDecision,
+  extensionGrantScopes,
   extensionResourceServer,
+  interactionPathFor,
   isAcceptanceReviewClient,
+  issuesRefreshToken,
   reviewResourceServer,
 } from './acceptanceReview';
 import { isOIDCUserBanned } from './access-control';
@@ -26,6 +29,7 @@ import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
 import { createInteractionPolicy } from './interaction-policy';
+import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
 
@@ -308,15 +312,36 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           logProvider('No ui_locales provided in authorization request');
         }
 
-        const interactionUrl = `/oauth/consent/${interaction.uid}${query}`;
+        const interactionUrl = `${interactionPathFor(ctx.oidc?.client?.clientId, interaction.prompt.name, interaction.uid)}${query}`;
         logProvider('Generated interaction URL: %s', interactionUrl);
         // ---> End of added logs <---
         return interactionUrl;
       },
     },
 
+    expiresWithSession: async (_ctx, source) => expiresWithSession(source),
+
+    issueRefreshToken: async (_ctx, client, source) => issuesRefreshToken(client, source.scopes),
+
     // 6. Key configuration - using RS256 JWKS
     jwks: jwks as { keys: any[] },
+
+    loadExistingGrant: async (ctx) => {
+      const { client, provider, result, session } = ctx.oidc;
+      const grantId = result?.consent?.grantId || session!.grantIdFor(client!.clientId);
+      if (grantId) return provider.Grant.find(grantId);
+
+      const scopes = extensionGrantScopes(client?.clientId);
+      if (!scopes || !session?.accountId) return undefined;
+      const grant = new provider.Grant({
+        accountId: session.accountId,
+        clientId: client!.clientId,
+      });
+      grant.addOIDCScope(scopes.oidc);
+      grant.addResourceScope(scopes.resource, scopes.resourceScope);
+      await grant.save();
+      return grant;
+    },
 
     // 2. PKCE configuration
     pkce: {
@@ -352,7 +377,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // 8. Token TTL
     ttl: {
       ...oidcArtifactTTL,
-      AccessToken: (ctx, token) => accessTokenTTL(token, oidcArtifactTTL.AccessToken),
+      AccessToken: (ctx, token) => defaultAccessTokenTTL(token, oidcArtifactTTL.AccessToken),
     },
   };
 

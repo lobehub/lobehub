@@ -14,8 +14,21 @@ const deviceAccount = (agentId?: string | null, deviceId?: string | null) => (s:
 const readings = (accountId?: string | null) => (s: Store) =>
   accountId ? s.quotaReadingsMap[accountId] : undefined;
 
+/** The account's last readings request failed (and nothing has answered since). */
+const readingsFailed = (accountId?: string | null) => (s: Store) =>
+  !!accountId && !!s.quotaReadingsFailed[accountId];
+
 const history = (accountId?: string | null) => (s: Store) =>
   accountId ? s.quotaHistoryMap[accountId] : undefined;
+
+const pools = (s: Store) => s.quotaPoolsMap[QUOTA_ACCOUNTS_KEY];
+
+const poolStatus = (poolId?: string | null) => (s: Store) =>
+  poolId ? s.quotaPoolStatusMap[poolId] : undefined;
+
+/** The server answered for the pool list in `scope` during this session. */
+const isPoolsConfirmed = (scope: string) => (s: Store) =>
+  !!s.quotaConfirmed[quotaConfirmedKey(scope, 'pools', QUOTA_ACCOUNTS_KEY)];
 
 const panel = (sourceKey: string) => (s: Store) => s.quotaPanelMap[hashQuotaSourceKey(sourceKey)];
 
@@ -49,6 +62,10 @@ export const agentQuotaSelectors = {
   isBindingsConfirmed,
   isDeviceAccountConfirmed,
   isHistoryConfirmed,
+  isPoolsConfirmed,
   panel,
+  pools,
+  poolStatus,
   readings,
+  readingsFailed,
 };

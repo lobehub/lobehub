@@ -8,7 +8,10 @@ import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 
+import AssigneeConfigPlaceholder from './AssigneeConfigPlaceholder';
 import { HeterogeneousTaskConfig } from './HeterogeneousTaskConfig';
+import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
+import { useAssigneeConfigResolving } from './useActiveTaskDetail';
 
 const TaskModelConfig = memo(() => {
   const { allowed: canEditTask } = usePermission('create_content');
@@ -20,8 +23,10 @@ const TaskModelConfig = memo(() => {
 
   // Fall back to the *assignee* agent's model, not whatever agent is active in
   // the surrounding chat (e.g. a Portal opened from an orchestrator). The detail
-  // surface front-loads the assignee config (see `useActiveTaskDetail`), so this
-  // resolves correctly. Only an unassigned task falls back to the active agent.
+  // surface front-loads the assignee config (see `useActiveTaskDetail`) and this
+  // control waits for it below, so it resolves correctly. Only an unassigned
+  // task falls back to the active agent.
+  const isAssigneeConfigResolving = useAssigneeConfigResolving(assigneeAgentId);
   const agentModel = useAgentStore((s) =>
     assigneeAgentId
       ? agentByIdSelectors.getAgentModelById(assigneeAgentId)(s)
@@ -54,20 +59,31 @@ const TaskModelConfig = memo(() => {
     [canEditTask, taskId, updateTaskModelConfig],
   );
 
+  // Until the assignee config lands, the picker would show the fallback model
+  // and the runtime check could not see a heterogeneous assignee.
+  if (isAssigneeConfigResolving) return <AssigneeConfigPlaceholder />;
+
   // External runtimes previously hid this picker because ordinary provider models
   // do not describe their execution. Expose their runtime-aware configuration instead.
   if (runtimeConfig) {
-    return <HeterogeneousTaskConfig fields={runtimeConfig} source={'task'} />;
+    return (
+      <div className={styles.propertyControl}>
+        <HeterogeneousTaskConfig fields={runtimeConfig} source={'task'} />
+      </div>
+    );
   }
 
   return (
-    <ModelSelect
-      initialWidth
-      disabled={!canEditTask}
-      popupWidth={400}
-      value={{ model, provider }}
-      onChange={handleChange}
-    />
+    <div className={styles.propertyControl}>
+      <ModelSelect
+        disabled={!canEditTask}
+        popupWidth={400}
+        style={{ maxWidth: '100%', minWidth: 0, width: '100%' }}
+        value={{ model, provider }}
+        variant={'borderless'}
+        onChange={handleChange}
+      />
+    </div>
   );
 });
 

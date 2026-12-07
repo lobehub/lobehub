@@ -1,10 +1,22 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { agents, chatGroups, sessions, threads, topics } from '@lobechat/database/schemas';
+import {
+  agentOperations,
+  agents,
+  chatGroups,
+  sessions,
+  tasks,
+  taskTopics,
+  threads,
+  topics,
+} from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { ThreadStatus, ThreadType } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { TaskModel } from '@/database/models/task';
+import { TaskService } from '@/server/services/task';
 
 import { aiAgentRouter } from '../aiAgent';
 import { cleanupTestUser, createTestUser } from './integration/setup';
@@ -48,6 +60,13 @@ vi.mock('@/server/services/deviceGateway', () => ({
   getScopedOnlineDevices: vi.fn(() => []),
 }));
 
+const { mockSettleAgentRunFee } = vi.hoisted(() => ({
+  mockSettleAgentRunFee: vi.fn(),
+}));
+vi.mock('@/business/server/agent-run/runFee', () => ({
+  settleAgentRunFee: mockSettleAgentRunFee,
+}));
+
 describe('aiAgentRouter.interruptTask', () => {
   let serverDB: LobeChatDatabase;
   let userId: string;
@@ -64,6 +83,7 @@ describe('aiAgentRouter.interruptTask', () => {
     mockInterruptOperation.mockResolvedValue(true);
     mockExecuteToolCall.mockReset();
     mockExecuteToolCall.mockResolvedValue({ content: '{}', success: true });
+    mockSettleAgentRunFee.mockReset();
 
     // Create test agent
     const [agent] = await serverDB
@@ -376,6 +396,74 @@ describe('aiAgentRouter.interruptTask', () => {
       },
     );
 
+    // Regression: a stopped device CLI run never reaches CompletionLifecycle
+    // (heteroFinish skips a cancelled run), so its run fee stayed held until
+    // the hold expired instead of being charged or given back.
+    describe('run fee of a stopped device run', () => {
+      const seedRunningCodexRun = async (operationId: string) => {
+        await serverDB.insert(agentOperations).values({
+          id: operationId,
+          startedAt: new Date(Date.now() - 40_000),
+          status: 'running',
+          topicId: testTopicId,
+          userId,
+        });
+        await serverDB
+          .update(topics)
+          .set({
+            metadata: {
+              runningOperation: {
+                assistantMessageId: 'asst-fee',
+                deviceId: 'device-1',
+                heteroType: 'codex',
+                operationId,
+              },
+            },
+          })
+          .where(eq(topics.id, testTopicId));
+        mockExecuteToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+      };
+
+      it('settles the fee as interrupted with the run duration once the device exits', async () => {
+        await seedRunningCodexRun('op-fee-stop');
+        const caller = aiAgentRouter.createCaller(createTestContext());
+
+        await caller.interruptTask({ operationId: 'op-fee-stop', topicId: testTopicId });
+
+        expect(mockSettleAgentRunFee).toHaveBeenCalledTimes(1);
+        const [params] = mockSettleAgentRunFee.mock.calls[0];
+        expect(params).toMatchObject({
+          operationId: 'op-fee-stop',
+          reason: 'interrupted',
+          userId,
+        });
+        expect(params.durationMs).toBeGreaterThanOrEqual(40_000);
+      });
+
+      it('does not settle the fee again when a repeated stop finds the run already settled', async () => {
+        await seedRunningCodexRun('op-fee-stop-twice');
+        const caller = aiAgentRouter.createCaller(createTestContext());
+
+        await caller.interruptTask({ operationId: 'op-fee-stop-twice', topicId: testTopicId });
+        await caller.interruptTask({ operationId: 'op-fee-stop-twice', topicId: testTopicId });
+
+        expect(mockSettleAgentRunFee).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the stop successful when settling the fee fails', async () => {
+        await seedRunningCodexRun('op-fee-stop-fails');
+        mockSettleAgentRunFee.mockRejectedValue(new Error('billing down'));
+        const caller = aiAgentRouter.createCaller(createTestContext());
+
+        const result = await caller.interruptTask({
+          operationId: 'op-fee-stop-fails',
+          topicId: testTopicId,
+        });
+
+        expect(result.success).toBe(true);
+      });
+    });
+
     it('does not dispatch cancelHeteroTask when the operation has no deviceId', async () => {
       // runningOperation with heteroType but no deviceId — e.g. a cloud-sandbox
       // run that has no remote process to kill.
@@ -406,5 +494,132 @@ describe('aiAgentRouter.interruptTask', () => {
 
       expect(mockExecuteToolCall).not.toHaveBeenCalled();
     });
+  });
+
+  // Regression (T-15122): a device run stopped from its own conversation left
+  // the Task `running`, and every later "Stop task" failed because the device
+  // no longer had the process.
+  describe('task run stopped on a device', () => {
+    let taskId: string;
+
+    const seedTaskDeviceRun = async (operationId: string) => {
+      const task = await new TaskModel(serverDB, userId).create({ instruction: 'Device run' });
+      taskId = task.id;
+      await serverDB.update(tasks).set({ status: 'running' }).where(eq(tasks.id, taskId));
+      await serverDB
+        .insert(taskTopics)
+        .values({ operationId, seq: 1, status: 'running', taskId, topicId: testTopicId, userId });
+      await serverDB.insert(agentOperations).values({
+        id: operationId,
+        startedAt: new Date(Date.now() - 10_000),
+        status: 'running',
+        topicId: testTopicId,
+        userId,
+      });
+      await serverDB
+        .update(topics)
+        .set({
+          metadata: {
+            runningOperation: {
+              assistantMessageId: 'asst-task-run',
+              deviceId: 'device-1',
+              heteroType: 'claude-code',
+              operationId,
+            },
+          },
+        })
+        .where(eq(topics.id, testTopicId));
+    };
+
+    const readTaskState = async () => {
+      const [task] = await serverDB.select().from(tasks).where(eq(tasks.id, taskId));
+      const [run] = await serverDB
+        .select()
+        .from(taskTopics)
+        .where(and(eq(taskTopics.taskId, taskId), eq(taskTopics.topicId, testTopicId)));
+      return { runStatus: run.status, taskStatus: task.status };
+    };
+
+    it('pauses the task when its run is stopped from the conversation', async () => {
+      await seedTaskDeviceRun('op-task-topic-stop');
+      mockExecuteToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+      const caller = aiAgentRouter.createCaller(createTestContext());
+
+      const result = await caller.interruptTask({ operationId: 'op-task-topic-stop' });
+
+      expect(result).toMatchObject({ deviceCancellationConfirmed: true, success: true });
+      expect(await readTaskState()).toEqual({ runStatus: 'canceled', taskStatus: 'paused' });
+    });
+
+    it('pauses the task when the whole topic is stopped', async () => {
+      await seedTaskDeviceRun('op-task-topic-stop-all');
+      mockExecuteToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+      const caller = aiAgentRouter.createCaller(createTestContext());
+
+      const result = await caller.interruptTask({ topicId: testTopicId });
+
+      expect(result).toMatchObject({ running: 1, stopped: 1, success: true });
+      expect(await readTaskState()).toEqual({ runStatus: 'canceled', taskStatus: 'paused' });
+    });
+
+    it('leaves the task running while the device has not confirmed the exit', async () => {
+      await seedTaskDeviceRun('op-task-topic-unconfirmed');
+      mockExecuteToolCall.mockResolvedValue({ error: 'Device is offline', success: false });
+      const caller = aiAgentRouter.createCaller(createTestContext());
+
+      const result = await caller.interruptTask({ operationId: 'op-task-topic-unconfirmed' });
+
+      expect(result.success).toBe(false);
+      expect(await readTaskState()).toEqual({ runStatus: 'running', taskStatus: 'running' });
+    });
+
+    it('does not settle a run a newer operation took over', async () => {
+      await seedTaskDeviceRun('op-task-topic-old');
+      await serverDB
+        .update(taskTopics)
+        .set({ operationId: 'op-task-topic-new' })
+        .where(eq(taskTopics.taskId, taskId));
+      mockExecuteToolCall.mockResolvedValue({ state: { exited: true }, success: true });
+      const caller = aiAgentRouter.createCaller(createTestContext());
+
+      await caller.interruptTask({ operationId: 'op-task-topic-old', topicId: testTopicId });
+
+      expect(await readTaskState()).toEqual({ runStatus: 'running', taskStatus: 'running' });
+    });
+
+    it.each([
+      {
+        answer: { state: { exited: true, reason: 'not_found', success: true }, success: true },
+        client: 'current CLI',
+        operationId: 'op-task-stop-again-current',
+      },
+      {
+        answer: {
+          state: {
+            message: 'No task found with taskId: op-task-stop-again-legacy',
+            success: false,
+          },
+          success: false,
+        },
+        client: 'older CLI',
+        operationId: 'op-task-stop-again-legacy',
+      },
+    ])(
+      'stops the task from the task page once the $client no longer has the process',
+      async ({ answer, operationId }) => {
+        await seedTaskDeviceRun(operationId);
+        // The first stop ended the device run but, before the fix, left the
+        // Task's run row `running`.
+        await serverDB
+          .update(agentOperations)
+          .set({ completedAt: new Date(), status: 'interrupted' })
+          .where(eq(agentOperations.id, operationId));
+        mockExecuteToolCall.mockResolvedValue(answer);
+
+        await new TaskService(serverDB, userId).cancelTopic(testTopicId);
+
+        expect(await readTaskState()).toEqual({ runStatus: 'canceled', taskStatus: 'paused' });
+      },
+    );
   });
 });

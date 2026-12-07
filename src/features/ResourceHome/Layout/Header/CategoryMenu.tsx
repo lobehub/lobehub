@@ -21,6 +21,7 @@ import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
+import { useSandboxDriveEntitlement } from '@/hooks/useSandboxDriveEntitlement';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import {
@@ -64,7 +65,10 @@ const CategoryMenu = memo(() => {
   // where the drive service runs — a self-hosted deployment has none.
   const workspaceId = useActiveWorkspaceId();
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const showSandboxStorage = !!workspaceId || enableBusinessFeatures;
+  const hasStorageService = !!workspaceId || enableBusinessFeatures;
+  const { entitled, migration } = useSandboxDriveEntitlement(hasStorageService);
+  const showSandboxStorage =
+    hasStorageService && entitled !== undefined && (!migration || migration.drives.length > 0);
 
   const items = useMemo<SectionItem[]>(
     () => [
@@ -75,7 +79,9 @@ const CategoryMenu = memo(() => {
             {
               icon: ServerIcon,
               key: 'sandboxStorage' as const,
-              title: t('docs.section.sandboxStorage'),
+              title: migration
+                ? t('docs.section.sandboxMigration')
+                : t('docs.section.sandboxStorage'),
               url: SANDBOX_STORAGE_PATH,
             },
           ]
@@ -88,7 +94,7 @@ const CategoryMenu = memo(() => {
       },
       { icon: ClipboardListIcon, key: 'works', title: t('docs.section.works'), url: WORKS_PATH },
     ],
-    [showSandboxStorage, t],
+    [showSandboxStorage, migration, t],
   );
 
   return (

@@ -162,7 +162,6 @@ export const FeishuUserIdExtras = ({
       loading={loading}
       size="small"
       style={{ alignSelf: 'flex-start', marginBlockEnd: 12 }}
-      type="default"
       onClick={handleClick}
     >
       {t('channel.feishu.fetchOwnerId')}

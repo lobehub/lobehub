@@ -15,8 +15,12 @@ import type { TrashItemRow } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 import type { SoftDeleteOptions } from '@/database/utils/softDelete';
 import { FileService } from '@/server/services/file';
+import { removeByAgent, removeByTopics } from '@/server/services/inboundWebhook/lifecycle';
+import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
 
 import {
+  handledTrashTypes,
+  hasTrashHandler,
   resolveTrashHandler,
   softDeleteAgent,
   softDeleteMessages,
@@ -140,12 +144,20 @@ export class TrashService {
     run: (ctx: TrashHandlerContext) => Promise<TrashCascade[] | TrashCascade | null>,
     deletedAt: Date,
   ): Promise<TrashItemRow[]> {
-    return this.db.transaction(async (tx) => {
+    const removedTopics: string[] = [];
+    const removedAgents: string[] = [];
+    const result = await this.db.transaction(async (tx) => {
       const db = tx as unknown as LobeChatDatabase;
       const produced = await run(this.ctx(db));
       const cascades = (Array.isArray(produced) ? produced : produced ? [produced] : []).filter(
         Boolean,
       );
+      for (const cascade of cascades) {
+        for (const entry of [cascade.root, ...cascade.children]) {
+          if (entry.resourceType === 'topic') removedTopics.push(entry.resourceId);
+          if (entry.resourceType === 'agent') removedAgents.push(entry.resourceId);
+        }
+      }
       // One chunked bulk write for the whole batch: a "clear all topics" over
       // hundreds of rows must not hold the transaction open for one registry
       // round trip per topic.
@@ -160,6 +172,27 @@ export class TrashService {
       );
       return roots;
     });
+    // Do remote teardown after commit, for the actual rows stamped (including cascades).
+    // A rollback never removes live subscriptions; a missing remote cannot undo the trash operation.
+    // The worktrees the app created for these topics go with them; the branch
+    // stays, so a restore can check it out again.
+    scheduleWorktreeCleanup({
+      db: this.db,
+      topicIds: removedTopics,
+      trigger: 'trashed',
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    if (removedTopics.length || removedAgents.length) {
+      try {
+        const scope = { userId: this.userId, workspaceId: this.workspaceId };
+        for (const agentId of removedAgents) await removeByAgent(this.db, scope, agentId);
+        await removeByTopics(this.db, scope, removedTopics);
+      } catch (error) {
+        console.error('[trash] Inbound webhook cleanup failed', error);
+      }
+    }
+    return result;
   }
 
   // ─────────────────────────── trash (soft delete) ───────────────────────────
@@ -240,10 +273,11 @@ export class TrashService {
 
   // ─────────────────────────── list ───────────────────────────
 
-  list = (params?: TrashListParams): Promise<TrashListResult> => this.trashModel.list(params);
+  list = (params?: TrashListParams): Promise<TrashListResult> =>
+    this.trashModel.list({ ...params, resourceTypes: handledTrashTypes() });
 
   countByType = (filter?: Omit<TrashRootFilter, 'resourceType'>): Promise<TrashCountByType> =>
-    this.trashModel.countByType(filter);
+    this.trashModel.countByType({ ...filter, resourceTypes: handledTrashTypes() });
 
   /** Registry ids among `ids` on the private side of the workspace bin. */
   findPrivateIds = (ids: string[]): Promise<Set<string>> => this.trashModel.findPrivateIds(ids);
@@ -278,6 +312,11 @@ export class TrashService {
         if (root.rootId) {
           // Children are restored through their root, never on their own.
           outcome.failed.push({ code: 'parentTrashed', id: root.id });
+          continue;
+        }
+        if (!hasTrashHandler(root.resourceType)) {
+          // A kind this server cannot bring back; keep the row for a server that can.
+          outcome.failed.push({ code: 'notFound', id: root.id });
           continue;
         }
         try {
@@ -327,6 +366,10 @@ export class TrashService {
     const roots = (await this.trashModel.findByIds(itemIds)).filter((row) => !row.rootId);
     const outcome: TrashPurgeOutcome = { blocked: [], purged: 0 };
     for (const root of roots) {
+      if (!hasTrashHandler(root.resourceType)) {
+        outcome.blocked.push(root.id);
+        continue;
+      }
       try {
         await this.purgeRoot(root);
         outcome.purged += 1;
@@ -359,6 +402,7 @@ export class TrashService {
     const ids = await this.trashModel.listAllRootIds({
       ...filter,
       limit: TRASH_EMPTY_BATCH_SIZE + 1,
+      resourceTypes: handledTrashTypes(),
     });
     const { blocked, purged } = await this.purge(ids.slice(0, TRASH_EMPTY_BATCH_SIZE));
     // `purged === 0` with rows left means nothing in reach could be purged;
@@ -411,6 +455,7 @@ export class TrashService {
     const roots = await TrashModel.listExpiredRoots(db, {
       limit: options?.limit ?? TRASH_PURGE_BATCH_SIZE,
       now: options?.now,
+      resourceTypes: handledTrashTypes(),
     });
 
     for (const root of roots) {

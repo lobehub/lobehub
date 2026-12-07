@@ -52,13 +52,13 @@ export const agentProviderAccounts = pgTable(
     // Visibility WITHIN a workspace (same contract as devices / agents):
     //   - 'public'  → every member sees the subscription (without its identity
     //     fields) and agents can draw on it: a team account on a shared machine.
-    //   - 'private' → only members holding a login for it
-    //     (`agent_provider_account_logins`) see and use it.
+    //   - 'private' → only its creator sees and uses it. Logins do not grant
+    //     access: the server cannot verify a reported login, so sharing is the
+    //     creator's call (publish).
     //   Ignored for personal rows (`workspace_id IS NULL`).
-    // The default stays 'public' (today's behaviour) until ingestion dedupes by
-    // identity regardless of visibility and reads go through logins; flipping
-    // it earlier would make a second member's login of a private account
-    // collide with the workspace identity unique index.
+    // Ingestion creates workspace rows as 'private' (`upsertByIdentity`, which
+    // dedupes by identity across visibility); the column default only covers
+    // rows added by hand and the ones that pre-date that change.
     visibility: text('visibility', { enum: ['private', 'public'] })
       .default('public')
       .notNull(),
@@ -171,6 +171,83 @@ export type NewAgentAccountBinding = typeof agentAccountBindings.$inferInsert;
 export type AgentAccountBindingItem = typeof agentAccountBindings.$inferSelect;
 
 // ─────────────────────────────────────────────────────────────────────────────
+// agent_account_pools — a shared set of accounts an agent can be bound to
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A named set of provider accounts, usually a workspace's public subscriptions
+ * signed in on shared machines. An agent bound to a pool (its
+ * `agencyConfig.accountPoolId`) no longer names a device: each run picks the
+ * pool account with the most headroom, then a device that holds a login for
+ * it. Workspace admins manage the pool; members only bind agents to it.
+ */
+export const agentAccountPools = pgTable(
+  'agent_account_pools',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+
+    /**
+     * The member who created the pool: attribution only. A workspace pool
+     * outlives its creator (the user cascade clears this column); a personal
+     * pool is deleted with its owner's account.
+     */
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+
+    /** Every account in the pool belongs to this provider, e.g. `claude-code`. */
+    provider: text('provider').notNull(),
+    name: varchar255('name').notNull(),
+    description: text('description'),
+
+    ...timestamps,
+  },
+  (t) => [
+    index('agent_account_pools_user_id_idx').on(t.userId),
+    index('agent_account_pools_workspace_id_idx').on(t.workspaceId),
+  ],
+);
+
+export type NewAgentAccountPool = typeof agentAccountPools.$inferInsert;
+export type AgentAccountPoolItem = typeof agentAccountPools.$inferSelect;
+
+/**
+ * One account in a pool. `priority` breaks ties between accounts with equal
+ * headroom (lower first); a `paused` account stays listed but is never picked.
+ */
+export const agentAccountPoolMembers = pgTable(
+  'agent_account_pool_members',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+
+    poolId: uuid('pool_id')
+      .references(() => agentAccountPools.id, { onDelete: 'cascade' })
+      .notNull(),
+    accountId: uuid('account_id')
+      .references(() => agentProviderAccounts.id, { onDelete: 'cascade' })
+      .notNull(),
+
+    /** The member who added the account: attribution only, cleared when they leave. */
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+
+    /** Lower = preferred when two accounts have the same headroom. */
+    priority: integer('priority').notNull().default(0),
+    paused: boolean('paused').notNull().default(false),
+
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('agent_account_pool_members_pool_account_unique').on(t.poolId, t.accountId),
+    index('agent_account_pool_members_account_id_idx').on(t.accountId),
+    index('agent_account_pool_members_user_id_idx').on(t.userId),
+    index('agent_account_pool_members_workspace_id_idx').on(t.workspaceId),
+  ],
+);
+
+export type NewAgentAccountPoolMember = typeof agentAccountPoolMembers.$inferInsert;
+export type AgentAccountPoolMemberItem = typeof agentAccountPoolMembers.$inferSelect;
+
+// ─────────────────────────────────────────────────────────────────────────────
 // agent_provider_account_logins — which devices an account is signed in on
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -181,9 +258,9 @@ export type AgentAccountBindingItem = typeof agentAccountBindings.$inferSelect;
  * every login points at the same account row. Written by the desktop sampler
  * whenever it reports a reading from a device it can resolve.
  *
- * Logins decide where an account can run (a login only exists on its machine)
- * and, for a `private` account, who may see and use it: the members whose
- * devices hold a login.
+ * Logins decide where an account can run (a login only exists on its machine).
+ * They do not decide who may see a `private` account — a login is reported by
+ * the device and cannot be verified, so only the account's creator sees it.
  */
 export const agentProviderAccountLogins = pgTable(
   'agent_provider_account_logins',

@@ -123,7 +123,7 @@ export const LocalReviewBar = () => {
         disabled={pending === 0}
         icon={Download}
         title={t('acceptance.local.save')}
-        type={'primary'}
+        variant={'primary'}
         onClick={save}
       >
         {md ? t('acceptance.local.save') : unsaved > 0 ? unsaved : undefined}

@@ -21,6 +21,7 @@ import AsyncError from '@/components/AsyncError';
 import { useChatStore } from '@/store/chat';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { goalSelectors, useGoalStore } from '@/store/goal';
+import { densityVars } from '@/styles/densityVars';
 
 import { handleCardKeyDown } from './cardKeyboard';
 import { openDeclareMetricModal } from './DeclareMetricModal';
@@ -44,8 +45,8 @@ const styles = createStaticStyles(({ css }) => ({
 
     min-width: 236px;
     max-width: 340px;
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -160,7 +161,7 @@ const MetricCard = memo<{ canEdit: boolean; card: NorthStarCard; goalId: string 
                 aria-label={t('goalProcess.northStar.record.title')}
                 icon={<Icon icon={Plus} size={13} />}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={(event) => {
                   // Recording from the card must not also open the detail.
                   event.stopPropagation();
@@ -209,7 +210,7 @@ const NorthStarMetrics = memo<NorthStarMetricsProps>(({ canEdit, goalId }) => {
           {t('goalProcess.northStar.emptyHint')}
         </Text>
         {canEdit && (
-          <Button size={'small'} type={'text'} onClick={() => openDeclareMetricModal(goalId)}>
+          <Button size={'small'} variant={'ghost'} onClick={() => openDeclareMetricModal(goalId)}>
             {t('goalProcess.northStar.declare.title')}
           </Button>
         )}
@@ -249,7 +250,7 @@ const NorthStarMetrics = memo<NorthStarMetricsProps>(({ canEdit, goalId }) => {
             aria-label={t('goalProcess.northStar.declare.title')}
             icon={<Icon icon={Plus} size={14} />}
             style={{ alignSelf: 'center' }}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => openDeclareMetricModal(goalId)}
           />
         </Tooltip>

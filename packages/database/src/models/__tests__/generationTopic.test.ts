@@ -403,6 +403,23 @@ describe('GenerationTopicModel', () => {
   });
 
   describe('delete', () => {
+    it('returns undefined if a concurrent delete removes the topic after it was read', async () => {
+      const topic = await generationTopicModel.create('Concurrent delete');
+      const query = serverDB.query.generationTopics.findFirst.bind(serverDB.query.generationTopics);
+      const spy = vi
+        .spyOn(serverDB.query.generationTopics, 'findFirst')
+        .mockImplementationOnce(async (...args) => {
+          const snapshot = await query(...args);
+          await serverDB.delete(generationTopics).where(eq(generationTopics.id, topic.id));
+          return snapshot;
+        });
+      try {
+        await expect(generationTopicModel.delete(topic.id)).resolves.toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it('should delete a generation topic', async () => {
       const { id } = await generationTopicModel.create('Topic to Delete');
 
@@ -412,7 +429,7 @@ describe('GenerationTopicModel', () => {
       const deleteResult = result!;
       expect(deleteResult.deletedTopic.id).toBe(id);
       expect(deleteResult.deletedTopic.title).toBe('Topic to Delete');
-      expect(deleteResult.filesToDelete).toEqual([]);
+      expect(deleteResult.generations).toEqual([]);
 
       // Verify it's deleted from database
       const deletedTopic = await serverDB.query.generationTopics.findFirst({
@@ -461,7 +478,6 @@ describe('GenerationTopicModel', () => {
         coverUrl: 'cover-key',
         userId,
       });
-      expect(deleteResult.filesToDelete).toContain('cover-key');
     });
 
     it('should return undefined when trying to delete non-existent topic', async () => {
@@ -482,7 +498,7 @@ describe('GenerationTopicModel', () => {
       expect(result).toBeUndefined();
     });
 
-    it('should collect coverUrl from video generation assets when deleting topic', async () => {
+    it('should return the video generation assets when deleting a topic', async () => {
       const { id: topicId } = await generationTopicModel.create('Topic with video generations');
 
       // Create a generation batch associated with this topic
@@ -524,14 +540,19 @@ describe('GenerationTopicModel', () => {
       expect(result).toBeDefined();
       const deleteResult = result!;
 
-      // Should collect url, thumbnailUrl, AND coverUrl from the video asset
-      expect(deleteResult.filesToDelete).toContain('video-file.mp4');
-      expect(deleteResult.filesToDelete).toContain('video-thumb.jpg');
-      expect(deleteResult.filesToDelete).toContain('video-cover.jpg');
-      expect(deleteResult.filesToDelete).toHaveLength(3);
+      expect(deleteResult.generations).toEqual([
+        {
+          asset: expect.objectContaining({
+            coverUrl: 'video-cover.jpg',
+            thumbnailUrl: 'video-thumb.jpg',
+            url: 'video-file.mp4',
+          }),
+          fileId: null,
+        },
+      ]);
     });
 
-    it('should collect file URLs from batches and generations when deleting topic with data', async () => {
+    it('should return the generations of every batch when deleting a topic with data', async () => {
       // Create a topic with cover image
       const { id: topicId } = await generationTopicModel.create(
         'Topic with batches and generations',
@@ -584,18 +605,21 @@ describe('GenerationTopicModel', () => {
         },
       ]);
 
-      // Now delete the topic - this should collect all file URLs from cover + generations
+      // Now delete the topic - it takes its batches and generations with it
       const result = await generationTopicModel.delete(topicId);
 
       expect(result).toBeDefined();
       const deleteResult = result!;
       expect(deleteResult.deletedTopic.id).toBe(topicId);
 
-      // Should collect cover URL and thumbnail URLs from generations (lines 111-117)
-      expect(deleteResult.filesToDelete).toContain('topic-cover.jpg');
-      expect(deleteResult.filesToDelete).toContain('thumbnail1.jpg');
-      expect(deleteResult.filesToDelete).toContain('thumbnail2.jpg');
-      expect(deleteResult.filesToDelete).toHaveLength(3);
+      expect(deleteResult.deletedTopic.coverUrl).toBe('topic-cover.jpg');
+      expect(deleteResult.generations).toHaveLength(2);
+      expect(deleteResult.generations).toEqual(
+        expect.arrayContaining([
+          { asset: expect.objectContaining({ thumbnailUrl: 'thumbnail1.jpg' }), fileId: null },
+          { asset: expect.objectContaining({ thumbnailUrl: 'thumbnail2.jpg' }), fileId: null },
+        ]),
+      );
 
       // Verify topic is actually deleted from database
       const deletedTopic = await serverDB.query.generationTopics.findFirst({
@@ -730,7 +754,7 @@ describe('GenerationTopicModel guards', () => {
     expect(row?.visibility).toBe('public');
   });
 
-  it('collects no cover url when the deleted topic has none', async () => {
+  it('returns the generations of a topic without a cover', async () => {
     const topic = await generationTopicModel.create('No cover');
     await serverDB.insert(generationBatches).values({
       generationTopicId: topic.id,
@@ -747,6 +771,7 @@ describe('GenerationTopicModel guards', () => {
     const result = await generationTopicModel.delete(topic.id);
 
     expect(result?.deletedTopic.id).toBe(topic.id);
-    expect(result?.filesToDelete).toEqual(['image.png']);
+    expect(result?.deletedTopic.coverUrl).toBeNull();
+    expect(result?.generations).toEqual([{ asset: { url: 'image.png' }, fileId: null }]);
   });
 });

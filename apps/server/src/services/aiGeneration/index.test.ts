@@ -43,7 +43,7 @@ describe('AiGenerationService.generateObject', () => {
     expect(initSpy).toHaveBeenCalledWith({}, 'user-1', 'openai', undefined);
   });
 
-  it('forwards messages / model / schema / tools / thinking verbatim to the runtime', async () => {
+  it('forwards messages / model / schema / tools / thinking / effort verbatim to the runtime', async () => {
     generateObject.mockResolvedValue({ name: 'Atlas' });
     const schema = {
       name: 'Person',
@@ -60,6 +60,7 @@ describe('AiGenerationService.generateObject', () => {
         messages: [{ content: 'pick a name', role: 'user' }],
         model: 'gpt-4o',
         provider: 'openai',
+        reasoning_effort: 'low',
         schema,
         thinking: { type: 'disabled' },
       },
@@ -70,6 +71,7 @@ describe('AiGenerationService.generateObject', () => {
     expect(payload).toEqual({
       messages: [{ content: 'pick a name', role: 'user' }],
       model: 'gpt-4o',
+      reasoning_effort: 'low',
       schema,
       thinking: { type: 'disabled' },
       tools: undefined,
@@ -101,6 +103,18 @@ describe('AiGenerationService.generateObject', () => {
         scenario: 'input_completion',
       },
     });
+  });
+
+  it('hands the caller its usage callback, so the caller learns what the call used', async () => {
+    generateObject.mockResolvedValue({});
+    const onUsage = vi.fn();
+    const ai = new AiGenerationService({} as any, 'user-1');
+    await ai.generateObject(
+      { messages: [], model: 'gpt-4o', provider: 'openai' },
+      { metadata: { trigger: RequestTrigger.Chat }, onUsage },
+    );
+    const [, options] = generateObject.mock.calls[0];
+    expect(options.onUsage).toBe(onUsage);
   });
 
   it('returns the runtime result with the typed cast applied', async () => {
@@ -184,5 +198,86 @@ describe('AiGenerationService.decide', () => {
       },
     );
     expect(result).toBe(response);
+  });
+});
+
+describe('AiGenerationService.generateText', () => {
+  const chat = vi.fn();
+  const initSpy = vi.spyOn(ModelRuntimeModule, 'initModelRuntimeFromDB');
+
+  /** A runtime whose stream calls the given callbacks once it is drained. */
+  const streamWith = (emit: (callback: any) => void) =>
+    chat.mockImplementation(
+      async (_payload: unknown, options: { callback: any }) =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('data: "x"\n\n'));
+              emit(options.callback);
+              controller.close();
+            },
+          }),
+        ),
+    );
+
+  beforeEach(() => {
+    chat.mockReset();
+    initSpy.mockReset();
+    initSpy.mockResolvedValue({ chat } as any);
+  });
+
+  it('streams one completion and returns the text with reasoning kept apart', async () => {
+    streamWith((callback) =>
+      callback.onFinal({
+        finishReason: 'stop',
+        text: 'Pegboard',
+        thinking: 'One word is enough.',
+        usage: { totalTokens: 9 },
+      }),
+    );
+
+    const ai = new AiGenerationService({} as any, 'user-1', 'ws-1');
+    const result = await ai.generateText(
+      {
+        maxTokens: 20,
+        messages: [{ content: 'one word?', role: 'user' }],
+        model: 'deepseek-flash',
+        provider: 'lobehub',
+        temperature: 0,
+      },
+      { metadata: { trigger: RequestTrigger.Api } },
+    );
+
+    expect(initSpy).toHaveBeenCalledWith({}, 'user-1', 'lobehub', 'ws-1');
+    expect(chat.mock.calls[0][0]).toEqual({
+      max_tokens: 20,
+      messages: [{ content: 'one word?', role: 'user' }],
+      model: 'deepseek-flash',
+      stream: true,
+      temperature: 0,
+    });
+    expect(chat.mock.calls[0][1].metadata).toEqual({ trigger: RequestTrigger.Api });
+    expect(result).toEqual({
+      finishReason: 'stop',
+      reasoning: 'One word is enough.',
+      text: 'Pegboard',
+      usage: { totalTokens: 9 },
+    });
+  });
+
+  it('throws the stream error instead of returning partial text', async () => {
+    const failure = { errorType: 'ProviderBizError' };
+    streamWith((callback) => {
+      callback.onError(failure);
+      callback.onFinal({ text: 'partial' });
+    });
+
+    const ai = new AiGenerationService({} as any, 'user-1');
+    await expect(
+      ai.generateText(
+        { messages: [{ content: 'hi', role: 'user' }], model: 'm', provider: 'p' },
+        { metadata: { trigger: RequestTrigger.Api } },
+      ),
+    ).rejects.toBe(failure);
   });
 });

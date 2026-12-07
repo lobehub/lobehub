@@ -34,16 +34,35 @@ export {
   estimatePendingUploadTokenBuckets,
   estimateSentMessageAttachmentTokenBuckets,
   isTextLikeUploadFile,
+  withoutRecordedOutputUsage,
 } from './tokenAccounting';
 export type {
   AttachmentPreviewPlan,
   PlanAttachmentPreviewsParams,
 } from './tokenAccounting/attachmentBudget';
 export { planAttachmentPreviews } from './tokenAccounting/attachmentBudget';
+export type {
+  CountRequestPayloadTokensParams,
+  RequestPayloadMessage,
+} from './tokenAccounting/requestPayload';
+export {
+  countRequestPayloadTokens,
+  tryCountRequestPayloadTokens,
+} from './tokenAccounting/requestPayload';
+export type { InputTokenRatio, InputTokenRatioAnchor } from '@lobechat/token-estimator';
+export { resolveInputTokenRatio } from '@lobechat/token-estimator';
 // Processors
-export type { PlaceholderValue, PlaceholderValueMap } from './processors';
+export { isWithholdableContextSource } from './engine/messages/contextReplay/access';
+export type {
+  DocumentRead,
+  PlaceholderValue,
+  PlaceholderValueMap,
+  RevokedDocumentReads,
+} from './processors';
 export {
   buildPlaceholderGenerators,
+  cacheEconomicsForProvider,
+  collectDocumentReads,
   formatPlaceholderValues,
   getSlicedMessages,
   GroupMessageFlattenProcessor,
@@ -57,3 +76,10 @@ export {
   ToolCallProcessor,
   ToolMessageReorder,
 } from './processors';
+export {
+  contextReplayFileIds,
+  contextReplayMessageIds,
+  withContextReplays,
+} from './utils/contextReplayMessages';
+export { memoryPersonaRevision } from './utils/memorySources';
+export { replayToolActivationContext } from './utils/replayToolActivationContext';

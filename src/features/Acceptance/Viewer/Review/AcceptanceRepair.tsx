@@ -97,7 +97,7 @@ const RepairRequestContent = ({
         <Button disabled={pending} onClick={close}>
           {t('acceptance.actions.cancel')}
         </Button>
-        <Button loading={pending} type={'primary'} onClick={submit}>
+        <Button loading={pending} variant={'primary'} onClick={submit}>
           {t(retry ? 'acceptance.repair.retry' : 'acceptance.repair.start')}
         </Button>
       </Flexbox>

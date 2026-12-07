@@ -9,16 +9,25 @@ import {
   Select,
   type SelectProps,
 } from '@lobehub/ui';
-import { ImageIcon, Video } from 'lucide-react';
+import { ImageIcon, Music, Video } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityVars } from '@/styles/densityVars';
+
+type GenerationMediaMode = 'image' | 'music' | 'video';
+
+const MODE_PATHS: Record<GenerationMediaMode, string> = {
+  image: '/image',
+  music: '/music',
+  video: '/video',
+};
 
 export interface GenerationMediaModeSegmentProps {
   /** `hero`: large labeled headline select. `toolbar`: compact icon-only toggle group. */
   layout?: 'hero' | 'toolbar';
-  mode: 'image' | 'video';
+  mode: GenerationMediaMode;
 }
 
 const styles = createStaticStyles(({ css }) => ({
@@ -28,7 +37,7 @@ const styles = createStaticStyles(({ css }) => ({
     line-height: 1.2;
   `,
   heroText: css`
-    font-size: 24px;
+    font-size: ${densityVars.headingFontSize};
     font-weight: 600;
     line-height: 1.2;
   `,
@@ -36,6 +45,11 @@ const styles = createStaticStyles(({ css }) => ({
     width: 30px;
     height: 30px;
     padding-inline: 0;
+
+    html[data-density='compact'] & {
+      width: 26px;
+      height: 26px;
+    }
   `,
   toolbarLabel: css`
     display: none;
@@ -66,11 +80,19 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
           ),
           value: 'video',
         },
+        {
+          label: (
+            <Flexbox horizontal align="center" gap={8}>
+              <span className={styles.heroText}>{t('tab.music')}</span>
+            </Flexbox>
+          ),
+          value: 'music',
+        },
       ],
       [t],
     );
 
-    const toolbarOptions = useMemo<SegmentedOptions<'image' | 'video'>>(
+    const toolbarOptions = useMemo<SegmentedOptions<GenerationMediaMode>>(
       () => [
         {
           icon: <Icon icon={ImageIcon} size={16} />,
@@ -84,6 +106,12 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
           title: t('tab.video'),
           value: 'video',
         },
+        {
+          icon: <Icon icon={Music} size={16} />,
+          label: t('tab.music'),
+          title: t('tab.music'),
+          value: 'music',
+        },
       ],
       [t],
     );
@@ -91,7 +119,8 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
     const labelRender: SelectProps['labelRender'] = useCallback(
       (props: any) => {
         const v = String((props as { value?: string }).value ?? '');
-        const text = v === 'video' ? t('tab.video') : t('tab.image');
+        const text =
+          v === 'video' ? t('tab.video') : v === 'music' ? t('tab.music') : t('tab.image');
         return (
           <span
             style={{
@@ -110,14 +139,14 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
     const handleChange = useCallback(
       (value: string) => {
         if (value === mode) return;
-        navigate(value === 'video' ? '/video' : '/image');
+        navigate(MODE_PATHS[value as GenerationMediaMode] ?? '/image');
       },
       [mode, navigate],
     );
 
     if (!isHero)
       return (
-        <Segmented<'image' | 'video'>
+        <Segmented<GenerationMediaMode>
           classNames={{ item: styles.toolbarItem, itemLabel: styles.toolbarLabel }}
           options={toolbarOptions}
           size={'small'}

@@ -56,6 +56,17 @@ export const getLLMConfig = () => {
       ENABLED_MINIMAX: z.boolean(),
       MINIMAX_API_KEY: z.string().optional(),
 
+      ENABLED_ELEVENLABS: z.boolean(),
+      ELEVENLABS_API_KEY: z.string().optional(),
+
+      ENABLED_FISHAUDIO: z.boolean(),
+      FISHAUDIO_API_KEY: z.string().optional(),
+
+      ENABLED_DOUBAOSPEECH: z.boolean(),
+      DOUBAOSPEECH_API_KEY: z.string().optional(),
+      DOUBAOSPEECH_APP_ID: z.string().optional(),
+      DOUBAOSPEECH_ACCESS_TOKEN: z.string().optional(),
+
       ENABLED_MISTRAL: z.boolean(),
       MISTRAL_API_KEY: z.string().optional(),
 
@@ -245,6 +256,10 @@ export const getLLMConfig = () => {
       ENABLED_STRAICO: z.boolean(),
       STRAICO_API_KEY: z.string().optional(),
 
+      ENABLED_LOBEBASE: z.boolean(),
+      LOBEBASE_API_KEY: z.string().optional(),
+      LOBEBASE_PROXY_URL: z.string().optional(),
+
       ENABLED_LOBEHUB: z.boolean(),
 
       ENABLED_OPENCODEZEN: z.boolean(),
@@ -286,7 +301,7 @@ export const getLLMConfig = () => {
       ENABLED_ZHIPU: !!process.env.ZHIPU_API_KEY,
       ZHIPU_API_KEY: process.env.ZHIPU_API_KEY,
 
-      ENABLED_DEEPSEEK: !!process.env.DEEPSEEK_API_KEY,
+      ENABLED_DEEPSEEK: process.env.ENABLED_DEEPSEEK !== '0',
       DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
 
       ENABLED_GOOGLE: process.env.ENABLED_GOOGLE !== '0',
@@ -305,6 +320,19 @@ export const getLLMConfig = () => {
 
       ENABLED_MINIMAX: !!process.env.MINIMAX_API_KEY,
       MINIMAX_API_KEY: process.env.MINIMAX_API_KEY,
+
+      ENABLED_ELEVENLABS: !!process.env.ELEVENLABS_API_KEY,
+      ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY,
+
+      ENABLED_FISHAUDIO: !!process.env.FISHAUDIO_API_KEY,
+      FISHAUDIO_API_KEY: process.env.FISHAUDIO_API_KEY,
+
+      ENABLED_DOUBAOSPEECH:
+        !!process.env.DOUBAOSPEECH_API_KEY ||
+        (!!process.env.DOUBAOSPEECH_APP_ID && !!process.env.DOUBAOSPEECH_ACCESS_TOKEN),
+      DOUBAOSPEECH_API_KEY: process.env.DOUBAOSPEECH_API_KEY,
+      DOUBAOSPEECH_APP_ID: process.env.DOUBAOSPEECH_APP_ID,
+      DOUBAOSPEECH_ACCESS_TOKEN: process.env.DOUBAOSPEECH_ACCESS_TOKEN,
 
       ENABLED_MISTRAL: !!process.env.MISTRAL_API_KEY,
       MISTRAL_API_KEY: process.env.MISTRAL_API_KEY,
@@ -460,7 +488,8 @@ export const getLLMConfig = () => {
       INFINIAI_API_KEY: process.env.INFINIAI_API_KEY,
 
       ENABLED_FAL: process.env.ENABLED_FAL !== '0',
-      FAL_API_KEY: process.env.FAL_API_KEY,
+      // `FAL_KEY` is the name fal's own SDKs and docs use
+      FAL_API_KEY: process.env.FAL_API_KEY || process.env.FAL_KEY,
 
       ENABLED_BFL: !!process.env.BFL_API_KEY,
       BFL_API_KEY: process.env.BFL_API_KEY,
@@ -510,6 +539,11 @@ export const getLLMConfig = () => {
 
       ENABLED_STRAICO: !!process.env.STRAICO_API_KEY,
       STRAICO_API_KEY: process.env.STRAICO_API_KEY,
+
+      // On by default: LobeBase leads the provider list, and users add their own key in Settings.
+      ENABLED_LOBEBASE: process.env.ENABLED_LOBEBASE !== '0',
+      LOBEBASE_API_KEY: process.env.LOBEBASE_API_KEY,
+      LOBEBASE_PROXY_URL: process.env.LOBEBASE_PROXY_URL,
 
       ENABLED_LOBEHUB: !!process.env.ENABLED_LOBEHUB,
 

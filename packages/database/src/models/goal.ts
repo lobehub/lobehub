@@ -60,10 +60,8 @@ export class GoalModel {
     buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, goals);
 
   /** Visibility-aware task scope for recursive raw-SQL carrier aggregation. */
-  private taskOwnershipSql = (alias?: string) => {
-    const prefix = alias
-      ? sql.raw(`${alias}.`)
-      : /* v8 ignore next -- unreachable: every caller passes an alias */ sql.raw('');
+  private taskOwnershipSql = (alias: string) => {
+    const prefix = sql.raw(`${alias}.`);
     return this.workspaceId
       ? sql`${prefix}workspace_id = ${this.workspaceId}
             AND (${prefix}visibility = 'public' OR ${prefix}created_by_user_id = ${this.userId})`
@@ -708,7 +706,9 @@ export class GoalModel {
       .select()
       .from(goals)
       .where(and(...conditions))
-      .orderBy(desc(goals.createdAt))
+      // The Archived tab reads newest-put-away first: ordering by creation would bury a
+      // just-archived older goal far down the list.
+      .orderBy(archived ? desc(goals.archivedAt) : desc(goals.createdAt), desc(goals.id))
       .limit(limit)
       .offset(offset);
 

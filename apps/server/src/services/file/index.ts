@@ -103,6 +103,13 @@ export class FileService {
   }
 
   /**
+   * Like listFileKeys, with each object's ETag (unquoted) and size
+   */
+  public async listFileObjects(prefix: string, limit?: number) {
+    return this.impl.listFileObjects(prefix, limit);
+  }
+
+  /**
    * Get file content
    */
   public async getFileContent(key: string, byteLength?: number): Promise<string> {
@@ -184,6 +191,9 @@ export class FileService {
    * Get full file URL
    */
   public async getFullFileUrl(url?: string | null, expiresIn?: number): Promise<string> {
+    // Native documents keep their content in the database, not object storage.
+    if (url?.startsWith('internal://')) return '';
+
     return this.impl.getFullFileUrl(url, expiresIn);
   }
 
@@ -223,8 +233,9 @@ export class FileService {
     key: string,
     buffer: Buffer,
     contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
   ): Promise<{ key: string }> {
-    return this.impl.uploadBuffer(key, buffer, contentType);
+    return this.impl.uploadBuffer(key, buffer, contentType, options);
   }
 
   private async isStoredFileAvailable(url: string): Promise<boolean> {
@@ -504,69 +515,27 @@ export class FileService {
   }
 
   /**
-   * Download file from external URL, upload to S3, and create database record
-   * @param externalUrl - External file URL to download (e.g., Discord CDN)
-   * @param pathname - File storage path in S3 (must include file extension)
-   * @returns Contains key (storage path), fileId (database record ID) and url (proxy access path)
+   * Downloads a stored file to a temp path. `maxBytes` (optional) refuses a file larger than the
+   * limit before any bytes are read, by the stored size, and again by the bytes actually received.
+   * Callers that do not pass it (skill ZIP import) keep their own limits.
    */
-  public async uploadFromUrl(
-    externalUrl: string,
-    pathname: string,
-  ): Promise<{ fileId: string; key: string; url: string }> {
-    const response = await fetch(externalUrl);
-
-    if (!response.ok) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: `Failed to download file from URL: ${response.status} ${response.statusText}`,
-      });
-    }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-
-    // Upload to storage (S3 or local)
-    const { key } = await this.uploadMedia(pathname, buffer);
-
-    // Extract filename from pathname
-    const name = pathname.split('/').pop() || 'unknown';
-
-    // Calculate file metadata
-    const size = buffer.length;
-    let fileType = response.headers.get('content-type') || '';
-    if (!fileType || fileType === 'application/octet-stream') {
-      try {
-        fileType = inferContentTypeFromImageUrl(pathname);
-      } catch {
-        // inferContentTypeFromImageUrl throws for non-image extensions — fall back
-        fileType = fileType || 'application/octet-stream';
-      }
-    }
-    const hash = sha256(buffer);
-
-    // Generate UUID for cleaner URLs
-    const fileId = uuid();
-
-    // Use common method to create file record
-    const { fileId: createdId, url } = await this.createFileRecord({
-      fileHash: hash,
-      fileType,
-      id: fileId,
-      name,
-      size,
-      url: key,
-    });
-
-    return { fileId: createdId, key, url };
-  }
-
   async downloadFileToLocal(
     fileId: string,
     accessScope: FileAccessScope = ordinaryFileAccessScope,
-  ): Promise<{ cleanup: () => void; file: FileItem; filePath: string }> {
+    options: { maxBytes?: number } = {},
+  ): Promise<{ cleanup: () => Promise<void>; file: FileItem; filePath: string }> {
     const file = await this.fileModel.findById(fileId, { accessScope });
     if (!file) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' });
     }
+
+    const { maxBytes } = options;
+    const tooLarge = () =>
+      new TRPCError({
+        code: 'PAYLOAD_TOO_LARGE',
+        message: `Files larger than ${maxBytes} bytes cannot be parsed in memory`,
+      });
+    if (maxBytes !== undefined && file.size > maxBytes) throw tooLarge();
 
     let content: Uint8Array | undefined;
     try {
@@ -584,6 +553,7 @@ export class FileService {
     }
 
     if (!content) throw new TRPCError({ code: 'BAD_REQUEST', message: 'File content is empty' });
+    if (maxBytes !== undefined && content.byteLength > maxBytes) throw tooLarge();
 
     const dir = nanoid();
     const tempManager = new TempFileManager(dir);
