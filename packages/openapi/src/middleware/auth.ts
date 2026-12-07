@@ -120,7 +120,9 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
 
       try {
         // Use direct JWT validation instead of OIDCService
-        const tokenInfo = await validateOIDCJWT(bearerToken);
+        const tokenInfo = await validateOIDCJWT(bearerToken, {
+          pathname: new URL(c.req.url).pathname,
+        });
         if (tokenInfo.tokenData?.purpose === 'hetero-operation') {
           throw new Error('Operation tokens are only accepted by heterogeneous model endpoints');
         }
