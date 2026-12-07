@@ -78,4 +78,28 @@ describe('useModelName', () => {
       state.enabledChatModelList = chat;
     }
   });
+
+  it('does not let a namespaced model id shadow a provider-qualified name', () => {
+    const chat = state.enabledChatModelList;
+    state.enabledChatModelList = [
+      {
+        children: [{ abilities: {}, displayName: 'Qwen Direct', id: 'q-27b' }],
+        id: 'qwen',
+        name: 'Qwen',
+      },
+      {
+        children: [{ abilities: {}, displayName: 'Qwen via Groq', id: 'qwen/q-27b' }],
+        id: 'groq',
+        name: 'Groq',
+      },
+    ];
+    try {
+      const { result } = renderHook(() => useModelName());
+
+      expect(result.current({ model: 'q-27b', provider: 'qwen' })).toBe('Qwen Direct');
+      expect(result.current({ model: 'qwen/q-27b', provider: 'groq' })).toBe('Qwen via Groq');
+    } finally {
+      state.enabledChatModelList = chat;
+    }
+  });
 });
