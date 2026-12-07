@@ -335,6 +335,14 @@ export function bindGatewayClientHandlers(
       error(`Refused exec_session_open: ${EXTERNAL_ONLY_REFUSAL}`);
       return;
     }
-    handleExecSessionOpen(client.getGatewayUrl(), request, { error, info });
+    const endActivity = activity?.begin();
+    handleExecSessionOpen(
+      client.getGatewayUrl(),
+      request,
+      { error, info },
+      {
+        onSettled: endActivity,
+      },
+    );
   });
 }

@@ -203,4 +203,27 @@ describe('TerminalSessionManager', () => {
     manager.resize({ cols: 0, id: info.id, rows: 0 });
     expect(pty.resize).toHaveBeenCalledOnce();
   });
+
+  it('counts live shells with real I/O and ignores passive read polls or exited shells', async () => {
+    vi.useFakeTimers();
+    try {
+      const { info, pty } = await openSession();
+      expect(manager.getActiveSessionCount(60_000)).toBe(1);
+
+      // Passive read polling alone does not renew the real-I/O clock.
+      vi.advanceTimersByTime(45_000);
+      manager.read({ cursor: 0, id: info.id });
+      vi.advanceTimersByTime(20_000);
+      expect(manager.getActiveSessionCount(60_000)).toBe(0);
+
+      // Output or user input brings the session back into the active count.
+      pty.emitData('build finished\n');
+      expect(manager.getActiveSessionCount(60_000)).toBe(1);
+
+      pty.emitExit(0);
+      expect(manager.getActiveSessionCount(60_000)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

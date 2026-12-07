@@ -109,6 +109,7 @@ function expected(): Array<
     ['shareDeviceToWorkspace', 'mutation', 12],
     ['statPath', 'query', 12],
     ['status', 'query', 11],
+    ['touchDeviceActivity', 'mutation', 12],
     ['trashProjectFiles', 'mutation', 15],
     ['updateDevice', 'mutation', 12],
     ['updateDeviceInfo', 'mutation', 12],
