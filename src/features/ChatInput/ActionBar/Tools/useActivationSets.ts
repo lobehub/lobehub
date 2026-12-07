@@ -9,6 +9,7 @@ import {
   getConnectorIdentifiers,
   getOptInConnectorIds,
 } from '@/helpers/toolEngineering/connectorActivation';
+import { useAgentStore } from '@/store/agent';
 import { useToolStore } from '@/store/tool';
 
 import { resolveDisabledIds } from './librarySkillPolicy';
@@ -67,12 +68,15 @@ export const useActivationSets = (
   rawPlugins: AgentPluginEntry[] | undefined,
   discoverBuiltins: boolean,
 ) => {
+  const agentCreatedAt = useAgentStore((s) =>
+    agentId ? s.agentMap?.[agentId]?.createdAt : undefined,
+  );
   const { connectorIds, connectedConnectorIds, optInConnectorIds } = useToolStore((state) => {
     const connectorIds = getConnectorIdentifiers(state);
     return {
       connectorIds,
       connectedConnectorIds: getConnectedConnectorIds(state, agentId, connectorIds),
-      optInConnectorIds: getOptInConnectorIds(state, agentId).filter((id) =>
+      optInConnectorIds: getOptInConnectorIds(state, agentId, agentCreatedAt).filter((id) =>
         connectorIds.includes(id),
       ),
     };

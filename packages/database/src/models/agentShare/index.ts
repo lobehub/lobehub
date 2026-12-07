@@ -1070,6 +1070,7 @@ export class AgentShareModel {
         // Server-side only: the profile counts the tools `autoGrantAgentTools`
         // opens from the Agent's own tool settings.
         agentChatConfig: agents.chatConfig,
+        agentCreatedAt: agents.createdAt,
         agentDescription: agents.description,
         agentId: agentShares.agentId,
         // Model identity is for a server-side capability lookup only (what
