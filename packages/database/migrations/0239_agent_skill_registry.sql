@@ -1,11 +1,14 @@
--- agent_skills (~106k rows, 136 MB heap in production) gets four indexes.
--- Build them CONCURRENTLY in the production SQL editor BEFORE deploying, so
--- the statements below are no-ops and never block writes:
+-- agent_skills (~106k rows, 136 MB heap in production) gets new partial
+-- unique indexes. Build them CONCURRENTLY in the production SQL editor BEFORE
+-- deploying (the column first: nullable, metadata-only), so the matching
+-- statements below are no-ops and never block writes:
 --
+--   ALTER TABLE "agent_skills" ADD COLUMN IF NOT EXISTS "owner_agent_id" text;
 --   CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "agent_skills_user_id_name_unique" ON "agent_skills" USING btree ("user_id","name") WHERE "agent_skills"."workspace_id" IS NULL AND "agent_skills"."owner_agent_id" IS NULL;
 --   CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "agent_skills_workspace_id_name_unique" ON "agent_skills" USING btree ("workspace_id","name") WHERE "agent_skills"."workspace_id" IS NOT NULL AND "agent_skills"."owner_agent_id" IS NULL;
---   (owner_agent_id / draft_document_id do not exist before the deploy; their two
---   indexes are built here on all-NULL columns.)
+--   CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "agent_skills_owner_agent_id_name_unique" ON "agent_skills" USING btree ("owner_agent_id","name") WHERE "agent_skills"."owner_agent_id" IS NOT NULL;
+--
+-- The old unique indexes are dropped only after the new ones exist.
 --
 -- The two foreign keys from agent_skills onto the hot `documents` / `agents`
 -- tables are added NOT VALID: every existing row is NULL in those columns, so
