@@ -1,12 +1,13 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useModelOptions } from './useModelCatalog';
+import { useModelName, useModelOptions } from './useModelCatalog';
 
 const { guard, state } = vi.hoisted(() => ({
   guard: { current: {} as { isModelHidden?: (model: string, provider: string) => boolean } },
   state: {
     aiProviderRuntimeConfig: {},
+    builtinAiModelList: [],
     enabledAiModels: [],
     enabledAiProviders: [],
     enabledChatModelList: [
@@ -56,5 +57,25 @@ describe('useModelOptions', () => {
 
     expect(values('chat')).toEqual(['lobehub/mini', 'openai/gpt']);
     expect(values('vision')).toEqual(['lobehub/mini']);
+  });
+});
+
+describe('useModelName', () => {
+  it('names a model by its provider when two providers serve the same model id', () => {
+    const chat = state.enabledChatModelList;
+    state.enabledChatModelList = [
+      { children: [{ abilities: {}, displayName: 'Qwen (A)', id: 'qwen' }], id: 'a', name: 'A' },
+      { children: [{ abilities: {}, displayName: 'Qwen (B)', id: 'qwen' }], id: 'b', name: 'B' },
+    ];
+    try {
+      const { result } = renderHook(() => useModelName());
+
+      expect(result.current({ model: 'qwen', provider: 'a' })).toBe('Qwen (A)');
+      expect(result.current({ model: 'qwen', provider: 'b' })).toBe('Qwen (B)');
+      expect(result.current({ model: 'qwen', provider: 'other' })).toBe('Qwen (B)');
+      expect(result.current({ model: 'unknown', provider: 'a' })).toBe('unknown');
+    } finally {
+      state.enabledChatModelList = chat;
+    }
   });
 });

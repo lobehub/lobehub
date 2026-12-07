@@ -81,14 +81,23 @@ export const useModelName = () => {
   const asr = useAiInfraStore(aiProviderSelectors.enabledAsrModelList);
   const builtin = useAiInfraStore((s) => s.builtinAiModelList);
 
+  // Keyed by option value first: two providers can serve the same model id
+  // under different display names.
   const names = useMemo(() => {
     const map = new Map<string, string>();
     for (const model of builtin) if (model.displayName) map.set(model.id, model.displayName);
     for (const provider of [...(chat || []), ...embedding, ...asr])
       for (const model of provider.children)
-        if (model.displayName) map.set(model.id, model.displayName);
+        if (model.displayName) {
+          map.set(model.id, model.displayName);
+          map.set(toOptionValue({ model: model.id, provider: provider.id }), model.displayName);
+        }
     return map;
   }, [asr, builtin, chat, embedding]);
 
-  return useCallback((ref?: ModelRef) => (ref ? names.get(ref.model) || ref.model : ''), [names]);
+  return useCallback(
+    (ref?: ModelRef) =>
+      ref ? names.get(toOptionValue(ref)) || names.get(ref.model) || ref.model : '',
+    [names],
+  );
 };
