@@ -1,10 +1,10 @@
 import type { ImageGenerationTopic } from '@lobechat/types';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { FileService } from '@/server/services/file';
 
 import type { GenerationTopicItem } from '../schemas/generation';
-import { generationTopics } from '../schemas/generation';
+import { generationBatches, generations, generationTopics } from '../schemas/generation';
 import { users } from '../schemas/user';
 import type { LobeChatDatabase } from '../type';
 import type { DeletedGeneration, GenerationTopicType } from '../types/generation';
@@ -99,13 +99,41 @@ export class GenerationTopicModel {
     id: string,
     data: GenerationTopicUpdate,
   ): Promise<GenerationTopicItem | undefined> => {
-    const [updatedTopic] = await this.db
-      .update(generationTopics)
-      .set({ ...data, updatedAt: new Date() })
-      .where(and(eq(generationTopics.id, id), this.ownership()))
-      .returning();
+    return this.db.transaction(async (tx) => {
+      const [updatedTopic] = await tx
+        .update(generationTopics)
+        .set({ ...data, updatedAt: new Date() })
+        .where(and(eq(generationTopics.id, id), this.ownership()))
+        .returning();
 
-    return updatedTopic;
+      if (updatedTopic && data.visibility) {
+        await this.syncGenerationVisibility(tx, id, data.visibility);
+      }
+      return updatedTopic;
+    });
+  };
+
+  /**
+   * `generations.visibility` is a copy of the topic's, so per-space counts need no join. Every
+   * write to the topic's visibility goes through here to keep the copy in step.
+   */
+  private syncGenerationVisibility = async (
+    tx: Pick<LobeChatDatabase, 'update'>,
+    topicId: string,
+    visibility: 'private' | 'public',
+  ) => {
+    await tx
+      .update(generations)
+      .set({ visibility })
+      .where(
+        inArray(
+          generations.generationBatchId,
+          this.db
+            .select({ id: generationBatches.id })
+            .from(generationBatches)
+            .where(eq(generationBatches.generationTopicId, topicId)),
+        ),
+      );
   };
 
   /**
@@ -170,20 +198,23 @@ export class GenerationTopicModel {
   ): Promise<GenerationTopicItem | undefined> => {
     const fromVisibility = visibility === 'public' ? 'private' : 'public';
 
-    const [updatedTopic] = await this.db
-      .update(generationTopics)
-      .set({ updatedAt: new Date(), visibility })
-      .where(
-        and(
-          eq(generationTopics.id, id),
-          this.ownership(),
-          eq(generationTopics.userId, this.userId),
-          eq(generationTopics.visibility, fromVisibility),
-        ),
-      )
-      .returning();
+    return this.db.transaction(async (tx) => {
+      const [updatedTopic] = await tx
+        .update(generationTopics)
+        .set({ updatedAt: new Date(), visibility })
+        .where(
+          and(
+            eq(generationTopics.id, id),
+            this.ownership(),
+            eq(generationTopics.userId, this.userId),
+            eq(generationTopics.visibility, fromVisibility),
+          ),
+        )
+        .returning();
 
-    return updatedTopic;
+      if (updatedTopic) await this.syncGenerationVisibility(tx, id, visibility);
+      return updatedTopic;
+    });
   };
 
   /**

@@ -132,7 +132,11 @@ describe('musicRouter.createMusic (lambda)', () => {
     });
     vi.mocked(chargeBeforeGenerate).mockResolvedValue({});
     mockResolveMusicModelCard.mockResolvedValue(songCard);
-    mockGenerationTopicFindById.mockResolvedValue({ id: 'topic-1', type: 'music' });
+    mockGenerationTopicFindById.mockResolvedValue({
+      id: 'topic-1',
+      type: 'music',
+      visibility: 'private',
+    });
     mockAsyncCreateMusic.mockResolvedValue({ stored: 2, success: true });
     mockCreateAsyncCaller.mockResolvedValue({ music: { createMusic: mockAsyncCreateMusic } });
   });
@@ -155,6 +159,11 @@ describe('musicRouter.createMusic (lambda)', () => {
       expect.objectContaining({ asyncTaskId: 'task-2', id: 'gen-2' }),
     ]);
     expect(inserted.generations).toHaveLength(2);
+    // each result carries its topic's type and visibility, so per-type counts need no join
+    expect(inserted.generations).toEqual([
+      expect.objectContaining({ type: 'music', visibility: 'private' }),
+      expect.objectContaining({ type: 'music', visibility: 'private' }),
+    ]);
     expect(inserted.asyncTasks).toEqual([
       expect.objectContaining({
         metadata: { index: 0, webhookToken: expect.stringMatching(/^[\da-f]{64}$/) },

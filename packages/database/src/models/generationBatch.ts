@@ -9,7 +9,7 @@ import type {
   GenerationBatchWithGenerations,
   NewGenerationBatch,
 } from '../schemas/generation';
-import { generationBatches, generationTopics } from '../schemas/generation';
+import { generationBatches, generations, generationTopics } from '../schemas/generation';
 import type { LobeChatDatabase } from '../type';
 import type { DeletedGeneration, GenerationTopicType } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
@@ -313,9 +313,34 @@ export class GenerationBatchModel {
     const last = page.at(-1);
     return {
       items,
-      nextCursor:
-        rows.length > limit && last ? { createdAt: last.createdAt, id: last.id } : null,
+      nextCursor: rows.length > limit && last ? { createdAt: last.createdAt, id: last.id } : null,
     };
+  }
+
+  /**
+   * How many results (generations) the space holds, per topic type: one `GROUP BY` on
+   * `generations` (its `type` / `visibility` mirror the owning topic), served by the partial
+   * `generations_{personal,workspace}_type_idx`.
+   *
+   * Same set `queryRecentWithGenerations` pages through: the space's rows, minus other members'
+   * private topics, minus trashed rows. A topic or batch delete is a hard delete that cascades to
+   * its generations, so those are gone from both. Rows with a NULL `type` (not backfilled yet)
+   * are not counted.
+   */
+  async countGenerationsByType(): Promise<Record<GenerationTopicType, number>> {
+    const rows = await this.db
+      .select({ count: sql<number>`count(*)::int`, type: generations.type })
+      .from(generations)
+      .where(
+        buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, generations),
+      )
+      .groupBy(generations.type);
+
+    const counts: Record<GenerationTopicType, number> = { image: 0, music: 0, video: 0 };
+    for (const row of rows) {
+      if (row.type && row.type in counts) counts[row.type] = row.count;
+    }
+    return counts;
   }
 
   /**
