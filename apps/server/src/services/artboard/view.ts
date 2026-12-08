@@ -77,11 +77,11 @@ export const toArtboardContent = (
   const groupRects = new Map(structure.groups.map((group) => [group.id, group.rect]));
   const snapshots = metadata?.snapshots ?? {};
 
-  // Matched by page and width: the same page laid out narrower is a different picture.
+  // Matched by page and viewport: the same page laid out at another size is a different picture.
   const snapshotOf = (board: ArtboardStructure['boards'][number]) => {
     const entry =
       board.type === 'html' && board.sourcePath
-        ? snapshots[artboardSnapshotKey(board.sourcePath, board.rect.w)]
+        ? snapshots[artboardSnapshotKey(board.sourcePath, board.rect.w, board.rect.h)]
         : undefined;
     if (!entry) return { dynamic: false, snapshot: null };
     const snapshot: ArtboardBoardSnapshot = {

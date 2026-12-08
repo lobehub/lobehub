@@ -13,13 +13,16 @@ import {
 
 describe('artboard snapshot paths', () => {
   it('names one file per page and width, which is a valid artboard path', () => {
-    const path = artboardSnapshotPath('pages/home.html', 390.4);
+    const path = artboardSnapshotPath('pages/home.html', 390.4, 844);
 
-    expect(path).toBe('.snapshots/pages/home.html.390.webp');
+    expect(path).toBe('.snapshots/pages/home.html.390x844.webp');
     expect(normalizeArtboardFilePath(path)).toBe(path);
     expect(isArtboardSnapshotPath(path)).toBe(true);
     expect(isArtboardSnapshotPath('pages/home.html')).toBe(false);
-    expect(artboardSnapshotKey('pages/home.html', 390)).toBe('pages/home.html#390');
+    expect(artboardSnapshotKey('pages/home.html', 390, 844)).toBe('pages/home.html#390x844');
+    expect(artboardSnapshotKey('pages/home.html', 390, 700)).not.toBe(
+      artboardSnapshotKey('pages/home.html', 390, 844),
+    );
   });
 });
 

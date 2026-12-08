@@ -256,9 +256,9 @@ export const registerArtboardCommand = (program: Command) => {
       ) => {
         const client = await getTrpcClient();
         const result = await pushArtboardDir(client.artboard, id, dir, { prune: options.prune });
-        const snapshots = result.uploaded.length
-          ? await takeSnapshots(client, id, options.snapshot, result.uploaded)
-          : undefined;
+        // Even with nothing uploaded: a pruned stylesheet stales screenshots, and an earlier run
+        // without a browser may have left some missing.
+        const snapshots = await takeSnapshots(client, id, options.snapshot, result.uploaded);
         if (options.json) return outputJson({ ...result, ...(snapshots && { snapshots }) });
         console.log(
           `pushed ${result.uploaded.length} · unchanged ${result.unchanged.length} · deleted ${result.deleted.length}`,

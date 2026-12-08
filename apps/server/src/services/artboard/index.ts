@@ -375,12 +375,13 @@ export class ArtboardService {
       const fingerprint: Record<string, string> = { [record.source]: hashes.get(record.source)! };
       for (const dep of deps)
         if (!isArtboardSnapshotPath(dep)) fingerprint[dep] = hashes.get(dep) ?? '';
-      entries[artboardSnapshotKey(record.source, record.w)] = {
+      entries[artboardSnapshotKey(record.source, record.w, record.vh)] = {
         dynamic: record.dynamic,
         fingerprint,
         h: record.h,
         path: record.path,
         takenAt,
+        vh: record.vh,
         w: record.w,
       };
     }

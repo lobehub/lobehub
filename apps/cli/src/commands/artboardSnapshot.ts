@@ -158,20 +158,31 @@ class Cdp {
     });
   }
 
+  /**
+   * Wait for one event. The promise is already handled, so a timeout while the caller is still
+   * awaiting something else never becomes an unhandled rejection; `cancel` drops the wait.
+   */
   waitFor(method: string, sessionId: string, timeoutMs: number) {
-    return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.listeners.delete(listener);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let listener: ((message: CdpMessage) => void) | undefined;
+    const cancel = () => {
+      if (timer) clearTimeout(timer);
+      if (listener) this.listeners.delete(listener);
+    };
+    const promise = new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => {
+        cancel();
         reject(new Error(`timed out waiting for ${method}`));
       }, timeoutMs);
-      const listener = (message: CdpMessage) => {
+      listener = (message: CdpMessage) => {
         if (message.method !== method || message.sessionId !== sessionId) return;
-        clearTimeout(timer);
-        this.listeners.delete(listener);
+        cancel();
         resolve();
       };
       this.listeners.add(listener);
     });
+    promise.catch(() => {});
+    return { cancel, promise };
   }
 
   close() {
@@ -300,9 +311,14 @@ export const launchSnapshotBrowser = async (executable: string): Promise<Snapsho
         width: viewport.w,
       });
       const loaded = cdp.waitFor('Page.loadEventFired', sessionId, LOAD_TIMEOUT_MS);
-      const navigation = await send('Page.navigate', { url });
-      if (navigation.errorText) throw new Error(navigation.errorText);
-      await loaded;
+      try {
+        const navigation = await send('Page.navigate', { url });
+        if (navigation.errorText) throw new Error(navigation.errorText);
+      } catch (error) {
+        loaded.cancel();
+        throw error;
+      }
+      await loaded.promise;
       await send('Runtime.evaluate', {
         awaitPromise: true,
         expression: 'document.fonts ? document.fonts.ready.then(() => true) : true',
@@ -392,8 +408,9 @@ export const selectSnapshotTargets = (
   const targets = new Map<string, SnapshotTarget>();
   const add = (source: string, w: number, h: number) => {
     const width = Math.round(w);
-    const key = artboardSnapshotKey(source, width);
-    if (!targets.has(key)) targets.set(key, { h: Math.max(1, Math.round(h)), source, w: width });
+    const height = Math.max(1, Math.round(h));
+    const key = artboardSnapshotKey(source, width, height);
+    if (!targets.has(key)) targets.set(key, { h: height, source, w: width });
   };
   const html = boards.filter(
     (board) => board.type === 'html' && board.source?.path && board.source.hash,
@@ -458,7 +475,11 @@ export const snapshotArtboard = async (
     for (const target of targets) {
       try {
         const capture = await browser.capture(joinUrl(base, target.source), target);
-        shots.push({ capture, path: artboardSnapshotPath(target.source, target.w), target });
+        shots.push({
+          capture,
+          path: artboardSnapshotPath(target.source, target.w, target.h),
+          target,
+        });
       } catch (error) {
         result.failed.push({
           error: (error as Error)?.message ?? String(error),
@@ -481,6 +502,7 @@ export const snapshotArtboard = async (
         h: capture.h,
         path: snapshotPath,
         source: target.source,
+        vh: target.h,
         w: target.w,
       })),
     });
