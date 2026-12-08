@@ -97,7 +97,7 @@ describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
     expect(readRedis).toHaveBeenLastCalledWith(['assistant_blacklist', 'assistant_whitelist']);
     expect(await edgeConfig.getBillboards()).toEqual({ id: 7 });
     expect(readRedis).toHaveBeenLastCalledWith(['billboards']);
-    expect(await edgeConfig.getValue('feature_flags')).toBeUndefined();
+    expect(await edgeConfig.getValue('assistant_blacklist')).toBeUndefined();
     expect(vercel.createClient).not.toHaveBeenCalled();
   });
 

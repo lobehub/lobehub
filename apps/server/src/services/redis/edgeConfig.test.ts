@@ -136,7 +136,7 @@ describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
 
   it('treats a missing key as an unset item', async () => {
     redis.mget.mockResolvedValueOnce([null]);
-    expect(await new EdgeConfig().getValue('feature_flags')).toBeUndefined();
+    expect(await new EdgeConfig().getValue('billboards')).toBeUndefined();
 
     redis.mget.mockResolvedValueOnce([null, JSON.stringify(['good'])]);
     const values = await new EdgeConfig().getValues(['assistant_blacklist', 'assistant_whitelist']);
@@ -222,7 +222,7 @@ describe('EdgeConfig with INTERNAL_REDIS_URL', () => {
 
     await Promise.all([
       new EdgeConfig().getValue('billboards'),
-      new EdgeConfig().getValue('feature_flags'),
+      new EdgeConfig().getValue('assistant_whitelist'),
     ]);
     await new EdgeConfig().getValue('billboards');
 
