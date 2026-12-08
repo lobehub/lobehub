@@ -7,6 +7,8 @@ import { SquareDashedMousePointer, Trash2 } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 /** The point where the side panel folds under the stage, matching the modal shell. */
 
 const styles = stylex.create({
@@ -206,7 +208,7 @@ export const DraftEmpty = ({ body }: { body: string }) => {
   return (
     <Center {...stylex.props(styles.empty)}>
       <Center {...stylex.props(styles.emptyIcon)}>
-        <Icon icon={SquareDashedMousePointer} size={20} />
+        <Icon icon={SquareDashedMousePointer} size={ICON_SIZE.xl} />
       </Center>
       <Text strong>{t('acceptance.comments.draftEmptyTitle')}</Text>
       <Text fontSize={12} type={'secondary'}>

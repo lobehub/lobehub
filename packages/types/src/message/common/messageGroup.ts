@@ -36,6 +36,11 @@ export interface CompressionGroupMetadata {
 
   // Compression range
   startMessageId?: string;
+  /**
+   * Document ids whose historical read results were already withheld before
+   * this compression summary was generated, so `content` never saw them.
+   */
+  withheldDocumentReads?: string[];
 }
 
 /**

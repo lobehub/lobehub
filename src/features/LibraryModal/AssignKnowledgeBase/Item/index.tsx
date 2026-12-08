@@ -98,9 +98,9 @@ const PluginItem = memo<PluginItemProps>(
             type={type}
           />
           <Flexbox flex={1} gap={4} style={{ overflow: 'hidden', position: 'relative' }}>
-            <Flexbox horizontal align={'center'} gap={6}>
+            <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: densityVars.fontSize }}>
               {visibility === 'private' && (
-                <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={12} />
+                <Icon color={cssVar.colorTextDescription} icon={LockIcon} />
               )}
               <a
                 className={styles.link}

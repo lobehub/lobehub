@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
 import RepoIcon from '@/components/LibIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { openAttachKnowledgeModal, type PickerKind } from '@/features/LibraryModal';
 import ItemRow from '@/features/ProfileEditor/ItemRow';
 import ToolListGroup from '@/features/ProfileEditor/ToolListGroup';
@@ -133,7 +134,7 @@ const KnowledgeEditor = memo(() => {
           title={t('settingAgent.knowledgePage.files.title')}
           rows={files.map((item) => (
             <ItemRow
-              icon={<FileIcon fileName={item.name} fileType={item.type} size={20} />}
+              icon={<FileIcon fileName={item.name} fileType={item.type} size={ICON_SIZE.xl} />}
               key={item.id}
               title={item.name}
               actions={actions(

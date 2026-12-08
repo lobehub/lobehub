@@ -56,6 +56,8 @@ const EXCLUDED_BUILTIN_IDS = new Set([
   'lobe-local-system',
   'lobe-page-agent',
   'lobe-remote-device',
+  'builtin-skills',
+  // The skills tool before its rename; never registered, kept so a stray id stays excluded.
   'lobe-skills',
   'lobe-user-interaction',
 ]);

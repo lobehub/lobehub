@@ -86,8 +86,8 @@ const ImportState = memo<{ onRetry: () => void; showRetry: boolean; state?: Impo
       );
     if (state.ok)
       return (
-        <Flexbox horizontal align="center" gap={4}>
-          <Icon icon={Check} size={14} style={{ color: 'var(--lobe-color-success, #52c41a)' }} />
+        <Flexbox horizontal align="center" gap={4} style={{ fontSize: 12 }}>
+          <Icon icon={Check} style={{ color: 'var(--lobe-color-success, #52c41a)' }} />
           <Text fontSize={12} type="success">
             {t('heteroImport.state.inserted', { count: state.inserted })}
           </Text>
@@ -95,13 +95,13 @@ const ImportState = memo<{ onRetry: () => void; showRetry: boolean; state?: Impo
       );
     if (showRetry)
       return (
-        <Button icon={<Icon icon={RotateCcw} size={13} />} size="small" onClick={onRetry}>
+        <Button icon={<Icon icon={RotateCcw} />} size="small" onClick={onRetry}>
           {t('heteroImport.retry')}
         </Button>
       );
     return (
-      <Flexbox horizontal align="center" gap={4}>
-        <Icon icon={X} size={14} style={{ color: 'var(--lobe-color-error, #ff4d4f)' }} />
+      <Flexbox horizontal align="center" gap={4} style={{ fontSize: 12 }}>
+        <Icon icon={X} style={{ color: 'var(--lobe-color-error, #ff4d4f)' }} />
         <Text fontSize={12} type="danger">
           {t('heteroImport.state.failed')}
         </Text>
@@ -154,7 +154,7 @@ export const SessionRow = memo<SessionRowProps>(
         )}
         <Flexbox gap={2} style={{ flex: 1, minWidth: 0 }}>
           <Flexbox horizontal align="center" gap={8}>
-            {showDir && <Brand size={13} style={{ flex: 'none', opacity: 0.75 }} />}
+            {showDir && <Brand size="1em" style={{ flex: 'none', opacity: 0.75 }} />}
             <Text ellipsis>{digest.title || digest.firstPrompt || digest.sessionId}</Text>
             <StatusTag status={status} />
           </Flexbox>

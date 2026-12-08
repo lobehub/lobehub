@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import InstantSwitch from '@/components/InstantSwitch';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useLocalSandboxCapability } from '@/features/ChatInput/hooks/useLocalSandboxCapability';
@@ -574,7 +575,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     // A fenced run looks identical to an unfenced one until a command fails, so
     // the chip — the only always-visible surface — has to say which it is.
     if (canShowExecutionTargetSelector && localSandboxEnabled) {
-      chipIcon = <Icon icon={ShieldCheckIcon} size={14} />;
+      chipIcon = <Icon icon={ShieldCheckIcon} />;
       chipLabel = t('heteroAgent.executionTarget.localSandbox');
     }
   } else if (chipExecutionTarget === 'device') {
@@ -670,7 +671,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           </span>
           <Tooltip title={t('heteroAgent.executionTarget.infoTooltip')}>
             <span {...stylex.props(styles.headerInfo)}>
-              <Icon icon={InfoIcon} size={12} />
+              <Icon icon={InfoIcon} size={ICON_SIZE.xs} />
             </span>
           </Tooltip>
         </Flexbox>
@@ -683,7 +684,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
               navigate('/settings/devices');
             }}
           >
-            <Icon icon={SettingsIcon} size={11} />
+            <Icon icon={SettingsIcon} />
             <span>{t('heteroAgent.executionTarget.manage')}</span>
           </button>
         ) : (
@@ -693,7 +694,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
             rel="noreferrer"
             target="_blank"
           >
-            <Icon icon={ExternalLinkIcon} size={11} />
+            <Icon icon={ExternalLinkIcon} />
             <span>{t('heteroAgent.executionTarget.downloadDesktop')}</span>
           </a>
         )}
@@ -787,7 +788,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           compact
           active={isLocalSandboxActive}
           disabled={!canUseLocalSandbox}
-          icon={<Icon icon={ShieldCheckIcon} size={14} />}
+          icon={<Icon icon={ShieldCheckIcon} size={ICON_SIZE.xs} />}
           label={t('heteroAgent.executionTarget.localSandbox')}
           tags={tagsFor(isLocalSandboxActive)}
           desc={
@@ -814,7 +815,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
                 />
                 <Tooltip title={t('heteroAgent.executionTarget.localSandboxNetworkTip')}>
                   <span {...stylex.props(styles.extraInfo)}>
-                    <Icon icon={InfoIcon} size={12} />
+                    <Icon icon={InfoIcon} size={ICON_SIZE.xs} />
                   </span>
                 </Tooltip>
               </>
@@ -938,7 +939,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           target="_blank"
         >
           <div {...stylex.props(styles.optionIcon)}>
-            <Icon icon={MonitorDownIcon} size={14} />
+            <Icon icon={MonitorDownIcon} size={ICON_SIZE.xs} />
           </div>
           <div {...stylex.props(styles.optionMeta)}>
             <div {...stylex.props(styles.optionTitle)}>
@@ -951,7 +952,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           <Icon
             className={stylex.props(styles.downloadCardArrow).className}
             icon={ExternalLinkIcon}
-            size={13}
+            size={ICON_SIZE.xs}
           />
         </a>
       ) : null}
@@ -963,7 +964,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {chipIcon}
       <span {...stylex.props(styles.buttonLabel)}>{chipLabel}</span>
       {load && <DeviceLoadMeter load={load} />}
-      {canShowExecutionTargetSelector ? <Icon icon={ChevronDownIcon} size={12} /> : null}
+      {canShowExecutionTargetSelector ? <Icon icon={ChevronDownIcon} /> : null}
     </div>
   );
 

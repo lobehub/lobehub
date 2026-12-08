@@ -1680,6 +1680,13 @@
       "when": 1796664934408,
       "tag": "0239_agent_skill_registry",
       "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1796704503542,
+      "tag": "0240_trash_purge_fk_lookup_indexes",
+      "breakpoints": true
     }
   ],
   "version": "6"

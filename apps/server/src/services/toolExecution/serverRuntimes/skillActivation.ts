@@ -9,12 +9,12 @@ import { resolveShareAllowedSkillIds } from '@lobechat/const';
 import type { BuiltinSkill } from '@lobechat/types';
 import debug from 'debug';
 
-import { businessConnectorSkills } from '@/business/server/connectorSkills';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { TaskModel } from '@/database/models/task';
 import type { LobeChatDatabase } from '@/database/type';
 import { filterBuiltinSkills } from '@/helpers/skillFilters';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import {
   canonicalUserSkillIdentifier,
@@ -24,7 +24,12 @@ import {
 } from '@/server/services/userSkill';
 
 import type { ToolExecutionContext } from '../types';
-import { type readSkillUserSettings, resolveAgentSkillGates } from './librarySkillGate';
+import {
+  type readSkillUserSettings,
+  requiresLibraryOptIn,
+  resolveAgentSkillGates,
+  type SkillGateRow,
+} from './librarySkillGate';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 
 const log = debug('lobe-server:skill-activation');
@@ -51,7 +56,7 @@ export interface ResolvedSkillActivationResources {
 }
 
 /**
- * Shared skill-source resolution for both `lobe-skills` (`skills.ts`) and the
+ * Shared skill-source resolution for both `builtin-skills` (`skills.ts`) and the
  * `lobe-activator` skill fallback (`activator.ts`).
  *
  * Keeping one assembly path ensures agent-document bundles (`agent-skills:*`),
@@ -59,6 +64,26 @@ export interface ResolvedSkillActivationResources {
  * workspace recovery, agent tri-state gates, and Agent Share grants behave
  * identically regardless of which tool activated the skill.
  */
+/** Identifiers of the registry skills `agentId` owns. */
+const readOwnedSkillIdentifiers = async (
+  db: LobeChatDatabase,
+  userId: string,
+  workspaceId: string | undefined,
+  agentId: string,
+): Promise<Set<string>> => {
+  try {
+    const { data } = await new AgentSkillModel(db, userId, workspaceId, agentId).findAll();
+    return new Set(
+      data.filter((skill) => skill.ownerAgentId === agentId).map((skill) => skill.identifier),
+    );
+  } catch (error) {
+    // Losing the dedupe only lists a bundle twice; losing the bundles would
+    // hide every agent-document skill.
+    log('failed to read skills owned by agent %s: %O', agentId, error);
+    return new Set();
+  }
+};
+
 export const resolveSkillActivationResources = async (
   context: SkillActivationContext,
   options?: {
@@ -111,6 +136,16 @@ export const resolveSkillActivationResources = async (
    */
   const workspaceId = await resolveContentWorkspaceId(context);
 
+  // Business connector skills are reachable only when this operation's pool
+  // offered them (`runSkillIds`), so without a pool there is nothing to load.
+  // A failed load leaves them unreachable rather than failing the tool call.
+  const businessConnectorSkills = context.runSkillIds?.length
+    ? await loadBusinessConnectorSkills().catch((error) => {
+        log('failed to load business connector skills: %O', error);
+        return [];
+      })
+    : [];
+
   let runWorkspaceIdPromise: Promise<string | undefined> | undefined;
   const resolveDeviceWorkspaceId = () => (runWorkspaceIdPromise ??= resolveRunWorkspaceId(context));
 
@@ -160,20 +195,37 @@ export const resolveSkillActivationResources = async (
   // `BuiltinSkill`; the runtime re-tags `source: 'agent'` in the activateSkill
   // result based on the identifier prefix so the inspector can show
   // "Activate Agent Skill" + the friendly `title`.
-  const agentSkillBuiltins: BuiltinSkill[] = context.agentId
+  //
+  // A registry skill the agent owns shares the `agent-skills:` identifier
+  // prefix; where both exist the registry row is the skill (it resolves
+  // through the DB lookup), so the document bundle of that identifier is
+  // dropped, matching the operation's skill pool.
+  const agentId = context.agentId;
+  const agentSkillBuiltins: BuiltinSkill[] = agentId
     ? await new AgentDocumentsService(context.serverDB, context.userId, workspaceId)
-        .getAgentSkills(context.agentId)
+        .getAgentSkills(agentId)
+        .then(async (skills) => {
+          const owned = skills.length
+            ? await readOwnedSkillIdentifiers(
+                context.serverDB,
+                context.userId,
+                workspaceId,
+                agentId,
+              )
+            : new Set<string>();
+          return skills.filter(
+            (skill) => isSkillReachable(skill.identifier) && !owned.has(skill.identifier),
+          );
+        })
         .then((skills) =>
-          skills
-            .filter((skill) => isSkillReachable(skill.identifier))
-            .map((skill) => ({
-              content: skill.content,
-              description: skill.description,
-              identifier: skill.identifier,
-              name: skill.name,
-              source: 'builtin' as const,
-              ...(skill.title && { title: skill.title }),
-            })),
+          skills.map((skill) => ({
+            content: skill.content,
+            description: skill.description,
+            identifier: skill.identifier,
+            name: skill.name,
+            source: 'builtin' as const,
+            ...(skill.title && { title: skill.title }),
+          })),
         )
         .catch((error) => {
           log('failed to load agent skills for agent %s: %O', context.agentId, error);
@@ -325,13 +377,23 @@ export const resolveSkillActivationResources = async (
 /**
  * Create a read-only `SkillsExecutionRuntime` for `lobe-activator`'s
  * `activateSkill` / `activateTools` skill fallback, wired to the exact same
- * sources and gates as `lobe-skills`.
+ * sources and gates as `builtin-skills`.
  */
 export const createSkillActivationRuntime = async (
   context: SkillActivationContext,
 ): Promise<SkillsExecutionRuntime> => {
   const resources = await resolveSkillActivationResources(context);
-  const skillModel = new AgentSkillModel(context.serverDB, context.userId, resources.workspaceId);
+  // With the run's agent, so the skills it owns resolve by name / id too.
+  const skillModel = new AgentSkillModel(
+    context.serverDB,
+    context.userId,
+    resources.workspaceId,
+    context.agentId,
+  );
+  const isRowReachable = (skill: SkillGateRow) =>
+    requiresLibraryOptIn(skill)
+      ? resources.isLibrarySkillReachable(skill.identifier)
+      : resources.isSkillReachable(skill.identifier);
 
   return new SkillsExecutionRuntime({
     builtinSkills: resources.builtinSkills,
@@ -350,18 +412,16 @@ export const createSkillActivationRuntime = async (
           return result;
         }
 
-        const data = result.data.filter((skill) =>
-          resources.isLibrarySkillReachable(skill.identifier),
-        );
+        const data = result.data.filter(isRowReachable);
         return { data, total: data.length };
       },
       findById: async (id) => {
         const skill = await skillModel.findById(id);
-        return skill && resources.isLibrarySkillReachable(skill.identifier) ? skill : undefined;
+        return skill && isRowReachable(skill) ? skill : undefined;
       },
       findByName: async (name) => {
         const skill = await skillModel.findByName(name);
-        return skill && resources.isLibrarySkillReachable(skill.identifier) ? skill : undefined;
+        return skill && isRowReachable(skill) ? skill : undefined;
       },
       readResource: async () => {
         throw new Error('readResource not available in tools runtime');

@@ -1,3 +1,4 @@
+import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import { chatModeAllowedToolIds, getUserDisabledToolIds } from '@lobechat/builtin-tools';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import type {
@@ -17,7 +18,7 @@ import { isDeviceToolIdentifier } from './deviceTools';
 
 type ExecutionTarget = 'auto' | 'local' | 'device' | 'sandbox' | 'none';
 
-/** `lobe-skills` APIs that run something; the rest only read skill content. */
+/** `builtin-skills` APIs that run something; the rest read skill content or author skills. */
 const SKILL_EXEC_API_NAMES = new Set(['execScript', 'runCommand', 'exportFile']);
 
 export type ToolDispatchRefusalReason =
@@ -84,7 +85,8 @@ export const assertToolDispatchPolicy = (input: {
   plugins?: AgentPluginEntry[];
 }) => {
   const isDeviceTool = isDeviceToolIdentifier(input.identifier);
-  const isSkillExec = input.identifier === 'lobe-skills' && SKILL_EXEC_API_NAMES.has(input.apiName);
+  const isSkillExec =
+    isSkillsIdentifier(input.identifier) && SKILL_EXEC_API_NAMES.has(input.apiName);
   const needsExecutionEnvironment =
     isDeviceTool || input.identifier === 'lobe-cloud-sandbox' || isSkillExec;
 

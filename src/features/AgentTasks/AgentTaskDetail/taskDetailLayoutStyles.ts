@@ -145,6 +145,14 @@ export const taskDetailLayoutStyles = createStaticStyles(({ css }) => ({
       }
     }
   `,
+  propertyIcon: css`
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+
+    width: 16px;
+  `,
   // Rows whose trigger is a control of its own (model select, runtime and
   // execution chips): the slot gives them the row's box, and in the sidebar the
   // trigger fills it so every row starts on the same edge.

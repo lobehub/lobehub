@@ -1,5 +1,9 @@
-import { DEFAULT_DRIFT_MULTIPLIER, planAttachmentPreviews } from '@lobechat/context-engine';
-import type { UIChatMessage } from '@lobechat/types';
+import {
+  countContextTokens,
+  DEFAULT_DRIFT_MULTIPLIER,
+  planAttachmentPreviews,
+} from '@lobechat/context-engine';
+import type { MessageContextAccounting, UIChatMessage } from '@lobechat/types';
 
 /**
  * Options for token counting and compression threshold calculation
@@ -166,6 +170,74 @@ export function shouldCompress(
   return {
     attachmentPreviewFileIds: [...previewFileIds],
     currentTokenCount: accounting.rawTotal,
+    needsCompression,
+    threshold,
+  };
+}
+
+export interface PostContextCompressionCheckInput {
+  /** Final request payload token accounting produced by ContextBuilder.build() */
+  contextAccounting: MessageContextAccounting;
+  /** Raw conversation messages before context engineering (used to exclude latest user / single summary) */
+  messages: UIChatMessage[];
+  options?: TokenCountOptions;
+  /** Attachment file IDs already planned as previews before context engineering */
+  previewFileIds?: readonly string[];
+}
+
+/**
+ * Decide whether to trigger compression using the post-Context-Engine request
+ * payload accounting (`contextAccounting`).
+ *
+ * Unlike {@link shouldCompress}, which estimates raw stored messages before
+ * context engineering, this accounts for everything the context engine actually
+ * sends: injected system prompts / documents / memory, resolved tool manifests,
+ * and reductions from `StaleToolResultTrimProcessor` / `HistoryTruncateProcessor`.
+ */
+export function shouldCompressAfterContextBuild({
+  contextAccounting,
+  messages,
+  options = {},
+  previewFileIds,
+}: PostContextCompressionCheckInput): Pick<
+  CompressionCheckResult,
+  'currentTokenCount' | 'needsCompression' | 'threshold'
+> {
+  const threshold = getCompressionThreshold(options);
+  const driftMultiplier = options.driftMultiplier ?? DEFAULT_DRIFT_MULTIPLIER;
+  const currentTokenCount = contextAccounting.total;
+  const adjustedTotal = Math.ceil(currentTokenCount * driftMultiplier);
+
+  let needsCompression = adjustedTotal > threshold;
+  if (needsCompression) {
+    // Upper bound from assembled conversation after CE trimming/truncation
+    // (excludes uncompressible system injections and top-level tool definitions).
+    const assembledConversationRaw = Math.max(
+      0,
+      contextAccounting.total -
+        contextAccounting.system -
+        (contextAccounting.bySource.toolDefinition ?? 0),
+    );
+
+    // Upper bound from genuinely compressible raw messages (excludes preserved
+    // latest user message and a single existing compressedGroup).
+    const rawAccounting = countContextTokens({
+      messages,
+      options: {
+        driftMultiplier: 1,
+        ...(previewFileIds?.length ? { previewFileIds: new Set(previewFileIds) } : undefined),
+      },
+    });
+    const rawCompressibleTotal = sumCompressibleRawTokens(messages, rawAccounting.messages);
+
+    const effectiveCompressibleRaw = Math.min(assembledConversationRaw, rawCompressibleTotal);
+    const minCompressibleTokens = getMinCompressibleTokens(threshold, options);
+    needsCompression =
+      Math.ceil(effectiveCompressibleRaw * driftMultiplier) >= minCompressibleTokens;
+  }
+
+  return {
+    currentTokenCount,
     needsCompression,
     threshold,
   };

@@ -340,7 +340,7 @@ const GoalDetailPage = memo<GoalDetailPageProps>(({ agentId, goalId }) => {
                     // Archived goals stay put: start / resume refuse them until
                     // restored, so restoring is the one control offered.
                     <>
-                      <Tag icon={<ArchiveIcon size={12} />}>{t('goalList.archived')}</Tag>
+                      <Tag icon={<ArchiveIcon size={'1em'} />}>{t('goalList.archived')}</Tag>
                       {canEdit && canStart && (
                         <Button
                           icon={ArchiveRestoreIcon}

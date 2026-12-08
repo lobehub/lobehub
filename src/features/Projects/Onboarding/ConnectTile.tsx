@@ -62,12 +62,12 @@ interface ConnectTileProps {
 const ConnectTile = ({ done, icon, onClick, status, title, waiting }: ConnectTileProps) => (
   <button type="button" {...stylex.props(styles.tile, done && styles.done)} onClick={onClick}>
     <span {...stylex.props(styles.title)}>
-      <Icon color={cssVar.colorTextSecondary} icon={icon} size={16} />
+      <Icon color={cssVar.colorTextSecondary} icon={icon} />
       {title}
     </span>
     <Text ellipsis fontSize={12} type={done ? undefined : 'secondary'}>
       <span {...stylex.props(styles.status, done && styles.doneStatus)}>
-        {done ? <Icon icon={CheckIcon} size={12} /> : null}
+        {done ? <Icon icon={CheckIcon} /> : null}
         {waiting ? <span {...stylex.props(styles.waitingDot)} /> : null}
         {status}
       </span>

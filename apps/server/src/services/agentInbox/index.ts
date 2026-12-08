@@ -4,6 +4,11 @@ import debug from 'debug';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import { agentInboxSources } from '@/business/server/agentInboxSources';
+import {
+  getAgentInboxWebhook,
+  removeAgentInboxWebhook,
+  setAgentInboxWebhook,
+} from '@/business/server/agentInboxWebhook';
 import { agentOperations, agents } from '@/database/schemas';
 import { createAgentNotifyRouter } from '@/server/routers/lambda/agentNotify';
 import { HETERO_OPERATION_SILENCE_MS } from '@/server/services/agentRuntime/operationLease';
@@ -16,6 +21,8 @@ import {
   type AgentInboxRun,
   type AgentInboxSource,
   type AgentInboxSourceContext,
+  type AgentInboxWebhook,
+  type AgentInboxWebhookInput,
 } from './types';
 
 const log = debug('lobe-server:agent-inbox');
@@ -28,6 +35,8 @@ export {
   type AgentInboxRun,
   type AgentInboxSource,
   type AgentInboxSourceContext,
+  type AgentInboxWebhook,
+  type AgentInboxWebhookInput,
 } from './types';
 
 /** How many queued runs one read returns, oldest first. */
@@ -141,6 +150,27 @@ export class AgentInboxService {
           ]
         : [];
     });
+  };
+
+  /** The endpoint the agent is woken at, if it registered one. */
+  getWebhook = async (): Promise<AgentInboxWebhook | null> => {
+    await this.assertAgent();
+    return getAgentInboxWebhook(this.context);
+  };
+
+  /**
+   * Register (or replace) the endpoint the agent is woken at when a run is queued for it. The
+   * deployment tries it once before keeping it, so a wrong URL or key fails here, not silently.
+   */
+  setWebhook = async (input: AgentInboxWebhookInput): Promise<AgentInboxWebhook> => {
+    await this.assertAgent();
+    return setAgentInboxWebhook(this.context, input);
+  };
+
+  /** Stop waking the agent; it reads its inbox when it chooses. Idempotent. */
+  removeWebhook = async (): Promise<void> => {
+    await this.assertAgent();
+    await removeAgentInboxWebhook(this.context);
   };
 
   /**

@@ -46,8 +46,13 @@ const EditingIndicator = memo<EditingIndicatorProps>(({ holderId, pending }) => 
 
   return (
     <Tooltip title={label}>
-      <Flexbox horizontal align={'center'} gap={4} style={{ color: cssVar.colorTextTertiary }}>
-        <Icon icon={PencilIcon} size={14} />
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={4}
+        style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}
+      >
+        <Icon icon={PencilIcon} />
         <Text ellipsis style={{ color: 'inherit', fontSize: 12, maxWidth: 200 }}>
           {label}
         </Text>

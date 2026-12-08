@@ -97,7 +97,6 @@ export class AgentRuntimeCoordinator {
     operationId: string,
     data: {
       acceptsMemberRuntimeEnd?: boolean;
-      agentConfig?: any;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
       streamOwnerUserId?: string;

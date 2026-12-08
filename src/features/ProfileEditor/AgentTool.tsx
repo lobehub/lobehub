@@ -29,6 +29,7 @@ import React, { memo, Suspense, useCallback, useEffect, useMemo, useState } from
 import { useTranslation } from 'react-i18next';
 
 import MarketSkillIcon from '@/components/MarketSkillIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import ActionDropdown from '@/features/ChatInput/ActionBar/components/ActionDropdown';
 import ComposioServerItem from '@/features/ChatInput/ActionBar/Tools/ComposioServerItem';
 import ComposioSkillIcon, {
@@ -453,13 +454,19 @@ const AgentTool = memo<AgentToolProps>(
               ),
               popoverContent: (
                 <ToolItemDetailPopover
-                  icon={<ComposioSkillIcon icon={type.icon} label={type.label} size={36} />}
                   identifier={type.identifier}
                   sourceLabel={type.author}
                   title={type.label}
                   description={t(`tools.composio.servers.${type.identifier}.description` as any, {
                     defaultValue: type.description,
                   })}
+                  icon={
+                    <ComposioSkillIcon
+                      icon={type.icon}
+                      label={type.label}
+                      size={ICON_DISPLAY_SIZE.sm}
+                    />
+                  }
                 />
               ),
             }))
@@ -489,13 +496,19 @@ const AgentTool = memo<AgentToolProps>(
               ),
               popoverContent: (
                 <ToolItemDetailPopover
-                  icon={<LobehubSkillIcon icon={provider.icon} label={provider.label} size={36} />}
                   identifier={provider.id}
                   sourceLabel={provider.author}
                   title={provider.label}
                   description={t(`tools.lobehubSkill.providers.${provider.id}.description` as any, {
                     defaultValue: provider.description,
                   })}
+                  icon={
+                    <LobehubSkillIcon
+                      icon={provider.icon}
+                      label={provider.label}
+                      size={ICON_DISPLAY_SIZE.sm}
+                    />
+                  }
                 />
               ),
             }))
@@ -564,7 +577,7 @@ const AgentTool = memo<AgentToolProps>(
                     style={{ flex: 'none', marginInlineEnd: 0 }}
                   />
                 ) : (
-                  <Icon icon={SkillsIcon} size={36} />
+                  <Icon icon={SkillsIcon} size={ICON_DISPLAY_SIZE.sm} />
                 )
               }
               title={t(`tools.builtins.${skill.identifier}.title` as any, {
@@ -633,7 +646,7 @@ const AgentTool = memo<AgentToolProps>(
           popoverContent: (
             <ToolItemDetailPopover
               description={skill.description}
-              icon={<Icon icon={SkillsIcon} size={36} />}
+              icon={<Icon icon={SkillsIcon} size={ICON_DISPLAY_SIZE.sm} />}
               identifier={skill.identifier}
               sourceLabel={t('skillStore.tabs.custom')}
               title={skill.name}
@@ -750,7 +763,7 @@ const AgentTool = memo<AgentToolProps>(
               title={item.title}
               icon={
                 isMcp ? (
-                  <Icon icon={McpIcon} size={36} />
+                  <Icon icon={McpIcon} size={ICON_DISPLAY_SIZE.sm} />
                 ) : (
                   <Avatar
                     avatar={item.avatar}
@@ -807,7 +820,7 @@ const AgentTool = memo<AgentToolProps>(
             popoverContent: (
               <ToolItemDetailPopover
                 description={connector.mcpServerUrl ?? ''}
-                icon={<Icon icon={McpIcon} size={36} />}
+                icon={<Icon icon={McpIcon} size={ICON_DISPLAY_SIZE.sm} />}
                 identifier={connector.identifier}
                 sourceLabel={t('skillStore.tabs.custom')}
                 title={connector.name || connector.identifier}

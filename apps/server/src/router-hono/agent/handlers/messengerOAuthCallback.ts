@@ -8,6 +8,7 @@ import { appEnv } from '@/envs/app';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { consumeOAuthState } from '@/server/services/messenger/oauth/stateStore';
 import { messengerPlatformRegistry } from '@/server/services/messenger/platforms';
+import { redirectToPath } from '@/server/utils/redirectToPath';
 
 const log = debug('lobe-server:messenger:oauth-callback');
 
@@ -16,16 +17,16 @@ const MARKETPLACE_APPS_PATH = '/marketplace/app';
 // All OAuth callbacks land on the per-platform detail page so the user sees the
 // freshly-installed workspace/server without an extra click. The detail page
 // reads `installed=ok` / `error=...` / `workspace=...` from the URL.
-const redirectToPlatform = (origin: string, platform: string, query: string): Response => {
-  const target = new URL(`${MARKETPLACE_APPS_PATH}/${platform}`, origin);
+const redirectToPlatform = (platform: string, query: string): Response => {
+  const target = new URL(`${MARKETPLACE_APPS_PATH}/${platform}`, 'http://localhost');
   target.search = query;
-  return Response.redirect(target, 302);
+  return redirectToPath(target);
 };
 
-const errorRedirect = (origin: string, platform: string, code: string, extra?: URLSearchParams) => {
+const errorRedirect = (platform: string, code: string, extra?: URLSearchParams) => {
   const params = new URLSearchParams(extra);
   params.set('error', code);
-  return redirectToPlatform(origin, platform, params.toString());
+  return redirectToPlatform(platform, params.toString());
 };
 
 /**
@@ -63,14 +64,14 @@ export async function messengerOAuthCallback(c: Context): Promise<Response> {
   const errorParam = url.searchParams.get('error');
   if (errorParam) {
     log('callback[%s]: user denied or upstream error: %s', platform, errorParam);
-    return errorRedirect(url.origin, platform, errorParam);
+    return errorRedirect(platform, errorParam);
   }
 
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
   if (!code || !state) {
     log('callback[%s]: missing code or state', platform);
-    return errorRedirect(url.origin, platform, 'missing_code_or_state');
+    return errorRedirect(platform, 'missing_code_or_state');
   }
 
   const config = await definition.oauth.getAppConfig();
@@ -90,7 +91,7 @@ export async function messengerOAuthCallback(c: Context): Promise<Response> {
   const statePayload = await consumeOAuthState(state);
   if (!statePayload) {
     log('callback[%s]: invalid or expired state', platform);
-    return errorRedirect(url.origin, platform, 'invalid_state');
+    return errorRedirect(platform, 'invalid_state');
   }
 
   // 2. Exchange via platform adapter. Use the SAME redirect_uri we generated
@@ -106,7 +107,7 @@ export async function messengerOAuthCallback(c: Context): Promise<Response> {
     });
   } catch (error) {
     log('callback[%s]: exchangeCode failed: %O', platform, error);
-    return errorRedirect(url.origin, platform, 'exchange_failed');
+    return errorRedirect(platform, 'exchange_failed');
   }
 
   // 3. Detect takeover by another LobeHub user. The tenant install is shared
@@ -172,7 +173,7 @@ export async function messengerOAuthCallback(c: Context): Promise<Response> {
     );
   } catch (error) {
     log('callback[%s]: failed to persist installation row: %O', platform, error);
-    return errorRedirect(url.origin, platform, 'persist_failed');
+    return errorRedirect(platform, 'persist_failed');
   }
 
   // 5. Branch on outcome. Takeover attempts get sent to the Marketplace app with a
@@ -188,12 +189,15 @@ export async function messengerOAuthCallback(c: Context): Promise<Response> {
     );
     const extra = new URLSearchParams();
     if (install.tenantName) extra.set('workspace', install.tenantName);
-    return errorRedirect(url.origin, platform, 'already_installed', extra);
+    return errorRedirect(platform, 'already_installed', extra);
   }
 
   // 6. Hand off to the platform's deep-link if it provides one, otherwise
   // fall back to the Marketplace app with a `installed=ok` flag.
-  const deepLink = definition.oauth.buildPostInstallRedirect?.(install, url.origin);
+  const deepLink = definition.oauth.buildPostInstallRedirect?.(
+    install,
+    new URL(appEnv.APP_URL!).origin,
+  );
   if (deepLink) {
     log(
       'callback[%s]: install complete for tenant=%s, redirecting to %s',
@@ -204,5 +208,5 @@ export async function messengerOAuthCallback(c: Context): Promise<Response> {
     return Response.redirect(deepLink, 302);
   }
 
-  return redirectToPlatform(url.origin, platform, 'installed=ok');
+  return redirectToPlatform(platform, 'installed=ok');
 }

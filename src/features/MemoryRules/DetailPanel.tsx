@@ -217,7 +217,7 @@ const Property = ({ children, icon, label, menu }: PropertyProps) => {
       variant={'borderless'}
     >
       <span className={styles.propertyLabel}>{label}</span>
-      <Icon color={cssVar.colorTextSecondary} icon={icon} size={14} />
+      <Icon color={cssVar.colorTextSecondary} icon={icon} />
       <Flexbox flex={1} style={{ minWidth: 0 }}>
         {children}
       </Flexbox>
@@ -576,7 +576,7 @@ const RuleDocument = ({
                       navigate(e.currentTarget.getAttribute('href')!);
                     }}
                   >
-                    <Icon icon={MessageSquareTextIcon} size={12} />
+                    <Icon icon={MessageSquareTextIcon} />
                     {t(source.messageId ? 'rules.sources.openMessage' : 'rules.sources.openTopic')}
                   </a>
                 )}
@@ -595,7 +595,7 @@ const RuleDocument = ({
                       navigate(e.currentTarget.getAttribute('href')!);
                     }}
                   >
-                    <Icon icon={FileTextIcon} size={12} />
+                    <Icon icon={FileTextIcon} />
                     {t('rules.sources.openMaterial')}
                   </a>
                 )}
@@ -606,7 +606,7 @@ const RuleDocument = ({
                     rel={'noreferrer'}
                     target={'_blank'}
                   >
-                    <Icon icon={ClipboardCheckIcon} size={12} />
+                    <Icon icon={ClipboardCheckIcon} />
                     {t('rules.sources.open')}
                   </a>
                 )}

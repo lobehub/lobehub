@@ -5,6 +5,7 @@ import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { type FC, memo, type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensity } from '@/styles/density';
 
 import { credItemSubtitle } from './credFilter';
@@ -54,7 +55,7 @@ const CredItem: FC<CredItemProps> = memo(({ cred, extra, onClick, tags, titleSuf
       }}
     >
       <div {...stylex.props(styles.icon, compact && styles.iconCompact)}>
-        <CredIcon avatarSize={tokens.controlHeight} cred={cred} size={20} />
+        <CredIcon avatarSize={tokens.controlHeight} cred={cred} size={ICON_SIZE.xl} />
       </div>
       <Flexbox gap={compact ? 2 : 4} style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
         <Flexbox horizontal align="center" gap={8}>

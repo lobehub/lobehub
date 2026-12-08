@@ -106,7 +106,7 @@ const ArtifactCard = memo<{ divided: boolean; node: TaskDetailWorkspaceNode }>(
         <Icon
           color={cssVar.colorTextSecondary}
           icon={inaccessible ? FileLock2Icon : FileTextIcon}
-          size={{ size: 18, strokeWidth: 1.5 }}
+          size={{ size: '1em', strokeWidth: 1.5 }}
           style={{ flexShrink: 0 }}
         />
         <Text

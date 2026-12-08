@@ -192,14 +192,19 @@ export interface SkillItem {
   editorData?: Record<string, any> | null;
   id: string;
   identifier: string;
+  /** Newest published version; null for a skill written before versions existed. */
+  latestVersion?: number | null;
   manifest: SkillManifest;
   name: string;
+  /** The agent this skill belongs to; null for a library skill. */
+  ownerAgentId?: string | null;
   resources?: Record<string, SkillResourceMeta> | null;
   source: SkillSource;
   updatedAt: Date;
   upstream?: GitHubSkillUpstream | null;
   /** Creator attribution — drives the workspace row-level manage gate. */
   userId?: string | null;
+  visibility?: SkillVisibility;
   zipFileHash?: string | null;
 }
 
@@ -210,13 +215,18 @@ export interface SkillListItem {
   description?: string | null;
   id: string;
   identifier: string;
+  /** Newest published version; null for a skill written before versions existed. */
+  latestVersion?: number | null;
   manifest: SkillManifest;
   name: string;
+  /** The agent this skill belongs to; null for a library skill. */
+  ownerAgentId?: string | null;
   source: SkillSource;
   updatedAt: Date;
   upstream?: GitHubSkillUpstream | null;
   /** Creator attribution — drives the workspace row-level manage gate. */
   userId?: string | null;
+  visibility?: SkillVisibility;
   zipFileHash?: string | null;
 }
 

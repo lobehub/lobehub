@@ -139,7 +139,7 @@ export const SignInEmailStep = ({
               <Button
                 block
                 htmlType="button"
-                icon={<Icon icon={AuthIcons(provider, 18)} />}
+                icon={<Icon icon={AuthIcons(provider, '1em')} />}
                 key={provider}
                 loading={socialLoading === provider}
                 size="large"

@@ -403,6 +403,7 @@ table agent_documents {
     workspace_id [name: 'agent_documents_workspace_id_idx']
     user_id [name: 'agent_documents_user_id_idx']
     deleted_by_user_id [name: 'agent_documents_deleted_by_user_id_idx']
+    deleted_by_agent_id [name: 'agent_documents_deleted_by_agent_id_idx']
     agent_id [name: 'agent_documents_agent_id_idx']
     access_self [name: 'agent_documents_access_self_idx']
     access_shared [name: 'agent_documents_access_shared_idx']
@@ -575,6 +576,7 @@ table agent_eval_run_topics {
     (run_id, topic_id) [pk]
     user_id [name: 'agent_eval_run_topics_user_id_idx']
     run_id [name: 'agent_eval_run_topics_run_id_idx']
+    topic_id [name: 'agent_eval_run_topics_topic_id_idx']
     test_case_id [name: 'agent_eval_run_topics_test_case_id_idx']
     workspace_id [name: 'agent_eval_run_topics_workspace_id_idx']
   }
@@ -1190,6 +1192,8 @@ table agent_quota_usage_ledger {
     (account_id, occurred_at) [name: 'agent_quota_usage_ledger_account_occurred_idx']
     (account_id, model, occurred_at) [name: 'agent_quota_usage_ledger_account_model_occurred_idx']
     message_id [name: 'agent_quota_usage_ledger_message_id_idx']
+    topic_id [name: 'agent_quota_usage_ledger_topic_id_idx']
+    agent_id [name: 'agent_quota_usage_ledger_agent_id_idx']
     operation_id [name: 'agent_quota_usage_ledger_operation_id_idx']
     workspace_id [name: 'agent_quota_usage_ledger_workspace_id_idx']
     user_id [name: 'agent_quota_usage_ledger_user_id_idx']
@@ -1481,6 +1485,7 @@ table artboard_comments {
     parent_comment_id [name: 'artboard_comments_parent_comment_id_idx']
     board_id [name: 'artboard_comments_board_id_idx']
     user_id [name: 'artboard_comments_user_id_idx']
+    author_agent_id [name: 'artboard_comments_author_agent_id_idx']
     workspace_id [name: 'artboard_comments_workspace_id_idx']
     page_id [name: 'artboard_comments_page_id_idx']
     group_id [name: 'artboard_comments_group_id_idx']
@@ -1927,6 +1932,7 @@ table channel_messages {
     (channel_id, sequence) [name: 'channel_messages_sequence_unique', unique]
     (channel_id, request_key) [name: 'channel_messages_request_key_unique', unique]
     (channel_id, thread_id, sequence) [name: 'channel_messages_thread_sequence_idx']
+    agent_id [name: 'channel_messages_agent_id_idx']
     (channel_id, thread_id, sequence) [name: 'channel_messages_request_sequence_idx']
     (channel_id, id) [name: 'channel_messages_routing_pending_idx']
     
@@ -2049,6 +2055,7 @@ table chat_groups_agents {
   indexes {
     (chat_group_id, agent_id) [pk]
     user_id [name: 'chat_groups_agents_user_id_idx']
+    agent_id [name: 'chat_groups_agents_agent_id_idx']
     workspace_id [name: 'chat_groups_agents_workspace_id_idx']
   }
 }
@@ -2258,6 +2265,7 @@ table dashboards {
     (workspace_id, sort_order) [name: 'dashboards_workspace_idx']
     (project_id, sort_order) [name: 'dashboards_project_idx']
     (agent_id, sort_order) [name: 'dashboards_agent_idx']
+    agent_id [name: 'dashboards_agent_id_idx']
     user_id [name: 'dashboards_user_id_idx']
     workspace_id [name: 'dashboards_workspace_id_idx']
   }
@@ -3156,6 +3164,7 @@ table goal_node_decisions {
     node_id [name: 'goal_node_decisions_node_id_unique', unique]
     status [name: 'goal_node_decisions_status_idx']
     resolved_by_user_id [name: 'goal_node_decisions_resolved_by_user_id_idx']
+    resolved_by_agent_id [name: 'goal_node_decisions_resolved_by_agent_id_idx']
     (requested_user_id, status) [name: 'goal_node_decisions_requested_user_id_status_idx']
   }
 }
@@ -3193,6 +3202,7 @@ table goal_nodes {
   indexes {
     (goal_id, status) [name: 'goal_nodes_goal_id_status_idx']
     created_by_user_id [name: 'goal_nodes_created_by_user_id_idx']
+    created_by_agent_id [name: 'goal_nodes_created_by_agent_id_idx']
     (goal_id, kind) [name: 'goal_nodes_goal_id_kind_idx']
     (goal_id, id) [name: 'goal_nodes_goal_id_id_unique', unique]
     task_id [name: 'goal_nodes_task_id_unique', unique]
@@ -4697,6 +4707,7 @@ table scm_change_requests {
     installation_id [name: 'scm_change_requests_installation_id_idx']
     (user_id, updated_at) [name: 'scm_change_requests_user_updated_at_idx']
     workspace_id [name: 'scm_change_requests_workspace_id_idx']
+    task_id [name: 'scm_change_requests_task_id_idx']
     head_sha [name: 'scm_change_requests_head_sha_idx']
   }
 }
@@ -4847,6 +4858,7 @@ table signals {
     (status, created_at) [name: 'signals_status_created_at_idx']
     (account_id, created_at) [name: 'signals_account_created_at_idx']
     user_id [name: 'signals_user_id_idx']
+    agent_id [name: 'signals_agent_id_idx']
     (user_id, scope_key, source, created_at) [name: 'signals_user_scope_source_created_at_idx']
     created_at [name: 'signals_payload_unpurged_created_at_idx']
   }
@@ -4890,6 +4902,7 @@ table signal_decisions {
     signal_id [name: 'signal_decisions_signal_id_idx']
     (user_id, scope_key, created_at) [name: 'signal_decisions_user_scope_created_at_idx']
     (agent_id, created_at) [name: 'signal_decisions_agent_created_at_idx']
+    topic_id [name: 'signal_decisions_topic_id_idx']
   }
 }
 
@@ -4959,6 +4972,7 @@ table task_activities {
 
   indexes {
     task_id [name: 'task_activities_task_id_idx']
+    actor_agent_id [name: 'task_activities_actor_agent_id_idx']
     user_id [name: 'task_activities_user_id_idx']
     workspace_id [name: 'task_activities_workspace_id_idx']
     (workspace_id, visibility, user_id) [name: 'task_activities_workspace_visibility_idx']
@@ -5114,6 +5128,7 @@ table tasks {
     assignee_user_id [name: 'tasks_assignee_user_id_idx']
     assignee_agent_id [name: 'tasks_assignee_agent_id_idx']
     parent_task_id [name: 'tasks_parent_task_id_idx']
+    current_topic_id [name: 'tasks_current_topic_id_idx']
     status [name: 'tasks_status_idx']
     priority [name: 'tasks_priority_idx']
     automation_mode [name: 'tasks_automation_mode_idx']
@@ -6236,6 +6251,7 @@ table widgets {
     (workspace_id, updated_at) [name: 'widgets_workspace_idx']
     (project_id, updated_at) [name: 'widgets_project_idx']
     (agent_id, updated_at) [name: 'widgets_agent_idx']
+    agent_id [name: 'widgets_agent_id_idx']
     next_run_at [name: 'widgets_due_idx']
     user_id [name: 'widgets_user_id_idx']
     workspace_id [name: 'widgets_workspace_id_idx']

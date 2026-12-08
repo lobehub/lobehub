@@ -4,6 +4,7 @@ import { getRedisConfig } from '@/envs/redis';
 import { RedisKeys } from '@/server/modules/Redis';
 
 import { getRedisServiceClient } from './client';
+import { createValidatedCache, StringLru } from './validatedCache';
 
 // Its own scope, so only this store's failures open its circuit. Under the shared agentRun
 // circuit any failed run-lease or task-delivery command would blind this store for the cooldown,
@@ -13,32 +14,78 @@ const getClient = () => getRedisServiceClient('contextReplay');
 
 // Matches the longest provider prompt-cache window; past it a replayed prefix no longer saves anything.
 export const CONTEXT_REPLAY_TTL_SECONDS = 60 * 60;
-const MEMORY_LIMIT = 1000;
+const TTL_MS = CONTEXT_REPLAY_TTL_SECONDS * 1000;
+/** Snapshots run up to ~500 KB, so both process stores are bounded by serialized length. */
+const MEMORY_MAX_CHARS = 32 * 1024 * 1024;
 
-const memory = new Map<string, { expiresAt: number; snapshot: ContextReplaySnapshot }>();
+/**
+ * Snapshots this process wrote or read, validated against Redis by content hash. Every agent
+ * step reads the snapshot of each message in its history, and the inline step loop runs many
+ * steps of an operation in one process, so without it each step re-downloaded every earlier
+ * snapshot (one sampled read was ~24 MB). A copy is served for 10 minutes after Redis last
+ * confirmed it, well inside the key's TTL; then the next read confirms it again and renews the
+ * key, without re-sending an unchanged snapshot.
+ */
+const confirmed = createValidatedCache({
+  maxChars: MEMORY_MAX_CHARS,
+  renewTtlSeconds: CONTEXT_REPLAY_TTL_SECONDS,
+  revalidateAfterMs: 10 * 60 * 1000,
+});
+
+interface FallbackEntry {
+  /** Last commit or read; one TTL after it the entry is dropped, like an unread Redis key. */
+  renewedAt: number;
+  value: string;
+}
+
+/**
+ * Snapshots committed while Redis could not be reached: the whole store in a deployment without
+ * Redis, and the only copy of an outage commit until Redis is back. Never consulted while a
+ * Redis read succeeds, since another worker may have committed a different snapshot there.
+ */
+const fallback = new StringLru<FallbackEntry>(MEMORY_MAX_CHARS);
+
+/**
+ * Records what Redis now holds for `key`. Any outage copy of it is dropped: Redis holds the key
+ * again, so that copy is no longer the only one and must not outlive this one in a later outage.
+ */
+const confirmWrite = (key: string, value: string, writtenAt: number) => {
+  confirmed.remember(key, value, writtenAt);
+  fallback.delete(key);
+};
 
 const keyOf = (userId: string, messageId: string) =>
   RedisKeys.contextReplay.snapshot(userId, messageId);
 
-const remember = (key: string, snapshot: ContextReplaySnapshot) => {
-  memory.delete(key);
-  memory.set(key, { expiresAt: Date.now() + CONTEXT_REPLAY_TTL_SECONDS * 1000, snapshot });
-  while (memory.size > MEMORY_LIMIT) memory.delete(memory.keys().next().value!);
-};
+const parse = (value: string | null | undefined) =>
+  value == null ? undefined : (JSON.parse(value) as ContextReplaySnapshot);
 
-const recall = (key: string) => {
-  const entry = memory.get(key);
+const recallFallback = (key: string) => {
+  const entry = fallback.get(key);
   if (!entry) return undefined;
-  if (entry.expiresAt <= Date.now()) {
-    memory.delete(key);
+  if (Date.now() - entry.renewedAt >= TTL_MS) {
+    fallback.delete(key);
     return undefined;
   }
-  remember(key, entry.snapshot);
-  return entry.snapshot;
+  // A read renews the fallback copy, the way a Redis read renews the key.
+  entry.renewedAt = Date.now();
+  return entry.value;
 };
 
-const parse = (value: string | null) =>
-  value === null ? undefined : (JSON.parse(value) as ContextReplaySnapshot);
+/**
+ * Snapshots readable without Redis: confirmed copies whose key Redis is still keeping, then
+ * fallback copies. A confirmed copy wins because a fallback copy is only written while none
+ * exists, so a later confirmed copy reflects what Redis kept after the outage. It is not renewed
+ * here: its key may expire and be replaced during the next outage.
+ */
+const recallLocal = (userId: string, ids: string[]): Record<string, ContextReplaySnapshot> =>
+  Object.fromEntries(
+    ids.flatMap((id) => {
+      const key = keyOf(userId, id);
+      const value = confirmed.peek(key, TTL_MS) ?? recallFallback(key);
+      return value === undefined ? [] : [[id, parse(value)!]];
+    }),
+  );
 
 // Falling back costs the whole prompt cache: without its parent snapshot the next step rebuilds
 // the context with a different layout. Another serverless instance's memory never has it.
@@ -50,18 +97,10 @@ const withOneRetry = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
-const recallMany = (userId: string, ids: string[]): Record<string, ContextReplaySnapshot> =>
-  Object.fromEntries(
-    ids.flatMap((id) => {
-      const snapshot = recall(keyOf(userId, id));
-      return snapshot ? [[id, snapshot]] : [];
-    }),
-  );
-
-const commitToMemory = (key: string, committed: ContextReplaySnapshot) => {
-  const existing = recall(key);
-  if (existing) return existing;
-  remember(key, committed);
+const commitToFallback = (key: string, committed: ContextReplaySnapshot) => {
+  const existing = confirmed.peek(key, TTL_MS) ?? recallFallback(key);
+  if (existing !== undefined) return parse(existing)!;
+  fallback.set(key, { renewedAt: Date.now(), value: JSON.stringify(committed) });
   return committed;
 };
 
@@ -76,20 +115,28 @@ export const contextReplay = {
     const key = keyOf(userId, messageId);
     const committed = { ...snapshot, createdBy: userId };
     const redis = await getClient();
-    if (!redis) return commitToMemory(key, committed);
+    if (!redis) return commitToFallback(key, committed);
     try {
       const value = JSON.stringify(committed);
       return await withOneRetry(async () => {
-        if ((await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, nx: true })) === 'OK')
+        const writtenAt = Date.now();
+        if ((await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, nx: true })) === 'OK') {
+          confirmWrite(key, value, writtenAt);
           return committed;
+        }
+        // Another worker wrote it, and any copy held here, including one committed during an
+        // earlier outage, may differ from it; the next read downloads and confirms the stored one.
+        confirmed.forget(key);
+        fallback.delete(key);
         const existing = parse(await redis.get(key));
         if (existing) return existing;
         await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS });
+        confirmWrite(key, value, writtenAt);
         return committed;
       });
     } catch (error) {
       console.warn('[contextReplay] commit fell back to process memory:', error);
-      return commitToMemory(key, committed);
+      return commitToFallback(key, committed);
     }
   },
 
@@ -99,27 +146,31 @@ export const contextReplay = {
   ): Promise<{ snapshots: Record<string, ContextReplaySnapshot>; storeFailed: boolean }> {
     const ids = [...new Set(messageIds)];
     if (!ids.length) return { snapshots: {}, storeFailed: false };
-    const keys = ids.map((id) => keyOf(userId, id));
     const redis = await getClient();
     if (redis) {
       try {
-        const values = await withOneRetry(() => redis.mget(...keys));
-        const hits = ids.flatMap((id, index) => {
-          const snapshot = parse(values[index]);
-          return snapshot ? [[id, snapshot] as const] : [];
-        });
-        if (hits.length) {
-          const renew = redis.pipeline();
-          for (const [id] of hits) renew.expire(keyOf(userId, id), CONTEXT_REPLAY_TTL_SECONDS);
-          await renew.exec().catch(() => undefined);
-        }
-        return { snapshots: Object.fromEntries(hits), storeFailed: false };
+        const values = await withOneRetry(() =>
+          confirmed.read(
+            redis,
+            ids.map((id) => keyOf(userId, id)),
+          ),
+        );
+        // Redis holds these keys again, so an outage copy of them is no longer the only one and
+        // must not outlive the confirmed copy in a later outage.
+        for (const key of values.keys()) fallback.delete(key);
+        const snapshots = Object.fromEntries(
+          ids.flatMap((id) => {
+            const value = values.get(keyOf(userId, id));
+            return value === undefined ? [] : [[id, parse(value)!]];
+          }),
+        );
+        return { snapshots, storeFailed: false };
       } catch (error) {
         console.warn('[contextReplay] read fell back to process memory:', error);
-        return { snapshots: recallMany(userId, ids), storeFailed: true };
+        return { snapshots: recallLocal(userId, ids), storeFailed: true };
       }
     }
     // An enabled Redis that cannot be reached is a store failure too, not a Redis-less deployment.
-    return { snapshots: recallMany(userId, ids), storeFailed: getRedisConfig().enabled };
+    return { snapshots: recallLocal(userId, ids), storeFailed: getRedisConfig().enabled };
   },
 };

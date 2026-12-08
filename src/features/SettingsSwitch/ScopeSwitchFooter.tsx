@@ -5,6 +5,7 @@ import { HouseIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import WorkspaceAvatar from '@/components/WorkspaceAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import UserAvatar from '@/features/User/UserAvatar';
 
 import { type SettingsScope } from './settingsScope';
@@ -36,7 +37,7 @@ const ScopeSwitchFooter = memo<ScopeSwitchFooterProps>(({ space, switchScope, sw
         style={{ background: cssVar.colorFillTertiary, borderRadius: 6 }}
         width={AVATAR_SIZE}
       >
-        <Icon icon={HouseIcon} size={14} />
+        <Icon icon={HouseIcon} size={ICON_SIZE.sm} />
       </Center>
     );
 

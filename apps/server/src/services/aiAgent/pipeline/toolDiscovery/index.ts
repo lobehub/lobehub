@@ -39,6 +39,7 @@ import {
   getActivePluginIds,
   getOptedInPluginIds,
   manifestBaseIdentifier,
+  normalizeBuiltinToolIdentifier,
   resolveToolMode,
 } from '@lobechat/types';
 import debug from 'debug';
@@ -227,8 +228,10 @@ export const discoverTools = async (
     toolMode === 'agent'
       ? getActivePluginIds(agentConfig?.plugins)
       : getOptedInPluginIds(agentConfig?.plugins);
+  // Skills ids saved before the rename (`lobe-skills`) resolve to the current
+  // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds)]
+    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
@@ -242,9 +245,11 @@ export const discoverTools = async (
                   ? DashboardIdentifier
                   : id,
             ),
-            ...(additionalPluginIds || []),
-            ...effectiveSelectedToolIds,
-            ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
+            ...[
+              ...(additionalPluginIds || []),
+              ...effectiveSelectedToolIds,
+              ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
+            ].map(normalizeBuiltinToolIdentifier),
           ]),
         ];
 

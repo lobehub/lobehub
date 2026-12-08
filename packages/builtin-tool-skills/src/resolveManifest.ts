@@ -110,7 +110,7 @@ const resolveUnroutedTexts = (
 };
 
 /**
- * Context-aware manifest for the lobe-skills tool: prefixes the exec-class API
+ * Context-aware manifest for the builtin-skills tool: prefixes the exec-class API
  * descriptions with where they actually run, derived from the resolved
  * execution plan (see `BuiltinToolResolveContext.executionEnv`). The remote
  * device exports through the gateway, not through a sandbox or a CLI login.

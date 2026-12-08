@@ -6,6 +6,8 @@ import { CheckIcon, ChevronDownIcon, HashIcon, SearchIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { pickerStyles as styles } from './pickerStyles';
 import { type DeliveryTargetChannel, isChannelFullyTaken } from './routeTarget';
 
@@ -75,7 +77,7 @@ const ChannelPicker = ({
         {...stylex.props(styles.item, disabled && styles.itemDisabled)}
         onClick={() => pick(channel)}
       >
-        <Icon icon={HashIcon} size={14} />
+        <Icon icon={HashIcon} size={ICON_SIZE.sm} />
         <Flexbox gap={2} {...stylex.props(styles.itemText)}>
           <Text ellipsis type={disabled ? 'secondary' : undefined}>
             {titleOf(channel.title)}
@@ -84,7 +86,7 @@ const ChannelPicker = ({
             <span {...stylex.props(styles.muted)}>{t('webhook.route.form.taken.route')}</span>
           )}
         </Flexbox>
-        {selected && <Icon icon={CheckIcon} size={14} />}
+        {selected && <Icon icon={CheckIcon} size={ICON_SIZE.sm} />}
       </button>
     );
   };
@@ -96,7 +98,7 @@ const ChannelPicker = ({
           allowClear
           aria-label={t('webhook.route.form.channel.search')}
           placeholder={t('webhook.route.form.channel.search')}
-          prefix={<Icon icon={SearchIcon} size={14} />}
+          prefix={<Icon icon={SearchIcon} size={ICON_SIZE.sm} />}
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
         />
@@ -154,7 +156,7 @@ const ChannelPicker = ({
             ? (value.title ?? t('webhook.route.target.hidden'))
             : t('webhook.route.form.channel.placeholder')}
         </Text>
-        <Icon icon={ChevronDownIcon} size={14} />
+        <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
       </button>
     </Popover>
   );

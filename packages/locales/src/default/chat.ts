@@ -361,6 +361,38 @@ export default {
   'agentNotFound.descPersonal': 'It may have been deleted, or the link is wrong.',
   'agentNotFound.title': "This agent doesn't exist or you don't have access",
   'agentNotFound.viewAgents': 'View all agents',
+  'agentOwnedSkill.action.details': 'View details',
+  'agentOwnedSkill.action.more': 'More actions',
+  'agentOwnedSkill.action.promote': 'Add to library',
+  'agentOwnedSkill.detail.notFound':
+    'This skill no longer belongs to this agent. It may have been deleted or added to the library.',
+  'agentOwnedSkill.detail.tab.content': 'Content',
+  'agentOwnedSkill.detail.tab.versions': 'Versions ({{count}})',
+  'agentOwnedSkill.promote.action': 'Add to library',
+  'agentOwnedSkill.promote.content':
+    '“{{name}}” moves into your skill library. This agent keeps using it, and other agents can enable it too.',
+  'agentOwnedSkill.promote.error': "Couldn't add the skill to the library. Try again.",
+  'agentOwnedSkill.promote.forbidden':
+    "Only the agent's creator or a workspace owner can add its skills to the library.",
+  'agentOwnedSkill.promote.nameTaken':
+    'The library already has a skill with this name. Rename one of them and try again.',
+  'agentOwnedSkill.promote.success': '“{{name}}” is now in your skill library',
+  'agentOwnedSkill.promote.title': 'Add “{{name}}” to the library?',
+  'agentOwnedSkill.promote.visibility.label': 'Who can see it',
+  'agentOwnedSkill.promote.visibility.private': 'Only me',
+  'agentOwnedSkill.promote.visibility.privateHint':
+    'Only you can find and enable it in the workspace library.',
+  'agentOwnedSkill.promote.visibility.public': 'Workspace members',
+  'agentOwnedSkill.promote.visibility.publicHint': 'Every workspace member can find and enable it.',
+  'agentOwnedSkill.versions.current': 'Current',
+  'agentOwnedSkill.versions.empty': 'No version history yet',
+  'agentOwnedSkill.versions.noNote': 'No note',
+  'skillScope.agent': 'This agent',
+  'skillScope.agentEmpty': 'This agent has no skills of its own yet',
+  'skillScope.agentGroupTitle': "This agent's own",
+  'skillScope.all': 'All',
+  'skillScope.other': 'Others',
+  'skillScope.otherEmpty': 'No other skills available',
   'agentSkillModal.frontmatterInvalid':
     "This skill's SKILL.md has malformed frontmatter, so its name and description come from the last saved version. Open the document to fix it.",
   'agentSkillModal.loadFailed': "Couldn't load this skill",

@@ -77,55 +77,17 @@ describe('agent.createAgent direct Channel', () => {
   });
 });
 
-describe('agent.createAgent sandbox default', () => {
+describe('agent.createAgent execution target', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.createAgent.mockResolvedValue({ agentId: 'agt_new' });
-    mocks.isSandboxAvailableForUser.mockResolvedValue(true);
   });
 
-  const createdConfig = () => mocks.createAgent.mock.calls[0][0].config;
-
-  it('runs a plain agent in the cloud sandbox when the user can use one', async () => {
-    await caller().createAgent({
-      config: { agencyConfig: { enableGraphMode: true }, title: 'New Agent' },
-      defaultToSandbox: true,
-    });
-
-    expect(mocks.createAgent).toHaveBeenCalledWith({
-      config: {
-        agencyConfig: { enableGraphMode: true, executionTarget: 'sandbox' },
-        title: 'New Agent',
-      },
-    });
-  });
-
-  it('leaves the target unset when the cloud sandbox is unavailable', async () => {
-    mocks.isSandboxAvailableForUser.mockResolvedValue(false);
-
+  it('no longer pins the cloud sandbox for the deprecated web flag', async () => {
+    // The default (`auto`) is applied by AgentService.createAgent.
     await caller().createAgent({ config: { title: 'New Agent' }, defaultToSandbox: true });
 
-    expect(createdConfig()).toEqual({ title: 'New Agent' });
-  });
-
-  it('leaves the target unset when the client does not ask for the sandbox', async () => {
-    await caller().createAgent({ config: { title: 'New Agent' } });
-
-    expect(createdConfig()).toEqual({ title: 'New Agent' });
+    expect(mocks.createAgent).toHaveBeenCalledWith({ config: { title: 'New Agent' } });
     expect(mocks.isSandboxAvailableForUser).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['an explicit target', { agencyConfig: { executionTarget: 'auto' as const } }],
-    ['a device binding', { agencyConfig: { boundDeviceId: 'dev-1' } }],
-    [
-      'a heterogeneous provider',
-      { agencyConfig: { heterogeneousProvider: { type: 'claude-code' as const } } },
-    ],
-    ['a heterogeneous model', { model: 'claude-code' }],
-  ])('keeps %s as given', async (_, config) => {
-    await caller().createAgent({ config, defaultToSandbox: true });
-
-    expect(createdConfig()).toEqual(config);
   });
 });

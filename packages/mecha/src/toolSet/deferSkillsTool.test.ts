@@ -4,7 +4,10 @@ import {
   LobeActivatorManifest,
 } from '@lobechat/builtin-tool-activator';
 import {
+  AGENT_SHARE_SKILL_API_NAMES,
+  LegacySkillsIdentifier,
   resolveSkillsManifest,
+  resolveSkillsRestrictedManifest,
   SkillsApiName,
   SkillsIdentifier,
   SkillsManifest,
@@ -21,6 +24,12 @@ import {
 
 const userTurn = { content: 'Hello', id: 'u-1', role: 'user' } as UIChatMessage;
 const skillsTool = (apiName: string) => `${SkillsIdentifier}____${apiName}`;
+const authoringApis = [
+  SkillsApiName.listSkills,
+  SkillsApiName.getSkill,
+  SkillsApiName.createSkill,
+  SkillsApiName.updateSkill,
+];
 
 const buildToolSet = (skillsManifest = SkillsManifest as LobeToolManifest) => {
   const manifestMap: Record<string, LobeToolManifest> = {
@@ -50,11 +59,11 @@ describe('canDeferSkillsTool', () => {
     ).toBe(false);
   });
 
-  const toolRow = (apiName: string) =>
+  const toolRow = (apiName: string, identifier: string = SkillsIdentifier) =>
     ({
       content: 'ok',
       id: `t-${apiName}`,
-      plugin: { apiName, identifier: SkillsIdentifier },
+      plugin: { apiName, identifier },
       role: 'tool',
     }) as unknown as UIChatMessage;
 
@@ -67,13 +76,27 @@ describe('canDeferSkillsTool', () => {
     ).toBe(false);
   });
 
+  it('does not defer once the conversation called a skill API under the legacy id', () => {
+    expect(
+      canDeferSkillsTool({
+        hasSkills: false,
+        messages: [userTurn, toolRow(SkillsApiName.activateSkill, LegacySkillsIdentifier)],
+      }),
+    ).toBe(false);
+  });
+
   // The shell stays declared either way, so using it must not bring the skill
   // APIs back for the rest of the conversation.
   it('still defers after the conversation used the sandbox shell', () => {
     expect(
       canDeferSkillsTool({
         hasSkills: false,
-        messages: [userTurn, toolRow(SkillsApiName.runCommand), toolRow(SkillsApiName.exportFile)],
+        messages: [
+          userTurn,
+          toolRow(SkillsApiName.runCommand),
+          toolRow(SkillsApiName.exportFile),
+          toolRow(SkillsApiName.createSkill),
+        ],
       }),
     ).toBe(true);
   });
@@ -92,7 +115,7 @@ describe('canDeferSkillsTool', () => {
 });
 
 describe('planSkillsToolDeferral', () => {
-  it('keeps the sandbox shell and removes the tools of the skill APIs', () => {
+  it('keeps the sandbox shell and authoring, and removes the tools of the skill APIs', () => {
     const { manifestMap } = buildToolSet();
     const deferral = planSkillsToolDeferral(manifestMap)!;
 
@@ -100,6 +123,7 @@ describe('planSkillsToolDeferral', () => {
     expect(deferral.shellManifest?.api.map(({ name }) => name)).toEqual([
       SkillsApiName.runCommand,
       SkillsApiName.exportFile,
+      ...authoringApis,
     ]);
     expect([...deferral.removedToolNames].sort()).toEqual(
       [
@@ -119,8 +143,13 @@ describe('planSkillsToolDeferral', () => {
     );
     const deferral = planSkillsToolDeferral(manifestMap)!;
 
-    expect(deferral.shellManifest?.api.map(({ name }) => name)).toEqual([SkillsApiName.exportFile]);
-    expect(deferral.removedToolNames.size).toBe(manifestMap[SkillsIdentifier].api.length - 1);
+    expect(deferral.shellManifest?.api.map(({ name }) => name)).toEqual([
+      SkillsApiName.exportFile,
+      ...authoringApis,
+    ]);
+    expect(deferral.removedToolNames.size).toBe(
+      manifestMap[SkillsIdentifier].api.length - 1 - authoringApis.length,
+    );
   });
 
   it('leaves a customised activator role alone', () => {
@@ -151,7 +180,11 @@ describe('applySkillsToolDeferral', () => {
     expect(enabledToolIds).toEqual([LobeActivatorIdentifier, SkillsIdentifier]);
     expect(
       tools.map((tool) => tool.function.name).filter((name) => name.startsWith(SkillsIdentifier)),
-    ).toEqual([skillsTool(SkillsApiName.runCommand), skillsTool(SkillsApiName.exportFile)]);
+    ).toEqual([
+      skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.exportFile),
+      ...authoringApis.map(skillsTool),
+    ]);
     expect(toolSet.manifestMap[SkillsIdentifier]).toBe(deferral.shellManifest);
     expect(toolSet.deferredManifestMap).toEqual({ [SkillsIdentifier]: deferral.fullManifest });
   });
@@ -159,7 +192,12 @@ describe('applySkillsToolDeferral', () => {
   it('takes the tool out of the enabled set when there is no shell to keep', () => {
     const toolSet: ReturnType<typeof buildToolSet> & {
       deferredManifestMap?: Record<string, LobeToolManifest>;
-    } = buildToolSet(resolveSkillsManifest({ executionEnv: 'local' }) as LobeToolManifest);
+    } = buildToolSet(
+      resolveSkillsRestrictedManifest({
+        allowedApiNames: [...AGENT_SHARE_SKILL_API_NAMES],
+        restriction: 'agentShare',
+      }) as LobeToolManifest,
+    );
     const deferral = planSkillsToolDeferral(toolSet.manifestMap)!;
 
     applySkillsToolDeferral(toolSet, deferral);

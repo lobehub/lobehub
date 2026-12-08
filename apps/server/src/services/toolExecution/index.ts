@@ -7,6 +7,7 @@ import {
   connectorIdentifierCandidates,
   type DeviceClient,
 } from '@lobechat/types';
+import { checkToolArguments } from '@lobechat/utils';
 import {
   connectorDeviceBinding,
   isDeviceOnlyMcpEndpoint,
@@ -356,6 +357,20 @@ export class ToolExecutionService {
     let args = payload.arguments;
 
     log('Executing MCP tool: %s:%s', identifier, apiName);
+
+    // Same guard as the builtin executor. MCPService parses arguments strictly
+    // and sends `tools/call` without `arguments` when parsing fails, so a call
+    // cut off mid-arguments would otherwise run with its defaults (or fail on a
+    // missing required field) and the model would never learn why.
+    const argsError = checkToolArguments(args);
+    if (argsError) {
+      log('Rejected invalid MCP arguments for %s:%s (%s)', identifier, apiName, argsError.code);
+      return {
+        content: argsError.content,
+        error: { code: argsError.code, message: argsError.message },
+        success: false,
+      };
+    }
 
     // Get the manifest from context
     const manifest = context.toolManifestMap[identifier];

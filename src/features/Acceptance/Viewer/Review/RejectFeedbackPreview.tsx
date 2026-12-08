@@ -7,6 +7,7 @@ import { ChevronDown, ChevronUp, CircleAlert, Loader2, MessagesSquare } from 'lu
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
@@ -76,7 +77,7 @@ const AuthorAvatar = memo<{
 }>(({ author, label, overlap }) =>
   author.kind === 'unknown' ? (
     <Avatar
-      avatar={<Icon icon={MessagesSquare} size={12} />}
+      avatar={<Icon icon={MessagesSquare} size={ICON_SIZE.xs} />}
       size={20}
       {...stylex.props(overlap && styles.avatarOverlap)}
     />
@@ -132,7 +133,7 @@ FeedbackRow.displayName = 'AcceptanceRejectFeedbackRow';
 const Notice = memo<{ icon: typeof MessagesSquare; spin?: boolean; text: string }>(
   ({ icon, spin, text }) => (
     <Flexbox horizontal align={'center'} gap={8} {...stylex.props(styles.box, styles.summary)}>
-      <Icon color={cssVar.colorTextTertiary} icon={icon} size={16} spin={spin} />
+      <Icon color={cssVar.colorTextTertiary} icon={icon} spin={spin} />
       <Text type={'secondary'}>{text}</Text>
     </Flexbox>
   ),
@@ -215,7 +216,7 @@ const RejectFeedbackPreview = memo<{ acceptanceId: string }>(({ acceptanceId }) 
           }
         }}
       >
-        <Icon icon={MessagesSquare} size={16} />
+        <Icon icon={MessagesSquare} />
         <Text strong style={{ flex: 1, minWidth: 0 }}>
           {[t('acceptance.reject.included', { count: feedback.length }), ...breakdown].join(' · ')}
         </Text>
@@ -224,7 +225,7 @@ const RejectFeedbackPreview = memo<{ acceptanceId: string }>(({ acceptanceId }) 
             <AuthorAvatar author={author} key={label} label={label} overlap={index > 0} />
           ))}
         </Flexbox>
-        <Icon icon={open ? ChevronUp : ChevronDown} size={14} />
+        <Icon icon={open ? ChevronUp : ChevronDown} />
       </Flexbox>
       {open && (
         <Flexbox gap={4} {...stylex.props(styles.body)}>

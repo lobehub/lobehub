@@ -6,7 +6,7 @@ import type {
   UserInterventionConfig,
 } from '@lobechat/types';
 
-import { lambdaClient } from '@/libs/trpc/client';
+import type { TopicModel } from '@/database/models/topic';
 import type {
   ResolveAgentInterventionBySourceParams,
   ResolveAgentInterventionBySourceResult,
@@ -68,173 +68,68 @@ export interface ShareCreateFileParams {
   size: number;
 }
 
-class ShareChatService {
-  /**
-   * Release an abandoned share upload reservation (PUT failed / cancelled).
-   * Best-effort: the server sweeps expired reservations anyway.
-   */
-  async abortUpload(shareId: string, pathname: string) {
-    try {
-      await lambdaClient.shareChat.abortUpload.mutate({ pathname, shareId });
-    } catch (error) {
-      console.error('Failed to release share upload:', error);
-    }
-  }
+export interface ShareChatHeteroResolution {
+  cancelled?: boolean;
+  cancelReason?: 'user_cancelled';
+  operationId: string;
+  resolutionRequestId: string;
+  result?: Record<string, unknown>;
+  toolCallId: string;
+}
 
-  /** Settle a PUT-completed share upload into a file the visitor can attach. */
-  async createFile(params: ShareCreateFileParams): Promise<{ id: string; url: string }> {
-    return await lambdaClient.shareChat.createFile.mutate(params);
-  }
+/** A visitor's own topic with the share, as the share chat API lists it. */
+export type ShareVisitorTopicItem = Awaited<ReturnType<TopicModel['queryBySender']>>[number];
 
-  /**
-   * Reserve storage (on the CREATOR's quota) and get a pre-signed PUT URL for
-   * one visitor attachment. Rejects with the creator's `storage_block:*`
-   * reason when their quota cannot admit the bytes.
-   */
-  async createUploadUrl(
+/**
+ * The visitor-facing chat API of a shared Agent, keyed by shareId and authorized server-side
+ * against the visitor's own topics. The surface is a business slot
+ * (`@/business/client/services/shareChat`): this build has no Agent sharing, so its default
+ * rejects every call, and a deployment with sharing provides the real one.
+ */
+export interface ShareChatServiceApi {
+  /** Release an abandoned share upload reservation; best-effort, never throws. */
+  abortUpload: (shareId: string, pathname: string) => Promise<void>;
+  createFile: (params: ShareCreateFileParams) => Promise<{ id: string; url: string }>;
+  createUploadUrl: (
     shareId: string,
     file: { name: string; size: number },
-  ): Promise<{ pathname: string; url: string }> {
-    return await lambdaClient.shareChat.createUploadUrl.mutate({
-      name: file.name,
-      shareId,
-      size: file.size,
-    });
-  }
-
-  /** Drop a not-yet-sent share upload the visitor removed from their draft. */
-  async removeFile(shareId: string, fileId: string) {
-    await lambdaClient.shareChat.removeFile.mutate({ fileId, shareId });
-  }
-
-  async execAgentTask(
+  ) => Promise<{ pathname: string; url: string }>;
+  execAgentTask: (
     params: ShareChatExecParams,
     options?: { signal?: AbortSignal },
-  ): Promise<ExecAgentResult> {
-    return await lambdaClient.shareChat.execAgent.mutate(params, options);
-  }
-
-  /**
-   * Answer a pending intervention of the visitor's own share run through the
-   * durable first-winner path — the visitor counterpart of
-   * `aiAgentService.resolveAgentInterventionBySource`. `handled: false` means
-   * the deployment has no durable store; resume through `execAgentTask`.
-   */
-  async resolveInterventionBySource(
+  ) => Promise<ExecAgentResult>;
+  getDocument: (
+    shareId: string,
+    topicId: string,
+    documentId: string,
+  ) => Promise<{ content?: string | null }>;
+  getMessages: (shareId: string, topicId: string) => Promise<UIChatMessage[]>;
+  getTopics: (shareId: string) => Promise<ShareVisitorTopicItem[]>;
+  interruptTask: (shareId: string, topicId: string, operationId: string) => Promise<unknown>;
+  issueGatewayUserToken: (shareId: string) => Promise<{ token: string }>;
+  refreshGatewayToken: (shareId: string, topicId: string) => Promise<{ token: string }>;
+  removeFile: (shareId: string, fileId: string) => Promise<void>;
+  resolveInterventionBySource: (
     shareId: string,
     topicId: string,
     params: ResolveAgentInterventionBySourceParams,
-  ): Promise<ResolveAgentInterventionBySourceResult> {
-    const result = await lambdaClient.shareChat.resolveInterventionBySource.mutate({
-      ...params,
-      shareId,
-      topicId,
-    });
-
-    if (!result.success) return { handled: false };
-
-    return {
-      execution: 'execution' in result ? result.execution : undefined,
-      handled: true,
-      state: result.state,
-    };
-  }
-
-  /**
-   * Stop the visitor's own run parked on a pending approval — the visitor
-   * counterpart of `aiAgentService.stopPendingApproval`.
-   */
-  async stopPendingApproval(
-    shareId: string,
-    params: { batchId: string; operationId: string; toolMessageIds: string[]; topicId: string },
-  ) {
-    return await lambdaClient.shareChat.stopPendingApproval.mutate({ ...params, shareId });
-  }
-
-  async getTopics(shareId: string) {
-    return await lambdaClient.shareChat.getTopics.query({ shareId });
-  }
-
-  async getMessages(shareId: string, topicId: string): Promise<UIChatMessage[]> {
-    // Mirrors the owner path's `includeFileWorks` opt-in (see messageService).
-    const data = await lambdaClient.shareChat.getMessages.query({
-      includeFileWorks: true,
-      shareId,
-      topicId,
-    });
-    return data as unknown as UIChatMessage[];
-  }
-
-  /**
-   * A document the visitor's own share run produced — the open target of a
-   * `document` Work card on the visitor surface. Resolved server-side under
-   * the visitor's share scope, so any other document 404s.
-   */
-  async getDocument(shareId: string, topicId: string, documentId: string) {
-    return await lambdaClient.shareChat.getDocument.query({ documentId, shareId, topicId });
-  }
-
-  /**
-   * Interrupt a running share operation — the visitor counterpart of
-   * `aiAgentService.interruptTask`. Visitors have no access to the owner-scoped
-   * endpoint, so Stop / tab-close must go through this share-authorized one or
-   * the server keeps generating (and billing the creator's share budget) after
-   * the visitor walks away.
-   */
-  async interruptTask(shareId: string, topicId: string, operationId: string) {
-    return await lambdaClient.shareChat.interruptTask.mutate({ operationId, shareId, topicId });
-  }
-
-  /**
-   * The visitor counterpart of `aiAgentService.setQueuedMessages`.
-   */
-  async setQueuedMessages(
+  ) => Promise<ResolveAgentInterventionBySourceResult>;
+  setQueuedMessages: (
     shareId: string,
     topicId: string,
     operationId: string,
     pending: boolean,
     options?: { followUpMode?: FollowUpBehavior },
-  ) {
-    return await lambdaClient.shareChat.setQueuedMessages.mutate({
-      ...(options?.followUpMode && { followUpMode: options.followUpMode }),
-      operationId,
-      pending,
-      shareId,
-      topicId,
-    });
-  }
-
-  /**
-   * The visitor counterpart of `aiAgent.submitHeteroIntervention`: answers a
-   * question Claude Code / Codex asked during the visitor's run.
-   */
-  async submitHeteroIntervention(
+  ) => Promise<unknown>;
+  stopPendingApproval: (
+    shareId: string,
+    params: { batchId: string; operationId: string; toolMessageIds: string[]; topicId: string },
+  ) => Promise<unknown>;
+  submitHeteroIntervention: (
     shareId: string,
     topicId: string,
-    resolution: Omit<
-      Parameters<typeof lambdaClient.shareChat.submitHeteroIntervention.mutate>[0],
-      'shareId' | 'topicId'
-    >,
-  ) {
-    return await lambdaClient.shareChat.submitHeteroIntervention.mutate({
-      ...resolution,
-      shareId,
-      topicId,
-    });
-  }
-
-  async refreshGatewayToken(shareId: string, topicId: string): Promise<{ token: string }> {
-    return await lambdaClient.shareChat.refreshGatewayToken.query({ shareId, topicId });
-  }
-
-  /**
-   * Mint the visitor's per-user JWT for the multiplexed Gateway WebSocket —
-   * the visitor counterpart of `aiAgentService.issueGatewayUserToken`. Keyed by
-   * shareId only (no topic / running operation required).
-   */
-  async issueGatewayUserToken(shareId: string): Promise<{ token: string }> {
-    return await lambdaClient.shareChat.issueGatewayUserToken.query({ shareId });
-  }
+    resolution: ShareChatHeteroResolution,
+  ) => Promise<unknown>;
 }
 
-export const shareChatService = new ShareChatService();
+export { shareChatService } from '@/business/client/services/shareChat';

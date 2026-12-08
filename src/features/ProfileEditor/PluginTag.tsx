@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 
 import MarketSkillIcon from '@/components/MarketSkillIcon';
 import PluginAvatar from '@/components/Plugins/PluginAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsDark } from '@/hooks/useIsDark';
 import { useDiscoverStore } from '@/store/discover';
 import { pluginSelectors as discoverPluginSelectors } from '@/store/discover/selectors';
@@ -48,7 +49,7 @@ const ComposioIcon = memo<Pick<ComposioAppType, 'icon' | 'label'>>(({ icon, labe
     return <img alt={label} height={16} src={icon} style={{ flexShrink: 0 }} width={16} />;
   }
 
-  return <Icon fill={cssVar.colorText} icon={icon} size={16} />;
+  return <Icon fill={cssVar.colorText} icon={icon} size={ICON_SIZE.md} />;
 });
 
 /**
@@ -60,7 +61,7 @@ const LobehubSkillIcon = memo<Pick<LobehubSkillProviderType, 'icon' | 'label'>>(
       return <img alt={label} height={16} src={icon} style={{ flexShrink: 0 }} width={16} />;
     }
 
-    return <Icon fill={cssVar.colorText} icon={icon} size={16} />;
+    return <Icon fill={cssVar.colorText} icon={icon} size={ICON_SIZE.md} />;
   },
 );
 
@@ -439,21 +440,21 @@ const PluginTag = memo<PluginTagProps>(
     const renderIcon = () => {
       // Show loading spinner when loading
       if (isLoading) {
-        return <Loader2 className={styles.loadingIcon} size={14} />;
+        return <Loader2 className={styles.loadingIcon} size={ICON_SIZE.sm} />;
       }
 
       // Show warning icon when not installed
       if (!meta.isInstalled) {
-        return <AlertCircle className={styles.warningIcon} size={14} />;
+        return <AlertCircle className={styles.warningIcon} size={ICON_SIZE.sm} />;
       }
 
       if (showMarketSkillIcon) {
         return (
           <MarketSkillIcon
-            fallback={<Icon icon={SkillsIcon} size={16} />}
+            fallback={<Icon icon={SkillsIcon} size={ICON_SIZE.md} />}
             identifier={identifier}
             name={displayTitle}
-            size={16}
+            size={ICON_SIZE.md}
           />
         );
       }
@@ -470,7 +471,7 @@ const PluginTag = memo<PluginTagProps>(
 
       // Custom connector type
       if (meta.type === 'custom-connector') {
-        return <Icon fill={cssVar.colorText} icon={McpIcon} size={16} />;
+        return <Icon fill={cssVar.colorText} icon={McpIcon} size={ICON_SIZE.md} />;
       }
 
       // Builtin type has avatar
@@ -608,7 +609,7 @@ const PluginTag = memo<PluginTagProps>(
       <Tag
         className={styles.tag}
         closable={removable && !disabled && !selectable}
-        closeIcon={<X size={12} />}
+        closeIcon={<X size={ICON_SIZE.xs} />}
         color={showErrorState ? 'error' : undefined}
         style={selectable ? { cursor: 'pointer' } : undefined}
         variant={isDarkMode ? 'filled' : 'outlined'}
@@ -617,7 +618,7 @@ const PluginTag = memo<PluginTagProps>(
             <Flexbox horizontal align={'center'} gap={6}>
               <Icon
                 icon={selected ? (indeterminate ? SquareMinus : SquareCheckBig) : Square}
-                size={14}
+                size={ICON_SIZE.sm}
                 style={{ color: selected ? cssVar.colorPrimary : cssVar.colorTextQuaternary }}
               />
               {renderIcon()}

@@ -123,6 +123,22 @@ describe('getRedisServiceClient', () => {
     expect(mockTryInitializeRedisWithPrefix).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the circuit closed when Redis answers a command with an error', async () => {
+    const provider = {
+      eval: vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('ERR script'), { name: 'ReplyError' })),
+    };
+    mockGetRedisConfig.mockReturnValue(enabledConfig);
+    mockTryInitializeRedisWithPrefix.mockResolvedValue(provider);
+    const { getRedisServiceClient } = await loadClient();
+
+    const client = await getRedisServiceClient('sendPathCache');
+    await expect(client!.eval('return 1', 0)).rejects.toThrow('ERR script');
+
+    await expect(getRedisServiceClient('sendPathCache')).resolves.not.toBeNull();
+  });
+
   it('prefixes each key scope with its mapped namespace under REDIS_PREFIX', async () => {
     mockGetRedisConfig.mockReturnValue(enabledConfig);
     mockTryInitializeRedisWithPrefix.mockResolvedValue({ get: vi.fn(), set: vi.fn() });

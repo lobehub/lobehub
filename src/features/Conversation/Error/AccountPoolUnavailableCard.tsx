@@ -15,6 +15,7 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { POOLS_TAB_PATH } from '@/features/SubscriptionAccounts/usePageTab';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
@@ -56,7 +57,7 @@ const AccountPoolUnavailableCard = memo<AccountPoolUnavailableCardProps>(({ data
 
   return (
     <BaseErrorForm
-      avatar={<Icon color={cssVar.colorWarning} icon={ICONS[reason]} size={24} />}
+      avatar={<Icon color={cssVar.colorWarning} icon={ICONS[reason]} size={ICON_SIZE.xxl} />}
       desc={desc}
       title={t(`heteroAgent.accountPool.error.title.${reason}`)}
       action={

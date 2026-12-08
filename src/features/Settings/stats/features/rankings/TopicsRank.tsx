@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import ImperativeModal from '@/components/ImperativeModal';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import Link from '@/libs/router/Link';
 import { useAgentStore } from '@/store/agent';
@@ -40,7 +41,9 @@ export const TopicsRank = memo<{ mobile?: boolean }>(({ mobile }) => {
         ? qs.stringifyUrl({ query: { showMobileWorkspace: true }, url: path })
         : path;
     return {
-      icon: <Icon color={cssVar.colorTextDescription} icon={MessageSquareIcon} size={16} />,
+      icon: (
+        <Icon color={cssVar.colorTextDescription} icon={MessageSquareIcon} size={ICON_SIZE.md} />
+      ),
       link,
       name: (
         <Link href={link} style={{ color: 'inherit' }}>

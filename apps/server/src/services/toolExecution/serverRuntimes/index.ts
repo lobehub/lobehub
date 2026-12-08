@@ -9,6 +9,7 @@
 
 import { LegacyDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { LegacyGoalIdentifier } from '@lobechat/builtin-tool-goal';
+import { LegacySkillsIdentifier } from '@lobechat/builtin-tool-skills';
 
 import { businessServerRuntimes } from '@/business/server/tool-runtimes';
 
@@ -138,6 +139,8 @@ registerRuntimes(businessServerRuntimes);
 serverRuntimeFactories.set(LegacyGoalIdentifier, goalRuntime.factory);
 // Same for dashboard calls approved after the rename from `lobe-dashboard`.
 serverRuntimeFactories.set(LegacyDashboardIdentifier, dashboardRuntime.factory);
+// Same for skills calls persisted before the rename from `lobe-skills`.
+serverRuntimeFactories.set(LegacySkillsIdentifier, skillsRuntime.factory);
 
 // ==================== Registry API ====================
 

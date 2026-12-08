@@ -10,6 +10,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 
 interface WelcomeStepProps {
@@ -39,14 +40,14 @@ const WelcomeStep = memo<WelcomeStepProps>(({ onNext }) => {
         variant="outlined"
         width={32}
       >
-        <Icon color={cssVar.colorTextDescription} icon={icon} size={16} />
+        <Icon color={cssVar.colorTextDescription} icon={icon} size={ICON_SIZE.md} />
       </Block>
     );
   }, []);
 
   return (
     <Flexbox align="center" gap={16} justify="center">
-      <ProductLogo size={64} />
+      <ProductLogo size={ICON_DISPLAY_SIZE.xl} />
       <Flexbox align="center" gap={16} justify="center" style={{ marginBottom: 16 }}>
         <Text as={'h1'} fontSize={28} weight={'bold'}>
           <TypewriterEffect
