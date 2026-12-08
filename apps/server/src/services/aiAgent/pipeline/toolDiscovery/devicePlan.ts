@@ -225,7 +225,7 @@ export const resolveDevicePlan = async (
     activeDeviceScope ?? 'none',
   );
   // A device-targeted run that could not be routed silently degrades exec
-  // (lobe-skills runCommand/execScript) to the cloud sandbox. Surface it as
+  // (builtin-skills runCommand/execScript) to the cloud sandbox. Surface it as
   // a structured warn — `bound-device-offline` with a requestedDeviceId is
   // the desktop "local device" pick whose gateway connection dropped, and
   // this log is the breadcrumb for diagnosing WHY the device was judged

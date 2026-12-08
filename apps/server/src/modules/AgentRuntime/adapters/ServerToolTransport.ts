@@ -14,6 +14,7 @@ import {
   selectUserInterventionConfig,
 } from '@lobechat/agent-runtime';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
+import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
 import {
   buildExecuteToolAttributes,
@@ -456,7 +457,7 @@ export class ServerToolTransport implements ToolTransport {
       // raw payload in the state. An allowed result goes on as executed; the
       // run renders the real block itself once it is through
       // (`applyAgentFileDiscovery`), deduped across the batch.
-      const skillsToolAvailable = enabledToolIds.includes('lobe-skills');
+      const skillsToolAvailable = enabledToolIds.some(isSkillsIdentifier);
       const reviewedResult = previewAgentFileDiscovery(resultWithExecutionTime, {
         skillsToolAvailable,
       });

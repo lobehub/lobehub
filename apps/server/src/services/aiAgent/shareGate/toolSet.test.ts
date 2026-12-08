@@ -353,7 +353,7 @@ describe('applyShareGateToToolSet', () => {
     expect(Object.keys(listDocumentsTool!.function.parameters.properties)).toEqual([]);
   });
 
-  // `lobe-skills` is an always-on builtin, so it reaches the tool set without
+  // `builtin-skills` is an always-on builtin, so it reaches the tool set without
   // ever appearing in the owner's `toolGrants`. Its opt-in is the SKILL list:
   // the gate derives a synthetic tool grant from `skillGrants`, then narrows it
   // to the two read APIs. Regression for the bug where the tool was simply
@@ -370,7 +370,7 @@ describe('applyShareGateToToolSet', () => {
     return toolSet;
   };
 
-  it('keeps lobe-skills with only its read APIs once the owner grants any skill', () => {
+  it('keeps builtin-skills with only its read APIs once the owner grants any skill', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate({ skillGrants: ['pdf-report'] }));
@@ -392,7 +392,7 @@ describe('applyShareGateToToolSet', () => {
     );
   });
 
-  it('drops lobe-skills entirely when the owner revoked every skill', () => {
+  it('drops builtin-skills entirely when the owner revoked every skill', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate({ skillGrants: [] }));
@@ -402,7 +402,7 @@ describe('applyShareGateToToolSet', () => {
     expect(toolSet.tools).toEqual([]);
   });
 
-  it('drops lobe-skills on a share that grants nothing at all', () => {
+  it('drops builtin-skills on a share that grants nothing at all', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate());
@@ -411,7 +411,7 @@ describe('applyShareGateToToolSet', () => {
     expect(toolSet.enabledToolIds).toEqual([]);
   });
 
-  it('does not let an ordinary tool grant turn lobe-skills on', () => {
+  it('does not let an ordinary tool grant turn builtin-skills on', () => {
     // The skill list is the only opt-in. Granting some unrelated tool says
     // nothing about skills, so the Skills tool stays out of the visitor's set.
     const toolSet = buildSkillsToolSet();
@@ -734,7 +734,7 @@ describe('applyShareGateToToolSet — lobe-activator', () => {
     // Both are denied to visitors, so the prompt must not send the model there.
     expect(systemRole).not.toContain('lobe-skill-store');
     expect(systemRole).not.toContain('lobe-creds');
-    // A tool-only share has no `lobe-skills`, so no `activateSkill` either.
+    // A tool-only share has no `builtin-skills`, so no `activateSkill` either.
     expect(systemRole).not.toContain('activateSkill');
   });
 

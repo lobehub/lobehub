@@ -909,7 +909,7 @@ export const prepareOperation = async (
   });
 
   // 18b. A run with no skill to offer starts without the skill APIs of
-  // `lobe-skills`; its sandbox shell and `exportFile` stay. The full manifest
+  // `builtin-skills`; its sandbox shell and `exportFile` stay. The full manifest
   // waits in `deferredManifestMap` until a skill is installed mid-run.
   const skillsToolSet: DeferUnusedSkillsToolParams['toolSet'] = {
     activatableToolIds,
@@ -931,7 +931,7 @@ export const prepareOperation = async (
       toolSet: skillsToolSet,
     })
   ) {
-    log('execAgent: deferred the skill APIs of lobe-skills (no skill available or used)');
+    log('execAgent: deferred the skill APIs of builtin-skills (no skill available or used)');
   }
 
   // Resolve learned expertise once so every step in this operation uses the exact same snapshot.

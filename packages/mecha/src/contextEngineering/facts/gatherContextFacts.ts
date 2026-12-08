@@ -557,10 +557,10 @@ export const gatherContextFacts = async (
   const docsAgentId = documentsAgentId(request);
   const sandboxEnabled = request.enabledToolIds.includes(CloudSandboxIdentifier);
   // Two tools reach the sandbox, and the optional one is not the common case:
-  // `lobe-skills` keeps its shell on even for a run without skills, and when no
+  // `builtin-skills` keeps its shell on even for a run without skills, and when no
   // device is routed its runCommand / execScript open the SAME session in the
   // SAME directory as the cloud-sandbox tool. When a device IS routed and the
-  // cloud-sandbox tool is not enabled, `lobe-skills` executes on the device and
+  // cloud-sandbox tool is not enabled, `builtin-skills` executes on the device and
   // uses `deviceSystemPrompt` (which has no `{{sandbox_workspace}}`
   // placeholder), so no sandbox lookup is needed.
   const sandboxShellEnabled =
