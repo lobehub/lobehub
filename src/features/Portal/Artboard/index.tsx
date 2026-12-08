@@ -1,7 +1,8 @@
 'use client';
 
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 
+import { artboardActions } from '@/features/Artboard/store';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 
@@ -18,6 +19,14 @@ const Title = () => null;
 const Body = () => {
   const artboardId = useChatStore(chatPortalSelectors.artboardId);
   const close = useChatStore((s) => s.popPortalView);
+  // The board belongs to another conversation, so the composer beside it is
+  // not its own: like the artboard page and the Works modal, quotes and the
+  // finalize announcement go to the board's conversation, which the header
+  // links to.
+  useEffect(() => {
+    artboardActions.setGallery(true);
+    return () => artboardActions.setGallery(false);
+  }, []);
   if (!artboardId) return null;
 
   return (
