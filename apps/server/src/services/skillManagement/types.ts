@@ -1,3 +1,5 @@
+import type { SkillVersionOrigin } from '@lobechat/types';
+
 import type { AgentDocument } from '@/database/models/agentDocuments';
 
 import type { SkillFrontmatter } from './frontmatter';
@@ -40,9 +42,20 @@ export interface SkillSummary {
   index: SkillDocumentRef;
   /** Stable skill bundle name. */
   name: string;
+  /**
+   * Where the skill lives: `registry` (`agent_skills` owned by the agent) or
+   * `document` (a legacy `skills/bundle` agent document). Set by
+   * `SkillManagementService`, which reads both stores.
+   */
+  store?: SkillStore;
   /** Human-readable skill title. */
   title: string;
+  /** Latest published registry version; registry skills only. */
+  version?: number;
 }
+
+/** Store a managed skill lives in. */
+export type SkillStore = 'document' | 'registry';
 
 /**
  * Full managed skill detail including optional index content.
@@ -104,6 +117,10 @@ export interface CreateSkillInput {
   description: string;
   /** Stable skill bundle name. */
   name: string;
+  /** Version note recorded with a registry write. */
+  note?: string;
+  /** Who wrote a registry version; defaults to `{ kind: 'system' }`. */
+  origin?: SkillVersionOrigin;
   /** Existing hinted document binding id from `agent_documents.id` to convert, when present. */
   sourceAgentDocumentId?: string;
   /** Human-readable skill title. */
@@ -120,7 +137,9 @@ export interface ReplaceSkillIndexInput extends SkillTargetInput {
   bodyMarkdown: string;
   /** Optional frontmatter description override. */
   description?: string;
-  /** Optional reason stored by later history/audit tasks. */
+  /** Who wrote a registry version; defaults to `{ kind: 'system' }`. */
+  origin?: SkillVersionOrigin;
+  /** Optional reason stored by later history/audit tasks (the version note for registry skills). */
   updateReason?: string;
 }
 

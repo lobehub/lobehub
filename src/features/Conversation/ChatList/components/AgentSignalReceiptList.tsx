@@ -1,5 +1,6 @@
 'use client';
 
+import { isSkillRegistryId } from '@lobechat/const';
 import { LayersEnum } from '@lobechat/types';
 import { Icon, toast } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
@@ -10,6 +11,7 @@ import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import { openAgentSkillModal } from '@/features/AgentSkillModal/loader';
 import PortalResourceCard from '@/features/Conversation/components/PortalResourceCard';
 import {
   getMemoryDetailPath,
@@ -197,6 +199,16 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
       if (target?.type !== 'skill') return;
       if (!documentId) return;
 
+      // A skill in the skill registry is not a document: open it as a skill.
+      if (isSkillRegistryId(documentId)) {
+        void openAgentSkillModal({
+          agentDocumentId: documentId,
+          agentId: receipt.agentId,
+          title: target.title,
+        });
+        return;
+      }
+
       openDocument(documentId, agentDocumentId);
     }, [
       agentDocumentId,
@@ -205,6 +217,7 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
       navigate,
       openDocument,
       openMemoryDetail,
+      receipt.agentId,
       target,
     ]);
     const handleRollback = useCallback(async () => {

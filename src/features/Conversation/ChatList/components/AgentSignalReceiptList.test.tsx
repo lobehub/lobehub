@@ -10,6 +10,7 @@ import AgentSignalReceiptList from './AgentSignalReceiptList';
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   navigate: vi.fn(),
+  openAgentSkillModal: vi.fn(),
   openDocument: vi.fn(),
   openMemoryDetail: vi.fn(),
   rollbackReceipt: vi.fn(),
@@ -35,6 +36,10 @@ vi.mock('react-i18next', async (importOriginal) => ({
       );
     },
   }),
+}));
+
+vi.mock('@/features/AgentSkillModal/loader', () => ({
+  openAgentSkillModal: mocks.openAgentSkillModal,
 }));
 
 vi.mock('@/libs/swr', () => ({
@@ -100,6 +105,7 @@ describe('AgentSignalReceiptList', () => {
   afterEach(() => {
     mocks.mutate.mockReset();
     mocks.navigate.mockReset();
+    mocks.openAgentSkillModal.mockReset();
     mocks.openDocument.mockReset();
     mocks.openMemoryDetail.mockReset();
     mocks.rollbackReceipt.mockReset();
@@ -180,6 +186,31 @@ describe('AgentSignalReceiptList', () => {
     fireEvent.click(screen.getByRole('button', { name: /GitHub PR review workflow/ }));
 
     expect(mocks.openDocument).toHaveBeenCalledWith('document-1', undefined);
+  });
+
+  it('opens a skill registry receipt as a skill, not a document', () => {
+    render(
+      <AgentSignalReceiptList
+        receipts={[
+          createGatewaySkillReceipt({
+            agentDocumentId: 'skl_abc123',
+            documentId: 'skl_abc123',
+            id: 'skl_abc123',
+            title: 'Release notes',
+            type: 'skill',
+          }),
+        ]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Release notes/ }));
+
+    expect(mocks.openAgentSkillModal).toHaveBeenCalledWith({
+      agentDocumentId: 'skl_abc123',
+      agentId: 'agent-1',
+      title: 'Release notes',
+    });
+    expect(mocks.openDocument).not.toHaveBeenCalled();
   });
 
   it('renders receipts without openable targets as non-clickable status cards', () => {
