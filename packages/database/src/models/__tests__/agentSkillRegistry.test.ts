@@ -191,4 +191,37 @@ describe('AgentSkillRegistryModel', () => {
     expect(await wsRegistry.listOwned(agentA)).toHaveLength(1);
     expect(await registry.listOwned(agentA)).toHaveLength(0);
   });
+
+  it('refuses to bind or update a binding outside the caller’s scope', async () => {
+    const [lib] = await serverDB.insert(agentSkills).values(library('lib')).returning();
+    await registry.bind({ agentId: agentB, skillId: lib.id });
+    const other = new AgentSkillRegistryModel(serverDB, otherUserId);
+
+    await expect(
+      other.bind({ agentId: agentB, pinnedVersion: 1, skillId: lib.id, versionPolicy: 'pinned' }),
+    ).rejects.toThrow();
+    expect((await registry.listBindings(agentB))[0]).toMatchObject({ versionPolicy: 'latest' });
+  });
+
+  it('refuses to bind an agent-owned skill', async () => {
+    const own = await registry.createOwned(owned(agentA, 'own'));
+
+    await expect(registry.bind({ agentId: agentB, skillId: own.id })).rejects.toThrow();
+  });
+
+  it('syncs every owned skill of a workspace agent, whoever wrote it', async () => {
+    const [ws] = await serverDB
+      .insert(workspaces)
+      .values({ name: 'sync-ws', primaryOwnerId: userId, slug: 'sync-ws' })
+      .returning();
+    const mine = new AgentSkillRegistryModel(serverDB, userId, ws.id);
+    const theirs = new AgentSkillRegistryModel(serverDB, otherUserId, ws.id);
+    await theirs.createOwned(owned(agentA, 'theirs', { visibility: 'public' }));
+
+    await mine.syncOwnedVisibility(agentA, 'private');
+    await mine.syncOwnedVisibility(agentA, 'public');
+
+    expect((await theirs.listOwned(agentA))[0].visibility).toBe('public');
+    expect((await mine.listOwned(agentA))[0]?.visibility).toBe('public');
+  });
 });

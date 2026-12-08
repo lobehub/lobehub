@@ -1,8 +1,8 @@
 import { buildAgentSkillIdentifier } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import { agents } from '@lobechat/database/schemas';
+import { agents, workspaceMembers } from '@lobechat/database/schemas';
 import type { SkillResourceMeta, SkillVersionOrigin, SkillVisibility } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import matter from 'gray-matter';
 import pMap from 'p-map';
 
@@ -46,7 +46,7 @@ export interface RegistrySkillDetail extends RegistrySkill {
 
 export class SkillRegistryError extends Error {
   constructor(
-    public code: 'AGENT_NOT_FOUND' | 'INVALID' | 'NAME_TAKEN' | 'NOT_FOUND' | 'STALE',
+    public code: 'AGENT_NOT_FOUND' | 'FORBIDDEN' | 'INVALID' | 'NAME_TAKEN' | 'NOT_FOUND' | 'STALE',
     message: string,
   ) {
     super(message);
@@ -99,10 +99,20 @@ export class SkillRegistryService {
 
   private owner = () => ({ db: this.db, userId: this.userId, workspaceId: this.workspaceId });
 
-  /** The agent in the caller's scope, with the visibility its own skills mirror. */
-  private resolveAgent = async (agentId: string): Promise<{ visibility: SkillVisibility }> => {
+  /**
+   * The agent in the caller's scope, with the visibility its own skills mirror.
+   *
+   * An agent's own skills are part of the agent, so writing them takes the
+   * right to manage the agent: in a workspace, its creator or a workspace
+   * owner — the rule `assertWorkspaceRowManageable` applies to agents. Reading
+   * one only takes reading the agent.
+   */
+  private resolveAgent = async (
+    agentId: string,
+    access: 'read' | 'write' = 'read',
+  ): Promise<{ visibility: SkillVisibility }> => {
     const [agent] = await this.db
-      .select({ visibility: agents.visibility })
+      .select({ userId: agents.userId, visibility: agents.visibility })
       .from(agents)
       .where(
         and(
@@ -112,6 +122,26 @@ export class SkillRegistryService {
       )
       .limit(1);
     if (!agent) throw new SkillRegistryError('AGENT_NOT_FOUND', `Agent not found: ${agentId}`);
+
+    if (access === 'write' && this.workspaceId && agent.userId !== this.userId) {
+      const [member] = await this.db
+        .select({ role: workspaceMembers.role })
+        .from(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, this.workspaceId),
+            eq(workspaceMembers.userId, this.userId),
+            isNull(workspaceMembers.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (member?.role !== 'owner')
+        throw new SkillRegistryError(
+          'FORBIDDEN',
+          "Only the agent's creator or a workspace owner can change this agent's skills.",
+        );
+    }
+
     return { visibility: (agent.visibility ?? 'public') as SkillVisibility };
   };
 
@@ -218,7 +248,7 @@ export class SkillRegistryService {
     note?: string;
     origin?: SkillVersionOrigin;
   }): Promise<RegistrySkill> => {
-    const { visibility } = await this.resolveAgent(params.agentId);
+    const { visibility } = await this.resolveAgent(params.agentId, 'write');
     let name: string;
     try {
       name = validateSkillName(params.name);
@@ -281,7 +311,7 @@ export class SkillRegistryService {
     origin?: SkillVersionOrigin;
     target: { id?: string; name?: string };
   }): Promise<RegistrySkill> => {
-    await this.resolveAgent(params.agentId);
+    await this.resolveAgent(params.agentId, 'write');
     const skill = await this.model.findOwned(params.agentId, params.target);
     if (!skill)
       throw new SkillRegistryError(
@@ -333,7 +363,7 @@ export class SkillRegistryService {
     skillId: string,
     visibility: SkillVisibility,
   ): Promise<RegistrySkill> => {
-    await this.resolveAgent(agentId);
+    await this.resolveAgent(agentId, 'write');
     let row: RegistrySkill | undefined;
     try {
       row = await this.model.promoteToLibrary(agentId, skillId, visibility);

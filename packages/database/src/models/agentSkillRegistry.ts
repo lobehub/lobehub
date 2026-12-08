@@ -5,9 +5,10 @@ import type {
   SkillVersionOrigin,
   SkillVisibility,
 } from '@lobechat/types';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import {
+  agents,
   type AgentSkillBindingItem,
   agentSkillBindings,
   agentSkills,
@@ -236,9 +237,25 @@ export class AgentSkillRegistryModel {
     });
 
   /** Keeps an agent's own skills at the agent's visibility. */
+  /**
+   * Keeps an agent's own skills at the agent's visibility. Every owned skill
+   * of the agent follows, whoever wrote it and whatever its current
+   * visibility, so the scope here is ownership alone — not the read scope,
+   * which would hide another member's skill once it turned private. The
+   * caller must already be allowed to manage the agent.
+   */
   syncOwnedVisibility = async (agentId: string, visibility: SkillVisibility) => {
-    await this.db.update(agentSkills).set({ visibility }).where(this.ownedWhere(agentId));
+    await this.db
+      .update(agentSkills)
+      .set({ visibility })
+      .where(and(eq(agentSkills.ownerAgentId, agentId), this.ownershipScope(agentSkills)));
   };
+
+  /** The caller's library or workspace, ignoring row visibility and trash. */
+  private ownershipScope = (table: typeof agentSkills | typeof agentSkillBindings) =>
+    this.workspaceId
+      ? eq(table.workspaceId, this.workspaceId)
+      : and(eq(table.userId, this.userId), isNull(table.workspaceId));
 
   // ========== Versions ==========
 
@@ -293,6 +310,27 @@ export class AgentSkillRegistryModel {
     if (versionPolicy === 'pinned' && pinnedVersion === null)
       throw new Error('A pinned binding needs a version');
 
+    // Both ends must be in the caller's scope: the agent, and a library skill
+    // the caller can read. The unique key is (agent, skill) alone, so an
+    // unchecked id pair could otherwise reach another scope's binding.
+    const [agent] = await this.db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, params.agentId), buildWorkspaceWhere(this.ctx(), agents)))
+      .limit(1);
+    const [skill] = await this.db
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.id, params.skillId),
+          isNull(agentSkills.ownerAgentId),
+          this.skillScope(),
+        ),
+      )
+      .limit(1);
+    if (!agent || !skill) throw new Error('Agent or skill not found');
+
     const [row] = await this.db
       .insert(agentSkillBindings)
       .values(
@@ -306,8 +344,11 @@ export class AgentSkillRegistryModel {
       .onConflictDoUpdate({
         set: { pinnedVersion, updatedAt: new Date(), versionPolicy },
         target: [agentSkillBindings.agentId, agentSkillBindings.skillId],
+        // Only a binding in the caller's own scope is updated in place.
+        where: this.ownershipScope(agentSkillBindings),
       })
       .returning();
+    if (!row) throw new Error('Agent or skill not found');
     return row;
   };
 

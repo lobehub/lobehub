@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { AgentSkillModel } from '@/database/models/agentSkill';
-import { agents, agentSkills, globalFiles, users } from '@/database/schemas';
+import {
+  agents,
+  agentSkills,
+  globalFiles,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { SkillRegistryError, SkillRegistryService } from './index';
@@ -199,6 +206,72 @@ describe('SkillRegistryService', () => {
     expect((await new AgentSkillModel(serverDB, userId).findAll()).data).toHaveLength(1);
     await expect(service().getAgentSkill(agentId, { id: skill.id })).rejects.toMatchObject({
       code: 'NOT_FOUND',
+    });
+  });
+
+  describe('in a workspace', () => {
+    const memberId = 'skill-registry-service-member';
+    const ownerAgent = 'skill-registry-service-ws-agent';
+
+    const setup = async (memberRole: 'member' | 'owner') => {
+      await serverDB.insert(users).values({ id: memberId }).onConflictDoNothing();
+      const [ws] = await serverDB
+        .insert(workspaces)
+        .values({ name: 'skill ws', primaryOwnerId: userId, slug: `skill-ws-${memberRole}` })
+        .returning();
+      await serverDB.insert(workspaceMembers).values([
+        // One owner per workspace: the agent's creator is the owner unless the
+        // other member is.
+        { role: memberRole === 'owner' ? 'member' : 'owner', userId, workspaceId: ws.id },
+        { role: memberRole, userId: memberId, workspaceId: ws.id },
+      ]);
+      await serverDB
+        .insert(agents)
+        .values({ id: ownerAgent, userId, visibility: 'public', workspaceId: ws.id });
+      return ws.id;
+    };
+
+    const create = (actor: string, workspaceId: string) =>
+      new SkillRegistryService(serverDB, actor, workspaceId).createAgentSkill({
+        agentId: ownerAgent,
+        body: 'steps',
+        description: 'd',
+        name: `skill-by-${actor}`,
+      });
+
+    it('lets only the agent’s creator or a workspace owner write its skills', async () => {
+      const workspaceId = await setup('member');
+
+      await expect(create(memberId, workspaceId)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      const skill = await create(userId, workspaceId);
+      await expect(
+        new SkillRegistryService(serverDB, memberId, workspaceId).updateAgentSkill({
+          agentId: ownerAgent,
+          body: 'hijack',
+          target: { id: skill.id },
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(
+        new SkillRegistryService(serverDB, memberId, workspaceId).promoteAgentSkill(
+          ownerAgent,
+          skill.id,
+          'public',
+        ),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      // Reading follows the agent's (public) visibility.
+      const read = await new SkillRegistryService(serverDB, memberId, workspaceId).listAgentSkills(
+        ownerAgent,
+      );
+      expect(read.map((s) => s.id)).toEqual([skill.id]);
+    });
+
+    it('lets a workspace owner write another member’s agent skills', async () => {
+      const workspaceId = await setup('owner');
+
+      await expect(create(memberId, workspaceId)).resolves.toMatchObject({
+        ownerAgentId: ownerAgent,
+      });
     });
   });
 });
