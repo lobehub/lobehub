@@ -1,3 +1,4 @@
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { type FavoriteModel, favoriteModelKey } from '@lobechat/types';
 import { Center, cssVar, Flexbox, Icon, toast } from '@lobehub/ui';
 import { StarIcon } from 'lucide-react';
@@ -320,7 +321,7 @@ export const List: FC<ListProps> = ({
               paddingInline={24}
               style={{ color: cssVar.colorTextTertiary, textAlign: 'center' }}
             >
-              <Icon icon={StarIcon} size={20} />
+              <Icon icon={StarIcon} size={ICON_SIZE.xl} />
               {t('ModelSwitchPanel.favoritesEmpty')}
             </Center>
           )}

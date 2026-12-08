@@ -1,3 +1,4 @@
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { Icon, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -123,7 +124,7 @@ export const ProviderRail: FC<ProviderRailProps> = ({
     ...(showFavorites
       ? [
           {
-            icon: <Icon icon={StarIcon} size={16} />,
+            icon: <Icon icon={StarIcon} size={ICON_SIZE.md} />,
             id: FAVORITES_TAB,
             name: t('ModelSwitchPanel.favorites'),
           },

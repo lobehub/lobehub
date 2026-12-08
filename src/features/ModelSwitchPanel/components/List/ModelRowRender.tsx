@@ -1,3 +1,4 @@
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { Flexbox, Icon, Tag, Tooltip } from '@lobehub/ui';
 import { LockIcon } from 'lucide-react';
 import { type AiModelForSelect } from 'model-bank';
@@ -103,7 +104,7 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
               <Tooltip title={favorite.favoritesTabProvider.name}>
                 <ProviderIcon
                   provider={favorite.favoritesTabProvider.id}
-                  size={14}
+                  size={ICON_SIZE.sm}
                   style={{ flex: 'none' }}
                   type={'mono'}
                 />
