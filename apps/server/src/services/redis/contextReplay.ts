@@ -45,6 +45,15 @@ interface FallbackEntry {
  */
 const fallback = new StringLru<FallbackEntry>(MEMORY_MAX_CHARS);
 
+/**
+ * Records what Redis now holds for `key`. Any outage copy of it is dropped: Redis holds the key
+ * again, so that copy is no longer the only one and must not outlive this one in a later outage.
+ */
+const confirmWrite = (key: string, value: string, writtenAt: number) => {
+  confirmed.remember(key, value, writtenAt);
+  fallback.delete(key);
+};
+
 const keyOf = (userId: string, messageId: string) =>
   RedisKeys.contextReplay.snapshot(userId, messageId);
 
@@ -112,7 +121,7 @@ export const contextReplay = {
       return await withOneRetry(async () => {
         const writtenAt = Date.now();
         if ((await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, nx: true })) === 'OK') {
-          confirmed.remember(key, value, writtenAt);
+          confirmWrite(key, value, writtenAt);
           return committed;
         }
         // Another worker wrote it, and any copy held here, including one committed during an
@@ -122,7 +131,7 @@ export const contextReplay = {
         const existing = parse(await redis.get(key));
         if (existing) return existing;
         await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS });
-        confirmed.remember(key, value, writtenAt);
+        confirmWrite(key, value, writtenAt);
         return committed;
       });
     } catch (error) {
