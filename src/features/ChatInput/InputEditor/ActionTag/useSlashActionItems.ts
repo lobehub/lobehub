@@ -15,10 +15,14 @@ import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
+import {
+  agentOwnedSkillActions,
+  agentOwnedSkillSelectors,
+  useAgentOwnedSkillStore,
+} from '@/store/agentOwnedSkill';
 import { useChatStore } from '@/store/chat';
 import { useToolStore } from '@/store/tool';
 import { agentDocumentSkillsSelectors, projectSkillsSelectors } from '@/store/tool/selectors';
-import type { AgentDocumentSkillItem } from '@/store/tool/slices/agentDocumentSkills/initialState';
 
 import { useAgentId } from '../../hooks/useAgentId';
 import { useTopicId } from '../../hooks/useTopicId';
@@ -27,6 +31,14 @@ import { INSERT_ACTION_TAG_COMMAND, type InsertActionTagPayload } from './comman
 import { insertGoalTag } from './goalTag';
 import { type ActionTagData, BUILTIN_COMMANDS, GOAL_COMMAND_TYPE } from './types';
 import { useInstalledSkillsAndTools } from './useInstalledSkillsAndTools';
+
+/** One of the agent's own skills, from the registry or a legacy document bundle. */
+interface AgentSkillChoice {
+  description?: string;
+  /** `agent-skills:<name>`, what the composer chip and the runtime resolve. */
+  identifier: string;
+  label: string;
+}
 
 type SlashItem = NonNullable<SlashOptions['items'] extends (infer U)[] ? U : never>;
 
@@ -104,6 +116,34 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
     isEqual,
   );
 
+  // The agent's own registry skills (what Agent Signal, the skills tool and
+  // "Convert to skill" create now). Same per-agent replica as the sidebar's
+  // skills tab, so both show the same list.
+  agentOwnedSkillActions.useFetchSkillList(agentId);
+  const agentOwnedSkills = useAgentOwnedSkillStore(
+    agentOwnedSkillSelectors.getSkillList(agentId),
+    isEqual,
+  );
+
+  // One entry per `agent-skills:<name>` identifier: a registry skill shadows a
+  // legacy document skill of the same name, as it does at runtime.
+  const agentSkills = useMemo<AgentSkillChoice[]>(() => {
+    const owned: AgentSkillChoice[] = (agentOwnedSkills ?? []).map((skill) => ({
+      description: skill.description || undefined,
+      identifier: skill.identifier,
+      label: skill.name,
+    }));
+    const ownedIdentifiers = new Set(owned.map((skill) => skill.identifier));
+    const legacy: AgentSkillChoice[] = agentDocumentSkills
+      .filter((skill) => !ownedIdentifiers.has(skill.identifier))
+      .map((skill) => ({
+        description: skill.description ?? undefined,
+        identifier: skill.identifier,
+        label: skill.title || skill.name,
+      }));
+    return [...owned, ...legacy];
+  }, [agentOwnedSkills, agentDocumentSkills]);
+
   // Installed skills shared with the @ mention menu (builtin / lobehub / market / user agent skills).
   // Tools intentionally stay out of slash — they remain @-mention only.
   const installedSkillsAndTools = useInstalledSkillsAndTools();
@@ -173,29 +213,26 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
         },
       });
 
-      const makeAgentSkillItem = (skill: AgentDocumentSkillItem): SlashMenuOption => {
-        const label = skill.title || skill.name;
-        return {
-          icon: SkillsIcon,
-          // Identifier already carries the `agent-skills:` prefix, which keeps it
-          // unique against project / builtin skills.
-          key: `agent-skill-${skill.identifier}`,
-          label,
-          metadata: {
+      const makeAgentSkillItem = (skill: AgentSkillChoice): SlashMenuOption => ({
+        icon: SkillsIcon,
+        // Identifier already carries the `agent-skills:` prefix, which keeps it
+        // unique against project / builtin skills.
+        key: `agent-skill-${skill.identifier}`,
+        label: skill.label,
+        metadata: {
+          category: 'agentSkill',
+          description: skill.description,
+          type: skill.identifier,
+        },
+        onSelect: (editor: IEditor) => {
+          const payload: InsertActionTagPayload = {
             category: 'agentSkill',
-            description: skill.description,
+            label: skill.label,
             type: skill.identifier,
-          },
-          onSelect: (editor: IEditor) => {
-            const payload: InsertActionTagPayload = {
-              category: 'agentSkill',
-              label,
-              type: skill.identifier,
-            };
-            editor.dispatchCommand(INSERT_ACTION_TAG_COMMAND, payload);
-          },
-        };
-      };
+          };
+          editor.dispatchCommand(INSERT_ACTION_TAG_COMMAND, payload);
+        },
+      });
 
       // Trigger position:
       //   - line-start  → commands + installed skills + project skills
@@ -259,9 +296,9 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
         allItems.push(makeSkillItem(skill) as SlashItem);
       }
 
-      // Agent-document skill bundles (per-agent, resolved server-side via the
-      // `agent-skills:<filename>` identifier prefix).
-      for (const skill of agentDocumentSkills) {
+      // The agent's own skills — registry skills and legacy document bundles,
+      // resolved server-side via the `agent-skills:<name>` identifier prefix.
+      for (const skill of agentSkills) {
         allItems.push(makeAgentSkillItem(skill) as SlashItem);
       }
 
@@ -285,6 +322,6 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
 
       return allItems;
     },
-    [t, editorInstance, activeTopicId, projectSkills, installedSkills, agentDocumentSkills],
+    [t, editorInstance, activeTopicId, projectSkills, installedSkills, agentSkills],
   );
 };

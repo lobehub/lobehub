@@ -209,6 +209,58 @@ describe('SkillRegistryService', () => {
     });
   });
 
+  describe('rollbackAgentSkill', () => {
+    it('republishes an earlier version’s package, files included, as the next version', async () => {
+      const v1 = await createBom();
+      await service().updateAgentSkill({
+        agentId,
+        body: 'Refined steps.',
+        description: 'Refined description',
+        files: { remove: ['references/rules.md'] },
+        target: { id: v1.id },
+      });
+
+      const rolledBack = await service().rollbackAgentSkill({
+        agentId,
+        baseVersion: 2,
+        skillId: v1.id,
+        toVersion: 1,
+      });
+
+      expect(rolledBack).toMatchObject({
+        content: v1.content,
+        description: 'Deduplicate BOM materials',
+        latestVersion: 3,
+        zipFileHash: v1.zipFileHash,
+      });
+      expect(Object.keys(rolledBack.resources ?? {}).sort()).toEqual([
+        'references/rules.md',
+        'scripts/dedupe.py',
+      ]);
+      const [latest] = await service()
+        .getAgentSkill(agentId, { id: v1.id }, { includeVersions: true })
+        .then((detail) => detail.versions ?? []);
+      expect(latest).toMatchObject({
+        note: 'Rolled back to version 1.',
+        origin: { fromVersion: 1, kind: 'rollback' },
+        version: 3,
+      });
+    });
+
+    it('refuses when another version was published after the expected one', async () => {
+      const v1 = await createBom();
+      await service().updateAgentSkill({ agentId, body: 'v2', target: { id: v1.id } });
+      await service().updateAgentSkill({ agentId, body: 'v3', target: { id: v1.id } });
+
+      await expect(
+        service().rollbackAgentSkill({ agentId, baseVersion: 2, skillId: v1.id, toVersion: 1 }),
+      ).rejects.toMatchObject({ code: 'STALE' });
+      await expect(
+        service().rollbackAgentSkill({ agentId, baseVersion: 3, skillId: v1.id, toVersion: 9 }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+  });
+
   describe('in a workspace', () => {
     const memberId = 'skill-registry-service-member';
     const ownerAgent = 'skill-registry-service-ws-agent';

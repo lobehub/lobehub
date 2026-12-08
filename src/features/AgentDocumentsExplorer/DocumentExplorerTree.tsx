@@ -332,6 +332,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
                 tracingId: generation.tracingId,
               });
             }
+            // The service already refreshed the agent's own skills (skills tab, `/` menu).
             await mutate();
             return undefined;
           } catch (error) {
