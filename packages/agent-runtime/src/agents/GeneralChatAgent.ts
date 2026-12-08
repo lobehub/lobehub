@@ -1,4 +1,4 @@
-import { ToolNameResolver } from '@lobechat/context-engine';
+import { planAttachmentPreviews, ToolNameResolver } from '@lobechat/context-engine';
 import {
   type ChatToolPayload,
   describeLockedDevicePicker,
@@ -20,6 +20,7 @@ import {
   type GeneralAgentCallLLMResultPayload,
   type GeneralAgentCallToolResultPayload,
   type GeneralAgentCallToolsBatchInstructionPayload,
+  type GeneralAgentCompressionRequiredPayload,
   type GeneralAgentCompressionResultPayload,
   type GeneralAgentConfig,
   type HumanAbortPayload,
@@ -39,7 +40,7 @@ import {
   selectRunTools,
 } from '../utils/operationToolSet';
 import { selectSecurityBlacklist, selectUserInterventionConfig } from '../utils/stateSlots';
-import { shouldCompress } from '../utils/tokenCounter';
+import { getCompressionThreshold } from '../utils/tokenCounter';
 import { buildToolCallBudgetContent, TOOL_CALL_BUDGET_REASON } from '../utils/toolCallRepeatGuard';
 import {
   findCurrentTurnPendingToolMessages,
@@ -538,21 +539,25 @@ export class GeneralChatAgent implements Agent {
   }
 
   /**
-   * Fit the upcoming request under the compression threshold. Runs whether or
-   * not compression is enabled: the attachment preview plan keeps attachment
-   * text within the room the conversation leaves even when the conversation
-   * itself is never compressed.
+   * Plan which older attachments should be sent as previews + file ids so
+   * attachment text fits under the compression threshold before context
+   * engineering runs.
    */
-  private checkContextBudget(messages: any[], tools: any[] | undefined, state: AgentState) {
-    // Mirror RuntimeExecutors.callLlm: when state.forceFinish is set, the
-    // executor strips all tools via buildStepToolDelta (deactivatedToolIds: ['*']),
-    // so they must not count against the compression budget either — otherwise
-    // we'd burn an extra summarization pass on tool tokens that won't be sent.
-    return shouldCompress(messages, {
+  private planAttachmentPreviewsForBudget(
+    messages: any[],
+    tools: any[] | undefined,
+    state: AgentState,
+  ): string[] {
+    const threshold = getCompressionThreshold({
       maxWindowToken: this.config.compressionConfig?.maxWindowToken,
       thresholdRatio: this.getCompressionThresholdRatio(messages),
+    });
+    const { previewFileIds } = planAttachmentPreviews({
+      messages,
+      threshold,
       tools: state.forceFinish ? undefined : tools,
     });
+    return [...previewFileIds];
   }
 
   private withAttachmentPreviews<T extends object>(
@@ -562,8 +567,26 @@ export class GeneralChatAgent implements Agent {
     return attachmentPreviewFileIds.length > 0 ? { ...payload, attachmentPreviewFileIds } : payload;
   }
 
+  private getCompressionBudgetPayload(messages: any[]) {
+    if (this.config.compressionConfig?.enabled === false) {
+      return undefined;
+    }
+
+    const existingSummary = this.findExistingSummary(messages);
+    const thresholdRatio = this.getCompressionThresholdRatio(messages);
+
+    return {
+      ...(existingSummary !== undefined && { existingSummary }),
+      ...(this.config.compressionConfig?.maxWindowToken !== undefined && {
+        maxWindowToken: this.config.compressionConfig.maxWindowToken,
+      }),
+      ...(thresholdRatio !== undefined && { thresholdRatio }),
+    };
+  }
+
   /**
-   * Proceed to the next LLM call, inserting compression first when needed.
+   * Proceed to the next LLM call, forwarding the compression budget so
+   * `call_llm` evaluates compression against the post-Context-Engine payload.
    */
   private toLLMCall(
     payload: GeneralAgentCallLLMInstructionPayload,
@@ -577,29 +600,21 @@ export class GeneralChatAgent implements Agent {
         state.pendingAssistantMessageId && { assistantMessageId: state.pendingAssistantMessageId }),
       ...this.getAllowedToolNamesPayload(),
     };
-    const compressionEnabled = this.config.compressionConfig?.enabled ?? true;
     const messages = payloadWithAllowedToolNames.messages;
-    const compressionCheck = this.checkContextBudget(
+    const attachmentPreviewFileIds = this.planAttachmentPreviewsForBudget(
       messages,
       payloadWithAllowedToolNames.tools,
       state,
     );
-
-    if (compressionEnabled && compressionCheck.needsCompression) {
-      return {
-        payload: {
-          currentTokenCount: compressionCheck.currentTokenCount,
-          existingSummary: this.findExistingSummary(messages),
-          messages,
-        },
-        type: 'compress_context',
-      };
-    }
+    const compressionBudget = this.getCompressionBudgetPayload(messages);
 
     return {
       payload: this.withAttachmentPreviews(
-        payloadWithAllowedToolNames,
-        compressionCheck.attachmentPreviewFileIds,
+        {
+          ...payloadWithAllowedToolNames,
+          ...(compressionBudget && { compressionBudget }),
+        },
+        attachmentPreviewFileIds,
       ),
       type: 'call_llm',
     };
@@ -644,39 +659,28 @@ export class GeneralChatAgent implements Agent {
     switch (context.phase) {
       case 'init':
       case 'user_input': {
-        // Check if context compression is enabled and needed before calling LLM
-        const compressionEnabled = this.config.compressionConfig?.enabled ?? true; // Default to enabled
-        const compressionCheck = this.checkContextBudget(
-          state.messages,
-          this.getTools(state),
-          state,
-        );
-
-        if (compressionEnabled && compressionCheck.needsCompression) {
-          // Context exceeds threshold, compress ALL messages into a single summary
-          return {
-            payload: {
-              currentTokenCount: compressionCheck.currentTokenCount,
-              existingSummary: this.findExistingSummary(state.messages),
-              messages: state.messages,
-            },
-            type: 'compress_context',
-          } as AgentInstructionCompressContext;
-        }
-
-        // User input received, call LLM to generate response
-        // At this point, messages may have been preprocessed with RAG/Search
+        // Plan attachment previews ahead of context engineering, and forward
+        // the compression budget so `call_llm` decides compression on the final
+        // assembled payload rather than raw stored messages.
         const basePayload = context.payload as any;
         const tools = this.getTools(state, basePayload?.tools);
+        const attachmentPreviewFileIds = this.planAttachmentPreviewsForBudget(
+          state.messages,
+          tools,
+          state,
+        );
+        const compressionBudget = this.getCompressionBudgetPayload(state.messages);
+
         return {
           payload: this.withAttachmentPreviews(
             {
               ...basePayload,
               ...this.getAllowedToolNamesPayload(),
+              ...(compressionBudget && { compressionBudget }),
               messages: state.messages,
               tools,
             } as GeneralAgentCallLLMInstructionPayload,
-            compressionCheck.attachmentPreviewFileIds,
+            attachmentPreviewFileIds,
           ),
           type: 'call_llm',
         };
@@ -1091,6 +1095,22 @@ export class GeneralChatAgent implements Agent {
         );
       }
 
+      case 'compression_required': {
+        const compressionRequiredPayload =
+          context.payload as GeneralAgentCompressionRequiredPayload;
+
+        return {
+          payload: {
+            currentTokenCount: compressionRequiredPayload.currentTokenCount,
+            existingSummary:
+              compressionRequiredPayload.existingSummary ??
+              this.findExistingSummary(compressionRequiredPayload.messages),
+            messages: compressionRequiredPayload.messages,
+          },
+          type: 'compress_context',
+        } as AgentInstructionCompressContext;
+      }
+
       case 'compression_result': {
         // Context compression completed, continue to call LLM
         const compressionPayload = context.payload as GeneralAgentCompressionResultPayload;
@@ -1110,7 +1130,11 @@ export class GeneralChatAgent implements Agent {
         const messages = compressionPayload.compressedMessages ?? state.messages;
         // The kept latest user message can still carry more attachment text than
         // the compressed context has room for.
-        const { attachmentPreviewFileIds } = this.checkContextBudget(messages, tools, state);
+        const attachmentPreviewFileIds = this.planAttachmentPreviewsForBudget(
+          messages,
+          tools,
+          state,
+        );
 
         return {
           payload: this.withAttachmentPreviews(
