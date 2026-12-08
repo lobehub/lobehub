@@ -5,6 +5,7 @@ import {
   type PlatformAgentDefinition,
 } from '@lobechat/types';
 import debug from 'debug';
+import pMap from 'p-map';
 
 import { getPlatformAgentDefinition } from '@/business/server/platformAgents';
 
@@ -129,9 +130,9 @@ export const applyPlatformAgentIdentityOverlay = async <
   if (slugs.length === 0) return rows;
 
   const definitions = new Map(
-    await Promise.all(
-      slugs.map(async (slug) => [slug, await resolvePlatformAgentDefinition(slug)] as const),
-    ),
+    await pMap(slugs, async (slug) => [slug, await resolvePlatformAgentDefinition(slug)] as const, {
+      concurrency: 5,
+    }),
   );
 
   return rows.map((row) => {

@@ -1,5 +1,6 @@
 import type { SidebarAgentItem, SidebarAgentListResponse, SidebarGroup } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
+import pMap from 'p-map';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -66,11 +67,10 @@ const overlaySidebarPlatformAgents = async (
   list: SidebarAgentListResponse,
 ): Promise<SidebarAgentListResponse> => {
   const overlayGroups = (groups: SidebarGroup[]) =>
-    Promise.all(
-      groups.map(async (group) => ({
-        ...group,
-        items: await overlayPlatformAgentItems(group.items),
-      })),
+    pMap(
+      groups,
+      async (group) => ({ ...group, items: await overlayPlatformAgentItems(group.items) }),
+      { concurrency: 5 },
     );
   const [groups, pinned, privateGroups, privatePinned, privateUngrouped, ungrouped] =
     await Promise.all([

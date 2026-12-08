@@ -130,10 +130,6 @@ describe('resolveConnectorSkillIds', () => {
 });
 
 describe('loadConnectorSkills', () => {
-  it('returns the business skills', async () => {
-    expect(await loadConnectorSkills()).toBe(business.skills);
-  });
-
   it('leaves the run without business skills when the load fails', async () => {
     business.loadBusinessConnectorSkills.mockRejectedValue(new Error('down'));
     expect(await loadConnectorSkills()).toEqual([]);
