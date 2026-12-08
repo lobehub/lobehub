@@ -7,6 +7,9 @@ on:
   pull_request:
     branches:
       - canary
+    # `edited` covers a PR retargeted to canary. Title/body edits re-run it too, on purpose: a
+    # skipped re-run would replace the failure shown for the same head.
+    types: [opened, synchronize, reopened, edited]
     paths:
       - 'packages/database/migrations/**'
       - 'drizzle.config.ts'
