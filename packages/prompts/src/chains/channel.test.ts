@@ -243,6 +243,49 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('lists the other requests the member is still working on after the request', () => {
+    const request = [message('current', 'How is the onboarding fix going?', caller)];
+    const prompt = buildChannelPrompt(manifest, request, {
+      activeWork: [
+        {
+          request: 'Fix the onboarding\n flow',
+          requester: 'Lin',
+          status: 'running',
+          thread: 'Onboarding redesign',
+          threadId: 'thd_1',
+        },
+        { request: 'Write the weekly report', requester: 'Lin', status: 'queued' },
+      ],
+      boundary: 'b0',
+      peers: ['Analyst (Data analyst)'],
+    });
+
+    expect(prompt).toContain(
+      [
+        '<channel_active boundary="b0">',
+        'You are still working on these other requests in this Channel, each in a run of its own that answers where it was asked:',
+        '- Thread "Onboarding redesign" (threadId thd_1), running: Lin asked "Fix the onboarding flow"',
+        '- Main timeline, queued: Lin asked "Write the weekly report"',
+      ].join('\n'),
+    );
+    expect(prompt).toContain('steer that Thread with it (steerThread)');
+    expect(prompt.indexOf('<channel_active')).toBeGreaterThan(prompt.indexOf('<channel_peers'));
+    expect(CHANNEL_INSTRUCTIONS).toContain('channel_active');
+    expect(buildChannelPrompt(manifest, request, { boundary: 'b0' })).not.toContain(
+      'channel_active',
+    );
+  });
+
+  it('clips a long active request to one short line', () => {
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Status?', caller)], {
+      activeWork: [{ request: 'x'.repeat(500), requester: 'Lin', status: 'running' }],
+      boundary: 'b0',
+    });
+
+    expect(prompt).toContain(`Lin asked "${'x'.repeat(160)}…"`);
+    expect(prompt).not.toContain('x'.repeat(161));
+  });
+
   it('tells a run in a Thread to answer there instead of opening another', () => {
     const request = [message('current', 'Work through this with me', caller)];
     const prompt = buildChannelPrompt({ ...manifest, threadId: 'thread-1' }, request, {
