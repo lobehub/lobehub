@@ -4728,6 +4728,7 @@
   "workspace.wizard.step1.slug.placeholder": "example-team",
   "workspace.wizard.step1.slug.required": "工作区 URL 是必需的",
   "workspace.wizard.step1.slug.taken": "此 URL 已被占用",
+  "workspace.wizard.step1.slug.useSuggestion": "使用「{{slug}}」",
   "workspace.wizard.step1.subtitle": "与您的队友解锁代理协作",
   "workspace.wizard.step1.title": "工作区详细信息",
   "workspace.wizard.step2.basicAgreement": "基础套餐不包含月度额度。充值或自动充值仅在你确认后才会计费。",
