@@ -1620,6 +1620,7 @@
   "notification.item.credit_balance_low": "Balance running low",
   "notification.item.image_generation_completed": "Image generation completed",
   "notification.item.storage_overage_cap_reached": "Storage pay-as-you-go cap reached",
+  "notification.item.subscription_cancelled": "Subscription ended",
   "notification.item.subscription_one_time_expired": "One-time plan ended",
   "notification.item.subscription_one_time_expiring": "One-time plan ending soon",
   "notification.item.subscription_payment_failed": "Subscription renewal payment failed",
