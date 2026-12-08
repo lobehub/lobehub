@@ -352,7 +352,7 @@ export const workspaceRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
-      assertWorkspaceDeviceEditable(role, ctx.userId, row.userId);
+      assertWorkspaceDeviceEditable(role, ctx.userId, row.userId, row);
       const nextWorkingDirs = workingDirs
         ? preserveWorkspaceCache(workingDirs, row.workingDirs ?? [])
         : undefined;
@@ -374,7 +374,7 @@ export const workspaceRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
-      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId)) {
+      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
           message: 'Only the enrolling member or a workspace owner can remove this device.',

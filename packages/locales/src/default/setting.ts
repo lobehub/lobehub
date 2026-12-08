@@ -4594,6 +4594,8 @@ When I am ___, I need ___
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
     'Only the member who enrolled this device or a workspace owner can rename or remove it.',
+  'workspaceSetting.devices.readonlyHintManaged':
+    'Only the member who enrolled this device, a workspace owner or an admin can rename or remove it.',
   'workspaceSetting.devices.unknownEnroller': 'an unknown member',
   'workspaceSetting.group.admin': 'Admin',
   'workspaceSetting.group.agent': 'Agent',
