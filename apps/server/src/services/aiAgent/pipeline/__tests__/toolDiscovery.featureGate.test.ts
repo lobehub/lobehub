@@ -257,21 +257,28 @@ describe('discoverTools - feature-flagged builtin tools', () => {
     expect(disabledIds()).not.toContain(DashboardIdentifier);
   });
 
-  it('offers the current id to an agent that pinned the tool before its rename', async () => {
+  it('treats a pin saved before the rename exactly like a pin of the current id', async () => {
     dashboardFlag.value = ['user-1'];
-    mockGetAgentConfig.mockResolvedValue({
-      chatConfig: {},
-      id: 'agent-1',
-      model: 'gpt-4',
-      plugins: [LegacyDashboardIdentifier],
-      provider: 'openai',
-      systemRole: '',
-    });
-    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
+    const runWithPlugins = async (plugins: string[]) => {
+      mockCreateServerAgentToolsEngine.mockClear();
+      mockGetAgentConfig.mockResolvedValue({
+        chatConfig: {},
+        id: 'agent-1',
+        model: 'gpt-4',
+        plugins,
+        provider: 'openai',
+        systemRole: '',
+      });
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
+      const engine = mockCreateServerAgentToolsEngine.mock.results[0].value;
+      return engine.generateToolsDetailed.mock.calls[0][0].toolIds as string[];
+    };
 
-    const engine = mockCreateServerAgentToolsEngine.mock.results[0].value;
-    const { toolIds } = engine.generateToolsDetailed.mock.calls[0][0];
-    expect(toolIds).toContain(DashboardIdentifier);
-    expect(toolIds).not.toContain(LegacyDashboardIdentifier);
+    const current = await runWithPlugins([DashboardIdentifier]);
+    const legacy = await runWithPlugins([LegacyDashboardIdentifier]);
+
+    expect(legacy).toEqual(current);
+    expect(legacy).not.toContain(LegacyDashboardIdentifier);
+    expect(disabledIds()).not.toContain(DashboardIdentifier);
   });
 });

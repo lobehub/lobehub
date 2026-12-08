@@ -1,5 +1,5 @@
-import type { AgentSkillErrorCode } from '@lobechat/builtin-tool-agent-skills';
-import type { AgentSkillsRuntimeService } from '@lobechat/builtin-tool-agent-skills/executionRuntime';
+import type { AgentSkillErrorCode } from '@lobechat/builtin-tool-skills';
+import type { SkillAuthoringService } from '@lobechat/builtin-tool-skills/executionRuntime';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
@@ -24,11 +24,11 @@ const withRegistryCode = async <T>(request: Promise<T>): Promise<T> => {
 };
 
 /**
- * An agent's own skills over tRPC, for the `lobe-agent-skills` browser
- * executor. The origin of a write is set by the server; only the operation id
- * travels from here.
+ * An agent's own skills over tRPC, for the skills tool's authoring APIs when
+ * the browser executes the call (no agent gateway). The origin of a write is
+ * set by the server; only the operation id travels from here.
  */
-export const agentSkillRegistryService: AgentSkillsRuntimeService = {
+export const agentSkillRegistryService: SkillAuthoringService = {
   createSkill: ({ origin, ...params }) =>
     withRegistryCode(
       lambdaClient.agentSkillRegistry.createSkill.mutate({

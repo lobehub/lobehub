@@ -135,7 +135,7 @@ describe('context replay after source changes', () => {
       apiName: 'activateSkill',
       arguments: '{"name":"reply"}',
       id: 'call_1',
-      identifier: 'lobe-skills',
+      identifier: 'builtin-skills',
       type: 'builtin',
     };
     const messages = [

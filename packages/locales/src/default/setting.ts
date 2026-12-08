@@ -4811,8 +4811,9 @@ When I am ___, I need ___
   'tools.builtins.lobe-skill-store.description':
     'Browse and install agent skills from the LobeHub marketplace. Use this when you need extended capabilities or want to install a specific skill.',
   'tools.builtins.lobe-skill-store.title': 'Skill store',
-  'tools.builtins.lobe-skills.description': 'Activate and use reusable skill packages',
-  'tools.builtins.lobe-skills.title': 'Skills',
+  'tools.builtins.builtin-skills.description':
+    "Activate and use reusable skill packages, and write this agent's own skills",
+  'tools.builtins.builtin-skills.title': 'Skills',
   'tools.builtins.builtin-dashboard.description':
     'Build live monitoring widgets from sandboxed scripts, preview them with real data and put them on dashboards',
   'tools.builtins.builtin-dashboard.title': 'Dashboards',

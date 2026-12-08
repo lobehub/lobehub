@@ -1074,7 +1074,7 @@ describe('ConversationControl actions', () => {
           plugin: {
             apiName: 'execScript',
             arguments: '{"command":"echo hi"}',
-            identifier: 'lobe-skills',
+            identifier: 'builtin-skills',
             type: 'builtin',
           },
           role: 'tool',

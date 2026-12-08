@@ -118,7 +118,7 @@ vi.mock('@/store/tool/selectors', () => ({
     getUserAgentSkills: () => mocks.skills.filter((skill) => skill.source === 'user'),
   },
   builtinToolSelectors: {
-    fixedDisplayMetaList: () => () => [{ identifier: 'lobe-skills', meta: { title: 'Skills' } }],
+    fixedDisplayMetaList: () => () => [{ identifier: 'builtin-skills', meta: { title: 'Skills' } }],
     installedBuiltinSkills: () => mocks.builtinSkills,
     // The real metadata inventory mixes tools and skill manifests.
     metaList: () => [
@@ -203,10 +203,10 @@ describe('chat input tool picker', () => {
   });
 
   it('does not list the fixed skill loader as a configurable tool, even with a legacy disable', () => {
-    mocks.plugins = [{ identifier: 'lobe-skills', mode: 'disabled' }];
+    mocks.plugins = [{ identifier: 'builtin-skills', mode: 'disabled' }];
     const { result } = renderHook(() => useControls());
-    act(() => result.current.marketHeader.props.onSearchChange('lobe-skills'));
-    expect(leafKeys(result.current.marketItems)).not.toContain('lobe-skills');
+    act(() => result.current.marketHeader.props.onSearchChange('builtin-skills'));
+    expect(leafKeys(result.current.marketItems)).not.toContain('builtin-skills');
   });
 
   it('keeps an uninstalled calculator selectable and re-enables it for just the edited agent', async () => {

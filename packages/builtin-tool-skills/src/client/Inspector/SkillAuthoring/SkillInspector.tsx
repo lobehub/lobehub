@@ -54,7 +54,7 @@ interface SkillInspectorProps {
   skillName?: string;
 }
 
-/** One header line shared by every Agent Skills API: label, skill chip, metadata. */
+/** One header line shared by every skill authoring API: label, skill chip, metadata. */
 export const SkillInspector = memo<SkillInspectorProps>(({ label, loading, meta, skillName }) => (
   <div className={inspectorTextStyles.root}>
     <span className={cx(loading && shinyTextStyles.shinyText)}>
@@ -71,4 +71,4 @@ export const SkillInspector = memo<SkillInspectorProps>(({ label, loading, meta,
   </div>
 ));
 
-SkillInspector.displayName = 'AgentSkillsInspector';
+SkillInspector.displayName = 'SkillAuthoringInspector';

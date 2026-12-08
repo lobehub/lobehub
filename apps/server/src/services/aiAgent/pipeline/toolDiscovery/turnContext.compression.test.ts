@@ -110,7 +110,7 @@ it.each([
       {
         apiName: 'activateSkill',
         id: memberId(5),
-        identifier: 'lobe-skills',
+        identifier: 'builtin-skills',
         state: { id: 'skill-1', name: 'Test Skill' },
         userId,
       },

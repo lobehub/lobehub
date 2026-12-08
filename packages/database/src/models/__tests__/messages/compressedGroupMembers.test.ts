@@ -117,7 +117,7 @@ describe('MessageModel.query compression group member cap', () => {
       const idOf = (i: number) => `st-${String(i).padStart(4, '0')}`;
       // Indices 1..4 are omitted tool rows: an activator call, a TODO write
       // from another tool, a plain tool result that carries no state, and a
-      // non-activation `lobe-skills` call (its command state is not restored).
+      // non-activation `builtin-skills` call (its command state is not restored).
       const toolRows = new Set([1, 2, 3, 4]);
       await serverDB.insert(messages).values(
         Array.from({ length: total }, (_, i) => ({
@@ -154,7 +154,7 @@ describe('MessageModel.query compression group member cap', () => {
         {
           apiName: 'runCommand',
           id: idOf(4),
-          identifier: 'lobe-skills',
+          identifier: 'builtin-skills',
           state: { command: 'x'.repeat(1000) },
           userId,
         },

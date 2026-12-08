@@ -10,7 +10,6 @@ import {
   agentSignalReviewManifest,
   agentSignalSkillManagementManifest,
 } from '@lobechat/builtin-tool-agent-signal';
-import { AgentSkillsManifest } from '@lobechat/builtin-tool-agent-skills';
 import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
@@ -58,7 +57,6 @@ export const builtinToolIdentifiers: string[] = [
   AgentBuilderManifest.identifier,
   AgentDocumentsManifest.identifier,
   AgentManagementManifest.identifier,
-  AgentSkillsManifest.identifier,
   ArtboardManifest.identifier,
   ProjectManifest.identifier,
   AttachmentsManifest.identifier,

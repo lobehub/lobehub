@@ -172,7 +172,7 @@ const EXCLUDED_TOOLS = new Set([
   'lobe-agent-builder',
   'lobe-group-agent-builder',
   'lobe-group-management',
-  'lobe-skills',
+  'builtin-skills',
 ]);
 
 /**

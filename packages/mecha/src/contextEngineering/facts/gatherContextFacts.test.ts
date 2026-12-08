@@ -573,11 +573,11 @@ describe('which tool counts as reaching the sandbox', () => {
   const persistence = { cwd: 'lobehub-dev', mode: 'persistent' as const };
 
   it('describes the persistent workspace for a run that only has the always-on skills tool', async () => {
-    // `lobe-skills` runCommand opens the same session in the same directory as
+    // `builtin-skills` runCommand opens the same session in the same directory as
     // the cloud-sandbox tool, and it ships with every run. Gating the placement
     // on the optional tool left a skills-driven run reading the ephemeral
     // wording while its commands ran in a persistent workspace.
-    const facts = await gatherContextFacts(request({ enabledToolIds: ['lobe-skills'] }), {
+    const facts = await gatherContextFacts(request({ enabledToolIds: ['builtin-skills'] }), {
       resolveSandboxPersistence: async () => persistence,
     });
 
@@ -611,10 +611,10 @@ describe('which tool counts as reaching the sandbox', () => {
     expect(resolveSandboxPersistence).not.toHaveBeenCalled();
   });
 
-  it('skips sandbox persistence lookup when lobe-skills is routed to a local device without cloud-sandbox', async () => {
+  it('skips sandbox persistence lookup when builtin-skills is routed to a local device without cloud-sandbox', async () => {
     const resolveSandboxPersistence = vi.fn(async () => persistence);
     await gatherContextFacts(
-      request({ activeDeviceId: 'dev_1', enabledToolIds: ['lobe-skills'] }),
+      request({ activeDeviceId: 'dev_1', enabledToolIds: ['builtin-skills'] }),
       { resolveSandboxPersistence },
     );
 

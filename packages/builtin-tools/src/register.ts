@@ -24,10 +24,6 @@ import {
   AgentManagementRenders,
   AgentManagementStreamings,
 } from '@lobechat/builtin-tool-agent-management/client';
-import {
-  AgentSkillsInspectors,
-  AgentSkillsManifest,
-} from '@lobechat/builtin-tool-agent-skills/client';
 import { ArtboardInspectors, ArtboardManifest } from '@lobechat/builtin-tool-artboard/client';
 import { AuvIdentifier, AuvInspectors } from '@lobechat/builtin-tool-auv/client';
 import {
@@ -152,6 +148,7 @@ import {
   SkillStoreRenders,
 } from '@lobechat/builtin-tool-skill-store/client';
 import {
+  LegacySkillsIdentifier,
   SkillsInspectors,
   SkillsManifest,
   SkillsRenders,
@@ -329,6 +326,8 @@ export const registerBuiltinToolSurfaces = (): void => {
     [RemoteDeviceManifest.identifier]: RemoteDeviceRenders as Record<string, BuiltinRender>,
     [SkillStoreManifest.identifier]: SkillStoreRenders as Record<string, BuiltinRender>,
     [SkillsManifest.identifier]: SkillsRenders as Record<string, BuiltinRender>,
+    // Skills calls persisted before the rename from `lobe-skills`.
+    [LegacySkillsIdentifier]: SkillsRenders as Record<string, BuiltinRender>,
     [DashboardManifest.identifier]: DashboardRenders as Record<string, BuiltinRender>,
     // Dashboard tool calls persisted before the rename to `builtin-dashboard`.
     [LegacyDashboardIdentifier]: DashboardRenders as Record<string, BuiltinRender>,
@@ -367,7 +366,6 @@ export const registerBuiltinToolSurfaces = (): void => {
       string,
       BuiltinInspector
     >,
-    [AgentSkillsManifest.identifier]: AgentSkillsInspectors as Record<string, BuiltinInspector>,
     [ClaudeCodeIdentifier]: ClaudeCodeInspectors as Record<string, BuiltinInspector>,
     [ANTIGRAVITY_IDENTIFIER]: {
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeInspectors[ClaudeCodeApiName.AskUserQuestion],
@@ -425,6 +423,7 @@ export const registerBuiltinToolSurfaces = (): void => {
     >,
     [SkillStoreManifest.identifier]: SkillStoreInspectors as Record<string, BuiltinInspector>,
     [SkillsManifest.identifier]: SkillsInspectors as Record<string, BuiltinInspector>,
+    [LegacySkillsIdentifier]: SkillsInspectors as Record<string, BuiltinInspector>,
     [ArtboardManifest.identifier]: ArtboardInspectors,
     [ProjectManifest.identifier]: ProjectInspectors,
     [CanvasManifest.identifier]: CanvasInspectors,

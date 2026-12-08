@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AgentSkillErrorCode } from '../types';
-import { AgentSkillsExecutionRuntime, type AgentSkillsRuntimeService } from './index';
+import { SkillAuthoringRuntime, type SkillAuthoringService } from './authoring';
 
 const registryError = (code: AgentSkillErrorCode, message: string) =>
   Object.assign(new Error(message), { code });
 
-const createService = (overrides: Partial<AgentSkillsRuntimeService> = {}) =>
+const createService = (overrides: Partial<SkillAuthoringService> = {}) =>
   ({
     createSkill: vi.fn(async () => ({
       description: 'Weekly report',
@@ -38,15 +38,15 @@ const createService = (overrides: Partial<AgentSkillsRuntimeService> = {}) =>
       version: 3,
     })),
     ...overrides,
-  }) satisfies AgentSkillsRuntimeService;
+  }) satisfies SkillAuthoringService;
 
 const context = { agentId: 'agent-1', operationId: 'op-1' };
 
-describe('AgentSkillsExecutionRuntime', () => {
+describe('SkillAuthoringRuntime', () => {
   describe('createSkill', () => {
     it('creates the skill for the context agent with an agent origin', async () => {
       const service = createService();
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.createSkill(
         {
@@ -80,7 +80,7 @@ describe('AgentSkillsExecutionRuntime', () => {
 
     it('omits operationId from the origin when the run has none', async () => {
       const service = createService();
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       await runtime.createSkill({ body: 'b', description: 'd', name: 'n' }, { agentId: 'agent-1' });
 
@@ -91,7 +91,7 @@ describe('AgentSkillsExecutionRuntime', () => {
 
     it('refuses without an agent in context', async () => {
       const service = createService();
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.createSkill({ body: 'b', description: 'd', name: 'n' }, {});
 
@@ -117,7 +117,7 @@ describe('AgentSkillsExecutionRuntime', () => {
           throw registryError(code, message);
         }),
       });
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       const created = await runtime.createSkill(
         { body: 'b', description: 'd', name: 'x' },
@@ -134,7 +134,7 @@ describe('AgentSkillsExecutionRuntime', () => {
     });
 
     it('reports an unexpected failure by its message', async () => {
-      const runtime = new AgentSkillsExecutionRuntime(
+      const runtime = new SkillAuthoringRuntime(
         createService({
           listSkills: vi.fn(async () => {
             throw new Error('connection reset');
@@ -155,7 +155,7 @@ describe('AgentSkillsExecutionRuntime', () => {
   describe('listSkills', () => {
     it('lists the agent skills', async () => {
       const service = createService();
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.listSkills({}, context);
 
@@ -171,7 +171,7 @@ describe('AgentSkillsExecutionRuntime', () => {
     });
 
     it('says so when the agent has no skills', async () => {
-      const runtime = new AgentSkillsExecutionRuntime(
+      const runtime = new SkillAuthoringRuntime(
         createService({ listSkills: vi.fn(async () => []) }),
       );
 
@@ -186,7 +186,7 @@ describe('AgentSkillsExecutionRuntime', () => {
   describe('getSkill', () => {
     it('returns the body, every file and the versions', async () => {
       const service = createService();
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.getSkill({ name: 'weekly-report' }, context);
 
@@ -214,7 +214,7 @@ describe('AgentSkillsExecutionRuntime', () => {
 
     it('needs a name or an id', async () => {
       const service = createService();
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.getSkill({}, context);
 
@@ -227,7 +227,7 @@ describe('AgentSkillsExecutionRuntime', () => {
   describe('updateSkill', () => {
     it('publishes the next version with the agent origin', async () => {
       const service = createService();
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.updateSkill(
         {
@@ -255,7 +255,7 @@ describe('AgentSkillsExecutionRuntime', () => {
 
     it('needs a name or an id', async () => {
       const service = createService();
-      const runtime = new AgentSkillsExecutionRuntime(service);
+      const runtime = new SkillAuthoringRuntime(service);
 
       const result = await runtime.updateSkill({ body: 'b' }, context);
 

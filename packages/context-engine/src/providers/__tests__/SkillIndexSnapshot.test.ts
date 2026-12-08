@@ -81,7 +81,7 @@ const runTurn = async (
     ...(effectiveSkills.length > 0 && { skillsConfig: { enabledSkills: effectiveSkills } }),
     systemRole: 'You are a helpful assistant.',
     // A run that was sent the Skills tool, so skill listings may name activateSkill.
-    toolsConfig: { tools: ['lobe-skills'] },
+    toolsConfig: { tools: ['builtin-skills'] },
   }).process();
   return { payload: result.messages, snapshot };
 };

@@ -5,15 +5,15 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  AgentSkillsApiName,
   type AgentSkillWriteState,
   type CreateSkillArgs,
   type GetSkillArgs,
   type GetSkillState,
   type ListSkillsArgs,
   type ListSkillsState,
+  SkillsApiName,
   type UpdateSkillArgs,
-} from '../../types';
+} from '../../../types';
 import { SkillInspector } from './SkillInspector';
 
 const isBusy = (props: { isArgumentsStreaming?: boolean; isLoading?: boolean }) =>
@@ -26,11 +26,11 @@ export const ListSkillsInspector = memo<BuiltinInspectorProps<ListSkillsArgs, Li
 
     return (
       <SkillInspector
-        label={t('builtins.lobe-agent-skills.apiName.listSkills')}
+        label={t('builtins.builtin-skills.apiName.listSkills')}
         loading={isBusy(props)}
         meta={
           typeof count === 'number'
-            ? t('builtins.lobe-agent-skills.inspector.skillCount', { count })
+            ? t('builtins.builtin-skills.inspector.skillCount', { count })
             : undefined
         }
       />
@@ -46,9 +46,9 @@ export const GetSkillInspector = memo<BuiltinInspectorProps<GetSkillArgs, GetSki
 
     return (
       <SkillInspector
-        label={t('builtins.lobe-agent-skills.apiName.getSkill')}
+        label={t('builtins.builtin-skills.apiName.getSkill')}
         loading={isBusy(props)}
-        meta={version ? t('builtins.lobe-agent-skills.inspector.version', { version }) : undefined}
+        meta={version ? t('builtins.builtin-skills.inspector.version', { version }) : undefined}
         skillName={
           props.pluginState?.name || props.args?.name || props.partialArgs?.name || undefined
         }
@@ -66,12 +66,12 @@ export const CreateSkillInspector = memo<
 
   return (
     <SkillInspector
-      label={t('builtins.lobe-agent-skills.apiName.createSkill')}
+      label={t('builtins.builtin-skills.apiName.createSkill')}
       loading={isBusy(props)}
       skillName={props.pluginState?.name || props.args?.name || props.partialArgs?.name}
       meta={
         Array.isArray(files) && files.length > 0
-          ? t('builtins.lobe-agent-skills.inspector.fileCount', { count: files.length })
+          ? t('builtins.builtin-skills.inspector.fileCount', { count: files.length })
           : undefined
       }
     />
@@ -87,18 +87,18 @@ export const UpdateSkillInspector = memo<
 
   return (
     <SkillInspector
-      label={t('builtins.lobe-agent-skills.apiName.updateSkill')}
+      label={t('builtins.builtin-skills.apiName.updateSkill')}
       loading={isBusy(props)}
-      meta={version ? t('builtins.lobe-agent-skills.inspector.version', { version }) : undefined}
+      meta={version ? t('builtins.builtin-skills.inspector.version', { version }) : undefined}
       skillName={props.pluginState?.name || props.args?.name || props.partialArgs?.name}
     />
   );
 });
 UpdateSkillInspector.displayName = 'UpdateSkillInspector';
 
-export const AgentSkillsInspectors: Record<string, BuiltinInspector> = {
-  [AgentSkillsApiName.createSkill]: CreateSkillInspector as BuiltinInspector,
-  [AgentSkillsApiName.getSkill]: GetSkillInspector as BuiltinInspector,
-  [AgentSkillsApiName.listSkills]: ListSkillsInspector as BuiltinInspector,
-  [AgentSkillsApiName.updateSkill]: UpdateSkillInspector as BuiltinInspector,
+export const SkillAuthoringInspectors: Record<string, BuiltinInspector> = {
+  [SkillsApiName.createSkill]: CreateSkillInspector as BuiltinInspector,
+  [SkillsApiName.getSkill]: GetSkillInspector as BuiltinInspector,
+  [SkillsApiName.listSkills]: ListSkillsInspector as BuiltinInspector,
+  [SkillsApiName.updateSkill]: UpdateSkillInspector as BuiltinInspector,
 };

@@ -1,0 +1,202 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { type SkillAuthoringService, SkillsExecutionRuntime } from './ExecutionRuntime';
+import { SkillsExecutor } from './executor';
+import { SkillsManifest } from './manifest';
+import { SkillsManifest as DesktopSkillsManifest } from './manifest.desktop';
+import { resolveSkillsManifest } from './resolveManifest';
+import { resolveSkillsRestrictedManifest } from './resolveRestrictedManifest';
+import {
+  AGENT_SHARE_SKILL_API_NAMES,
+  isSkillsIdentifier,
+  LegacySkillsIdentifier,
+  normalizeSkillsIdentifier,
+  SKILL_AUTHORING_API_NAMES,
+  SkillsApiName,
+  SkillsIdentifier,
+} from './types';
+
+const authoringApis = [...SKILL_AUTHORING_API_NAMES].sort();
+const apiNames = (manifest: { api: { name: string }[] } | undefined) =>
+  (manifest?.api ?? []).map(({ name }) => name);
+const offersAuthoring = (manifest: { api: { name: string }[] } | undefined) =>
+  authoringApis.filter((name) => apiNames(manifest).includes(name)).sort();
+
+describe('skills tool identifier', () => {
+  it('is builtin-skills, with lobe-skills kept as the legacy alias', () => {
+    expect(SkillsIdentifier).toBe('builtin-skills');
+    expect(LegacySkillsIdentifier).toBe('lobe-skills');
+    expect(SkillsManifest.identifier).toBe(SkillsIdentifier);
+    expect(DesktopSkillsManifest.identifier).toBe(SkillsIdentifier);
+  });
+
+  it('matches both ids and normalizes only the legacy one', () => {
+    expect(isSkillsIdentifier(SkillsIdentifier)).toBe(true);
+    expect(isSkillsIdentifier(LegacySkillsIdentifier)).toBe(true);
+    expect(isSkillsIdentifier('lobe-skill-store')).toBe(false);
+    expect(normalizeSkillsIdentifier(LegacySkillsIdentifier)).toBe(SkillsIdentifier);
+    expect(normalizeSkillsIdentifier('lobe-task')).toBe('lobe-task');
+  });
+});
+
+describe('skill authoring APIs', () => {
+  it('are offered by the web and desktop manifests of a normal run', () => {
+    expect(offersAuthoring(SkillsManifest)).toEqual(authoringApis);
+    expect(offersAuthoring(DesktopSkillsManifest)).toEqual(authoringApis);
+    expect(SkillsManifest.systemRole).toContain('<skill_authoring>');
+    expect(DesktopSkillsManifest.systemRole).toContain('<skill_authoring>');
+  });
+
+  it.each([
+    ['sandbox', { executionEnv: 'sandbox' as const }],
+    ['device', { executionEnv: 'device' as const }],
+    ['desktop-local', { executionEnv: 'local' as const }],
+    ['device-unrouted', { executionEnv: 'device-unrouted' as const }],
+    ['page scope', { scope: 'page' as const }],
+  ])('stay offered on a %s run', (_label, context) => {
+    const manifest = resolveSkillsManifest(context);
+    expect(offersAuthoring(manifest)).toEqual(authoringApis);
+    expect(manifest?.systemRole).toContain('<skill_authoring>');
+  });
+
+  it('are absent from the Agent Share projection', () => {
+    const shared = resolveSkillsRestrictedManifest({
+      allowedApiNames: [...AGENT_SHARE_SKILL_API_NAMES],
+      restriction: 'agentShare',
+    });
+
+    expect(offersAuthoring(shared)).toEqual([]);
+    expect(shared?.systemRole).not.toContain('<skill_authoring>');
+    expect(shared?.systemRole).not.toContain('createSkill');
+  });
+
+  it('are not in the visitor-safe API set, so the share gate denies them', () => {
+    for (const apiName of SKILL_AUTHORING_API_NAMES)
+      expect(AGENT_SHARE_SKILL_API_NAMES.has(apiName)).toBe(false);
+  });
+
+  it('refuses a restricted projection that would include an authoring API', () => {
+    expect(
+      resolveSkillsRestrictedManifest({
+        allowedApiNames: [...AGENT_SHARE_SKILL_API_NAMES, SkillsApiName.createSkill],
+        restriction: 'agentShare',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('require the full package on create', () => {
+    const create = SkillsManifest.api.find((api) => api.name === SkillsApiName.createSkill);
+    expect(create?.parameters.required).toEqual(['name', 'description', 'body']);
+    expect(Object.keys(create?.parameters.properties ?? {})).toContain('files');
+  });
+
+  it('have a runtime method and an executor method for every API', () => {
+    const runtime = new SkillsExecutionRuntime({ service: {} as never });
+    const executor = new SkillsExecutor(runtime);
+
+    for (const apiName of Object.values(SkillsApiName)) {
+      expect(typeof (runtime as unknown as Record<string, unknown>)[apiName]).toBe('function');
+      expect(executor.hasApi(apiName)).toBe(true);
+    }
+    expect(apiNames(SkillsManifest).sort()).toEqual(Object.values(SkillsApiName).sort());
+  });
+});
+
+describe('SkillsExecutionRuntime authoring', () => {
+  const service = () =>
+    ({
+      createSkill: vi.fn(async () => ({
+        description: 'd',
+        files: [],
+        id: 'skill-1',
+        name: 'weekly-report',
+        version: 1,
+      })),
+      getSkill: vi.fn(),
+      listSkills: vi.fn(async () => []),
+      updateSkill: vi.fn(),
+    }) satisfies SkillAuthoringService;
+
+  it('writes for the agent it was built with, never one from the arguments', async () => {
+    const authoring = service();
+    const runtime = new SkillsExecutionRuntime({
+      authoring: { agentId: 'agent-1', operationId: 'op-1', service: authoring },
+      service: {} as never,
+    });
+
+    const result = await runtime.createSkill({
+      agentId: 'agent-other',
+      body: 'b',
+      description: 'd',
+      name: 'weekly-report',
+    } as never);
+
+    expect(result.success).toBe(true);
+    expect(authoring.createSkill).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'agent-1',
+        origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
+      }),
+    );
+  });
+
+  it.each([...SKILL_AUTHORING_API_NAMES])(
+    'refuses %s when the host gave it no skill registry',
+    async (apiName) => {
+      const runtime = new SkillsExecutionRuntime({ service: {} as never });
+
+      const result = await (runtime as any)[apiName]({ body: 'b', description: 'd', name: 'x' });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatchObject({ type: 'SKILL_AUTHORING_UNAVAILABLE' });
+    },
+  );
+});
+
+describe('SkillsExecutor authoring', () => {
+  it('keeps the registry code as the error type', async () => {
+    const runtime = new SkillsExecutionRuntime({
+      authoring: {
+        agentId: 'agent-1',
+        service: {
+          createSkill: vi.fn(async () => {
+            throw Object.assign(new Error('Name taken'), { code: 'NAME_TAKEN' });
+          }),
+          getSkill: vi.fn(),
+          listSkills: vi.fn(),
+          updateSkill: vi.fn(),
+        },
+      },
+      service: {} as never,
+    });
+    const executor = new SkillsExecutor(runtime);
+
+    const result = await executor.createSkill(
+      { body: 'b', description: 'd', name: 'weekly-report' },
+      {} as never,
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error?.type).toBe('NAME_TAKEN');
+    expect(result.content).toContain('Name taken');
+  });
+
+  it('builds the runtime from the call context', async () => {
+    const listSkills = vi.fn(async () => []);
+    const executor = new SkillsExecutor(
+      (ctx) =>
+        new SkillsExecutionRuntime({
+          authoring: {
+            agentId: ctx.agentId,
+            service: { createSkill: vi.fn(), getSkill: vi.fn(), listSkills, updateSkill: vi.fn() },
+          },
+          service: {} as never,
+        }),
+    );
+
+    const result = await executor.listSkills({}, { agentId: 'agent-9' } as never);
+
+    expect(result.success).toBe(true);
+    expect(listSkills).toHaveBeenCalledWith({ agentId: 'agent-9' });
+  });
+});

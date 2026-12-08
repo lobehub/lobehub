@@ -7,7 +7,7 @@ import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceA
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
-import { createAgentSkillsToolService } from '@/server/services/skillRegistry/agentSkillsTool';
+import { createSkillAuthoringService } from '@/server/services/skillRegistry/skillAuthoring';
 
 /**
  * Registry codes travel as tRPC codes so the browser executor can map them
@@ -42,7 +42,7 @@ const procedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   return opts.next({
     ctx: {
-      agentSkills: createAgentSkillsToolService(
+      agentSkills: createSkillAuthoringService(
         new SkillRegistryService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
       ),
     },
@@ -63,9 +63,10 @@ const agentOrigin = (agentId: string, operationId?: string): SkillVersionOrigin 
 });
 
 /**
- * An agent's own skills, for the `lobe-agent-skills` tool when the browser
- * drives the run (no agent gateway). Gateway runs call the registry directly
- * through the tool's server runtime.
+ * An agent's own skills, for the skills tool's authoring APIs
+ * (`builtin-skills` listSkills / getSkill / createSkill / updateSkill) when
+ * the browser drives the run (no agent gateway). Gateway runs call the
+ * registry directly through the tool's server runtime.
  */
 export const agentSkillRegistryRouter = router({
   createSkill: writeProcedure

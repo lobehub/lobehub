@@ -33,11 +33,11 @@ export interface AgentSkillWriteResult extends AgentSkillSummary {
 }
 
 /**
- * The skill registry, as this tool needs it. Each method throws an error
+ * The skill registry, as the authoring APIs need it. Each method throws an error
  * carrying a `code` from {@link AGENT_SKILL_ERROR_CODES} when the registry
  * refuses the call.
  */
-export interface AgentSkillsRuntimeService {
+export interface SkillAuthoringService {
   createSkill: (
     params: CreateSkillArgs & { agentId: string; origin?: SkillVersionOrigin },
   ) => Promise<AgentSkillWriteResult>;
@@ -48,7 +48,7 @@ export interface AgentSkillsRuntimeService {
   ) => Promise<AgentSkillWriteResult>;
 }
 
-export interface AgentSkillsOperationContext {
+export interface SkillAuthoringContext {
   agentId?: string | null;
   operationId?: string | null;
 }
@@ -77,7 +77,8 @@ const describeFiles = (files: string[]) =>
   files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
 
 /**
- * Runs the Agent Skills builtin APIs on top of an injected skill registry.
+ * Runs the skills tool's authoring APIs (`listSkills` / `getSkill` /
+ * `createSkill` / `updateSkill`) on top of an injected skill registry.
  *
  * Use when:
  * - A chat agent authors or edits its own skills (`SKILL.md` plus files).
@@ -89,14 +90,14 @@ const describeFiles = (files: string[]) =>
  * - Model-facing `content` and result-domain `state`; failures carry the
  *   registry error code as `error.type` and a recovery hint in `content`.
  */
-export class AgentSkillsExecutionRuntime {
-  constructor(private service: AgentSkillsRuntimeService) {}
+export class SkillAuthoringRuntime {
+  constructor(private service: SkillAuthoringService) {}
 
-  private resolveAgentId(context?: AgentSkillsOperationContext) {
+  private resolveAgentId(context?: SkillAuthoringContext) {
     return context?.agentId || undefined;
   }
 
-  private origin(agentId: string, context?: AgentSkillsOperationContext): SkillVersionOrigin {
+  private origin(agentId: string, context?: SkillAuthoringContext): SkillVersionOrigin {
     return {
       agentId,
       kind: 'agent',
@@ -133,7 +134,7 @@ export class AgentSkillsExecutionRuntime {
 
   listSkills = async (
     _args: ListSkillsArgs | undefined,
-    context?: AgentSkillsOperationContext,
+    context?: SkillAuthoringContext,
   ): Promise<BuiltinServerRuntimeOutput> => {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();
@@ -173,7 +174,7 @@ export class AgentSkillsExecutionRuntime {
 
   getSkill = async (
     args: GetSkillArgs,
-    context?: AgentSkillsOperationContext,
+    context?: SkillAuthoringContext,
   ): Promise<BuiltinServerRuntimeOutput> => {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();
@@ -217,7 +218,7 @@ export class AgentSkillsExecutionRuntime {
 
   createSkill = async (
     args: CreateSkillArgs,
-    context?: AgentSkillsOperationContext,
+    context?: SkillAuthoringContext,
   ): Promise<BuiltinServerRuntimeOutput> => {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();
@@ -247,7 +248,7 @@ export class AgentSkillsExecutionRuntime {
 
   updateSkill = async (
     args: UpdateSkillArgs,
-    context?: AgentSkillsOperationContext,
+    context?: SkillAuthoringContext,
   ): Promise<BuiltinServerRuntimeOutput> => {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();

@@ -1,9 +1,9 @@
 import type {
   AgentSkillDetail,
-  AgentSkillsRuntimeService,
   AgentSkillSummary,
   AgentSkillWriteResult,
-} from '@lobechat/builtin-tool-agent-skills/executionRuntime';
+  SkillAuthoringService,
+} from '@lobechat/builtin-tool-skills/executionRuntime';
 
 import type { RegistrySkill } from '@/database/models/agentSkillRegistry';
 
@@ -35,15 +35,15 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
 });
 
 /**
- * The `lobe-agent-skills` tool's view of {@link SkillRegistryService}: the
+ * The skills tool's authoring view of {@link SkillRegistryService}: the
  * agent's own skills, in the shapes the tool runtime reports. Shared by the
  * server runtime (agent gateway runs) and the tRPC route the browser executor
  * calls, so both paths read and write the registry the same way. Registry
  * errors (`SkillRegistryError`, with its `code`) pass through unchanged.
  */
-export const createAgentSkillsToolService = (
+export const createSkillAuthoringService = (
   service: SkillRegistryService,
-): AgentSkillsRuntimeService => ({
+): SkillAuthoringService => ({
   createSkill: async ({ agentId, body, description, files, name, note, origin }) =>
     toWriteResult(
       await service.createAgentSkill({ agentId, body, description, files, name, note, origin }),

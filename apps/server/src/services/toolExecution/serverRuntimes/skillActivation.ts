@@ -56,7 +56,7 @@ export interface ResolvedSkillActivationResources {
 }
 
 /**
- * Shared skill-source resolution for both `lobe-skills` (`skills.ts`) and the
+ * Shared skill-source resolution for both `builtin-skills` (`skills.ts`) and the
  * `lobe-activator` skill fallback (`activator.ts`).
  *
  * Keeping one assembly path ensures agent-document bundles (`agent-skills:*`),
@@ -367,7 +367,7 @@ export const resolveSkillActivationResources = async (
 /**
  * Create a read-only `SkillsExecutionRuntime` for `lobe-activator`'s
  * `activateSkill` / `activateTools` skill fallback, wired to the exact same
- * sources and gates as `lobe-skills`.
+ * sources and gates as `builtin-skills`.
  */
 export const createSkillActivationRuntime = async (
   context: SkillActivationContext,
