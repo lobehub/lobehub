@@ -412,6 +412,11 @@ export interface SystemStatus {
    */
   modelDetailPanelCollapsedKeys?: ModelDetailPanelExpandedKey[];
   /**
+   * Rail tab the user last picked in the ModelSwitchPanel, a provider id or its Favorites tab;
+   * the panel opens on it while the tab still lists models.
+   */
+  modelSwitchPanelTab?: string;
+  /**
    * ModelSwitchPanel width
    */
   modelSwitchPanelWidth?: number;

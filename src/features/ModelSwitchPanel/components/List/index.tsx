@@ -18,6 +18,8 @@ import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessMode
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { useSingleton } from '@/hooks/useSingleton';
+import { useGlobalStore } from '@/store/global';
+import { systemStatusSelectors } from '@/store/global/selectors';
 import { useUserStore } from '@/store/user';
 import { preferenceSelectors } from '@/store/user/selectors';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
@@ -64,8 +66,13 @@ export const List: FC<ListProps> = ({
   provider: providerProp,
 }) => {
   const [searchKeyword, setSearchKeyword] = useState('');
-  /** The rail provider the user picked; until then the list opens on the current model's. */
+  /**
+   * The rail tab picked while this panel is open; until then the list opens on the tab picked last
+   * time, saved across opens.
+   */
   const [pickedProvider, setPickedProvider] = useState<string>();
+  const lastPickedTab = useGlobalStore(systemStatusSelectors.modelSwitchPanelTab);
+  const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
   const listId = useId();
   const { t: tCommon } = useTranslation('common');
   const { t } = useTranslation('components');
@@ -120,12 +127,11 @@ export const List: FC<ListProps> = ({
     items: listItems,
     providers,
     favoritesEmpty,
-    recommendedCount = 0,
   } = useBuildListItems(enabledList, {
     currentProvider: provider,
     favoriteModels,
     featuredModels: resolveListGuardOptions(!!ModelItemComponent, featuredModels),
-    provider: pickedProvider,
+    provider: pickedProvider ?? lastPickedTab,
     searchKeyword,
     sortModelLast,
   });
@@ -185,12 +191,16 @@ export const List: FC<ListProps> = ({
     hasInitializedPositionRef.current = true;
   }, [listHeight, activeKey]);
 
-  const handleProviderChange = useCallback((providerId: string) => {
-    setPickedProvider(providerId);
-    // A provider pick browses that provider, so it leaves the search that spanned all of them.
-    setSearchKeyword('');
-    if (listRef.current) listRef.current.scrollTop = 0;
-  }, []);
+  const handleProviderChange = useCallback(
+    (providerId: string) => {
+      setPickedProvider(providerId);
+      updateSystemStatus({ modelSwitchPanelTab: providerId });
+      // A provider pick browses that provider, so it leaves the search that spanned all of them.
+      setSearchKeyword('');
+      if (listRef.current) listRef.current.scrollTop = 0;
+    },
+    [updateSystemStatus],
+  );
 
   const favoriteKeys = useMemo(
     () => new Set(favoriteModels?.map((item) => favoriteModelKey(item.provider, item.model))),
@@ -253,7 +263,7 @@ export const List: FC<ListProps> = ({
           onScroll={handleListScroll}
         >
           <MetaColumnsContext value={metaColumns}>
-            {listItems.flatMap((item, index) => {
+            {listItems.map((item) => {
               const itemKey = getListItemKey(item);
               const isActive =
                 (item.type === 'featured-model-item' &&
@@ -294,27 +304,19 @@ export const List: FC<ListProps> = ({
                   />
                 );
 
-              const row = isActive ? (
+              return isActive ? (
                 <div key={itemKey} ref={activeItemRef}>
                   {renderItem()}
                 </div>
               ) : (
                 renderItem(itemKey)
               );
-
-              // A flat sibling with its own key, so the rows around it keep their identity when a
-              // star moves a row across the line.
-              return inFavoritesTab && index > 0 && index === recommendedCount
-                ? [<div aria-hidden className={styles.groupDivider} key={'group-divider'} />, row]
-                : [row];
             })}
           </MetaColumnsContext>
-          {/* No star yet: the hint fills the tab, or follows the recommended rows above it. */}
           {inFavoritesTab && favoritesEmpty && (
             <Center
-              flex={recommendedCount === 0 ? 1 : 'none'}
+              flex={1}
               gap={8}
-              paddingBlock={recommendedCount === 0 ? undefined : 16}
               paddingInline={24}
               style={{ color: cssVar.colorTextTertiary, textAlign: 'center' }}
             >

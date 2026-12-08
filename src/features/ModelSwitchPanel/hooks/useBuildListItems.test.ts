@@ -388,102 +388,68 @@ describe('buildListItems favorites', () => {
     expect(listedIds(view)).toEqual(['fresh', 'starred', 'old']);
   });
 
-  describe('recommendations in the Favorites tab', () => {
+  describe('Favorites tab contents', () => {
     const featuredModels = [{ badge: 'Own quota', modelId: 'auto', providerId: 'lobehub' }];
-    const recommendedCatalog = [
-      provider('lobehub', [
-        model('auto'),
-        model('old'),
-        model('fresh-a', 'Fresh A', daysAgo(1)),
-        model('fresh-b', 'Fresh B', daysAgo(2)),
-      ]),
-      provider('openai', [
-        model('fresh-a', 'Fresh A', daysAgo(1)),
-        model('fresh-c', 'Fresh C', daysAgo(3)),
-        model('fresh-d', 'Fresh D', daysAgo(4)),
-        model('fresh-e', 'Fresh E', daysAgo(5)),
-        model('fresh-f', 'Fresh F', daysAgo(6)),
-        model('starred-old'),
-      ]),
+    const freshCatalog = [
+      provider('lobehub', [model('auto'), model('old'), model('fresh', 'Fresh', daysAgo(1))]),
+      provider('openai', [model('starred-old')]),
     ];
 
-    it('lists featured and unstarred new models above the stars', () => {
-      const view = buildListItems(recommendedCatalog, {
-        favoriteModels: [
-          { model: 'starred-old', provider: 'openai' },
-          { model: 'fresh-b', provider: 'lobehub' },
-        ],
+    it('lists only starred models, leaving out featured and new ones', () => {
+      const view = buildListItems(freshCatalog, {
+        favoriteModels: [{ model: 'starred-old', provider: 'openai' }],
         featuredModels,
       });
 
       expect(view.activeProvider).toBe(FAVORITES_TAB);
-      // Fresh A appears once, from lobehub; starred Fresh B stays with the stars; Fresh F is past
-      // the cap.
-      expect(listedIds(view)).toEqual([
-        'auto',
-        'fresh-a',
-        'fresh-c',
-        'fresh-d',
-        'fresh-e',
-        'fresh-b',
-        'starred-old',
-      ]);
-      expect(view.recommendedCount).toBe(5);
-      expect(view.items[1]).toMatchObject({ data: { providers: [{ id: 'lobehub' }] } });
+      expect(listedIds(view)).toEqual(['starred-old']);
     });
 
-    it('drops a new model the user starred from another provider', () => {
-      const view = buildListItems(recommendedCatalog, {
-        favoriteModels: [{ model: 'fresh-a', provider: 'openai' }],
-        featuredModels,
-      });
-
-      expect(listedIds(view)).toEqual([
-        'auto',
-        'fresh-b',
-        'fresh-c',
-        'fresh-d',
-        'fresh-e',
-        'fresh-a',
-      ]);
-      expect(view.recommendedCount).toBe(5);
-    });
-
-    it('counts a starred featured model as a star, listing it once among the recommendations', () => {
-      const view = buildListItems(recommendedCatalog, {
+    it('lists a featured model the user starred', () => {
+      const view = buildListItems(freshCatalog, {
         favoriteModels: [{ model: 'auto', provider: 'lobehub' }],
         featuredModels,
       });
 
       expect(view.activeProvider).toBe(FAVORITES_TAB);
       expect(view.favoritesEmpty).toBe(false);
-      expect(listedIds(view).filter((id) => id === 'auto')).toHaveLength(1);
-      expect(view.recommendedCount).toBe(view.items.length);
+      expect(listedIds(view)).toEqual(['auto']);
     });
 
-    it('recommends a new model from the provider that does not sink it', () => {
-      const view = buildListItems(recommendedCatalog, {
-        favoriteModels: [],
-        provider: FAVORITES_TAB,
-        sortModelLast: (modelId, providerId) => modelId === 'fresh-a' && providerId === 'lobehub',
-      });
-
-      expect(view.items[0]).toMatchObject({
-        data: { model: { id: 'fresh-a' }, providers: [{ id: 'openai' }] },
-      });
-    });
-
-    it('keeps the recommendations in a picked Favorites tab without stars', () => {
-      const view = buildListItems(recommendedCatalog, {
+    it('lists nothing in a picked Favorites tab without stars, for its empty state', () => {
+      const view = buildListItems(freshCatalog, {
         favoriteModels: [],
         featuredModels,
         provider: FAVORITES_TAB,
       });
 
-      expect(listedIds(view)).toEqual(['auto', 'fresh-a', 'fresh-b', 'fresh-c', 'fresh-d']);
-      expect(view.recommendedCount).toBe(5);
+      expect(view.items).toEqual([]);
       expect(view.favoritesEmpty).toBe(true);
     });
+  });
+
+  it('reopens on the picked provider tab even when stars are listed', () => {
+    const view = buildListItems(catalog, { favoriteModels, provider: 'openai' });
+
+    expect(view.activeProvider).toBe('openai');
+  });
+
+  it('treats a picked provider that is gone as no pick', () => {
+    const withStars = buildListItems(catalog, { favoriteModels, provider: 'gone' });
+    const withoutStars = buildListItems(catalog, {
+      currentProvider: 'openai',
+      favoriteModels: [],
+      provider: 'gone',
+    });
+
+    expect(withStars.activeProvider).toBe(FAVORITES_TAB);
+    expect(withoutStars.activeProvider).toBe('openai');
+  });
+
+  it('falls back to the current provider when Favorites is picked in a list without it', () => {
+    const view = buildListItems(catalog, { currentProvider: 'openai', provider: FAVORITES_TAB });
+
+    expect(view.activeProvider).toBe('openai');
   });
 
   it('ranks a search row first when the provider it picks is starred', () => {

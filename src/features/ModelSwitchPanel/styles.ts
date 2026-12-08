@@ -34,14 +34,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       line-height: 20px;
     }
   `,
-  /** Line between the Favorites tab's recommended rows and the stars. */
-  groupDivider: css`
-    flex: none;
-    height: 1px;
-    margin-block: 4px;
-    margin-inline: 12px;
-    background: ${cssVar.colorBorderSecondary};
-  `,
   list: css`
     position: relative;
     overflow: hidden auto;
