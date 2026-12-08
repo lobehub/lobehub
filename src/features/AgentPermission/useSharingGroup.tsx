@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAgentTransferToMemberAction } from '@/business/client/hooks/useAgentTransferToMemberAction';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   type AgentVisibilityOption,
   useAgentVisibilityControl,
@@ -77,7 +78,7 @@ export const useSharingGroup = (agentId: string): FormGroupItem | undefined => {
     ? {
         avatar: (
           <span {...stylex.props(styles.rowIcon)}>
-            <Icon icon={current === 'private' ? LockIcon : GlobeIcon} size={16} />
+            <Icon icon={current === 'private' ? LockIcon : GlobeIcon} size={ICON_SIZE.md} />
           </span>
         ),
         children: (
@@ -102,7 +103,7 @@ export const useSharingGroup = (agentId: string): FormGroupItem | undefined => {
     ? {
         avatar: (
           <span {...stylex.props(styles.rowIcon)}>
-            <Icon icon={UserRoundPlus} size={16} />
+            <Icon icon={UserRoundPlus} size={ICON_SIZE.md} />
           </span>
         ),
         children: (

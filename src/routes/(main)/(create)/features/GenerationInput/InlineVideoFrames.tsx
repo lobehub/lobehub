@@ -5,6 +5,7 @@ import { ArrowLeftRight } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 
 import UploadCard, { type UploadData } from './UploadCard';
@@ -231,7 +232,7 @@ const InlineVideoFrames = memo<InlineVideoFramesProps>(
               justify={'center'}
               style={{ height: uploadCardSize }}
             >
-              <ArrowLeftRight size={14} />
+              <ArrowLeftRight size={ICON_SIZE.sm} />
             </Flexbox>
 
             <UploadCard

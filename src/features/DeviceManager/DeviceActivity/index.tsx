@@ -22,6 +22,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useOpenCreateAgentModal } from '@/features/AgentIdentityModal/useOpenCreateAgentModal';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import TopicRow, { getTopicChatUrl } from '@/features/HomeInbox/TopicRow';
@@ -125,7 +126,7 @@ export const RunningTopicList = memo<{ deviceId: string }>(({ deviceId }) => {
         <TopicRow
           action={<OpenTopicButton topic={topic} />}
           key={topic.id}
-          leading={<RunningGlyph size={14} />}
+          leading={<RunningGlyph size={ICON_SIZE.xs} />}
           topic={topic}
           trailing={topic.user ? <RunUserAvatar user={topic.user} /> : undefined}
         />
@@ -215,7 +216,7 @@ export const BoundAgentList = memo<BoundAgentListProps>(
           <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
             {canEditAgent && (
               <Button
-                icon={<Icon icon={LinkIcon} size={13} />}
+                icon={<Icon icon={LinkIcon} />}
                 size={'small'}
                 variant={'outline'}
                 onClick={() =>
@@ -232,7 +233,7 @@ export const BoundAgentList = memo<BoundAgentListProps>(
             )}
             {canCreateAgent && (
               <Button
-                icon={<Icon icon={PlusIcon} size={13} />}
+                icon={<Icon icon={PlusIcon} />}
                 size={'small'}
                 variant={'text'}
                 onClick={() =>

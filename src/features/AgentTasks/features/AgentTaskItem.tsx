@@ -4,6 +4,7 @@ import { ArchiveIcon, LockIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useTaskStore } from '@/store/task';
@@ -118,13 +119,13 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
   const privacyBadge =
     task.visibility === 'private' ? (
       <Tooltip title={tChat('createTask.visibility.helperPrivate', { defaultValue: 'Private' })}>
-        <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={14} />
+        <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={ICON_SIZE.xs} />
       </Tooltip>
     ) : null;
 
   const archivedBadge = task.archivedAt ? (
     <Tooltip title={tChat('taskList.archived')}>
-      <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={14} />
+      <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={ICON_SIZE.xs} />
     </Tooltip>
   ) : null;
 

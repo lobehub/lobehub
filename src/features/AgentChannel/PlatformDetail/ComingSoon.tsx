@@ -4,6 +4,7 @@ import { createStaticStyles } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 import type { ChannelPlatformDefinition } from '../const';
@@ -63,7 +64,7 @@ const ComingSoonDetail = memo<ComingSoonDetailProps>(({ platformDef }) => {
   return (
     <main className={styles.main}>
       <div className={styles.placeholder}>
-        {ColorIcon && <ColorIcon size={64} />}
+        {ColorIcon && <ColorIcon size={ICON_DISPLAY_SIZE.xl} />}
         <div className={styles.title}>
           {t('channel.comingSoonTitle', { name: platformDef.name })}
         </div>

@@ -23,6 +23,7 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { createLobehubSkillDetailModal } from '@/features/SkillStore/SkillDetail';
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
@@ -280,7 +281,7 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
       if (typeof icon === 'string') {
         return <Avatar alt={label} avatar={icon} size={16} />;
       }
-      return <Icon fill={cssVar.colorText} icon={icon} size={16} />;
+      return <Icon fill={cssVar.colorText} icon={icon} size={ICON_SIZE.md} />;
     };
 
     const renderStatus = () => {
@@ -464,7 +465,9 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
         const { icon, label } = provider;
         if (typeof icon === 'string')
           return <Avatar alt={label} avatar={icon} size={isPage ? 20 : 18} />;
-        return <Icon fill={cssVar.colorText} icon={icon} size={isPage ? 20 : 18} />;
+        return (
+          <Icon fill={cssVar.colorText} icon={icon} size={isPage ? ICON_SIZE.xl : ICON_SIZE.lg} />
+        );
       };
       return (
         <SkillListRow

@@ -181,7 +181,7 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
                       }}
                     >
                       <DropdownMenuItemIcon>
-                        {isProviderActive ? <Check size={16} /> : null}
+                        {isProviderActive ? <Check size="1em" /> : null}
                       </DropdownMenuItemIcon>
                       <DropdownMenuItemLabel>
                         {/* Dimmed like a restricted model row, still clickable for the upsell. */}

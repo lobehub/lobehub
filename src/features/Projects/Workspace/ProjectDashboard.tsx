@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncError from '@/components/AsyncError';
 import { ArticleSkeleton } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import {
@@ -214,7 +215,7 @@ const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => 
           ) : goals.length === 0 ? (
             <Block padding={24} variant={'outlined'}>
               <Center gap={10}>
-                <Icon icon={TargetIcon} size={24} />
+                <Icon icon={TargetIcon} size={ICON_SIZE.xxl} />
                 <Text type={'secondary'}>{t('overview.goalsEmpty')}</Text>
                 <Button onClick={() => navigate(getProjectGoalsPath(projectReference))}>
                   {t('goals.create')}
@@ -242,7 +243,6 @@ const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => 
                       <Icon
                         color={goal.status === 'achieved' ? cssVar.colorSuccess : undefined}
                         icon={goal.status === 'achieved' ? CheckCircle2Icon : CircleDotIcon}
-                        size={15}
                       />
                       <Text ellipsis weight={500}>
                         {goal.title}
@@ -320,7 +320,7 @@ const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => 
           <SectionTitle count={attentionTasks.length} title={t('overview.needsAttention')} />
           {attentionTasks.length === 0 ? (
             <Flexbox align={'center'} gap={8} paddingBlock={12}>
-              <Icon color={cssVar.colorSuccess} icon={BadgeCheckIcon} size={22} />
+              <Icon color={cssVar.colorSuccess} icon={BadgeCheckIcon} size={ICON_SIZE.xl} />
               <Text fontSize={13} type={'secondary'}>
                 {t('overview.nothingNeedsAttention')}
               </Text>

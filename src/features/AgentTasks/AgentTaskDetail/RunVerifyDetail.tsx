@@ -74,12 +74,8 @@ const RunVerifyDetail = memo<{
         variant={'ghost'}
         onClick={() => setExpanded((open) => !open)}
       >
-        <Flexbox horizontal align={'center'} gap={8}>
-          <Icon
-            color={cssVar.colorTextQuaternary}
-            icon={expanded ? ChevronDown : ChevronRight}
-            size={12}
-          />
+        <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorTextQuaternary} icon={expanded ? ChevronDown : ChevronRight} />
           <Text fontSize={12} type={'secondary'}>
             {t('taskDetail.runVerify.checklist')}
           </Text>
@@ -96,8 +92,8 @@ const RunVerifyDetail = memo<{
 
             return (
               <Flexbox className={styles.check} gap={4} key={result.id}>
-                <Flexbox horizontal align={'center'} gap={8}>
-                  <Icon color={meta.color} icon={meta.icon} size={14} style={{ flex: 'none' }} />
+                <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                  <Icon color={meta.color} icon={meta.icon} style={{ flex: 'none' }} />
                   <Text ellipsis fontSize={13} style={{ flex: 1, minWidth: 0 }}>
                     {result.checkItemTitle}
                   </Text>

@@ -11,6 +11,7 @@ import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
 import ReadOnlyConversationSkeleton from '@/components/Skeleton/Conversation/ReadOnly';
+import { ICON_SIZE } from '@/const/iconSize';
 import { ChatList, ConversationProvider } from '@/features/Conversation';
 import MessageItem from '@/features/Conversation/Messages';
 import NavHeader from '@/features/NavHeader';
@@ -80,7 +81,7 @@ const ChannelRunTopicView = () => {
           <Flexbox horizontal align={'center'} gap={12} style={NUMBER_STYLE}>
             {topic.totalTokens > 0 && (
               <Flexbox horizontal align={'center'} gap={3} title={`${topic.totalTokens} tokens`}>
-                <Icon icon={CoinsIcon} size={12} />
+                <Icon icon={CoinsIcon} size={ICON_SIZE.xs} />
                 <Text fontSize={12} type={'secondary'}>
                   {formatTokenNumber(topic.totalTokens)}
                 </Text>

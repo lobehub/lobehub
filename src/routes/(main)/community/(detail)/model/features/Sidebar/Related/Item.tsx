@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 import { type DiscoverModelItem } from '@/types/discover';
 
@@ -27,7 +28,12 @@ const RelatedItem = memo<DiscoverModelItem>(({ description, identifier, displayN
   const { t } = useTranslation('models');
   return (
     <Block horizontal gap={12} key={identifier} padding={12} variant={'outlined'}>
-      <ModelIcon model={identifier} size={40} style={{ flex: 'none' }} type={'avatar'} />
+      <ModelIcon
+        model={identifier}
+        size={ICON_DISPLAY_SIZE.md}
+        style={{ flex: 'none' }}
+        type={'avatar'}
+      />
       <Flexbox
         flex={1}
         gap={6}

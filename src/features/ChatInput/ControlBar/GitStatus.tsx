@@ -7,6 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import RingLoadingIcon from '@/components/RingLoading';
+import { ICON_SIZE } from '@/const/iconSize';
 import { gitService, isDeviceGitOutdated } from '@/services/git';
 import {
   deviceSelectors,
@@ -452,7 +453,7 @@ const GitStatus = memo<GitStatusProps>(
           onClick={actionsBlocked ? undefined : handlePull}
         >
           <span {...stylex.props(styles.aheadBehindStat)}>
-            {pulling ? <RingLoadingIcon size={10} /> : <Icon icon={ArrowDownIcon} size={10} />}
+            {pulling ? <RingLoadingIcon size="1em" /> : <Icon icon={ArrowDownIcon} />}
             {aheadBehind!.behind}
           </span>
         </div>
@@ -473,7 +474,7 @@ const GitStatus = memo<GitStatusProps>(
           onClick={actionsBlocked ? undefined : handlePush}
         >
           <span {...stylex.props(styles.aheadBehindStat)}>
-            {pushing ? <RingLoadingIcon size={10} /> : <Icon icon={ArrowUpIcon} size={10} />}
+            {pushing ? <RingLoadingIcon size="1em" /> : <Icon icon={ArrowUpIcon} />}
             {aheadBehind!.ahead}
           </span>
         </div>
@@ -483,7 +484,7 @@ const GitStatus = memo<GitStatusProps>(
     const outdatedNode = deviceOutdated && (
       <Tooltip title={t('workingDirectory.deviceOutdated')}>
         <div {...stylex.props(styles.syncTrigger, styles.outdatedStat)}>
-          <Icon icon={TriangleAlertIcon} size={11} />
+          <Icon icon={TriangleAlertIcon} size={ICON_SIZE.xxs} />
         </div>
       </Tooltip>
     );

@@ -5,6 +5,7 @@ import { cx, Divider, Flexbox } from '@lobehub/ui';
 import { type FC, type PropsWithChildren } from 'react';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useIsDark } from '@/hooks/useIsDark';
 
 import AuthFooterLinks from './AuthFooterLinks';
@@ -38,7 +39,7 @@ const AuthContainer: FC<PropsWithChildren> = ({ children }) => {
       >
         <Flexbox horizontal align={'center'} padding={16} width={'100%'}>
           <a aria-label={BRANDING_NAME} href={'/'} style={{ display: 'inline-flex' }}>
-            <ProductLogo size={40} />
+            <ProductLogo size={ICON_DISPLAY_SIZE.md} />
           </a>
         </Flexbox>
         {/*

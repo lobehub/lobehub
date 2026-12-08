@@ -79,7 +79,7 @@ const WarmupCard = memo<WarmupCardProps>(({ candidateCount, domainTitles, warmup
       <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
         <Flexbox gap={2} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} gap={8}>
-            <Icon icon={DnaIcon} size={15} />
+            <Icon icon={DnaIcon} />
             <Text weight={600}>{title}</Text>
           </Flexbox>
           <Text fontSize={12.5} type={'secondary'}>

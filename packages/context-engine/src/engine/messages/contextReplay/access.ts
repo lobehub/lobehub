@@ -104,12 +104,17 @@ export const prepareContextReplay = async (
     ...sourceIds.filter(
       (source) => localTypes.has(source.split(':')[0]) && !localSources.has(source),
     ),
+    // Only the historical read: RevokedDocumentResultFilter replaces that tool result.
+    // Denying it as a `document:` source too made every agent that once read a
+    // since-deleted document reset its history on every later turn, because
+    // `document:` is not withholdable. A bound document still in use is checked
+    // through its own `document:` source by `validateSources`.
     ...(params.revokedDocumentReads ?? []).flatMap((read) =>
       [
         ...read.documentIds,
         ...(read.agentDocumentReadIds ?? []),
         ...(read.unverifiedIds ?? []),
-      ].flatMap((id) => [`document:${id}`, `document-read:${id}`]),
+      ].map((id) => `document-read:${id}`),
     ),
   ]);
   // A withheld read is replaced in its own tool result, in the scope of the agent the replay
@@ -139,14 +144,13 @@ export const prepareContextReplay = async (
   const replaceable = (source: string) => {
     if (compressedReads.has(source)) return false;
     const reads = visibleReads.filter((read) => `document-read:${read.documentId}` === source);
-    // Match the recorded reader, not its filter scope: without member sets every reader
-    // shares the fallback scope, which would hide another member's read as the actor's.
-    return (
-      reads.length > 0 &&
-      reads.every(
-        (read) =>
-          (!!replay.actorId && read.agentId === replay.actorId) || (!actorScope && !read.agentId),
-      )
+    // A read no longer visible (before the history boundary) has nothing left to replace,
+    // so withholding it is enough. Match the recorded reader, not its filter scope: without
+    // member sets every reader shares the fallback scope, which would hide another
+    // member's read as the actor's.
+    return reads.every(
+      (read) =>
+        (!!replay.actorId && read.agentId === replay.actorId) || (!actorScope && !read.agentId),
     );
   };
   const revoked = new Set(

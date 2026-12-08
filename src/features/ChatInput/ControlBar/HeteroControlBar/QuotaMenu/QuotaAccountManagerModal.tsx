@@ -483,7 +483,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
                     className={stylex.props(styles.routing).className}
                     gap={6}
                   >
-                    <Icon icon={ZapIcon} size={14} />
+                    <Icon icon={ZapIcon} />
                     {routeAccount
                       ? t('heteroAgent.claudeQuota.manage.autoRoutingTo', {
                           account: accountName(routeAccount),

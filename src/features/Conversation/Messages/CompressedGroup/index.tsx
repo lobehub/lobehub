@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import StreamingMarkdown from '@/components/StreamingMarkdown';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 import { shinyTextStyles } from '@/styles/loading';
 
 import { dataSelectors, useConversationStore, useConversationStoreApi } from '../../store';
@@ -64,7 +65,8 @@ const styles = stylex.create({
     paddingBlock: '4px',
     paddingInline: '0',
     borderStyle: 'none',
-    fontSize: '14px',
+    // Follow the interface density like the neighbouring step rows (13px in compact).
+    fontSize: densityTokens['--lobe-density-font-size'],
     color: { 'default': cssVar.colorTextDescription, ':hover': cssVar.colorTextSecondary },
     backgroundColor: 'transparent',
     backgroundImage: 'none',
@@ -153,12 +155,12 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
   const tabItems: TabsItem[] = useMemo(
     () => [
       {
-        icon: <Icon icon={Sparkles} size={14} />,
+        icon: <Icon icon={Sparkles} />,
         key: 'summary',
         label: t('compression.summary'),
       },
       {
-        icon: <Icon icon={History} size={14} />,
+        icon: <Icon icon={History} />,
         key: 'history',
         label: t('compression.history'),
       },
@@ -173,7 +175,7 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
     return (
       <Flexbox className={stylex.props(styles.container).className}>
         <div {...stylex.props(styles.statusRow)}>
-          <Icon icon={CompactIcon} size={16} />
+          <Icon icon={CompactIcon} />
           <span className={cx(shinyTextStyles.shinyText)}>
             {t('compression.compacting')}
             {isSlow && ` · ${t('compression.compactingSlow')}`}
@@ -222,7 +224,7 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
             openCompressionSummary({ content, onCancelCompression: handleCancelCompression })
           }
         >
-          <Icon icon={CompactIcon} size={16} />
+          <Icon icon={CompactIcon} />
           <span>{t('compression.compacted')}</span>
         </button>
       </Flexbox>
@@ -262,9 +264,9 @@ const CompressedGroupMessage = memo<CompressedGroupMessageProps>(({ id }) => {
             type={'button'}
             onClick={toggleExpanded}
           >
-            <Icon icon={CompactIcon} size={14} />
+            <Icon icon={CompactIcon} />
             <span>{collapsedLabel}</span>
-            <Icon icon={ChevronDown} size={14} />
+            <Icon icon={ChevronDown} />
           </button>
         </Divider>
       )}

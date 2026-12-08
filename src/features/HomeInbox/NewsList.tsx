@@ -5,6 +5,7 @@ import { lazy, memo, Suspense, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
 import BriefIcon from '@/features/DailyBrief/BriefIcon';
 import BriefPriorityIcon from '@/features/DailyBrief/BriefPriorityIcon';
@@ -175,7 +176,7 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
           <Icon
             color={cssVar.colorTextQuaternary}
             icon={expanded ? ChevronDownIcon : ChevronRightIcon}
-            size={14}
+            size={ICON_SIZE.sm}
           />
         </Flexbox>
       </Button>

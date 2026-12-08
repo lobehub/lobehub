@@ -8,6 +8,8 @@ import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useSearchParams } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { AcceptanceDrawer } from '../../AcceptanceDrawer';
 import { resolveRoundParam } from '../../utils';
 import { useAcceptanceScope } from '../AcceptanceScope';
@@ -132,7 +134,7 @@ const AcceptanceLedgerRail = () => {
           {...stylex.props(styles.toggle)}
           onClick={() => onExpandChange(true)}
         >
-          <Icon icon={PanelRightOpen} size={14} />
+          <Icon icon={PanelRightOpen} size={ICON_SIZE.sm} />
           <span {...stylex.props(styles.chipCount)}>{(data.rounds ?? []).length}</span>
         </button>
       )}

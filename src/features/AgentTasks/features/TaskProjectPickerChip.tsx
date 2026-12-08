@@ -2,6 +2,8 @@ import { Block } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import ProjectSelector from './ProjectSelector';
 import { useTaskChipMetrics } from './taskDensity';
 import TaskProjectValue from './TaskProjectValue';
@@ -24,7 +26,7 @@ const TaskProjectPickerChip = memo<TaskProjectPickerChipProps>(({ onChange, valu
         <TaskProjectValue
           emptyLabel={t('taskProject.label')}
           fontSize={12}
-          iconSize={14}
+          iconSize={ICON_SIZE.xs}
           projectId={value}
           textStyle={CHIP_TEXT_STYLE}
         />

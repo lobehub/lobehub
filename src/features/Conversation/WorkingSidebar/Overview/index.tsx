@@ -364,7 +364,7 @@ const Overview = memo<OverviewProps>(
             value={t('workingPanel.overview.sync.behind', { count: aheadBehind!.behind })}
             trailing={
               pulling ? (
-                <RingLoadingIcon size={12} />
+                <RingLoadingIcon size={'1em'} />
               ) : (
                 <span {...stylex.props(rowStyles.rowAction)}>
                   {t('workingPanel.overview.sync.pull')}
@@ -381,7 +381,7 @@ const Overview = memo<OverviewProps>(
             value={t('workingPanel.overview.sync.ahead', { count: aheadBehind!.ahead })}
             trailing={
               pushing ? (
-                <RingLoadingIcon size={12} />
+                <RingLoadingIcon size={'1em'} />
               ) : (
                 <span {...stylex.props(rowStyles.rowAction)}>
                   {t('workingPanel.overview.sync.push')}
@@ -422,7 +422,7 @@ const Overview = memo<OverviewProps>(
           icon={ClipboardListIcon}
           trailing={
             changesPending ? (
-              <RingLoadingIcon size={12} />
+              <RingLoadingIcon size={'1em'} />
             ) : changeStats.files > 0 ? (
               <>
                 <span {...stylex.props(rowStyles.changeAdditions)}>+{changeStats.additions}</span>

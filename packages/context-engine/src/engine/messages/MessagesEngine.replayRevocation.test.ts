@@ -450,4 +450,53 @@ describe('context replay after source changes', () => {
     expect(rendered).not.toContain('NEW BODY');
     expect(rendered).toContain('"u2"');
   });
+  it('keeps the history when an agent document read in an earlier turn was deleted since', async () => {
+    // Production: an agent whose document was soft-deleted weeks ago reset its history
+    // on every later turn, because the deleted read was also denied as a `document:`
+    // source, which is not withholdable. The read alone must be withheld.
+    const read = {
+      apiName: 'readDocument',
+      arguments: '{"id":"binding-gone"}',
+      id: 'call_doc',
+      identifier: 'lobe-agent-documents',
+      type: 'builtin',
+    };
+    const messages = [
+      user('u1'),
+      { id: 'a-read', agentId: 'agt_1', content: '', role: 'assistant', tools: [read] },
+      {
+        id: 't-read',
+        agentId: 'agt_1',
+        content: 'DELETED DOC BODY',
+        plugin: read,
+        role: 'tool',
+        tool_call_id: 'call_doc',
+      },
+      { id: 'a-reply', content: 'Dear Customer, EARLIER REPLY', role: 'assistant' },
+      user('u2'),
+    ] as unknown as UIChatMessage[];
+    const result = await run({
+      contextReplay: { actorId: 'agt_1', invocationId: 'a3', validateSources: async () => [] },
+      messages,
+      revokedDocumentReads: [{ documentIds: ['binding-gone'] }],
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).toContain('"u1"');
+    expect(rendered).toContain('EARLIER REPLY');
+    expect(rendered).toContain('"u2"');
+    expect(rendered).not.toContain('DELETED DOC BODY');
+    expect(result.metadata.contextReplaySnapshot?.historyStartId).toBeUndefined();
+  });
+
+  it('keeps the history when a deleted document has no read left in the visible history', async () => {
+    const result = await run({
+      contextReplay: { actorId: 'agt_1', invocationId: 'a3', validateSources: async () => [] },
+      messages: [user('u1'), assistant(), user('u2')],
+      revokedDocumentReads: [{ documentIds: ['binding-gone'] }],
+    });
+    const rendered = JSON.stringify(result.messages);
+    expect(rendered).toContain('"u1"');
+    expect(rendered).toContain('EARLIER ANSWER');
+    expect(result.metadata.contextReplaySnapshot?.historyStartId).toBeUndefined();
+  });
 });
