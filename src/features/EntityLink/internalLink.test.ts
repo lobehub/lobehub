@@ -175,6 +175,42 @@ describe('parseInternalLink', () => {
     });
   });
 
+  it('parses artboard page links, workspace-prefixed or not', () => {
+    expect(parseInternalLink('https://app.lobehub.com/resource/artboards/art_1')).toEqual({
+      artboardId: 'art_1',
+      pathname: '/resource/artboards/art_1',
+      type: 'artboard',
+    });
+    expect(
+      parseInternalLink(
+        'https://app.lobehub.com/lobehub/resource/artboards/art_2',
+        'https://app.lobehub.com',
+        ['lobehub'],
+        'lobehub',
+      ),
+    ).toEqual({ artboardId: 'art_2', pathname: '/resource/artboards/art_2', type: 'artboard' });
+    expect(
+      parseInternalLink('/lobe-team/resource/artboards/art_3', undefined, ['lobe-team']),
+    ).toEqual({
+      artboardId: 'art_3',
+      pathname: '/lobe-team/resource/artboards/art_3',
+      type: 'artboard',
+      workspaceSlug: 'lobe-team',
+    });
+  });
+
+  it('keeps other resource pages as SPA routes', () => {
+    expect(parseInternalLink('/resource/artboards')).toEqual({
+      pathname: '/resource/artboards',
+      type: 'route',
+    });
+    expect(parseInternalLink('/lobe-team/resource/library', undefined, ['lobe-team'])).toEqual({
+      pathname: '/lobe-team/resource/library',
+      type: 'route',
+      workspaceSlug: 'lobe-team',
+    });
+  });
+
   it('preserves workspace context for workspace-prefixed SPA routes', () => {
     expect(parseInternalLink('/lobe-team/tasks', undefined, ['lobe-team'])).toEqual({
       pathname: '/lobe-team/tasks',
