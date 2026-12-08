@@ -46,13 +46,15 @@ const styles = stylex.create({
     backgroundImage: { 'default': null, ':hover': 'none' },
   },
   /* Closes the row, so the mark lines up down the menu against the edge; a
-     picked row's check sits just before it rather than after it. */
+     picked row's check sits just before it rather than after it. The extra
+     start padding keeps it clear of a long title that runs up to it. */
   trailing: {
     display: 'flex',
     flex: 'none',
     gap: '8px',
     alignItems: 'center',
     marginInlineStart: 'auto',
+    paddingInlineStart: '8px',
   },
   optionActive: {
     backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillTertiary },
