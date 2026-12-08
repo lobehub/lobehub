@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { ContextReplaySnapshot } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,6 +25,20 @@ const createFakeRedis = () => {
     ttls,
     values,
     expire,
+    /** Runs the verified-renewal script: renew a key only while its SHA-1 matches. */
+    eval: vi.fn(async (_script: string, count: number, ...args: (string | number)[]) => {
+      const keys = args.slice(0, count) as string[];
+      const [seconds, ...hashes] = args.slice(count);
+      return Promise.all(
+        keys.map(async (key, index) => {
+          const value = values.get(key);
+          if (value === undefined) return 0;
+          if (createHash('sha1').update(value).digest('hex') !== hashes[index]) return -1;
+          await expire(key, Number(seconds));
+          return 1;
+        }),
+      );
+    }),
     get: vi.fn(async (key: string) => values.get(key) ?? null),
     mget: vi.fn(async (...keys: string[]) => keys.map((key) => values.get(key) ?? null)),
     pipeline: () => {
@@ -139,16 +155,12 @@ describe('redisService.contextReplay', () => {
 
   it('caches a download only after its renewal confirms the key', async () => {
     seed('user-1', snapshot('msg-1', 'kept'));
-    const pipeline = redis.pipeline;
-    redis.pipeline = () => ({
-      ...pipeline(),
-      exec: async () => {
-        throw new Error('x');
-      },
-    });
+    redis.eval.mockRejectedValueOnce(new Error('x'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await redisService.contextReplay.getMany('user-1', ['msg-1']);
-    redis.pipeline = pipeline;
+    expect([...redis.ttls.values()]).toEqual([CONTEXT_REPLAY_TTL_SECONDS]);
+    warn.mockRestore();
     await redisService.contextReplay.getMany('user-1', ['msg-1']);
     await redisService.contextReplay.getMany('user-1', ['msg-1']);
 
@@ -202,18 +214,18 @@ describe('redisService.contextReplay', () => {
     expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
   });
 
-  it('does not renew a cached snapshot whose confirmed TTL ran out during the read', async () => {
+  it('stops serving a cached snapshot whose key Redis evicted and another worker recreated', async () => {
     vi.useFakeTimers();
-    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'old'));
-    vi.advanceTimersByTime(CONTEXT_REPLAY_TTL_SECONDS * 1000 - 1000);
-    redis.mget.mockImplementationOnce(async (...keys: string[]) => {
-      vi.advanceTimersByTime(2000);
-      return keys.map(() => null);
-    });
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'evicted'));
+    vi.advanceTimersByTime(10 * 60 * 1000);
+    redis.values.clear();
+    seed('user-1', snapshot('msg-1', 'replacement'));
 
-    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1', 'msg-2']);
+    const first = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    const second = await redisService.contextReplay.getMany('user-1', ['msg-1']);
 
-    expect(snapshots).toEqual({});
+    expect(first.snapshots).toEqual({});
+    expect(second.snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
   });
 
   it('hands every read its own copy of a cached snapshot', async () => {

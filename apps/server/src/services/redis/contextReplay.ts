@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { ContextReplaySnapshot } from '@lobechat/types';
 
 import { getRedisConfig } from '@/envs/redis';
@@ -64,6 +66,29 @@ const forget = (key: string) => {
   memory.delete(key);
   memoryChars -= entry.value.length;
 };
+
+const sha1 = (value: string) => createHash('sha1').update(value).digest('hex');
+
+/**
+ * Renews each key only while it still holds the value this process has, compared by a SHA-1
+ * Redis computes, so a key evicted early and recreated with another worker's snapshot is not
+ * mistaken for this copy. `EXPIRE` alone confirms only that some value exists. Returns per key
+ * 1 (renewed), 0 (gone), or -1 (holds another value).
+ * KEYS: snapshot keys. ARGV[1]: TTL seconds; ARGV[i + 1]: SHA-1 of the value expected in KEYS[i].
+ */
+const RENEW_IF_SAME_SCRIPT = `local result = {}
+for i, key in ipairs(KEYS) do
+  local value = redis.call('GET', key)
+  if not value then
+    result[i] = 0
+  elseif redis.sha1hex(value) ~= ARGV[i + 1] then
+    result[i] = -1
+  else
+    redis.call('EXPIRE', key, ARGV[1])
+    result[i] = 1
+  end
+end
+return result`;
 
 const remember = (key: string, value: string, confirmed: boolean, renewedAt = Date.now()) => {
   forget(key);
@@ -194,32 +219,40 @@ export const contextReplay = {
         return { snapshots, storeFailed: true };
       }
       if (renew.length) {
-        const pipeline = redis.pipeline();
-        for (const id of renew) pipeline.expire(keyOf(userId, id), CONTEXT_REPLAY_TTL_SECONDS);
-        // A failed renewal caches nothing new; cached entries stay valid until their own TTL ends.
+        const keys = renew.map((id) => keyOf(userId, id));
+        const values = renew.map(
+          (id, index) => downloaded.get(id) ?? memory.get(keys[index])!.value,
+        );
+        // Stamped before sending, so the entry never outlives the TTL Redis starts counting later.
         const sentAt = Date.now();
-        const results = await pipeline.exec().catch(() => null);
-        renew.forEach((id, index) => {
-          const [error, renewed] = results?.[index] ?? [null, undefined];
-          if (error || renewed === undefined) return;
-          const key = keyOf(userId, id);
-          if (renewed === 1) {
-            const value = downloaded.get(id);
-            const entry = memory.get(key);
-            if (value !== undefined) remember(key, value, true, sentAt);
-            // `EXPIRE` confirms only that some value exists. Past the confirmed TTL the key may
-            // already hold a replacement, so this copy is no longer known to match it.
-            else if (entry && sentAt - entry.renewedAt < TTL_MS) entry.renewedAt = sentAt;
-            else {
-              forget(key);
-              delete snapshots[id];
+        const results = await redis
+          .eval<number[]>(
+            RENEW_IF_SAME_SCRIPT,
+            keys.length,
+            ...keys,
+            CONTEXT_REPLAY_TTL_SECONDS,
+            ...values.map(sha1),
+          )
+          .catch(async (error) => {
+            // Without the script, keep the keys alive as before but confirm nothing: cached entries
+            // stay valid until their own TTL ends, and downloads are read again next time.
+            console.warn('[contextReplay] verified renewal failed:', error);
+            const pipeline = redis.pipeline();
+            for (const key of keys) pipeline.expire(key, CONTEXT_REPLAY_TTL_SECONDS);
+            await pipeline.exec().catch(() => undefined);
+            return null;
+          });
+        if (results)
+          renew.forEach((id, index) => {
+            const key = keys[index];
+            if (results[index] === 1) {
+              remember(key, values[index], true, sentAt);
+              return;
             }
-            return;
-          }
-          // The key is gone: a replacement may follow, so neither keep nor serve this copy.
-          forget(key);
-          delete snapshots[id];
-        });
+            // The key is gone or holds another worker's snapshot: neither keep nor serve this copy.
+            forget(key);
+            delete snapshots[id];
+          });
       }
       return { snapshots, storeFailed: false };
     }
