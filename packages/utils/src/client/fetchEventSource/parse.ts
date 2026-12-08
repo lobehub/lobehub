@@ -127,6 +127,9 @@ export function getMessages(
   onMessage?: (msg: EventSourceMessage) => void,
 ) {
   let message = newMessage();
+  // A block is a message when it carried a `data` field, even an empty one:
+  // https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation
+  let hasData = false;
   const decoder = new TextDecoder();
 
   // return a function that can process each incoming line buffer:
@@ -135,8 +138,9 @@ export function getMessages(
       // empty line denotes end of message. A block without a `data` field is
       // not dispatched (comments and keepalives land here); dispatching it as
       // an empty message made every consumer parse `''` as a malformed chunk.
-      if (message.data !== '') onMessage?.(message);
+      if (hasData) onMessage?.(message);
       message = newMessage();
+      hasData = false;
     } else if (fieldLength > 0) {
       // exclude comments and lines with no values
       // line is of format "<field>:<value>" or "<field>: <value>"
@@ -147,6 +151,7 @@ export function getMessages(
 
       switch (field) {
         case 'data':
+          hasData = true;
           // if this message already has data, append the new value to the old.
           // otherwise, just set to the new value:
           message.data = message.data ? message.data + '\n' + value : value; // otherwise,

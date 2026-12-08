@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 
 import { fetchSSE } from '../fetchSSE';
 
-it.each(['', ': keep-alive\n\n', '\n', 'id: 42\n\n'])(
+it.each(['', ': keep-alive\n\n', '\n', 'id: 42\n\n', 'data:\n\n'])(
   'accepts valid SSE prefix %j',
   async (prefix) => {
     const onErrorHandle = vi.fn();

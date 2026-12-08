@@ -37,6 +37,12 @@ describe('getMessages', () => {
     expect(messages.map((message) => message.data)).toEqual(['"a"', '"b"']);
   });
 
+  it('dispatches a block whose data field is present and empty', async () => {
+    const messages = await collect('data:\n\ndata: "b"\n\n');
+
+    expect(messages.map((message) => message.data)).toEqual(['', '"b"']);
+  });
+
   it('does not dispatch a block that carries only id and a comment', async () => {
     const onMessage = vi.fn();
     const onLine = getMessages(vi.fn(), onMessage);
