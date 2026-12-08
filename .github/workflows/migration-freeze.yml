@@ -1,0 +1,81 @@
+name: Migration Freeze
+
+# Temporary freeze while LobeHub Cloud moves from Vercel + Neon to AWS: Cloud runs this
+# repository's SQL migrations (and the FTS capture trigger DDL) against its main database on
+# every deploy, so any change to those paths is blocked until the move is done.
+#
+# The check only compares paths, never file contents. It is meant to be a required check, so
+# it must report on every PR: no `paths:` filter (a skipped workflow never reports, leaving the
+# required check stuck at "Expected"). `edited` re-runs it when a PR is retargeted to canary.
+# Plain `pull_request` keeps fork PRs read-only; nothing from the PR is executed.
+on:
+  pull_request:
+    branches:
+      - canary
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  migration-freeze:
+    name: Migration Freeze
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # GitHub's test merge commit (refs/pull/N/merge): first parent is the canary tip, second
+      # parent is the PR head. Depth 2 covers both; the diff needs trees only, not blobs.
+      - name: Checkout PR merge commit
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: .github/workflows
+
+      - name: Check frozen paths
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Fail closed: without a merge commit the diff below would not be the PR's changes.
+          if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+            echo "::error::Expected the PR test merge commit (two parents), got $(git rev-parse HEAD)."
+            exit 1
+          fi
+
+          # Frozen paths (extended regex, whole path):
+          # - SQL migrations, meta/_journal.json and snapshots;
+          # - the drizzle-kit config that generates them (repository root only);
+          # - the FTS capture trigger DDL that Cloud installs on every deploy.
+          frozen='^(packages/database/migrations/.+|drizzle\.config\.ts|packages/database/src/repositories/ftsSearchSyncOutbox/captureInfrastructure\.ts)$'
+
+          # What the PR brings into canary. --no-renames lists both sides of a rename; -z keeps
+          # unusual file names intact. Written to a file first so a git failure stops the step.
+          changes="$(mktemp)"
+          git -c core.quotePath=false diff --name-only --no-renames -z 'HEAD^1' HEAD > "$changes"
+
+          hits=()
+          while IFS= read -r -d '' file; do
+            if [[ "$file" =~ $frozen ]]; then
+              hits+=("$file")
+            fi
+          done < "$changes"
+
+          if ((${#hits[@]} > 0)); then
+            message='迁移冻结中（Vercel + Neon → AWS），暂不接受新增 Cron / SQL migration，如需请联系 Bryan'
+            echo "::error::${message}"
+            echo "${message}"
+            echo '命中的文件：'
+            printf '  %s\n' "${hits[@]}"
+            {
+              echo "### ${message}"
+              echo
+              echo '命中的文件：'
+              echo
+              printf -- "- \`%s\`\n" "${hits[@]}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          echo '迁移冻结检查通过：没有改到冻结路径。'
