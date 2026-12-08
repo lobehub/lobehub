@@ -1,8 +1,10 @@
 import type { ContextReplaySnapshot } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RedisKeys } from '@/server/modules/Redis';
+
 import { CONTEXT_REPLAY_TTL_SECONDS } from './contextReplay';
-import { redisService } from './index';
+import type { redisService as RedisService } from './index';
 
 const getRedisServiceClient = vi.hoisted(() => vi.fn());
 vi.mock('./client', () => ({ getRedisServiceClient }));
@@ -53,11 +55,23 @@ const snapshot = (invocationId: string, content: string): ContextReplaySnapshot 
 
 describe('redisService.contextReplay', () => {
   let redis: ReturnType<typeof createFakeRedis>;
+  let redisService: typeof RedisService;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     redis = createFakeRedis();
     getRedisServiceClient.mockResolvedValue(redis);
+    // The process cache lives at module scope; each test starts with an empty one.
+    vi.resetModules();
+    ({ redisService } = await import('./index'));
   });
+
+  /** A snapshot another instance committed: in Redis, not in this process. */
+  const seed = (userId: string, value: ContextReplaySnapshot) =>
+    redis.values.set(
+      RedisKeys.contextReplay.snapshot(userId, value.invocationId),
+      JSON.stringify({ ...value, createdBy: userId }),
+    );
+  const mgetKeys = () => redis.mget.mock.calls.flat();
 
   afterEach(() => {
     vi.useRealTimers();
@@ -87,13 +101,55 @@ describe('redisService.contextReplay', () => {
     expect(read['msg-1'].changes[0].messages[0].content).toBe('mine');
   });
 
-  it('renews the expiry of the snapshots a call reads', async () => {
-    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'kept'));
-    redis.ttls.clear();
+  it('renews the expiry of the snapshots a call downloads', async () => {
+    seed('user-1', snapshot('msg-1', 'kept'));
 
     await redisService.contextReplay.getMany('user-1', ['msg-1', 'msg-missing']);
 
     expect([...redis.ttls.values()]).toEqual([CONTEXT_REPLAY_TTL_SECONDS]);
+  });
+
+  it('downloads only the snapshots this process does not hold yet', async () => {
+    seed('user-1', snapshot('msg-1', 'earlier turn'));
+    await redisService.contextReplay.getMany('user-1', ['msg-1', 'msg-2']);
+    await redisService.contextReplay.commit('user-1', snapshot('msg-2', 'this step'));
+    redis.mget.mockClear();
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', [
+      'msg-1',
+      'msg-2',
+      'msg-3',
+    ]);
+
+    expect(mgetKeys()).toEqual([RedisKeys.contextReplay.snapshot('user-1', 'msg-3')]);
+    expect(Object.keys(snapshots)).toEqual(['msg-1', 'msg-2']);
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('earlier turn');
+  });
+
+  it('hands every read its own copy of a cached snapshot', async () => {
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'original'));
+
+    const first = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    first.snapshots['msg-1'].changes[0].messages[0].content = 'mutated';
+    const second = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(second.snapshots['msg-1'].changes[0].messages[0].content).toBe('original');
+  });
+
+  it('renews a cached snapshot only once its last renewal is ten minutes old', async () => {
+    vi.useFakeTimers();
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'kept'));
+    redis.expire.mockClear();
+
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    expect(redis.expire).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(10 * 60 * 1000);
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(redis.expire).toHaveBeenCalledTimes(1);
+    expect(redis.mget).not.toHaveBeenCalled();
   });
 
   it('falls back to process memory that expires when Redis is unavailable', async () => {
@@ -117,7 +173,7 @@ describe('redisService.contextReplay', () => {
     ).rejects.toThrow('another invocation');
   });
   it('retries a failed read once before falling back to process memory', async () => {
-    await redisService.contextReplay.commit('user-1', snapshot('msg-retry', 'committed'));
+    seed('user-1', snapshot('msg-retry', 'committed'));
     redis.mget.mockRejectedValueOnce(new Error('connection reset'));
 
     const read = await redisService.contextReplay.getMany('user-1', ['msg-retry']);
@@ -137,6 +193,18 @@ describe('redisService.contextReplay', () => {
 
     expect(read).toEqual({ snapshots: {}, storeFailed: true });
     expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('keeps cached snapshots but reports the failure when the rest cannot be downloaded', async () => {
+    await redisService.contextReplay.commit('user-1', snapshot('msg-cached', 'cached'));
+    redis.mget.mockRejectedValue(new Error('down'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const read = await redisService.contextReplay.getMany('user-1', ['msg-cached', 'msg-new']);
+
+    expect(Object.keys(read.snapshots)).toEqual(['msg-cached']);
+    expect(read.storeFailed).toBe(true);
     warn.mockRestore();
   });
 
