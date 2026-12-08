@@ -209,6 +209,7 @@ export default {
   'ModelSelect.staleModel.restricted.tag': 'Restricted',
   'ModelSelect.staleModel.restricted.tooltip':
     'This model is above the model tier your workspace admin allows you. Please choose another model.',
+  'ModelSwitchPanel.addFavorite': 'Add to Favorites',
   'ModelSwitchPanel.detail.abilities': 'Abilities',
   'ModelSwitchPanel.detail.abilities.audio': 'Audio',
   'ModelSwitchPanel.detail.abilities.files': 'Files',
@@ -289,6 +290,10 @@ export default {
   'ModelSwitchPanel.detail.rating.modal.title': 'Model benchmarks',
   'ModelSwitchPanel.detail.releasedAt': 'Released {{date}}',
   'ModelSwitchPanel.emptyProvider': 'No enabled providers. Please go to settings to enable one.',
+  'ModelSwitchPanel.favorites': 'Favorites',
+  'ModelSwitchPanel.favoriteSaveFailed': 'Could not save your favorite. Please try again.',
+  'ModelSwitchPanel.favoritesEmpty':
+    'No favorites yet. Click the star next to a model to add it here.',
   'ModelSwitchPanel.free': 'Free',
   'ModelSwitchPanel.meta.price': 'Relative price {{multiplier}}× (1× = $1 per 1M input tokens)',
   'ModelSwitchPanel.meta.price.credits':
@@ -298,6 +303,7 @@ export default {
   'ModelSwitchPanel.manageProvider': 'Manage provider',
   'ModelSwitchPanel.provider': 'Provider',
   'ModelSwitchPanel.providerRail': 'Model providers',
+  'ModelSwitchPanel.removeFavorite': 'Remove from Favorites',
   'ModelSwitchPanel.searchPlaceholder': 'Search models...',
   'ModelSwitchPanel.title': 'Model',
   'ModelSwitchPanel.useModelFrom': 'Use this model from:',
