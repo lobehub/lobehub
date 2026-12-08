@@ -11,6 +11,7 @@ on:
       - 'packages/database/migrations/**'
       - 'drizzle.config.ts'
       - 'packages/database/src/repositories/ftsSearchSyncOutbox/captureInfrastructure.ts'
+      - 'packages/database/src/utils/searchableText.ts'
 
 permissions: {}
 
