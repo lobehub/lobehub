@@ -138,7 +138,7 @@ const ReviewerApprovalBar = memo(() => {
           <Button
             loading={pending}
             style={{ alignSelf: 'flex-end' }}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void approve()}
           >
             {mine ? t('acceptance.comments.approveAgain') : t('acceptance.comments.approve')}

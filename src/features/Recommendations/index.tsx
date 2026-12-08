@@ -87,7 +87,7 @@ const Recommendations = memo<RecommendationsProps>(({ variant = 'default' }) => 
       icon={<RefreshCw className={isRefreshing ? styles.refreshSpin : undefined} size={12} />}
       size={'small'}
       title={tCommon('taskTemplate.action.refresh.button')}
-      type={'text'}
+      variant={'ghost'}
       onClick={handleRefresh}
     />
   );
@@ -141,7 +141,7 @@ const Recommendations = memo<RecommendationsProps>(({ variant = 'default' }) => 
           <Button
             icon={<RefreshCw size={12} />}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={taskTemplatesState.onRefresh}
           >
             {tCommon('taskTemplate.action.refresh.button')}

@@ -395,7 +395,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                   <Button
                     className={styles.generationActions}
                     size={'small'}
-                    type={'fill'}
+                    variant={'secondary'}
                     onClick={() => void cancelAgentArtworkGeneration(agentId)}
                   >
                     {t('settingAgent.artwork.cancel')}
@@ -527,7 +527,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                     </Center>
                     <Button
                       icon={WandSparkles}
-                      type={'primary'}
+                      variant={'primary'}
                       onClick={() => openAgentArtworkStudio(agentId)}
                     >
                       {t('settingAgent.artwork.studio.openAction')}

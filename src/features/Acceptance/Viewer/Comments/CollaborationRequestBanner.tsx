@@ -152,7 +152,7 @@ const CollaborationRequestBanner = () => {
           {t('acceptance.access.withdraw')}
         </Button>
       ) : (
-        <Button size={'small'} type={'primary'} onClick={request}>
+        <Button size={'small'} variant={'primary'} onClick={request}>
           {note ? t('acceptance.access.requestAgain') : t('acceptance.access.request')}
         </Button>
       )}

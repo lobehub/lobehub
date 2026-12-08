@@ -185,7 +185,7 @@ const InstallButton = memo<{ identifier?: string; name?: string }>(({ identifier
       loading={installing}
       size={'middle'}
       style={{ borderRadius: 999, fontWeight: 600, paddingInline: 18 }}
-      type={'primary'}
+      variant={'primary'}
       onClick={handleInstall}
     >
       {t('store.actions.install')}
@@ -294,7 +294,7 @@ const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
             style={{
               fontSize: mobile ? 22 : 28,
               fontWeight: 650,
-              lineHeight: 1.12,
+              lineHeight: 1.3,
               margin: 0,
             }}
           >

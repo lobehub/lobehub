@@ -52,10 +52,10 @@ export const DecisionActions = ({
     if (state !== 'settled') return null;
     return (
       <Flexbox horizontal gap={8} {...stylex.props(styles.actions)}>
-        <ActionButton disabled title={readOnlyReason} type={'text'}>
+        <ActionButton disabled title={readOnlyReason} variant={'ghost'}>
           {t('acceptance.bar.rejectComment')}
         </ActionButton>
-        <ActionButton disabled title={readOnlyReason} type={'fill'}>
+        <ActionButton disabled title={readOnlyReason} variant={'secondary'}>
           {t('acceptance.actions.accept')}
         </ActionButton>
       </Flexbox>
@@ -66,10 +66,10 @@ export const DecisionActions = ({
     if (state !== 'settled') return null;
     return (
       <Flexbox horizontal gap={8} {...stylex.props(styles.actions)}>
-        <ActionButton disabled={pending} type={'fill'} onClick={onRejectComment}>
+        <ActionButton disabled={pending} variant={'secondary'} onClick={onRejectComment}>
           {t('acceptance.bar.rejectComment')}
         </ActionButton>
-        <ActionButton disabled title={rejectOnlyReason} type={'fill'}>
+        <ActionButton disabled title={rejectOnlyReason} variant={'secondary'}>
           {t('acceptance.actions.accept')}
         </ActionButton>
       </Flexbox>
@@ -84,7 +84,7 @@ export const DecisionActions = ({
           still hand the prompt to another agent. Embedded, the composer beside
           the bar already receives the draft. */}
       {state === 'live' && hasFeedback && !embedded && (
-        <ActionButton disabled={pending} type={'fill'} onClick={onCopyReview}>
+        <ActionButton disabled={pending} variant={'secondary'} onClick={onCopyReview}>
           {t('acceptance.bar.copyReview')}
         </ActionButton>
       )}
@@ -95,7 +95,7 @@ export const DecisionActions = ({
             <ActionButton
               disabled={pending}
               icon={<Icon icon={MessageSquarePlus} />}
-              type={'fill'}
+              variant={'secondary'}
               onClick={onAddComment}
             >
               {t('acceptance.bar.addComment')}
@@ -104,7 +104,7 @@ export const DecisionActions = ({
               <ActionButton
                 disabled={pending}
                 loading={embedded && rerunPending}
-                type={'primary'}
+                variant={'primary'}
                 onClick={embedded ? onRerun : onCopyReview}
               >
                 {t(embedded ? 'acceptance.bar.rerun' : 'acceptance.bar.copyReview')}
@@ -113,12 +113,12 @@ export const DecisionActions = ({
           </>
         ) : (
           <>
-            <ActionButton disabled={pending} type={'text'} onClick={onRejectComment}>
+            <ActionButton disabled={pending} variant={'ghost'} onClick={onRejectComment}>
               {t('acceptance.bar.rejectComment')}
             </ActionButton>
             <ActionButton
               disabled={pending}
-              type={allConfirmed ? 'primary' : 'fill'}
+              variant={allConfirmed ? 'primary' : 'secondary'}
               onClick={onAccept}
             >
               {t('acceptance.actions.accept')}

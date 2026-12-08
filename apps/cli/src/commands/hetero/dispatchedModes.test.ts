@@ -9,4 +9,10 @@ describe('dispatchedModeSpawnOptions', () => {
     expect(dispatchedModeSpawnOptions('claude-code', resolved)).toEqual({ permissionMode: 'plan' });
     expect(dispatchedModeSpawnOptions('cursor', resolved)).toEqual({});
   });
+
+  it('appends the system prompt for Claude Code only', () => {
+    const resolved = { systemPrompt: 'Answer in Chinese.' };
+    expect(dispatchedModeSpawnOptions('claude-code', resolved)).toEqual(resolved);
+    expect(dispatchedModeSpawnOptions('codex', resolved)).toEqual({});
+  });
 });

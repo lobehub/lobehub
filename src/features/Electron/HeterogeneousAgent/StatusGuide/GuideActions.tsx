@@ -37,7 +37,7 @@ const GuideActions = ({
         <Button
           icon={<RotateCcw size={14} />}
           size="small"
-          type={retryPrimary ? 'primary' : undefined}
+          variant={retryPrimary ? 'primary' : 'outline'}
           onClick={onRetry}
         >
           {retryLabel}
@@ -52,7 +52,7 @@ const GuideActions = ({
         <Button
           icon={<ExternalLink size={14} />}
           size="small"
-          type="primary"
+          variant={retryPrimary ? 'outline' : 'primary'}
           onClick={() => {
             const openLink = isDesktop
               ? electronSystemService.openExternalLink(docsUrl)

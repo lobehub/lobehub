@@ -1,6 +1,7 @@
 import type {
   ExecAgentClientIds,
   ExecAgentResult,
+  FollowUpBehavior,
   UIChatMessage,
   UserInterventionConfig,
 } from '@lobechat/types';
@@ -187,8 +188,15 @@ class ShareChatService {
   /**
    * The visitor counterpart of `aiAgentService.setQueuedMessages`.
    */
-  async setQueuedMessages(shareId: string, topicId: string, operationId: string, pending: boolean) {
+  async setQueuedMessages(
+    shareId: string,
+    topicId: string,
+    operationId: string,
+    pending: boolean,
+    options?: { followUpMode?: FollowUpBehavior },
+  ) {
     return await lambdaClient.shareChat.setQueuedMessages.mutate({
+      ...(options?.followUpMode && { followUpMode: options.followUpMode }),
       operationId,
       pending,
       shareId,

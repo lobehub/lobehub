@@ -106,7 +106,11 @@ describe('GatewayConnectionService system_info_request', () => {
           success: true,
           // The Plan switch capability passes through; one this build does not know does not.
           systemInfo: expect.objectContaining({
-            supportedAgentRuntimes: ['codex-app-server-v1', 'codex-collaboration-mode-v1'],
+            supportedAgentRuntimes: [
+              'codex-app-server-v1',
+              'codex-collaboration-mode-v1',
+              'codex-account-routing-v1',
+            ],
           }),
         },
       }),
@@ -145,7 +149,9 @@ describe('GatewayConnectionService system_info_request', () => {
         requestId: 'third',
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: ['codex-app-server-v1'] }),
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: ['codex-app-server-v1', 'codex-account-routing-v1'],
+          }),
         },
       }),
     );
@@ -215,7 +221,10 @@ describe('GatewayConnectionService system_info_request', () => {
         requestId: 'second',
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: [] }),
+          // Only the desktop's own Codex account routing is left.
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: ['codex-account-routing-v1'],
+          }),
         },
       }),
     );
@@ -236,7 +245,10 @@ describe('GatewayConnectionService system_info_request', () => {
       expect.objectContaining({
         result: {
           success: true,
-          systemInfo: expect.objectContaining({ supportedAgentRuntimes: [] }),
+          // Only the desktop's own Codex account routing is left.
+          systemInfo: expect.objectContaining({
+            supportedAgentRuntimes: ['codex-account-routing-v1'],
+          }),
         },
       }),
     );

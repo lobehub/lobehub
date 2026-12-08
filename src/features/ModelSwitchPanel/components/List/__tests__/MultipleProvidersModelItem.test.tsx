@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type * as ModelSelectModule from '@/components/ModelSelect';
@@ -97,11 +97,13 @@ vi.mock('@/components/ModelSelect', () => ({
   ModelItemRender: ({
     displayName,
     proBadgeLabel,
+    style,
   }: {
     displayName: string;
     proBadgeLabel?: string;
+    style?: CSSProperties;
   }) => (
-    <div>
+    <div data-testid="model-item" style={style}>
       {displayName}
       {proBadgeLabel && <span data-testid="model-pro-badge">{proBadgeLabel}</span>}
     </div>
@@ -211,6 +213,35 @@ describe('MultipleProvidersModelItem', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onModelChange).not.toHaveBeenCalled();
     expect(screen.getByTestId('model-pro-badge')).toHaveTextContent('pro');
+  });
+
+  it.each([
+    { name: 'every provider is restricted', restrictedProviders: ['lobehub', 'anthropic'] },
+    { name: 'another provider is available', restrictedProviders: ['lobehub'] },
+  ])('dims the row content only when $name', ({ restrictedProviders }) => {
+    render(
+      <MultipleProvidersModelItem
+        activeKey=""
+        getRestrictedLabel={() => 'plus'}
+        isModelRestricted={(_, providerId) => restrictedProviders.includes(providerId)}
+        newLabel="new"
+        data={{
+          displayName: 'Claude Opus 4.7',
+          model: { abilities: {}, displayName: 'Claude Opus 4.7', id: 'claude-opus-4-7' } as any,
+          providers: [
+            { id: 'lobehub', name: 'LobeHub' },
+            { id: 'anthropic', name: 'Anthropic' },
+          ],
+        }}
+        onClose={vi.fn()}
+        onModelChange={vi.fn()}
+      />,
+    );
+
+    const dimmed = restrictedProviders.length === 2;
+    expect(screen.getByTestId('model-item').style.opacity).toBe(dimmed ? '0.5' : '');
+    // Still clickable for the upsell: a restricted row is never marked inert.
+    expect(screen.getByTestId('row-trigger')).not.toHaveAttribute('aria-disabled');
   });
 
   it('should only change the model when the before-select guard approves', async () => {

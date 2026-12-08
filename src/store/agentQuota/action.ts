@@ -1,5 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import type { ClaudeCodeLocalAccount } from '@lobechat/electron-client-ipc';
+import type { AccountPoolProvider } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 import { type SWRResponse } from 'swr';
 import { type StateCreator } from 'zustand';
@@ -33,6 +34,10 @@ import {
   type QuotaLatestReading,
   quotaPanelResource,
   type QuotaPanelSnapshot,
+  type QuotaPool,
+  quotaPoolsResource,
+  type QuotaPoolStatus,
+  quotaPoolStatusResource,
   quotaReadingsResource,
   toPersistedQuotaAccounts,
   toPersistedQuotaPanel,
@@ -50,7 +55,8 @@ type Setter = StoreSetter<Store>;
  */
 export const QUOTA_READ_DEDUPE_MS = 10_000;
 
-type QuotaResourceName = 'accounts' | 'bindings' | 'deviceAccount' | 'history' | 'readings';
+type QuotaResourceName =
+  'accounts' | 'bindings' | 'deviceAccount' | 'history' | 'poolStatus' | 'pools' | 'readings';
 
 interface ReadOptions {
   /** Skip the dedupe window and retire older requests (after a write / ingest). */
@@ -91,6 +97,10 @@ export class ActionImpl {
   readonly #readings;
   readonly #history;
   readonly #panel;
+  readonly #pools;
+  /** The last reorder save of each pool; the next one waits for it, so the latest drop wins. */
+  #poolReorders = new Map<string, Promise<unknown>>();
+  readonly #poolStatus;
   /** When each `<scope>|<resource>|<key>` last applied a server answer. */
   readonly #appliedAt = new Map<string, number>();
   /** Advanced by every `reset()`, so a live panel sample from before it is dropped. */
@@ -192,6 +202,26 @@ export class ActionImpl {
       stateKey: 'quotaHistoryReplica',
       view: recordLens<Store, QuotaHistory>('quotaHistoryMap'),
     });
+    this.#pools = createReplicaSlice(quotaPoolsResource, {
+      actionPrefix: 'quotaPools',
+      effects: confirmOn('pools'),
+      fetcher: () => agentQuotaService.listPools(),
+      get,
+      merge: sameValue,
+      set,
+      stateKey: 'quotaPoolsReplica',
+      view: recordLens<Store, QuotaPool[]>('quotaPoolsMap'),
+    });
+    this.#poolStatus = createReplicaSlice(quotaPoolStatusResource, {
+      actionPrefix: 'quotaPoolStatus',
+      effects: confirmOn('poolStatus'),
+      fetcher: (poolId) => agentQuotaService.getPoolStatus(poolId),
+      get,
+      merge: sameValue,
+      set,
+      stateKey: 'quotaPoolStatusReplica',
+      view: recordLens<Store, QuotaPoolStatus>('quotaPoolStatusMap'),
+    });
     this.#panel = createReplicaSlice(quotaPanelResource, {
       actionPrefix: 'quotaPanel',
       get,
@@ -238,6 +268,25 @@ export class ActionImpl {
 
   useFetchQuotaHistory = (accountId?: string | null): ReplicaSyncResult =>
     this.#history.useSync(accountId || null, this.#syncOptions('history', accountId));
+
+  useFetchQuotaPools = (enabled = true): ReplicaSyncResult =>
+    this.#pools.useSync(
+      enabled ? QUOTA_ACCOUNTS_KEY : null,
+      this.#syncOptions('pools', QUOTA_ACCOUNTS_KEY),
+    );
+
+  /**
+   * Sync one pool's scheduling status. It changes with every run and device
+   * connection, so an open pool view polls it (`refreshInterval`).
+   */
+  useFetchQuotaPoolStatus = (
+    poolId?: string | null,
+    schedule?: { refreshInterval?: number },
+  ): ReplicaSyncResult =>
+    this.#poolStatus.useSync(poolId || null, {
+      ...this.#syncOptions('poolStatus', poolId),
+      ...schedule,
+    });
 
   /**
    * Hydrate the last snapshot a quota panel rendered for `sourceKey`. The panel
@@ -478,6 +527,100 @@ export class ActionImpl {
     await heterogeneousAgentService.cancelClaudeCodeAccountLogin();
   };
 
+  // ---- writes (account pools; workspace admins) ----
+
+  createQuotaPool = async (params: {
+    description?: string | null;
+    name: string;
+    provider: AccountPoolProvider;
+  }) => {
+    const pool = await agentQuotaService.createPool(params);
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
+    return pool;
+  };
+
+  /** Re-read the pools, e.g. after an agent bound to or left one. */
+  refreshQuotaPools = async () => {
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
+  };
+
+  updateQuotaPool = async (params: { description?: string | null; id: string; name?: string }) => {
+    await this.#pools.optimistic(
+      QUOTA_ACCOUNTS_KEY,
+      (pools) => pools.map((pool) => (pool.id === params.id ? { ...pool, ...params } : pool)),
+      () => agentQuotaService.updatePool(params),
+    );
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
+  };
+
+  deleteQuotaPool = async (poolId: string) => {
+    await this.#pools.optimistic(
+      QUOTA_ACCOUNTS_KEY,
+      (pools) => pools.filter((pool) => pool.id !== poolId),
+      () => agentQuotaService.deletePool(poolId),
+    );
+    await this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY);
+  };
+
+  /** Add an account to a pool, or change its priority / paused state. */
+  setQuotaPoolMember = async (params: {
+    accountId: string;
+    paused?: boolean;
+    poolId: string;
+    priority?: number;
+  }) => {
+    await agentQuotaService.setPoolMember(params);
+    await Promise.all([
+      this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),
+      this.#refresh(this.#poolStatus, params.poolId),
+    ]);
+  };
+
+  /**
+   * Save a pool's priority order (the dragged account order). The pool list
+   * takes the new order at once, so the dropped row stays where it landed.
+   */
+  reorderQuotaPoolMembers = async (poolId: string, accountIds: string[]) => {
+    const rank = new Map(accountIds.map((id, index) => [id, index]));
+    await this.#pools.optimistic(
+      QUOTA_ACCOUNTS_KEY,
+      (pools) =>
+        pools.map((pool) => {
+          if (pool.id !== poolId) return pool;
+          const members = pool.members
+            .map((member, index) => ({ index, member }))
+            .sort(
+              (a, b) =>
+                (rank.get(a.member.accountId) ?? accountIds.length + a.index) -
+                (rank.get(b.member.accountId) ?? accountIds.length + b.index),
+            )
+            .map(({ member }, priority) => ({ ...member, priority }));
+          return { ...pool, members };
+        }),
+      () => {
+        // Saves run one after another: two in flight could commit out of order.
+        const previous = this.#poolReorders.get(poolId) ?? Promise.resolve();
+        const save = previous
+          .catch(() => {})
+          .then(() => agentQuotaService.reorderPoolMembers(poolId, accountIds));
+        this.#poolReorders.set(poolId, save);
+        return save;
+      },
+    );
+    await Promise.all([
+      this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),
+      this.#refresh(this.#poolStatus, poolId),
+    ]);
+  };
+
+  removeQuotaPoolMember = async (poolId: string, accountId: string) => {
+    await agentQuotaService.removePoolMember(poolId, accountId);
+    await Promise.all([
+      this.#refresh(this.#pools, QUOTA_ACCOUNTS_KEY),
+      this.#refresh(this.#poolStatus, poolId),
+    ]);
+  };
+
   /**
    * Drop every quota view and confirmation when the data context changes
    * (desktop `refreshUserData` / `disconnectRemoteServer`), even when the next
@@ -496,6 +639,8 @@ export class ActionImpl {
       this.#deviceAccount,
       this.#readings,
       this.#history,
+      this.#pools,
+      this.#poolStatus,
     ])
       void slice.clear().then(() => slice.revalidate());
     void this.#panel.clear();
@@ -567,7 +712,10 @@ export class ActionImpl {
       })
       .catch(() => null);
     const identity = live?.identity ?? account.identity;
-    const readings = live?.status === 'ok' ? (live.readings ?? []) : [];
+    // An explicit `identity: null` means the sampler could not tie the reading
+    // to this login (e.g. a setup token shared by every profile), so the
+    // readings may belong to another account: register the login without them.
+    const readings = live?.status === 'ok' && live.identity !== null ? (live.readings ?? []) : [];
 
     const known = (await this.readQuotaAccounts().catch(() => [])).find(
       (row) => row.externalAccountId === identity.externalAccountId,
@@ -582,7 +730,10 @@ export class ActionImpl {
       if (newest(readings) <= newest(persisted)) return false;
     }
 
-    await agentQuotaService.ingestClaudeSnapshot({ identity, readings });
+    // Attribute the login to this machine, so the pool counts it as a device
+    // holding the account (without it only the account row is created).
+    const deviceId = (await getElectronStoreState().resolveGatewayDeviceId()) ?? undefined;
+    await agentQuotaService.ingestClaudeSnapshot({ deviceId, identity, readings });
     if (known) await this.readQuotaReadings(known.id, { fresh: true }).catch(() => []);
     return true;
   };

@@ -27,6 +27,13 @@ export interface ISnapshotStore {
   listPartials: () => Promise<string[]>;
   /** Load in-progress partial snapshot */
   loadPartial: (operationId: string) => Promise<Partial<ExecutionSnapshot> | null>;
+  /**
+   * Like {@link loadPartial}, but only a missing partial answers `null`; a failed
+   * read rejects. For callers that hold data only the partial has and must not
+   * mistake an unreadable partial for an empty one. Stores without it are read
+   * through `loadPartial`.
+   */
+  loadPartialStrict?: (operationId: string) => Promise<Partial<ExecutionSnapshot> | null>;
 
   /** Remove partial snapshot (after finalizing) */
   removePartial: (operationId: string) => Promise<void>;

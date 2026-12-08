@@ -4,9 +4,10 @@ import {
   buildHeterogeneousAgentAuthRequiredError,
   buildHeterogeneousAgentCliNotFoundError,
   getHeterogeneousAgentConfig,
+  isExternalAgentType,
   isHeterogeneousAgentAuthRequired,
-  isRemoteHeterogeneousType,
   resolveHeterogeneousAgentCommand,
+  usesHeterogeneousAgentSystemRole,
 } from './config';
 import { getHeterogeneousTypeLabel } from './labels';
 
@@ -96,15 +97,21 @@ describe('heterogeneous agent config', () => {
   });
 
   it('classifies local CLIs separately from remote platforms', () => {
-    expect(isRemoteHeterogeneousType('amp')).toBe(false);
-    expect(isRemoteHeterogeneousType('codebuddy')).toBe(false);
-    expect(isRemoteHeterogeneousType('droid')).toBe(false);
-    expect(isRemoteHeterogeneousType('devin')).toBe(false);
-    expect(isRemoteHeterogeneousType('opencode')).toBe(false);
-    expect(isRemoteHeterogeneousType('pi')).toBe(false);
-    expect(isRemoteHeterogeneousType('qoder')).toBe(false);
-    expect(isRemoteHeterogeneousType('trae')).toBe(false);
-    expect(isRemoteHeterogeneousType('openclaw')).toBe(true);
-    expect(isRemoteHeterogeneousType('hermes')).toBe(true);
+    expect(isExternalAgentType('amp')).toBe(false);
+    expect(isExternalAgentType('codebuddy')).toBe(false);
+    expect(isExternalAgentType('droid')).toBe(false);
+    expect(isExternalAgentType('devin')).toBe(false);
+    expect(isExternalAgentType('opencode')).toBe(false);
+    expect(isExternalAgentType('pi')).toBe(false);
+    expect(isExternalAgentType('qoder')).toBe(false);
+    expect(isExternalAgentType('trae')).toBe(false);
+    expect(isExternalAgentType('openclaw')).toBe(true);
+    expect(isExternalAgentType('hermes')).toBe(true);
+  });
+
+  it('applies the core instruction only where the agent appends it to its system prompt', () => {
+    expect(usesHeterogeneousAgentSystemRole('claude-code')).toBe(true);
+    expect(usesHeterogeneousAgentSystemRole('codex')).toBe(false);
+    expect(usesHeterogeneousAgentSystemRole(undefined)).toBe(false);
   });
 });

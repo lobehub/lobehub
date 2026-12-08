@@ -93,10 +93,7 @@ const styles = stylex.create({
     gap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
     justifyContent: 'space-between',
-    // Exactly one table row tall: the filters and the column heads below them then
-    // sit on the same baseline instead of the filters owning padding the heads do not.
-    minHeight: densityTokens['--lobe-density-row-height'],
-    paddingInline: '24px',
+    paddingBlockEnd: densityTokens['--lobe-density-card-padding'],
   },
   muted: {
     color: cssVar.colorTextSecondary,
@@ -492,7 +489,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
               danger
               disabled={busy}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => void handlePurge(item)}
             >
               {t('trash.actions.purge')}
@@ -621,7 +618,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
           <Button
             loading={isLoadingMore}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => loadMore(filter).catch(reportFailure)}
           >
             {t('trash.actions.loadMore')}

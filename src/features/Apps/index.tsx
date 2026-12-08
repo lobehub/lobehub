@@ -67,7 +67,7 @@ const AppsPage = () => {
                 </ul>
                 {!isDesktop && (
                   <div className={styles.ctaRow}>
-                    <Button type="primary" onClick={() => openExternal(DOWNLOAD_URL.default)}>
+                    <Button variant="primary" onClick={() => openExternal(DOWNLOAD_URL.default)}>
                       {t('apps.desktop.cta')}
                     </Button>
                   </div>

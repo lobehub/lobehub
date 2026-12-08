@@ -470,7 +470,7 @@ export const Content = memo<ContentProps>(({ user, onSuccess }) => {
         <Button
           disabled={isSetup && namespaceAvailability === 'taken'}
           loading={loading}
-          type="primary"
+          variant="primary"
           onClick={handleSave}
         >
           {t(isSetup ? 'user.workspaceProfile.setup.save' : 'user.workspaceProfile.save')}

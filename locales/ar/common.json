@@ -356,8 +356,6 @@
   "makePrivate.error": "فشل في جعلها خاصة",
   "makePrivate.success": "تم جعلها خاصة",
   "manageOnlyCreator": "فقط المنشئ أو مالك مساحة العمل يمكنه القيام بذلك",
-  "messengerBanner.dismiss": "رفض",
-  "messengerBanner.title": "تحدث إلى Lobe AI عبر تطبيقات المراسلة المفضلة لديك",
   "more": "المزيد",
   "navPanel.agent": "الوكيل",
   "navPanel.browseAllAgents": "جميع الوكلاء",

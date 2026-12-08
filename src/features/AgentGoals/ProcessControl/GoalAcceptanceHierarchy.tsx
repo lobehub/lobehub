@@ -306,7 +306,12 @@ const GoalAcceptanceHierarchy = memo<GoalAcceptanceHierarchyProps>(
 
     const groupActions =
       canReview && awaiting.length > 0 ? (
-        <Button icon={<Icon icon={CheckCheck} />} size={'small'} type={'text'} onClick={acceptAll}>
+        <Button
+          icon={<Icon icon={CheckCheck} />}
+          size={'small'}
+          variant={'ghost'}
+          onClick={acceptAll}
+        >
           {t('goalProcess.acceptanceHierarchy.acceptAll')}
         </Button>
       ) : undefined;
@@ -338,7 +343,7 @@ const GoalAcceptanceHierarchy = memo<GoalAcceptanceHierarchyProps>(
                         icon={<Icon icon={BadgeCheck} />}
                         loading={pendingKey === level.key}
                         size={'small'}
-                        type={'text'}
+                        variant={'ghost'}
                         // The sign-off sits inside the row's own open target;
                         // acting on it must not also open the report.
                         onClick={(event) => {

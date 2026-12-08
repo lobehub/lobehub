@@ -71,7 +71,7 @@ const TaskCallbackMessage = memo<TaskCallbackMessageProps>(({ id }) => {
   const openTask = () => openTaskDetail(callback.taskId ?? callback.identifier);
 
   const viewTaskButton = (
-    <Button icon={SquareArrowOutUpRight} size={'small'} type={'text'} onClick={openTask}>
+    <Button icon={SquareArrowOutUpRight} size={'small'} variant={'ghost'} onClick={openTask}>
       {t('taskCallback.viewTask')}
     </Button>
   );

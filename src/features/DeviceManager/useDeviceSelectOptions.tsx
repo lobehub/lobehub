@@ -1,6 +1,7 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
+import { labelDevices } from '@lobechat/utils/deviceLabel';
 import type { SelectOptions } from '@lobehub/ui';
 import { Flexbox, Tag, Text } from '@lobehub/ui';
 import { useState } from 'react';
@@ -25,6 +26,7 @@ export const useDeviceSelectOptions = (
   const currentMachine = useCurrentMachine();
   const [showOffline, setShowOffline] = useState(false);
 
+  const labels = labelDevices(devices);
   const { available, offline } = splitPickerDevices(devices, currentMachine);
   const folded = offline.filter((device) => device.deviceId !== selectedId);
   const visible = [...available, ...offline.filter((device) => device.deviceId === selectedId)];
@@ -33,7 +35,7 @@ export const useDeviceSelectOptions = (
     label: (
       <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
         {getDeviceIcon(device.platform, 14)}
-        <Text ellipsis>{device.friendlyName || device.hostname || device.deviceId}</Text>
+        <Text ellipsis>{labels.get(device.deviceId)}</Text>
         {isCurrentMachineDevice(device, currentMachine) && (
           <Tag size={'small'} style={{ flex: 'none' }}>
             {t('picker.thisDevice')}

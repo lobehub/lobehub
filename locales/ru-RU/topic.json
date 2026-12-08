@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "Выбрано: {{count}}",
   "management.bulk.unarchive": "Разархивировать",
   "management.card.noPreview": "Предпросмотр недоступен",
-  "management.channels.desc": "Каналы, в которых состоит этот агент. Откройте один, чтобы прочитать всю беседу.",
   "management.channels.title": "Каналы",
   "management.columns.project": "Проект",
   "management.columns.status": "Статус",

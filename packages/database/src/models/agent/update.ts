@@ -4,6 +4,7 @@ import { applyWorkingDirByDevicePatch } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, type SQL } from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import {
   type ReasoningEffortLevel,
   stripLegacyEffortKeys,
@@ -11,12 +12,12 @@ import {
 } from 'model-bank/aiModel';
 import type { PartialDeep } from 'type-fest';
 
+import { onAgentRenamed } from '@/business/server/channel/onAgentRenamed';
 import { merge } from '@/utils/merge';
 
-import { writeAgent } from '../../repositories/channel/agentRename';
 import type { AgentItem } from '../../schemas';
 import { agents, sessionGroups } from '../../schemas';
-import type { LobeChatDatabase } from '../../type';
+import type { LobeChatDatabase, Transaction } from '../../type';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
@@ -139,10 +140,63 @@ export const update = async (ctx: AgentModelContext, agentId: string, data: Part
   const sanitizedData = stripImmutableFields(apiSafeData);
   await assertNotAgentBuilderProtectedWrite(ctx, agentId, sanitizedData);
 
-  return writeAgent(ctx.db, and(eq(agents.id, agentId), ctx.ownership()), agentId, {
-    ...sanitizedData,
-    updatedAt: new Date(),
+  const { previous, result } = await writeAgent(
+    ctx.db,
+    and(eq(agents.id, agentId), ctx.ownership()),
+    { ...sanitizedData, updatedAt: new Date() },
+  );
+  await notifyRename(ctx.db, agentId, previous, sanitizedData);
+  return result;
+};
+
+type AgentNameFields = { name: string | null; slug: string | null; title: string | null };
+type AgentWrite = PgUpdateSetSource<typeof agents>;
+
+/**
+ * Write an Agent's columns, `where` selecting its row in the caller's scope. A write that sets
+ * `name` or `title` also returns the name fields the row had before it, read under the row lock,
+ * so the caller can report the rename once its transaction commits.
+ */
+const writeAgent = async (
+  db: LobeChatDatabase | Transaction,
+  where: SQL | undefined,
+  data: AgentWrite,
+): Promise<{ previous?: AgentNameFields; result: unknown }> => {
+  if (data.name === undefined && data.title === undefined)
+    return { result: await db.update(agents).set(data).where(where) };
+
+  return db.transaction(async (tx) => {
+    const [previous] = await tx
+      .select({ name: agents.name, slug: agents.slug, title: agents.title })
+      .from(agents)
+      .where(where)
+      .for('update');
+    const result = await tx.update(agents).set(data).where(where);
+    return { previous, result };
   });
+};
+
+/**
+ * Tells `onAgentRenamed` about a committed write that changed `name` or `title`. Called after the
+ * write's transaction, so the follow-up never holds the Agent row or rolls the rename back.
+ */
+const notifyRename = async (
+  db: LobeChatDatabase,
+  agentId: string,
+  previous: AgentNameFields | undefined,
+  data: AgentWrite,
+) => {
+  if (!previous) return;
+  const renamed =
+    (data.name !== undefined && data.name !== previous.name) ||
+    (data.title !== undefined && data.title !== previous.title);
+  if (!renamed) return;
+
+  try {
+    await onAgentRenamed({ agentId, db, previous });
+  } catch (error) {
+    console.error('[AgentModel] onAgentRenamed failed:', error);
+  }
 };
 
 /**
@@ -420,18 +474,22 @@ export const updateConfig = async (
   if (!Object.values(updateData).some((value) => value !== undefined)) return;
 
   const where = and(eq(agents.id, agentId), ctx.ownership());
-  if (!pinPrivate) return writeAgent(ctx.db, where, agentId, updateData);
+  const written = pinPrivate
+    ? await ctx.db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ visibility: agents.visibility })
+          .from(agents)
+          .where(where)
+          .for('update');
+        if (!locked) return;
+        if (locked.visibility !== 'private') throw agentPublishedConcurrentlyError();
+        return writeAgent(tx, where, updateData);
+      })
+    : await writeAgent(ctx.db, where, updateData);
+  if (!written) return;
 
-  return ctx.db.transaction(async (tx) => {
-    const [locked] = await tx
-      .select({ visibility: agents.visibility })
-      .from(agents)
-      .where(where)
-      .for('update');
-    if (!locked) return;
-    if (locked.visibility !== 'private') throw agentPublishedConcurrentlyError();
-    return writeAgent(tx as unknown as LobeChatDatabase, where, agentId, updateData);
-  });
+  await notifyRename(ctx.db, agentId, written.previous, updateData);
+  return written.result;
 };
 
 /**

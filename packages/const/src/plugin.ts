@@ -1,3 +1,5 @@
+import { getOfficialMcpServerById } from './officialMcp';
+
 export const PLUGIN_SCHEMA_SEPARATOR = '____';
 export const PLUGIN_SCHEMA_API_MD5_PREFIX = 'MD5HASH_';
 
@@ -138,6 +140,96 @@ export const hasCallableMcpEndpoint = (connector: {
   !!connector.mcpServerUrl ||
   connector.mcpConnectionType === 'stdio' ||
   connector.mcpConnectionType === 'cloud';
+
+/**
+ * Rollout cutoff when user-defined MCPs switched from default-on to opt-in per
+ * agent (#24398). An existing agent keeps a user-defined MCP that was already
+ * in the library before this cutoff on by default; a new agent or a newly added
+ * MCP starts off until turned on.
+ */
+export const CUSTOM_MCP_OPT_IN_SINCE = Date.parse('2026-12-06T01:33:11Z');
+
+const isBeforeCustomMcpOptIn = (value?: Date | string | null): boolean => {
+  if (!value) return false;
+  const time = value instanceof Date ? value.getTime() : Date.parse(value);
+  return Number.isFinite(time) && time < CUSTOM_MCP_OPT_IN_SINCE;
+};
+
+const isMigratedFromCustomPlugin = (connector: {
+  metadata?: unknown;
+  migratedFromCustomPlugin?: boolean;
+}): boolean => {
+  if (connector.migratedFromCustomPlugin === true) return true;
+  if (!connector.metadata || typeof connector.metadata !== 'object') return false;
+  const meta = connector.metadata as Record<string, unknown>;
+  return meta.migratedFromCustomPlugin === true || meta.migratedFromLegacyPlugin === true;
+};
+
+/**
+ * A user-defined MCP in the library: a connector the user wrote the server for.
+ * Unlike the catalog's connections (Composio, LobeHub, marketplace installs, a
+ * vendor's official server), an agent uses one only once it is turned on for
+ * that agent; having no `plugins` entry means off. A legacy custom plugin
+ * (`type: 'customPlugin'`) follows the same rule ({@link isOptInCustomPlugin}).
+ *
+ * Two cases keep the connector default instead:
+ * - A row an agent owns (`agentId`) was added to that agent alone.
+ * - Both the agent and the library MCP predate {@link CUSTOM_MCP_OPT_IN_SINCE}
+ *   (including a legacy custom plugin migrated later), preserving existing
+ *   agents that relied on the pre-#24398 implicit `auto` default.
+ */
+export const isOptInMcpConnector = (
+  connector: {
+    agentId?: string | null;
+    createdAt?: Date | string | null;
+    identifier: string;
+    metadata?: unknown;
+    migratedFromCustomPlugin?: boolean;
+    sourceType?: string | null;
+  },
+  agentCreatedAt?: Date | string | null,
+): boolean => {
+  if (
+    connector.sourceType !== 'custom' ||
+    !!connector.agentId ||
+    !!getOfficialMcpServerById(connector.identifier)
+  ) {
+    return false;
+  }
+
+  if (
+    isBeforeCustomMcpOptIn(agentCreatedAt) &&
+    (isBeforeCustomMcpOptIn(connector.createdAt) || isMigratedFromCustomPlugin(connector))
+  ) {
+    return false;
+  }
+
+  return true;
+};
+
+/**
+ * Whether a legacy `user_installed_plugins` row (`type: 'customPlugin'`)
+ * requires explicit per-agent opt-in. New MCPs are no longer written to
+ * `user_installed_plugins`, so stored rows predate {@link CUSTOM_MCP_OPT_IN_SINCE}
+ * unless a newer `createdAt` is present; existing agents keep them on by
+ * default while new agents require opt-in.
+ */
+export const isOptInCustomPlugin = (
+  plugin: {
+    createdAt?: Date | string | null;
+    type?: string | null;
+  },
+  agentCreatedAt?: Date | string | null,
+): boolean => {
+  if (plugin.type !== 'customPlugin') return false;
+  if (
+    isBeforeCustomMcpOptIn(agentCreatedAt) &&
+    (!plugin.createdAt || isBeforeCustomMcpOptIn(plugin.createdAt))
+  ) {
+    return false;
+  }
+  return true;
+};
 
 /**
  * Whether a connector's tools may run as far as its marketplace install goes.

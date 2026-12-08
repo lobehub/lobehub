@@ -40,6 +40,7 @@ import InternLMProvider from './internlm';
 import JinaProvider from './jina';
 import KimiCodingPlanProvider from './kimiCodingPlan';
 import LMStudioProvider from './lmstudio';
+import LobeBaseProvider from './lobebase';
 import LobeHubProvider from './lobehub';
 import LongCatProvider from './longcat';
 import MagpieProvider from './magpie';
@@ -150,8 +151,7 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
   VercelAIGatewayProvider.chatModels,
 ].flat();
 
-export const DEFAULT_MODEL_PROVIDER_LIST = [
-  ...(ENABLE_BUSINESS_FEATURES ? [LobeHubProvider] : []),
+const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   AnthropicProvider,
   GoogleProvider,
   GLMCodingPlanProvider,
@@ -245,12 +245,28 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   OpenRelayProvider,
 ];
 
+// Business builds serve hosted models through LobeHub; LobeBase is for self-hosted deployments.
+const BUSINESS_MODEL_PROVIDER_LIST = [LobeHubProvider, ...SHARED_MODEL_PROVIDER_LIST];
+const SELF_HOSTED_MODEL_PROVIDER_LIST = [LobeBaseProvider, ...SHARED_MODEL_PROVIDER_LIST];
+
+/**
+ * Built-in providers in display order.
+ *
+ * A function rather than a module-level list because `ENABLE_BUSINESS_FEATURES`
+ * can change after this module loads: the desktop renderer starts in business
+ * mode and switches off once the server it connects to reports a self-hosted
+ * deployment. Each mode keeps one stable array, so callers may compare or
+ * memoize the result.
+ */
+export const getDefaultModelProviderList = (): ModelProviderCard[] =>
+  ENABLE_BUSINESS_FEATURES ? BUSINESS_MODEL_PROVIDER_LIST : SELF_HOSTED_MODEL_PROVIDER_LIST;
+
 export const filterEnabledModels = (provider: ModelProviderCard) => {
   return provider.chatModels.filter((v) => v.enabled).map((m) => m.id);
 };
 
 export const isProviderDisableBrowserRequest = (id: string) => {
-  const provider = DEFAULT_MODEL_PROVIDER_LIST.find(
+  const provider = getDefaultModelProviderList().find(
     (v) => v.id === id && (v.disableBrowserRequest || v.settings?.disableBrowserRequest),
   );
   return !!provider;
@@ -306,10 +322,10 @@ export const isProviderFetchOnClient = (
  * non-empty label.
  */
 export const getProviderDisplayName = (id: string) =>
-  DEFAULT_MODEL_PROVIDER_LIST.find((provider) => provider.id === id)?.name || id;
+  getDefaultModelProviderList().find((provider) => provider.id === id)?.name || id;
 
 export const isProviderOAuthDeviceFlow = (id?: string) =>
-  DEFAULT_MODEL_PROVIDER_LIST.some(
+  getDefaultModelProviderList().some(
     (provider) => provider.id === id && provider.settings?.authType === 'oauthDeviceFlow',
   );
 
@@ -352,6 +368,7 @@ export { default as InternLMProviderCard } from './internlm';
 export { default as JinaProviderCard } from './jina';
 export { default as KimiCodingPlanProviderCard } from './kimiCodingPlan';
 export { default as LMStudioProviderCard } from './lmstudio';
+export { default as LobeBaseProviderCard } from './lobebase';
 export { default as LobeHubProviderCard } from './lobehub';
 export { default as LongCatProviderCard } from './longcat';
 export { default as MagpieProviderCard } from './magpie';

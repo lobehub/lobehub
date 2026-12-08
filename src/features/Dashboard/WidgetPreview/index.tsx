@@ -134,7 +134,7 @@ export const WidgetPreviewBody = memo<WidgetPreviewBodyProps>(({ widget, run }) 
           data-widget-open-portal
           icon={PanelRightOpenIcon}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => openDashboardWidget(widget.id, run.id)}
         >
           {t('chat.openDetail')}
@@ -167,7 +167,7 @@ export const WidgetPreviewBody = memo<WidgetPreviewBodyProps>(({ widget, run }) 
             icon={RocketIcon}
             loading={publishing}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={handlePublish}
           >
             {t('chat.publish')}
@@ -192,7 +192,7 @@ export const WidgetPreviewBody = memo<WidgetPreviewBodyProps>(({ widget, run }) 
               icon={ArrowUpRightIcon}
               key={dashboard.id}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => navigate(getDashboardPath(dashboard))}
             >
               {t('chat.onDashboard', { title: dashboard.title })}

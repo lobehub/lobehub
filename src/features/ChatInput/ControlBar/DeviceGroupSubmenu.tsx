@@ -1,8 +1,9 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
+import { isWakeableManagedDevice } from '@lobechat/types';
 import { Icon } from '@lobehub/ui';
-import { Building2Icon, LockKeyholeIcon, MonitorSmartphoneIcon } from 'lucide-react';
+import { Building2Icon, CloudIcon, LockKeyholeIcon, MonitorSmartphoneIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 
 import { isDeviceOffline } from '@/features/DeviceManager/devicePicker';
@@ -11,10 +12,11 @@ import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesTog
 import { summarizeDeviceGroup } from './deviceGroupSummary';
 import GroupSubmenu from './GroupSubmenu';
 
-/** Which pool the group is: a workspace's private or shared devices, or the caller's own. */
-export type DeviceGroupKind = 'devices' | 'private' | 'workspace';
+/** Which pool the group is: cloud machines, a workspace's private or shared devices, or the caller's own. */
+export type DeviceGroupKind = 'cloud' | 'devices' | 'private' | 'workspace';
 
 const GROUP_ICONS = {
+  cloud: CloudIcon,
   devices: MonitorSmartphoneIcon,
   private: LockKeyholeIcon,
   workspace: Building2Icon,
@@ -38,8 +40,10 @@ const DeviceGroupSubmenu = memo<DeviceGroupSubmenuProps>(
   ({ activeDeviceId, devices, kind, label, renderDevice }) => {
     const { activeDevice } = summarizeDeviceGroup(devices, activeDeviceId);
     const [showOffline, setShowOffline] = useState(false);
-    // Reachable machines first; offline ones fold away unless one is the pick.
-    const folds = (d: DeviceListItem) => isDeviceOffline(d) && d.deviceId !== activeDeviceId;
+    // Reachable machines and wakeable cloud machines stay visible; only truly offline
+    // machines fold away unless one is the active pick.
+    const folds = (d: DeviceListItem) =>
+      isDeviceOffline(d) && !isWakeableManagedDevice(d) && d.deviceId !== activeDeviceId;
     const visible = devices.filter((d) => !folds(d));
     const folded = devices.filter(folds);
 

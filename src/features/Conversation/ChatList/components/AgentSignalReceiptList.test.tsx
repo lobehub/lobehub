@@ -388,6 +388,22 @@ describe('AgentSignalReceiptList', () => {
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     });
 
+    it('puts Open after Undo and opens the memory without undoing it', () => {
+      render(<AgentSignalReceiptList receipts={[memoryReceipt()]} />);
+
+      const undo = screen.getByRole('button', { name: 'Undo' });
+      const open = screen.getByText('Open');
+      expect(undo.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      fireEvent.click(open);
+
+      expect(mocks.openMemoryDetail).toHaveBeenCalledWith({
+        id: 'preference-1',
+        layer: LayersEnum.Preference,
+      });
+      expect(agentSignalService.rollbackReceipt).not.toHaveBeenCalled();
+    });
+
     it('undoes the memory by receipt id and shows the cancelled state', async () => {
       mocks.rollbackReceipt.mockResolvedValueOnce({
         receiptId: 'receipt-memory',

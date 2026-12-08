@@ -112,7 +112,7 @@ const RateLimitState = ({
             {t('cliRateLimitGuide.schedule.cancel')}
           </Button>
           {onHandoff && (
-            <Button icon={<Forward size={14} />} size="small" type="primary" onClick={onHandoff}>
+            <Button icon={<Forward size={14} />} size="small" variant="primary" onClick={onHandoff}>
               {t('cliRateLimitGuide.actions.handoff')}
             </Button>
           )}
@@ -123,7 +123,7 @@ const RateLimitState = ({
     return (
       <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
         {onRetry && (
-          <Button icon={<RotateCcw size={14} />} size="small" type="text" onClick={onRetry}>
+          <Button icon={<RotateCcw size={14} />} size="small" variant="ghost" onClick={onRetry}>
             {t('cliRateLimitGuide.schedule.retryNow')}
           </Button>
         )}
@@ -133,7 +133,7 @@ const RateLimitState = ({
             : t('cliRateLimitGuide.schedule.continueAfterReset')}
         </Button>
         {onHandoff && (
-          <Button icon={<Forward size={14} />} size="small" type="primary" onClick={onHandoff}>
+          <Button icon={<Forward size={14} />} size="small" variant="primary" onClick={onHandoff}>
             {t('cliRateLimitGuide.actions.handoff')}
           </Button>
         )}
@@ -170,7 +170,7 @@ const RateLimitState = ({
         collapsed ? (
           <Flexbox horizontal gap={8} style={{ flexWrap: 'wrap' }}>
             {recoveryActions}
-            <Button size="small" type="text" onClick={() => setCollapsed(false)}>
+            <Button size="small" variant="ghost" onClick={() => setCollapsed(false)}>
               {t('cliRateLimitGuide.actions.showDetails')}
             </Button>
           </Flexbox>

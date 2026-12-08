@@ -1,5 +1,6 @@
 import { getRedisConfig } from '@/envs/redis';
 import {
+  createRedisWithPrefix,
   type RedisKeyScope,
   RedisKeyScopeNamespace,
   tryInitializeRedisWithPrefix,
@@ -99,3 +100,56 @@ export const getRedisServiceClient = async (
 
   return observeFailures(client, scope);
 };
+
+/** Command timeout of the {@link getPatientRedisServiceClient} connection. */
+const PATIENT_COMMAND_TIMEOUT_MS = 4000;
+
+/** One connection per scope, shared by every patient read of this instance. */
+const patientClients = new Map<RedisKeyScope, Promise<BaseRedisProvider | null>>();
+
+/**
+ * A client on the same keys as {@link getRedisServiceClient} for a read that
+ * must not be lost to its latency budget: it waits up to
+ * {@link PATIENT_COMMAND_TIMEOUT_MS} per command, and neither obeys nor trips
+ * the scope's circuit. The finalize read of a run's trace log is the case: it
+ * runs once, off the request's critical path, and a missed read there costs
+ * the run its cost and usage, whereas the per-batch appends are the traffic the
+ * short timeout and cooldown protect.
+ *
+ * It is a separate connection because the timeout is a property of the client
+ * and the shared one is built with the short one.
+ */
+export const getPatientRedisServiceClient = async (
+  scope: RedisKeyScope,
+): Promise<BaseRedisProvider | null> => {
+  const config = getRedisConfig();
+  if (!config.enabled) return null;
+
+  let pending = patientClients.get(scope);
+  if (!pending) {
+    const namespace = RedisKeyScopeNamespace[scope];
+    pending = createRedisWithPrefix(
+      { ...config, commandTimeoutMs: PATIENT_COMMAND_TIMEOUT_MS, connectTimeoutMs: 2000 },
+      config.prefix ? `${config.prefix}:${namespace}` : namespace,
+    )
+      .then((client) => {
+        // Nothing to reuse (no provider): do not pin the answer for the process.
+        if (!client) patientClients.delete(scope);
+        return client;
+      })
+      .catch(() => {
+        // Forget the failure so the next read connects again.
+        patientClients.delete(scope);
+        return null;
+      });
+    patientClients.set(scope, pending);
+  }
+  return pending;
+};
+
+/**
+ * The private-network Redis at `INTERNAL_REDIS_URL`, a separate instance from the
+ * `REDIS_URL` one above: its keys carry no `REDIS_PREFIX`, and a read failure throws
+ * instead of returning `null`. `null` when the variable is not set.
+ */
+export { getInternalRedisClient } from '@/server/modules/Redis/internal';

@@ -51,12 +51,19 @@ describe('resolveSkillsShellManifest', () => {
     expect(shell.systemRole).not.toContain('{{sandbox_workspace}}');
   });
 
-  it.each(['device', 'local'] as const)(
-    'has nothing to offer on a routed device (%s)',
-    (executionEnv) => {
-      expect(resolveSkillsShellManifest(resolveSkillsManifest({ executionEnv })!)).toBeUndefined();
-    },
-  );
+  it('keeps an approval-gated file export on remote devices even without a skill', () => {
+    const shell = resolveSkillsShellManifest(resolveSkillsManifest({ executionEnv: 'device' })!);
+    expect(apiNames(shell)).toEqual([SkillsApiName.exportFile]);
+    expect(shell?.api[0].humanIntervention).toBe('required');
+    expect(shell?.systemRole).toContain('Download URL');
+    expect(shell?.systemRole).not.toContain('isolated cloud sandbox');
+  });
+
+  it('does not add cloud export to the desktop-local surface', () => {
+    expect(
+      resolveSkillsShellManifest(resolveSkillsManifest({ executionEnv: 'local' })!),
+    ).toBeUndefined();
+  });
 
   it('has nothing to offer on the Agent Share surface', () => {
     const shared = resolveSkillsRestrictedManifest({

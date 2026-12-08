@@ -11,6 +11,7 @@ import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
+import { useInterfaceDensity } from '@/styles/density';
 
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
 import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
@@ -55,6 +56,8 @@ const PRIORITY_META: Record<TaskPriority, PriorityMeta> = {
   4: { labelKey: 'priority.low' },
 };
 
+const LABEL_ROW_MIN_HEIGHT = { compact: 28, loose: 30 } as const;
+
 const TaskProperties = memo(() => {
   const { t } = useTranslation(['chat', 'common']);
 
@@ -81,6 +84,7 @@ const TaskProperties = memo(() => {
   // The picker renders nothing while the Projects lab is off, which would leave
   // the group's title standing over an empty row.
   const enableProjects = useUserStore(labPreferSelectors.enableProjects);
+  const density = useInterfaceDensity();
 
   if (!taskId) return null;
 
@@ -107,7 +111,7 @@ const TaskProperties = memo(() => {
             ) : (
               <TaskStatusTag disableDropdown size={16} status={status} taskIdentifier={taskId} />
             )}
-            <Text weight={500}>
+            <Text style={{ fontSize: 'inherit' }} weight={500}>
               {acceptanceWait
                 ? t('taskDetail.status.awaitingAcceptance')
                 : t(`taskDetail.${statusMeta.labelKey}` as never)}
@@ -125,8 +129,8 @@ const TaskProperties = memo(() => {
             gap={8}
             variant={'borderless'}
           >
-            <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={16} />
-            <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+            <Icon color={cssVar.colorTextTertiary} icon={ArchiveIcon} size={16} />
+            <Text style={{ color: cssVar.colorTextSecondary, fontSize: 'inherit' }} weight={500}>
               {t('taskList.archived')}
             </Text>
           </Block>
@@ -146,7 +150,15 @@ const TaskProperties = memo(() => {
               size={16}
               taskIdentifier={taskId}
             />
-            <Text weight={500}>{t(`taskDetail.${priorityMeta.labelKey}` as never)}</Text>
+            <Text
+              weight={priority ? 500 : undefined}
+              style={{
+                color: priority ? undefined : cssVar.colorTextTertiary,
+                fontSize: 'inherit',
+              }}
+            >
+              {t(`taskDetail.${priorityMeta.labelKey}` as never)}
+            </Text>
           </Block>
         </TaskPriorityTag>
 
@@ -168,14 +180,14 @@ const TaskProperties = memo(() => {
               {assigneeUserId ? (
                 <>
                   <AssigneeUserAvatar size={16} userId={assigneeUserId} />
-                  <Text ellipsis style={{ minWidth: 0 }} weight={500}>
+                  <Text ellipsis style={{ fontSize: 'inherit', minWidth: 0 }} weight={500}>
                     {memberMeta?.title}
                   </Text>
                 </>
               ) : (
                 <>
                   <UnassignedAssigneeIcon kind={'human'} size={16} />
-                  <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+                  <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                     {t('taskDetail.assignee')}
                   </Text>
                 </>
@@ -230,15 +242,20 @@ const TaskProperties = memo(() => {
             gap={8}
             // Property rows have a fixed height; this one grows with wrapped chips
             // so a second line never overlaps the row below.
-            style={{ flexWrap: 'wrap', height: 'auto', minHeight: 30, paddingBlock: 4 }}
             variant={'borderless'}
+            style={{
+              flexWrap: 'wrap',
+              height: 'auto',
+              minHeight: LABEL_ROW_MIN_HEIGHT[density],
+              paddingBlock: 4,
+            }}
           >
             {labels.length > 0 ? (
               <TaskLabelChips wrap labels={labels} max={6} />
             ) : (
               <>
-                <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={16} />
-                <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+                <Icon color={cssVar.colorTextTertiary} icon={TagIcon} size={16} />
+                <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                   {t('taskLabel.add')}
                 </Text>
               </>
@@ -270,7 +287,8 @@ const TaskProperties = memo(() => {
                 emptyLabel={t('taskProject.add')}
                 iconSize={16}
                 projectId={projectId}
-                weight={500}
+                textStyle={{ fontSize: 'inherit' }}
+                weight={projectId ? 500 : undefined}
               />
             </Block>
           </ProjectSelector>

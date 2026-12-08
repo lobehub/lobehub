@@ -1,11 +1,14 @@
 import type { AiModelForSelect } from 'model-bank';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
 import {
   buildListItems,
+  buildListView,
+  buildProviderCatalog,
   MAX_PINNED_NEW_MODELS,
+  type ModelListView,
   resolveListGuardOptions,
 } from './useBuildListItems';
 
@@ -23,117 +26,197 @@ const provider = (id: string, children: AiModelForSelect[]): EnabledProviderWith
   source: 'builtin',
 });
 
-const getProviderModelIds = (items: ReturnType<typeof buildListItems>) =>
-  items.flatMap((item) => (item.type === 'provider-model-item' ? [item.model.id] : []));
-
-describe('buildListItems', () => {
-  it('should stably move matching models after other models within a provider', () => {
-    const items = buildListItems(
-      [provider('lobehub', [model('pro-a'), model('normal-a'), model('pro-b'), model('normal-b')])],
-      'byProvider',
-      '',
-      (modelId, providerId) => providerId === 'lobehub' && modelId.startsWith('pro-'),
-    );
-
-    expect(getProviderModelIds(items)).toEqual(['normal-a', 'normal-b', 'pro-a', 'pro-b']);
+const listedIds = ({ items }: ModelListView) =>
+  items.flatMap((item) => {
+    switch (item.type) {
+      case 'featured-model-item': {
+        return [item.model.id];
+      }
+      case 'model-item-single':
+      case 'model-item-multiple': {
+        return [item.data.model.id];
+      }
+      default: {
+        return [];
+      }
+    }
   });
 
-  it('should not move a by-model row when another provider remains available', () => {
-    const items = buildListItems(
-      [
-        provider('lobehub', [model('mixed-pro', 'Mixed'), model('lobehub-pro'), model('normal')]),
-        provider('openai', [model('mixed-pro', 'Mixed')]),
-      ],
-      'byModel',
-      '',
-      (modelId, providerId) => providerId === 'lobehub' && modelId.includes('pro'),
-    );
+const providerIds = ({ providers }: ModelListView) => providers.map((item) => item.id);
 
-    expect(
-      items.flatMap((item) =>
-        item.type === 'model-item-single' || item.type === 'model-item-multiple'
-          ? [item.data.model.id]
-          : [],
-      ),
-    ).toEqual(['mixed-pro', 'normal', 'lobehub-pro']);
+describe('buildListItems providers', () => {
+  const catalog = [
+    provider('openai', [model('gpt-6-sol', 'GPT-6 Sol'), model('gpt-6-terra', 'GPT-6 Terra')]),
+    provider('githubcopilot', [model('gpt-6-sol', 'GPT-6 Sol')]),
+    provider('lobehub', [
+      model('claude-sonnet-5', 'Claude Sonnet 5'),
+      model('gpt-6-sol', 'GPT-6 Sol'),
+    ]),
+  ];
+
+  it('lists one rail entry per provider, lobehub first, then the user order', () => {
+    const view = buildListItems(catalog);
+
+    expect(providerIds(view)).toEqual(['lobehub', 'openai', 'githubcopilot']);
+    expect(view.providers[1]).toEqual({ id: 'openai', name: 'openai', source: 'builtin' });
   });
 
-  it('should order the pinned new models newest-first instead of by catalog order', () => {
-    const items = buildListItems(
-      [
-        provider('lobehub', [
-          model('fable-5.1', 'Claude Fable 5.1', daysAgo(3)),
-          model('gpt-6-astra', 'GPT-6 Astra', daysAgo(1)),
-          model('glm-5.3-flash', 'GLM-5.3-Flash', daysAgo(9)),
-          model('deepseek-v4-pro', 'DeepSeek V4 Pro', daysAgo(200)),
-        ]),
-      ],
-      'byProvider',
-    );
+  it('opens on the provider of the current model', () => {
+    const view = buildListItems(catalog, { currentProvider: 'githubcopilot' });
 
-    expect(getProviderModelIds(items)).toEqual([
-      'gpt-6-astra',
-      'fable-5.1',
-      'glm-5.3-flash',
-      'deepseek-v4-pro',
+    expect(view.activeProvider).toBe('githubcopilot');
+    expect(view.items).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({
+          providers: [expect.objectContaining({ id: 'githubcopilot' })],
+        }),
+        type: 'model-item-single',
+      }),
     ]);
   });
 
-  it('should keep catalog order for new models released on the same day', () => {
-    const sameDay = daysAgo(2);
-    const items = buildListItems(
-      [
-        provider('lobehub', [
-          model('gemini-3.8-flash', 'Gemini 3.8 Flash', sameDay),
-          model('qwen3.8-max', 'Qwen3.8 Max', sameDay),
-          model('legacy', 'Legacy', daysAgo(400)),
-        ]),
-      ],
-      'byProvider',
-    );
+  it('opens on the first provider when the current one is not listed', () => {
+    const view = buildListItems(catalog, { currentProvider: 'gone' });
 
-    expect(getProviderModelIds(items)).toEqual(['gemini-3.8-flash', 'qwen3.8-max', 'legacy']);
+    expect(view.activeProvider).toBe('lobehub');
+    expect(listedIds(view)).toEqual(['claude-sonnet-5', 'gpt-6-sol']);
   });
 
-  it('should order new models newest-first in byModel mode too', () => {
-    const items = buildListItems(
-      [
-        provider('lobehub', [
-          model('fable-5.1', 'Claude Fable 5.1', daysAgo(3)),
-          model('gpt-6-astra', 'GPT-6 Astra', daysAgo(1)),
-        ]),
-      ],
-      'byModel',
-    );
-
+  it('lists only the picked provider, and ignores a pick that no longer exists', () => {
     expect(
-      items.flatMap((item) =>
-        item.type === 'model-item-single' || item.type === 'model-item-multiple'
-          ? [item.data.model.id]
-          : [],
-      ),
-    ).toEqual(['gpt-6-astra', 'fable-5.1']);
+      listedIds(buildListItems(catalog, { currentProvider: 'lobehub', provider: 'openai' })),
+    ).toEqual(['gpt-6-sol', 'gpt-6-terra']);
+    expect(
+      buildListItems(catalog, { currentProvider: 'githubcopilot', provider: 'gone' })
+        .activeProvider,
+    ).toBe('githubcopilot');
   });
-  it('should pin only the newest new models and keep the rest in catalog order', () => {
+
+  it('leaves a provider without listed models out of the rail', () => {
+    const view = buildListItems([...catalog, provider('ollama', [])]);
+
+    expect(providerIds(view)).not.toContain('ollama');
+  });
+
+  it('searches every provider at once, keeping the rail', () => {
+    const view = buildListItems(catalog, { provider: 'openai', searchKeyword: 'sonnet' });
+
+    expect(view.activeProvider).toBeUndefined();
+    expect(providerIds(view)).toEqual(['lobehub', 'openai', 'githubcopilot']);
+    expect(listedIds(view)).toEqual(['claude-sonnet-5']);
+  });
+
+  it('merges a searched model several providers serve into one row', () => {
+    const view = buildListItems(catalog, { searchKeyword: 'sol' });
+
+    expect(view.items).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({
+          providers: [
+            expect.objectContaining({ id: 'lobehub' }),
+            expect.objectContaining({ id: 'openai' }),
+            expect.objectContaining({ id: 'githubcopilot' }),
+          ],
+        }),
+        type: 'model-item-multiple',
+      }),
+    ]);
+  });
+
+  it('keeps only the matching providers in a row found by provider name', () => {
+    const view = buildListItems(catalog, { searchKeyword: 'copilot' });
+
+    expect(view.items).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({
+          providers: [expect.objectContaining({ id: 'githubcopilot' })],
+        }),
+        type: 'model-item-single',
+      }),
+    ]);
+  });
+
+  it("keeps the matching provider's own model id in a row found by provider name", () => {
+    const view = buildListItems(
+      [
+        provider('anthropic', [model('claude-sonnet-4-5-20250929', 'Claude Sonnet 4.5')]),
+        provider('bedrock', [
+          model('global.anthropic.claude-sonnet-4-5-20250929-v1:0', 'Claude Sonnet 4.5'),
+        ]),
+      ],
+      { searchKeyword: 'bedrock' },
+    );
+
+    expect(view.items).toEqual([
+      {
+        data: expect.objectContaining({
+          model: expect.objectContaining({
+            id: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0',
+          }),
+          providers: [expect.objectContaining({ id: 'bedrock' })],
+        }),
+        type: 'model-item-single',
+      },
+    ]);
+  });
+
+  it('returns the empty-provider row and no rail without providers', () => {
+    expect(buildListItems([])).toEqual({ items: [{ type: 'no-provider' }], providers: [] });
+  });
+
+  it('returns the empty-provider row when no provider has a model', () => {
+    expect(buildListItems([provider('openai', [])])).toEqual({
+      items: [{ type: 'no-provider' }],
+      providers: [],
+    });
+  });
+});
+
+describe('buildListItems ordering', () => {
+  it('should stably move matching models after other models within a provider', () => {
+    const view = buildListItems(
+      [provider('lobehub', [model('pro-a'), model('normal-a'), model('pro-b'), model('normal-b')])],
+      {
+        sortModelLast: (modelId, providerId) =>
+          providerId === 'lobehub' && modelId.startsWith('pro-'),
+      },
+    );
+
+    expect(listedIds(view)).toEqual(['normal-a', 'normal-b', 'pro-a', 'pro-b']);
+  });
+
+  it('should judge a model as last per provider', () => {
+    const catalog = [
+      provider('lobehub', [model('mixed-pro', 'Mixed'), model('normal')]),
+      provider('openai', [model('mixed-pro', 'Mixed'), model('other')]),
+    ];
+    const sortModelLast = (modelId: string, providerId: string) =>
+      providerId === 'lobehub' && modelId.includes('pro');
+
+    expect(listedIds(buildListItems(catalog, { sortModelLast }))).toEqual(['normal', 'mixed-pro']);
+    expect(listedIds(buildListItems(catalog, { provider: 'openai', sortModelLast }))).toEqual([
+      'mixed-pro',
+      'other',
+    ]);
+  });
+
+  it('should pin only the newest new models, grouped by vendor series', () => {
     expect(MAX_PINNED_NEW_MODELS).toBe(4);
 
-    const items = buildListItems(
-      [
-        provider('lobehub', [
-          model('deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', daysAgo(200)),
-          model('claude-sonnet-5.5', 'Claude Sonnet 5.5', daysAgo(6)),
-          model('claude-sonnet-5', 'Claude Sonnet 5', daysAgo(100)),
-          model('claude-haiku-5.5', 'Claude Haiku 5.5', daysAgo(2)),
-          model('gpt-6.1-sol', 'GPT-6.1 Sol', daysAgo(5)),
-          model('gpt-6-sol', 'GPT-6 Sol', daysAgo(10)),
-          model('grok-4.7', 'Grok 4.7', daysAgo(1)),
-          model('glm-5.3', 'GLM-5.3', daysAgo(3)),
-        ]),
-      ],
-      'byProvider',
-    );
+    const view = buildListItems([
+      provider('lobehub', [
+        model('deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', daysAgo(200)),
+        model('claude-sonnet-5.5', 'Claude Sonnet 5.5', daysAgo(6)),
+        model('claude-sonnet-5', 'Claude Sonnet 5', daysAgo(100)),
+        model('claude-haiku-5.5', 'Claude Haiku 5.5', daysAgo(2)),
+        model('gpt-6.1-sol', 'GPT-6.1 Sol', daysAgo(5)),
+        model('grok-4.7', 'Grok 4.7', daysAgo(1)),
+        model('glm-5.3', 'GLM-5.3', daysAgo(3)),
+      ]),
+    ]);
 
-    expect(getProviderModelIds(items)).toEqual([
+    // Claude Sonnet 5.5 is new too but past the cap, so it keeps its catalog position.
+    expect(listedIds(view)).toEqual([
       'grok-4.7',
       'claude-haiku-5.5',
       'glm-5.3',
@@ -141,12 +224,11 @@ describe('buildListItems', () => {
       'deepseek-v4.1-flash',
       'claude-sonnet-5.5',
       'claude-sonnet-5',
-      'gpt-6-sol',
     ]);
   });
 
   it('should not spend pinned slots on models sorted last', () => {
-    const items = buildListItems(
+    const view = buildListItems(
       [
         provider('lobehub', [
           model('legacy', 'Legacy', daysAgo(400)),
@@ -157,110 +239,88 @@ describe('buildListItems', () => {
           model('new-free', 'New Free', daysAgo(5)),
         ]),
       ],
-      'byProvider',
-      '',
-      (modelId) => modelId.startsWith('pro-'),
+      { sortModelLast: (modelId) => modelId.startsWith('pro-') },
     );
 
-    expect(getProviderModelIds(items)).toEqual([
-      'new-free',
-      'legacy',
-      'pro-a',
-      'pro-b',
-      'pro-c',
-      'pro-d',
-    ]);
-  });
-  it('should group pinned new models by vendor series, keeping catalog order inside a series', () => {
-    const items = buildListItems(
-      [
-        provider('lobehub', [
-          model('deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', daysAgo(200)),
-          model('claude-sonnet-5.5', 'Claude Sonnet 5.5', daysAgo(4)),
-          model('claude-haiku-5.5', 'Claude Haiku 5.5', daysAgo(1)),
-          model('gpt-6.1-sol', 'GPT-6.1 Sol', daysAgo(2)),
-          model('grok-4.7', 'Grok 4.7', daysAgo(3)),
-        ]),
-      ],
-      'byModel',
-    );
-
-    expect(
-      items.flatMap((item) =>
-        item.type === 'model-item-single' || item.type === 'model-item-multiple'
-          ? [item.data.model.id]
-          : [],
-      ),
-    ).toEqual([
-      'claude-sonnet-5.5',
-      'claude-haiku-5.5',
-      'gpt-6.1-sol',
-      'grok-4.7',
-      'deepseek-v4.1-flash',
-    ]);
+    expect(listedIds(view)).toEqual(['new-free', 'legacy', 'pro-a', 'pro-b', 'pro-c', 'pro-d']);
   });
 });
 
-describe('buildListItems featured and hidden models', () => {
-  const featuredModels = [
-    {
-      badge: 'Own quota',
-      modelId: 'auto',
-      providerId: 'lobehub',
-    },
+describe('buildListItems featured models', () => {
+  const featuredModels = [{ badge: 'Own quota', modelId: 'auto', providerId: 'lobehub' }];
+  const catalog = [
+    provider('lobehub', [model('gpt-6-sol', 'GPT-6 Sol', daysAgo(1)), model('auto')]),
+    provider('openai', [model('gpt-6-sol', 'GPT-6 Sol')]),
   ];
 
-  it('lists a featured model first, out of its provider list', () => {
-    const items = buildListItems(
-      [provider('lobehub', [model('gpt'), model('auto')]), provider('openai', [model('gpt')])],
-      'byProvider',
-      '',
-      undefined,
-      { featuredModels },
-    );
+  it('lists a featured model first in its own provider, ahead of the pinned new models', () => {
+    const view = buildListItems(catalog, { currentProvider: 'lobehub', featuredModels });
 
-    expect(items[0]).toMatchObject({
-      badge: 'Own quota',
-      model: { id: 'auto' },
-      type: 'featured-model-item',
-    });
-    expect(getProviderModelIds(items)).toEqual(['gpt', 'gpt']);
+    expect(view.items[0]).toEqual(
+      expect.objectContaining({
+        badge: 'Own quota',
+        model: expect.objectContaining({ id: 'auto' }),
+        type: 'featured-model-item',
+      }),
+    );
+    expect(listedIds(view)).toEqual(['auto', 'gpt-6-sol']);
+    expect(listedIds(buildListItems(catalog, { featuredModels, provider: 'openai' }))).toEqual([
+      'gpt-6-sol',
+    ]);
   });
 
-  it('drops the header of a provider whose only model is featured', () => {
-    const items = buildListItems(
-      [provider('lobehub', [model('auto')]), provider('openai', [model('gpt')])],
-      'byProvider',
-      '',
-      undefined,
-      { featuredModels },
-    );
-
-    expect(items.map((item) => item.type)).toEqual([
-      'featured-model-item',
-      'group-header',
-      'provider-model-item',
+  it('finds a featured model by search', () => {
+    expect(listedIds(buildListItems(catalog, { featuredModels, searchKeyword: 'aut' }))).toEqual([
+      'auto',
     ]);
-    expect(items[1]).toMatchObject({ provider: { id: 'openai' } });
   });
 
   it('skips a featured model that is not enabled', () => {
-    const items = buildListItems([provider('lobehub', [model('gpt')])], 'byModel', '', undefined, {
-      featuredModels,
+    const view = buildListItems([provider('lobehub', [model('gpt-6-sol')])], { featuredModels });
+
+    expect(view.items.some((item) => item.type === 'featured-model-item')).toBe(false);
+  });
+});
+
+describe('buildListView', () => {
+  const catalog = [
+    provider('lobehub', [model('claude-sonnet-5', 'Claude Sonnet 5')]),
+    provider('openai', [model('gpt-6-sol', 'GPT-6 Sol'), model('gpt-6-terra', 'GPT-6 Terra')]),
+  ];
+
+  it('switches providers without sorting their models again', () => {
+    const sortModelLast = vi.fn(() => false);
+    const built = buildProviderCatalog(catalog, { sortModelLast })!;
+    sortModelLast.mockClear();
+
+    const lobehub = buildListView(built, { provider: 'lobehub' });
+    const openai = buildListView(built, { provider: 'openai' });
+
+    expect(sortModelLast).not.toHaveBeenCalled();
+    expect(lobehub.items).toBe(built.lists.get('lobehub'));
+    expect(openai.items).toBe(built.lists.get('openai'));
+  });
+
+  it('searches with the sink rule the catalog was built with', () => {
+    const built = buildProviderCatalog(catalog, {
+      sortModelLast: (modelId) => modelId === 'gpt-6-sol',
     });
 
-    expect(items.some((item) => item.type === 'featured-model-item')).toBe(false);
+    expect(listedIds(buildListView(built, { searchKeyword: 'gpt' }))).toEqual([
+      'gpt-6-terra',
+      'gpt-6-sol',
+    ]);
   });
 });
 
 describe('resolveListGuardOptions', () => {
-  const guard = { featuredModels: [{ modelId: 'auto', providerId: 'lobehub' }] };
+  const featuredModels = [{ modelId: 'auto', providerId: 'lobehub' }];
 
   it('applies the guard to chat lists, including a list the host narrowed', () => {
-    expect(resolveListGuardOptions(false, guard)).toEqual(guard);
+    expect(resolveListGuardOptions(false, featuredModels)).toEqual(featuredModels);
   });
 
   it('keeps generation lists as given', () => {
-    expect(resolveListGuardOptions(true, guard)).toBeUndefined();
+    expect(resolveListGuardOptions(true, featuredModels)).toBeUndefined();
   });
 });

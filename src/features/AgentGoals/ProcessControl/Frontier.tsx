@@ -380,7 +380,7 @@ const GateLinks = memo<{
 
   return (
     <>
-      <Button icon={ListTodo} size={'small'} style={quiet} type={'text'} onClick={onOpen}>
+      <Button icon={ListTodo} size={'small'} style={quiet} variant={'ghost'} onClick={onOpen}>
         {t('goalProcess.decision.viewRun')}
       </Button>
       {attempts > 0 && (
@@ -388,7 +388,7 @@ const GateLinks = memo<{
           icon={ledgerOpen ? ChevronDown : History}
           size={'small'}
           style={quiet}
-          type={'text'}
+          variant={'ghost'}
           onClick={onToggleLedger}
         >
           {t('goalProcess.decision.attempts', { count: attempts })}
@@ -620,7 +620,7 @@ const AddTaskButton = memo<{ onAdd: FrontierActions['addTask'] }>(({ onAdd }) =>
     <Button
       icon={<Icon icon={Plus} />}
       size={'small'}
-      type={'text'}
+      variant={'ghost'}
       onClick={() => openAddGoalTaskModal({ onAdd })}
     >
       {t('goalProcess.frontier.add')}

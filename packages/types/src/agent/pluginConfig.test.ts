@@ -210,6 +210,17 @@ describe('connectors', () => {
     expect(getConnectorMode(['other'], 'gmail')).toBe('auto');
   });
 
+  it('keeps a user-defined MCP off until the agent turns it on', () => {
+    expect(getConnectorMode(undefined, 'my-mcp', undefined, true)).toBe('disabled');
+    expect(getConnectorMode(['other'], 'my-mcp', { toolMode: 'agent' }, true)).toBe('disabled');
+    expect(
+      getConnectorMode([{ identifier: 'my-mcp', mode: 'auto' }], 'my-mcp', undefined, true),
+    ).toBe('auto');
+    expect(
+      getConnectorMode([{ identifier: 'my-mcp', mode: 'disabled' }], 'my-mcp', undefined, true),
+    ).toBe('disabled');
+  });
+
   it('reads an explicit auto entry as on and a disabled entry as off', () => {
     expect(getConnectorMode([{ identifier: 'gmail', mode: 'auto' }], 'gmail')).toBe('auto');
     expect(getConnectorMode([{ identifier: 'gmail', mode: 'disabled' }], 'gmail')).toBe('disabled');

@@ -55,7 +55,7 @@ export interface SkillsToolDeferral {
   removedToolNames: ReadonlySet<string>;
   /**
    * What stays enabled: the sandbox shell and `exportFile`. Absent when the
-   * resolved manifest offers neither (a routed device), and the whole tool
+   * resolved manifest offers neither (desktop-local), and the whole tool
    * leaves the enabled set.
    */
   shellManifest?: LobeToolManifest;

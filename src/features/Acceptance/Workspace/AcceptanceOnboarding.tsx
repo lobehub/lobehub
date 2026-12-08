@@ -162,7 +162,7 @@ const AcceptanceOnboarding = () => {
     <Flexbox className={stylex.props(styles.page).className}>
       <Flexbox className={stylex.props(styles.container).className}>
         <Flexbox horizontal align={'center'} padding={16}>
-          <Button icon={ArrowLeft} type={'text'} onClick={() => navigate(acceptanceHomePath())}>
+          <Button icon={ArrowLeft} variant={'ghost'} onClick={() => navigate(acceptanceHomePath())}>
             {t('back', { ns: 'common' })}
           </Button>
         </Flexbox>

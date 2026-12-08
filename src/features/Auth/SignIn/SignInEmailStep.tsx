@@ -144,7 +144,7 @@ export const SignInEmailStep = ({
                 loading={socialLoading === provider}
                 size="large"
                 styles={{ icon: PROVIDER_ICON_STYLE }}
-                type="fill"
+                variant="secondary"
                 onClick={() =>
                   continueWithAgreement(() => {
                     onSocialSignIn(provider);
@@ -208,7 +208,7 @@ export const SignInEmailStep = ({
             />
           </Form.Field>
           <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
-          <Button block htmlType="submit" loading={loading} size="large" type="primary">
+          <Button block htmlType="submit" loading={loading} size="large" variant="primary">
             {t('betterAuth.signin.nextStep')}
           </Button>
         </Form>

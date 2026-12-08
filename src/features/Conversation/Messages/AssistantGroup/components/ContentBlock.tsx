@@ -21,6 +21,7 @@ import type { RenderableAssistantContentBlock } from './types';
 interface ContentBlockProps extends RenderableAssistantContentBlock {
   assistantId: string;
   disableEditing?: boolean;
+  showLatestReasoningLine?: boolean;
 }
 const ContentBlock = memo<ContentBlockProps>(
   ({
@@ -35,6 +36,7 @@ const ContentBlock = memo<ContentBlockProps>(
     assistantId,
     disableEditing,
     disableMarkdownStreaming,
+    showLatestReasoningLine,
     hasToolsOverride,
     metadata,
     projectionKey,
@@ -124,13 +126,22 @@ const ContentBlock = memo<ContentBlockProps>(
       return null;
     }
 
+    // Compact tool and reasoning rows sit flush, like rows inside `Tools`, so a
+    // step boundary inside a run of rows doesn't open a visible gap. A persisted
+    // `finishType` (`tool_use` on every tool step) must not count here: the
+    // finish notice only shows for moderation stops, which emit no tool calls.
+    const onlyStepRows =
+      hasTools && !hasContent && !showImageItems && !errorBlock && !taskCompletionNotice;
+    let gap = 8;
+    if (compact) gap = onlyStepRows ? 0 : 4;
+
     return (
-      <Flexbox gap={compact ? 4 : 8} id={domId ?? id}>
+      <Flexbox gap={gap} id={domId ?? id}>
         {taskCompletionNotice}
 
         {showReasoning && (
           <SafeBoundary>
-            <Reasoning {...reasoning} id={id} />
+            <Reasoning {...reasoning} id={id} showLatestLine={showLatestReasoningLine} />
           </SafeBoundary>
         )}
 

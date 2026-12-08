@@ -915,7 +915,6 @@
   "webhook.actions.usage": "Cách gọi",
   "webhook.autoApproveTag": "Tự động phê duyệt",
   "webhook.cancel": "Hủy",
-  "webhook.channel.readOnly": "Kết quả được đăng lên Kênh này. Nội dung nó chạy được thay đổi bằng lh CLI hoặc bằng cách yêu cầu Agent; tại đây bạn có thể đổi tên hoặc xóa nó.",
   "webhook.create": "Tạo webhook",
   "webhook.created.done": "Xong",
   "webhook.created.title": "Đã tạo webhook",

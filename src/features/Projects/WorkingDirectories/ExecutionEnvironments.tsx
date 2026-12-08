@@ -298,7 +298,7 @@ export function ExecutionEnvironments({
             <Button
               icon={<Icon icon={PlusIcon} />}
               style={{ flex: 'none' }}
-              type="primary"
+              variant="primary"
               onClick={() => openAddDirectoryModal(projectId, environmentId)}
             >
               {t('settings.addExecutionEnvironment')}

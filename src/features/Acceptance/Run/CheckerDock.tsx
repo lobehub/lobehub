@@ -260,7 +260,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
         block
         icon={Plus}
         size="small"
-        type="dashed"
+        variant="dashed"
         onClick={() =>
           setDraftItems([
             ...draftItems,
@@ -281,7 +281,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
         {t('editor.add')}
       </Button>
       <Flexbox horizontal gap={8}>
-        <Button loading={busy} size="small" type="primary" onClick={saveEdit}>
+        <Button loading={busy} size="small" variant="primary" onClick={saveEdit}>
           {t('editor.save')}
         </Button>
         <Button size="small" onClick={() => setEditing(false)}>
@@ -295,7 +295,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
     if (phase === 'draft')
       return (
         <Flexbox horizontal gap={8} style={{ flexWrap: 'wrap', marginTop: 12 }}>
-          <Button loading={busy} size="small" type="primary" onClick={onConfirm}>
+          <Button loading={busy} size="small" variant="primary" onClick={onConfirm}>
             {t('dock.confirm')}
           </Button>
           <Button size="small" onClick={startEdit}>

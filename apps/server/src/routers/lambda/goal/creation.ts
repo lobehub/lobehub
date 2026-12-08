@@ -79,6 +79,8 @@ const conversationGoalInput = z.object({
         })
         .optional(),
       maxConcurrentTasks: z.number().int().min(1).max(10).nullable().optional(),
+      /** The user's own words before AI drafting; see `GoalConfig.originalInput`. */
+      originalInput: z.string().max(100_000).optional(),
       supervision: z
         .object({
           enabled: z.boolean(),

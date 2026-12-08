@@ -140,7 +140,7 @@ const AgentSkillEdit = memo<AgentSkillEditProps>(({ skillId, open, onClose }) =>
         <Button
           disabled={!canEdit}
           loading={saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             form.submit();
           }}

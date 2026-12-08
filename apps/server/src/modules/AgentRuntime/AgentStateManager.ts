@@ -3,14 +3,15 @@ import {
   type AgentRuntimeContext,
   type AgentState,
   getLlmCallCount,
+  hasNonPersistedMessage,
   normalizeAgentState,
 } from '@lobechat/agent-runtime';
+import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 import { type Redis } from 'ioredis';
 
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 
-import { hasNonPersistedMessage } from './messagePersistence';
 import { getAgentRuntimeRedisClient } from './redis';
 import { restoreSlimState, slimStateForPersist } from './slimAgentState';
 
@@ -422,10 +423,20 @@ export class AgentStateManager {
    * for the same reason as the interrupt sentinel: the step boundary reads it
    * without loading the state blob. Clearing deletes the key.
    */
-  async setQueuedMessages(operationId: string, pending: boolean): Promise<void> {
+  async setQueuedMessages(
+    operationId: string,
+    pending: boolean,
+    followUpMode?: FollowUpBehavior,
+  ): Promise<void> {
     const key = `${this.QUEUED_MESSAGES_PREFIX}:${operationId}`;
-    if (pending) await this.redis.setex(key, this.DEFAULT_TTL, '1');
+    // `1`: an older client that named no behavior, so the setting decides.
+    if (pending) await this.redis.setex(key, this.DEFAULT_TTL, followUpMode ?? '1');
     else await this.redis.del(key);
+  }
+
+  async getQueuedMessagesMode(operationId: string): Promise<FollowUpBehavior | undefined> {
+    const value = await this.redis.get(`${this.QUEUED_MESSAGES_PREFIX}:${operationId}`);
+    return value === 'queue' || value === 'steer' ? value : undefined;
   }
 
   async hasQueuedMessages(operationId: string): Promise<boolean> {

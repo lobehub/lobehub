@@ -323,7 +323,7 @@ const ImageFileItem = memo<ImageFileItemProps>(
                   icon={FileBoxIcon}
                   loading={isCreatingFileParseTask}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                 />
               </div>
             </Tooltip>

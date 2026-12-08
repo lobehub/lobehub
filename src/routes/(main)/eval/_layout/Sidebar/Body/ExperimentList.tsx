@@ -45,7 +45,7 @@ const ExperimentList = memo<ExperimentListProps>(({ activeKey, itemKey }) => {
           <Text fontSize={12} type={'secondary'}>
             {t('experiment.list.error')}
           </Text>
-          <Button icon={RotateCw} size={'small'} type={'text'} onClick={() => mutate()}>
+          <Button icon={RotateCw} size={'small'} variant={'ghost'} onClick={() => mutate()}>
             {tCommon('retry')}
           </Button>
         </Flexbox>

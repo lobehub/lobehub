@@ -14,6 +14,11 @@ const preferenceMock = vi.hoisted(() => ({
   updatePreference: vi.fn(),
 }));
 const updateAgentModeMock = vi.hoisted(() => vi.fn());
+const updateSourcesMock = vi.hoisted(() => vi.fn());
+
+vi.mock('./hooks/useAgentTopicSources', () => ({
+  useAgentTopicSources: () => ({ sources: ['chat', 'bot'], updateSources: updateSourcesMock }),
+}));
 const workspaceMock = vi.hoisted(() => ({
   hasActiveWorkspace: false,
   ownerId: 'agent-1' as string | undefined,
@@ -108,7 +113,7 @@ describe('useTopicFilterDropdownMenu group modes', () => {
     ]);
   });
 
-  it('puts the status and device filters ahead of the archived toggle inside a project', () => {
+  it('puts the status and device filters ahead of the archived toggle inside a project, without the agent-level source filter', () => {
     scopeMock.scope = { projectId: 'prj-1' };
 
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
@@ -121,11 +126,28 @@ describe('useTopicFilterDropdownMenu group modes', () => {
     ]);
   });
 
-  it('keeps only the archived toggle in an agent sidebar', () => {
+  it('offers the source filter and the archived toggle in an agent sidebar', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
     const filter = result.current().find((item: any) => item.key === 'filter') as any;
 
-    expect(filter.children.map((child: any) => child.key)).toEqual(['showCompleted']);
+    expect(filter.children.map((child: any) => child.key)).toEqual([
+      'filter-source',
+      'showCompleted',
+    ]);
+  });
+
+  it('adds a picked source in menu order and keeps the last one picked', () => {
+    const { result } = renderHook(() => useTopicFilterDropdownMenu());
+    const source = filterGroup(result.current()).children.find(
+      (child: any) => child.key === 'filter-source',
+    );
+    const option = (key: string) => source.children.find((child: any) => child.key === key);
+
+    expect(option('source-chat').disabled).toBe(false);
+    option('source-webhook').onClick();
+    expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'bot', 'webhook']);
+    option('source-chat').onClick();
+    expect(updateSourcesMock).toHaveBeenCalledWith(['bot']);
   });
 });
 
@@ -143,7 +165,7 @@ describe('useTopicFilterDropdownMenu only-mine filter', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
 
     const keys = filterGroup(result.current()).children.map((child: any) => child.key);
-    expect(keys).toEqual(['showCompleted']);
+    expect(keys).toEqual(['filter-source', 'showCompleted']);
   });
 
   /** @example Turning it on for one agent must not filter every other agent's list. */
@@ -167,6 +189,6 @@ describe('useTopicFilterDropdownMenu only-mine filter', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
 
     const keys = filterGroup(result.current()).children.map((child: any) => child.key);
-    expect(keys).toEqual(['showCompleted']);
+    expect(keys).toEqual(['filter-source', 'showCompleted']);
   });
 });

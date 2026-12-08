@@ -1,15 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { useGlobalStore } from '@/store/global';
+import { initialState } from '@/store/global/initialState';
 
 import {
+  HOME_CUSTOMIZE_DEFAULTS,
+  HOME_DEFAULTS_VERSION,
   HOME_PRESETS,
   HOME_WIDGET_GROUPS,
   HOME_WIDGET_KEYS,
   isHomeMinimalLayout,
   isHomeWidgetHidden,
+  isUntouchedHomeDefault,
   isWidgetSectionVisible,
   resolveHomePreset,
 } from './config';
-import { clampHomeCount, toggleHiddenWidget } from './useHomeCustomization';
+import { clampHomeCount, toggleHiddenWidget, useHomeCustomization } from './useHomeCustomization';
 
 describe('toggleHiddenWidget', () => {
   it('hides a visible widget', () => {
@@ -203,5 +210,101 @@ describe('isWidgetSectionVisible', () => {
 
   it('keeps an unmapped section visible', () => {
     expect(isWidgetSectionVisible('unknown-section', ['unread'])).toBe(true);
+  });
+});
+
+// The flag is what keeps a panel choice through later changes of the Home
+// defaults (`migrateHomeCustomization`), so every panel write must set it.
+describe('useHomeCustomization marks the page as customized', () => {
+  beforeEach(() => {
+    useGlobalStore.setState({ isStatusInit: true, status: { ...initialState.status } });
+  });
+
+  const homeCustomized = () => useGlobalStore.getState().status.homeCustomized;
+
+  it.each([
+    [
+      'picking the Full preset',
+      (h: ReturnType<typeof useHomeCustomization>) => h.applyPreset('full'),
+    ],
+    ['toggling a widget', (h: ReturnType<typeof useHomeCustomization>) => h.toggleWidget('news')],
+    ['toggling the portrait', (h: ReturnType<typeof useHomeCustomization>) => h.togglePortrait()],
+    [
+      'changing the list count',
+      (h: ReturnType<typeof useHomeCustomization>) => h.setRecentsCount(9),
+    ],
+  ])('on %s', (_, change) => {
+    const { result } = renderHook(() => useHomeCustomization());
+
+    act(() => change(result.current));
+
+    expect(homeCustomized()).toBe(true);
+  });
+
+  it('clears the mark on Reset, so the page follows the defaults again', () => {
+    const { result } = renderHook(() => useHomeCustomization());
+
+    act(() => result.current.applyPreset('full'));
+    act(() => result.current.reset());
+
+    expect(homeCustomized()).toBe(false);
+    expect(
+      resolveHomePreset({
+        hiddenWidgets: useGlobalStore.getState().status.hiddenHomeWidgets!,
+        showPortrait: useGlobalStore.getState().status.showHomePortrait!,
+      }),
+    ).toBe('minimal');
+  });
+});
+
+// Each stored status is compared with the defaults of the version it was
+// stored under; otherwise a page Reset under version 1 would read as
+// customized the next time the defaults change.
+describe('isUntouchedHomeDefault', () => {
+  // Changing the defaults without appending a snapshot would leave a page on
+  // the current defaults unrecognized, so a defaults change must fail here.
+  it('recognizes a page on the current defaults as untouched', () => {
+    expect(
+      isUntouchedHomeDefault({
+        ...HOME_CUSTOMIZE_DEFAULTS,
+        homeDefaultsVersion: HOME_DEFAULTS_VERSION,
+      }),
+    ).toBe(true);
+  });
+
+  it('reads an unversioned status by the old Full defaults', () => {
+    expect(
+      isUntouchedHomeDefault({
+        hiddenHomeWidgets: [],
+        homeRecentsCount: 8,
+        showHomePortrait: true,
+      }),
+    ).toBe(true);
+  });
+
+  it('reads a version 1 status by the Minimal defaults, in any stored order', () => {
+    expect(
+      isUntouchedHomeDefault({
+        hiddenHomeWidgets: [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets].reverse(),
+        homeDefaultsVersion: 1,
+        homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
+        showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
+      }),
+    ).toBe(true);
+  });
+
+  it('treats the old Full values stored under version 1 as a choice', () => {
+    expect(
+      isUntouchedHomeDefault({
+        hiddenHomeWidgets: [],
+        homeDefaultsVersion: 1,
+        homeRecentsCount: 8,
+        showHomePortrait: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('treats a version it does not know as a choice', () => {
+    expect(isUntouchedHomeDefault({ homeDefaultsVersion: 99 })).toBe(false);
   });
 });

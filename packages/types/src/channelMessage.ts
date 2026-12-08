@@ -39,4 +39,9 @@ export interface ChannelMessage {
   threadId: string | null;
   /** Actual human sender, not the owner/requester of an Agent reply; NULL once deleted. */
   userId: string | null;
+  /**
+   * `channels.version` of the last change to this message, its reactions or its attachments;
+   * 0 for messages untouched since the column was added.
+   */
+  version: number;
 }

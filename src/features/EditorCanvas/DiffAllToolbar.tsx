@@ -135,7 +135,7 @@ const DiffAllToolbar = memo<DiffAllToolbarProps>(({ documentId, editor }) => {
         <Flexbox horizontal align={'center'} gap={8}>
           <Button
             size={'small'}
-            type="text"
+            variant="ghost"
             onClick={async () => {
               resolveAllDiffs(editor, DiffAction.Reject);
               await handleSave();
@@ -146,7 +146,7 @@ const DiffAllToolbar = memo<DiffAllToolbarProps>(({ documentId, editor }) => {
           </Button>
           <Button
             size={'small'}
-            type="fill"
+            variant="secondary"
             onClick={async () => {
               resolveAllDiffs(editor, DiffAction.Accept);
               await handleSave();

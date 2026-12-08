@@ -142,7 +142,7 @@ export const CallSubAgentRender = memo<
                 className={stylex.props(styles.openThread).className}
                 icon={ListTree}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={handleToggleThread}
               >
                 {isOpenInPortal

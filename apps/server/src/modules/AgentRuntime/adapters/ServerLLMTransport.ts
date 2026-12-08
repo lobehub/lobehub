@@ -463,7 +463,18 @@ export class ServerLLMTransport implements LLMTransport {
         // `stream()` only serves context compression. Without a trigger, RouterRuntime
         // rejects the call in development (skipping compression) and bills it as
         // trigger=null in production.
-        metadata: { topicId: this.ctx.topicId, trigger: RequestTrigger.ContextCompression },
+        // A share-visitor run bills its share, like the run's own LLM calls;
+        // any other run bills its root agent.
+        metadata: {
+          topicId: this.ctx.topicId,
+          trigger: RequestTrigger.ContextCompression,
+          ...(this.ctx.agentShareVisitor
+            ? {
+                agentShare: toAgentShareVisitorIds(this.ctx.agentShareVisitor),
+                trigger: RequestTrigger.AgentShare,
+              }
+            : { billingAgentId: this.ctx.billingAgentId }),
+        },
         user: this.ctx.userId,
       },
     );
@@ -743,6 +754,7 @@ export class ServerLLMTransport implements LLMTransport {
       model: input.model,
       stream: resolveRequestStream(this.ctx, input.context),
       tools,
+      ...(tools && input.state.toolChoice && { tool_choice: input.state.toolChoice }),
       ...(apiMode && { apiMode }),
       ...modelParameters,
       // After the agent's parameters: they carry `max_tokens: undefined` when
@@ -756,6 +768,7 @@ export class ServerLLMTransport implements LLMTransport {
     const operationLogId = `${this.ctx.operationId}:${this.ctx.stepIndex}`;
     const attempt = createServerCallLlmAttempt({
       attempt: input.attempt,
+      billingAgentId: ctx.billingAgentId,
       blobStore: this.blobStore,
       chatPayload,
       getToolActivationContext: input.context.getToolActivationContext,

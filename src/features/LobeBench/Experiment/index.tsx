@@ -986,7 +986,7 @@ const ExperimentDashboard = memo(() => {
               </Tag>
             )}
             {hasFilters && (
-              <Button size={'small'} type={'text'} onClick={clearFilters}>
+              <Button size={'small'} variant={'ghost'} onClick={clearFilters}>
                 {t('lobeBench.dashboard.filter.clear')}
               </Button>
             )}

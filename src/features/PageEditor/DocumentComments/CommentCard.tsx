@@ -358,7 +358,7 @@ const CommentCard = memo<CommentCardProps>(
                       <Button
                         loading={mutating}
                         size={'small'}
-                        type={'primary'}
+                        variant={'primary'}
                         disabled={
                           attachmentState.hasIncompleteAttachments ||
                           (!content.trim() && !attachmentState.hasCompletedAttachments)

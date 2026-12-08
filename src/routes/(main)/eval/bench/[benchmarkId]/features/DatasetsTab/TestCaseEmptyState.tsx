@@ -36,10 +36,10 @@ const TestCaseEmptyState = memo<TestCaseEmptyStateProps>(({ onAddCase, onImport 
         {t('testCase.empty.description')}
       </Text>
       <Flexbox horizontal gap={8} style={{ marginTop: 8 }}>
-        <Button icon={Plus} size="small" onClick={onAddCase}>
+        <Button icon={Plus} onClick={onAddCase}>
           {t('testCase.actions.add')}
         </Button>
-        <Button icon={FileUp} size="small" type="primary" onClick={onImport}>
+        <Button icon={FileUp} variant="primary" onClick={onImport}>
           {t('testCase.actions.import')}
         </Button>
       </Flexbox>

@@ -8,8 +8,6 @@ import { ImagePlus, X } from 'lucide-react';
 import { type ClipboardEvent, memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useFileStore } from '@/store/file';
-
 /** 10MB — a screenshot, not a video; keeps the reject payload light. */
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
 
@@ -101,7 +99,6 @@ const pickImages = (files: File[]): File[] =>
 export const useFeedbackAttachments = (max = 6, initialAttachments: PendingAttachment[] = []) => {
   const { t } = useTranslation('verify');
 
-  const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
   const [attachments, setAttachments] = useState<PendingAttachment[]>(initialAttachments);
   const [uploadingCount, setUploadingCount] = useState(0);
 
@@ -124,7 +121,10 @@ export const useFeedbackAttachments = (max = 6, initialAttachments: PendingAttac
           }
           setUploadingCount((count) => count + 1);
           try {
-            const result = await uploadWithProgress({ file });
+            // The file store reaches the whole chat stack; load it at the first
+            // upload instead of with every page that merely shows thumbnails.
+            const { useFileStore } = await import('@/store/file');
+            const result = await useFileStore.getState().uploadWithProgress({ file });
             if (result?.id && result.url) {
               setAttachments((previous) => [
                 ...previous,
@@ -140,7 +140,7 @@ export const useFeedbackAttachments = (max = 6, initialAttachments: PendingAttac
         }),
       );
     },
-    [attachments.length, max, t, uploadWithProgress],
+    [attachments.length, max, t],
   );
 
   const handlePaste = useCallback(
@@ -237,11 +237,10 @@ export const AttachmentUploadButton = memo<AttachmentUploadButtonProps>(({ disab
       onFiles={onFiles}
     >
       <Button
-        outdent
         disabled={disabled}
         icon={<Icon icon={ImagePlus} />}
         style={{ alignSelf: 'flex-start', minHeight: md ? undefined : 44 }}
-        type={'text'}
+        variant={'text'}
       >
         {t('acceptance.review.attach')}
       </Button>

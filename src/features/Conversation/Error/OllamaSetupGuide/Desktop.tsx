@@ -19,7 +19,7 @@ const OllamaDesktopSetupGuide = memo<{ id?: string }>(({ id }) => {
       title={t('OllamaSetupGuide.install.title')}
       action={
         <Button
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             if (id) delAndRegenerateMessage(id);
           }}

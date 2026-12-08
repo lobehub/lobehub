@@ -382,7 +382,7 @@ const CreateDomainPage = memo(() => {
           disabled={!!refiningTarget && !isRefining}
           icon={SparklesIcon}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
         >
           {t('create.adjust.blockAction')}
         </Button>
@@ -431,7 +431,7 @@ const CreateDomainPage = memo(() => {
                     <Button
                       icon={ArrowLeftIcon}
                       size={'small'}
-                      type={'text'}
+                      variant={'ghost'}
                       onClick={returnToOverview}
                     >
                       {t('create.back')}
@@ -505,7 +505,7 @@ const CreateDomainPage = memo(() => {
                         <Button
                           disabled={!brief.trim()}
                           icon={SparklesIcon}
-                          type={'primary'}
+                          variant={'primary'}
                           onClick={() => void generate()}
                         >
                           {t('create.generate')}
@@ -608,7 +608,7 @@ const CreateDomainPage = memo(() => {
                       <Button
                         icon={PlusIcon}
                         size={'small'}
-                        type={'text'}
+                        variant={'ghost'}
                         onClick={() =>
                           patch({
                             canonEntries: [
@@ -712,7 +712,7 @@ const CreateDomainPage = memo(() => {
                       <Button
                         icon={PlusIcon}
                         size={'small'}
-                        type={'text'}
+                        variant={'ghost'}
                         onClick={() =>
                           patch({
                             layers: [
@@ -787,7 +787,7 @@ const CreateDomainPage = memo(() => {
                   <Button
                     disabled={!!refiningTarget || !canCreate}
                     loading={creating}
-                    type={'primary'}
+                    variant={'primary'}
                     onClick={() => void primaryRef.current?.()}
                   >
                     {t('create.confirm')}

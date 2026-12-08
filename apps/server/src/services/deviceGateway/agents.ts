@@ -11,10 +11,13 @@ import {
 } from '@lobechat/device-gateway-client';
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import type {
+  AntigravityQuotaParams,
+  AntigravityQuotaSnapshot,
   ClaudeCodeAccountRouting,
   ClaudeCodeQuotaSnapshot,
   CodexQuotaSnapshot,
   KimiCodeQuotaSnapshot,
+  SubscriptionAccountRouting,
 } from '@lobechat/heterogeneous-agents/quota';
 import type {
   AgentRunCredential,
@@ -74,6 +77,27 @@ export function codexQuota(
     env: params.env,
     force: params.force,
   });
+}
+
+/** Native agy quota; relay only, without quota-history ingestion. */
+export function antigravityQuota(
+  getClient: DeviceClientGetter,
+  params: AntigravityQuotaParams & {
+    deviceId: string;
+    userId: string;
+    workspaceId?: string;
+  },
+) {
+  return invokeDeviceRead<AntigravityQuotaSnapshot>(
+    getClient,
+    'getAntigravityQuota',
+    { ...params, timeout: 30_000 },
+    {
+      command: params.command,
+      env: params.env,
+      force: params.force,
+    },
+  );
 }
 
 /** Kimi Code subscription quota sampled from the login on a remote device. */
@@ -156,12 +180,16 @@ export async function dispatchAgentRun(
     args?: string[];
     /** Claude Code account the device must spawn on; see the request message. */
     claudeAccountRouting?: ClaudeCodeAccountRouting;
+    /** Codex account the device must run on; see the request message. */
+    codexAccountRouting?: SubscriptionAccountRouting;
     /** Claude Code launch source forwarded to the device; see the request message. */
     claudeCodeEntrypoint?: string;
     /** Restricts the run to connections of these clients; omitted means any client. */
     clientKinds?: DeviceClient[];
     /** Codex Plan switch, forwarded into the `lh hetero exec` envelope. */
     collaborationMode?: CodexCollaborationMode;
+    /** Redeemed by a managed device for the run's credentials; see the request message. */
+    credentialTicket?: string;
     cwd?: string;
     deviceId?: string;
     /** Image attachments forwarded to the device as fetchable (signed) URLs. */
@@ -175,6 +203,8 @@ export async function dispatchAgentRun(
     /** Credential for this run only; see the request message. Never log it. */
     runCredential?: AgentRunCredential;
     systemContext?: string;
+    /** Appended to the agent's own system prompt; see the request message. */
+    systemPrompt?: string;
     topicId: string;
     userId: string;
     workspaceId?: string;

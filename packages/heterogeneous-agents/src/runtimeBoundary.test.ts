@@ -13,7 +13,11 @@ import pkg from '../package.json';
  * Node-only (spawn, rpc, quota-sampler, ...) and may freely use `node:*`,
  * `Buffer` or `process`. The root ESLint config reads the same list to stop
  * browser code from value-importing a Node-only entry, and this test stops a
- * browser entry from reaching Node code inside the package.
+ * browser entry from reaching Node code inside the package: files under a
+ * directory owned only by Node-only entries (`spawn/`, `transcript/`, ...),
+ * and Node builtins or globals anywhere else. A harness folder under
+ * `adapters/` holds both halves (a pure adapter next to its Node session), so
+ * most of it gets only the builtin and global check.
  *
  * Regression: an adapter re-exported by the root pulled in a `node:fs` reader,
  * Vite's externalized stub threw on first access, and the SPA rendered blank.

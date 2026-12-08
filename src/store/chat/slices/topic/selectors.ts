@@ -4,7 +4,7 @@ import { getWorkingDirEffectivePath } from '@lobechat/types';
 import { t } from 'i18next';
 import type { AiModelReasoningConfig } from 'model-bank';
 
-import { MAIN_SIDEBAR_EXCLUDE_TRIGGERS, TopicTrigger } from '@/const/topic';
+import { matchesTopicTriggerFilter, TopicTrigger } from '@/const/topic';
 import {
   type ChatTopic,
   type ChatTopicSummary,
@@ -50,11 +50,13 @@ const currentTopics = (s: ChatStoreState): ChatTopic[] | undefined => currentTop
  * braces — the fetch decides the page and the total, this decides what renders.
  */
 const currentTopicsWithoutSystemTriggers = (s: ChatStoreState): ChatTopic[] | undefined => {
-  const topics = currentTopics(s);
+  const data = currentTopicData(s);
+  const topics = data?.items;
   if (!topics) return undefined;
-  return topics.filter(
-    (topic) => !topic.trigger || !MAIN_SIDEBAR_EXCLUDE_TRIGGERS.includes(topic.trigger),
-  );
+  // The bucket's own trigger filter carries the sidebar's source choice; a
+  // bucket seeded without one falls back to hiding every system trigger.
+  const filter = { excludeTriggers: data.excludeTriggers, includeTriggers: data.includeTriggers };
+  return topics.filter((topic) => matchesTopicTriggerFilter(topic.trigger, filter));
 };
 
 const currentActiveTopic = (s: ChatStoreState): ChatTopic | undefined => {
@@ -152,6 +154,19 @@ const getTopicModelById =
     if (!topic?.model) return undefined;
 
     return { model: topic.model, provider: topic.provider || '' };
+  };
+
+/**
+ * The model a blank conversation of this agent was opened with instead of the
+ * agent's (see `pendingNewTopicModel`), or undefined.
+ */
+const getPendingNewTopicModel =
+  (agentId: string | undefined) =>
+  (s: ChatStoreState): { model: string; provider: string } | undefined => {
+    const pending = s.pendingNewTopicModel;
+    if (!agentId || pending?.agentId !== agentId) return undefined;
+
+    return { model: pending.model, provider: pending.provider };
   };
 
 /**
@@ -573,6 +588,7 @@ export const topicSelectors = {
   currentUnFavTopics,
   displayTopics,
   displayTopicsForSidebar,
+  getPendingNewTopicModel,
   getTopicById,
   getTopicContainerKeyById,
   getTopicHeteroPinById,

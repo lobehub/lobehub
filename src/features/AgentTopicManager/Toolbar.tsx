@@ -39,7 +39,7 @@ import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getPlatformIcon } from '@/features/AgentChannel/const';
-import { useChannelsEnabled } from '@/features/Channels/useChannelsEnabled';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useDensityTokens } from '@/styles/density';

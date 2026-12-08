@@ -72,7 +72,7 @@ const KnowledgeEditor = memo(() => {
       disabled={!canEdit}
       icon={<Icon icon={PlusIcon} />}
       size={'small'}
-      type={'text'}
+      variant={'ghost'}
       onClick={() => openAttachKnowledgeModal({ kind })}
     >
       {label}

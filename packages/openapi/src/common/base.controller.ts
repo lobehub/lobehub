@@ -241,6 +241,18 @@ export abstract class BaseController {
     return c.get('authData') || null;
   }
 
+  protected getApiKeyId(c: Context): string | undefined {
+    if (this.getAuthType(c) !== 'apikey') return undefined;
+    const apiKeyId = this.getAuthData(c)?.apiKeyId;
+    return apiKeyId == null ? undefined : String(apiKeyId);
+  }
+
+  protected getOAuthClientId(c: Context): string | undefined {
+    if (this.getAuthType(c) !== 'oidc') return undefined;
+    const clientId = this.getAuthData(c)?.client_id;
+    return typeof clientId === 'string' && clientId ? clientId : undefined;
+  }
+
   /**
    * Get RBAC model instance
    * @param c Hono Context

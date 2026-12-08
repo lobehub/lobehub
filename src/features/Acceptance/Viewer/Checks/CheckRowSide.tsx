@@ -154,7 +154,7 @@ export const CheckRowSide = memo<CheckRowSideProps>(
             <Button
               icon={<Icon icon={Route} />}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={(event) => {
                 event.stopPropagation();
                 void onOpenTrace(traceId);
@@ -262,7 +262,7 @@ export const CheckRowSide = memo<CheckRowSideProps>(
               <Button
                 icon={<Icon icon={Route} />}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={(event) => {
                   event.stopPropagation();
                   void onOpenTrace(check.result!.verifierOperationId!);
@@ -289,10 +289,9 @@ export const CheckRowSide = memo<CheckRowSideProps>(
         decision, never an appendix to one already made. */}
         {desktop && canDecide && canMarkEvidence(check, desktop) && (
           <Button
-            outdent
             icon={<Icon icon={Images} />}
             style={{ alignSelf: 'flex-start' }}
-            type={'text'}
+            variant={'text'}
             onClick={(event) => {
               event.stopPropagation();
               openReject();
@@ -370,7 +369,7 @@ export const CheckRowSide = memo<CheckRowSideProps>(
                 icon={<Icon icon={Check} />}
                 loading={accepting}
                 size={'large'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleAccept}
               >
                 {t('acceptance.review.accept')}

@@ -20,11 +20,12 @@ import {
 import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
 import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
-import { WebOnboardingIdentifier } from '@lobechat/builtin-tool-web-onboarding';
+import { BRANDING_PROVIDER, DEFAULT_MODEL } from '@lobechat/business-const';
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import {
   type AgentBuilderContext,
   type AgentManagementContext,
+  type AvailableProviderInfo,
   collectDocumentReads,
   type DocumentReferenceItem,
   type GroupAgentBuilderContext,
@@ -55,6 +56,24 @@ export const AVAILABLE_AGENTS_LIMIT = 10;
 const AVAILABLE_PROVIDERS_LIMIT = 5;
 /** How many provider lookups run at once. */
 export const FACT_CONCURRENCY = 8;
+
+/**
+ * LobeHub's own provider leads the list, with the default model first inside it,
+ * so the provider cap can never cut it and the model reads it as the default pick.
+ * Other providers keep the order they were listed in.
+ */
+const prioritizeDefaultProvider = (providers: AvailableProviderInfo[]): AvailableProviderInfo[] => {
+  const index = providers.findIndex((provider) => provider.id === BRANDING_PROVIDER);
+  if (index === -1) return providers;
+
+  const branding = providers[index];
+  const defaultModel = branding.models.find((model) => model.id === DEFAULT_MODEL);
+  const models = defaultModel
+    ? [defaultModel, ...branding.models.filter((model) => model !== defaultModel)]
+    : branding.models;
+
+  return [{ ...branding, models }, ...providers.filter((_, i) => i !== index)];
+};
 
 const messageContents = (messages: ContextFactRequest['messages']) =>
   messages.map((message) => message.content).filter((c): c is string => typeof c === 'string');
@@ -223,29 +242,6 @@ const documentsAgentId = (request: ContextFactRequest) => {
     return request.editingAgentId;
   }
   return request.agentId;
-};
-
-const gatherOnboardingContext = async (
-  request: ContextFactRequest,
-  providers: ContextFactProviders,
-) => {
-  const isOnboardingAgent =
-    request.agent.slug === 'web-onboarding' ||
-    request.enabledToolIds.includes(WebOnboardingIdentifier);
-  // Persona / SOUL / initial user info are personal profile data with no
-  // share permission that could ever grant them.
-  if (!isOnboardingAgent || request.shareVisitor || !providers.getOnboardingContext)
-    return undefined;
-  if (
-    contains(request.messages, [
-      '<onboarding_context>',
-      '<current_soul_document>',
-      '<current_user_persona>',
-    ])
-  ) {
-    return undefined;
-  }
-  return attempt('onboardingContext', providers.getOnboardingContext);
 };
 
 const gatherWorkspaceContext = async (
@@ -534,7 +530,10 @@ const gatherAgentManagementContext = async (
     context = {
       ...context,
       availablePlugins: [...listAvailablePlugins(request.features), ...(customPlugins ?? [])],
-      availableProviders: (enabledProviders ?? []).slice(0, AVAILABLE_PROVIDERS_LIMIT),
+      availableProviders: prioritizeDefaultProvider(enabledProviders ?? []).slice(
+        0,
+        AVAILABLE_PROVIDERS_LIMIT,
+      ),
     };
   }
 
@@ -596,7 +595,6 @@ export const gatherContextFacts = async (
     () => gatherCredentials(request, providers),
     () => gatherDocumentReferences(request, providers),
     () => gatherGroupAgentBuilderContext(request, providers),
-    () => gatherOnboardingContext(request, providers),
     () => gatherPlanTodo(request, providers),
     () => gatherRevokedDocumentReads(request, providers, docsAgentId),
     () =>
@@ -628,7 +626,6 @@ export const gatherContextFacts = async (
     credentials,
     documentReferences,
     groupAgentBuilderContext,
-    onboardingContext,
     planTodo,
     revokedDocumentReads,
     sandboxFiles,
@@ -649,7 +646,6 @@ export const gatherContextFacts = async (
       agentManagementContext,
       documentReferences,
       groupAgentBuilderContext,
-      onboardingContext,
       planTodo,
       topicReferences,
       workspaceContext,

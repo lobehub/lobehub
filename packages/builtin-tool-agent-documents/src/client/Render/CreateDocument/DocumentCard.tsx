@@ -128,7 +128,6 @@ const DocumentCard = memo<DocumentCardProps>(({ content, documentId, readonly, t
           className={stylex.props(styles.expandButton).className}
           icon={isExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           shape={'round'}
-          type={'default'}
           onClick={handleToggle}
         >
           {isExpanded

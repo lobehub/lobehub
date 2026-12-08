@@ -45,6 +45,10 @@ vi.mock('@lobechat/database/schemas', () => ({
   users: { fullName: 'fullName', id: 'id', username: 'username' },
 }));
 
+vi.mock('@/libs/oidc-provider/provider', () => ({
+  API_AUDIENCE: 'urn:lobehub:chat',
+}));
+
 vi.mock('@/libs/oidc-provider/config', () => ({
   defaultClients: [{ client_id: 'lobehub-desktop' }],
 }));
@@ -342,6 +346,68 @@ describe('OIDCService', () => {
       isFirstParty: false,
       logo: undefined,
       policyUri: 'https://nameless.app/privacy',
+    });
+  });
+
+  describe('createCliPairingCode', () => {
+    const createPairingProvider = () => {
+      const grants: any[] = [];
+      const deviceCodes: any[] = [];
+      const Grant = vi.fn().mockImplementation(function (this: any, payload: any) {
+        Object.assign(this, payload, {
+          addOIDCScope: vi.fn(),
+          addResourceScope: vi.fn(),
+          save: vi.fn().mockResolvedValue('grant-1'),
+        });
+        grants.push(this);
+      });
+      const DeviceCode = vi.fn().mockImplementation(function (this: any, payload: any) {
+        Object.assign(this, payload, {
+          expiration: 600,
+          save: vi.fn().mockResolvedValue('pair-code-1'),
+        });
+        deviceCodes.push(this);
+      });
+      return {
+        deviceCodes,
+        grants,
+        provider: { Client: { find: vi.fn() }, DeviceCode, Grant },
+      };
+    };
+
+    it('mints an already-approved CLI device code for the account', async () => {
+      const { provider, grants, deviceCodes } = createPairingProvider();
+      const client = { clientId: 'lobehub-cli' };
+      provider.Client.find.mockResolvedValue(client);
+
+      const service = new OIDCService(provider as any);
+      const result = await service.createCliPairingCode('user-1');
+
+      expect(result).toEqual({ code: 'pair-code-1', expiresIn: 600 });
+      expect(provider.Client.find).toHaveBeenCalledWith('lobehub-cli');
+
+      expect(grants[0]).toMatchObject({ accountId: 'user-1', clientId: 'lobehub-cli' });
+      expect(grants[0].addOIDCScope).toHaveBeenCalledWith('openid profile email offline_access');
+      expect(grants[0].addResourceScope).not.toHaveBeenCalled();
+
+      expect(deviceCodes[0]).toMatchObject({
+        accountId: 'user-1',
+        client,
+        grantId: 'grant-1',
+        resource: 'urn:lobehub:chat',
+        scope: 'openid profile email offline_access',
+      });
+      expect(deviceCodes[0].authTime).toEqual(expect.any(Number));
+    });
+
+    it('throws when the CLI client is not registered', async () => {
+      const { provider, grants } = createPairingProvider();
+      provider.Client.find.mockResolvedValue(undefined);
+
+      const service = new OIDCService(provider as any);
+
+      await expect(service.createCliPairingCode('user-1')).rejects.toThrow('lobehub-cli');
+      expect(grants).toHaveLength(0);
     });
   });
 });

@@ -17,7 +17,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   desc: css`
     margin: 0 !important;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     color: ${cssVar.colorTextDescription};
   `,
   link: css`
@@ -32,7 +32,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   title: css`
     margin: 0 !important;
     font-size: ${densityVars.fontSize};
-    line-height: 1;
+    line-height: 1.3;
   `,
 }));
 

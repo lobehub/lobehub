@@ -34,12 +34,12 @@ const InlineError = memo<InlineErrorProps>(({ summary, detail, onRetry }) => {
           {summary}
         </Text>
         {onRetry && (
-          <Button size={'small'} type={'text'} onClick={onRetry}>
+          <Button size={'small'} variant={'ghost'} onClick={onRetry}>
             {t('identity.retry')}
           </Button>
         )}
         {detail && (
-          <Button size={'small'} type={'text'} onClick={() => setOpen(!open)}>
+          <Button size={'small'} variant={'ghost'} onClick={() => setOpen(!open)}>
             {open ? t('identity.hideDetail') : t('identity.showDetail')}
           </Button>
         )}

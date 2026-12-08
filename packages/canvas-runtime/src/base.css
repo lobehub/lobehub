@@ -17,11 +17,12 @@
 
     font-family: var(--lobe-font-family);
     font-size: var(--lobe-font-size);
-    -webkit-font-smoothing: subpixel-antialiased;
     line-height: var(--lobe-line-height);
     color: var(--lobe-color-text);
 
     background: var(--lobe-color-bg-layout, var(--lobe-color-bg-container));
+
+    -webkit-font-smoothing: subpixel-antialiased;
   }
 
   /* Whether the page scrolls is part of the frame the host owns, so the document's
@@ -39,42 +40,48 @@
   /* Models wrap pages in <main>/<section> and stack blocks inside tabs, so block
      spacing cannot rely on being a direct child of <body>. Flex and grid
      components space their items with gap and are left out. */
-  :where(body, main, section, article, header, footer, aside, [data-lobe-canvas-flow]) > * + * {
+  :where(
+      body,
+      main,
+      section:not([class*='lobe-']),
+      article,
+      header,
+      footer,
+      aside,
+      [data-lobe-canvas-flow]
+    )
+    > *
+    + * {
     margin-block-start: 16px;
   }
 
-  h1,
-  h2,
-  h3,
-  h4 {
+  /* Page typography is for the HTML a model writes; built-in components (lobe-* classes) keep their own. */
+  :is(h1, h2, h3, h4):not([class*='lobe-']) {
     margin-block: 24px 8px;
     font-weight: var(--lobe-font-weight-strong);
     color: var(--lobe-color-text-heading, var(--lobe-color-text));
   }
 
-  h1 {
+  h1:not([class*='lobe-']) {
     font-size: var(--lobe-font-size-heading-3);
     line-height: var(--lobe-line-height-heading-3);
   }
 
-  h2 {
+  h2:not([class*='lobe-']) {
     font-size: var(--lobe-font-size-heading-4);
     line-height: var(--lobe-line-height-heading-4);
   }
 
-  h3 {
+  h3:not([class*='lobe-']) {
     font-size: var(--lobe-font-size-heading-5);
     line-height: var(--lobe-line-height-heading-5);
   }
 
-  h4 {
+  h4:not([class*='lobe-']) {
     font-size: var(--lobe-font-size);
   }
 
-  p,
-  ul,
-  ol,
-  blockquote {
+  :is(p, ul, ol, blockquote):not([class*='lobe-']) {
     margin-block: 8px;
   }
 
@@ -139,7 +146,36 @@
   lobe-tracker,
   lobe-heatmap,
   lobe-funnel-chart,
-  lobe-divider {
+  lobe-divider,
+  lobe-section,
+  lobe-callout,
+  lobe-quote,
+  lobe-link-card,
+  lobe-empty,
+  lobe-math[block],
+  lobe-stat-group,
+  lobe-comparison-table,
+  lobe-timeline,
+  lobe-agenda,
+  lobe-list,
+  lobe-entity-card,
+  lobe-image-gallery,
+  lobe-gauge,
+  lobe-treemap,
+  lobe-sankey-chart,
+  lobe-candlestick-chart,
+  lobe-category-bar,
+  lobe-textarea,
+  lobe-progress,
+  lobe-select,
+  lobe-input,
+  lobe-slider,
+  lobe-switch,
+  lobe-segmented,
+  lobe-radio-group,
+  lobe-chip-select,
+  lobe-date-picker,
+  lobe-combobox {
     display: block;
   }
 
@@ -244,5 +280,358 @@
     display: block;
     max-width: none !important;
     margin-inline: auto;
+  }
+}
+
+@layer lobe-canvas-base {
+  body {
+    background: var(--lobe-a2ui-floor, var(--lobe-color-bg-layout));
+  }
+
+  [data-lobe-canvas-card] {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--lobe-color-border-secondary);
+    border-radius: var(--lobe-a2ui-radius, 14px);
+
+    background:
+      linear-gradient(180deg, var(--lobe-a2ui-card-sheen, transparent), transparent 40%),
+      var(--lobe-a2ui-surface, var(--lobe-color-bg-container));
+    box-shadow: var(--lobe-a2ui-card-shadow, none);
+  }
+
+  [data-lobe-canvas-card-title] {
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--lobe-color-text);
+  }
+
+  [data-lobe-canvas-card] [data-lobe-canvas-card],
+  [data-lobe-canvas-card='filled'] {
+    gap: 8px;
+
+    padding-block: 12px;
+    padding-inline: 14px;
+    border-color: transparent;
+    border-radius: var(--lobe-border-radius-lg);
+
+    background: var(--lobe-color-fill-tertiary);
+    box-shadow: none;
+  }
+
+  [data-lobe-canvas-card='borderless'] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  /* an inline-size container has no content width, so a grid inside a flex row would shrink to 0 */
+  lobe-grid {
+    container-type: inline-size;
+    width: 100%;
+  }
+
+  [data-lobe-canvas-grid] {
+    --lobe-canvas-columns: 2;
+
+    display: grid;
+    grid-template-columns: repeat(var(--lobe-canvas-columns), minmax(0, 1fr));
+    gap: 12px;
+    min-width: 0;
+  }
+
+  [data-lobe-canvas-grid] > [data-lobe-canvas-slot] > * {
+    min-width: 0;
+    margin-block-start: 0;
+  }
+
+  [data-lobe-canvas-card-body] {
+    min-width: 0;
+  }
+
+  [data-lobe-canvas-grid='1'] {
+    --lobe-canvas-columns: 1;
+  }
+
+  [data-lobe-canvas-grid='3'] {
+    --lobe-canvas-columns: 3;
+  }
+
+  [data-lobe-canvas-grid='4'] {
+    --lobe-canvas-columns: 4;
+  }
+
+  @container (max-width: 520px) {
+    [data-lobe-canvas-grid='4'] {
+      --lobe-canvas-columns: 2;
+    }
+  }
+
+  @container (max-width: 400px) {
+    [data-lobe-canvas-grid='3'] {
+      --lobe-canvas-columns: 2;
+    }
+  }
+
+  @container (max-width: 440px) {
+    [data-lobe-canvas-grid='2'] {
+      --lobe-canvas-columns: 1;
+    }
+  }
+
+  @container (max-width: 260px) {
+    [data-lobe-canvas-grid] {
+      --lobe-canvas-columns: 1;
+    }
+  }
+
+  [data-lobe-canvas-code],
+  [data-lobe-canvas-mermaid] {
+    border-radius: var(--lobe-a2ui-radius, 14px);
+    background: var(--lobe-a2ui-surface, var(--lobe-color-bg-container));
+    box-shadow: var(--lobe-a2ui-card-shadow, none);
+  }
+}
+
+@layer lobe-canvas-base {
+  [data-lobe-canvas-card-body] [data-lobe-canvas-block] > * {
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .lobe-canvas-chart {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+
+  /* the bar's glow is a drop-shadow, which the SVG box would cut off into a grey square */
+  .lobe-progress__track svg {
+    overflow: visible;
+  }
+
+  .lobe-slider__indicator {
+    display: block;
+
+    box-sizing: content-box;
+    margin-inline-start: -12px;
+    padding-inline-start: 12px;
+    border-radius: 999px;
+
+    background: color-mix(in srgb, var(--lobe-color-primary) 16%, transparent);
+  }
+
+  [data-lobe-canvas-card-body] .lobe-canvas-chart {
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  [data-lobe-canvas-card-body] .lobe-dashboard-stat-card {
+    border-color: transparent;
+    background: var(--lobe-color-fill-tertiary);
+    box-shadow: none;
+  }
+}
+
+@layer lobe-canvas-base {
+  [data-lobe-canvas-muted] {
+    color: var(--lobe-color-text-secondary);
+  }
+
+  [data-lobe-canvas-math='block'] {
+    overflow-x: auto;
+
+    box-sizing: border-box;
+    padding-block: 12px;
+    padding-inline: 16px;
+    border: 1px solid var(--lobe-color-border-secondary);
+    border-radius: var(--lobe-a2ui-radius, 14px);
+
+    text-align: center;
+
+    background: var(--lobe-a2ui-surface, var(--lobe-color-bg-container));
+  }
+
+  [data-lobe-canvas-card-body] [data-lobe-canvas-math='block'] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  [data-lobe-canvas-avatar-name] {
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  lobe-avatar,
+  lobe-avatar-group,
+  lobe-rating {
+    display: block;
+  }
+
+  [data-lobe-canvas-quote] {
+    position: relative;
+
+    overflow: hidden;
+
+    min-width: 0;
+    margin: 0;
+    padding-block: 16px;
+    padding-inline: 20px;
+    border: 1px solid var(--lobe-color-border-secondary);
+    border-radius: var(--lobe-a2ui-radius, 14px);
+
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--lobe-color-primary) 7%, transparent),
+      transparent
+    );
+  }
+
+  [data-lobe-canvas-quote] blockquote {
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.625;
+    color: inherit;
+    text-wrap: pretty;
+    letter-spacing: -0.015em;
+  }
+
+  [data-lobe-canvas-quote] figcaption {
+    margin-block-start: 12px;
+    font-size: 12px;
+  }
+
+  [data-lobe-canvas-quote-author] {
+    font-weight: 500;
+    color: var(--lobe-color-text);
+  }
+
+  [data-lobe-canvas-quote-mark] {
+    position: absolute;
+    inset-block-start: 12px;
+    inset-inline-end: 16px;
+    color: color-mix(in srgb, var(--lobe-color-primary) 15%, transparent);
+  }
+
+  [data-lobe-canvas-kbd],
+  [data-lobe-canvas-kbd-keys] {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 12.5px;
+  }
+
+  [data-lobe-canvas-kbd-keys] {
+    gap: 4px;
+  }
+
+  [data-lobe-canvas-kbd] kbd {
+    min-width: 24px;
+    padding-block: 2px;
+    padding-inline: 6px;
+    border: 1px solid var(--lobe-color-border);
+    border-block-end-width: 2px;
+    border-radius: 6px;
+
+    font-family: var(--lobe-font-family-code);
+    font-size: 11px;
+    font-weight: 500;
+    text-align: center;
+
+    background: var(--lobe-color-fill-quaternary);
+  }
+
+  [data-lobe-canvas-link-card] {
+    cursor: pointer;
+
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+
+    box-sizing: border-box;
+    min-width: 0;
+    padding-block: 12px;
+    padding-inline: 14px;
+    border: 1px solid var(--lobe-color-border-secondary);
+    border-radius: var(--lobe-a2ui-radius, 14px);
+
+    color: inherit;
+    text-decoration: none;
+
+    background:
+      linear-gradient(180deg, var(--lobe-a2ui-card-sheen, transparent), transparent 40%),
+      var(--lobe-a2ui-surface, var(--lobe-color-bg-container));
+    box-shadow: var(--lobe-a2ui-card-shadow, none);
+
+    transition: border-color 150ms ease;
+  }
+
+  [data-lobe-canvas-link-card]:hover {
+    border-color: var(--lobe-color-border);
+  }
+
+  [data-lobe-canvas-link-card-text] {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+
+    min-width: 0;
+  }
+
+  [data-lobe-canvas-link-card-domain] {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+
+    font-size: 11.5px;
+    color: var(--lobe-color-text-secondary);
+  }
+
+  [data-lobe-canvas-link-card-title] {
+    overflow: hidden;
+
+    font-size: 13.5px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+
+  [data-lobe-canvas-link-card-description] {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--lobe-color-text-secondary);
+  }
+
+  [data-lobe-canvas-link-card] img {
+    flex: none;
+
+    width: 72px;
+    height: 56px;
+    border-radius: 8px;
+
+    object-fit: cover;
   }
 }

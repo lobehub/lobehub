@@ -545,7 +545,7 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
               disabled={!canCreate || !canEdit}
               icon={<Wrench size={14} />}
               size="small"
-              type="primary"
+              variant="primary"
               onClick={() => {
                 if (!canCreate || !canEdit) return;
                 setMigrateOpen(true);

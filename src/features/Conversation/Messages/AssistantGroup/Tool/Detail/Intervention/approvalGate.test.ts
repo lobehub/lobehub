@@ -89,6 +89,39 @@ describe('canRememberViaAllowList', () => {
       false,
     );
   });
+
+  it('never remembers a credential grant: its card approves one credential, and the server has no remember action for it', () => {
+    const grant = { apiName: 'authorizeDeviceCredential', identifier: 'lobe-creds' };
+    expect(canRememberViaAllowList({ ...grant, config: 'required' })).toBe(false);
+    // Neither "don't ask again" nor "switch to auto approve" is offered on it.
+    const allowListRememberable = canRememberViaAllowList({ ...grant, config: 'required' });
+    expect(
+      getApprovalChoices({ allowListRememberable, approvalMode: 'manual', toolRemember: false }),
+    ).toEqual(['approve', 'reject']);
+    expect(
+      canSwitchToAutoRun({ allowListRememberable, approvalMode: 'manual', isShare: false }),
+    ).toBe(false);
+    // An ordinary tool of the same policy keeps both.
+    expect(
+      canRememberViaAllowList({
+        apiName: 'runCommand',
+        config: 'required',
+        identifier: 'lobe-local-system',
+      }),
+    ).toBe(true);
+  });
+
+  it('does not let one approved credential card cover a sibling credential card', async () => {
+    expect(
+      await isCoveredByRemember({
+        apiName: 'authorizeDeviceCredential',
+        config: 'required',
+        identifier: 'lobe-creds',
+        rememberAction: 'allow-list',
+        toolArgs: { credentialId: 2, deviceId: 'device', key: 'other', workspaceId: null },
+      }),
+    ).toBe(false);
+  });
 });
 
 describe('approveChoiceLabelKeys', () => {

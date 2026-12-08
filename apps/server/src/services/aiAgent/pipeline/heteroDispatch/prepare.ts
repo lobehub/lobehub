@@ -2,6 +2,7 @@ import { stripGoalCommand, withConversationGoalPrompt } from '@lobechat/builtin-
 import { LOADING_FLAT } from '@lobechat/const';
 import {
   appendAttachedFilesToPrompt,
+  buildHeterogeneousSystemPrompt,
   CLAUDE_CODE_ENTRYPOINT_ENV,
   collectHeteroAttachedFiles,
   isLocalHeterogeneousType,
@@ -9,7 +10,7 @@ import {
   resolveClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
 import {
-  CHANNEL_INSTRUCTIONS,
+  CHANNEL_CLI_INSTRUCTIONS,
   formatContextSelections,
   formatPageSelections,
 } from '@lobechat/prompts';
@@ -37,6 +38,7 @@ import type { ExecRunContext } from '../../types';
 import { heteroOperationCapabilities } from '../heteroOperationCapabilities';
 import { buildHeteroProjectContext } from '../projectContext';
 import { traceHeteroStage } from '../sendTracing';
+import { buildViewedGoalContextPrompt } from '../viewedGoalContext';
 import { buildViewedTaskContextPrompt, joinSystemContext } from '../viewedTaskContext';
 import { resolveDispatchCollaborationMode } from './codexCollaboration';
 import { resolveDispatchPermissionMode } from './permissionMode';
@@ -51,8 +53,9 @@ const log = debug('lobe-server:ai-agent-service');
 /**
  * Everything a dispatch target needs that does not depend on where the run
  * goes: the resume session, the operation JWT, the topic and its repos, the
- * GitHub token, the recovery history, the cloud-sandbox placement, the system
- * contexts, and the CLI request itself.
+ * recovery history, the cloud-sandbox placement, the system contexts, and the
+ * CLI request itself. The GitHub token is the exception: only a run that lands
+ * in the sandbox reads it (see `target`).
  */
 export const prepareHeteroRun = async (
   deps: HeteroDispatchDeps,
@@ -79,6 +82,8 @@ export const prepareHeteroRun = async (
     | 'reservedOperationId'
   >,
   operationId: string,
+  /** Where the run lands, known once the routing that runs alongside this resolves. */
+  target: { runsInSandbox: Promise<boolean> },
 ) => {
   const { agentConfig, appContext, assistantMessageId, prompt, topicId, userMessageMetadata } = ctx;
   const {
@@ -142,6 +147,11 @@ export const prepareHeteroRun = async (
     // The creator's (or workspace's) GitHub credential is never handed to a
     // run a share visitor drives.
     if (shareGate) return;
+    // Only the cloud sandbox receives it: a device run strips it before the
+    // dispatch (`device.ts`). Reading it takes two market requests, ~0.5 s and
+    // the slowest read here, so every device send waited for a credential it
+    // threw away; the routing it waits for instead answers in ~10 ms.
+    if (!(await target.runsInSandbox)) return;
     try {
       const marketService = await deps.getMarketService();
       // Inside a workspace, the GitHub cred must come from the workspace's shared
@@ -279,15 +289,16 @@ export const prepareHeteroRun = async (
   // read it. Never throws — a failed lookup is the ephemeral sandbox.
   //
   // Primary context omits history (a failed native resume retries with the full
-  // fallback). `/goal`, the task viewed in a Tasks side chat and the content the
-  // user attached to this message ride along — the same selection context the
-  // desktop's in-process run hands its CLI. These reads are independent of
-  // each other and of the history, so they overlap too.
+  // fallback). `/goal`, the task viewed in a Tasks side chat, the goal viewed in
+  // a Goal page side chat and the content the user attached to this message
+  // ride along — the same selection context the desktop's in-process run hands
+  // its CLI. These reads are independent of each other and of the history, so
+  // they overlap too.
   const [
     githubToken,
     { conversationHistory, unansweredUserTurns },
     sandbox,
-    [viewedTaskContext, projectContext],
+    [viewedTaskContext, viewedGoalContext, projectContext],
     inlineImages,
   ] = await settleInOrder([
     githubTokenPromise,
@@ -306,6 +317,8 @@ export const prepareHeteroRun = async (
     traceHeteroStage('system_context', () =>
       Promise.all([
         buildViewedTaskContextPrompt(deps, appContext, operationTaskId),
+        // A share visitor must not read the owner's goal graph.
+        ctx.shareGate ? undefined : buildViewedGoalContextPrompt(deps, appContext),
         buildHeteroProjectContext(deps, appContext?.projectId, agentConfig.id),
       ]),
     ),
@@ -337,8 +350,9 @@ export const prepareHeteroRun = async (
     providerContext,
     projectContext,
     viewedTaskContext,
+    viewedGoalContext,
     selectionContext,
-    isChannelOperation ? CHANNEL_INSTRUCTIONS : undefined,
+    isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
   );
   // A share visitor gets no goal capability (see `heteroOperationCapabilities`),
   // so a `/goal` prompt must not add goal instructions either.
@@ -421,6 +435,13 @@ export const prepareHeteroRun = async (
     resumeFallbackSystemContext,
     resumeSessionId,
     systemContext,
+    // The agent's core instruction reaches the CLI's system prompt, where
+    // `systemContext` above opens the user's turn. Only a share visitor's run
+    // also gets the `lh work` rule: their deliverables cannot reach them as files.
+    systemPrompt: buildHeterogeneousSystemPrompt(heteroType, {
+      shareVisitor: !!shareGate,
+      systemRole: agentConfig.systemRole,
+    }),
     topicId,
     userId: deps.userId,
   };

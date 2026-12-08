@@ -5,6 +5,9 @@ import { AgentAvailabilityService } from './index';
 const mocks = vi.hoisted(() => ({
   deviceByAgent: {} as Record<string, string>,
   online: [] as { deviceId: string; online: boolean }[],
+  /** Agents bound to the account pool `pool-1`. */
+  pooled: [] as string[],
+  poolStatus: undefined as unknown,
   quota: {} as Record<string, { resetsAt?: number; status: string }>,
   quotaCalls: [] as { agentId: string; deviceId?: string; provider?: string }[],
   /** Agents that run Claude Code through bound accounts. */
@@ -18,11 +21,18 @@ vi.mock('@/database/models/agent', () => ({
       ids
         .filter((id) => mocks.visible.includes(id))
         .map((id) => ({
-          agencyConfig: mocks.routed.includes(id)
-            ? { heterogeneousProvider: { type: 'claude-code' } }
-            : id === 'own-login'
-              ? { heterogeneousProvider: { env: { ANTHROPIC_API_KEY: 'sk' }, type: 'claude-code' } }
-              : null,
+          agencyConfig: mocks.pooled.includes(id)
+            ? { accountPoolId: 'pool-1', heterogeneousProvider: { type: 'claude-code' } }
+            : mocks.routed.includes(id)
+              ? { heterogeneousProvider: { type: 'claude-code' } }
+              : id === 'own-login'
+                ? {
+                    heterogeneousProvider: {
+                      env: { ANTHROPIC_API_KEY: 'sk' },
+                      type: 'claude-code',
+                    },
+                  }
+                : null,
           id,
         }));
   },
@@ -45,6 +55,21 @@ vi.mock('@/server/services/agentQuota', () => ({
     ) => {
       mocks.quotaCalls.push({ agentId, deviceId: options.deviceId, provider: options.provider });
       return mocks.quota[agentId] ?? { accountIds: [], status: 'untracked' };
+    };
+  },
+}));
+const poolFeatures = vi.hoisted(() => ({ enabled: true, fail: false }));
+vi.mock('@/server/services/agentQuota/poolFeatures', () => ({
+  getAccountPoolFeatures: async () => {
+    if (poolFeatures.fail) throw new Error('config down');
+    return { enabled: poolFeatures.enabled, reorder: false };
+  },
+}));
+vi.mock('@/server/services/agentQuota/accountPool', () => ({
+  AgentAccountPoolService: class {
+    getStatus = async () => {
+      if (mocks.poolStatus instanceof Error) throw mocks.poolStatus;
+      return mocks.poolStatus;
     };
   },
 }));
@@ -81,6 +106,9 @@ const service = () => new AgentAvailabilityService(db, 'user-1');
 beforeEach(() => {
   mocks.deviceByAgent = {};
   mocks.online = [];
+  mocks.pooled = [];
+  poolFeatures.enabled = true;
+  mocks.poolStatus = undefined;
   mocks.quota = {};
   mocks.quotaCalls = [];
   mocks.routed = [];
@@ -163,5 +191,73 @@ describe('AgentAvailabilityService', () => {
     const result = await service().getAvailability(['a1'], now);
 
     expect(result.a1).toMatchObject({ dispatchable: false, status: 'offline' });
+  });
+
+  it('judges a pool-bound agent by its pool, not by the device it was bound to before', async () => {
+    mocks.visible = ['pooled'];
+    mocks.pooled = ['pooled'];
+    // the stale binding is offline: it must not bench the agent
+    mocks.deviceByAgent = { pooled: 'old-device' };
+    mocks.poolStatus = { accounts: [], next: { accountId: 'acc-1', deviceId: 'pool-box' } };
+
+    const result = await service().getAvailability(['pooled'], now);
+
+    expect(result.pooled).toMatchObject({ dispatchable: true, status: 'idle' });
+    expect(mocks.quotaCalls).toEqual([]);
+  });
+
+  it('ignores a pool binding where account pools are closed', async () => {
+    mocks.visible = ['pooled'];
+    mocks.pooled = ['pooled'];
+    mocks.deviceByAgent = { pooled: 'old-device' };
+    mocks.poolStatus = { accounts: [], next: { accountId: 'acc-1', deviceId: 'pool-box' } };
+    poolFeatures.enabled = false;
+
+    const result = await service().getAvailability(['pooled'], now);
+
+    // Judged by its own device binding, which is not online: not by the pool.
+    expect(result.pooled).not.toMatchObject({ dispatchable: true, status: 'idle' });
+  });
+
+  it('falls back to the device binding when the pool flag cannot be read', async () => {
+    mocks.visible = ['pooled'];
+    mocks.pooled = ['pooled'];
+    mocks.deviceByAgent = { pooled: 'old-device' };
+    mocks.poolStatus = { accounts: [], next: { accountId: 'acc-1', deviceId: 'pool-box' } };
+    poolFeatures.fail = true;
+
+    const result = await service().getAvailability(['pooled'], now);
+
+    expect(result.pooled).not.toMatchObject({ dispatchable: true, status: 'idle' });
+    poolFeatures.fail = false;
+  });
+
+  it('reads a pool with every account spent as off duty until the first reset', async () => {
+    mocks.visible = ['pooled'];
+    mocks.pooled = ['pooled'];
+    mocks.poolStatus = { accounts: [], resetsAt: now + 60_000 };
+
+    const result = await service().getAvailability(['pooled'], now);
+
+    expect(result.pooled).toMatchObject({
+      dispatchable: false,
+      resetsAt: now + 60_000,
+      status: 'offDuty',
+    });
+  });
+
+  it('reads a pool with no device online, or one it cannot read, as offline', async () => {
+    mocks.visible = ['pooled'];
+    mocks.pooled = ['pooled'];
+    mocks.poolStatus = { accounts: [] };
+    expect((await service().getAvailability(['pooled'], now)).pooled).toMatchObject({
+      dispatchable: false,
+      status: 'offline',
+    });
+
+    mocks.poolStatus = new Error('db down');
+    expect((await service().getAvailability(['pooled'], now)).pooled).toMatchObject({
+      status: 'offline',
+    });
   });
 });

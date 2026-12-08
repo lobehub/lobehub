@@ -4,6 +4,8 @@ import { useContext } from 'react';
 
 import { DENSITY_TOKENS, PanelDensityContext, useInterfaceDensity } from '@/styles/density';
 
+import { SIDEBAR_HEADER_PADDING_INLINE } from './constants';
+
 export interface NavItemMetrics {
   fontSize: number;
   gap: number;
@@ -11,6 +13,7 @@ export interface NavItemMetrics {
   headerChevronSize: { blockSize: number; size: number };
   headerLabelFontSize: number;
   headerLabelWeight: number;
+  headerPaddingInlineStart: number;
   headerTitleFontSize: number;
   headerTitleWeight: number;
   iconBox: number;
@@ -41,6 +44,8 @@ export const resolveNavItemMetrics = (density: InterfaceDensity | null): NavItem
     headerChevronSize: { blockSize: tokens.headerChevronSize + 6, size: tokens.headerChevronSize },
     headerLabelFontSize: compact ? 13 : 14,
     headerLabelWeight: compact ? 600 : 500,
+    headerPaddingInlineStart:
+      tokens.panelPaddingInline + tokens.paddingInline - SIDEBAR_HEADER_PADDING_INLINE,
     headerTitleFontSize: compact ? 14 : 16,
     headerTitleWeight: compact ? 600 : 500,
     iconBox: tokens.iconBox,

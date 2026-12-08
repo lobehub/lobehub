@@ -127,7 +127,7 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
       if (hasNewVersion) {
         return (
           <a href={MANUAL_UPGRADE_URL} rel="noreferrer" style={{ flex: 1 }} target="_blank">
-            <Button block={mobile} type={'primary'}>
+            <Button block={mobile} variant={'primary'}>
               {t('upgradeVersion.action')}
             </Button>
           </a>
@@ -160,7 +160,7 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
         <Button
           block={mobile}
           loading={isApplyingCoreUpdate}
-          type="primary"
+          variant="primary"
           onClick={() => void applyStagedCoreUpdate()}
         >
           {stagedCoreUpdate.applyMode === 'relaunch'
@@ -188,7 +188,11 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
       }
       case 'downloaded': {
         return (
-          <Button block={mobile} type="primary" onClick={() => void autoUpdateService.installNow()}>
+          <Button
+            block={mobile}
+            variant="primary"
+            onClick={() => void autoUpdateService.installNow()}
+          >
             {t('restartToUpdate')}
           </Button>
         );

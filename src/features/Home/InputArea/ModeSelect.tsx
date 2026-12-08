@@ -142,7 +142,7 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
             key={key}
             role={'menuitemradio'}
             title={disabled ? createContentReason : undefined}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => handleSelect(key)}
           >
             <Flexbox horizontal align={'center'} className={styles.optionContent} gap={12}>
@@ -184,7 +184,12 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
       }}
       onOpenChange={setOpen}
     >
-      <Button aria-expanded={open} aria-haspopup={'menu'} className={styles.button} type={'text'}>
+      <Button
+        aria-expanded={open}
+        aria-haspopup={'menu'}
+        className={styles.button}
+        variant={'ghost'}
+      >
         <Icon icon={current.icon} size={14} />
         <span>{t(`dashboard.mode.${value}`)}</span>
         <Icon icon={ChevronDownIcon} size={12} />

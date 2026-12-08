@@ -8,7 +8,13 @@ import { useUserStore } from '@/store/user';
 
 import { useEffectiveAgencyConfig } from './useEffectiveAgencyConfig';
 
-const constState = vi.hoisted(() => ({ gatewayMode: true, isDesktop: false }));
+const constState = vi.hoisted(() => ({
+  deviceGateway: true,
+  gatewayMode: true,
+  isDesktop: false,
+  sandbox: 'unconfigured' as 'market' | 'onlyboxes' | 'unconfigured',
+  trustedClient: true,
+}));
 vi.mock('@lobechat/const', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   get isDesktop() {
@@ -16,6 +22,11 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
   },
 }));
 vi.mock('@/helpers/gatewayMode', () => ({
+  getGatewayServerConfig: () => ({
+    deviceGatewayConfigured: constState.deviceGateway,
+    enableMarketTrustedClient: constState.trustedClient,
+    sandbox: constState.sandbox,
+  }),
   useIsGatewayModeEnabled: () => constState.gatewayMode,
 }));
 
@@ -122,6 +133,9 @@ describe('useEffectiveAgencyConfig', () => {
     managementAccess.isAccessLoading = false;
     constState.gatewayMode = true;
     constState.isDesktop = false;
+    constState.sandbox = 'unconfigured';
+    constState.deviceGateway = true;
+    constState.trustedClient = true;
     useDeviceStore.setState({ deviceListMap: {} });
   });
 
@@ -538,6 +552,94 @@ describe('useEffectiveAgencyConfig', () => {
 
       constState.isDesktop = true;
       setupStores({ agencyConfig: {} });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+    });
+  });
+
+  describe('web default sandbox', () => {
+    beforeEach(() => {
+      constState.sandbox = 'market';
+    });
+
+    it('runs an agent with no stored target in the cloud sandbox', () => {
+      setupStores({ agencyConfig: {} });
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({ executionTarget: 'sandbox' });
+    });
+
+    it('applies to a workspace agent with no stored target too', () => {
+      setupStores({ agencyConfig: {}, workspaceId: 'ws-1' });
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({ executionTarget: 'sandbox' });
+    });
+
+    it("still prefers the user's only online own device", () => {
+      setupStores({ agencyConfig: {} });
+      useDeviceStore.setState({
+        deviceListMap: {
+          [DEVICE_LIST_KEY]: [
+            { deviceId: 'laptop', identitySource: 'machine-id', online: true, scope: 'personal' },
+          ] as any,
+        },
+      });
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig).toEqual({
+        boundDeviceId: 'laptop',
+        executionTarget: 'device',
+      });
+    });
+
+    it('keeps an explicit no-device pick and the desktop default', () => {
+      setupStores({ agencyConfig: { executionTarget: 'none' } });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({ executionTarget: 'none' });
+
+      constState.isDesktop = true;
+      setupStores({ agencyConfig: {} });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+    });
+
+    it('leaves the target unset without a device gateway or the Market trusted client', () => {
+      setupStores({ agencyConfig: {} });
+
+      constState.deviceGateway = false;
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      constState.deviceGateway = true;
+      constState.trustedClient = false;
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      // Onlyboxes needs no Market authorization
+      constState.sandbox = 'onlyboxes';
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({ executionTarget: 'sandbox' });
+    });
+
+    it('leaves the target unset without a sandbox or Gateway Mode', () => {
+      constState.sandbox = 'unconfigured';
+      setupStores({ agencyConfig: {} });
+      expect(
+        renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
+      ).toEqual({});
+
+      constState.sandbox = 'market';
+      constState.gatewayMode = false;
       expect(
         renderHook(() => useEffectiveAgencyConfig('agent-1')).result.current.agencyConfig,
       ).toEqual({});

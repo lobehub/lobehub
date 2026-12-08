@@ -42,7 +42,7 @@ const DEFAULT_KANBAN_GROUPS = [
  * 'all' has no server filter (undefined), 'workspace' translates to the DB
  * 'public' value, and 'private' passes through unchanged.
  */
-const filterToServerVisibility = (
+export const filterToServerVisibility = (
   filter: 'all' | 'private' | 'workspace',
 ): 'private' | 'public' | undefined => {
   if (filter === 'all') return undefined;
@@ -163,6 +163,8 @@ export interface TaskCollectionPageResult extends TaskCollectionSyncResult {
 export interface TaskCollectionSyncResult extends ReplicaSyncResult {
   /** A request is in flight and there is nothing to show for this query yet. */
   isLoading: boolean;
+  /** A request is in flight while the persisted copy is already on screen (possibly stale). */
+  isRevalidating: boolean;
   /** Alias of `revalidate`. */
   mutate: () => Promise<unknown>;
   /** Read the collection with `taskListSelectors.*(queryKey)`; undefined while disabled. */
@@ -231,6 +233,9 @@ export class TaskListSliceActionImpl {
     this.#get = get;
     this.#taskList = createReplicaSlice(taskListResource, {
       actionPrefix: 'taskList',
+      // Rows carry `{ id, identifier }`: index them so opening one by its
+      // identifier finds the cached detail without resolving it first.
+      effects: { onApplied: (incoming) => this.#get().internal_rememberTaskRefs(incoming.data) },
       entity: taskListEntity,
       fetcher: (query) => this.#fetchList(query),
       get,
@@ -246,6 +251,10 @@ export class TaskListSliceActionImpl {
     });
     this.#taskGroupList = createReplicaSlice(taskGroupListResource, {
       actionPrefix: 'taskGroupList',
+      effects: {
+        onApplied: (incoming) =>
+          this.#get().internal_rememberTaskRefs(incoming.data.flatMap((group) => group.tasks)),
+      },
       entity: taskGroupListEntity,
       fetcher: (query) => this.#fetchGroups(query),
       get,
@@ -318,6 +327,7 @@ export class TaskListSliceActionImpl {
   ): TaskCollectionSyncResult => ({
     ...sync,
     isLoading: sync.isValidating && !hasValue,
+    isRevalidating: sync.isValidating && hasValue,
     mutate: sync.revalidate,
     queryKey,
   });

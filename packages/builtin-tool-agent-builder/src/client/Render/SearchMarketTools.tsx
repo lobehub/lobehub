@@ -108,7 +108,7 @@ const ToolItem = memo<ToolItemProps>(({ tool }) => {
             <span style={{ fontSize: 12 }}>Installed</span>
           </Flexbox>
         ) : isInstalling ? (
-          <Button size="small" type="fill" onClick={handleCancel}>
+          <Button size="small" variant="secondary" onClick={handleCancel}>
             Cancel
           </Button>
         ) : (

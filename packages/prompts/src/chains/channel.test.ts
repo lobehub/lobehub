@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildChannelPrompt,
+  CHANNEL_CLI_INSTRUCTIONS,
   CHANNEL_INSTRUCTIONS,
   CHANNEL_REPLY_GUIDELINES,
   projectChannelHistory,
@@ -91,6 +92,53 @@ describe('Channel request prompt', () => {
     expect(buildChannelPrompt(manifest, [message('current', 'x', caller)])).not.toContain(
       'channel_gap',
     );
+  });
+
+  it('names whom an Agent’s post was sent for, so a reply to it goes back to them', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Agreed', caller)], {
+      boundary: 'b0',
+      context: [
+        {
+          ...message('mine', 'Ada asked me to share this.', self),
+          postedFor: { name: 'Ada', userId: 'user-ada' },
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" boundary="b0">',
+    );
+    expect(CHANNEL_INSTRUCTIONS).toContain('`for_user`');
+  });
+
+  it('names the conversation with another Agent behind its own report, to read it by', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const receipt = {
+      agent: { agentId: 'agent-other', name: 'Reviewer' },
+      channelId: 'chn_pair',
+      channelTitle: 'Codex · Reviewer',
+      messageId: 'answer',
+    };
+    const report = { ...message('mine', 'Reviewer says: three drafts', self), receipt };
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Where are they?', caller)], {
+      boundary: 'b0',
+      context: [report, { ...message('theirs', 'Relayed', coder), receipt }],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" exchange="chn_pair" boundary="b0">',
+    );
+    // Another Agent's report names a conversation this one is not in.
+    expect(prompt).toContain('<channel_message from="Coder" type="agent" boundary="b0">');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('`--exchange <channelId>`');
+    expect(
+      projectChannelHistory({
+        cutoffSequence: 1,
+        messages: [{ ...report, contentLength: 27, truncated: false }],
+        nextBeforeSequence: null,
+      }).messages[0],
+    ).toMatchObject({ exchange: 'chn_pair' });
   });
 
   it('tells a follow-up wake why it woke and that it may stay silent', () => {
@@ -195,6 +243,19 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('tells a run in a Thread to answer there instead of opening another', () => {
+    const request = [message('current', 'Work through this with me', caller)];
+    const prompt = buildChannelPrompt({ ...manifest, threadId: 'thread-1' }, request, {
+      boundary: 'b0',
+    });
+
+    expect(prompt).toContain('<channel_thread boundary="b0">');
+    expect(prompt.indexOf('<channel_thread')).toBeGreaterThan(prompt.indexOf('<channel_request'));
+    expect(buildChannelPrompt(manifest, request, { boundary: 'b0' })).not.toContain(
+      'channel_thread',
+    );
+  });
+
   it('renders the unseen context without ids and the request with the id to react to', () => {
     const prompt = buildChannelPrompt(
       manifest,
@@ -229,6 +290,30 @@ describe('Channel request prompt', () => {
     ).toMatchObject({ via: 'Project Agent' });
   });
 
+  it('marks a voice request as spoken, with its length, in the prompt and the history', () => {
+    const spoken = message('current', 'Check the deploy logs', caller, {
+      fileIds: ['audio'],
+      voice: { durationMs: 12_400 },
+    });
+    expect(buildChannelPrompt(manifest, [spoken], { boundary: 'b0' })).toContain(
+      '<channel_request from="Mia" type="user" voice="12s" id="current" attachments="1" to="Codex" boundary="b0">\nCheck the deploy logs\n',
+    );
+    // A recording under half a second still reads as one, not as nothing.
+    expect(
+      buildChannelPrompt(manifest, [{ ...spoken, voice: { durationMs: 300 } }], { boundary: 'b0' }),
+    ).toContain('voice="1s"');
+    expect(CHANNEL_INSTRUCTIONS).toContain('`voice` marks a voice message');
+    // Its one attachment is the recording, which the transcript already stands in for.
+    expect(CHANNEL_INSTRUCTIONS).toContain('the transcript already stands in for it');
+    expect(
+      projectChannelHistory({
+        cutoffSequence: 1,
+        messages: [{ ...spoken, contentLength: 21, truncated: false }],
+        nextBeforeSequence: null,
+      }).messages[0],
+    ).toMatchObject({ voice: '12s' });
+  });
+
   it('points at the full message only when the excerpt is not enough', () => {
     const request = message('current', 'Read this', caller, { fileIds: ['f3'] });
     const prompt = buildChannelPrompt(manifest, [request], {
@@ -261,6 +346,25 @@ describe('Channel request prompt', () => {
     expect(
       prompt.match(new RegExp(`<channel_request [^>]*boundary="${boundary}"`, 'g')),
     ).toHaveLength(1);
+  });
+
+  it('names attached credentials after the request, and says when the runtime cannot use them', () => {
+    const request = message('current', 'Migrate with `STAGING_DB`', caller);
+    const prompt = (usable: boolean) =>
+      buildChannelPrompt(manifest, [request], {
+        boundary: 'b0',
+        credentials: { keys: ['STAGING_DB'], usable },
+      });
+
+    expect(prompt(true)).toContain('<channel_credentials boundary="b0">');
+    expect(prompt(true)).toContain('injectCredsToSandbox');
+    expect(prompt(false)).toContain('cannot use saved credentials');
+    const external = buildChannelPrompt(manifest, [request], {
+      credentials: { env: true, keys: ['GITHUB_TOKEN'], usable: true },
+    });
+    expect(external).toContain('in your environment');
+    expect(external).not.toContain('injectCredsToSandbox');
+    expect(buildChannelPrompt(manifest, [request])).not.toContain('channel_credentials');
   });
 
   it('includes only the explicit quote with attribution and bounded content', () => {
@@ -317,5 +421,42 @@ describe('Channel request prompt', () => {
     expect(
       prompt.match(new RegExp(`<channel_request [^>]*boundary="${boundary}"`, 'g')),
     ).toHaveLength(1);
+  });
+});
+
+describe('channel instructions per runtime', () => {
+  it('gives an external runtime every lh channel command, including posting in another Channel', () => {
+    for (const command of [
+      'lh channel history',
+      'lh channel message',
+      'lh channel react',
+      'lh channel list',
+      'lh channel send',
+      'lh channel post --channel',
+      'lh channel post --user',
+      'lh channel create-thread',
+      'lh channel threads',
+      'lh card render',
+      'lh file upload',
+      'lh connector request',
+      'lh vault request',
+    ])
+      expect(CHANNEL_CLI_INSTRUCTIONS).toContain(command);
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('LOBEHUB_CLI');
+    expect(CHANNEL_CLI_INSTRUCTIONS).not.toContain('postMessage');
+  });
+
+  it('leaves the CLI and builtin tool lists out of a native run, whose tools describe themselves', () => {
+    expect(CHANNEL_INSTRUCTIONS).not.toContain('lh channel');
+    expect(CHANNEL_INSTRUCTIONS).not.toContain('lobe-channel.');
+    expect(CHANNEL_INSTRUCTIONS).toContain('postMessage with that userId');
+  });
+
+  it('shares the request context, reply guidelines and reference rule between both', () => {
+    for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS]) {
+      expect(instructions).toContain('channel_request');
+      expect(instructions).toContain(CHANNEL_REPLY_GUIDELINES);
+      expect(instructions).toContain('<#chn_…>');
+    }
   });
 });

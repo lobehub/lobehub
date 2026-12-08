@@ -73,4 +73,26 @@ describe('resolvePrompt — dispatch envelope', () => {
     });
     expect(resolved.collaborationMode).toBeUndefined();
   });
+
+  it('takes the appended system prompt and keeps it out of the turn', async () => {
+    const resolved = await resolvePrompt({
+      inputJson: await inputFile({
+        content: [{ text: 'hi', type: 'text' }],
+        systemPrompt: 'Answer in Chinese.',
+      }),
+    });
+    expect(resolved).toMatchObject({
+      prompt: [{ text: 'hi', type: 'text' }],
+      systemPrompt: 'Answer in Chinese.',
+    });
+  });
+
+  it('ignores a blank or non-string system prompt', async () => {
+    for (const systemPrompt of ['  ', 42]) {
+      const resolved = await resolvePrompt({
+        inputJson: await inputFile({ content: [{ text: 'hi', type: 'text' }], systemPrompt }),
+      });
+      expect(resolved.systemPrompt).toBeUndefined();
+    }
+  });
 });

@@ -121,22 +121,21 @@ const CommentThread = memo<CommentThreadProps>(
             </Flexbox>
           ) : (
             <Flexbox horizontal gap={2} {...stylex.props(styles.panelActions)}>
-              <Button outdent size={'small'} type={'text'} onClick={() => setReplying(true)}>
+              <Button size={'small'} variant={'text'} onClick={() => setReplying(true)}>
                 {t('acceptance.comments.reply')}
               </Button>
               {canResolve && (
                 <Button
-                  outdent
                   loading={resolving}
                   size={'small'}
-                  type={'text'}
+                  variant={'text'}
                   onClick={() => void toggleResolved()}
                 >
                   {resolved ? t('acceptance.comments.reopen') : t('acceptance.comments.resolve')}
                 </Button>
               )}
               {resolved && (
-                <Button outdent size={'small'} type={'text'} onClick={() => setOpenOverride(false)}>
+                <Button size={'small'} variant={'text'} onClick={() => setOpenOverride(false)}>
                   {t('acceptance.comments.collapseThread')}
                 </Button>
               )}

@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   drain: vi.fn(),
   findById: vi.fn(),
   isRunAlive: vi.fn(),
+  mergeMetadata: vi.fn(),
   queryByIds: vi.fn(),
   renew: vi.fn(),
   resolveAttachmentMetadata: vi.fn(),
@@ -57,6 +58,11 @@ vi.mock('@/server/services/redis', () => ({
   },
 }));
 vi.mock('./liveRuns', () => ({ isRunAlive: mocks.isRunAlive }));
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: vi.fn().mockImplementation(function () {
+    return { mergeMetadata: mocks.mergeMetadata };
+  }),
+}));
 vi.mock('@/database/models/message', () => ({
   MessageModel: vi.fn().mockImplementation(function () {
     return { create: mocks.create, findById: mocks.findById };
@@ -103,6 +109,7 @@ beforeEach(() => {
   mocks.drain.mockResolvedValue([]);
   mocks.findById.mockResolvedValue(undefined);
   mocks.isRunAlive.mockResolvedValue(true);
+  mocks.mergeMetadata.mockResolvedValue(true);
   mocks.queryByIds.mockResolvedValue([]);
   mocks.settle.mockResolvedValue(undefined);
   mocks.renew.mockResolvedValue(true);
@@ -151,12 +158,56 @@ describe('takeHeteroSteer', () => {
       expect(delivery.entryIds).toEqual(['a', 'b']);
     });
 
+    it('stops at a follow-up sent to queue (Cmd/Ctrl+Enter); it and the rest wait for the run end', async () => {
+      mocks.drain.mockResolvedValue([
+        followUp('a', 1),
+        { ...followUp('b', 2), followUpMode: 'queue' as const },
+        followUp('c', 3),
+      ]);
+
+      const message = await steer();
+
+      expect(message).toMatchObject({ content: 'prompt a' });
+      expect(mocks.settle.mock.calls[0][2]).toEqual(['b', 'c']);
+    });
+
+    it('steers a follow-up sent to steer while the setting is Queue', async () => {
+      mocks.drain.mockResolvedValue([
+        { ...followUp('a', 1), followUpMode: 'steer' as const },
+        followUp('b', 2),
+      ]);
+
+      const message = await takeHeteroSteer(ctx, {
+        agentId: 'agt-1',
+        operationId: 'op-1',
+        resolveMode: async (mode) => (mode === 'setting' ? 'queue' : mode),
+        scope,
+      });
+
+      expect(message).toMatchObject({ content: 'prompt a' });
+      expect(mocks.settle.mock.calls[0][2]).toEqual(['b']);
+    });
+
     it('sends a single follow-up as it is', async () => {
       mocks.drain.mockResolvedValue([followUp('a', 1)]);
 
       await expect(steer()).resolves.toEqual({
         content: 'prompt a',
         messageId: 'msg-a',
+      });
+      expect(mocks.mergeMetadata).not.toHaveBeenCalled();
+    });
+
+    it('clears requesterAuthored before delivering an agent-authored steer', async () => {
+      const writer = { agentId: 'agt-writer', hop: 1, topicId: 'tpc-writer' };
+      mocks.drain.mockResolvedValue([{ ...followUp('a', 1), agentSender: writer }]);
+
+      await expect(steer()).resolves.toEqual({
+        content: 'prompt a',
+        messageId: 'msg-a',
+      });
+      expect(mocks.mergeMetadata).toHaveBeenCalledWith('op-1', {
+        channelRun: { requesterAuthored: false },
       });
     });
 

@@ -269,7 +269,7 @@ export const ConfirmCard = memo<ConfirmCardProps>(
                 <Text style={{ fontSize: 13 }} type="secondary">
                   {blockingNotice.description}
                 </Text>
-                <Button block href={blockingNotice.ctaHref} type="default">
+                <Button block href={blockingNotice.ctaHref}>
                   {blockingNotice.ctaLabel}
                 </Button>
               </Flexbox>
@@ -326,7 +326,7 @@ export const ConfirmCard = memo<ConfirmCardProps>(
           disabled={isBlocked || !selectedAgentId || !isAgentsConfirmed}
           loading={confirming}
           size="large"
-          type="primary"
+          variant="primary"
           onClick={handleConfirm}
         >
           {t('verify.confirm.cta')}
@@ -360,7 +360,7 @@ export const SuccessCard = memo<SuccessCardProps>(({ openBotUrl, platform, platf
       />
       <Flexbox gap={12} style={{ width: '100%' }}>
         {openBotUrl && (
-          <Button block href={openBotUrl} size="large" target="_blank" type="primary">
+          <Button block href={openBotUrl} size="large" target="_blank" variant="primary">
             {t('verify.success.openBot', { platform: platformLabel })}
           </Button>
         )}
@@ -370,7 +370,7 @@ export const SuccessCard = memo<SuccessCardProps>(({ openBotUrl, platform, platf
           block
           href={marketplaceAppPath(platform)}
           size="large"
-          type={openBotUrl ? 'default' : 'primary'}
+          variant={openBotUrl ? 'outline' : 'primary'}
         >
           {t('verify.success.backToLobeHub')}
         </Button>

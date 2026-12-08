@@ -161,7 +161,7 @@ const PullRequest = memo<PullRequestProps>(
             title={t('workingPanel.pr.ghMissing.title')}
             action={
               <Flexbox horizontal gap={6}>
-                <Button type={'primary'} onClick={() => void mutate()}>
+                <Button variant={'primary'} onClick={() => void mutate()}>
                   {t('workingPanel.pr.ghMissing.retry')}
                 </Button>
                 {externalUrl && (

@@ -71,7 +71,7 @@ const RunVerifyDetail = memo<{
         aria-expanded={expanded}
         className={styles.header}
         title={t(expanded ? 'taskDetail.runCollapse' : 'taskDetail.runExpand')}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => setExpanded((open) => !open)}
       >
         <Flexbox horizontal align={'center'} gap={8}>

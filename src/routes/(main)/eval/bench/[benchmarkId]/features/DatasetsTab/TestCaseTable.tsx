@@ -369,7 +369,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
               <Button icon={FileUp} size="small" onClick={onImport}>
                 {t('testCase.actions.import')}
               </Button>
-              <Button icon={Plus} size="small" type="primary" onClick={onAddCase}>
+              <Button icon={Plus} size="small" variant="primary" onClick={onAddCase}>
                 {t('testCase.actions.add')}
               </Button>
             </Flexbox>

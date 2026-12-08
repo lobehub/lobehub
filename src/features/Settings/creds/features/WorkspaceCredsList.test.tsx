@@ -125,4 +125,31 @@ describe('WorkspaceCredsList', () => {
     expect(props.onEdit).toBeTypeOf('function');
     expect(props.actions.map((action: { key: string }) => action.key)).toContain('publish');
   });
+
+  it('omits type labels when uniform and groups by type only when multiple types mix', () => {
+    const { rerender } = render(
+      <WorkspaceCredsList
+        credsApi={credsApiWith([
+          cred({ description: 'First env', id: 1, key: 'A', name: 'A', type: 'kv-env' }),
+          cred({ id: 2, key: 'B', name: 'B', type: 'kv-env' }),
+        ])}
+      />,
+    );
+
+    expect(screen.queryByText('creds.types.kv-env')).toBeNull();
+    expect(screen.getByText('First env')).toBeInTheDocument();
+
+    rerender(
+      <WorkspaceCredsList
+        credsApi={credsApiWith([
+          cred({ description: 'First env', id: 1, key: 'A', name: 'A', type: 'kv-env' }),
+          cred({ id: 3, key: 'GH', name: 'GitHub', oauthUsername: '@me', type: 'oauth' }),
+        ])}
+      />,
+    );
+
+    expect(screen.getAllByText('creds.types.kv-env')).toHaveLength(1);
+    expect(screen.getAllByText('creds.types.oauth')).toHaveLength(1);
+    expect(screen.getByText('@me')).toBeInTheDocument();
+  });
 });

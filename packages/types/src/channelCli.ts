@@ -1,0 +1,100 @@
+import type {
+  ChannelCreatedThread,
+  ChannelCreateThreadParams,
+  ChannelDirectoryPage,
+  ChannelHistoryMessageDetail,
+  ChannelHistoryPage,
+  ChannelListChannelsParams,
+  ChannelListThreadsParams,
+  ChannelReadMessageParams,
+  ChannelReadMessagesParams,
+  ChannelSendMessageParams,
+  ChannelSentMessage,
+  ChannelThreadPage,
+} from './channel';
+import type {
+  ChannelConnectorRequestResult,
+  ChannelCredentialRequestResult,
+  ChannelRequestConnectorParams,
+  ChannelRequestCredentialParams,
+} from './channelMessageCard';
+import type { ChannelReacted, ChannelReactParams } from './channelReaction';
+
+/** Result of drawing a card for the run's reply: what to fix, or the surface it replaced. */
+export type ChannelCardRenderResult =
+  | { errors: string[]; message: string; ok: false }
+  | { message: string; ok: true; replaced: boolean; surfaceId: string };
+
+interface Query<Input, Output> {
+  query: (input: Input) => Promise<Output>;
+}
+
+interface Mutation<Input, Output> {
+  mutate: (input: Input) => Promise<Output>;
+}
+
+/** Repeat a request key to retry without posting twice. */
+interface WithRequestKey {
+  requestKey: string;
+}
+
+/** Text an Agent posts as itself where it is not answering. */
+export interface ChannelCliPostParams {
+  /** Another Channel the Agent is a member of; omit for the Channel it is answering in. */
+  channelId?: string;
+  content: string;
+  /** A Thread of that Channel; omit for its main timeline. */
+  threadId?: string;
+  /**
+   * A person (from `listChannels` people) to post to instead: the post lands in their direct
+   * conversation with the Agent, opened for them when there is none. Not with `channelId`.
+   */
+  userId?: string;
+}
+
+export interface ChannelCliPosted {
+  /**
+   * With `userId`: the person cannot use the Agent yet, so their reply waits for its owner's
+   * approval.
+   */
+  awaitingApproval?: boolean;
+  channelId: string;
+  channelTitle: string;
+  messageId: string;
+  /** With `userId`: the person whose direct conversation it landed in. */
+  person?: string;
+  /** The Thread it is in; null on the main timeline. */
+  threadId: string | null;
+  /** Absent for a person's direct conversation, which only that person opens. */
+  url?: string;
+}
+
+/**
+ * The `channel.*` procedures the CLI's `channel`, `card`, `connector` and `cred` commands call. A server
+ * without channels has none of them.
+ */
+export interface ChannelCliApi {
+  cardGuide: Query<{ components?: string[] } | undefined, { guide: string }>;
+  listChannels: Query<ChannelListChannelsParams, ChannelDirectoryPage>;
+  listThreads: Query<ChannelListThreadsParams, ChannelThreadPage>;
+  postMessage: Mutation<ChannelCliPostParams & WithRequestKey, ChannelCliPosted>;
+  react: Mutation<ChannelReactParams & { remove?: boolean }, ChannelReacted>;
+  readMessage: Query<ChannelReadMessageParams, ChannelHistoryMessageDetail>;
+  readMessages: Query<ChannelReadMessagesParams, ChannelHistoryPage>;
+  renderCard: Mutation<{ operations: unknown }, ChannelCardRenderResult>;
+  requestConnector: Mutation<
+    ChannelRequestConnectorParams & WithRequestKey,
+    ChannelConnectorRequestResult
+  >;
+  /** Absent on a server that predates it. */
+  requestCredential?: Mutation<
+    ChannelRequestCredentialParams & WithRequestKey,
+    ChannelCredentialRequestResult
+  >;
+  sendMessage: Mutation<ChannelSendMessageParams & WithRequestKey, ChannelSentMessage>;
+  /**
+   * Opens a Thread with a request the Agent answers there in a run of its own. Not
+   * `createThread`, the person's procedure that opens an empty Thread under a typed name.
+   */
+  startThread: Mutation<ChannelCreateThreadParams & WithRequestKey, ChannelCreatedThread>;
+}

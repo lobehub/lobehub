@@ -19,11 +19,14 @@ vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
 }));
 
 vi.mock('@/database/models/connector', () => ({
-  ConnectorModel: vi.fn(function () {
+  ConnectorModel: vi.fn(function (_db, _userId, workspaceId?: string) {
     return {
       context: { db: {}, userId: 'me' },
       // Any row by id: the marker alone must never pick the connector
       findById: mocks.find,
+      forRow() {
+        return this;
+      },
       // The connector the call's identifier resolves to for the run
       resolveByIdentifiers: async (_identifiers: string[], target: unknown) => {
         mocks.resolveTarget(target);
@@ -32,7 +35,7 @@ vi.mock('@/database/models/connector', () => ({
       },
       resolveToolSets: async (target: unknown) => {
         mocks.resolveTarget(target);
-        const row = await mocks.find();
+        const row = await mocks.find(workspaceId);
         return row ? [{ ...row, toolIdentifier: row.toolIdentifier ?? row.identifier }] : [];
       },
       getLinkModel: () => ({ listByConnectorIds: mocks.links }),
@@ -58,9 +61,6 @@ vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
 }));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: async () => undefined,
-}));
-vi.mock('./serverRuntimes/resolveWorkspaceScope', () => ({
-  resolveRunWorkspaceId: async () => undefined,
 }));
 const service = new ToolExecutionService({
   builtinToolsExecutor: {} as never,
@@ -120,7 +120,11 @@ describe('live connector account resolution at dispatch', () => {
     // row or a shared sibling, and failed every call with a connector mismatch.
     const result = await service.executeTool(
       payload,
-      context('https://mcp.example', { agentId: 'agt-private', topicId: 'tpc-own' }),
+      context('https://mcp.example', {
+        agentId: 'agt-private',
+        topicId: 'tpc-own',
+        workspaceId: 'ws',
+      }),
     );
 
     expect(result.success).toBe(true);
@@ -137,6 +141,45 @@ describe('live connector account resolution at dispatch', () => {
       argsStr: '{"x":1}',
       clientParams: { auth: { accessToken: 'token-b' } },
     });
+  });
+  it('uses the selected workspace connector account when the chat uses a personal device', async () => {
+    mocks.find.mockImplementation(async (workspaceId: string | undefined) =>
+      workspaceId === 'ws'
+        ? {
+            credentials: null,
+            id: 'c',
+            identifier: 'multi',
+            isEnabled: true,
+            mcpConnectionType: 'http',
+            mcpServerUrl: 'https://mcp.example',
+            oidcConfig: { clientId: 'client', scheme: 'dcr' },
+            status: 'connected',
+            userId: 'teammate',
+            visibility: 'public',
+            workspaceId,
+          }
+        : { id: 'personal', identifier: 'multi', status: 'disconnected', workspaceId: null },
+    );
+
+    const result = await service.executeTool(
+      payload,
+      context('https://mcp.example', {
+        activeDeviceId: 'desktop',
+        activeDeviceScope: 'personal',
+        agentId: 'agt-workspace',
+        topicId: 'tpc-workspace',
+        workspaceId: 'ws',
+      }),
+    );
+
+    expect(result.success, result.content).toBe(true);
+    expect(mocks.links).toHaveBeenCalledExactlyOnceWith(['c']);
+    expect(mocks.call).toHaveBeenCalledTimes(1);
+    expect(mocks.call.mock.calls[0][0]).toMatchObject({
+      argsStr: '{"x":1}',
+      clientParams: { auth: { accessToken: 'token-b' } },
+    });
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
   });
   it('resolves the selected token and strips the selector before device execution', async () => {
     mocks.find.mockResolvedValue({
@@ -159,6 +202,33 @@ describe('live connector account resolution at dispatch', () => {
       arguments: '{"x":1}',
       params: { auth: { accessToken: 'token-b' } },
     });
+  });
+  it('refuses a personal device-only HTTP connector with a linked account in workspace device mode', async () => {
+    const url = 'http://localhost:1234/mcp';
+    mocks.find.mockResolvedValue({
+      credentials: null,
+      id: 'c',
+      identifier: 'multi',
+      isEnabled: true,
+      mcpConnectionType: 'http',
+      mcpServerUrl: url,
+      oidcConfig: { clientId: 'client', scheme: 'dcr' },
+      userId: 'me',
+      workspaceId: null,
+    });
+
+    const result = await service.executeTool(
+      payload,
+      context(url, { activeDeviceId: 'workspace-device', workspaceId: 'ws' }),
+    );
+
+    expect(result).toMatchObject({
+      content: expect.stringContaining('Switch to a personal device'),
+      error: { code: 'MCP_DEVICE_UNAVAILABLE' },
+      success: false,
+    });
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+    expect(mocks.call).not.toHaveBeenCalled();
   });
   it('does not silently pick another account and uses neutral names for visitor errors', async () => {
     const result = await service.executeTool(
@@ -324,10 +394,30 @@ describe('connector row revalidation at dispatch', () => {
     expect(mocks.call).not.toHaveBeenCalled();
   });
 
-  it('runs a call whose row still resolves', async () => {
+  it('runs a personal HTTP connector in a personal chat', async () => {
     const result = await service.executeTool(
       { ...payload, arguments: '{"x":1}' },
       single('https://mcp.example'),
+    );
+
+    expect(result.success).toBe(true);
+    expect(mocks.call).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a workspace HTTP connector when the chat uses a personal device', async () => {
+    mocks.find.mockImplementation(async (workspaceId) =>
+      workspaceId === 'ws'
+        ? { id: 'c', identifier: 'multi', isEnabled: true, workspaceId }
+        : undefined,
+    );
+    const result = await service.executeTool(
+      { ...payload, arguments: '{"x":1}' },
+      {
+        ...single('https://mcp.example'),
+        activeDeviceId: 'desktop',
+        activeDeviceScope: 'personal',
+        workspaceId: 'ws',
+      },
     );
 
     expect(result.success).toBe(true);

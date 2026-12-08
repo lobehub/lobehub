@@ -532,12 +532,16 @@ const TaskActivities = memo<TaskActivitiesProps>(({ variant = 'activity' }) => {
           return <ActivityRow activity={activity} key={key} />;
         }),
       )
-    ) : (
+    ) : variant === 'result' ? (
       <Empty
         description={t('taskDetail.activitiesEmpty')}
         icon={BotMessageSquare}
         style={{ marginTop: 8 }}
       />
+    ) : (
+      <Text color={cssVar.colorTextTertiary} fontSize={12} style={{ paddingInlineStart: 16 }}>
+        {t('taskDetail.activitiesEmpty')}
+      </Text>
     );
 
   const loadMoreFooter =
@@ -551,7 +555,7 @@ const TaskActivities = memo<TaskActivitiesProps>(({ variant = 'activity' }) => {
             style={{ height: 1 }}
           />
         )}
-        <Button size={'small'} style={{ alignSelf: 'center' }} type={'text'} onClick={loadMore}>
+        <Button size={'small'} style={{ alignSelf: 'center' }} variant={'ghost'} onClick={loadMore}>
           {t('taskDetail.activitiesLoadMore', { count: remaining })}
         </Button>
       </>

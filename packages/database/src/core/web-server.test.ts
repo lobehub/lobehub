@@ -16,6 +16,14 @@ describe('buildPoolOptions', () => {
     });
   });
 
+  it('sets the pool size only when DATABASE_POOL_MAX is configured', () => {
+    expect(buildPoolOptions({ DATABASE_POOL_MAX: 50 })).toEqual({
+      connectionTimeoutMillis: 30_000,
+      max: 50,
+    });
+    expect(buildPoolOptions({})).not.toHaveProperty('max');
+  });
+
   it('keeps the server-side statement and idle-in-transaction timeouts', () => {
     expect(buildPoolOptions({ DATABASE_STATEMENT_TIMEOUT: 60_000 })).toEqual({
       connectionTimeoutMillis: 30_000,

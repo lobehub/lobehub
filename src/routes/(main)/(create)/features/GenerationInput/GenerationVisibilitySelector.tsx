@@ -24,7 +24,7 @@ const styles = createStaticStyles(({ css }) => ({
 
     min-width: 76px;
     max-width: 128px;
-    height: 36px;
+    height: ${densityVars.rowHeight};
 
     white-space: nowrap;
   `,
@@ -34,7 +34,7 @@ const styles = createStaticStyles(({ css }) => ({
     min-width: 0;
 
     font-size: ${densityVars.fontSize};
-    line-height: 1;
+    line-height: 1.3;
     color: ${cssVar.colorText};
     text-overflow: ellipsis;
     white-space: nowrap;

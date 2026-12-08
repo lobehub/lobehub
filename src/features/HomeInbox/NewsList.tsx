@@ -139,7 +139,7 @@ const NewsItem = memo<NewsItemProps>(({ bare, brief, showTime }) => {
     <Flexbox className={bare ? undefined : styles.section}>
       <Button
         className={cx(styles.row, bare && styles.bareRow, compact && styles.rowCompact)}
-        type={'text'}
+        variant={'ghost'}
         onClick={toggle}
       >
         <Flexbox horizontal align={'center'} gap={ROW_GAP} style={{ width: '100%' }}>
@@ -243,7 +243,7 @@ const NewsList = memo<NewsListProps>(({ bare, news, showTime }) => {
       ))}
       {collapsed && (
         <Button
-          type={'text'}
+          variant={'ghost'}
           className={cx(
             styles.row,
             styles.bareRow,

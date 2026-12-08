@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
+import { OFFICIAL_MCP_SERVERS } from './officialMcp';
 import {
   ARTIFACT_TAG_REGEX,
+  CUSTOM_MCP_OPT_IN_SINCE,
   hasMandatoryApproval,
   humanInterventionMayResolveTo,
   isMarketplaceInstallRunnable,
+  isOptInCustomPlugin,
+  isOptInMcpConnector,
   keepsDesktopStdioExecution,
   marketplaceToolIntervention,
   marketplaceToolPoliciesOf,
@@ -239,5 +243,86 @@ describe('marketplace tool policies', () => {
     // A connector without stored policies (any install but an agent's HTTP one)
     expect(marketplaceToolIntervention(undefined, 'anything', 'required')).toBe('required');
     expect(marketplaceToolIntervention(undefined, 'anything', undefined)).toBeUndefined();
+  });
+});
+
+describe('isOptInMcpConnector', () => {
+  it('requires an agent to turn on a user-defined MCP from the library', () => {
+    expect(isOptInMcpConnector({ identifier: 'my-server', sourceType: 'custom' })).toBe(true);
+  });
+
+  it('leaves catalog connections on by default', () => {
+    expect(isOptInMcpConnector({ identifier: 'gmail', sourceType: 'marketplace' })).toBe(false);
+    expect(isOptInMcpConnector({ identifier: 'linear', sourceType: 'builtin' })).toBe(false);
+  });
+
+  it("treats a vendor's official server as a catalog connection", () => {
+    const official = OFFICIAL_MCP_SERVERS[0].identifier;
+    expect(isOptInMcpConnector({ identifier: official, sourceType: 'custom' })).toBe(false);
+  });
+
+  it('leaves a connector an agent owns to the connector default', () => {
+    expect(
+      isOptInMcpConnector({ agentId: 'agt_1', identifier: 'my-server', sourceType: 'custom' }),
+    ).toBe(false);
+  });
+
+  it('keeps pre-cutoff user-defined MCPs on by default only for pre-cutoff agents', () => {
+    const before = new Date(CUSTOM_MCP_OPT_IN_SINCE - 1000).toISOString();
+    const atCutoff = new Date(CUSTOM_MCP_OPT_IN_SINCE).toISOString();
+
+    expect(
+      isOptInMcpConnector(
+        { createdAt: before, identifier: 'my-server', sourceType: 'custom' },
+        before,
+      ),
+    ).toBe(false);
+    expect(
+      isOptInMcpConnector(
+        {
+          createdAt: atCutoff,
+          identifier: 'migrated-server',
+          metadata: { migratedFromCustomPlugin: true },
+          sourceType: 'custom',
+        },
+        before,
+      ),
+    ).toBe(false);
+    expect(
+      isOptInMcpConnector(
+        {
+          createdAt: atCutoff,
+          identifier: 'server-migrated',
+          metadata: { migratedFromLegacyPlugin: true },
+          sourceType: 'custom',
+        },
+        before,
+      ),
+    ).toBe(false);
+    expect(
+      isOptInMcpConnector(
+        { createdAt: before, identifier: 'my-server', sourceType: 'custom' },
+        atCutoff,
+      ),
+    ).toBe(true);
+    expect(
+      isOptInMcpConnector(
+        { createdAt: atCutoff, identifier: 'new-server', sourceType: 'custom' },
+        before,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('isOptInCustomPlugin', () => {
+  it('keeps legacy customPlugin rows on by default only for pre-cutoff agents', () => {
+    const before = new Date(CUSTOM_MCP_OPT_IN_SINCE - 1000);
+    const after = new Date(CUSTOM_MCP_OPT_IN_SINCE + 1000);
+
+    expect(isOptInCustomPlugin({ type: 'plugin' }, after)).toBe(false);
+    expect(isOptInCustomPlugin({ type: 'customPlugin' }, before)).toBe(false);
+    expect(isOptInCustomPlugin({ createdAt: before, type: 'customPlugin' }, before)).toBe(false);
+    expect(isOptInCustomPlugin({ createdAt: before, type: 'customPlugin' }, after)).toBe(true);
+    expect(isOptInCustomPlugin({ type: 'customPlugin' })).toBe(true);
   });
 });

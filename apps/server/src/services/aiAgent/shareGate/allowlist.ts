@@ -1,8 +1,8 @@
-import { ChannelApiName, ChannelIdentifier } from '@lobechat/builtin-tool-channel';
 import {
   AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS,
   isBuiltinToolIdentifier,
 } from '@lobechat/builtin-tools';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 
 /**
  * See `AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS`'s JSDoc in

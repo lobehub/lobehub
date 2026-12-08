@@ -133,7 +133,7 @@ const FileCredForm: FC<FileCredFormProps> = ({ credsApi, disabled, onCancel, onS
             </span>
             <Button
               size="small"
-              type="fill"
+              variant="secondary"
               onClick={() => {
                 setFileHashId(null);
                 setFileName('');
@@ -162,14 +162,14 @@ const FileCredForm: FC<FileCredFormProps> = ({ credsApi, disabled, onCancel, onS
       )}
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={!fileHashId || disabled}
           htmlType="submit"
           loading={createMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.submit')}
         </Button>

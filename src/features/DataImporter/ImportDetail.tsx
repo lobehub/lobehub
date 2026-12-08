@@ -142,7 +142,7 @@ const ImportPreviewModal = ({
           >
             {t('cancel')}
           </Button>
-          <Button type="primary" onClick={handleConfirm}>
+          <Button variant="primary" onClick={handleConfirm}>
             {t('importPreview.confirmImport')}
           </Button>
         </ModalFooter>

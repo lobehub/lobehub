@@ -204,6 +204,12 @@ export interface CopyAssetForPublishResult {
 }
 
 export interface ExternalAssetForPublishParams {
+  /**
+   * Refuse a larger file before reading it, so a caller with a lower limit
+   * (a 20 MiB export) does not pull the bytes over the gateway only to drop
+   * them. Never raises the publish ceiling. Older clients ignore it.
+   */
+  maxBytes?: number;
   path: string;
   workingDirectory: string;
 }
@@ -396,6 +402,14 @@ export interface TrashLocalFilesResult {
   success: boolean;
 }
 
+export interface ManagedCredentialCommandResult {
+  error?: string;
+  exitCode?: number;
+  stderr?: string;
+  stdout?: string;
+  success: boolean;
+}
+
 export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps {
   /**
    * The agent-credential store (`~/.lobehub/agent-credentials`) file RPCs must
@@ -459,6 +473,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * response still reaches the caller; rejects when nothing is downloaded.
    */
   installAppUpdate?: () => Promise<InstallAppUpdateResult>;
+  /** Electron's additional approval for the canonical project or selected directory. */
+  isExportRootApproved?: (realRoot: string) => boolean;
   /** Query a heterogeneous CLI's model catalog on this execution host. */
   listHeterogeneousAgentModels?: (
     params: ListHeterogeneousAgentModelsParams,
@@ -487,6 +503,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   removeAgentCredential?: (params: unknown) => Promise<RemoveAgentCredentialResult>;
   resizeTerminal?: (params: ResizeTerminalParams) => Promise<void>;
   restartCli?: (params: DeviceCliRestartParams) => Promise<DeviceCliUpdateState>;
+  /** Only `lh connect --managed` has an identity that may redeem a command. */
+  runManagedCredentialCommand?: (ticket: string) => Promise<ManagedCredentialCommandResult>;
   /** Search project files without shipping the whole index to the caller. */
   searchProjectFiles: (params: ProjectFileSearchParams) => Promise<ProjectFileSearchResult>;
   /**

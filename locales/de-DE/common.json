@@ -356,8 +356,6 @@
   "makePrivate.error": "Privat machen fehlgeschlagen",
   "makePrivate.success": "Privat gemacht",
   "manageOnlyCreator": "Nur der Ersteller oder ein Workspace-Eigentümer kann dies tun",
-  "messengerBanner.dismiss": "Schließen",
-  "messengerBanner.title": "Sprechen Sie mit Lobe AI über Ihre bevorzugten Messaging-Apps",
   "more": "Mehr",
   "navPanel.agent": "Agent",
   "navPanel.browseAllAgents": "Alle Agenten",

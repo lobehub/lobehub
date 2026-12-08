@@ -539,7 +539,6 @@
   "builtins.lobe-mcp-events.intervention.unsubscribeDesc": "Het wordt ook beëindigd op de MCP-server en de gebeurtenissen voeren de agent niet meer uit. Vraag de agent om opnieuw te abonneren om ze terug te krijgen.",
   "builtins.lobe-mcp-events.intervention.unsubscribeTitle": "Dit abonnement beëindigen?",
   "builtins.lobe-mcp-events.render.connectorError": "Kon gebeurtenissen van {{connector}} niet lezen",
-  "builtins.lobe-mcp-events.render.deliversToChannel": "Resultaten worden geplaatst op de hoofdtijdlijn van het kanaal",
   "builtins.lobe-mcp-events.render.deliversToThread": "Resultaten worden in deze thread geplaatst",
   "builtins.lobe-mcp-events.render.eventTypesEmpty": "Geen van de connectors van deze agent biedt gebeurtenissen.",
   "builtins.lobe-mcp-events.render.expiresAt": "Geldig tot {{time}}, automatisch verlengd",

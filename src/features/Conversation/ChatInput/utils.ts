@@ -1,6 +1,7 @@
 import type { InputTokenRatioAnchor } from '@lobechat/context-engine';
 import { getSlicedMessages } from '@lobechat/context-engine';
 import type { FollowUpBehavior, OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
+import { oppositeFollowUpBehavior } from '@lobechat/types';
 
 import type { PlaceholderVariant } from '@/features/ChatInput/InputEditor/Placeholder';
 import type { ContextWindow, SendButtonProps } from '@/features/ChatInput/store/initialState';
@@ -102,6 +103,16 @@ export const getQueuedHintKey = ({
     return merged ? 'inputQueue.steerUnsupportedMergeHint' : 'inputQueue.steerUnsupportedHint';
   return merged ? 'inputQueue.steerMergeHint' : 'inputQueue.steerHint';
 };
+
+/**
+ * The Follow-up behavior a composer send carries: the opposite of the setting
+ * when sent with the alternate send key (Cmd/Ctrl+Enter during a run),
+ * otherwise none, so the setting decides at each decision.
+ */
+export const getSendFollowUpMode = (
+  alternate: boolean | undefined,
+  setting: FollowUpBehavior,
+): FollowUpBehavior | undefined => (alternate ? oppositeFollowUpBehavior(setting) : undefined);
 
 const isSupportedChatInputMessage = (
   message: UIChatMessage,

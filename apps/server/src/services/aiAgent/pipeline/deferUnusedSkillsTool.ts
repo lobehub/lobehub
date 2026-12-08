@@ -46,7 +46,7 @@ const isExplicitlyAllowedByEval = (evalAllowedTools?: readonly string[]): boolea
  * shell and do not depend on skills. Only `activateSkill` / `readReference` /
  * `execScript` leave, and the full manifest moves to `deferredManifestMap` so
  * installing a skill mid-run (`lobe-skill-store`) restores them on the next
- * step. On a routed device the tool has no shell to keep and leaves entirely.
+ * step. Remote device runs retain file export without the sandbox shell.
  * Share runs cannot install skills, so there the tool is dropped outright.
  *
  * Mutates the tool set in place so `initialContext.payload.tools` and

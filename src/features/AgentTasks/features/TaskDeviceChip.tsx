@@ -1,7 +1,11 @@
 'use client';
 
-import type { DeviceListItem } from '@lobechat/types';
-import { Block, cx, Flexbox, Icon, Popover, Switch, Text, Tooltip } from '@lobehub/ui';
+import {
+  type DeviceListItem,
+  isManagedCloudDevice,
+  isWakeableManagedDevice,
+} from '@lobechat/types';
+import { Block, cssVar, cx, Flexbox, Icon, Popover, Switch, Text, Tooltip } from '@lobehub/ui';
 import { CheckIcon, ChevronDownIcon, FolderIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -152,6 +156,8 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
 
     const renderDeviceRow = (device: DeviceListItem) => {
       const isActive = device.deviceId === pinnedDeviceId;
+      const isCloud = isManagedCloudDevice(device);
+      const wakeable = isWakeableManagedDevice(device);
       return (
         <TaskPickerOption
           checked={isActive}
@@ -159,7 +165,11 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
           key={device.deviceId}
           onSelect={() => handleSelect(device.deviceId)}
         >
-          <ExecutionTargetIcon devicePlatform={device.platform} target={'device'} />
+          <ExecutionTargetIcon
+            devicePlatform={device.platform}
+            isCloud={isCloud}
+            target={'device'}
+          />
           <Flexbox flex={1} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={6}>
               <div className={styles.rowTitle}>{deviceLabel(device, unknownLabel)}</div>
@@ -175,6 +185,8 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
                 offlineLabel={t('heteroAgent.executionTarget.offline')}
                 online={device.online}
                 onlineLabel={t('heteroAgent.executionTarget.online')}
+                sleeping={wakeable}
+                sleepingLabel={t('heteroAgent.executionTarget.wakesWhenUsed')}
                 unknown={device.onlineUnknown}
                 unknownLabel={t('heteroAgent.executionTarget.presenceChecking')}
               />
@@ -280,28 +292,52 @@ const TaskDeviceChip = memo<TaskDeviceChipProps>(
       </Flexbox>
     );
 
+    const isRow = Boolean(className);
+    const iconNode =
+      !following && pinnedDeviceId ? (
+        <ExecutionTargetIcon devicePlatform={pinned?.platform} target={'device'} />
+      ) : (
+        <ExecutionTargetIcon target={inheritedTarget} />
+      );
     const chip = (
       <Block
         clickable
         horizontal
         align="center"
         className={cx(className ?? styles.chip, isLocked && styles.triggerDisabled)}
-        gap={6}
+        gap={isRow ? 8 : 6}
         variant={'borderless'}
       >
-        {!following && pinnedDeviceId ? (
-          <ExecutionTargetIcon devicePlatform={pinned?.platform} target={'device'} />
+        {isRow ? (
+          <span
+            style={{
+              alignItems: 'center',
+              color: cssVar.colorTextTertiary,
+              display: 'inline-flex',
+              flexShrink: 0,
+              justifyContent: 'center',
+              width: 16,
+            }}
+          >
+            {iconNode}
+          </span>
         ) : (
-          <ExecutionTargetIcon target={inheritedTarget} />
+          iconNode
         )}
-        <Text ellipsis className={styles.chipLabel} fontSize={12}>
+        <Text
+          ellipsis
+          className={isRow ? undefined : styles.chipLabel}
+          fontSize={isRow ? undefined : 12}
+          style={isRow ? { flex: 1, fontSize: 'inherit', minWidth: 0 } : undefined}
+          weight={isRow ? 500 : undefined}
+        >
           {following
             ? t('taskExecution.followAgent')
             : pinnedDeviceId
               ? pinnedLabel
               : inheritedLabel}
         </Text>
-        <Icon icon={ChevronDownIcon} size={12} />
+        {!isRow && <Icon icon={ChevronDownIcon} size={12} />}
       </Block>
     );
 

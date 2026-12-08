@@ -9,6 +9,7 @@ import { z } from 'zod';
 
 import { createAgentShareAuthorizationObserver } from '@/business/server/agent-share/authorizationObserver';
 import { getAgentShareMonthlySpend } from '@/business/server/agent-share/spendGate';
+import { isChannelEnabled } from '@/business/server/channel/featureGate';
 import { getAddressBook } from '@/business/server/contact/addressBook';
 import { withRbacPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
@@ -18,14 +19,13 @@ import { AgentShareProfileModel } from '@/database/models/agentShareProfile';
 import { FileModel } from '@/database/models/file';
 import { RbacModel } from '@/database/models/rbac';
 import { TopicModel } from '@/database/models/topic';
-import { agents, users } from '@/database/schemas';
+import { AGENT_SHARE_TIP_STYLES, agents, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentService } from '@/server/services/agent';
 import { listShareGrantableSkills } from '@/server/services/agentShare/grantableSkills';
 import { buildSharedAgentData } from '@/server/services/agentShare/sharedAgentData';
-import { isChannelEnabled } from '@/server/services/channel/featureGate';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 
 import { assertAgentShareCreationEnabled } from './_helpers/agentShareFeatureGate';
@@ -111,6 +111,8 @@ export const agentShareConfigSchema = z
       .optional(),
     /** Shows visitors the entry to tip the share; see `AgentShareConfig.tipsEnabled`. */
     tipsEnabled: z.boolean().optional(),
+    /** How the tip entry speaks to visitors; see `AgentShareConfig.tipStyle`. */
+    tipStyle: z.enum(AGENT_SHARE_TIP_STYLES).optional(),
     /**
      * At most one entry per identifier: two entries for the same tool would
      * make the effective grant depend on the merge rule in

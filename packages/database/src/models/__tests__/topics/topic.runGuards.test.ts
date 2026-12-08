@@ -447,3 +447,97 @@ describe('TopicModel scheduled-run guards', () => {
     expect(await readMetadata()).toEqual({});
   });
 });
+
+// A Claude Code run whose approval is rejected exits at once: the server settles
+// while the topic still shows the approval card, and the client's resume write
+// can land after that settle. Either left the topic spinning with no marker.
+describe('TopicModel run status after a rejected approval', () => {
+  const seedParked = () =>
+    serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { runningOperation: { assistantMessageId: 'msg-root', operationId: 'op-root' } },
+      status: 'waitingForHuman',
+      userId,
+    });
+
+  it('releases a topic parked on an approval once the run process ended', async () => {
+    await seedParked();
+
+    const result = await topicModel.settleRunningOperation(topicId, 'op-root', 'unread', {
+      settleWaitingForHuman: true,
+    });
+
+    expect(result.status).toBe('settled');
+    expect(await readStatus()).toBe('unread');
+    expect(await readMetadata()).toMatchObject({
+      lastSettledOperationId: 'op-root',
+      runningOperation: null,
+    });
+  });
+
+  it('keeps a parked server run waiting when a client settles it', async () => {
+    await seedParked();
+
+    await topicModel.settleRunningOperation(topicId, 'op-root', 'active');
+
+    expect(await readStatus()).toBe('waitingForHuman');
+  });
+
+  it('drops a run-status write that lands after its run settled the topic', async () => {
+    await serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { lastSettledOperationId: 'op-root' },
+      status: 'unread',
+      userId,
+    });
+
+    const updated = await topicModel.update(
+      topicId,
+      { status: 'running' },
+      { runOperationId: 'op-root' },
+    );
+
+    expect(updated).toEqual([]);
+    expect(await readStatus()).toBe('unread');
+  });
+
+  it('keeps the settled marker when a client replaces metadata from a pre-settle snapshot', async () => {
+    // Regression: the replacement dropped `lastSettledOperationId`, so the next
+    // stale `running` write of the settled run was no longer blocked.
+    await serverDB.insert(topics).values({
+      id: topicId,
+      metadata: { lastSettledOperationId: 'op-root' },
+      status: 'unread',
+      userId,
+    });
+
+    await topicModel.update(topicId, { metadata: { botCreator: null } });
+    expect(await readMetadata()).toMatchObject({
+      lastSettledOperationId: 'op-root',
+      botCreator: null,
+    });
+
+    const updated = await topicModel.update(
+      topicId,
+      { status: 'running' },
+      { runOperationId: 'op-root' },
+    );
+    expect(updated).toEqual([]);
+    expect(await readStatus()).toBe('unread');
+  });
+
+  it('applies a run-status write while its run still owns the topic', async () => {
+    await seedParked();
+
+    await topicModel.update(topicId, { status: 'running' }, { runOperationId: 'op-root' });
+    expect(await readStatus()).toBe('running');
+
+    // A topic another run settled earlier still takes this run's status.
+    await serverDB
+      .update(topics)
+      .set({ metadata: { lastSettledOperationId: 'op-older' } })
+      .where(inArray(topics.id, [topicId]));
+    await topicModel.update(topicId, { status: 'waitingForHuman' }, { runOperationId: 'op-root' });
+    expect(await readStatus()).toBe('waitingForHuman');
+  });
+});

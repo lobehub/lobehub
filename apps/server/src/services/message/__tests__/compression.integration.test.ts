@@ -58,13 +58,16 @@ it('does not hide another thread message under the requested thread summary', as
 });
 it('refuses revoked input before returning text to the compression model', async () => {
   vi.spyOn(redisService.contextReplay, 'getMany').mockResolvedValue({
-    'scope-a': {
-      invocationId: 'scope-a',
-      sessionKey: 'openai:model:agent',
-      version: 1,
-      changes: [],
-      sourceIds: ['document:revoked'],
+    snapshots: {
+      'scope-a': {
+        invocationId: 'scope-a',
+        sessionKey: 'openai:model:agent',
+        version: 1,
+        changes: [],
+        sourceIds: ['document:revoked'],
+      },
     },
+    storeFailed: false,
   });
   await expect(
     service.createCompressionGroup('compression-topic', ['scope-u', 'scope-a']),
@@ -77,13 +80,16 @@ it('refuses revoked input before returning text to the compression model', async
 it('rechecks source permissions before committing the generated summary', async () => {
   const result = await service.createCompressionGroup('compression-topic', ['scope-u', 'scope-a']);
   vi.spyOn(redisService.contextReplay, 'getMany').mockResolvedValue({
-    'scope-a': {
-      invocationId: 'scope-a',
-      sessionKey: 'openai:model:agent',
-      version: 1,
-      changes: [],
-      sourceIds: ['document:revoked'],
+    snapshots: {
+      'scope-a': {
+        invocationId: 'scope-a',
+        sessionKey: 'openai:model:agent',
+        version: 1,
+        changes: [],
+        sourceIds: ['document:revoked'],
+      },
     },
+    storeFailed: false,
   });
   await expect(
     service.finalizeCompression(result.messageGroupId, 'derived summary', {

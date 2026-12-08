@@ -25,7 +25,7 @@ const CreateCredButton: FC<CreateCredButtonProps> = ({ disabled, onCreate, size 
   const button = (
     // `data-no-highlight` keeps the open-menu trigger highlight (a grey fill)
     // off the primary button, which would leave its white label unreadable.
-    <Button data-no-highlight disabled={disabled} size={size} type={'primary'}>
+    <Button data-no-highlight disabled={disabled} size={size} variant={'primary'}>
       {t('creds.create')}
       <Icon icon={ChevronDown} size={14} />
     </Button>

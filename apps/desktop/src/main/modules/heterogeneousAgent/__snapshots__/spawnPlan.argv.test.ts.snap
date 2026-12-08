@@ -1,0 +1,492 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`desktop launch plan > amp: fresh 1`] = `
+{
+  "args": [
+    "--execute",
+    "--stream-json-thinking",
+    "--stream-json-input",
+    "--visibility",
+    "private",
+    "--no-ide",
+    "--no-notifications",
+    "--no-archive-after-execute",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > amp: mcp config and permission prompts 1`] = `
+{
+  "args": [
+    "--execute",
+    "--stream-json-thinking",
+    "--stream-json-input",
+    "--visibility",
+    "private",
+    "--no-ide",
+    "--no-notifications",
+    "--no-archive-after-execute",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > amp: permission mode without prompts 1`] = `
+{
+  "args": [
+    "--execute",
+    "--stream-json-thinking",
+    "--stream-json-input",
+    "--visibility",
+    "private",
+    "--no-ide",
+    "--no-notifications",
+    "--no-archive-after-execute",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > amp: resumed with session args 1`] = `
+{
+  "args": [
+    "threads",
+    "continue",
+    "session-1",
+    "--execute",
+    "--stream-json-thinking",
+    "--stream-json-input",
+    "--visibility",
+    "private",
+    "--no-ide",
+    "--no-notifications",
+    "--no-archive-after-execute",
+    "--model",
+    "caller-model",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > claude-code: fresh 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--disallowedTools",
+    "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypassPermissions",
+    "--replay-user-messages",
+  ],
+  "liveInput": true,
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > claude-code: mcp config and permission prompts 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--disallowedTools",
+    "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+    "--include-partial-messages",
+    "--permission-mode",
+    "default",
+    "--permission-prompt-tool",
+    "stdio",
+    "--allow-dangerously-skip-permissions",
+    "--mcp-config",
+    "/tmp/mcp.json",
+    "--replay-user-messages",
+  ],
+  "liveInput": true,
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > claude-code: permission mode without prompts 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--disallowedTools",
+    "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+    "--include-partial-messages",
+    "--permission-mode",
+    "default",
+    "--replay-user-messages",
+  ],
+  "liveInput": true,
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > claude-code: resumed with session args 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--disallowedTools",
+    "AskUserQuestion,Monitor,ScheduleWakeup,CronCreate",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypassPermissions",
+    "--resume",
+    "session-1",
+    "--replay-user-messages",
+    "--model",
+    "caller-model",
+  ],
+  "liveInput": true,
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > codebuddy: fresh 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--disallowedTools",
+    "AskUserQuestion,Monitor",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypassPermissions",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > codebuddy: mcp config and permission prompts 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--disallowedTools",
+    "AskUserQuestion,Monitor",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypassPermissions",
+    "--mcp-config",
+    "/tmp/mcp.json",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > codebuddy: permission mode without prompts 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--disallowedTools",
+    "AskUserQuestion,Monitor",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypassPermissions",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > codebuddy: resumed with session args 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--disallowedTools",
+    "AskUserQuestion,Monitor",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypassPermissions",
+    "--resume",
+    "session-1",
+    "--model",
+    "caller-model",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > codex: fresh 1`] = `
+{
+  "args": [
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "--dangerously-bypass-approvals-and-sandbox",
+  ],
+  "stdinPayload": "hello",
+}
+`;
+
+exports[`desktop launch plan > codex: mcp config and permission prompts 1`] = `
+{
+  "args": [
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "--dangerously-bypass-approvals-and-sandbox",
+  ],
+  "stdinPayload": "hello",
+}
+`;
+
+exports[`desktop launch plan > codex: permission mode without prompts 1`] = `
+{
+  "args": [
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "--dangerously-bypass-approvals-and-sandbox",
+  ],
+  "stdinPayload": "hello",
+}
+`;
+
+exports[`desktop launch plan > codex: resumed with session args 1`] = `
+{
+  "args": [
+    "exec",
+    "resume",
+    "--json",
+    "--skip-git-repo-check",
+    "--dangerously-bypass-approvals-and-sandbox",
+    "--model",
+    "caller-model",
+    "session-1",
+    "-",
+  ],
+  "stdinPayload": "hello",
+}
+`;
+
+exports[`desktop launch plan > kimi-code: fresh 1`] = `
+{
+  "args": [
+    "--output-format",
+    "stream-json",
+    "--prompt",
+    "hello",
+  ],
+  "stdinPayload": "",
+}
+`;
+
+exports[`desktop launch plan > kimi-code: mcp config and permission prompts 1`] = `
+{
+  "args": [
+    "--output-format",
+    "stream-json",
+    "--prompt",
+    "hello",
+  ],
+  "stdinPayload": "",
+}
+`;
+
+exports[`desktop launch plan > kimi-code: permission mode without prompts 1`] = `
+{
+  "args": [
+    "--output-format",
+    "stream-json",
+    "--prompt",
+    "hello",
+  ],
+  "stdinPayload": "",
+}
+`;
+
+exports[`desktop launch plan > kimi-code: resumed with session args 1`] = `
+{
+  "args": [
+    "--output-format",
+    "stream-json",
+    "--session",
+    "session-1",
+    "--model",
+    "caller-model",
+    "--prompt",
+    "hello",
+  ],
+  "stdinPayload": "",
+}
+`;
+
+exports[`desktop launch plan > opencode: fresh 1`] = `
+{
+  "args": [
+    "run",
+    "--format",
+    "json",
+    "--thinking",
+    "--auto",
+  ],
+  "stdinPayload": "hello",
+}
+`;
+
+exports[`desktop launch plan > opencode: mcp config and permission prompts 1`] = `
+{
+  "args": [
+    "run",
+    "--format",
+    "json",
+    "--thinking",
+    "--auto",
+  ],
+  "stdinPayload": "hello",
+}
+`;
+
+exports[`desktop launch plan > opencode: permission mode without prompts 1`] = `
+{
+  "args": [
+    "run",
+    "--format",
+    "json",
+    "--thinking",
+    "--auto",
+  ],
+  "stdinPayload": "hello",
+}
+`;
+
+exports[`desktop launch plan > opencode: resumed with session args 1`] = `
+{
+  "args": [
+    "run",
+    "--format",
+    "json",
+    "--thinking",
+    "--auto",
+    "--session",
+    "session-1",
+    "--model",
+    "caller-model",
+  ],
+  "stdinPayload": "hello",
+}
+`;
+
+exports[`desktop launch plan > qoder: fresh 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypass_permissions",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"parent_tool_use_id":null,"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > qoder: mcp config and permission prompts 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypass_permissions",
+    "--mcp-config",
+    "/tmp/mcp.json",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"parent_tool_use_id":null,"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > qoder: permission mode without prompts 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypass_permissions",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"parent_tool_use_id":null,"type":"user"}
+",
+}
+`;
+
+exports[`desktop launch plan > qoder: resumed with session args 1`] = `
+{
+  "args": [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--include-partial-messages",
+    "--permission-mode",
+    "bypass_permissions",
+    "--resume",
+    "session-1",
+    "--model",
+    "caller-model",
+  ],
+  "stdinPayload": "{"message":{"content":[{"text":"hello","type":"text"}],"role":"user"},"parent_tool_use_id":null,"type":"user"}
+",
+}
+`;

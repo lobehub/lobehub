@@ -60,7 +60,7 @@ export const MarketMcpInstallActions = ({
 
   return installed ? (
     <Flexbox horizontal gap={8}>
-      <Button block disabled={buttonLoading} size={'large'} type={'default'}>
+      <Button block disabled={buttonLoading} size={'large'}>
         {t('plugins.installed')}
       </Button>
 
@@ -92,7 +92,7 @@ export const MarketMcpInstallActions = ({
         disabled={!canCreate || !canEdit}
         loading={buttonLoading}
         size={'large'}
-        type={'primary'}
+        variant={'primary'}
         onClick={installPlugin}
       >
         {actionLabel ?? t('plugins.install')}

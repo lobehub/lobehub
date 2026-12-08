@@ -24,7 +24,6 @@ export const VerifyEmailContent = ({ email, callbackUrl }: VerifyEmailContentPro
         icon={<RefreshCw size={16} />}
         loading={resending}
         size="large"
-        type="default"
         onClick={handleResendEmail}
       >
         {t('betterAuth.verifyEmail.resend.button')}

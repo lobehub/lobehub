@@ -1,4 +1,3 @@
-import { codeInspectorPlugin } from 'code-inspector-plugin';
 import { type NextConfig } from 'next';
 import { type Header, type Redirect } from 'next/dist/lib/load-custom-routes';
 
@@ -26,9 +25,6 @@ export function defineConfig(config: CustomNextConfig) {
   const buildWithDocker = process.env.DOCKER === 'true';
 
   const shouldUseCSP = process.env.ENABLED_CSP === '1';
-
-  const isTest =
-    process.env.NODE_ENV === 'test' || process.env.TEST === '1' || process.env.E2E === '1';
 
   const isStandaloneMode = buildWithDocker || process.env.NEXT_BUILD_STANDALONE === '1';
 
@@ -407,24 +403,6 @@ export function defineConfig(config: CustomNextConfig) {
     transpilePackages: ['mermaid'],
     turbopack: {
       rules: {
-        ...(isTest
-          ? void 0
-          : // Narrow the plugin's `**/*.{jsx,tsx,js,ts,mjs,mts}` rule to JSX
-            // files only. The broad glob also matches Turbopack-internal
-            // virtual assets like `[turbopack-ecmascript]/worker/browser/createWorker.ts`
-            // (injected for `new Worker(new URL(...))`), which the webpack
-            // loader shim then tries to read from disk — any page whose module
-            // graph pulls in a web worker dies with "Reading source code for
-            // parsing failed". The inspector only instruments JSX elements, so
-            // jsx/tsx keeps click-to-source fully functional.
-            Object.fromEntries(
-              Object.entries(
-                codeInspectorPlugin({
-                  bundler: 'turbopack',
-                  hotKeys: ['altKey', 'ctrlKey'],
-                }) as Record<string, unknown>,
-              ).map(([glob, rule]) => [glob.replace('{jsx,tsx,js,ts,mjs,mts}', '{jsx,tsx}'), rule]),
-            )),
         '*.md': {
           as: '*.js',
           loaders: ['raw-loader'],

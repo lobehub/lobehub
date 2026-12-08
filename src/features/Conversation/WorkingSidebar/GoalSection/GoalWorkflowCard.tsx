@@ -357,7 +357,7 @@ const GoalWorkflowCard = memo<{
               <div {...stylex.props(styles.progress)}>
                 <div {...sx(styles.progressFill, { width: `${percent}%` })} />
               </div>
-              <Button outdent={'end'} size={'small'} type={'text'} onClick={open}>
+              <Button size={'small'} variant={'text'} onClick={open}>
                 {t('workingPanel.goal.viewDetails')}
               </Button>
             </Flexbox>

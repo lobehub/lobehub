@@ -34,6 +34,7 @@ export const ChatInputProvider = memo<ChatInputProviderProps>(
     slashPlacement,
     getMessages,
     queueSendWhileUploading,
+    resolveAlternateSend,
     resolveSendBlocked,
     topicId,
     uploadContextKey,
@@ -79,6 +80,7 @@ export const ChatInputProvider = memo<ChatInputProviderProps>(
           mentionItems={mentionItems}
           mobile={mobile}
           queueSendWhileUploading={queueSendWhileUploading}
+          resolveAlternateSend={resolveAlternateSend}
           resolveSendBlocked={resolveSendBlocked}
           rightActions={rightActions}
           sendButtonProps={sendButtonProps}

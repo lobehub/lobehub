@@ -60,7 +60,7 @@ const PlanModeSwitch = ({ agentId, topicId }: PlanModeSwitchProps) => {
             className={stylex.props(enabled && !unavailable ? styles.on : styles.off).className}
             disabled={!!unavailable}
             size="small"
-            type={'text'}
+            variant={'ghost'}
             onClick={() => void setEnabled(!enabled)}
           >
             <Flexbox horizontal align={'center'} gap={6}>

@@ -10,7 +10,7 @@ Source: user correction during Channel PR #21545 acceptance (2026-10-24); revise
 
 When adding an Agent to a Channel, initialize the channel-local device and same-device working directory from the Agent's effective configuration. Do not ask for an already configured value again. Preserve explicit channel edits across refreshes; never replace an offline or inaccessible binding with another machine. Block submission with an actionable member-level reason when a coding Agent lacks an online device or directory. For coding Agents, list only device choices; “Choose a device” is a placeholder, never a selectable empty option. Native Agents retain an explicit “No device” choice.
 
-Enforcement: `src/features/Channels/CreateChannel/agentEnvironment.test.ts` covers inherited defaults, device-scoped directories, explicit overrides, presence and required fields. `useChannelAgentDraft.test.ts` exercises empty Select events (`undefined` / `null` / empty string): clear both the channel-local device and directory, preserve that override after refresh, and keep coding-Agent device requirements. The Channel member form uses these shared initialization and validation functions.
+Enforcement (the channel client and its tests are maintained outside this repository): `src/features/Channels/CreateChannel/agentEnvironment.test.ts` covers inherited defaults, device-scoped directories, explicit overrides, presence and required fields. `useChannelAgentDraft.test.ts` exercises empty Select events (`undefined` / `null` / empty string): clear both the channel-local device and directory, preserve that override after refresh, and keep coding-Agent device requirements. The Channel member form uses these shared initialization and validation functions.
 
 Source: user correction during local Channel collaboration testing (2026-10-26).
 
@@ -24,7 +24,7 @@ Source: user correction that the Channel name dialog was unnecessarily wide (202
 
 The Channel header shows active Agents in personal scope; human member avatars and their popovers appear only for workspace-owned Channels. Use the Channel's own workspace identity, not member count or the currently selected navigation scope. This is a presentation filter, not a change to membership, permissions, or message attribution.
 
-Enforcement: `src/features/Channels/visibleMembers.test.ts` covers both scopes, a single workspace person, inactive members, and preservation of membership.
+Enforcement (the channel client and its tests are maintained outside this repository): `src/features/Channels/visibleMembers.test.ts` covers both scopes, a single workspace person, inactive members, and preservation of membership.
 
 Source: user correction during personal Channel testing (2026-10-26).
 
@@ -32,7 +32,7 @@ Source: user correction during personal Channel testing (2026-10-26).
 
 Channel row menus and context menus expose deletion to the channel owner/admin. Confirm the named target and consequences before mutating. Archive rather than erase active execution records, revoke publication across all branches, and request physical stop without prematurely releasing directory locks. Remove every cached view after success and leave only the deleted channel's active route; failure keeps a retryable confirmation and restores the row. Backend scope and membership checks are authoritative.
 
-Enforcement: Channel repository `__tests__/remove.test.ts`, `src/store/channel/action.remove.test.ts`, and `src/features/Channels/useRemoveChannel.test.ts`.
+Enforcement (the channel client and its tests are maintained outside this repository): Channel repository `__tests__/remove.test.ts`, `src/store/channel/action.remove.test.ts`, and `src/features/Channels/useRemoveChannel.test.ts`.
 
 Source: user correction comparing the missing deletion flow with CPC (2026-10-26).
 
@@ -40,7 +40,7 @@ Source: user correction comparing the missing deletion flow with CPC (2026-10-26
 
 Independent Channel Agents start concurrently. Preserve per-member ordering and physical directory exclusivity; a slow startup or recovery must not serialize unrelated Agents. A newly queued job is presented as preparing, not as waiting behind another Agent. Actual blocking states name the reason, including an earlier reply by the same Agent.
 
-Enforcement: `ChannelCoordinator.advance.test.ts` covers concurrent startup, bounded fan-out, per-member recovery order and failure isolation; Channel execution integration tests cover member/directory locks; `src/features/Channels/jobStatus.test.ts` covers preparing versus blocked labels.
+Enforcement (the channel client and its tests are maintained outside this repository): `ChannelCoordinator.advance.test.ts` covers concurrent startup, bounded fan-out, per-member recovery order and failure isolation; Channel execution integration tests cover member/directory locks; `src/features/Channels/jobStatus.test.ts` covers preparing versus blocked labels.
 
 Source: user correction of misleading Channel queue labels and sequential startup (2026-10-26).
 
@@ -48,7 +48,7 @@ Source: user correction of misleading Channel queue labels and sequential startu
 
 Opening a branch shows a local preview of its root and default participants. Do not persist a thread or add a sidebar row until the user sends the first message. Create/reuse the thread and send that message in one channel-locked transaction, preserving request-key idempotency. Failed sends retain the draft; late responses must not reopen a closed preview or navigate away from a different selection or identity.
 
-Enforcement: repository `__tests__/threadSend.test.ts` covers atomicity, retries and scope; `useThreadPanel.test.ts` covers local open/close and delayed completions; `src/store/channel/action.send.test.ts` covers sidebar/detail refresh after success.
+Enforcement (the channel client and its tests are maintained outside this repository): repository `__tests__/threadSend.test.ts` covers atomicity, retries and scope; `useThreadPanel.test.ts` covers local open/close and delayed completions; `src/store/channel/action.send.test.ts` covers sidebar/detail refresh after success.
 
 Source: user correction of empty threads created merely by opening the branch panel (2026-10-26).
 
@@ -56,7 +56,7 @@ Source: user correction of empty threads created merely by opening the branch pa
 
 Present pre-reply receipt as “Agent 接收消息中…” rather than exposing responder selection. Once a job starts, show the named Agent's reply status instead of retaining the receipt label until completion. Progress lives on one line above the composer (“锦妍・正在回复…”, “A 和 B 正在回复…”, “3 位成员正在回复…”), like a chat app's typing line, not as chips under each message; one click lists each reply with its state and a stop action. Publish claimed/blocked states independently of slow runtime startup and other members. The mounted view must reactively accelerate refresh for pending receipt, queued/running jobs and unconfirmed stops even without gateway notifications, then slow down after settlement. Keep refresh scoped to the displayed branch.
 
-Enforcement: the reactive Channel selector and replica sync schedule are covered by `src/store/channel/action.polling.test.ts`, including an idle view becoming active after send. `ChannelCoordinator.advance.test.ts` guards notification before runtime startup settles. `jobStatus.test.ts` covers which jobs count as activity.
+Enforcement (the channel client and its tests are maintained outside this repository): the reactive Channel selector and replica sync schedule are covered by `src/store/channel/action.polling.test.ts`, including an idle view becoming active after send. `ChannelCoordinator.advance.test.ts` guards notification before runtime startup settles. `jobStatus.test.ts` covers which jobs count as activity.
 
 Source: user correction of hidden Pi reply progress and implementation-facing receipt copy (2026-10-26); moved above the composer after acceptance round 4 review (2026-10-26).
 
@@ -80,7 +80,7 @@ Source: user correction of the Channel load-failure layout in acceptance screens
 
 Creating a Channel works like starting a group chat: one dialog opens on the member picker; the name is optional and defaults to the members' names (“锦妍、Codex、Pi”, more than three summarized). Owners and admins rename from the sidebar menu. The header has one “Invite members” action, not separate add-person and add-Agent buttons; in workspace Channels its picker lists workspace members and Agents under one search and adds both in one submit. Each selected Agent shows where it runs as one muted line taken from its own settings; device and directory fields appear only when the Agent cannot run without them. Changing an Agent's channel-local environment happens later, from the member popover, and applies to later replies only.
 
-Enforcement: `CreateChannel/channelTitle.test.ts` covers the generated name; repository `__tests__/channelSettings.test.ts` and `src/store/channel/action.rename.test.ts` cover rename permissions and optimistic rollback; `ChannelService.environment.test.ts` covers environment validation.
+Enforcement (the channel client and its tests are maintained outside this repository): `CreateChannel/channelTitle.test.ts` covers the generated name; repository `__tests__/channelSettings.test.ts` and `src/store/channel/action.rename.test.ts` cover rename permissions and optimistic rollback; `ChannelService.environment.test.ts` covers environment validation.
 
 Source: acceptance round 4 review — “先拉人再改名”, “为什么要在这里选目录” (2026-10-26).
 
@@ -148,7 +148,7 @@ Source: user correction of the proposed in-channel reply semantics (2026-10-31).
 
 A Channel day divider is the full date alone ("2026 年 6 月 22 日"), not a day label with a time. Each message header carries its own day, so a message read away from its divider still says when it was sent: today is the time alone ("16:29"), not "今天"; yesterday is "昨天 16:29"; anything earlier is the numeric date and time ("2026/6/22 01:33"), never a weekday or a year-less date. Days are calendar days in local time, not 24-hour spans. A grouped continuation's hover stamp is the time alone, and every stamp keeps the full date and time in its hover title.
 
-Enforcement: `src/features/Channels/messagePresentation.test.ts` (`channelMessageTime`) covers today, the yesterday boundary, and earlier dates in this and previous years in zh-CN and en-US.
+Enforcement (the channel client and its tests are maintained outside this repository): `src/features/Channels/messagePresentation.test.ts` (`channelMessageTime`) covers today, the yesterday boundary, and earlier dates in this and previous years in zh-CN and en-US.
 
 Source: user correction (2026-11-12): headers showed only "16:29", so a scrolled message had no visible date — "应该得是像 discord 这样改". This replaces the WeChat-style divider from PR #22556 (2026-11-08), which kept today as the time alone ("今天应该显示时间").
 
@@ -249,3 +249,11 @@ Within each theme, show the same brand colors for an app in its sidebar link, ca
 ## LOBE-UX-035 — Start Marketplace connections at the appropriate step
 
 A chat channel opens its setup page from the catalog. A tool-only app starts its connector authorization from the catalog’s plus button. Use the capabilities available on the current deployment to choose the action, including for apps such as Slack that support both.
+
+## LOBE-UX-036 — Do not repeat a source picker after a menu already chose the source
+
+When a header menu splits creation by source (such as the Marketplace Skills import menu), each item opens the surface owned by that source directly: multi-step repository scanning opens its dedicated sub-page, while single-item link or archive imports open a focused modal titled after that source without a second source-switcher bar or a duplicate tab for the sub-page source.
+
+Enforcement: `src/features/Marketplace/Skills/skillImportMenu.test.ts` covers routing GitHub to the sub-page and opening source-specific modals via `openSingleSkillImportModal` without the multi-source switcher.
+
+Source: user correction on the Marketplace Skills import flow (2026-12-06).

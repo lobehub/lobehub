@@ -27,6 +27,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
 import {
   AgentViewAllRowsSkeleton,
@@ -49,10 +50,10 @@ import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useUserStore } from '@/store/user';
 import { useInterfaceDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
-import { getWorkspaceMemberNickname } from '@/utils/workspaceMemberName';
 
 import AgentCard, { AgentCardGrid } from './AgentCard';
-import AgentRow, { type AgentRowAuthor } from './AgentRow';
+import AgentRow from './AgentRow';
+import { buildAuthorMap } from './buildAuthorMap';
 import { flattenAgentBuckets } from './flattenBuckets';
 import { groupItemsByFolder } from './groupByFolder';
 import ListConfig from './ListConfig';
@@ -315,23 +316,17 @@ const AgentViewAllPage = memo(() => {
 
   // Creator column: resolve each item's userId against the member roster.
   const members = useWorkspaceMembers();
-  const authorByUserId = useMemo(() => {
-    const map = new Map<string, AgentRowAuthor>();
-    for (const member of members) {
-      const profile = member.user;
-      if (!profile) continue;
-      map.set(member.userId, {
-        avatar: profile.avatar,
-        name:
-          getWorkspaceMemberNickname(member) ||
-          profile.fullName ||
-          profile.username ||
-          profile.email ||
-          undefined,
-      });
-    }
-    return map;
-  }, [members]);
+  // Members who left the workspace are only in the include-deleted list; fetch
+  // it just for the author column / grouping so their Agents keep a real author.
+  const { data: allMembers } = useFetchWorkspaceMembers({
+    enabled: showAuthor,
+    includeDeleted: true,
+  });
+  const authorByUserId = useMemo(
+    () =>
+      buildAuthorMap(members, allMembers ?? [], (name) => t('agentViewAll.author.left', { name })),
+    [members, allMembers, t],
+  );
 
   // A persisted author sort/grouping can outlive the tab that offers it
   // (picked on the workspace tab, then the user opens Private where the
@@ -403,7 +398,8 @@ const AgentViewAllPage = memo(() => {
       if (!activeWorkspaceId || segment === 'private') return null;
       const buckets = new Map<string, SidebarAgentItem[]>();
       for (const item of filteredItems) {
-        const key = item.userId ?? '';
+        // Every author we can't resolve shares one bucket, not one per user id.
+        const key = item.userId && authorByUserId.has(item.userId) ? item.userId : '';
         const bucket = buckets.get(key);
         if (bucket) bucket.push(item);
         else buckets.set(key, [item]);
@@ -554,12 +550,8 @@ const AgentViewAllPage = memo(() => {
   );
 
   const { allowed: canCreate, reason: createBlockedReason } = usePermission('create_content');
-  const {
-    createAgentMenuItem,
-    createConnectAgentMenuItem,
-    createGroupChatMenuItem,
-    createMarketAgentMenuItem,
-  } = useCreateMenuItems();
+  const { createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem } =
+    useCreateMenuItems();
 
   // Each tab starts creation in its own bucket, so the new row appears in the
   // list the user is currently looking at. The create dialogs still show the
@@ -572,26 +564,15 @@ const AgentViewAllPage = memo(() => {
     [activeWorkspaceId, segment],
   );
 
-  // Same menu as the sidebar's create button: agent / group chat / external
-  // CLI agents / platform agent, all inheriting the segment's visibility. The
-  // sidebar's "add from Agent list" entry is omitted — it navigates to this
-  // very page.
+  // Omit "add from Agent list": it navigates to this page.
   const createMenuItems = useMemo(() => {
-    const connectItem = createConnectAgentMenuItem(createOptions);
     return [
       createAgentMenuItem(createOptions),
       createGroupChatMenuItem(createOptions),
-      ...(connectItem ? [{ type: 'divider' as const }, connectItem] : []),
       { type: 'divider' as const },
       createMarketAgentMenuItem(),
     ];
-  }, [
-    createAgentMenuItem,
-    createConnectAgentMenuItem,
-    createGroupChatMenuItem,
-    createMarketAgentMenuItem,
-    createOptions,
-  ]);
+  }, [createAgentMenuItem, createGroupChatMenuItem, createMarketAgentMenuItem, createOptions]);
 
   return (
     <Flexbox flex={1} height={'100%'}>

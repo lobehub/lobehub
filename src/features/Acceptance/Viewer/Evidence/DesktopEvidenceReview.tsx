@@ -292,13 +292,13 @@ export const DesktopEvidenceReview = memo<DesktopEvidenceReviewProps>(({ model }
               onRemove={model.removeAttachment}
             />
           </div>
-          <Button disabled={loading} type={'text'} onClick={close}>
+          <Button disabled={loading} variant={'ghost'} onClick={close}>
             {t('acceptance.actions.cancel')}
           </Button>
           <Button
             disabled={!canSubmit}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={model.submitReject}
           >
             {t('acceptance.review.confirmReject')}

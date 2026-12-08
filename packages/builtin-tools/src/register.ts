@@ -33,11 +33,6 @@ import {
 } from '@lobechat/builtin-tool-browser/client';
 import { CanvasInspectors, CanvasManifest } from '@lobechat/builtin-tool-canvas/client';
 import {
-  ChannelInspectors,
-  ChannelManifest,
-  ChannelRenders,
-} from '@lobechat/builtin-tool-channel/client';
-import {
   ClaudeCodeApiName,
   ClaudeCodeIdentifier,
   ClaudeCodeInspectors,
@@ -184,18 +179,16 @@ import {
   WebBrowsingRenders,
 } from '@lobechat/builtin-tool-web-browsing/client';
 import {
-  WebOnboardingInspectors,
-  WebOnboardingInterventions,
-  WebOnboardingManifest,
-  WebOnboardingRenders,
-} from '@lobechat/builtin-tool-web-onboarding/client';
-import {
   WebhookIdentifier,
   WebhookInspectors,
   WebhookInterventions,
   WebhookRenders,
 } from '@lobechat/builtin-tool-webhook/client';
 import { WorkIdentifier, WorkInspectors } from '@lobechat/builtin-tool-work/client';
+import {
+  businessBuiltinInspectors,
+  businessBuiltinRenders,
+} from '@lobechat/business-builtin-tools/client';
 import {
   createEditLocalFileInspector,
   createReadLocalFileInspector,
@@ -288,7 +281,7 @@ export const registerBuiltinToolSurfaces = (): void => {
 
   registerBuiltinRenders({
     [A2uiManifest.identifier]: A2uiRenders as Record<string, BuiltinRender>,
-    [ChannelManifest.identifier]: ChannelRenders as Record<string, BuiltinRender>,
+    ...businessBuiltinRenders,
     [AgentBuilderManifest.identifier]: AgentBuilderRenders as Record<string, BuiltinRender>,
     [AgentDocumentsManifest.identifier]: AgentDocumentsRenders as Record<string, BuiltinRender>,
     [AgentManagementManifest.identifier]: AgentManagementRenders as Record<string, BuiltinRender>,
@@ -339,7 +332,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [UserInteractionIdentifier]: UserInteractionRenders as Record<string, BuiltinRender>,
     [LobeActivatorManifest.identifier]: LobeActivatorRenders as Record<string, BuiltinRender>,
     [WebBrowsingManifest.identifier]: WebBrowsingRenders as Record<string, BuiltinRender>,
-    [WebOnboardingManifest.identifier]: WebOnboardingRenders as Record<string, BuiltinRender>,
     [OPENCODE_IDENTIFIER]: {
       ...heterogeneousCliRenders,
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeRenders[ClaudeCodeApiName.AskUserQuestion],
@@ -357,7 +349,7 @@ export const registerBuiltinToolSurfaces = (): void => {
 
   registerBuiltinInspectors({
     [A2uiManifest.identifier]: A2uiInspectors as Record<string, BuiltinInspector>,
-    [ChannelManifest.identifier]: ChannelInspectors as Record<string, BuiltinInspector>,
+    ...businessBuiltinInspectors,
     [AuvIdentifier]: AuvInspectors as Record<string, BuiltinInspector>,
     // Read-only alias for messages recorded by the original private desktop PR.
     // New manifests and execution routes only advertise lobe-computer-use.
@@ -437,7 +429,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [TaskManifest.identifier]: TaskInspectors as Record<string, BuiltinInspector>,
     [UserInteractionIdentifier]: UserInteractionInspectors as Record<string, BuiltinInspector>,
     [WebBrowsingManifest.identifier]: WebBrowsingInspectors as Record<string, BuiltinInspector>,
-    [WebOnboardingManifest.identifier]: WebOnboardingInspectors as Record<string, BuiltinInspector>,
     [OPENCODE_IDENTIFIER]: {
       ...heterogeneousCliInspectors,
       [ClaudeCodeApiName.AskUserQuestion]: ClaudeCodeInspectors[ClaudeCodeApiName.AskUserQuestion],
@@ -542,10 +533,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [LegacyDashboardIdentifier]: DashboardInterventions as Record<string, BuiltinIntervention>,
     [TaskManifest.identifier]: TaskInterventions as Record<string, BuiltinIntervention>,
     [UserInteractionIdentifier]: UserInteractionInterventions as Record<
-      string,
-      BuiltinIntervention
-    >,
-    [WebOnboardingManifest.identifier]: WebOnboardingInterventions as Record<
       string,
       BuiltinIntervention
     >,

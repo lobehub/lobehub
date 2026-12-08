@@ -2,7 +2,11 @@ import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL } from '@lobechat/const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { snapshotAgentModel, snapshotAgentReasoning } from './snapshotAgentModel';
+import {
+  snapshotAgentModel,
+  snapshotAgentReasoning,
+  takeNewTopicModel,
+} from './snapshotAgentModel';
 
 const agentMap: Record<string, any> = {};
 
@@ -31,6 +35,45 @@ const seedAgent = (id: string, config: Record<string, any>) => {
   agentMap[id] = config;
   return id;
 };
+
+describe('takeNewTopicModel', () => {
+  const carried = { model: 'gemini-4-argon', provider: 'lobehub' };
+  const storeWith = (agentId: string) => {
+    const store = {
+      pendingNewTopicModel: { agentId, ...carried } as { agentId: string } & typeof carried,
+      setPendingNewTopicModel: vi.fn(),
+    };
+    return store;
+  };
+
+  it('pins the model a blank conversation carried over, and consumes it', () => {
+    const id = seedAgent('carry', { model: 'gpt-5.5', provider: 'openai' });
+    const store = storeWith(id);
+
+    // `pending` lets a send whose topic rolls back put the carried model back.
+    expect(takeNewTopicModel(store, id, true)).toEqual({
+      carried,
+      pending: { agentId: id, ...carried },
+      snapshot: carried,
+    });
+    expect(store.setPendingNewTopicModel).toHaveBeenCalledWith();
+  });
+
+  it("pins the agent's model when the carried one belongs to another agent", () => {
+    const id = seedAgent('carry-other', { model: 'gpt-5.5', provider: 'openai' });
+
+    expect(takeNewTopicModel(storeWith('another'), id, true)).toEqual({
+      snapshot: { model: 'gpt-5.5', provider: 'openai' },
+    });
+  });
+
+  it('leaves the carried model alone when the send creates no topic', () => {
+    const store = storeWith('carry');
+
+    expect(takeNewTopicModel(store, 'carry', false)).toEqual({});
+    expect(store.setPendingNewTopicModel).not.toHaveBeenCalled();
+  });
+});
 
 describe('snapshotAgentModel', () => {
   it('returns nothing without an agent', () => {

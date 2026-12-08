@@ -89,7 +89,7 @@ const AcceptanceError = memo<AcceptanceErrorProps>(({ onRetry }) => {
       <Text fontSize={12} style={{ flex: 1 }} type={'danger'}>
         {t('taskDetail.acceptance.loadError')}
       </Text>
-      <Button icon={<Icon icon={RotateCcw} />} size={'small'} type={'text'} onClick={onRetry}>
+      <Button icon={<Icon icon={RotateCcw} />} size={'small'} variant={'ghost'} onClick={onRetry}>
         {t('taskDetail.acceptance.retry')}
       </Button>
     </Flexbox>
@@ -235,7 +235,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
       <Button
         icon={<Icon icon={ExternalLink} />}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => openReport(acceptanceSubject.id)}
       >
         {t('taskDetail.acceptance.openReport')}
@@ -317,7 +317,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
     <Flexbox gap={8}>
       {header}
       <Collapsible open={sectionExpanded}>
-        <Flexbox gap={16}>
+        <Flexbox gap={12}>
           {bundleLoading && <Spin size="middle" />}
           {bundleError ? <AcceptanceError onRetry={() => void mutateBundle()} /> : null}
           {bundle && (
@@ -384,7 +384,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
                               }
                             >
                               <Text fontSize={12}>{group.label}</Text>
-                              <Text fontSize={11} type={'secondary'}>
+                              <Text fontSize={12} type={'secondary'}>
                                 {group.checks.length}
                               </Text>
                               <Flexbox flex={1} />

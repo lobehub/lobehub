@@ -123,7 +123,7 @@ const AgentSelect = memo(() => {
           aria-expanded={open}
           aria-haspopup={'menu'}
           className={styles.trigger}
-          type={'text'}
+          variant={'ghost'}
         >
           <AgentAvatar
             agentId={showInboxFallback ? inboxAgentId : displayAgentId}

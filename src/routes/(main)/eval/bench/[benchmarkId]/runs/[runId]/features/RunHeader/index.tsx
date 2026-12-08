@@ -145,7 +145,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   headerBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -361,7 +361,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
               <Button
                 icon={<Play size={14} />}
                 loading={starting}
-                type="primary"
+                variant="primary"
                 onClick={handleStart}
               >
                 {t('run.actions.start')}

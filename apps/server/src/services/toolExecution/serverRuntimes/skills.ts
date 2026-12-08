@@ -3,6 +3,7 @@ import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-too
 import {
   type CommandResult,
   type ExecScriptActivatedSkill,
+  SkillsApiName,
   SkillsIdentifier,
 } from '@lobechat/builtin-tool-skills';
 import {
@@ -20,6 +21,7 @@ import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
+import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import { FileService } from '@/server/services/file';
@@ -33,6 +35,7 @@ import {
 import type { SandboxInitialization } from '@/server/services/sandbox/environmentInit';
 import { SkillResourceService } from '@/server/services/skill/resource';
 import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
+import { preprocessLarkCliCommand } from '@/server/services/toolExecution/preprocessLarkCliCommand';
 import {
   buildDeviceLhEnv,
   isLhCommand,
@@ -40,7 +43,8 @@ import {
 } from '@/server/services/toolExecution/preprocessLhCommand';
 import { canonicalUserSkillIdentifier } from '@/server/services/userSkill';
 
-import { readSkillUserSettings } from './librarySkillGate';
+import { exportDeviceFile } from './exportDeviceFile';
+import { readSkillUserSettings, requiresLibraryOptIn, type SkillGateRow } from './librarySkillGate';
 import { pageSandboxWrapper, type SandboxWrapper } from './pageSandboxSync';
 import { resolveContentWorkspaceId } from './resolveWorkspaceScope';
 import { createSandboxMarketService } from './sandboxMarket';
@@ -151,6 +155,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
   private sandboxMode?: SandboxMode;
   private sandboxSpecification?: SandboxSessionSpecification;
   private device?: SkillDeviceExecution;
+  private deviceExport?: SkillRuntimeService['exportFile'];
   private disabledSkillIds: Set<string>;
   private isLibrarySkillEnabled?: (identifier: string) => boolean;
   private resolveUserSkillArchive?: (
@@ -163,6 +168,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
   constructor(options: {
     agentId?: string;
     device?: SkillDeviceExecution;
+    deviceExport?: SkillRuntimeService['exportFile'];
     /**
      * Identifiers the agent has explicitly disabled (`agents.plugins` tri-state)
      * — findById/findByName resolve to `undefined` for these, so a disabled
@@ -228,6 +234,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     this.sandboxMode = options.sandboxMode;
     this.sandboxSpecification = options.sandboxSpecification;
     this.device = options.device;
+    this.deviceExport = options.deviceExport;
     this.disabledSkillIds = options.disabledSkillIds ?? new Set();
     this.isLibrarySkillEnabled = options.isLibrarySkillEnabled;
     this.isSkillGranted = options.isSkillGranted;
@@ -247,12 +254,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
    *
    * This runs on RESOLVED rows, not on the caller's argument, because
    * `activateSkill` / `readReference` take a model-supplied NAME: only the row
-   * carries the identifier the grant is written against.
+   * carries the identifier the grant is written against — and whether it is a
+   * library skill at all: a skill the run's agent owns needs no opt-in.
    */
-  private isSkillReachable = (identifier: string): boolean =>
-    !this.disabledSkillIds.has(identifier) &&
-    (this.isLibrarySkillEnabled?.(identifier) ?? true) &&
-    (this.isSkillGranted?.(identifier) ?? true);
+  private isSkillReachable = (skill: SkillGateRow): boolean =>
+    !this.disabledSkillIds.has(skill.identifier) &&
+    (!requiresLibraryOptIn(skill) || (this.isLibrarySkillEnabled?.(skill.identifier) ?? true)) &&
+    (this.isSkillGranted?.(skill.identifier) ?? true);
 
   findAll = async (): Promise<{ data: SkillListItem[]; total: number }> => {
     const result = await this.skillModel.findAll();
@@ -265,18 +273,18 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // is not just an internal lookup: `activateSkill` echoes it back in its
     // not-found message ("Available skills: ..."), handing every name and
     // description to the model.
-    const data = result.data.filter((skill) => this.isSkillReachable(skill.identifier));
+    const data = result.data.filter((skill) => this.isSkillReachable(skill));
     return { data, total: data.length };
   };
 
   findById = async (id: string): Promise<SkillItem | undefined> => {
     const skill = await this.skillModel.findById(id);
-    return skill && this.isSkillReachable(skill.identifier) ? skill : undefined;
+    return skill && this.isSkillReachable(skill) ? skill : undefined;
   };
 
   findByName = async (name: string): Promise<SkillItem | undefined> => {
     const skill = await this.skillModel.findByName(name);
-    return skill && this.isSkillReachable(skill.identifier) ? skill : undefined;
+    return skill && this.isSkillReachable(skill) ? skill : undefined;
   };
 
   private resolveWorkspaceId = async (): Promise<string | undefined> => {
@@ -294,10 +302,26 @@ class SkillServerRuntimeService implements SkillRuntimeService {
    * between them by manifest wording alone (`execScript` is the one described
    * as "run the CLI commands a skill's instructions tell you to"), so a hole in
    * either one is a hole in the whole `lh` surface.
+   *
+   * `lark-cli` gets the user's Feishu credentials first, exactly as in the
+   * `lobe-cloud-sandbox` runtime: the `lark-cli` skill's commands run through
+   * either tool.
    */
   private preprocessSandboxCommand = async (
     command: string,
   ): Promise<{ command: string; error?: string }> => {
+    const { serverDB, userId } = this;
+    const lark = await preprocessLarkCliCommand(command, {
+      resolveAuth: async () =>
+        resolveFeishuCliAuth(serverDB, userId, {
+          agentId: this.agentId,
+          topicId: this.topicId,
+          workspaceId: await this.resolveWorkspaceId(),
+        }),
+      shareVisitorBlocked: this.shareVisitorBlocked,
+    });
+    if (lark.error) return { command, error: lark.error };
+
     const workspaceId =
       this.workspaceId ?? (isLhCommand(command) ? await this.resolveWorkspaceId() : undefined);
     // `lobe-skills` IS reachable in an Agent Share visitor's run now (only its
@@ -308,7 +332,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     // strips `runCommand` / `execScript` before dispatch — so this is the
     // backstop for the day Agent Share grows an approval step and they open.
     const result = await preprocessLhCommand(
-      command,
+      lark.command,
       this.userId,
       workspaceId,
       this.shareVisitorBlocked,
@@ -808,21 +832,16 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     }
   };
 
-  exportFile = async (path: string, filename: string): Promise<ExportFileResult> =>
-    withoutReplay(await this.exportFileFromSandbox(path, filename));
+  exportFile = async (path: string, filename: string): Promise<ExportFileResult> => {
+    if (this.deviceExport) return withoutReplay(await this.deviceExport(path, filename));
+    if (this.device) throw new Error('File export is not enabled for this device run.');
+    return withoutReplay(await this.exportFileFromSandbox(path, filename));
+  };
 
   private exportFileFromSandbox = async (
     path: string,
     filename: string,
   ): Promise<ExportFileResult> => {
-    // Same manifest-hidden guard as `runCommand`: the message reaches the
-    // model through the ExecutionRuntime catch ("Failed to export file: ...").
-    if (this.device) {
-      throw new Error(
-        "exportFile pulls artifacts out of the cloud sandbox and is unavailable while a local device is routed — files created on the device are already on the user's machine.",
-      );
-    }
-
     if (!this.topicId) {
       throw new Error('topicId is required for exportFile');
     }
@@ -901,7 +920,13 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       workspaceId,
     } = activation;
 
-    const skillModel = new AgentSkillModel(context.serverDB, context.userId, workspaceId);
+    // With the run's agent, so the skills it owns resolve by name / id too.
+    const skillModel = new AgentSkillModel(
+      context.serverDB,
+      context.userId,
+      workspaceId,
+      context.agentId,
+    );
     const resourceService = new SkillResourceService(context.serverDB, context.userId, workspaceId);
     /**
      * `workspaceId` decides which sandbox session this runtime reaches: the
@@ -952,10 +977,34 @@ export const skillsRuntime: ServerRuntimeRegistration = {
         }
       : undefined;
 
+    // An already offered device export must not switch to a sandbox with a
+    // same-named file if its binding disappears before dispatch.
+    const offersDeviceExport = context.toolManifestMap[SkillsIdentifier]?.api.some(
+      (api) => api.name === SkillsApiName.exportFile && api.humanIntervention === 'required',
+    );
+    const { serverDB, userId } = context;
     const service = new SkillServerRuntimeService({
       wrapSandbox: pageSandboxWrapper(context, workspaceId),
       agentId: context.agentId,
       device,
+      deviceExport: offersDeviceExport
+        ? async (path, filename) => {
+            if (!device) throw new Error('The selected device is not available.');
+            if (!context.topicId || context.agentShareVisitor)
+              throw new Error('Device file export is unavailable in this conversation.');
+            return exportDeviceFile({
+              db: serverDB,
+              deviceId: device.deviceId,
+              deviceWorkspaceId: await resolveDeviceWorkspaceId(),
+              fileService,
+              filename,
+              path,
+              userId,
+              workingDirectory: device.workingDirectory,
+              workspaceId,
+            });
+          }
+        : undefined,
       disabledSkillIds,
       fileModel,
       fileService,

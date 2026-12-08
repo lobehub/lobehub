@@ -176,7 +176,7 @@ const RedirectUrisCard: FC<RedirectUrisCardProps> = ({ canEdit, detail, onSubmit
 
             <Flexbox horizontal gap={8} justify={'flex-end'}>
               <Button onClick={() => setEditing(false)}>{t('oauthApp.detail.cancel')}</Button>
-              <Button htmlType={'submit'} loading={saving} type={'primary'}>
+              <Button htmlType={'submit'} loading={saving} variant={'primary'}>
                 {t('oauthApp.detail.save')}
               </Button>
             </Flexbox>

@@ -101,6 +101,9 @@ export interface OpenAIChatMessage {
 /**
  * @title Chat Stream Payload
  */
+export type ChatToolChoice =
+  'auto' | 'none' | 'required' | { function: { name: string }; type: 'function' };
+
 export interface ChatStreamPayload {
   apiMode?: 'chatCompletion' | 'responses';
   /**
@@ -210,7 +213,7 @@ export interface ChatStreamPayload {
    * Thinking level for Gemini models (e.g., gemini-3.0-pro)
    */
   thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
-  tool_choice?: string;
+  tool_choice?: ChatToolChoice;
   tools?: ChatCompletionTool[];
   /**
    * @title Controls the highest probability single token in generated text

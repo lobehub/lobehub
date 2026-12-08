@@ -93,7 +93,7 @@ const CreateGroupContent = memo<CreateGroupModalOptions>(({ id, visibility }) =>
       </Flexbox>
       <ModalFooter>
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
-        <Button disabled={!canCreate} loading={loading} type={'primary'} onClick={handleCreate}>
+        <Button disabled={!canCreate} loading={loading} variant={'primary'} onClick={handleCreate}>
           {t('ok', { defaultValue: 'OK', ns: 'common' })}
         </Button>
       </ModalFooter>

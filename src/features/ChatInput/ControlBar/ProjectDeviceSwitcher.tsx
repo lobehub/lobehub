@@ -1,5 +1,6 @@
 'use client';
 
+import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
 import { Flexbox, Icon, Popover, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -171,9 +172,11 @@ const ProjectDeviceSwitcher = ({
 
   const isCurrent = (target: ProjectDeviceTarget) =>
     !!target.device && isCurrentMachineDevice(target.device, currentMachine);
+  const isTargetWakeable = (target: ProjectDeviceTarget) =>
+    !!target.device && isWakeableManagedDevice(target.device);
   // The project's order stays; offline devices fold away at the end unless one is the pick.
   const isFolded = (target: ProjectDeviceTarget) =>
-    !target.online && !target.onlineUnknown && !target.active;
+    !target.online && !target.onlineUnknown && !target.active && !isTargetWakeable(target);
   const offlineTargets = targets.filter(isFolded);
 
   // On the automatic choice, every runner row is a pick of its own, the one
@@ -221,12 +224,13 @@ const ProjectDeviceSwitcher = ({
   ) : null;
 
   const renderTarget = (target: ProjectDeviceTarget) => {
-    const selectable = !!onSelect && target.online && target.allowed;
+    const wakeable = isTargetWakeable(target);
+    const isCloud = !!target.device && isManagedCloudDevice(target.device);
+    const selectable = !!onSelect && (target.online || wakeable) && target.allowed;
     const row = (
       <OptionRow
         active={target.active && !autoActive}
         disabled={!selectable}
-        icon={<ExecutionTargetIcon devicePlatform={target.directory.platform} target={'device'} />}
         key={target.directory.id}
         label={target.label}
         desc={
@@ -238,6 +242,8 @@ const ProjectDeviceSwitcher = ({
                   offlineLabel={t('heteroAgent.executionTarget.offline')}
                   online={target.online}
                   onlineLabel={t('heteroAgent.executionTarget.online')}
+                  sleeping={wakeable}
+                  sleepingLabel={t('heteroAgent.executionTarget.wakesWhenUsed')}
                   unknown={target.onlineUnknown}
                   unknownLabel={t('heteroAgent.executionTarget.presenceChecking')}
                 />
@@ -246,6 +252,13 @@ const ProjectDeviceSwitcher = ({
           ) : (
             <span {...stylex.props(styles.desc)}>{t('heteroAgent.executionTarget.fixedTip')}</span>
           )
+        }
+        icon={
+          <ExecutionTargetIcon
+            devicePlatform={target.directory.platform}
+            isCloud={isCloud}
+            target={'device'}
+          />
         }
         tags={[
           ...(isCurrent(target) ? [t('picker.thisDevice', { ns: 'device' })] : []),

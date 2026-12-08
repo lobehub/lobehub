@@ -318,7 +318,7 @@ export const DraftFooter = ({
         {...stylex.props(styles.send)}
         disabled={disabled}
         loading={loading}
-        type={'primary'}
+        variant={'primary'}
         onClick={onSend}
       >
         {count > 1 ? t('acceptance.comments.sendCount', { count }) : t('acceptance.comments.send')}

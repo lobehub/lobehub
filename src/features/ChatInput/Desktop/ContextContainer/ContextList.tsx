@@ -28,9 +28,9 @@ const ContextList = memo(() => {
   );
 
   // Filter duplicates based on preview content
-  const selectionList = rawSelectionList.filter(
-    (item, index, self) => index === self.findIndex((t) => t.preview === item.preview),
-  );
+  const selectionList = rawSelectionList
+    .filter((item) => item.source !== 'message')
+    .filter((item, index, self) => index === self.findIndex((t) => t.preview === item.preview));
 
   const hasSelections = showSelectionList && selectionList.length > 0;
 

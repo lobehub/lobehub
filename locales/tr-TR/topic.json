@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}} seçildi",
   "management.bulk.unarchive": "Arşivden çıkar",
   "management.card.noPreview": "Önizleme mevcut değil",
-  "management.channels.desc": "Bu ajanın üye olduğu kanallar. Tüm konuşmayı okumak için birini açın.",
   "management.channels.title": "Kanallar",
   "management.columns.project": "Proje",
   "management.columns.status": "Durum",

@@ -224,7 +224,7 @@ export const TopicSearchPane = memo<TopicSearchPaneProps>(({ active, topicId }) 
           title={t('workingPanel.search.error')}
           variant={'inline'}
           action={
-            <Button size={'small'} type={'text'} onClick={retry}>
+            <Button size={'small'} variant={'ghost'} onClick={retry}>
               {t('workingPanel.search.retry')}
             </Button>
           }

@@ -83,7 +83,7 @@ export function FlowOutline({
       <Button
         aria-expanded={group ? !data.collapsed : undefined}
         className={stylex.props(styles.item).className}
-        type={data.selected ? 'default' : 'text'}
+        variant={data.selected ? 'outline' : 'ghost'}
         onClick={() => (group ? data.onToggle?.() : onSelect(node.id))}
       >
         <Flexbox horizontal align="center" gap={10} width="100%">
@@ -116,7 +116,7 @@ export function FlowOutline({
       <Button
         className={stylex.props(styles.branch).className}
         key={branch.edge.id}
-        type="text"
+        variant="ghost"
         onClick={() => onSelect(branch.edge.id)}
       >
         {/* Top-aligned: a caption that wraps keeps its glyph on the first line and

@@ -1,4 +1,8 @@
-import { TRASH_EMPTY_BATCH_SIZE, TRASH_PURGE_BATCH_SIZE } from '@lobechat/const';
+import {
+  TRASH_EMPTY_BATCH_SIZE,
+  TRASH_PURGE_BATCH_SIZE,
+  TRASH_RETENTION_MS,
+} from '@lobechat/const';
 import type {
   TrashCountByType,
   TrashItem,
@@ -9,16 +13,21 @@ import type {
 } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { TopicModel } from '@/database/models/topic';
 import { TrashModel } from '@/database/models/trash';
 import type { TrashItemRow } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 import type { SoftDeleteOptions } from '@/database/utils/softDelete';
+import { AgentDocumentVfsService } from '@/server/services/agentDocumentVfs';
+import { AgentDocumentVfsError } from '@/server/services/agentDocumentVfs/errors';
 import { FileService } from '@/server/services/file';
 import { removeByAgent, removeByTopics } from '@/server/services/inboundWebhook/lifecycle';
 import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
 
 import {
+  handledTrashTypes,
+  hasTrashHandler,
   resolveTrashHandler,
   softDeleteAgent,
   softDeleteMessages,
@@ -271,10 +280,11 @@ export class TrashService {
 
   // ─────────────────────────── list ───────────────────────────
 
-  list = (params?: TrashListParams): Promise<TrashListResult> => this.trashModel.list(params);
+  list = (params?: TrashListParams): Promise<TrashListResult> =>
+    this.trashModel.list({ ...params, resourceTypes: handledTrashTypes() });
 
   countByType = (filter?: Omit<TrashRootFilter, 'resourceType'>): Promise<TrashCountByType> =>
-    this.trashModel.countByType(filter);
+    this.trashModel.countByType({ ...filter, resourceTypes: handledTrashTypes() });
 
   /** Registry ids among `ids` on the private side of the workspace bin. */
   findPrivateIds = (ids: string[]): Promise<Set<string>> => this.trashModel.findPrivateIds(ids);
@@ -309,6 +319,11 @@ export class TrashService {
         if (root.rootId) {
           // Children are restored through their root, never on their own.
           outcome.failed.push({ code: 'parentTrashed', id: root.id });
+          continue;
+        }
+        if (!hasTrashHandler(root.resourceType)) {
+          // A kind this server cannot bring back; keep the row for a server that can.
+          outcome.failed.push({ code: 'notFound', id: root.id });
           continue;
         }
         try {
@@ -358,6 +373,10 @@ export class TrashService {
     const roots = (await this.trashModel.findByIds(itemIds)).filter((row) => !row.rootId);
     const outcome: TrashPurgeOutcome = { blocked: [], purged: 0 };
     for (const root of roots) {
+      if (!hasTrashHandler(root.resourceType)) {
+        outcome.blocked.push(root.id);
+        continue;
+      }
       try {
         await this.purgeRoot(root);
         outcome.purged += 1;
@@ -390,6 +409,7 @@ export class TrashService {
     const ids = await this.trashModel.listAllRootIds({
       ...filter,
       limit: TRASH_EMPTY_BATCH_SIZE + 1,
+      resourceTypes: handledTrashTypes(),
     });
     const { blocked, purged } = await this.purge(ids.slice(0, TRASH_EMPTY_BATCH_SIZE));
     // `purged === 0` with rows left means nothing in reach could be purged;
@@ -433,15 +453,22 @@ export class TrashService {
    * QStash schedule (see `router-hono/workflows/trash`). Each root is purged
    * under its owner's scope; one failure is logged and skipped so a single
    * poisoned row cannot stall the sweep.
+   *
+   * Agent documents keep their own bin outside this registry (a stamped
+   * `agent_documents` row, restored or erased through the VFS `trash`
+   * commands). The same retention applies to them, through the same erase the
+   * VFS `trash rm` runs, so their hidden uploads stop counting toward storage.
    */
   static sweepExpired = async (
     db: LobeChatDatabase,
     options?: { limit?: number; now?: Date },
   ): Promise<TrashSweepOutcome> => {
     const outcome: TrashSweepOutcome = { failed: 0, pruned: 0, purged: 0 };
+    const limit = options?.limit ?? TRASH_PURGE_BATCH_SIZE;
     const roots = await TrashModel.listExpiredRoots(db, {
-      limit: options?.limit ?? TRASH_PURGE_BATCH_SIZE,
+      limit,
       now: options?.now,
+      resourceTypes: handledTrashTypes(),
     });
 
     for (const root of roots) {
@@ -452,6 +479,28 @@ export class TrashService {
       } catch (error) {
         outcome.failed += 1;
         log('purge failed for %s:%s — %O', root.resourceType, root.resourceId, error);
+      }
+    }
+
+    const now = options?.now ?? new Date();
+    const expiredDocuments = await AgentDocumentModel.listExpiredTrash(db, {
+      deletedBefore: new Date(now.getTime() - TRASH_RETENTION_MS),
+      limit,
+    });
+    for (const document of expiredDocuments) {
+      const vfs = new AgentDocumentVfsService(
+        db,
+        document.userId,
+        document.workspaceId ?? undefined,
+      );
+      try {
+        await vfs.deletePermanently(document.id, { agentId: document.agentId });
+        outcome.purged += 1;
+      } catch (error) {
+        // Already erased with a trashed folder earlier in this batch, or restored meanwhile.
+        if (error instanceof AgentDocumentVfsError && error.code === 'NOT_FOUND') continue;
+        outcome.failed += 1;
+        log('purge failed for agent document %s — %O', document.id, error);
       }
     }
 

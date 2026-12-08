@@ -123,35 +123,17 @@ export interface ChatTopicBotContext {
   senderExternalUserId: string;
 }
 
-export interface OnboardingFeedbackEntry {
-  comment?: string;
-  rating: 'good' | 'bad';
-  submittedAt: string;
-}
-
-export interface OnboardingAgentMarketplacePickSnapshot {
-  categoryHints: string[];
-  installedAgentIds?: string[];
-  requestId: string;
-  resolvedAt: string;
-  selectedTemplateIds?: string[];
-  skippedAgentIds?: string[];
-  skipReason?: string;
-  status: 'cancelled' | 'skipped' | 'submitted';
-}
-
 export interface OnboardingSessionSnapshot {
-  agentIdentityCompletedAt?: string;
-  agentMarketplacePick?: OnboardingAgentMarketplacePickSnapshot;
-  discoveryCompletedAt?: string;
-  finalAgentNames?: string[];
   finishedAt?: string;
   lastActiveAt: string;
-  phase: 'agent_identity' | 'user_identity' | 'discovery' | 'summary';
+  /**
+   * Written by Cloud's diagnostic onboarding topics, read by nothing. Kept so
+   * Cloud type-checks against both sides of this change; remove once Cloud stops writing it.
+   */
+  phase?: string;
   startedAt: string;
   taskRecommendations?: OnboardingTaskRecommendationSession;
   understanding?: OnboardingUnderstandingSession;
-  userIdentityCompletedAt?: string;
   version: number;
 }
 
@@ -361,10 +343,9 @@ export interface ChatTopicMetadata {
    */
   model?: string;
   /**
-   * Free-form feedback collected after agent onboarding completion.
-   * Comment text is stored only here (not analytics) and is length-capped server-side.
+   * Server-owned state of the personal onboarding topic: Understanding and task
+   * recommendations attach here, and `finishedAt` closes them.
    */
-  onboardingFeedback?: OnboardingFeedbackEntry;
   onboardingSession?: OnboardingSessionSnapshot;
   /**
    * The topic this one was opened from (its parent topic). Server-owned
@@ -380,6 +361,16 @@ export interface ChatTopicMetadata {
    * the client-writable metadata schema. See `./ownedWorktree`.
    */
   ownedWorktrees?: OwnedWorktree[];
+  /**
+   * A folder on the caller's own personal device this project conversation
+   * moves to when its next turn starts — set by the Project tool's
+   * `switchToPersonalDevice`. Unlike a project folder it is no project runner:
+   * the move only pins this conversation to the device and folder. Server-only;
+   * cleared once applied, and replaced by a later `switchRunner`. `userId` is
+   * the device's owner: the move waits for a turn that member starts, since
+   * the device is reachable only through their personal pool.
+   */
+  pendingPersonalDeviceMove?: { deviceId: string; path: string; userId: string };
   /**
    * A project folder this conversation moves to when its next turn starts —
    * set by the Project tool's `switchRunner`, which runs inside a turn and so
@@ -792,38 +783,6 @@ export const chatTopicMetadataUpdateSchema = z.object({
     .optional(),
   heteroSpeed: z.enum(['default', 'normal', 'fast', 'ultrafast']).optional(),
   model: z.string().optional(),
-  onboardingFeedback: z
-    .object({
-      comment: z.string().max(500).optional(),
-      rating: z.enum(['good', 'bad']),
-      submittedAt: z.string(),
-    })
-    .optional(),
-  onboardingSession: z
-    .object({
-      agentIdentityCompletedAt: z.string().optional(),
-      agentMarketplacePick: z
-        .object({
-          categoryHints: z.array(z.string()),
-          installedAgentIds: z.array(z.string()).optional(),
-          requestId: z.string(),
-          resolvedAt: z.string(),
-          selectedTemplateIds: z.array(z.string()).optional(),
-          skipReason: z.string().optional(),
-          skippedAgentIds: z.array(z.string()).optional(),
-          status: z.enum(['cancelled', 'skipped', 'submitted']),
-        })
-        .optional(),
-      discoveryCompletedAt: z.string().optional(),
-      finalAgentNames: z.array(z.string()).optional(),
-      finishedAt: z.string().optional(),
-      lastActiveAt: z.string().optional(),
-      phase: z.enum(['agent_identity', 'user_identity', 'discovery', 'summary']).optional(),
-      startedAt: z.string().optional(),
-      userIdentityCompletedAt: z.string().optional(),
-      version: z.number().optional(),
-    })
-    .optional(),
   provider: z.string().optional(),
   lastSettledOperationId: z.string().optional(),
   reasoningConfig: AiModelReasoningConfigWriteSchema.optional(),
@@ -1068,9 +1027,9 @@ export interface QueryTopicParams {
   triggers?: string[];
   /**
    * When true, the response includes heavier card-detail fields
-   * (`firstUserMessage`, `messageCount`, `description`, `trigger`, plus mock
-   * `cost` / `tokenUsage`). Only the per-agent Topics management page opts
-   * in — sidebar paths stay lean.
+   * (`firstUserMessage`, `messageCount`, `description`, plus mock `cost` /
+   * `tokenUsage`). Only the per-agent Topics management page opts in —
+   * sidebar paths stay lean. `trigger` is returned either way.
    */
   withDetails?: boolean;
 }

@@ -218,13 +218,13 @@ const rankByResemblance = <T extends { name: string }>(items: T[], requested: st
 /**
  * Hint appended to activated filesystem-skill content so the model knows how to
  * discover the rest of the skill's directory. We deliberately don't enumerate
- * the tree here — the model has `local-system.globFiles` available and can
+ * the tree here — the model has Local System `globFiles` available and can
  * call it on demand, which keeps the op-param payload small.
  */
 const buildProjectDirectoryHint = (skillName: string, skillDir: string): string =>
   `## Skill resources
 
-This filesystem skill lives in \`${skillDir}\`. Use \`local-system.globFiles\` with scope="${skillDir}" and pattern="**/*" to discover reference files, then \`readReference\` with id="${skillName}" + the relative path to load any of them.`;
+This filesystem skill lives in \`${skillDir}\`. Use the Local System \`globFiles\` (\`lobe-local-system\`) with scope="${skillDir}" and pattern="**/*" to discover reference files, then \`readReference\` with id="${skillName}" + the relative path to load any of them.`;
 
 export class SkillsExecutionRuntime {
   private activatedSkills?: ExecScriptActivatedSkill[];
@@ -573,6 +573,11 @@ export class SkillsExecutionRuntime {
         content += '\n\n' + resourcesTreePrompt(skill.name, skill.resources);
       }
 
+      // A registry skill one agent owns is that agent's skill, not the user's
+      // library: label it like an agent-document skill.
+      const isAgentSkill =
+        !!skill.ownerAgentId || skill.identifier?.startsWith(AGENT_SKILLS_IDENTIFIER_PREFIX);
+
       return {
         content,
         state: {
@@ -580,7 +585,7 @@ export class SkillsExecutionRuntime {
           hasResources,
           id: skill.id,
           name: skill.name,
-          source: 'user',
+          source: isAgentSkill ? 'agent' : 'user',
         },
         success: true,
       };

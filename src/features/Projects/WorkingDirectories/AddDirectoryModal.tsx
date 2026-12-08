@@ -229,7 +229,7 @@ const ManualPath = ({
           <Button
             disabled={!environmentId || !deviceId || !path.trim()}
             loading={pending}
-            type="primary"
+            variant="primary"
             onClick={onSave}
           >
             {submitLabel}

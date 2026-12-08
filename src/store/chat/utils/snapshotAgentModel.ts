@@ -10,6 +10,7 @@ import { getAiInfraStoreState } from '@/store/aiInfra';
 import { aiModelSelectors } from '@/store/aiInfra/slices/aiModel/selectors';
 import { pendingHeteroPermissionModeMetadata } from '@/store/chat/heteroPermissionMode';
 import { pendingHeteroPlanModeMetadata } from '@/store/chat/heteroPlanMode';
+import type { ChatStore } from '@/store/chat/store';
 
 /**
  * Snapshot the given agent's current model/provider so a newly created topic
@@ -45,6 +46,36 @@ export const snapshotAgentModel = (
     model: agentByIdSelectors.getAgentModelById(agentId)(agentState),
     provider: agentByIdSelectors.getAgentModelProviderById(agentId)(agentState),
   };
+};
+
+/**
+ * The model a topic created by this send pins, plus the staged model it came from when a blank
+ * conversation carried one over from another topic (`pendingNewTopicModel`); otherwise the
+ * agent's ({@link snapshotAgentModel}). The staged model is consumed: it describes only the topic
+ * this send creates. `pending` is what was consumed, for a send that rolls its topic back. Heterogeneous agents pin their own runtime and never take one.
+ */
+export const takeNewTopicModel = (
+  store: Pick<ChatStore, 'pendingNewTopicModel' | 'setPendingNewTopicModel'>,
+  agentId: string | null | undefined,
+  createsTopic: boolean,
+): {
+  carried?: { model: string; provider: string };
+  pending?: ChatStore['pendingNewTopicModel'];
+  snapshot?: { model?: string; provider?: string };
+} => {
+  if (!createsTopic) return {};
+
+  const pending = store.pendingNewTopicModel;
+  store.setPendingNewTopicModel();
+  const heterogeneous =
+    !!agentId &&
+    !!agentByIdSelectors.getAgencyConfigById(agentId)(getAgentStoreState())?.heterogeneousProvider;
+  if (!heterogeneous && agentId && pending?.agentId === agentId) {
+    const carried = { model: pending.model, provider: pending.provider };
+    return { carried, pending, snapshot: carried };
+  }
+
+  return { snapshot: snapshotAgentModel(agentId) };
 };
 
 export type TopicReasoningSnapshot = Pick<

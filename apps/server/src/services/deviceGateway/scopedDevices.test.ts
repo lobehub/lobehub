@@ -3,6 +3,7 @@ import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  getDisplayInfoByIds: vi.fn(),
   markSeen: vi.fn(),
   queryDeviceList: vi.fn(),
   queryPersonal: vi.fn(),
@@ -19,6 +20,10 @@ vi.mock('@/database/models/device', () => ({
   }),
 }));
 
+vi.mock('@/database/models/user', () => ({
+  UserModel: { getDisplayInfoByIds: mocks.getDisplayInfoByIds },
+}));
+
 vi.mock('./index', () => ({
   deviceGateway: { queryDeviceList: mocks.queryDeviceList },
 }));
@@ -26,8 +31,9 @@ vi.mock('./index', () => ({
 const { getScopedOnlineDevices } = await import('./scopedDevices');
 
 const serverDB = {} as unknown as LobeChatDatabase;
-const row = (deviceId: string) => ({
+const row = (deviceId: string, userId = 'user-1') => ({
   deviceId,
+  userId,
   id: `row-${deviceId}`,
   friendlyName: null,
   hostname: `${deviceId}-db`,
@@ -51,6 +57,52 @@ describe('getScopedOnlineDevices', () => {
     mocks.queryPersonal.mockResolvedValue([]);
     mocks.queryWorkspaceDevices.mockResolvedValue([]);
     mocks.queryDeviceList.mockResolvedValue([]);
+    mocks.getDisplayInfoByIds.mockResolvedValue([]);
+  });
+
+  /**
+   * @example "Switch to my computer" must not land on a colleague's public device.
+   */
+  it('marks which workspace devices belong to the caller and names the other owners', async () => {
+    // ROOT CAUSE:
+    //
+    // The model-facing list only said `scope="workspace"`, which covers both the
+    // caller's own shared machine and a colleague's public one. Asked to use
+    // "my computer", an agent picked a colleague's machine and guessed paths.
+    //
+    // Before: no ownership on workspace rows.
+    // After: `ownedByCaller` on every row, `ownerName` on the other members' rows.
+    mocks.queryWorkspaceDevices.mockResolvedValue([row('mine'), row('theirs', 'user-2')]);
+    mocks.getDisplayInfoByIds.mockResolvedValue([
+      { avatar: null, fullName: 'TJ', id: 'user-2', username: 'tj' },
+    ]);
+
+    const devices = await getScopedOnlineDevices(serverDB, 'user-1', 'ws-1');
+
+    expect(mocks.getDisplayInfoByIds).toHaveBeenCalledWith(serverDB, ['user-2']);
+    const byId = new Map(devices.map((d) => [d.deviceId, d]));
+    expect(byId.get('mine')).toMatchObject({ ownedByCaller: true });
+    expect(byId.get('mine')).not.toHaveProperty('ownerName');
+    expect(byId.get('theirs')).toMatchObject({ ownedByCaller: false, ownerName: 'TJ' });
+  });
+
+  it('keeps ownership when the owner name lookup fails', async () => {
+    mocks.queryWorkspaceDevices.mockResolvedValue([row('theirs', 'user-2')]);
+    mocks.getDisplayInfoByIds.mockRejectedValue(new Error('db down'));
+
+    const [device] = await getScopedOnlineDevices(serverDB, 'user-1', 'ws-1');
+
+    expect(device).toMatchObject({ ownedByCaller: false, ownerName: null });
+  });
+
+  it("treats personal devices, including gateway-only ones, as the caller's own", async () => {
+    mocks.queryPersonal.mockResolvedValue([row('registered')]);
+    mocks.queryDeviceList.mockResolvedValue([live('registered'), live('transient')]);
+
+    const devices = await getScopedOnlineDevices(serverDB, 'user-1');
+
+    expect(devices.map((d) => d.ownedByCaller)).toEqual([true, true]);
+    expect(mocks.getDisplayInfoByIds).not.toHaveBeenCalled();
   });
 
   it('records registered devices the gateway reports online as seen', async () => {

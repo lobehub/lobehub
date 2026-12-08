@@ -115,7 +115,7 @@ const SkillSuggestionPanel = memo<SkillSuggestionPanelProps>(
                   disabled={installing && !installingThisSkill}
                   loading={installingThisSkill}
                   size={'small'}
-                  type={usePrimaryInstallButton ? 'primary' : undefined}
+                  variant={usePrimaryInstallButton ? 'primary' : 'outline'}
                   onClick={() => onInstall(item.identifier)}
                 >
                   {t(
@@ -229,7 +229,7 @@ const SkillInstalledPanel = memo<SkillInstalledPanelProps>(({ onClose, onOpenSki
             {t('createModal.skillSuggestion.actions.openSkills')}
           </Button>
         )}
-        <Button type={'primary'} onClick={onClose}>
+        <Button variant={'primary'} onClick={onClose}>
           {t('createModal.skillSuggestion.actions.tryInLobeAI')}
         </Button>
       </Flexbox>
@@ -587,7 +587,11 @@ export const CreateAgentModal = memo<CreateAgentModalProps>(
           <Flexbox gap={24} paddingBlock={'16px 24px'} paddingInline={24}>
             {/* Header: Start Blank + Close */}
             <Flexbox horizontal align="center" gap={4} justify="flex-end">
-              <Button icon={<PencilLineIcon size={14} />} type="text" onClick={handleCreateBlank}>
+              <Button
+                icon={<PencilLineIcon size={14} />}
+                variant="ghost"
+                onClick={handleCreateBlank}
+              >
                 {t('createModal.createBlank')}
               </Button>
               <ActionIcon icon={X} onClick={handleClose} />

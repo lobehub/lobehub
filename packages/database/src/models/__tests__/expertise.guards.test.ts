@@ -114,7 +114,7 @@ describe('ExpertiseModel read guards', () => {
     expect(await model().listDomainsForAgent('expertise-guards-missing-agent')).toEqual([]);
   });
 
-  it('resolves agent, project and always-on domains', async () => {
+  it("resolves an agent's own domains, and a project's plus the always-on ones", async () => {
     await serverDB.insert(agents).values({ id: 'expertise-guards-agent', userId });
     await seedDomain(domainId);
     await seedDomain('expertise-guards-agent-domain');
@@ -126,9 +126,8 @@ describe('ExpertiseModel read guards', () => {
     const forAgent = await model().listDomainsForAgent('expertise-guards-agent');
     const forProject = await model().listDomainsForProject('expertise-guards-missing-project');
 
-    expect(forAgent.map(({ domain }) => domain.id).sort()).toEqual(
-      ['expertise-guards-agent-domain', domainId].sort(),
-    );
+    // A group mounted on the owner is not inherited by every Agent.
+    expect(forAgent.map(({ domain }) => domain.id)).toEqual(['expertise-guards-agent-domain']);
     expect(forProject.map(({ domain }) => domain.id)).toEqual([domainId]);
   });
 

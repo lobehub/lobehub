@@ -87,7 +87,7 @@ jobs:
         uses: ./.github/actions/overlay-type-check
         with:
           log-name: head.log
-          node-version: 24.11.1
+          node-version: 24.16.0
           overlay-repository: ${{ vars.OVERLAY_REPOSITORY }}
           overlay-token: ${{ steps.overlay-token.outputs.token }}
 
@@ -107,7 +107,7 @@ jobs:
         uses: ./.github/actions/overlay-type-check
         with:
           log-name: base.log
-          node-version: 24.11.1
+          node-version: 24.16.0
           overlay-ref: ${{ env.OVERLAY_REF }}
           overlay-repository: ${{ vars.OVERLAY_REPOSITORY }}
           overlay-token: ${{ steps.overlay-token.outputs.token }}
@@ -178,7 +178,7 @@ jobs:
         with:
           cloud-repository: ${{ vars.OVERLAY_REPOSITORY }}
           cloud-token: ${{ steps.overlay-token.outputs.token }}
-          node-version: 24.11.1
+          node-version: 24.16.0
 
       # 设置 package.json 的版本号
       - name: Set package version

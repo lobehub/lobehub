@@ -1,3 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+
+import { resolveRunRootAgentId } from '@lobechat/agent-runtime';
+import { WebhookDeliveryApiName, WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
+import { ToolNameResolver } from '@lobechat/context-engine';
+import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -5,6 +11,7 @@ import {
   matchesAgentInterventionContinuationProvenance,
 } from '@/business/server/agent-run/agentInterventionIdentity';
 import { traceStartStage } from '@/server/services/aiAgent/pipeline/sendTracing';
+import { WEBHOOK_ROUTE_TOOL_UNAVAILABLE } from '@/server/services/inboundWebhook/routeGrant';
 
 import { isAbortError, throwIfAborted } from '../abort';
 import { hookDispatcher, parseSerializedHooks } from '../hooks';
@@ -70,7 +77,33 @@ export async function createOperation(
     reservedOperation,
     signal,
     initialStepCount = 0,
+    webhookRouteGrant,
   } = params;
+
+  if (webhookRouteGrant) {
+    if (
+      appContext.trigger !== RequestTrigger.Webhook ||
+      agentShareVisitor ||
+      webhookRouteGrant.agentId !== appContext.agentId ||
+      webhookRouteGrant.userId !== userId ||
+      webhookRouteGrant.workspaceId !== (deps.workspaceId ?? null)
+    )
+      throw new Error('Webhook route grant does not match this operation');
+
+    // Check the assembled operation, not the plugin IDs requested before model,
+    // mode, opt-out, and tool-discovery rules ran. A discoverable manifest alone is not callable.
+    const id = WebhookDeliveryIdentifier;
+    const api = WebhookDeliveryApiName.deliverToRoute;
+    const name = new ToolNameResolver().generate(id, api);
+    if (
+      !toolSet.enabledToolIds?.includes(id) ||
+      !toolSet.manifestMap[id]?.api.some((entry) => entry.name === api) ||
+      !toolSet.tools?.some((tool) => tool.function?.name === name) ||
+      (toolSet.sourceMap?.[id] ?? 'builtin') !== 'builtin' ||
+      toolSet.executorMap?.[id] === 'client'
+    )
+      throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+  }
 
   // Persist initial agent_operations row. CompletionLifecycle owns both
   // ends of the persistence lifecycle (start row here, terminal update
@@ -93,6 +126,7 @@ export async function createOperation(
   const requiresDurableResultControl = durableHooks.some(
     (hook) => hook.type === 'afterToolCall' && hook.webhook?.responseHandling === 'toolCall',
   );
+  const operationGrant = webhookRouteGrant && { ...webhookRouteGrant, operationId };
   const operationStartPersisted = await traceStartStage('record_start', () =>
     deps.completionLifecycle.recordStart({
       requireReservation: reservedOperation,
@@ -115,11 +149,14 @@ export async function createOperation(
       maxSteps,
       metadata: {
         ...(durableHooks.length > 0 && { _hooks: durableHooks }),
+        ...(appContext?.apiKeyId ? { apiKeyId: appContext.apiKeyId } : {}),
+        ...(appContext?.oauthClientId ? { clientId: appContext.oauthClientId } : {}),
         ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
         ...(interventionResolution
           ? { agentInterventionContinuation: interventionResolution }
           : {}),
         ...(groupMemberBridge ? { groupMemberBridge } : {}),
+        ...(operationGrant && { webhookRouteGrant: operationGrant }),
       },
       model: modelRuntimeConfig?.model,
       modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
@@ -132,6 +169,17 @@ export async function createOperation(
       trigger: appContext?.trigger,
     }),
   );
+  if (operationGrant) {
+    // recordStart may preserve an existing operation on conflict without throwing.
+    // No queue handoff unless this exact grant is on the running row.
+    const row = operationStartPersisted && (await deps.agentOperationModel.findById(operationId));
+    if (
+      !row ||
+      row.status !== 'running' ||
+      !isDeepStrictEqual(row.metadata?.webhookRouteGrant, operationGrant)
+    )
+      throw new Error('Failed to persist webhook route grant before dispatch');
+  }
   if (requiresDurableResultControl && !operationStartPersisted) {
     throw new Error('Failed to durably persist afterToolCall control policy before dispatch');
   }
@@ -199,10 +247,48 @@ export async function createOperation(
         ? await deps.acceptsArtboardWorks(parentOperationId)
         : undefined);
 
+    // A child inherits its parent's root so the whole run tree is attributed
+    // to the agent the user started (see `AgentRunLineage.rootAgentId`).
+    // `parentOperationId` can come from the client, so the root is taken only
+    // from a parent run by the same user on the same topic: a sub-agent or
+    // group member always runs on its spawner's topic. Otherwise, or when the
+    // parent's state is gone, the child has no root and its spend falls back
+    // to ordinary attribution.
+    const resolveInheritedRootAgentId = async () => {
+      const parentOrigin = (
+        await deps.coordinator.loadAgentState(parentOperationId!).catch((error) => {
+          log(
+            '[%s] parent %s state unavailable for root agent: %O',
+            operationId,
+            parentOperationId,
+            error,
+          );
+          return null;
+        })
+      )?.origin;
+      if (!parentOrigin) return undefined;
+      if (
+        parentOrigin.userId !== userId ||
+        parentOrigin.topicId !== (appContext?.topicId ?? undefined)
+      ) {
+        log(
+          "[%s] parent %s is not this run's spawner; no root agent inherited",
+          operationId,
+          parentOperationId,
+        );
+        return undefined;
+      }
+      return resolveRunRootAgentId(parentOrigin);
+    };
+    const rootAgentId = parentOperationId
+      ? await resolveInheritedRootAgentId()
+      : appContext?.agentId;
+
     const preInitState = buildPreInitState(params, {
       artboardWorksAccepted,
       fileWorksAccepted,
       llmExecutor,
+      rootAgentId,
     });
     // A deferred init leaves the turn's request on the state: its presence is
     // what tells the step-0 worker the init is still owed. The placeholder

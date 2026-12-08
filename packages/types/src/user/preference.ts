@@ -202,6 +202,8 @@ export const UserGuideSchema = z.object({
    * tell user that uploaded files can be found in knowledge base
    */
   uploadFileInKnowledgeBase: z.boolean().optional(),
+
+  whatsNew: z.array(z.string()).optional(),
 });
 
 export type UserGuide = z.infer<typeof UserGuideSchema>;
@@ -254,7 +256,8 @@ export const UserLabSchema = z.object({
    */
   enableInputMarkdown: z.boolean().optional(),
   /**
-   * enable selecting message text and adding it to the next conversation context
+   * @deprecated Message text selection actions left Labs and are always on. Kept so a
+   * write from an older released client is not stripped by the schema.
    */
   enableMessageTextSelectionActions: z.boolean().optional(),
   /**
@@ -436,6 +439,11 @@ export interface UserPreference {
    * whether to include completed topics in the topic list
    */
   topicIncludeCompleted?: boolean;
+  /**
+   * Whether a running topic row shows its elapsed run time next to the spinner.
+   * Turning it off gives the title the width the timer took.
+   */
+  topicShowRunningTime?: boolean;
   topicSortBy?: TopicSortBy;
   /**
    * whether to use cmd + enter to send message
@@ -519,6 +527,7 @@ export const UserPreferenceSchema = z
       .enum(['byTime', 'byProject', 'flat', 'byStatus', 'byAgent', 'byDevice'])
       .optional(),
     topicIncludeCompleted: z.boolean().optional(),
+    topicShowRunningTime: z.boolean().optional(),
     topicSortBy: z.enum(['createdAt', 'updatedAt']).optional(),
     useCmdEnterToSend: z.boolean().optional(),
     workspace: z.object({ order: z.array(z.string()).optional() }).optional(),

@@ -93,7 +93,7 @@ const ClientLlmWaitingCard = memo<ClientLlmWaitingCardProps>(({ expiresAt, id, p
       title={t('clientLlmWait.title', { provider: providerName })}
       action={
         canContinueHere ? (
-          <Button loading={loading} type={'primary'} onClick={() => void continueHere(false)}>
+          <Button loading={loading} variant={'primary'} onClick={() => void continueHere(false)}>
             {t('clientLlmWait.continue')}
           </Button>
         ) : undefined

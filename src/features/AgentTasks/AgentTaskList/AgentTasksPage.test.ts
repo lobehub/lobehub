@@ -16,6 +16,7 @@ import {
   getTaskPageHeaderVisibility,
   PAGINATED_COLLECTION_PINNED_OPTIONS,
   resolveHeaderEmptyHero,
+  resolveHeaderRefreshing,
   resolveTaskCollectionView,
 } from './AgentTasksPage';
 import {
@@ -30,6 +31,55 @@ const taskUpdatedAt = (id: string, updatedAt: string): TaskListItem =>
   ({ id, identifier: id, status: 'backlog', updatedAt: new Date(updatedAt) }) as TaskListItem;
 
 describe('AgentTasksPage', () => {
+  describe('resolveHeaderRefreshing', () => {
+    const base = {
+      boardRevalidating: false,
+      collectionRevalidating: false,
+      isBoardView: false,
+      isCalendarView: false,
+      isEmptyHero: false,
+      isMineBoard: false,
+      isOrdinaryCollection: true,
+      listRevalidating: false,
+    };
+
+    it('follows the list request in the ordinary list view', () => {
+      expect(resolveHeaderRefreshing({ ...base, listRevalidating: true })).toBe(true);
+      expect(resolveHeaderRefreshing({ ...base, boardRevalidating: true })).toBe(false);
+    });
+
+    it('follows the board request in the ordinary board view', () => {
+      const board = { ...base, isBoardView: true };
+      expect(resolveHeaderRefreshing({ ...board, boardRevalidating: true })).toBe(true);
+      expect(resolveHeaderRefreshing({ ...board, listRevalidating: true })).toBe(false);
+    });
+
+    it('follows the list request while the empty hero replaces the board', () => {
+      const hero = { ...base, isBoardView: true, isEmptyHero: true };
+      expect(resolveHeaderRefreshing({ ...hero, listRevalidating: true })).toBe(true);
+      expect(resolveHeaderRefreshing({ ...hero, boardRevalidating: true })).toBe(false);
+    });
+
+    it('stays idle on the scheduled calendar', () => {
+      expect(
+        resolveHeaderRefreshing({
+          ...base,
+          collectionRevalidating: true,
+          isCalendarView: true,
+          isOrdinaryCollection: false,
+        }),
+      ).toBe(false);
+    });
+
+    it('follows the paginated collection, or the board on "My tasks" board', () => {
+      const other = { ...base, isOrdinaryCollection: false };
+      expect(resolveHeaderRefreshing({ ...other, collectionRevalidating: true })).toBe(true);
+      expect(
+        resolveHeaderRefreshing({ ...other, boardRevalidating: true, isMineBoard: true }),
+      ).toBe(true);
+    });
+  });
+
   describe('resolveHeaderEmptyHero', () => {
     it('keeps the view options reachable when only archived tasks remain', () => {
       expect(
@@ -202,9 +252,24 @@ describe('AgentTasksPage', () => {
       expect(resolveTaskCollectionView('tasks', 'list')).toBe('list');
     });
 
-    it('keeps the scheduled roll-up a list — it is offered no switch', () => {
-      expect(resolveTaskCollectionView('scheduled', 'kanban')).toBe('list');
-      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('list');
+    it('keeps the scheduled tab off the board, which it does not offer', () => {
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'list')).toBe('list');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('opens the scheduled tab on its calendar unless the table was picked', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'kanban', 'calendar')).toBe('calendar');
+      expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('keeps the ordinary tabs on list / board: only recurring tasks have a time', () => {
+      expect(resolveTaskCollectionView('tasks', 'list', 'calendar')).toBe('list');
+      expect(resolveTaskCollectionView('mine', 'kanban', 'calendar')).toBe('board');
+    });
+
+    it('falls back to the table on a narrow screen', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list', 'calendar', false)).toBe('list');
     });
   });
 

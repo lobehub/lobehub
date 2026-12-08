@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { GenerationConfig } from '@lobechat/types';
 import { AsyncTaskStatus } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -583,7 +583,26 @@ describe('GenerationBatchModel', () => {
   });
 
   describe('delete', () => {
-    it('should delete a generation batch and return batch data with thumbnail URLs', async () => {
+    it('returns undefined if a concurrent delete removes the batch after it was read', async () => {
+      const [batch] = await serverDB.insert(generationBatches).values(testBatch).returning();
+      const query = serverDB.query.generationBatches.findFirst.bind(
+        serverDB.query.generationBatches,
+      );
+      const spy = vi
+        .spyOn(serverDB.query.generationBatches, 'findFirst')
+        .mockImplementationOnce(async (...args) => {
+          const snapshot = await query(...args);
+          await serverDB.delete(generationBatches).where(eq(generationBatches.id, batch.id));
+          return snapshot;
+        });
+      try {
+        await expect(generationBatchModel.delete(batch.id)).resolves.toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('should delete a generation batch and return batch data with its generations', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)
         .values({ ...testBatch, userId })
@@ -611,7 +630,15 @@ describe('GenerationBatchModel', () => {
         ...testBatch,
         userId,
       });
-      expect(result!.filesToDelete).toEqual(['asset-url.jpg', 'thumbnail-url.jpg']);
+      expect(result!.generations).toEqual([
+        {
+          asset: expect.objectContaining({
+            thumbnailUrl: 'thumbnail-url.jpg',
+            url: 'asset-url.jpg',
+          }),
+          fileId: null,
+        },
+      ]);
 
       // Verify batch was actually deleted from database
       const deletedBatch = await serverDB.query.generationBatches.findFirst({
@@ -620,7 +647,7 @@ describe('GenerationBatchModel', () => {
       expect(deletedBatch).toBeUndefined();
     });
 
-    it('should delete a video generation batch and collect all asset URLs', async () => {
+    it('should delete a video generation batch and return its full asset', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)
         .values({ ...testBatch, userId })
@@ -643,10 +670,16 @@ describe('GenerationBatchModel', () => {
       const result = await generationBatchModel.delete(createdBatch.id);
 
       expect(result).toBeDefined();
-      expect(result!.filesToDelete).toHaveLength(3);
-      expect(result!.filesToDelete).toContain('video.mp4');
-      expect(result!.filesToDelete).toContain('thumbnail.jpg');
-      expect(result!.filesToDelete).toContain('cover.jpg');
+      expect(result!.generations).toEqual([
+        {
+          asset: expect.objectContaining({
+            coverUrl: 'cover.jpg',
+            thumbnailUrl: 'thumbnail.jpg',
+            url: 'video.mp4',
+          }),
+          fileId: null,
+        },
+      ]);
 
       const deletedBatch = await serverDB.query.generationBatches.findFirst({
         where: eq(generationBatches.id, createdBatch.id),
@@ -654,7 +687,7 @@ describe('GenerationBatchModel', () => {
       expect(deletedBatch).toBeUndefined();
     });
 
-    it('should collect multiple thumbnail URLs from multiple generations', async () => {
+    it('should return every generation the batch took with it', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)
         .values({ ...testBatch, userId })
@@ -691,14 +724,16 @@ describe('GenerationBatchModel', () => {
       const result = await generationBatchModel.delete(createdBatch.id);
 
       expect(result).toBeDefined();
-      expect(result!.filesToDelete).toHaveLength(4);
-      expect(result!.filesToDelete).toContain('asset1.jpg');
-      expect(result!.filesToDelete).toContain('thumbnail1.jpg');
-      expect(result!.filesToDelete).toContain('asset2.jpg');
-      expect(result!.filesToDelete).toContain('thumbnail2.jpg');
+      expect(result!.generations).toHaveLength(2);
+      expect(result!.generations).toEqual(
+        expect.arrayContaining([
+          { asset: expect.objectContaining({ url: 'asset1.jpg' }), fileId: null },
+          { asset: expect.objectContaining({ url: 'asset2.jpg' }), fileId: null },
+        ]),
+      );
     });
 
-    it('should return empty thumbnail URLs when no generations have thumbnails', async () => {
+    it('should return no generations for an empty batch', async () => {
       const [createdBatch] = await serverDB
         .insert(generationBatches)
         .values({ ...testBatch, userId })
@@ -708,7 +743,7 @@ describe('GenerationBatchModel', () => {
 
       expect(result).toBeDefined();
       expect(result!.deletedBatch.id).toBe(createdBatch.id);
-      expect(result!.filesToDelete).toEqual([]);
+      expect(result!.generations).toEqual([]);
     });
 
     it('should return undefined when trying to delete non-existent batch', async () => {
@@ -872,7 +907,7 @@ describe('GenerationBatchModel guards', () => {
     expect(rows).toEqual([]);
   });
 
-  it('collects only the urls an asset actually carries when deleting', async () => {
+  it('returns each generation asset as stored when deleting', async () => {
     const batch = await generationBatchModel.create(testBatch);
     await serverDB.insert(generations).values([
       { asset: null, generationBatchId: batch.id, userId },
@@ -882,6 +917,78 @@ describe('GenerationBatchModel guards', () => {
     const result = await generationBatchModel.delete(batch.id);
 
     expect(result?.deletedBatch.id).toBe(batch.id);
-    expect(result?.filesToDelete).toEqual(['cover-only.png']);
+    expect(result?.generations).toHaveLength(2);
+    expect(result?.generations).toEqual(
+      expect.arrayContaining([
+        { asset: null, fileId: null },
+        { asset: { coverUrl: 'cover-only.png', type: 'video' }, fileId: null },
+      ]),
+    );
+  });
+
+  describe('queryRecentWithGenerations', () => {
+    const seed = async () => {
+      await serverDB.insert(generationTopics).values({ id: 'video-topic', type: 'video', userId });
+      await serverDB.insert(generationTopics).values({ id: 'other-topic', userId: otherUserId });
+      const at = (n: number) => new Date(`2026-01-0${n}T00:00:00Z`);
+      await serverDB.insert(generationBatches).values([
+        { ...testBatch, createdAt: at(1), id: 'b1' },
+        { ...testBatch, createdAt: at(2), id: 'b2' },
+        { ...testBatch, createdAt: at(3), generationTopicId: 'video-topic', id: 'b3' },
+        { ...testBatch, createdAt: at(4), generationTopicId: 'other-topic', id: 'b4', userId: otherUserId },
+      ]);
+    };
+
+    it('lists the space newest first across topics, without other users batches', async () => {
+      await seed();
+      const { items, nextCursor } = await generationBatchModel.queryRecentWithGenerations({
+        limit: 10,
+      });
+      expect(items.map((b) => b.id)).toEqual(['b3', 'b2', 'b1']);
+      expect(items[0].generationTopicId).toBe('video-topic');
+      expect(nextCursor).toBeNull();
+    });
+
+    it('does not lose rows whose timestamps differ only below a millisecond', async () => {
+      await serverDB.insert(generationBatches).values(
+        ['m1', 'm2', 'm3'].map((id) => ({ ...testBatch, id })),
+      );
+      // Same millisecond, different microseconds: the cursor only carries milliseconds.
+      await serverDB.execute(sql`update generation_batches set created_at = case id
+        when 'm1' then '2026-02-01 00:00:00.123900+00'::timestamptz
+        when 'm2' then '2026-02-01 00:00:00.123400+00'::timestamptz
+        else '2026-02-01 00:00:00.123100+00'::timestamptz end
+        where id in ('m1', 'm2', 'm3')`);
+
+      const seen: string[] = [];
+      let cursor: { createdAt: Date; id: string } | undefined;
+      for (let i = 0; i < 5; i += 1) {
+        const page = await generationBatchModel.queryRecentWithGenerations({ cursor, limit: 1 });
+        seen.push(...page.items.map((b) => b.id));
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      expect([...seen].sort()).toEqual(['m1', 'm2', 'm3']);
+    });
+
+    it('pages with a cursor and filters by topic type', async () => {
+      await seed();
+      const first = await generationBatchModel.queryRecentWithGenerations({ limit: 2 });
+      expect(first.items.map((b) => b.id)).toEqual(['b3', 'b2']);
+      expect(first.nextCursor?.id).toBe('b2');
+
+      const second = await generationBatchModel.queryRecentWithGenerations({
+        cursor: first.nextCursor!,
+        limit: 2,
+      });
+      expect(second.items.map((b) => b.id)).toEqual(['b1']);
+      expect(second.nextCursor).toBeNull();
+
+      const videos = await generationBatchModel.queryRecentWithGenerations({
+        limit: 10,
+        type: 'video',
+      });
+      expect(videos.items.map((b) => b.id)).toEqual(['b3']);
+    });
   });
 });

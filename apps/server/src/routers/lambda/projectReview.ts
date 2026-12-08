@@ -33,15 +33,27 @@ export const projectReviewRouter = router({
     .input(projectInput)
     .query(({ ctx, input }) => ctx.reviewService.listMembers(input.projectId)),
 
+  listTransferCandidates: procedure
+    .input(projectInput)
+    .query(({ ctx, input }) => ctx.reviewService.listTransferCandidates(input.projectId)),
+
   listSites: procedure
     .input(projectInput)
     .query(({ ctx, input }) => ctx.reviewService.listSites(input.projectId)),
+
+  removeMember: procedure
+    .input(projectInput.extend({ userId: z.string().min(1) }))
+    .mutation(({ ctx, input }) => ctx.reviewService.removeMember(input.projectId, input.userId)),
 
   setMemberRole: procedure
     .input(projectInput.extend({ userId: z.string().min(1), role: roleSchema.nullable() }))
     .mutation(({ ctx, input }) =>
       ctx.reviewService.setMemberRole(input.projectId, input.userId, input.role),
     ),
+
+  transferProject: procedure
+    .input(projectInput.extend({ userId: z.string().min(1) }))
+    .mutation(({ ctx, input }) => ctx.reviewService.transferProject(input.projectId, input.userId)),
 
   updateSite: procedure
     .input(

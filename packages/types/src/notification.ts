@@ -1,6 +1,11 @@
 /** APNs gateway selected by the signing profile that produced a native token. */
 export type ApnsEnvironment = 'production' | 'sandbox';
 
+/** Mobile apps that register for push. Each push reaches the devices of one app only. */
+export const PUSH_APPS = ['lobehub', 'lobot'] as const;
+
+export type PushApp = (typeof PUSH_APPS)[number];
+
 /**
  * The person who triggered a user-driven notification (member joined,
  * invitation, comment activity). Snapshotted at send time so inbox surfaces

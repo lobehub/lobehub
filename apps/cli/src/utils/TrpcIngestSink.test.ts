@@ -45,6 +45,31 @@ describe('heterogeneous completion delivery', () => {
     expect(mutate).toHaveBeenCalledTimes(1);
   });
 
+  it('passes on the wire features the server advertises, and none from an older server', async () => {
+    const { ingestMutate, sink } = setup();
+
+    ingestMutate.mockResolvedValueOnce({
+      accepted: true,
+      ack: true,
+      capabilities: ['text-splice'],
+    });
+    await expect(sink.ingest([])).resolves.toMatchObject({ capabilities: ['text-splice'] });
+
+    ingestMutate.mockResolvedValueOnce({ ack: true });
+    expect((await sink.ingest([])).capabilities).toBeUndefined();
+  });
+
+  it('passes the channels the server asked to resync, ignoring unknown ones', async () => {
+    const { ingestMutate, sink } = setup();
+    ingestMutate.mockResolvedValueOnce({
+      accepted: true,
+      resyncSnapshots: ['text', 'bogus', 'reasoning'],
+    });
+    expect((await sink.ingest([])).resyncSnapshots).toEqual(['text', 'reasoning']);
+    ingestMutate.mockResolvedValueOnce({ accepted: true });
+    expect((await sink.ingest([])).resyncSnapshots).toBeUndefined();
+  });
+
   it('reports the server verdict on an ingest batch, defaulting to accepted', async () => {
     const { ingestMutate, sink } = setup();
 

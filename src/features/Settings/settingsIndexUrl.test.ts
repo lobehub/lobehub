@@ -6,38 +6,31 @@ import { getSettingsIndexUrl } from './settingsIndexUrl';
 
 const item = (key: SettingsTabs, href?: string) => ({ href, icon: undefined, key, label: key });
 
-const groups = [
-  { items: [item(SettingsTabs.Profile)], scope: 'account' as const },
-  { items: [item(SettingsTabs.Plans), item(SettingsTabs.Usage)], scope: 'space' as const },
-  { items: [item(SettingsTabs.Provider)], scope: 'space' as const },
-];
-
 describe('getSettingsIndexUrl', () => {
-  // `/settings` used to open account settings (Profile); it now leads with
-  // the personal space's own settings.
-  it('opens the personal space set on its first tab, not Profile', () => {
-    expect(getSettingsIndexUrl(groups)).toBe('/settings/plans');
+  // The personal sidebar is one list led by the account groups, so `/settings`
+  // opens Profile rather than the first personal space tab.
+  it('opens the first tab of the list', () => {
+    const groups = [
+      { items: [item(SettingsTabs.Profile)] },
+      { items: [item(SettingsTabs.Plans), item(SettingsTabs.Usage)] },
+    ];
+
+    expect(getSettingsIndexUrl(groups)).toBe('/settings/profile');
   });
 
-  it('opens the provider list when Provider is the first space tab', () => {
-    expect(getSettingsIndexUrl(groups.slice(0, 1).concat(groups.slice(2)))).toBe(
+  it('opens the provider list when Provider comes first', () => {
+    expect(getSettingsIndexUrl([{ items: [item(SettingsTabs.Provider)] }])).toBe(
       '/settings/provider/all',
     );
   });
 
-  it('skips a link out of the space', () => {
-    const withLink = [
-      {
-        items: [item(SettingsTabs.Plans, '/elsewhere'), item(SettingsTabs.Usage)],
-        scope: 'space' as const,
-      },
-    ];
+  it('skips a link out of /settings', () => {
+    const groups = [{ items: [item(SettingsTabs.Plans, '/elsewhere'), item(SettingsTabs.Usage)] }];
 
-    expect(getSettingsIndexUrl(withLink)).toBe('/settings/usage');
+    expect(getSettingsIndexUrl(groups)).toBe('/settings/usage');
   });
 
-  it('falls back to Profile when the space lists no tab', () => {
-    expect(getSettingsIndexUrl(groups.slice(0, 1))).toBe('/settings/profile');
+  it('falls back to Profile when the list has no tab', () => {
     expect(getSettingsIndexUrl([])).toBe('/settings/profile');
   });
 });

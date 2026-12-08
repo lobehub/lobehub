@@ -2,7 +2,7 @@
 
 import type { WorkingDirConfig, WorkingDirEntry } from '@lobechat/types';
 import { getWorkingDirEffectivePath, getWorkingDirSourcePath } from '@lobechat/types';
-import { cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import { Block, cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
 import { CheckIcon, ChevronDownIcon, FolderPlusIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -178,9 +178,35 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
       </Flexbox>
     );
 
-    // The muted directory trigger, not a chip — see `directoryTrigger`.
-    const trigger = (
-      <div className={cx(className ?? styles.directoryTrigger, disabled && styles.triggerDisabled)}>
+    // The muted directory trigger in composer bars; when mounted in the task
+    // detail properties rail (`className` provided), adopt the rail's row box.
+    const isRow = Boolean(className);
+    const trigger = isRow ? (
+      <Block
+        clickable
+        horizontal
+        align="center"
+        className={cx(className, disabled && styles.triggerDisabled)}
+        gap={8}
+        variant={'borderless'}
+      >
+        <span
+          style={{
+            alignItems: 'center',
+            display: 'inline-flex',
+            flexShrink: 0,
+            justifyContent: 'center',
+            width: 16,
+          }}
+        >
+          <DirIcon repoType={current?.repoType} size={14} />
+        </span>
+        <Text ellipsis style={{ flex: 1, fontSize: 'inherit', minWidth: 0 }} weight={500}>
+          {chipLabel}
+        </Text>
+      </Block>
+    ) : (
+      <div className={cx(styles.directoryTrigger, disabled && styles.triggerDisabled)}>
         <DirIcon repoType={current?.repoType} size={14} />
         <Text ellipsis className={styles.chipLabel} fontSize={12}>
           {chipLabel}

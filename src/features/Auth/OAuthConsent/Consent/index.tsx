@@ -74,7 +74,7 @@ const ConsentClient = memo<ClientProps>(
                     htmlType="submit"
                     loading={isLoading}
                     size={'large'}
-                    type="primary"
+                    variant="primary"
                     onClick={() => {
                       if (consentInputRef.current) consentInputRef.current.value = 'accept';
                       setIsLoading(true);

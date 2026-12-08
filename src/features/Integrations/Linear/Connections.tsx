@@ -118,7 +118,7 @@ const Connections = memo<ConnectionsProps>(
                 href={installHref}
                 icon={<Icon icon={PlusIcon} />}
                 size="small"
-                type={connections.length > 0 ? 'default' : 'primary'}
+                variant={connections.length > 0 ? 'outline' : 'primary'}
               >
                 {t('linear.connections.connect')}
               </Button>

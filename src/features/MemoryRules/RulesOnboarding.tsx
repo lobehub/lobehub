@@ -205,7 +205,7 @@ const RulesOnboarding = ({
       </div>
 
       <div className={styles.actions}>
-        <Button icon={<Icon icon={PlusIcon} />} type={'primary'} onClick={onWrite}>
+        <Button icon={<Icon icon={PlusIcon} />} variant={'primary'} onClick={onWrite}>
           {t('rules.onboarding.write')}
         </Button>
       </div>

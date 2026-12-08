@@ -96,7 +96,7 @@ const ToolListGroup = memo<ToolListGroupProps>(
         {foldable && (
           <Row divided>
             <Flexbox horizontal>
-              <Button size={'small'} type={'text'} onClick={() => setExpanded(!expanded)}>
+              <Button size={'small'} variant={'ghost'} onClick={() => setExpanded(!expanded)}>
                 {expanded
                   ? t('settingAgent.tools.showLess')
                   : t('settingAgent.tools.showAll', { count: rows.length })}

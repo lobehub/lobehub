@@ -17,6 +17,7 @@ import { invalidateDocumentMutation } from '@/services/document/invalidation';
 import { useFileStore } from '@/store/file';
 import { documentSelectors } from '@/store/file/slices/document/selectors';
 import { pageSelectors, usePageStore } from '@/store/page';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import FileEditor from './components/Editor';
 import Explorer from './components/Explorer';
@@ -183,6 +184,8 @@ const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero }) =
                 emoji={(currentDocument?.metadata?.emoji as string | undefined) ?? listedEmoji}
                 knowledgeBaseId={libraryId}
                 pageId={currentViewItemId}
+                // Mobile has no room for the copilot / comments panel.
+                rightPanel={!isMobileSurface()}
                 title={currentDocument?.title ?? (listedTitle || undefined)}
                 onBack={handleBack}
                 onEmojiChange={handleMetadataSaved}

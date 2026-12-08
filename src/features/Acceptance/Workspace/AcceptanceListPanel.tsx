@@ -765,7 +765,7 @@ const AcceptanceListPanel = memo<AcceptanceListPanelProps>(
               <Text fontSize={12} type={'secondary'}>
                 {t('acceptance.workspace.batch.selected', { count: selectedVisible.length })}
               </Text>
-              <Button size={'small'} type={'text'} onClick={leaveSelecting}>
+              <Button size={'small'} variant={'ghost'} onClick={leaveSelecting}>
                 {t('acceptance.workspace.batch.exit')}
               </Button>
             </div>

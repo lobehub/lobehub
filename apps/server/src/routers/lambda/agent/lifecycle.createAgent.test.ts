@@ -6,6 +6,7 @@ import { lifecycleRouter } from './lifecycle';
 const mocks = vi.hoisted(() => ({
   createAgent: vi.fn(),
   createAgentDirectChannel: vi.fn(),
+  isSandboxAvailableForUser: vi.fn(),
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(() => ({})) }));
@@ -23,7 +24,10 @@ vi.mock('@/server/services/agent', () => ({
     return { createAgent: mocks.createAgent };
   }),
 }));
-vi.mock('@/server/services/channel/defaultChannel', () => ({
+vi.mock('@/server/services/sandbox', () => ({
+  isSandboxAvailableForUser: mocks.isSandboxAvailableForUser,
+}));
+vi.mock('@/business/server/channel/lifecycle', () => ({
   createAgentDirectChannel: mocks.createAgentDirectChannel,
 }));
 
@@ -70,5 +74,58 @@ describe('agent.createAgent direct Channel', () => {
 
     await expect(caller('ws-1').createAgent({})).rejects.toThrow();
     expect(mocks.createAgentDirectChannel).not.toHaveBeenCalled();
+  });
+});
+
+describe('agent.createAgent sandbox default', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.createAgent.mockResolvedValue({ agentId: 'agt_new' });
+    mocks.isSandboxAvailableForUser.mockResolvedValue(true);
+  });
+
+  const createdConfig = () => mocks.createAgent.mock.calls[0][0].config;
+
+  it('runs a plain agent in the cloud sandbox when the user can use one', async () => {
+    await caller().createAgent({
+      config: { agencyConfig: { enableGraphMode: true }, title: 'New Agent' },
+      defaultToSandbox: true,
+    });
+
+    expect(mocks.createAgent).toHaveBeenCalledWith({
+      config: {
+        agencyConfig: { enableGraphMode: true, executionTarget: 'sandbox' },
+        title: 'New Agent',
+      },
+    });
+  });
+
+  it('leaves the target unset when the cloud sandbox is unavailable', async () => {
+    mocks.isSandboxAvailableForUser.mockResolvedValue(false);
+
+    await caller().createAgent({ config: { title: 'New Agent' }, defaultToSandbox: true });
+
+    expect(createdConfig()).toEqual({ title: 'New Agent' });
+  });
+
+  it('leaves the target unset when the client does not ask for the sandbox', async () => {
+    await caller().createAgent({ config: { title: 'New Agent' } });
+
+    expect(createdConfig()).toEqual({ title: 'New Agent' });
+    expect(mocks.isSandboxAvailableForUser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an explicit target', { agencyConfig: { executionTarget: 'auto' as const } }],
+    ['a device binding', { agencyConfig: { boundDeviceId: 'dev-1' } }],
+    [
+      'a heterogeneous provider',
+      { agencyConfig: { heterogeneousProvider: { type: 'claude-code' as const } } },
+    ],
+    ['a heterogeneous model', { model: 'claude-code' }],
+  ])('keeps %s as given', async (_, config) => {
+    await caller().createAgent({ config, defaultToSandbox: true });
+
+    expect(createdConfig()).toEqual(config);
   });
 });

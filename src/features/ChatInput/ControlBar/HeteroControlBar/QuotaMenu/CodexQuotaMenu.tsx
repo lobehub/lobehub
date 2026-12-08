@@ -446,7 +446,7 @@ const CodexQuotaMenu = memo<CodexQuotaMenuProps>(({ command, deviceId, env }) =>
                         icon={RotateCcwIcon}
                         loading={resetting}
                         size={'small'}
-                        type={'primary'}
+                        variant={'primary'}
                         onClick={() => confirmReset(nextCredit?.id ?? undefined, applyQuota)}
                       >
                         {resetting

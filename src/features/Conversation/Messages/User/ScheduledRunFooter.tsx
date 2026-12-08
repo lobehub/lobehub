@@ -98,7 +98,7 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
             variant={'inline'}
             action={
               run.retryable && (
-                <Button loading={retrying} size={'small'} type={'text'} onClick={retryWorktree}>
+                <Button loading={retrying} size={'small'} variant={'ghost'} onClick={retryWorktree}>
                   {tCommon('retry')}
                 </Button>
               )
@@ -122,7 +122,7 @@ const ScheduledRunFooter = memo<ScheduledRunFooterProps>(({ id }) => {
             : tDevice('workingDirectory.preparingWorktree')}
         </Text>
         {!run.claim && (
-          <Button loading={cancelling} size={'small'} type={'text'} onClick={cancelWorktree}>
+          <Button loading={cancelling} size={'small'} variant={'ghost'} onClick={cancelWorktree}>
             {tDevice('workingDirectory.cancelWorktreeSend')}
           </Button>
         )}

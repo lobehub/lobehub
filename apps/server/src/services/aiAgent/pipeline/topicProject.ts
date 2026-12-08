@@ -9,6 +9,15 @@ import { resolveProjectTopicSandbox } from '@/server/services/sandbox/projectPla
 
 import type { AgentShareGate } from '../shareGate';
 
+/**
+ * A move the Project tool recorded for the next turn: a project folder
+ * (`switchRunner`) or a folder on the caller's personal device
+ * (`switchToPersonalDevice`). `ProjectDirectoryRepository.applyPendingTopicMove`
+ * makes it.
+ */
+export const hasPendingTopicMove = (metadata: ChatTopicMetadata | null | undefined) =>
+  !!(metadata?.pendingProjectWorkingDirectoryId || metadata?.pendingPersonalDeviceMove);
+
 export interface TurnProjectDeps {
   db: LobeChatDatabase;
   userId: string;

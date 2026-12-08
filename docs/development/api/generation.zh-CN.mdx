@@ -1,0 +1,167 @@
+---
+title: LobeHub API 文本、对象、图像、视频与音频生成
+description: >-
+  通过 LobeHub 公开 API 单次调用模型：生成文本、符合 JSON Schema 的对象、图像、视频、语音，以及语音转写。
+tags:
+  - LobeHub
+  - REST API
+  - 文本生成
+  - 结构化输出
+  - 图像生成
+  - 视频生成
+  - 语音合成
+---
+
+# LobeHub API 文本、对象、图像、视频与音频生成
+
+这些端点单次调用模型，不经过 Agent、工具或会话。如需运行 Agent，请改用 [`POST /responses` 或 `/runs`](/zh/docs/development/api/streaming)。
+
+| 端点                           | 返回                           | Scope              |
+| ---------------------------- | ---------------------------- | ------------------ |
+| `POST /text/generations`     | 单次补全的文本                      | `generation:write` |
+| `POST /objects/generations`  | 符合你提供的 JSON Schema 的 JSON 对象 | `generation:write` |
+| `POST /images/generations`   | 图像，默认等待生成完成                  | `generation:write` |
+| `POST /videos/generations`   | `202` 和一个需要轮询的生成记录           | `generation:write` |
+| `GET /generations`、`/{id}`   | 图像与视频生成记录，含状态和文件 URL         | `generation:read`  |
+| `DELETE /generations/{id}`   | 删除一条生成记录                     | `generation:write` |
+| `POST /audio/speech`         | 音频字节（兼容 OpenAI 的文本转语音）       | `generation:write` |
+| `POST /audio/transcriptions` | `{ text }`（兼容 OpenAI 的语音转文字） | `generation:write` |
+
+每次调用的计费方式与应用内对应功能一致：图像页、视频页、对话和语音输入。持有 `model:invoke` 但没有 `generation:write` 的 Key 仍可调用文本、对象和语音合成。路径均相对于 `/api/v1`。
+
+## 文本
+
+```bash
+curl https://app.lobehub.com/api/v1/text/generations \
+  -H "Authorization: Bearer $LOBEHUB_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"system":"Answer in one short sentence.","prompt":"Name three uses for a pegboard."}'
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "text": "Hanging hand tools, organising cables and storing small parts bins.",
+    "reasoning": null,
+    "finishReason": "stop",
+    "model": "deepseek-flash",
+    "provider": "lobehub",
+    "usage": {
+      "inputTokens": 24,
+      "cachedInputTokens": null,
+      "outputTokens": 14,
+      "reasoningTokens": null,
+      "totalTokens": 38
+    }
+  },
+  "timestamp": "2026-12-01T08:00:00.000Z"
+}
+```
+
+| 字段                        | 说明                                                                                           |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| `prompt`、`system`         | 用户提示词和可选的系统提示词                                                                               |
+| `messages`                | 要补全的对话，可替代 `prompt`，或放在 `prompt` 之前。用户消息可以带 `image_url` 部分（http (s) URL 或 `data:image/` URL） |
+| `model`、`provider`        | 选择模型。两者都省略时使用平台默认的对话模型                                                                       |
+| `temperature`、`maxTokens` | 采样温度（0–2）和输出上限                                                                               |
+| `stream`                  | 设为 `true` 以 Server-Sent Events 返回，见[下文](#long-generations-and-proxies)                       |
+
+推理模型的推理内容放在 `reasoning` 中，不会混进 `text`。`usage.cachedInputTokens` 是服务商从缓存读取的输入 token 数，已计入 `inputTokens`。
+
+## JSON 对象
+
+`POST /objects/generations` 接受相同的字段，外加一个 JSON Schema，并在 `object` 中返回符合该 Schema 的对象。
+
+```json
+{
+  "prompt": "A pegboard headphone hanger, 3D printed in PETG.",
+  "schemaName": "concept",
+  "strict": true,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" },
+      "steps": { "type": "array", "items": { "type": "string" } }
+    },
+    "required": ["name", "steps"],
+    "additionalProperties": false
+  }
+}
+```
+
+- `schema` 的根必须是 `type: "object"`。根上支持的关键字为 `properties`、`required`、`additionalProperties`、`$defs`、`title` 和 `description`；其他关键字（如 `allOf`）会返回 `400`，不会被静默忽略。
+- `strict: true` 会请支持的服务商严格执行 Schema：所有属性必填，且 `additionalProperties: false`。
+- `schemaName`（默认 `response`）和 `schemaDescription` 会随 Schema 一起发给模型。
+- 模型的回复不是符合 Schema 的 JSON 对象时，返回 `422` `unprocessable_entity`。
+- 响应中的 `usage` 结构与文本生成相同。
+
+<a id="long-generations-and-proxies" />
+
+## 长耗时生成与代理
+
+慢模型的耗时可能超过代理等待首字节的时限，例如 Cloudflare 约 100 秒后会返回 `524`。在文本或对象生成请求中发送 `"stream": true` 可以避免这种情况。此时响应为 `text/event-stream`：响应头立即发出，之后每 15 秒发送一条 `: keepalive` 注释，结果以单个事件返回。
+
+```text
+: keepalive
+
+event: generation.completed
+data: {"success":true,"data":{"text":"…","model":"…","provider":"…","usage":{…}},"timestamp":"…"}
+```
+
+失败时这个单个事件为 `error`，其数据是常规的 [`ApiError`](/zh/docs/development/api/conventions) 响应体。文本不会逐 token 流式返回。
+
+## 图像
+
+`POST /images/generations` 需要 `prompt`，可选字段包括 `model` 和 `provider`（省略时使用账户的默认图像模型）、`n`（1–8）、`width`、`height`、`seed`、`steps`、`cfg`、用于图生图模型的 `imageUrls`，以及用于模型专属选项（如 `quality`）的 `params`。模型未声明的选项会返回 `400`。
+
+请求默认等待图像生成，最长 `waitTimeoutSeconds`（1–120，默认 60），然后返回 `{ batchId, topicId, generations }`。已完成的生成记录 `status` 为 `success`，并带有 `asset.url`。仍在运行的记录会以 `pending` 或 `processing` 状态返回，可按下文方式轮询。发送 `wait: false` 则在任务入队后立即返回。
+
+每个请求都会加入 `topicId` 指定的生成话题，或新建一个生成话题，并显示在图像页中。被套餐或额度拒绝的请求会记录为已失败的生成：`status` 为 `error`，原因在 `error` 中。
+
+## 视频
+
+`POST /videos/generations` 需要 `prompt`、`model` 和 `provider`。可选字段包括 `duration`、`aspectRatio`、`resolution`、`imageUrl`（首帧）、`endImageUrl`（尾帧）、`generateAudio`、`cameraFixed`、`seed`、`params`，以及在支持的模型上用于编辑之前视频的 `previousGenerationId`。视频需要数分钟，因此请求会立即返回 `202`，生成记录处于 `pending` 状态。
+
+## 跟踪生成进度
+
+`GET /generations/{id}` 返回一条生成记录。`status` 从 `pending` 变为 `processing`，最终变为 `success` 或 `error`。成功后，`asset` 包含各个 URL，`fileId` 是保存到资源库的文件。
+
+```ts
+const { data } = await lobehub.videos.generate({
+  body: { model: 'seedance-1-0-pro', prompt: 'Waves at sunset, slow pan', provider: 'volcengine' },
+});
+const video = await lobehub.generations.wait(data!.data.generations[0].id);
+console.log(video.status, video.asset?.url);
+```
+
+TypeScript SDK 的 `generations.wait` 会轮询直到状态为最终状态。不使用 SDK 时，每隔几秒轮询一次即可。
+
+`GET /generations` 按时间倒序列出图像、视频和音乐生成记录，可用 `type` 过滤，用 `cursor` 和 `limit` 分页。`DELETE /generations/{id}` 删除记录及其缩略图，但保留资源库中的文件。在工作区中，只有创建者或所有者可以删除。
+
+## 语音合成
+
+`POST /audio/speech` 遵循 OpenAI 的 `audio.speech.create`，因此把 OpenAI SDK 指向 `https://app.lobehub.com/api/v1` 即可使用：
+
+```ts
+import OpenAI from 'openai';
+
+const openai = new OpenAI({
+  apiKey: process.env.LOBEHUB_API_KEY,
+  baseURL: 'https://app.lobehub.com/api/v1',
+});
+const audio = await openai.audio.speech.create({
+  input: 'Your report is ready.',
+  model: 'lobehub/speech-2.8-hd',
+});
+```
+
+- `model` 为 `provider/model` 或单独的模型 id。`provider` 和 `params`（`emotion`、`pitch`、`volume`、`sampleRate`）是 LobeHub 扩展字段。
+- `input` 最多 4096 个字符，`speed` 取值 0.25–4。
+- `response_format` 可选 `mp3`、`opus` 或 `aac`；OpenAI 的其他格式以及 `stream_format: "sse"` 会返回 `400`。
+- 响应体就是音频。`X-LobeHub-Provider`、`X-LobeHub-Audio-Format`、`X-LobeHub-Usage-Characters`、`X-LobeHub-Usage-Tokens` 和 `X-LobeHub-Cost` 报告用量。
+- 合成错误使用 OpenAI 的 `{ error: { message, type, code, param } }` 响应体；认证和权限错误使用常规的 `ApiError` 响应体。
+
+## 语音转写
+
+`POST /audio/transcriptions` 遵循 OpenAI 的 `audio.transcriptions.create`。以 `multipart/form-data` 发送 `model`（例如 `whisper-1`），以及 `file`（最大 3 MB）或 `fileId`（已上传文件的 id，此时 Key 还需要 `file:read`）其中之一。可选字段为 `language`、`prompt` 和 `provider`（默认 `openai`）。无论 `response_format` 传什么，结果始终是 JSON `{ text }`。

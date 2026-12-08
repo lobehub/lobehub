@@ -221,7 +221,7 @@ const ItemContent = memo<{
             descNode
           ))}
         {action ? (
-          <Button block className={styles.action} type="primary" onClick={handleActionClick}>
+          <Button block className={styles.action} variant="primary" onClick={handleActionClick}>
             {resolved.linkLabel ?? t('billboard.learnMore')}
           </Button>
         ) : (
@@ -233,7 +233,7 @@ const ItemContent = memo<{
               target="_blank"
               onClick={handleLinkClick}
             >
-              <Button block type="primary">
+              <Button block variant="primary">
                 {resolved.linkLabel ?? t('billboard.learnMore')}
               </Button>
             </a>

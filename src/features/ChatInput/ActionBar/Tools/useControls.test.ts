@@ -14,6 +14,7 @@ import {
 import { useControls } from './useControls';
 
 const mocks = vi.hoisted(() => ({
+  agentCreatedAt: undefined as string | undefined,
   agentId: 'agent-1',
   navigate: vi.fn(),
   builtinSkills: [
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   ],
   checked: [] as string[],
   connectors: [] as Array<{
+    createdAt?: string;
     identifier: string;
     isEnabled?: boolean;
     metadata: { mountedByAgentId?: string };
@@ -63,9 +65,17 @@ vi.mock('@/features/Connectors/CustomConnectorModal/useConnectorConfigure', () =
 vi.mock('@/hooks/useFetchInstalledPlugins', () => ({ useFetchInstalledPlugins: vi.fn() }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: true }) }));
 vi.mock('@/store/agent', () => ({
-  useAgentStore: Object.assign((selector: (state: unknown) => unknown) => selector({}), {
-    getState: () => ({}),
-  }),
+  useAgentStore: Object.assign(
+    (selector: (state: unknown) => unknown) =>
+      selector({
+        agentMap: mocks.agentCreatedAt
+          ? { [mocks.agentId]: { createdAt: mocks.agentCreatedAt } }
+          : {},
+      }),
+    {
+      getState: () => ({}),
+    },
+  ),
 }));
 vi.mock('@/store/agent/selectors', () => ({
   agentByIdSelectors: {
@@ -155,6 +165,7 @@ const libraryIds = [
 describe('chat input tool picker', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.agentCreatedAt = undefined;
     mocks.agentId = 'agent-1';
     mocks.checked = [];
     mocks.connectors = [];
@@ -246,6 +257,35 @@ describe('chat input tool picker', () => {
     },
   );
 
+  it.each([
+    { isEnabled: true, status: 'disconnected' },
+    { isEnabled: false, status: 'connected' },
+  ])('offers connection management until the MCP is usable ($status, $isEnabled)', (state) => {
+    const connector = {
+      ...state,
+      identifier: 'stripe-mcp',
+      metadata: {},
+      sourceType: 'custom' as const,
+    };
+    mocks.connectors = [connector];
+    mocks.plugins = [{ identifier: connector.identifier, mode: 'auto' }];
+
+    const { result, rerender } = renderHook(() => useControls());
+    const option = () => result.current.toolOptions.find(({ id }) => id === connector.identifier);
+    expect(option()?.unavailableMcp).toEqual(connector);
+    expect(option()?.enabled).toBe(false);
+
+    mocks.connectors = [{ ...connector, isEnabled: true, status: 'connected' }];
+    rerender();
+    expect(option()?.unavailableMcp).toBeUndefined();
+    expect(option()?.enabled).toBe(true);
+
+    mocks.plugins = [{ identifier: connector.identifier, mode: 'disabled' }];
+    rerender();
+    expect(option()?.unavailableMcp).toBeUndefined();
+    expect(option()?.enabled).toBe(false);
+  });
+
   it('writes an explicit auto entry when re-enabling a connector in agent mode', async () => {
     mocks.composioEnabled = true;
     mocks.composioServers = [{ identifier: 'gmail', status: ComposioServerStatus.ACTIVE }];
@@ -334,7 +374,7 @@ describe('chat input tool picker', () => {
     expect(ids).not.toContain('lent-elsewhere');
   });
 
-  it('counts a newly connected library tool without a plugin entry and leaves the pending tool off', () => {
+  it('leaves a user-defined MCP off until the agent turns it on, and a pending one off either way', () => {
     mocks.connectors = [
       {
         identifier: 'ready',
@@ -352,10 +392,48 @@ describe('chat input tool picker', () => {
       },
     ];
 
-    const { result } = renderHook(() => useControls());
-    const activeIds = result.current.toolOptions.filter((row) => row.enabled).map((row) => row.id);
-    expect(activeIds).toContain('ready');
-    expect(activeIds).not.toContain('pending');
+    const activeIds = () =>
+      renderHook(() => useControls())
+        .result.current.toolOptions.filter((row) => row.enabled)
+        .map((row) => row.id);
+
+    expect(activeIds()).not.toContain('ready');
+
+    mocks.plugins = [
+      { identifier: 'ready', mode: 'auto' },
+      { identifier: 'pending', mode: 'auto' },
+    ];
+    expect(activeIds()).toContain('ready');
+    expect(activeIds()).not.toContain('pending');
+  });
+
+  it('keeps a pre-cutoff user-defined MCP enabled on a pre-cutoff agent while leaving a new MCP off', () => {
+    mocks.agentCreatedAt = '2026-11-25T00:00:00Z';
+    mocks.connectors = [
+      {
+        createdAt: '2026-11-20T00:00:00Z',
+        identifier: 'legacy-ready',
+        isEnabled: true,
+        metadata: {},
+        sourceType: 'custom',
+        status: 'connected',
+      },
+      {
+        createdAt: '2026-12-07T00:00:00Z',
+        identifier: 'new-ready',
+        isEnabled: true,
+        metadata: {},
+        sourceType: 'custom',
+        status: 'connected',
+      },
+    ];
+
+    const activeIds = renderHook(() => useControls())
+      .result.current.toolOptions.filter((row) => row.enabled)
+      .map((row) => row.id);
+
+    expect(activeIds).toContain('legacy-ready');
+    expect(activeIds).not.toContain('new-ready');
   });
 
   it('derives the profile summary from the same unfiltered options as chat', () => {

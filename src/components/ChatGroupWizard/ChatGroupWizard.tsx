@@ -47,7 +47,7 @@ const styles = stylex.create({
   },
   description: {
     fontSize: '12px',
-    lineHeight: 1.2,
+    lineHeight: 1.3,
     color: cssVar.colorTextSecondary,
   },
   hostCard: {
@@ -555,7 +555,7 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
             <Button
               disabled={confirmDisabled}
               loading={confirmLoading}
-              type="primary"
+              variant="primary"
               onClick={handleConfirm}
             >
               {t('groupWizard.createGroup')}

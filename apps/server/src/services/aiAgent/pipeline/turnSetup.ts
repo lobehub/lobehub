@@ -49,7 +49,7 @@ import { createUserTurnAnchor } from './resolveUserMessageParentId';
 import { createStageTracer, openStageMark } from './sendTracing';
 import { assertShareHeteroAllowed } from './shareHeteroGate';
 import { pickTopicModelPin } from './topicModelPin';
-import { resolveTurnProjectId, withProjectSandbox } from './topicProject';
+import { hasPendingTopicMove, resolveTurnProjectId, withProjectSandbox } from './topicProject';
 import { withUserTurnConversationMode } from './userTurnConversationMode';
 import { buildUserTurnMetadata } from './userTurnMetadata';
 
@@ -744,11 +744,11 @@ export const setupTurn = async (
       // (config source of truth), NOT in metadata.
       let existingTopic =
         reusedTopic?.id === topicId ? reusedTopic : await deps.topicModel.findById(topicId);
-      // The Project tool's `switchRunner` cannot move a conversation inside the
-      // turn that called it, so it records the folder; the move happens here,
+      // switchRunner / switchToPersonalDevice (Project tool) cannot move a topic
+      // in the turn that called them, so they record the target; it moves here,
       // at the start of the next turn a user message opens (not a resume of
       // the same turn), before anything below reads where the topic runs.
-      if (!resume && !shareGate && existingTopic?.metadata?.pendingProjectWorkingDirectoryId) {
+      if (!resume && !shareGate && hasPendingTopicMove(existingTopic?.metadata)) {
         const moved = await new ProjectDirectoryRepository(
           deps.db,
           deps.userId,

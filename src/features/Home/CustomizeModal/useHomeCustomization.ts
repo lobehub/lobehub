@@ -55,7 +55,7 @@ export const useHomeCustomization = (): HomeCustomization => {
   const toggleWidget = useCallback(
     (key: HomeWidgetKey) => {
       updateSystemStatus(
-        { hiddenHomeWidgets: toggleHiddenWidget(hiddenWidgets, key) },
+        { hiddenHomeWidgets: toggleHiddenWidget(hiddenWidgets, key), homeCustomized: true },
         'homeCustomize',
       );
     },
@@ -63,12 +63,15 @@ export const useHomeCustomization = (): HomeCustomization => {
   );
 
   const togglePortrait = useCallback(() => {
-    updateSystemStatus({ showHomePortrait: !showPortrait }, 'homeCustomize');
+    updateSystemStatus({ homeCustomized: true, showHomePortrait: !showPortrait }, 'homeCustomize');
   }, [showPortrait, updateSystemStatus]);
 
   const setRecentsCount = useCallback(
     (value: number) => {
-      updateSystemStatus({ homeRecentsCount: clampHomeCount(value) }, 'homeCustomize');
+      updateSystemStatus(
+        { homeCustomized: true, homeRecentsCount: clampHomeCount(value) },
+        'homeCustomize',
+      );
     },
     [updateSystemStatus],
   );
@@ -80,6 +83,7 @@ export const useHomeCustomization = (): HomeCustomization => {
       updateSystemStatus(
         {
           hiddenHomeWidgets: [...preset.hiddenWidgets],
+          homeCustomized: true,
           homeRecentsCount: preset.count,
           showHomePortrait: preset.showPortrait,
         },
@@ -90,7 +94,8 @@ export const useHomeCustomization = (): HomeCustomization => {
   );
 
   const reset = useCallback(() => {
-    updateSystemStatus(HOME_CUSTOMIZE_DEFAULTS, 'homeCustomize');
+    // Back on the defaults, the page follows them again when they change.
+    updateSystemStatus({ ...HOME_CUSTOMIZE_DEFAULTS, homeCustomized: false }, 'homeCustomize');
   }, [updateSystemStatus]);
 
   const isWidgetHidden = useCallback(

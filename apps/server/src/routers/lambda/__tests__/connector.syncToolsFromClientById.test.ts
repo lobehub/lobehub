@@ -260,13 +260,7 @@ describe('connectorRouter.syncToolsFromClientById', () => {
   });
 
   it('drops the auto tools an install no longer lists, keeping permission tombstones', async () => {
-    connectorToolModelMock.queryByConnector = vi.fn().mockResolvedValue([
-      { permission: 'auto', toolName: 'kept' },
-      { permission: 'auto', toolName: 'removed_auto' },
-      { permission: 'needs_approval', toolName: 'removed_gated' },
-      { permission: 'disabled', toolName: 'removed_disabled' },
-    ]);
-    connectorToolModelMock.deleteToolsNotIn = vi.fn();
+    connectorToolModelMock.replaceCatalog = vi.fn();
 
     await caller().syncToolsFromClientById({
       id: CONNECTOR_ID,
@@ -274,19 +268,17 @@ describe('connectorRouter.syncToolsFromClientById', () => {
       tools: [{ toolName: 'kept' }],
     });
 
-    expect(connectorToolModelMock.deleteToolsNotIn).toHaveBeenCalledWith(CONNECTOR_ID, [
-      'kept',
-      'removed_gated',
-      'removed_disabled',
+    expect(connectorToolModelMock.replaceCatalog).toHaveBeenCalledWith(CONNECTOR_ID, [
+      expect.objectContaining({ toolName: 'kept' }),
     ]);
   });
 
-  it('leaves the stored tools alone without an install', async () => {
-    connectorToolModelMock.deleteToolsNotIn = vi.fn();
+  it('merges client-reported tools without an authoritative install', async () => {
+    connectorToolModelMock.replaceCatalog = vi.fn();
 
     await caller().syncToolsFromClientById({ id: CONNECTOR_ID, tools: [{ toolName: 'kept' }] });
 
-    expect(connectorToolModelMock.deleteToolsNotIn).not.toHaveBeenCalled();
+    expect(connectorToolModelMock.replaceCatalog).not.toHaveBeenCalled();
   });
 
   it('rejects an unknown connector id', async () => {

@@ -132,7 +132,7 @@ export const ErrorState = memo<{ onRetry: () => void }>(({ onRetry }) => {
         icon={CloudOffIcon}
         title={t('entity.error.title')}
         action={
-          <Button type={'primary'} onClick={onRetry}>
+          <Button variant={'primary'} onClick={onRetry}>
             {t('entity.error.retry')}
           </Button>
         }

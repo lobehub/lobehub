@@ -5,8 +5,8 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { useChannelsEnabled } from '@/features/Channels/useChannelsEnabled';
 import { useFetchFavorites } from '@/features/Favorites';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useNavLayout } from '@/hooks/useNavLayout';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';

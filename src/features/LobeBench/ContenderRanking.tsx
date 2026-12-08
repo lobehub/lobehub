@@ -224,7 +224,7 @@ const ContenderRanking = ({ benchmarkId, runs, sets }: ContenderRankingProps) =>
               {notes.join(' · ')}
             </Text>
           )}
-          <Button icon={Plus} type={'primary'} onClick={startExperiment}>
+          <Button icon={Plus} variant={'primary'} onClick={startExperiment}>
             {t('lobeBench.benchmark.newExperiment')}
           </Button>
         </Flexbox>

@@ -1,16 +1,7 @@
 'use client';
 
 import { type UserCredSummary } from '@lobechat/types';
-import {
-  Button,
-  createModal,
-  Flexbox,
-  Icon,
-  Select,
-  Tag,
-  Text,
-  toast,
-} from '@lobehub/ui';
+import { Button, createModal, Flexbox, Icon, Select, Tag, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { t } from 'i18next';
@@ -220,7 +211,7 @@ const ShareCredContent = memo<ShareCredContentProps>(({ credId }) => {
               </Flexbox>
               <Button
                 size={'small'}
-                type={'fill'}
+                variant={'secondary'}
                 onClick={() => handleRevoke(workspace.id, workspace.name)}
               >
                 {tSetting('creds.share.revoke')}
@@ -278,7 +269,7 @@ const ShareCredContent = memo<ShareCredContentProps>(({ credId }) => {
             <Button
               disabled={!effectiveTargetId}
               loading={sharing}
-              type={'primary'}
+              variant={'primary'}
               onClick={handleShare}
             >
               {tSetting('creds.share.confirm')}

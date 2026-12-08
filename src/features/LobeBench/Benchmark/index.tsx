@@ -221,7 +221,7 @@ const LobeBenchBenchmark = memo(() => {
           <Button
             icon={Plus}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() =>
               navigate(
                 madeOf[0]

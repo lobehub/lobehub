@@ -1,4 +1,5 @@
 import type { AIChatModelCard } from '../../types/aiModel';
+import { openrouterCnVendorModels } from './cnVendors';
 import { openrouterDecisionModels } from './decision';
 import { openrouterGoogleModels } from './google';
 import { openrouterGpt62Models } from './gpt62';
@@ -110,6 +111,7 @@ const openrouterChatModels: AIChatModelCard[] = [
     type: 'chat',
   },
   ...openrouterGpt62Models,
+  ...openrouterCnVendorModels,
   {
     abilities: {
       functionCall: true,

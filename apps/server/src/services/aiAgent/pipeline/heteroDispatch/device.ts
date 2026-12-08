@@ -1,6 +1,6 @@
 import { claudeCodeAgentEnvPicksLogin } from '@lobechat/heterogeneous-agents/quota';
 import type { ExecAgentResult } from '@lobechat/types';
-import { getWorkingDirSessionPath } from '@lobechat/types';
+import { ChatErrorType, getWorkingDirSessionPath } from '@lobechat/types';
 import debug from 'debug';
 
 import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
@@ -12,14 +12,17 @@ import {
   shouldCheckUncommittedChanges,
 } from '@/helpers/uncommittedChanges';
 import { AgentQuotaService } from '@/server/services/agentQuota';
+import type { PoolAssignment } from '@/server/services/agentQuota/accountPool';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
+import { describeUnavailableManagedDevice } from '@/server/services/deviceGateway/managedDeviceUnavailable';
 import {
   type ManagedDeviceTarget,
   waitForManagedDeviceOnline,
   wakeManagedDevice,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildRemoteDeviceHeteroContext } from '@/server/services/heterogeneousAgent/remoteDeviceHeteroContext';
+import { issueRunCredentialTicket } from '@/server/services/managedDeviceCredential/run';
 import { restoreOwnedWorktreeBeforeServerRun } from '@/server/services/worktreeCleanup';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
@@ -32,7 +35,13 @@ import {
 import { resolveDeviceWorkingDirectoryConfig } from '../../resolveDeviceWorkingDirectory';
 import type { ExecRunContext } from '../../types';
 import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
+import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
 import { traceHeteroStage } from '../sendTracing';
+import {
+  describePoolScheduleFailure,
+  type PoolScheduleFailure,
+  poolUnavailableErrorData,
+} from './accountPool';
 import { forDeviceRuntime } from './codexCollaboration';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
@@ -109,6 +118,13 @@ export const dispatchToCliDevice = async (
      * run it has not been told about yet.
      */
     isStopped?: () => Promise<boolean>;
+    /**
+     * The account and device an account pool scheduled this run on. The
+     * device is told to sign in with that account only.
+     */
+    poolAssignment?: PoolAssignment;
+    /** Why the agent's account pool found no account and device for the run. */
+    poolFailure?: PoolScheduleFailure;
     prepared: PreparedHeteroRun;
   },
 ): Promise<ExecAgentResult | undefined> => {
@@ -120,6 +136,8 @@ export const dispatchToCliDevice = async (
     heteroType,
     heterogeneousProvider,
     isStopped,
+    poolAssignment,
+    poolFailure,
     prepared,
   } = params;
   const {
@@ -137,6 +155,22 @@ export const dispatchToCliDevice = async (
   const { agentId: resolvedAgentId, operationId, topicId } = run;
 
   const dispatchDeviceId = heteroPlan.kind === 'device' ? heteroPlan.deviceId : undefined;
+  if (!dispatchDeviceId && poolFailure) {
+    log('execAgent: account pool found no account and device: %s', poolFailure.reason);
+    const detail = describePoolScheduleFailure(poolFailure);
+    return failHeteroDispatch(
+      deps,
+      run,
+      {
+        detail,
+        // Its own card: names the reason, when quota comes back and the way to the pool.
+        errorData: poolUnavailableErrorData(poolFailure),
+        errorType: ChatErrorType.AccountPoolUnavailable,
+        message: 'No account available in the account pool',
+      },
+      { error: detail, message: 'No account available in the account pool' },
+    );
+  }
   if (!dispatchDeviceId) {
     log('execAgent: hetero executionTarget=device but no boundDeviceId set');
     return failHeteroDispatch(
@@ -159,16 +193,25 @@ export const dispatchToCliDevice = async (
   // personal (userId-scoped) or a workspace device (workspace-scoped) — look
   // up both so its defaultCwd resolves.
   const deviceModelForCwd = new DeviceModel(deps.db, deps.userId, deps.workspaceId);
-  const [codexRuntime, boundDevice, claudeAccountRouting] = await settleInOrder([
+  const [codexRuntime, boundDevice, accountRouting] = await settleInOrder([
     traceHeteroStage('device codex_runtime', () =>
       selectCodexDeviceDispatch({
         db: deps.db,
         heterogeneousProvider,
         heteroType,
-        readSystemInfo: (clientKinds) =>
-          deviceGateway.readDeviceSystemInfo(deps.userId, dispatchDeviceId, cliDeviceWorkspaceId, {
-            clientKinds,
-          }),
+        // A Codex pool run is pinned to the connection the pool found able to
+        // route its account; native support is judged on that connection only.
+        readSystemInfo: async (clientKinds) =>
+          poolAssignment?.clientKinds &&
+          heteroType === 'codex' &&
+          clientKinds.join() !== poolAssignment.clientKinds.join()
+            ? { ok: false as const, reason: 'NO_CAPABLE_CONNECTION' }
+            : deviceGateway.readDeviceSystemInfo(
+                deps.userId,
+                dispatchDeviceId,
+                cliDeviceWorkspaceId,
+                { clientKinds },
+              ),
         resume: Boolean(resumeSessionId),
         userId: deps.userId,
       }),
@@ -179,15 +222,21 @@ export const dispatchToCliDevice = async (
         (await deviceModelForCwd.findByDeviceId(dispatchDeviceId)) ??
         (await deviceModelForCwd.findWorkspaceDeviceById(dispatchDeviceId)),
     ),
-    traceHeteroStage('device account_routing', () =>
-      resolveClaudeAccountRouting(deps, {
-        agentId: resolvedAgentId,
-        deviceId: dispatchDeviceId,
-        heteroType,
-        heterogeneousProvider,
-      }),
+    traceHeteroStage('device account_routing', async () =>
+      poolAssignment
+        ? { candidates: [poolAssignment.routed], mode: 'pinned' as const }
+        : resolveClaudeAccountRouting(deps, {
+            agentId: resolvedAgentId,
+            deviceId: dispatchDeviceId,
+            heteroType,
+            heterogeneousProvider,
+          }),
     ),
   ]);
+  // A pool pins the run to its account whatever the agent type; the device
+  // checks it against the login of that type.
+  const claudeAccountRouting = heteroType === 'codex' ? undefined : accountRouting;
+  const codexAccountRouting = heteroType === 'codex' ? accountRouting : undefined;
   if (codexRuntime.kind === 'error') {
     return failHeteroDispatch(
       deps,
@@ -311,6 +360,7 @@ export const dispatchToCliDevice = async (
     ...uncommittedContext,
     agentSystemContext,
     conversationHistory: resumeSessionId ? undefined : conversationHistory,
+    repos: topicRepos,
     unansweredUserTurns,
   });
   const deviceResumeFallbackSystemContext =
@@ -320,6 +370,7 @@ export const dispatchToCliDevice = async (
           ...uncommittedContext,
           agentSystemContext,
           conversationHistory,
+          repos: topicRepos,
         })
       : undefined;
 
@@ -331,21 +382,42 @@ export const dispatchToCliDevice = async (
     return undefined;
   }
 
+  // Only a run that is authorized and actually going out may widen the
+  // device's file-route allowlist.
+  if (!authorizationError) {
+    await traceHeteroStage('device register_working_directory', () =>
+      registerDeviceRunWorkingDirectory(deviceModelForCwd, boundDevice, deviceCwdConfig),
+    );
+  }
+
   // A credential the deployment supplies for this run travels with the
   // request, so the device never has to store it. Resolved last, right before
   // the dispatch, so it is never fetched for a run that does not go out.
-  const runCredential = authorizationError
-    ? undefined
-    : await traceHeteroStage('device run_credential', () =>
-        resolveDeviceAgentRunCredential({
-          agentId: resolvedAgentId,
-          agentType: deviceHeteroParams.agentType,
-          deviceId: dispatchDeviceId,
-          operationId,
-          userId: deps.userId,
-          ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
-        }),
-      );
+  // What the requester allowed the agent to use is only referenced: the device redeems the ticket
+  // with its own identity, so a device that is not a managed cloud computer gets nothing.
+  const [runCredential, credentialTicket] = authorizationError
+    ? []
+    : await Promise.all([
+        traceHeteroStage('device run_credential', () =>
+          resolveDeviceAgentRunCredential({
+            agentId: resolvedAgentId,
+            agentType: deviceHeteroParams.agentType,
+            deviceId: dispatchDeviceId,
+            operationId,
+            userId: deps.userId,
+            ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
+          }),
+        ),
+        traceHeteroStage('device credential_ticket', () =>
+          issueRunCredentialTicket(deps.db, {
+            deviceId: dispatchDeviceId,
+            operationId,
+            userId: deps.userId,
+            ...(deps.workspaceId && { runWorkspaceId: deps.workspaceId }),
+            ...(dispatchWorkspaceId && { workspaceId: dispatchWorkspaceId }),
+          }),
+        ),
+      ]);
 
   // Anything that touches the run after this instant proves it started.
   const dispatchedAt = new Date();
@@ -358,8 +430,13 @@ export const dispatchToCliDevice = async (
           // Only a live client advertising the native protocol receives these wrapper flags.
           args: nativeCodex ? [...(heteroExecArgs ?? []), ...nativeCodex.args] : heteroExecArgs,
           ...(claudeAccountRouting && { claudeAccountRouting }),
-          clientKinds: nativeCodex?.clientKinds,
+          ...(codexAccountRouting && { codexAccountRouting }),
+          // A routed Codex run stays on the connection the pool found able to check it.
+          clientKinds:
+            nativeCodex?.clientKinds ??
+            (codexAccountRouting ? poolAssignment?.clientKinds : undefined),
           collaborationMode,
+          ...(credentialTicket && { credentialTicket }),
           cwd: deviceCwd,
           deviceId: dispatchDeviceId,
           resumeFallbackSystemContext: deviceResumeFallbackSystemContext,
@@ -375,6 +452,21 @@ export const dispatchToCliDevice = async (
         }),
       );
   if (!result.success) {
+    const baseErrorType = resolveHeteroDispatchErrorType(result.error);
+    // A managed device whose service ended is gone for a reason the buyer can
+    // act on (renew), unlike the generic "connect a device" answer.
+    const unavailable =
+      baseErrorType === ChatErrorType.DeviceGatewayNotConfigured && !deps.includeShareVisitor
+        ? await describeUnavailableManagedDevice(
+            { userId: deps.userId, workspaceId: dispatchWorkspaceId },
+            dispatchDeviceId,
+          )
+        : undefined;
+    const errorType = unavailable?.errorType ?? baseErrorType;
+    // A share visitor only sees the error types written for visitors. Any other
+    // type reaches them as an unexplained failure.
+    const isVisitorDeviceOffline =
+      !!deps.includeShareVisitor && errorType === ChatErrorType.DeviceGatewayNotConfigured;
     const finalize = {
       detail: result.error ?? 'Device dispatch failed',
       deviceRoute: {
@@ -383,8 +475,10 @@ export const dispatchToCliDevice = async (
         ...(dispatchWorkspaceId ? { workspaceId: dispatchWorkspaceId } : {}),
       },
       errorData: result.errorData,
-      errorType: resolveHeteroDispatchErrorType(result.error),
-      message: humanizeHeteroDispatchError(result.error),
+      errorType: isVisitorDeviceOffline ? ChatErrorType.ShareHeteroDeviceUnavailable : errorType,
+      message: isVisitorDeviceOffline
+        ? ChatErrorType.ShareHeteroDeviceUnavailable
+        : (unavailable?.message ?? humanizeHeteroDispatchError(result.error)),
     };
     const failure = {
       error: result.error,

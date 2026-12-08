@@ -389,7 +389,7 @@ const TaskScheduleConfig = memo(function TaskScheduleConfig({
               disabled={!canEditTask}
               icon={CalendarClockIcon}
               loading={isStartingSchedule}
-              type="primary"
+              variant="primary"
               onClick={handleStartScheduling}
             >
               {t('taskSchedule.startScheduling')}
@@ -409,7 +409,11 @@ const TaskScheduleConfig = memo(function TaskScheduleConfig({
       trigger="click"
     >
       {children ? (
-        <div title={canEditTask ? undefined : reason} onClick={handleTriggerClick}>
+        <div
+          role={'presentation'}
+          title={canEditTask ? undefined : reason}
+          onClick={handleTriggerClick}
+        >
           {children}
         </div>
       ) : (

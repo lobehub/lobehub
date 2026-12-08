@@ -47,6 +47,7 @@ import { resolveStepSideEvent } from '../stepSideEvent';
 import { applyStreamStartMetadata, insertStreamStartSeeds } from '../streamStartSeed';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
+import { createSnapshotApplier } from './streamedSnapshot';
 import { createTopicRefreshGate } from './topicRefreshGate';
 
 // Lazy-loaded to break the import cycle:
@@ -354,11 +355,6 @@ export const createGatewayEventHandler = (
   // Accumulated content from stream chunks (reset on each stream_start)
   let accumulatedContent = '';
   let accumulatedReasoning = '';
-  // Last applied `replace`-snapshot seqs. Operation-monotonic (the producer
-  // never resets them across messages), so unlike the accumulators they are
-  // NOT reset on stream boundaries — a seq ≤ these is a redelivered duplicate.
-  let lastTextSnapshotSeq = 0;
-  let lastReasoningSnapshotSeq = 0;
   let lastMessagePatchRevision = 0;
   // Set even when the step_start read fails, so Stop can tell which step it landed in.
   let lastStepStartRevision = 0;
@@ -424,6 +420,12 @@ export const createGatewayEventHandler = (
   const refreshMessagesFromDb = (options?: { isSuperseded?: () => boolean; skipWorks?: boolean }) =>
     fetchAndReplaceMessages(get, context, { ...options, snapshotGeneration });
 
+  const snapshots = createSnapshotApplier(() => ({
+    messageId: currentAssistantMessageId,
+    readStored: (id) => dbMessageSelectors.getDbMessageById(id)(get()),
+    refetch: () => refreshMessagesFromDb({ skipWorks: true }),
+  }));
+
   const applyPushedSnapshot = (
     messages: UIChatMessage[],
     params: { action?: string; preserveWorks?: boolean },
@@ -432,11 +434,13 @@ export const createGatewayEventHandler = (
     get().replaceMessages(messages, { context, ...params });
   };
 
+  // A queued resume write can outlive the run; `running` after the end would undo the settle.
   const writeTopicStatus = (status: 'running' | 'waitingForHuman') => {
-    if (!context.topicId) return;
+    if (!context.topicId || terminalState) return;
     const statusWrite = get().updateTopicStatus?.({
       agentId: context.agentId,
       groupId: context.groupId,
+      runOperationId: gatewayOperationId,
       ...(context.scope === 'group' || context.scope === 'group_agent'
         ? { scope: context.scope }
         : {}),
@@ -765,27 +769,16 @@ export const createGatewayEventHandler = (
             return;
           }
 
-          if (data.chunkType === 'text' && data.content) {
-            // `lh hetero exec` coalesces main-agent text into full-text
-            // `replace` snapshots; native gateway runs stream plain deltas.
-            const snapshotSeq =
-              data.snapshotMode === 'replace' && typeof data.snapshotSeq === 'number'
-                ? data.snapshotSeq
-                : undefined;
-
-            if (snapshotSeq !== undefined && snapshotSeq <= lastTextSnapshotSeq) {
-              // Redelivered snapshot (producer batch retry / duplicate on the
-              // stream) — already applied, appending it would duplicate text.
-            } else {
+          // `lh hetero exec` sends `replace`/`splice` text snapshots (a splice may be empty);
+          // native gateway runs stream plain deltas. Redelivered seqs are dropped.
+          if (data.chunkType === 'text' && (data.content || data.snapshotMode === 'splice')) {
+            const next = snapshots.apply(data, 'content', accumulatedContent);
+            const text = typeof next === 'string' || next === undefined ? next : await next;
+            if (text !== undefined) {
               // Text after reasoning marks the end of the thinking pass — see
               // `StreamingHandler.handleText` for the same transition.
               endReasoningIfNeeded();
-              if (snapshotSeq === undefined) {
-                accumulatedContent += data.content;
-              } else {
-                lastTextSnapshotSeq = snapshotSeq;
-                accumulatedContent = data.content;
-              }
+              accumulatedContent = text;
               hasStreamedContent = true;
               get().internal_dispatchMessage(
                 {
@@ -798,26 +791,15 @@ export const createGatewayEventHandler = (
             }
           }
 
-          if (data.chunkType === 'reasoning' && data.reasoning) {
-            // Same snapshot semantics as text above: `lh hetero exec`
-            // coalesces reasoning into `replace` snapshots; redelivered seqs
-            // are dropped instead of appended (which would duplicate the
-            // thinking text on a server-side batch retry).
-            const snapshotSeq =
-              data.snapshotMode === 'replace' && typeof data.snapshotSeq === 'number'
-                ? data.snapshotSeq
-                : undefined;
-
-            if (snapshotSeq !== undefined && snapshotSeq <= lastReasoningSnapshotSeq) {
-              // Redelivered snapshot — already applied.
-            } else {
+          if (
+            data.chunkType === 'reasoning' &&
+            (data.reasoning || data.snapshotMode === 'splice')
+          ) {
+            const next = snapshots.apply(data, 'reasoning', accumulatedReasoning);
+            const text = typeof next === 'string' || next === undefined ? next : await next;
+            if (text !== undefined) {
               startReasoningIfNeeded();
-              if (snapshotSeq === undefined) {
-                accumulatedReasoning += data.reasoning;
-              } else {
-                lastReasoningSnapshotSeq = snapshotSeq;
-                accumulatedReasoning = data.reasoning;
-              }
+              accumulatedReasoning = text;
               hasStreamedContent = true;
               get().internal_dispatchMessage(
                 {

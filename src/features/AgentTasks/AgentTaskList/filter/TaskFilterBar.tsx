@@ -317,7 +317,7 @@ const TaskFilterBar = memo<TaskFilterBarProps>(
             {removeButton('content')}
           </span>
         )}
-        <Button size={'small'} type={'text'} onClick={() => setFilter(() => undefined)}>
+        <Button size={'small'} variant={'ghost'} onClick={() => setFilter(() => undefined)}>
           {t('taskList.filter.clear')}
         </Button>
       </Flexbox>

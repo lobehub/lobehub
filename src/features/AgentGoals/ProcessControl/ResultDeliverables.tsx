@@ -218,7 +218,12 @@ const ResultDeliverables = ({
     <SectionTitle
       extra={
         items.length > 0 && (
-          <Button icon={ArrowRight} size={'small'} type={'text'} onClick={() => setReaderIndex(0)}>
+          <Button
+            icon={ArrowRight}
+            size={'small'}
+            variant={'ghost'}
+            onClick={() => setReaderIndex(0)}
+          >
             {t('goalProcess.result.deliverables.viewAll', { count: items.length })}
           </Button>
         )
@@ -297,7 +302,7 @@ const ResultDeliverables = ({
           </Text>
           <Button
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => {
               setQuery('');
               setType('all');

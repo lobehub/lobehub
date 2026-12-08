@@ -9,8 +9,14 @@ import {
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import {
+  createDefaultChannel,
+  deleteProjectKeepingChannels,
+  leaveProjectChannels,
+} from '@/business/server/channel/lifecycle';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { serverDBEnv } from '@/config/db';
 import { ProjectIdentifierTakenError, ProjectModel } from '@/database/models/project';
 import { ProjectRepository } from '@/database/repositories/project';
 import { ProjectCoordinatorRepository } from '@/database/repositories/projectCoordinator';
@@ -19,11 +25,7 @@ import { ProjectOverviewRepository } from '@/database/repositories/projectOvervi
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { createDefaultChannel } from '@/server/services/channel/defaultChannel';
-import {
-  deleteProjectKeepingChannels,
-  leaveProjectChannels,
-} from '@/server/services/channel/projectMembership';
+import { FileService } from '@/server/services/file';
 import { GoalService } from '@/server/services/goal';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 
@@ -250,9 +252,20 @@ export const projectRouter = router({
     try {
       return {
         data: requireResult(
-          await deleteProjectKeepingChannels(ctx.serverDB, input.id, () =>
-            ctx.projectRepo.delete(input.id),
-          ),
+          await deleteProjectKeepingChannels(ctx.serverDB, input.id, async () => {
+            const deleted = await ctx.projectRepo.delete(input.id, {
+              removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
+            });
+            if (!deleted) return null;
+            if (deleted.releasedFiles.length > 0) {
+              await new FileService(
+                ctx.serverDB,
+                ctx.userId,
+                ctx.workspaceId ?? undefined,
+              ).deleteFiles(deleted.releasedFiles.map((file) => file.url));
+            }
+            return deleted.project ?? null;
+          }),
         ),
         message: 'Project deleted',
         success: true,
@@ -399,13 +412,18 @@ export const projectRouter = router({
     .mutation(async ({ ctx, input }) => {
       try {
         await assertResourceUsable(ctx, 'agent', input.agentId);
+        const replaced = requireResult(
+          await ctx.projectCoordinatorRepo.replaceCoordinator(input.id, input.agentId, {
+            removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
+          }),
+        );
+        if (replaced.releasedFiles.length > 0) {
+          await new FileService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).deleteFiles(
+            replaced.releasedFiles.map((file) => file.url),
+          );
+        }
         return {
-          data: await withMainAgent(
-            ctx.projectModel,
-            requireResult(
-              await ctx.projectCoordinatorRepo.replaceCoordinator(input.id, input.agentId),
-            ),
-          ),
+          data: await withMainAgent(ctx.projectModel, replaced.project),
           message: 'Project main agent replaced',
           success: true,
         };

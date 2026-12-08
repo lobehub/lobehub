@@ -39,6 +39,7 @@ import type { LobeRuntimeAI } from '../BaseAI';
 import { normalizeToolsParameters } from '../contextBuilders/normalizeToolSchema';
 import { chatViaChatCompletions } from '../protocols/openaiChatCompletions/chat';
 import { chatViaResponses } from '../protocols/openaiResponses/chat';
+import { anchorToolsInToolResults, readChannelToolResultAnchoring } from '../toolResultAnchoring';
 import { convertOpenAITranscriptionUsage, convertOpenAIUsage } from '../usageConverters/openai';
 import {
   resolvePromptCacheKey,
@@ -357,6 +358,17 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
 
         if (shouldUseResponses) {
           processedPayload = { ...payload, apiMode: 'responses' } as any;
+        } else if (
+          options?.toolActivationPlan &&
+          (readChannelToolResultAnchoring(this._options) ??
+            chatCompletion?.anchorToolsInToolResults?.({
+              baseURL: this.baseURL,
+              model: payload.model,
+              options: this._options,
+            }))
+        ) {
+          payload = await anchorToolsInToolResults(payload, options.toolActivationPlan);
+          processedPayload = payload;
         }
 
         // Pre-flight: abort doomed requests before invoking handlePayload so

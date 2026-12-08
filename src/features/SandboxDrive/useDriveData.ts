@@ -5,6 +5,7 @@ import { useSWRConfig } from 'swr';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useClientDataSWR } from '@/libs/swr';
 import { sandboxStorageService } from '@/services/sandboxStorage';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 
 const USAGE_KEY = 'sandbox-drive-usage';
 
@@ -26,8 +27,7 @@ export const MEASURE_CALL_GAP_MS = 3000;
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Nobody is looking: the measurement cron finishes the walk without this tab. */
-export const pageHidden = () =>
-  typeof document !== 'undefined' && document.visibilityState === 'hidden';
+export const pageHidden = () => !isPageVisible();
 
 /**
  * A refresh of a drive too large to measure in one go: the

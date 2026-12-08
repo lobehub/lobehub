@@ -188,7 +188,7 @@ const StoryList = memo<StoryListProps>(({ data, onOpenLegacy, onSelect, selected
               },
             )}
           </span>
-          <Button size={'small'} type={'link'} onClick={onOpenLegacy}>
+          <Button size={'small'} variant={'link'} onClick={onOpenLegacy}>
             {t('story.legacy.open')}
           </Button>
         </div>

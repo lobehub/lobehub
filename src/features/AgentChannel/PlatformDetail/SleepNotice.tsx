@@ -54,7 +54,7 @@ const SleepNotice = memo<SleepNoticeProps>(
               <Button
                 icon={<ExternalLink size={14} />}
                 size={'small'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={onUpgrade}
               >
                 {t(`channel.paidFeature.cta.${scope}`)}

@@ -51,13 +51,13 @@ const ProviderConfig = memo(() => {
 
   if (!items || items?.length === 0)
     return (
-      <Button block size={'large'} style={{ flex: 1 }} type={'primary'} onClick={openSettings}>
+      <Button block size={'large'} style={{ flex: 1 }} variant={'primary'} onClick={openSettings}>
         {t('providers.config')}
       </Button>
     );
 
   return (
-    <SplitButton size={'large'} style={{ flex: 1, width: 'unset' }} type={'primary'}>
+    <SplitButton size={'large'} style={{ flex: 1, width: 'unset' }} variant={'primary'}>
       <SplitButton.Main style={{ flex: 1 }} onClick={openSettings}>
         {t('providers.config')}
       </SplitButton.Main>

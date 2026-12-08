@@ -1,9 +1,13 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as FormatModule from '../../utils/format';
 import { log } from '../../utils/logger';
-import { registerAgentConnectCommand } from './connect';
+import { registerAgentConnectCommand, splitCommandLine } from './connect';
 
 const { mockTrpcClient, mockConfirm, mockWorkspaceId } = vi.hoisted(() => ({
   mockConfirm: vi.fn(),
@@ -284,5 +288,89 @@ describe('agent connect', () => {
       '--name and --description need exactly one agent type, e.g. lh agent connect codex',
     );
     expect(mockTrpcClient.device.listDevices.query).not.toHaveBeenCalled();
+  });
+
+  describe('--exec', () => {
+    let home: string;
+    const originalHome = process.env.LOBEHUB_CLI_HOME;
+
+    beforeEach(() => {
+      // The registry lives under the CLI home; point it at a throwaway one.
+      home = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-exec-'));
+      process.env.LOBEHUB_CLI_HOME = path.join(home, '.lobehub-test');
+    });
+
+    afterEach(() => {
+      if (originalHome === undefined) delete process.env.LOBEHUB_CLI_HOME;
+      else process.env.LOBEHUB_CLI_HOME = originalHome;
+    });
+
+    const registryFile = (id: string) =>
+      path.join(home, '.lobehub-test', 'external-agents', `${id}.json`);
+
+    it('registers the command on this machine and creates an agent that only names it', async () => {
+      await run('--exec', 'dot run --query "{prompt}"', '-n', 'Dot Bot', '--yes');
+
+      expect(JSON.parse(fs.readFileSync(registryFile('dot-bot'), 'utf8'))).toMatchObject({
+        args: ['run', '--query', '{prompt}'],
+        command: 'dot',
+        reply: 'stdout',
+        title: 'Dot Bot',
+      });
+      expect(mockTrpcClient.device.scanAgents.query).not.toHaveBeenCalled();
+
+      const { config } = mockTrpcClient.agent.createAgent.mutate.mock.calls[0]![0];
+      expect(config.agencyConfig).toEqual({
+        boundDeviceId: 'personal-u1',
+        executionTarget: 'device',
+        heterogeneousProvider: { externalAgentId: 'dot-bot', type: 'external' },
+      });
+      expect(JSON.stringify(config)).not.toContain('dot run');
+    });
+
+    it('only registers with --register-only', async () => {
+      await run('--exec', 'dot', '-n', 'Dot', '--register-only');
+
+      expect(fs.existsSync(registryFile('dot'))).toBe(true);
+      expect(mockTrpcClient.agent.createAgent.mutate).not.toHaveBeenCalled();
+    });
+
+    it('refuses to bind an --exec agent to another device', async () => {
+      await run('--exec', 'dot', '-n', 'Dot', '--device', 'ws-ws1');
+
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('binds to this machine'));
+      expect(fs.existsSync(registryFile('dot'))).toBe(false);
+    });
+
+    it('needs a name', async () => {
+      await run('--exec', 'dot');
+
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('needs a name'));
+    });
+  });
+});
+
+describe('splitCommandLine', () => {
+  it('splits words, quotes and escapes without a shell', () => {
+    expect(splitCommandLine(`dot run --query "{prompt}" 'a b' c\\ d`)).toEqual([
+      'dot',
+      'run',
+      '--query',
+      '{prompt}',
+      'a b',
+      'c d',
+    ]);
+    expect(splitCommandLine('echo $(rm -rf ~) ; ls')).toEqual([
+      'echo',
+      '$(rm',
+      '-rf',
+      '~)',
+      ';',
+      'ls',
+    ]);
+  });
+
+  it('rejects an unterminated quote', () => {
+    expect(() => splitCommandLine('dot "run')).toThrow('Unterminated');
   });
 });

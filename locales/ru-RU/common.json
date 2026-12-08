@@ -356,8 +356,6 @@
   "makePrivate.error": "Не удалось сделать приватным",
   "makePrivate.success": "Сделано приватным",
   "manageOnlyCreator": "Только создатель или владелец рабочего пространства может это сделать",
-  "messengerBanner.dismiss": "Закрыть",
-  "messengerBanner.title": "Общайтесь с Lobe AI в ваших любимых мессенджерах",
   "more": "Ещё",
   "navPanel.agent": "Агент",
   "navPanel.browseAllAgents": "Все агенты",

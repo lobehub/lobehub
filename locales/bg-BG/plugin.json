@@ -539,7 +539,6 @@
   "builtins.lobe-mcp-events.intervention.unsubscribeDesc": "Той се прекратява и на своя MCP сървър и събитията му спират да изпълняват агента. За да ги получите отново, помолете агента да се абонира.",
   "builtins.lobe-mcp-events.intervention.unsubscribeTitle": "Да се прекрати ли този абонамент?",
   "builtins.lobe-mcp-events.render.connectorError": "Събитията от {{connector}} не можаха да се прочетат",
-  "builtins.lobe-mcp-events.render.deliversToChannel": "Резултатите се публикуват в основната хронология на канала",
   "builtins.lobe-mcp-events.render.deliversToThread": "Резултатите се публикуват в тази нишка",
   "builtins.lobe-mcp-events.render.eventTypesEmpty": "Нито един от конекторите на този агент не предлага събития.",
   "builtins.lobe-mcp-events.render.expiresAt": "Валиден до {{time}}, подновява се автоматично",

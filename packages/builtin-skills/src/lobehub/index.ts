@@ -19,6 +19,7 @@ import config from './references/config';
 import connector from './references/connector';
 import dashboard from './references/dashboard';
 import doc from './references/doc';
+import emoji from './references/emoji';
 import eval_ from './references/eval';
 import file from './references/file';
 import generate from './references/generate';
@@ -62,6 +63,7 @@ export const LobeHubSkill: BuiltinSkill = {
     'references/connector': connector,
     'references/dashboard': dashboard,
     'references/doc': doc,
+    'references/emoji': emoji,
     'references/eval': eval_,
     'references/file': file,
     'references/generate': generate,

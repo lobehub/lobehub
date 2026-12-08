@@ -3,6 +3,7 @@
 import type { ProjectFileIndexEntry } from '@lobechat/electron-client-ipc';
 import {
   ActionIcon,
+  Button,
   Center,
   DropdownMenu,
   Empty,
@@ -15,6 +16,8 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import type { GitStatusEntry } from '@pierre/trees';
 import * as stylex from '@stylexjs/stylex';
 import {
+  BoxIcon,
+  CloudIcon,
   EllipsisIcon,
   FileIcon,
   FilePlusIcon,
@@ -25,17 +28,22 @@ import {
   GitCompareArrowsIcon,
   RotateCwIcon,
   SearchIcon,
+  TimerOffIcon,
   XIcon,
 } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useInRouterContext } from 'react-router';
 
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
+import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import type { ExplorerTreeNode } from '@/features/ExplorerTree';
 import { ExplorerTree, getExplorerTreeStyleVars } from '@/features/ExplorerTree';
 import type { ExplorerTreeHandle } from '@/features/ExplorerTree/types';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useClientDataSWR } from '@/libs/swr';
 import { projectFileService } from '@/services/projectFile';
+import { useAgentStore } from '@/store/agent';
 import { useGlobalStore } from '@/store/global';
 import { isPersistedPartialIndex } from '@/store/projectFile';
 import { useDensityTokens } from '@/styles/density';
@@ -58,6 +66,11 @@ interface FilesProps {
    * hidden for remote — there's no local filesystem to act on.
    */
   deviceId?: string;
+  /**
+   * The topic's temporary sandbox rather than its folder on the drive: read
+   * live from the conversation's session, and gone once it is recycled.
+   */
+  sandboxEphemeral?: boolean;
   /**
    * Serves the tree from a sandbox INSTANCE, with no conversation involved —
    * the environment panel browsing an instance nobody is talking to.
@@ -220,9 +233,32 @@ const FilesSearchBar = memo<FilesSearchBarProps>(({ onClose, onDebouncedChange }
 
 FilesSearchBar.displayName = 'FilesSearchBar';
 
+const SandboxExpiredCloudAction = () => {
+  const { t } = useTranslation('chat');
+  const navigate = useWorkspaceAwareNavigate();
+  const activeAgentId = useAgentStore((s) => s.activeAgentId);
+
+  return (
+    <Button
+      icon={<Icon icon={CloudIcon} size={14} />}
+      variant={'primary'}
+      onClick={() =>
+        navigate(
+          activeAgentId
+            ? buildAgentProfileTabPath(activeAgentId, 'environment')
+            : '/settings/devices',
+        )
+      }
+    >
+      {t('workingPanel.files.sandbox.switchToCloud')}
+    </Button>
+  );
+};
+
 const Files = memo<FilesProps>(
-  ({ deviceId, sandboxInstanceId, sandboxTopicId, workingDirectory }) => {
+  ({ deviceId, sandboxEphemeral, sandboxInstanceId, sandboxTopicId, workingDirectory }) => {
     const { t } = useTranslation('chat');
+    const inRouter = useInRouterContext();
     // Nothing here runs on this machine's filesystem: a remote device and the
     // sandbox both answer over the network, and neither can be handed to Electron
     // to reveal in a file manager.
@@ -231,6 +267,7 @@ const Files = memo<FilesProps>(
       git: { data: gitFiles, error: gitError },
       project: { data, error, isLoading, isValidating },
     } = useFilesTreeSources(deviceId, workingDirectory, {
+      ephemeral: sandboxEphemeral,
       instanceId: sandboxInstanceId,
       topicId: sandboxTopicId,
     });
@@ -458,6 +495,7 @@ const Files = memo<FilesProps>(
       onClearDisplayFilter: clearDisplayFilter,
       onCollapseAll: handleCollapseAll,
       projectRoot,
+      sandboxEphemeral,
       sandboxInstanceId,
       sandboxTopicId,
       treeRef,
@@ -518,6 +556,30 @@ const Files = memo<FilesProps>(
 
     if (!data && isLoading) {
       return <SkeletonList compact className={stylex.props(styles.skeleton).className} rows={8} />;
+    }
+
+    // A temporary sandbox with no tree says why rather than showing an empty
+    // one: an empty tree after a recycle reads as "the agent wrote nothing".
+    if (data?.sandboxState) {
+      const expired = data.sandboxState === 'expired';
+      return (
+        <Center flex={1} height={'100%'} paddingBlock={24} paddingInline={16}>
+          <Empty
+            action={expired && inRouter ? <SandboxExpiredCloudAction /> : undefined}
+            icon={expired ? TimerOffIcon : BoxIcon}
+            description={t(
+              expired
+                ? 'workingPanel.files.sandbox.expiredDesc'
+                : 'workingPanel.files.sandbox.notStartedDesc',
+            )}
+            title={t(
+              expired
+                ? 'workingPanel.files.sandbox.expired'
+                : 'workingPanel.files.sandbox.notStarted',
+            )}
+          />
+        </Center>
+      );
     }
 
     return (
@@ -630,6 +692,12 @@ const Files = memo<FilesProps>(
         ) : showsPartialIndex ? (
           <div {...stylex.props(styles.truncated)}>
             {t('workingPanel.files.partialIndexNotice')}
+          </div>
+        ) : data?.truncated ? (
+          // The host stopped at its entry cap: what is past it cannot be
+          // found in this tree, so the tree must not read as complete.
+          <div {...stylex.props(styles.truncated)}>
+            {t('workingPanel.files.indexTruncatedNotice')}
           </div>
         ) : (
           truncatedCount > 0 && (

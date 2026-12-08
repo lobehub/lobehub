@@ -34,7 +34,13 @@ const User = memo<{ lite?: boolean }>(({ lite }) => {
   // OSS builds fall back to the user-level display.
   const activeIdentity = useActiveIdentity();
   const compact = use(NavPanelDensityContext) === 'compact';
-  const { headerAvatarSize, headerLabelFontSize, headerLabelWeight } = useNavItemMetrics();
+  const {
+    gap,
+    headerAvatarSize,
+    headerLabelFontSize,
+    headerLabelWeight,
+    headerPaddingInlineStart,
+  } = useNavItemMetrics();
   const displayAvatar = activeIdentity?.avatar ?? undefined;
   const displayName = activeIdentity?.name ?? (nickname || username);
 
@@ -45,14 +51,14 @@ const User = memo<{ lite?: boolean }>(({ lite }) => {
         horizontal
         align={'center'}
         className={stylex.props(styles.trigger).className}
-        gap={8}
+        gap={gap}
         paddingBlock={2}
         variant={'borderless'}
         style={{
           minWidth: 32,
           overflow: 'hidden',
           paddingInlineEnd: lite ? 2 : 8,
-          paddingInlineStart: 2,
+          paddingInlineStart: headerPaddingInlineStart,
         }}
       >
         <UserAvatar

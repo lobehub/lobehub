@@ -119,6 +119,12 @@ export interface ExecAgentThreadRunOptions {
   provider?: string;
   resumeParentOnComplete?: boolean;
   /**
+   * Wall-clock budget of a `callSubAgent` run. Past it the run wraps up with a
+   * summary of its progress, as at its step limit. Group members are stopped by
+   * their own watchdog instead.
+   */
+  timeLimitMs?: number;
+  /**
    * Approval policy for the spawned run. Isolated group members inherit the
    * supervisor's; unset keeps the headless default of async sub-agent runs.
    */
@@ -701,6 +707,7 @@ export const execAgentThreadRun = async (
       parentOperationId: recordedParentOperationId,
       prompt: instruction,
       provider: options.provider,
+      ...(options.timeLimitMs && { timeLimitMs: options.timeLimitMs }),
       trigger: inheritedTrigger,
       userInterventionConfig: options.userInterventionConfig ?? HEADLESS_INTERVENTION,
     });
@@ -792,6 +799,39 @@ export const execAgentThreadRun = async (
     // run whose channel would carry the child's progress, so it subscribes here.
     ...(result.token && { token: result.token }),
   };
+};
+
+/**
+ * Arm the fallback stop of a `callSubAgent` child that just started — the
+ * sub-agent counterpart of the isolated group member's
+ * `scheduleGroupMemberTimeout`, on the same delayed watchdog. At
+ * `params.timeout` the child wraps up on its own (`timeLimitMs` → a summary,
+ * as at its step limit). When it is still running a grace period later, the
+ * watchdog interrupts it and reports the timeout to the parent, whether the
+ * parent waits on it or runs it in the background.
+ *
+ * Nothing is armed when the call set no positive timeout (the `callSubAgent`
+ * runtime fills in its default; `callAgent` has none), when no run started, or
+ * when the instruction only steered a run that is already going — that run
+ * keeps the deadline it was started with.
+ */
+export const armSubAgentTimeout = async (
+  deps: Pick<SubAgentRunDeps, 'agentRuntimeService'>,
+  params: ExecVirtualSubAgentParams,
+  result: ExecSubAgentResult,
+): Promise<void> => {
+  const { parentMessageId, parentOperationId, timeout } = params;
+  if (!(typeof timeout === 'number' && timeout > 0)) return;
+  if (!result.success || result.steered || !result.operationId || !result.threadId) return;
+  if (!parentOperationId) return;
+
+  await deps.agentRuntimeService.scheduleSubAgentTimeout({
+    operationId: result.operationId,
+    parentOperationId,
+    threadId: result.threadId,
+    timeoutMs: timeout,
+    toolMessageId: parentMessageId,
+  });
 };
 
 /**
