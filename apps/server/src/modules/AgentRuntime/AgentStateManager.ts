@@ -370,10 +370,20 @@ export class AgentStateManager {
     const unconfirmed = [...parts.keys()].filter(
       (hash) => statePartCache.confirmedAt(hash) <= freshAfter,
     );
-    const renewed = await Promise.all(
-      unconfirmed.map((hash) => this.redis.expire(this.partKey(hash), this.DEFAULT_TTL)),
-    );
-    const unheld = new Set(unconfirmed.filter((_, index) => renewed[index] !== 1));
+    let unheld = new Set<string>();
+    if (unconfirmed.length) {
+      // One round trip for every renewal. A failed or missing reply counts as not held, so the
+      // part is uploaded in the save's MULTI.
+      const renewals = this.redis.pipeline();
+      for (const hash of unconfirmed) renewals.expire(this.partKey(hash), this.DEFAULT_TTL);
+      const renewed = await renewals.exec();
+      unheld = new Set(
+        unconfirmed.filter((_, index) => {
+          const [error, reply] = renewed?.[index] ?? [];
+          return error || reply !== 1;
+        }),
+      );
+    }
     return { parts, serialized: this.serializeStateForPersist(state, blob), unheld };
   }
 

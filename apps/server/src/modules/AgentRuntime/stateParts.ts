@@ -85,10 +85,14 @@ export const attachStateParts = (blob: LooseState, jsonByHash: Map<string, strin
   if (!marker) return;
   delete blob[PARTS_MARKER_KEY];
 
-  for (const [dotted, hash] of Object.entries(marker)) {
+  // Only the known paths are restored, so a marker key can never walk into an arbitrary property
+  // such as `__proto__`.
+  for (const path of PART_PATHS) {
+    const dotted = path.join('.');
+    const hash = marker[dotted];
+    if (hash === undefined) continue;
     const json = jsonByHash.get(hash);
     if (json === undefined) throw new Error(`Agent state part ${dotted} (${hash}) is missing`);
-    const path = dotted.split('.');
     let parent = blob;
     for (const segment of path.slice(0, -1)) {
       parent[segment] ??= {};
