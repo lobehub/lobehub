@@ -127,7 +127,7 @@ app.put(
       WEBHOOK_BODY,
       'A missed wake loses nothing: the run waits in the inbox, and the next read of `/runs` returns every open run. Servers that do not push answer 501.',
     ].join('\n\n'),
-    errors: [400, 422, 501],
+    errors: [400, 422],
     operationId: 'agent.setInboxWebhook',
     summary: 'Register the webhook',
     tags: ['agent-inbox'],
