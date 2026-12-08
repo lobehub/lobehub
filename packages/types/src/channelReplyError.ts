@@ -20,6 +20,8 @@ export type ChannelReplyErrorAction = 'request_access' | 'resume' | 'retry' | 's
  * - `dispatch`: the run could not be submitted at all.
  * - `network`: the run lost its network connection mid-reply.
  * - `no_reply`: the run ended normally but wrote no reply.
+ * - `plan_required`: the plan does not include the Agent's LobeHub model; upgrading lifts it
+ *   (see `planRequirement`).
  * - `quota_credit`: the CLI's subscription is out of credits.
  * - `quota_usage`: the CLI's plan window is spent; it reopens by itself.
  * - `share_attachment_too_large`: a visitor's message carried more or larger files than a share
@@ -42,6 +44,7 @@ export const CHANNEL_REPLY_FAILURE_KINDS = [
   'generic',
   'network',
   'no_reply',
+  'plan_required',
   'quota_credit',
   'quota_usage',
   'share_attachment_too_large',
@@ -84,6 +87,17 @@ export interface ChannelReplyErrorDetail {
 }
 
 /**
+ * What a `plan_required` failure needs: the model's tier and the plan that refused it, from the
+ * model plan gate's 403. Never on a shared Agent's card, whose plan is its owner's.
+ */
+export interface ChannelReplyPlanRequirement {
+  /** The plan that refused the model (`free`, `workspace-free`, `plus`, ...), when the gate named it. */
+  currentPlan?: string;
+  /** The model's LobeHub tier: `standard`, `pro` or `ultra`. */
+  modelTier: string;
+}
+
+/**
  * `metadata.replyError` of an Agent's message that stands in its reply slot (the request and the
  * Agent member) after the reply ended for a system reason. One per slot: a repeated failure
  * updates it (`attempts`), and the reply a later resume or retry publishes replaces it in place,
@@ -110,6 +124,8 @@ export interface ChannelReplyError {
   occurredAt: string;
   /** The failed run; a repeated report of the same run changes nothing. */
   operationId?: string | null;
+  /** What the plan lacks, on a `plan_required` card only. */
+  planRequirement?: ChannelReplyPlanRequirement;
   /** One sentence explaining what happened, in the requester's language. */
   summary: string;
 }
