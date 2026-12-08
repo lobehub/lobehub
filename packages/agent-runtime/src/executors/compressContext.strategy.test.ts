@@ -294,4 +294,22 @@ describe('compressContext summary strategy', () => {
     expect(llmStream).toHaveBeenCalledTimes(1);
     expect(completeEvent(result.events).strategy).toBe('cold_cheap_model');
   });
+
+  it('keeps the transport as the receiver of its prefix stream method', async () => {
+    // The server transport is a class whose method reads `this`; a detached call
+    // used to throw and silently drop every warm attempt to the cold path.
+    class ClassTransport {
+      private readonly summary = 'class summary';
+      stream = llmStream;
+      async streamWithContext() {
+        return { content: this.summary };
+      }
+    }
+    host.transports.llm = new ClassTransport();
+    const result = await compressContext(host)(warmInstruction(), createState());
+
+    expect(llmStream).not.toHaveBeenCalled();
+    expect(completeEvent(result.events)).toMatchObject({ strategy: 'warm_prefix' });
+    expect(completeEvent(result.events).fallbackFrom).toBeUndefined();
+  });
 });

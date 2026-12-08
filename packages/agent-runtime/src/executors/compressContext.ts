@@ -93,8 +93,6 @@ async function* summaryAttempts({
 }): AsyncGenerator<SummaryAttempt> {
   const { compression, context: contextBuilder, llm, messages: messageTransport } = host.transports;
   const { prefix } = payload;
-  const streamWithContext = llm?.streamWithContext;
-  const buildPrefixInstruction = compression?.buildPrefixInstruction;
   // The rebuilt request keeps the run's `tool_choice`; a forced choice makes the
   // model answer with a tool call instead of the summary text.
   const forcesToolCall = state.toolChoice === 'required' || typeof state.toolChoice === 'object';
@@ -104,9 +102,16 @@ async function* summaryAttempts({
     !forcesToolCall &&
     prefix &&
     contextBuilder &&
-    streamWithContext &&
-    buildPrefixInstruction
+    llm?.streamWithContext &&
+    compression?.buildPrefixInstruction
   ) {
+    // Bound: it is a class method on the server (`ServerLLMTransport` reads
+    // `this`), so a detached reference would lose its receiver.
+    const streamWithContext = llm.streamWithContext.bind(llm);
+    const prefixInstruction = compression.buildPrefixInstruction({
+      hasPreservedUserMessage: preservedUserMessage,
+      keptRecentMessageCount,
+    });
     yield {
       model: prefix.model,
       provider: prefix.provider,
@@ -133,15 +138,7 @@ async function* summaryAttempts({
 
         return streamWithContext(
           {
-            appendMessages: [
-              {
-                content: buildPrefixInstruction({
-                  hasPreservedUserMessage: preservedUserMessage,
-                  keptRecentMessageCount,
-                }),
-                role: 'user',
-              },
-            ],
+            appendMessages: [{ content: prefixInstruction, role: 'user' }],
             context,
             model: prefix.model,
             provider: prefix.provider,
