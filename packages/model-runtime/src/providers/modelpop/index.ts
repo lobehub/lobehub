@@ -1,4 +1,4 @@
-import { ModelProvider } from 'model-bank';
+import { ModelProvider, modelpop as modelpopModels } from 'model-bank';
 
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
@@ -10,6 +10,8 @@ export interface ModelPopModelCard {
   id: string;
 }
 
+const modelPopById = new Map(modelpopModels.map((card) => [card.id.toLowerCase(), card]));
+
 export const params = {
   baseURL: 'https://modelpop.dev/v1',
   chatCompletion: {
@@ -17,7 +19,7 @@ export const params = {
       let errorResponse: Response | undefined;
       if (error instanceof Response) {
         errorResponse = error;
-      } else if ('status' in (error as any)) {
+      } else if (error && typeof error === 'object' && 'status' in error) {
         errorResponse = error as Response;
       }
       if (errorResponse && errorResponse.status === 401) {
@@ -27,9 +29,8 @@ export const params = {
         };
       }
 
-      return {
-        error,
-      };
+      // Fall through to mapOpenAICompatibleError for all other HTTP statuses and OpenAI error codes.
+      return undefined;
     },
   },
   debug: {
@@ -41,9 +42,29 @@ export const params = {
   },
   models: async ({ client }) => {
     const modelsPage = (await client.models.list()) as any;
-    const modelList: ModelPopModelCard[] = modelsPage.data;
+    const modelList: ModelPopModelCard[] = modelsPage?.data || [];
 
-    return processMultiProviderModelList(modelList, 'modelpop');
+    // Prefer ModelPop's built-in card metadata (contextWindowTokens, maxOutput, pricing, abilities)
+    // before falling back to upstream-provider heuristics inside processMultiProviderModelList.
+    const enrichedModels = modelList.map((model) => {
+      const localCard = modelPopById.get(model.id.toLowerCase());
+      if (!localCard) return model;
+
+      return {
+        ...model,
+        contextWindowTokens: localCard.contextWindowTokens,
+        displayName: localCard.displayName,
+        enabled: localCard.enabled,
+        functionCall: localCard.abilities?.functionCall,
+        maxOutput: localCard.maxOutput,
+        pricing: localCard.pricing,
+        reasoning: localCard.abilities?.reasoning,
+        type: localCard.type,
+        vision: localCard.abilities?.vision,
+      };
+    });
+
+    return processMultiProviderModelList(enrichedModels, 'modelpop');
   },
   provider: ModelProvider.ModelPop,
 } satisfies OpenAICompatibleFactoryOptions;
