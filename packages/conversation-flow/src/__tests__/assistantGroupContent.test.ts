@@ -472,6 +472,30 @@ describe('splitAssistantGroupFinalAnswer', () => {
       }),
     ).toBe(longAnswer);
   });
+
+  it('keeps a short latest answer when no tool projection separates it from an earlier answer', () => {
+    const children = [
+      block('b1', 'The deployment is safe. All checks passed.'),
+      block('b2', 'Correction: do not deploy.'),
+    ];
+
+    const { segments } = partitionAssistantGroupBlocks(children, { isGenerating: false });
+    const { finalSegments } = splitAssistantGroupFinalAnswer(segments);
+
+    expect(
+      finalSegments.map((segment) => (segment.kind === 'answer' ? segment.block.id : segment.kind)),
+    ).toEqual(['b1', 'b2']);
+    expect(
+      resolveAssistantGroupFinalContent({
+        children,
+        content: '',
+        createdAt: 0,
+        id: 'assistant-group',
+        role: 'assistantGroup',
+        updatedAt: 0,
+      }),
+    ).toBe('Correction: do not deploy.');
+  });
 });
 
 describe('resolveAssistantGroupFinalContent', () => {

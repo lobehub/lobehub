@@ -435,6 +435,64 @@ const resolveLatestAnswerContent = (segments: AssistantGroupSegment[]): string |
   return fallback;
 };
 
+const isAnswerSegment = (
+  segment: AssistantGroupSegment | undefined,
+): segment is AssistantGroupAnswerSegment => segment?.kind === 'answer';
+
+/**
+ * Pick the authored text that represents a final-answer run.
+ *
+ * Walk the full segment list backwards and only consider answers that belong to the final run.
+ * The latest such answer wins, except for one case: a short status-like tail that follows the
+ * same-block tool projection of an earlier substantive answer. That earlier answer was pulled
+ * into the final run by splitAssistantGroupFinalAnswer, so it stays the representative text.
+ * Two adjacent answer segments (no tool projection between them) keep the latest one, so a short
+ * correction after a longer answer is not replaced by the contradicted earlier text.
+ */
+const resolveFinalRunAnswerContent = (
+  segments: AssistantGroupSegment[],
+  finalSegments: AssistantGroupSegment[],
+): string | undefined => {
+  const finalBlocks = new Set(
+    finalSegments.filter(isAnswerSegment).map((segment) => segment.block.id),
+  );
+  let latest: string | undefined;
+  let bridgedToolProjection = false;
+
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const segment = segments[index];
+
+    if (segment?.kind === 'workflow') {
+      const previous = segments[index - 1];
+      if (
+        latest !== undefined &&
+        isAnswerSegment(previous) &&
+        workflowProjectsAnswer(segment, previous)
+      ) {
+        bridgedToolProjection = true;
+      }
+      continue;
+    }
+
+    if (!isAnswerSegment(segment) || !finalBlocks.has(segment.block.id)) continue;
+
+    const content = normalizeAuthoredContent(segment.block.content);
+    if (!content) continue;
+
+    if (latest === undefined) {
+      if (!isAssistantGroupStatusText(content)) return content;
+      latest = content;
+      bridgedToolProjection = false;
+      continue;
+    }
+
+    if (bridgedToolProjection && !isAssistantGroupStatusText(content)) return content;
+    bridgedToolProjection = false;
+  }
+
+  return latest;
+};
+
 const resolveSegmentedAuthoredContent = (
   blocks?: AssistantContentBlock[],
 ): AssistantGroupAuthoredContent => {
@@ -445,7 +503,7 @@ const resolveSegmentedAuthoredContent = (
 
   return {
     answer: resolveLatestAnswerContent(segments),
-    finalAnswer: resolveLatestAnswerContent(finalSegments),
+    finalAnswer: resolveFinalRunAnswerContent(segments, finalSegments),
   };
 };
 
