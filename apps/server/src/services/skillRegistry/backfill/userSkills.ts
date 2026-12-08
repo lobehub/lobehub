@@ -11,12 +11,18 @@ import type { SkillResourceMeta } from '@lobechat/types';
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
 import { sha256 } from 'js-sha256';
+import pMap from 'p-map';
 
 import {
   AgentSkillRegistryModel,
   type ImportedVersionInput,
 } from '@/database/models/agentSkillRegistry';
-import { UserSkillModel, type UserSkillVersion } from '@/database/models/userSkill';
+import { FileModel } from '@/database/models/file';
+import {
+  type UserSkillFile,
+  UserSkillModel,
+  type UserSkillVersion,
+} from '@/database/models/userSkill';
 
 import { validateSkillName } from '../../skillManagement/frontmatter';
 import { packSkillArchive } from '../../userSkill/archive';
@@ -42,17 +48,59 @@ interface Owner {
   workspaceId?: string;
 }
 
-/** A version's package: its `SKILL.md`, the files beside it, and its zip in storage. */
+/** Bundle files read from storage a few at a time. */
+const STORAGE_READ_CONCURRENCY = 5;
+
+/**
+ * A bundle's current files (`skills/file`, and `skills/script` from before
+ * it) by path: text from the document, a binary file's bytes from its `files`
+ * row.
+ */
+const readBundleFiles = async (
+  owner: Owner,
+  bundleFiles: UserSkillFile[],
+): Promise<Map<string, Buffer>> => {
+  const binaryIds = bundleFiles.flatMap((file) => (file.fileId ? [file.fileId] : []));
+  const stored = binaryIds.length
+    ? await new FileModel(owner.db, owner.userId, owner.workspaceId).findByIds(binaryIds)
+    : [];
+  const entries = await pMap(
+    bundleFiles,
+    async (file): Promise<[string, Buffer]> => {
+      if (!file.fileId) return [file.path, Buffer.from(file.content)];
+      const row = stored.find((item) => item.id === file.fileId);
+      if (!row) throw new Error(`Skill file ${file.path} names a file that is not there`);
+      return [file.path, Buffer.from(await skillStorage.read(owner, row.url))];
+    },
+    { concurrency: STORAGE_READ_CONCURRENCY },
+  );
+  return new Map(entries);
+};
+
+/**
+ * A version's package: its `SKILL.md`, the files beside it, and its zip in
+ * storage.
+ *
+ * A version from before archives recorded its `SKILL.md` alone. For the
+ * latest one, `bundleFiles` (the bundle's current files, what the library
+ * serves for it today) are packaged with it, so the migrated skill keeps its
+ * scripts and references. An older one stays `SKILL.md` only: which files it
+ * had then was never recorded.
+ */
 const loadPackage = async (
   owner: Owner,
   version: Pick<UserSkillVersion, 'archive' | 'content'>,
+  bundleFiles?: UserSkillFile[],
 ): Promise<{ files: Map<string, Buffer>; skillMd: string; zipHash: string }> => {
   if (!version.archive) {
-    // From before archives: `SKILL.md` alone, packaged now.
     const skillMd = version.content ?? '';
-    const { bytes, hash } = packSkillArchive(skillMd, []);
+    const files = bundleFiles?.length ? await readBundleFiles(owner, bundleFiles) : new Map();
+    const { bytes, hash } = packSkillArchive(
+      skillMd,
+      [...files].map(([path, data]) => ({ data, path })),
+    );
     await skillRegistryStorage.storeZip(owner, hash, bytes);
-    return { files: new Map(), skillMd, zipHash: hash };
+    return { files, skillMd, zipHash: hash };
   }
 
   const bytes = await skillStorage.read(owner, version.archive.url);
@@ -165,19 +213,18 @@ export const backfillUserSkills = async (
         }
 
         const listed = await legacy.listVersions(bundle.id);
+        const latestListed = listed.at(-1);
+        // The bundle as the library serves it now: needed when the latest
+        // version has no archive of its own to carry its files.
+        const current =
+          latestListed?.archive === undefined ? await legacy.findById(bundle.id) : undefined;
         // A skill always has a version; one without falls back to its current content.
         const versions: Pick<
           UserSkillVersion,
           'archive' | 'content' | 'createdAt' | 'note' | 'origin' | 'version'
         >[] = listed.length
           ? listed
-          : [
-              {
-                content: (await legacy.findById(bundle.id))?.content ?? '',
-                createdAt: bundle.createdAt,
-                version: 1,
-              },
-            ];
+          : [{ content: current?.content ?? '', createdAt: bundle.createdAt, version: 1 }];
         // Numbers are kept unless the legacy metadata lost them.
         const renumber = versions.some((v) => !Number.isInteger(v.version) || v.version < 1);
 
@@ -189,7 +236,12 @@ export const backfillUserSkills = async (
 
         const imported: ImportedVersionInput[] = [];
         for (const [i, version] of versions.entries()) {
-          const { files, skillMd, zipHash } = await loadPackage(owner, version);
+          const isLatest = i === versions.length - 1;
+          const { files, skillMd, zipHash } = await loadPackage(
+            owner,
+            version,
+            isLatest ? current?.files : undefined,
+          );
           const { body, data } = splitSkillMd(skillMd);
           const description =
             toSingleLine(data.description) ||
