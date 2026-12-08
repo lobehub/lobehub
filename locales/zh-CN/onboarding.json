@@ -151,5 +151,8 @@
   "username.placeholder": "输入你的称呼…",
   "username.title": "对了，我该如何称呼你？",
   "username.title2": "让我们先认识一下",
-  "username.title3": "以后就能更流畅地交流了"
+  "username.title3": "以后就能更流畅地交流了",
+  "workspaceCreate.provisioning.desc": "已收到付款，通常只需要几秒钟。",
+  "workspaceCreate.provisioning.title": "正在开通你的 Workspace…",
+  "workspaceCreate.skip": "先跳过"
 }

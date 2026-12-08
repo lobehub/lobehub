@@ -151,5 +151,8 @@
   "username.placeholder": "Enter your name...",
   "username.title": "By the way, what should I call you?",
   "username.title2": "Let’s get to know each other first!",
-  "username.title3": "That way, we can chat more naturally from now on~"
+  "username.title3": "That way, we can chat more naturally from now on~",
+  "workspaceCreate.provisioning.desc": "Payment received. This usually takes a few seconds.",
+  "workspaceCreate.provisioning.title": "Setting up your workspace…",
+  "workspaceCreate.skip": "Skip for now"
 }
