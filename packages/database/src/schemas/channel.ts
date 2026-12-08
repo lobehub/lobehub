@@ -28,7 +28,7 @@ import type {
   ChannelThreadStatus,
   ChannelVisibility,
 } from '@lobechat/types';
-import { sql } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn, PgTableExtraConfigValue } from 'drizzle-orm/pg-core';
 import {
   bigint,
@@ -515,6 +515,8 @@ export const channelMessages = pgTable(
     uniqueIndex('channel_messages_sequence_unique').on(t.channelId, t.sequence),
     uniqueIndex('channel_messages_request_key_unique').on(t.channelId, t.requestKey),
     index('channel_messages_thread_sequence_idx').on(t.channelId, t.threadId, t.sequence),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('channel_messages_agent_id_idx').on(t.agentId).where(isNotNull(t.agentId)),
     /** Latest request per branch, without scanning Agent replies. */
     index('channel_messages_request_sequence_idx')
       .on(t.channelId, t.threadId, t.sequence)

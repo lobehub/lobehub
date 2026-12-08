@@ -1,6 +1,7 @@
 import {
   TRASH_EMPTY_BATCH_SIZE,
   TRASH_PURGE_BATCH_SIZE,
+  TRASH_PURGE_TIME_BUDGET_MS,
   TRASH_RETENTION_MS,
 } from '@lobechat/const';
 import type {
@@ -370,9 +371,29 @@ export class TrashService {
    * bin; it does not stop the others.
    */
   purge = async (itemIds: string[]): Promise<TrashPurgeOutcome> => {
+    const { blocked, purged } = await this.purgeByIds(itemIds);
+    return { blocked, purged };
+  };
+
+  /**
+   * {@link purge}, starting no further root once `deadline` (epoch ms) has
+   * passed and this call has purged at least one. A call that stops early has
+   * therefore always made progress, and a blocked root, however long it took,
+   * cannot end the call before the roots behind it are tried: the client stops
+   * on `hasMore: false`, and the blocked root comes first again next time.
+   * `stopped` says roots were left unattempted.
+   */
+  private purgeByIds = async (
+    itemIds: string[],
+    deadline?: number,
+  ): Promise<TrashPurgeOutcome & { stopped: boolean }> => {
     const roots = (await this.trashModel.findByIds(itemIds)).filter((row) => !row.rootId);
-    const outcome: TrashPurgeOutcome = { blocked: [], purged: 0 };
+    const outcome = { blocked: [] as string[], purged: 0, stopped: false };
     for (const root of roots) {
+      if (deadline !== undefined && outcome.purged > 0 && Date.now() >= deadline) {
+        outcome.stopped = true;
+        break;
+      }
       if (!hasTrashHandler(root.resourceType)) {
         outcome.blocked.push(root.id);
         continue;
@@ -406,18 +427,22 @@ export class TrashService {
      */
     filter?: TrashRootFilter,
   ): Promise<{ blocked: number; hasMore: boolean; purged: number }> => {
+    const deadline = Date.now() + TRASH_PURGE_TIME_BUDGET_MS;
     const ids = await this.trashModel.listAllRootIds({
       ...filter,
       limit: TRASH_EMPTY_BATCH_SIZE + 1,
       resourceTypes: handledTrashTypes(),
     });
-    const { blocked, purged } = await this.purge(ids.slice(0, TRASH_EMPTY_BATCH_SIZE));
+    const { blocked, purged, stopped } = await this.purgeByIds(
+      ids.slice(0, TRASH_EMPTY_BATCH_SIZE),
+      deadline,
+    );
     // `purged === 0` with rows left means nothing in reach could be purged;
     // stop instead of letting the client spin. Blocked roots stay listed, so a
     // later batch sees them again and only counts what it actually removed.
     return {
       blocked: blocked.length,
-      hasMore: ids.length > TRASH_EMPTY_BATCH_SIZE && purged > 0,
+      hasMore: (stopped || ids.length > TRASH_EMPTY_BATCH_SIZE) && purged > 0,
       purged,
     };
   };
@@ -463,6 +488,7 @@ export class TrashService {
     db: LobeChatDatabase,
     options?: { limit?: number; now?: Date },
   ): Promise<TrashSweepOutcome> => {
+    const deadline = Date.now() + TRASH_PURGE_TIME_BUDGET_MS;
     const outcome: TrashSweepOutcome = { failed: 0, pruned: 0, purged: 0 };
     const limit = options?.limit ?? TRASH_PURGE_BATCH_SIZE;
     const roots = await TrashModel.listExpiredRoots(db, {
@@ -472,6 +498,10 @@ export class TrashService {
     });
 
     for (const root of roots) {
+      // Once this tick has purged one, the rest stays expired and comes first
+      // on the next tick. Failed roots don't count: a slow one at the head
+      // would otherwise end every tick before the roots behind it.
+      if (outcome.purged > 0 && Date.now() >= deadline) break;
       const service = new TrashService(db, root.userId, root.workspaceId ?? undefined);
       try {
         await service.purgeRoot(root);
@@ -487,7 +517,11 @@ export class TrashService {
       deletedBefore: new Date(now.getTime() - TRASH_RETENTION_MS),
       limit,
     });
+    // Same budget, but at least one document per tick: a backlog of expired
+    // roots above that spends it every tick must not keep these waiting forever.
+    let documentsErased = 0;
     for (const document of expiredDocuments) {
+      if (documentsErased > 0 && Date.now() >= deadline) break;
       const vfs = new AgentDocumentVfsService(
         db,
         document.userId,
@@ -495,6 +529,7 @@ export class TrashService {
       );
       try {
         await vfs.deletePermanently(document.id, { agentId: document.agentId });
+        documentsErased += 1;
         outcome.purged += 1;
       } catch (error) {
         // Already erased with a trashed folder earlier in this batch, or restored meanwhile.
