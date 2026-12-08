@@ -372,6 +372,10 @@ export default {
   'agentOwnedSkill.promote.content':
     '“{{name}}” moves into your skill library. This agent keeps using it, and other agents can enable it too.',
   'agentOwnedSkill.promote.error': "Couldn't add the skill to the library. Try again.",
+  'agentOwnedSkill.promote.forbidden':
+    "Only the agent's creator or a workspace owner can add its skills to the library.",
+  'agentOwnedSkill.promote.nameTaken':
+    'The library already has a skill with this name. Rename one of them and try again.',
   'agentOwnedSkill.promote.success': '“{{name}}” is now in your skill library',
   'agentOwnedSkill.promote.title': 'Add “{{name}}” to the library?',
   'agentOwnedSkill.promote.visibility.label': 'Who can see it',

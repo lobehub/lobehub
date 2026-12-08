@@ -77,8 +77,13 @@ const handleSkillImportError = (error: unknown): never => {
 
 const skillRegistryErrorToTRPCCode = (
   code: SkillRegistryError['code'],
-): 'BAD_REQUEST' | 'CONFLICT' | 'NOT_FOUND' => {
+): 'BAD_REQUEST' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND' => {
   switch (code) {
+    // In a workspace, only the agent's creator or a workspace owner may
+    // change (or promote) the agent's own skills.
+    case 'FORBIDDEN': {
+      return 'FORBIDDEN';
+    }
     case 'AGENT_NOT_FOUND':
     case 'NOT_FOUND': {
       return 'NOT_FOUND';
@@ -91,11 +96,6 @@ const skillRegistryErrorToTRPCCode = (
       return 'BAD_REQUEST';
     }
   }
-};
-
-const isUniqueViolation = (error: unknown) => {
-  const e = error as { cause?: { code?: string }; code?: string } | undefined;
-  return e?.code === '23505' || e?.cause?.code === '23505';
 };
 
 const handleSkillRegistryError = (error: unknown): never => {
@@ -200,7 +200,9 @@ const skillWriteProcedure = skillProcedure
   });
 
 // An agent's own skills (`owner_agent_id` set) live in the registry, outside
-// the library the procedures above read.
+// the library the procedures above read. The RBAC gate on writes only admits
+// the role; SkillRegistryService additionally requires the caller to manage
+// the agent itself (its creator or a workspace owner) and throws FORBIDDEN.
 const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
   return opts.next({
@@ -351,13 +353,8 @@ export const agentSkillsRouter = router({
         );
         return { id: skill.id, identifier: skill.identifier, name: skill.name };
       } catch (error) {
-        // The library already holds a skill with this name.
-        if (isUniqueViolation(error))
-          throw new TRPCError({
-            cause: error,
-            code: 'CONFLICT',
-            message: 'A skill with this name is already in the library.',
-          });
+        // A library name clash arrives as NAME_TAKEN (CONFLICT); another
+        // member's agent as FORBIDDEN.
         return handleSkillRegistryError(error);
       }
     }),

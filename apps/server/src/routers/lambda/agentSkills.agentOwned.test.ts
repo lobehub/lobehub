@@ -217,12 +217,25 @@ describe('agentSkills.promoteAgentOwned', () => {
 
   it('reports a library name clash as CONFLICT', async () => {
     mocks.promoteAgentSkill.mockRejectedValue(
-      Object.assign(new Error('duplicate key'), { cause: { code: '23505' } }),
+      new SkillRegistryError('NAME_TAKEN', 'The library already has a skill named "x".'),
     );
 
     await expect(
       caller().promoteAgentOwned({ agentId: 'agent-1', id: 'skill-1', visibility: 'private' }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it("refuses a member promoting another member's agent skill", async () => {
+    const message = "Only the agent's creator or a workspace owner can change this agent's skills.";
+    mocks.promoteAgentSkill.mockRejectedValue(new SkillRegistryError('FORBIDDEN', message));
+
+    await expect(
+      caller({ workspaceRole: 'member' }).promoteAgentOwned({
+        agentId: 'agent-of-other-member',
+        id: 'skill-1',
+        visibility: 'private',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', message });
   });
 
   it('maps a skill the agent does not own to NOT_FOUND', async () => {

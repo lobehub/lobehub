@@ -7,6 +7,9 @@ import { useTranslation } from 'react-i18next';
 
 import { agentOwnedSkillActions } from '@/store/agentOwnedSkill';
 
+/** TRPC error code of a failed promote, when the server sent one. */
+const errorCode = (error: unknown) => (error as { data?: { code?: string } })?.data?.code;
+
 export interface PromoteAgentOwnedSkillContentProps {
   agentId: string;
   /** Workspace mode asks who may see the skill; personal mode stores it private. */
@@ -22,6 +25,8 @@ const PromoteAgentOwnedSkillContent = memo<PromoteAgentOwnedSkillContentProps>(
     const [visibility, setVisibility] = useState<SkillVisibility>('private');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string>();
+    // The server refused this user on this agent: retrying cannot succeed.
+    const [forbidden, setForbidden] = useState(false);
 
     const handlePromote = async () => {
       setLoading(true);
@@ -36,7 +41,15 @@ const PromoteAgentOwnedSkillContent = memo<PromoteAgentOwnedSkillContentProps>(
         close();
       } catch (e) {
         // Keep the dialog open so the choice can be retried as-is.
-        setError(e instanceof Error ? e.message : t('agentOwnedSkill.promote.error'));
+        const code = errorCode(e);
+        if (code === 'FORBIDDEN') {
+          setForbidden(true);
+          setError(t('agentOwnedSkill.promote.forbidden'));
+        } else if (code === 'CONFLICT') {
+          setError(t('agentOwnedSkill.promote.nameTaken'));
+        } else {
+          setError(e instanceof Error ? e.message : t('agentOwnedSkill.promote.error'));
+        }
       } finally {
         setLoading(false);
       }
@@ -72,7 +85,12 @@ const PromoteAgentOwnedSkillContent = memo<PromoteAgentOwnedSkillContentProps>(
           <Button disabled={loading} onClick={close}>
             {t('cancel', { ns: 'common' })}
           </Button>
-          <Button loading={loading} variant={'primary'} onClick={handlePromote}>
+          <Button
+            disabled={forbidden}
+            loading={loading}
+            variant={'primary'}
+            onClick={handlePromote}
+          >
             {t('agentOwnedSkill.promote.action')}
           </Button>
         </Flexbox>
