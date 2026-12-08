@@ -337,14 +337,20 @@ export class ArtboardService {
 
   /**
    * Record screenshots already written under ARTBOARD_SNAPSHOT_DIR. Each is fingerprinted with
-   * the current version of its page and of the same-artboard files the page loads, so any later
-   * change to one of them marks it stale.
+   * the version of its page and of the same-artboard files the page loads, so any later change to
+   * one of them marks it stale. With `versions` (read before capture) a file is fingerprinted at
+   * the version the browser loaded, so one written in between already shows as stale.
    */
-  async recordSnapshots(id: string, records: ArtboardSnapshotRecordInput[]) {
+  async recordSnapshots(
+    id: string,
+    records: ArtboardSnapshotRecordInput[],
+    versions?: Record<string, string>,
+  ) {
     await this.require(id);
     const hashes = new Map((await this.files.list(id)).map((file) => [file.path, file.hash]));
     const entries: Record<string, ArtboardSnapshotEntry> = {};
     const takenAt = new Date().toISOString();
+    const versionOf = (path: string) => (versions ? versions[path] : hashes.get(path)) ?? '';
     const textOf = async (path: string) => {
       try {
         return (await this.files.read(id, path)).content;
@@ -366,15 +372,23 @@ export class ArtboardService {
           `Artboard "${id}" has no page "${record.source}".`,
         );
       const deps = new Set(extractArtboardHtmlRefs(record.source, html));
-      // Stylesheets pull in their own images and fonts; follow them one level.
-      for (const dep of Array.from(deps))
-        if (dep.endsWith('.css') && hashes.has(dep)) {
-          const css = await textOf(dep);
-          if (css) for (const nested of extractArtboardCssRefs(dep, css)) deps.add(nested);
+      // Stylesheets pull in their own images, fonts and further stylesheets: follow every
+      // @import chain, each stylesheet once.
+      const queue = [...deps].filter((dep) => dep.endsWith('.css'));
+      const visited = new Set<string>();
+      while (queue.length) {
+        const sheet = queue.shift()!;
+        if (visited.has(sheet) || !hashes.has(sheet)) continue;
+        visited.add(sheet);
+        const css = await textOf(sheet);
+        if (!css) continue;
+        for (const nested of extractArtboardCssRefs(sheet, css)) {
+          deps.add(nested);
+          if (nested.endsWith('.css') && !visited.has(nested)) queue.push(nested);
         }
-      const fingerprint: Record<string, string> = { [record.source]: hashes.get(record.source)! };
-      for (const dep of deps)
-        if (!isArtboardSnapshotPath(dep)) fingerprint[dep] = hashes.get(dep) ?? '';
+      }
+      const fingerprint: Record<string, string> = { [record.source]: versionOf(record.source) };
+      for (const dep of deps) if (!isArtboardSnapshotPath(dep)) fingerprint[dep] = versionOf(dep);
       entries[artboardSnapshotKey(record.source, record.w, record.vh)] = {
         dynamic: record.dynamic,
         fingerprint,

@@ -11,6 +11,7 @@ import {
   artboardSnapshotPath,
   type ArtboardSnapshotRecordInput,
   isArtboardHtmlPath,
+  isArtboardSnapshotPath,
 } from '@lobechat/types';
 import WebSocket from 'ws';
 
@@ -376,7 +377,11 @@ export interface ArtboardSnapshotApi extends ArtboardFilesApi {
     }>;
   };
   recordSnapshots: {
-    mutate: (input: { id: string; snapshots: ArtboardSnapshotRecordInput[] }) => Promise<unknown>;
+    mutate: (input: {
+      id: string;
+      snapshots: ArtboardSnapshotRecordInput[];
+      versions?: Record<string, string>;
+    }) => Promise<unknown>;
   };
 }
 
@@ -470,6 +475,13 @@ export const snapshotArtboard = async (
     browser = await (options.browser ?? defaultBrowser)();
     if (!browser) return { ...result, skipped: 'no-browser' };
 
+    // Versions as of before the pages load: a file written meanwhile then leaves its screenshot
+    // stale instead of fingerprinted as fresh.
+    const versions = Object.fromEntries(
+      (await api.listFiles.query({ id }))
+        .filter((file) => !isArtboardSnapshotPath(file.path))
+        .map((file) => [file.path, file.hash]),
+    );
     const base = new URL(fileBaseUrl, options.serverUrl).toString();
     const shots: { capture: PageCapture; path: string; target: SnapshotTarget }[] = [];
     for (const target of targets) {
@@ -497,6 +509,7 @@ export const snapshotArtboard = async (
     );
     await api.recordSnapshots.mutate({
       id,
+      versions,
       snapshots: shots.map(({ capture, path: snapshotPath, target }) => ({
         dynamic: capture.dynamic,
         h: capture.h,
