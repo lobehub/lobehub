@@ -36,7 +36,7 @@ import {
   RefreshCw,
   TerminalIcon,
 } from 'lucide-react';
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -447,6 +447,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
     const [syncHistory, setSyncHistory] = useState(true);
+    const [, bumpSyncResults] = useReducer((n: number) => n + 1, 0);
     const [creating, setCreating] = useState(false);
     const [createError, setCreateError] = useState<string | undefined>();
     const [done, setDone] = useState<CreatedAgent[] | null>(null);
@@ -654,13 +655,13 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             }),
           );
           await refreshAgentList();
-          // Pull the CLI's earlier local sessions in as topics. Only this computer's
-          // transcripts are readable (Desktop), and a failed sync must not undo the
-          // connection that already succeeded.
           if (workspaceOverrideDeviceId) {
             await persistWorkspaceDeviceOverrides(created, workspaceOverrideDeviceId);
           }
-          if (canSyncHistory && syncHistory) await syncCreatedAgentsHistory(created, refreshTopic);
+          // Background import of earlier local sessions: a long backlog never blocks the new agent.
+          if (canSyncHistory && syncHistory) {
+            void syncCreatedAgentsHistory(created, refreshTopic).then(bumpSyncResults);
+          }
           if (draft) return draft.onCreated(created[0].agentId, target.kind);
           setDone(created);
           onTitleChange?.(
@@ -690,6 +691,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
         refreshTopic,
         storeCreateAgent,
         syncHistory,
+        bumpSyncResults,
         t,
         target,
         targetLabel,
