@@ -2,18 +2,29 @@
 
 import { lazy, Suspense, useEffect } from 'react';
 
+import { useArtboard } from '@/features/Artboard/data/useArtboard';
 import { artboardActions } from '@/features/Artboard/store';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 
+import PortalHeader from '../components/Header';
 import type { PortalImpl } from '../type';
 
 // The board brings its canvas, comments and verify panels: load it only when a
 // board is actually opened here.
 const BoardView = lazy(() => import('@/features/Artboard/Board'));
 
-/** The board draws its own header (title, modes, share, close). */
-const Header = () => null;
+/**
+ * The board draws its own header (title, modes, share, close) once it has
+ * loaded. Until then — and when it never loads (deleted, no access, a failed
+ * read) — the portal's own header keeps the panel closable.
+ */
+const Header = ({ onClose }: { onClose?: () => void }) => {
+  const artboardId = useChatStore(chatPortalSelectors.artboardId);
+  const { data } = useArtboard(artboardId);
+  if (data) return null;
+  return <PortalHeader title={null} onClose={onClose} />;
+};
 const Title = () => null;
 
 const Body = () => {
