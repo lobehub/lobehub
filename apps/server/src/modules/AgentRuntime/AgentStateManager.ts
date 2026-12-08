@@ -110,8 +110,6 @@ interface PreparedSave {
   /** Parts stored by hash; absent when the state is saved in the legacy layout. */
   parts?: Map<string, string>;
   serialized: string;
-  /** Parts Redis does not hold, written in the save's MULTI. */
-  unheld?: Set<string>;
 }
 
 /** How a save lays out the persisted blob; both default off. */
@@ -349,9 +347,9 @@ export class AgentStateManager {
   /**
    * Serialize `state` for a save. With `layout.parts` its fixed parts go by hash: a part this
    * process set or renewed within half a TTL is still in Redis; any other is renewed first, and
-   * only a part Redis does not hold is uploaded. The renewal is a few bytes per part where the
-   * upload is the part itself, and an identical part of another operation of the same agent is
-   * never re-sent.
+   * only a part Redis does not hold is uploaded, before the blob that refers to it is written.
+   * The renewal is a few bytes per part where the upload is the part itself, and an identical
+   * part of another operation of the same agent is never re-sent.
    */
   private async prepareSave(
     operationId: string,
@@ -370,27 +368,42 @@ export class AgentStateManager {
     const unconfirmed = [...parts.keys()].filter(
       (hash) => statePartCache.confirmedAt(hash) <= freshAfter,
     );
-    let unheld = new Set<string>();
     if (unconfirmed.length) {
-      // One round trip for every renewal. A failed or missing reply counts as not held, so the
-      // part is uploaded in the save's MULTI.
+      // One round trip for every renewal. A failed or missing reply counts as not held.
       const renewals = this.redis.pipeline();
       for (const hash of unconfirmed) renewals.expire(this.partKey(hash), this.DEFAULT_TTL);
+      const renewedAt = Date.now();
       const renewed = await renewals.exec();
-      unheld = new Set(
-        unconfirmed.filter((_, index) => {
-          const [error, reply] = renewed?.[index] ?? [];
-          return error || reply !== 1;
-        }),
-      );
+      const unheld = new Map<string, string>();
+      unconfirmed.forEach((hash, index) => {
+        const [error, reply] = renewed?.[index] ?? [];
+        if (error || reply !== 1) unheld.set(hash, parts.get(hash)!);
+        else statePartCache.confirm(hash, parts.get(hash)!, renewedAt);
+      });
+      // Uploaded before the save's MULTI: a failed upload fails the save before any blob
+      // refers to the part.
+      await this.writeParts(unheld);
     }
-    return { parts, serialized: this.serializeStateForPersist(state, blob), unheld };
+    return { parts, serialized: this.serializeStateForPersist(state, blob) };
+  }
+
+  /** Set each part's key to a full TTL; throws unless every write succeeded. */
+  private async writeParts(jsonByHash: Map<string, string>): Promise<void> {
+    if (!jsonByHash.size) return;
+    const pipeline = this.redis.pipeline();
+    for (const [hash, json] of jsonByHash)
+      pipeline.setex(this.partKey(hash), this.DEFAULT_TTL, json);
+    const writtenAt = Date.now();
+    const replies = await pipeline.exec();
+    const failed = replies?.find(([error]) => error);
+    if (!replies || failed) throw failed?.[0] ?? new Error('Agent state part write was aborted');
+    for (const [hash, json] of jsonByHash) statePartCache.confirm(hash, json, writtenAt);
   }
 
   /**
-   * Queue a prepared save's part writes and renewals on `pipeline`, in the same MULTI as the blob.
-   * Every part is renewed in lockstep with the blob, so it outlives every operation that refers
-   * to it. Call it first on the MULTI: `settleSave` reads the part replies by position.
+   * Queue a prepared save's part renewals on `pipeline`, in the same MULTI as the blob. Every part
+   * is renewed in lockstep with the blob, so it outlives every operation that refers to it. Call
+   * it first on the MULTI: `settleSave` reads the part replies by position.
    */
   private queueParts(
     pipeline: ReturnType<Redis['multi']>,
@@ -403,18 +416,15 @@ export class AgentStateManager {
       pipeline.expire(this.toolSetKey(operationId), this.DEFAULT_TTL);
       return;
     }
-    for (const [hash, json] of prepared.parts) {
-      if (prepared.unheld?.has(hash)) pipeline.setex(this.partKey(hash), this.DEFAULT_TTL, json);
-      else pipeline.expire(this.partKey(hash), this.DEFAULT_TTL);
-    }
+    for (const hash of prepared.parts.keys()) pipeline.expire(this.partKey(hash), this.DEFAULT_TTL);
   }
 
   /**
-   * Check a save's MULTI replies and record which parts it set or renewed. ioredis resolves a
-   * MULTI whose commands fail one by one, and Redis runs the rest, so the blob may already be
-   * stored when a part's renewal found no key: Redis dropped it after this process last confirmed
-   * it. Such a part is written again at once, so the stored blob never refers to a missing part.
-   * Any failed command fails the save.
+   * Check a save's MULTI replies. ioredis resolves a MULTI whose commands fail one by one, and
+   * Redis runs the rest, so the blob may already be stored when a part's renewal found no key:
+   * Redis dropped it after this process last confirmed it. Such a part is written again before
+   * anything else, so the stored blob refers to a missing part for one round trip at most. Then
+   * any failed command fails the save.
    */
   private async settleSave(
     prepared: PreparedSave,
@@ -422,28 +432,20 @@ export class AgentStateManager {
     sentAt: number,
   ): Promise<void> {
     if (!replies) throw new Error('Agent state save transaction was aborted');
-    const failed = replies.find(([error]) => error);
-    if (failed) throw failed[0];
 
     // Parts are queued first, in map order (see `queueParts`).
     const dropped = new Map<string, string>();
     [...(prepared.parts ?? [])].forEach(([hash, json], index) => {
-      if (prepared.unheld?.has(hash) || replies[index]?.[1] === 1) {
-        statePartCache.confirm(hash, json, sentAt);
-      } else dropped.set(hash, json);
+      if (replies[index]?.[1] === 1) statePartCache.confirm(hash, json, sentAt);
+      else dropped.set(hash, json);
     });
-    if (!dropped.size) return;
-
-    log('Re-writing %d agent state part(s) Redis dropped', dropped.size);
-    const pipeline = this.redis.pipeline();
-    for (const [hash, json] of dropped) pipeline.setex(this.partKey(hash), this.DEFAULT_TTL, json);
-    const rewrittenAt = Date.now();
-    const rewritten = await pipeline.exec();
-    const rewriteFailed = rewritten?.find(([error]) => error);
-    if (!rewritten || rewriteFailed) {
-      throw rewriteFailed?.[0] ?? new Error('Agent state part re-write was aborted');
+    if (dropped.size) {
+      log('Re-writing %d agent state part(s) Redis dropped', dropped.size);
+      await this.writeParts(dropped);
     }
-    for (const [hash, json] of dropped) statePartCache.confirm(hash, json, rewrittenAt);
+
+    const failed = replies.find(([error]) => error);
+    if (failed) throw failed[0];
   }
 
   /**

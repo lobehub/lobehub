@@ -265,16 +265,59 @@ describe('AgentStateManager fixed parts by hash', () => {
     expect(await manager.loadAgentState('op-1')).toEqual(buildState({ stepCount: 2 }));
   });
 
-  it('fails the save when a command in its MULTI fails', async () => {
+  it('fails the save before writing the blob when a part upload fails', async () => {
+    await save(manager, 'op-1', buildState());
+    const previous = fakeRedis.strings.get('agent_runtime_state:op-1')!.value;
     fakeRedis.failing.add('setex');
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await expect(save(manager, 'op-1', buildState())).rejects.toThrow('setex failed');
+    const next = buildState({
+      initialContext: { payload: { message: 'again' }, phase: 'user_input' },
+    });
+    await expect(save(manager, 'op-1', next)).rejects.toThrow('setex failed');
 
-    // Nothing was confirmed: the next save uploads the part that failed.
-    fakeRedis.calls.length = 0;
+    // The stored blob is still the previous one, whose parts are all held.
+    expect(fakeRedis.strings.get('agent_runtime_state:op-1')!.value).toBe(previous);
+    resetStatePartCache();
+    expect(await manager.loadAgentState('op-1')).toEqual(buildState());
+  });
+
+  it('re-writes a dropped part even when another command in the MULTI fails', async () => {
     await save(manager, 'op-1', buildState());
-    expect(partUploads()).toHaveLength(1);
+    const worldHash = storedBlob('op-1').__parts.world;
+    fakeRedis.strings.delete(`${PART}${worldHash}`);
+    fakeRedis.failing.add('hmset');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(save(manager, 'op-1', buildState({ stepCount: 2 }))).rejects.toThrow(
+      'hmset failed',
+    );
+
+    resetStatePartCache();
+    expect(await manager.loadAgentState('op-1')).toEqual(buildState({ stepCount: 2 }));
+  });
+
+  it('fails the save when its MULTI is aborted', async () => {
+    const multi = fakeRedis.multi;
+    fakeRedis.multi = () => ({ ...multi(), exec: async () => null });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(save(manager, 'op-1', buildState())).rejects.toThrow(/aborted/);
+    fakeRedis.multi = multi;
+  });
+
+  it('ignores a marker key outside the known part paths', async () => {
+    await save(manager, 'op-1', buildState());
+    const entry = fakeRedis.strings.get('agent_runtime_state:op-1')!;
+    const blob = JSON.parse(entry.value);
+    blob.__parts['__proto__.polluted'] = blob.__parts.world;
+    entry.value = JSON.stringify(blob);
+    resetStatePartCache();
+
+    const loaded = await manager.loadAgentState('op-1');
+
+    expect(loaded).toEqual(buildState());
+    expect(({} as any).polluted).toBeUndefined();
   });
 
   it('stores parts through saveAgentState too', async () => {
@@ -341,8 +384,11 @@ describe('AgentStateManager fixed parts by hash', () => {
   ])('loads an operation whose parts flag flipped %s between steps', async (_, first, second) => {
     setFlags({ parts: first, slim: true });
     await save(manager, 'op-1', buildState());
+    // The next step runs in another process on the loaded state.
+    resetStatePartCache();
+    const loaded = (await manager.loadAgentState('op-1')) as Record<string, unknown>;
     setFlags({ parts: second, slim: true });
-    await save(manager, 'op-1', buildState({ stepCount: 2 }));
+    await save(manager, 'op-1', { ...loaded, stepCount: 2 });
 
     resetStatePartCache();
     expect(await manager.loadAgentState('op-1')).toEqual(buildState({ stepCount: 2 }));
