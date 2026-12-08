@@ -12,6 +12,9 @@ export type ContactRequestStatus = (typeof CONTACT_REQUEST_STATUSES)[number];
 /** Upper bound for the optional note a person attaches to a contact request. */
 export const CONTACT_REQUEST_MESSAGE_MAX_LENGTH = 200;
 
+/** Upper bound for a remark name a person gives someone; it stands in for a display name. */
+export const CONTACT_REMARK_MAX_LENGTH = 64;
+
 export interface ContactUserProfile {
   avatar: string | null;
   fullName: string | null;

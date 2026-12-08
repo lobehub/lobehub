@@ -726,6 +726,12 @@ export interface ChannelListItem {
   /** The project the channel is grouped under; null for a standalone channel. */
   projectId: string | null;
   /**
+   * The caller's own private name for the conversation, which clients show in place of
+   * `displayTitle`; null when they set none. Set by the Channel list and detail for a member.
+   * Personal: other members never see it.
+   */
+  remark?: string | null;
+  /**
    * Main-conversation replies still pending (queued, running, or stopping), so a list row can
    * show them without loading the conversation; set by the Channel list.
    */
@@ -992,4 +998,48 @@ export interface ShareVisitorTopicDetail {
 export interface ShareVisitorTopicGroup {
   topics: ShareVisitorTopic[];
   visitor: ShareVisitorIdentity;
+}
+
+/** One attachment of a favorited message as it was when saved. The file itself may be gone since. */
+export interface ChannelMessageFavoriteAttachment {
+  fileType: string;
+  /** Picture height in pixels as uploaded; null when unknown. */
+  height: number | null;
+  id: string;
+  name: string;
+  size: number;
+  thumbhash: string | null;
+  width: number | null;
+}
+
+/**
+ * What a favorited Channel message looked like when it was saved
+ * (`channel_message_favorites.snapshot`): enough to render it without reading the Channel, which
+ * the person may have left and which, like the message, may be deleted since.
+ */
+export interface ChannelMessageFavoriteSnapshot {
+  attachments: ChannelMessageFavoriteAttachment[];
+  /** The author as the Channel named them then (its nickname chain), with their avatar. */
+  author: {
+    avatar: string | null;
+    id: string | null;
+    name: string | null;
+    type: 'agent' | 'user';
+  };
+  /**
+   * The Channel then. A direct conversation's `title` is whatever its opener stored, so name one
+   * by `agentId` (with an Agent) or `peerUserId` (the other person, relative to whoever saved it).
+   */
+  channel: { agentId: string | null; id: string; peerUserId: string | null; title: string };
+  content: string;
+  /** When the message was sent, ISO 8601. */
+  createdAt: string;
+  kind: ChannelMessageKind;
+  /**
+   * The message's metadata (cards, surfaces, voice, ...) as `channel.detail` returned it to
+   * readers then; read it the way that message's `metadata` is read.
+   */
+  metadata: Record<string, unknown>;
+  sequence: number;
+  threadId: string | null;
 }
