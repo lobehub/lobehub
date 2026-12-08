@@ -10,7 +10,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import BoardView from '../Board';
 import { artboardActions } from '../store';
 
-/** An artboard's own page (`/resource/artboards/:id`): the link a reply or the CLI hands out. */
+/** An artboard's own page (`/artboards/:id`): the link a reply or the CLI hands out. */
 const ArtboardPage = memo(() => {
   const { id } = useParams<{ id: string }>();
   const navigate = useWorkspaceAwareNavigate();
