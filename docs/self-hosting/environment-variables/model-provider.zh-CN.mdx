@@ -1038,4 +1038,27 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：未设置，使用内置示例模型列表，示例默认不启用；不保证这些模型已在本地安装，也不会改变已有的模型选择。
 - 示例：`-all,+your-local-model-id=Local Model`
 
+## bf16.ai
+
+### `BF16_API_KEY`
+
+- 类型：部署时可选；用户也可以在服务商设置中自行填写 API Key。
+- 描述：部署内共享的 [bf16.ai](https://bf16.ai/dashboard/keys) API 密钥。设置非空值会在服务端配置中启用该服务商（`ENABLED_BF16` 由该密钥派生，不是独立的环境变量开关）。
+- 默认值：未设置，不提供共享服务端密钥。
+- 示例：`bf16-xxxxxx...xxxxxx`
+
+### `BF16_PROXY_URL`
+
+- 类型：可选
+- 描述：覆盖服务端请求的 OpenAI 兼容 API 基础地址。
+- 默认值：`https://api.bf16.ai/v1`
+- 示例：`https://your-bf16-proxy.example.com/v1`
+
+### `BF16_MODEL_LIST`
+
+- 类型：可选
+- 描述：使用共享的[模型列表语法][model-list]自定义 bf16.ai 模型列表：`+` 增加模型，`-` 隐藏模型，`模型ID=显示名称` 重命名模型，多个条目用英文逗号分隔。
+- 默认值：未设置，使用内置模型列表。
+- 示例：`-all,+bf16/auto,+qwen/qwen4-35b-a3b-uncensored=Qwen4 35B-A3B`
+
 [model-list]: /zh/docs/self-hosting/advanced/model-list

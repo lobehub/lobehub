@@ -1046,4 +1046,27 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## bf16.ai
+
+### `BF16_API_KEY`
+
+- Type: Optional for the deployment; users can instead enter their own API key in provider settings.
+- Description: A [bf16.ai](https://bf16.ai/dashboard/keys) API key shared by users of the deployment. Setting a non-empty value enables the provider in server configuration (`ENABLED_BF16` is derived from this key rather than read as an independent environment switch).
+- Default: Unset; no shared server key.
+- Example: `bf16-xxxxxx...xxxxxx`
+
+### `BF16_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the OpenAI-compatible API base URL for server-side requests.
+- Default: `https://api.bf16.ai/v1`
+- Example: `https://your-bf16-proxy.example.com/v1`
+
+### `BF16_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the bf16.ai model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate multiple entries with commas.
+- Default: Unset; uses the built-in model list.
+- Example: `-all,+bf16/auto,+qwen/qwen4-35b-a3b-uncensored=Qwen4 35B-A3B`
+
 [model-list]: /docs/self-hosting/advanced/model-list

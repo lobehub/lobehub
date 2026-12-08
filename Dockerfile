@@ -367,6 +367,8 @@ ENV \
     ENABLED_FAL="" FAL_API_KEY="" FAL_MODEL_LIST="" \
     # BFL
     BFL_API_KEY="" BFL_MODEL_LIST="" \
+    # bf16.ai
+    BF16_API_KEY="" BF16_MODEL_LIST="" BF16_PROXY_URL="" \
     # Vercel AI Gateway
     VERCELAIGATEWAY_API_KEY="" VERCELAIGATEWAY_MODEL_LIST="" \
     # Cerebras
