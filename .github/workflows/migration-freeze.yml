@@ -58,7 +58,10 @@ jobs:
           hits=()
           while IFS= read -r -d '' file; do
             if [[ "$file" =~ $frozen ]]; then
-              hits+=("$file")
+              # Escape line breaks so a crafted file name cannot start its own log line
+              # (and with it a workflow command).
+              file="${file//$'\r'/\\r}"
+              hits+=("${file//$'\n'/\\n}")
             fi
           done < "$changes"
 
