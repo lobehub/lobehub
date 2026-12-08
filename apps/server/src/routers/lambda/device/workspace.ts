@@ -3,6 +3,7 @@ import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { recordDeviceRegistrationChange } from '@/business/server/deviceOperationAudit';
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import {
   requireWorkspaceRole,
@@ -14,6 +15,7 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { signWorkspaceDeviceToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { assertWorkspaceDeviceEditable, canEditWorkspaceDevice } from '../deviceWorkspaceGuard';
@@ -357,6 +359,19 @@ export const workspaceRouter = router({
         ? preserveWorkspaceCache(workingDirs, row.workingDirs ?? [])
         : undefined;
       await model.updateWorkspaceDevice(deviceId, { ...value, workingDirs: nextWorkingDirs });
+      if (value.friendlyName !== undefined && (value.friendlyName ?? null) !== row.friendlyName) {
+        const change = {
+          change: {
+            friendlyName: value.friendlyName ?? null,
+            kind: 'renamed' as const,
+            previousName: row.friendlyName ?? null,
+          },
+          deviceId,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        };
+        afterUnscoped(() => recordDeviceRegistrationChange(change));
+      }
       return { success: true };
     }),
   /**
@@ -415,6 +430,13 @@ export const workspaceRouter = router({
       }
       const removed = await model.deleteWorkspaceDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
+      const change = {
+        change: { kind: 'removed' as const, name: row.friendlyName ?? row.hostname ?? null },
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      };
+      afterUnscoped(() => recordDeviceRegistrationChange(change));
       return { success: true };
     }),
 });

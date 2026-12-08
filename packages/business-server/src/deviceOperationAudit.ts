@@ -25,3 +25,25 @@ export interface DeviceOperationRecord {
  * to block anything; a rejection is logged and ignored.
  */
 export const recordDeviceOperation = async (_record: DeviceOperationRecord): Promise<void> => {};
+
+/** A change to a workspace device's registration, reported after it succeeded. */
+export interface DeviceRegistrationChange {
+  /** What changed: a rename carries the new and previous names. */
+  change:
+    | { friendlyName: string | null; kind: 'renamed'; previousName: string | null }
+    | { kind: 'removed'; name: string | null };
+  /** `devices.deviceId` the change applied to. */
+  deviceId: string;
+  /** Who made it. */
+  userId: string;
+  workspaceId: string;
+}
+
+/**
+ * Called after a workspace device is renamed or removed. It runs after the
+ * response is sent; a rejection is logged and ignored. The open-source build
+ * keeps no record.
+ */
+export const recordDeviceRegistrationChange = async (
+  _change: DeviceRegistrationChange,
+): Promise<void> => {};
