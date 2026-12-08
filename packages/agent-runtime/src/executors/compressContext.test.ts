@@ -692,4 +692,130 @@ describe('compressContext executor', () => {
     expect(compressionFinalizeGroup).not.toHaveBeenCalled();
     expect((result.nextContext?.payload as any).skipped).toBe(true);
   });
+
+  describe('kept recent tail (keepRecentTokens)', () => {
+    /** Assistant step with an exact token count from its recorded output usage. */
+    const step = (id: string, tokens: number, callId?: string) => ({
+      content: '',
+      id,
+      metadata: { usage: { totalOutputTokens: tokens } },
+      role: 'assistant',
+      ...(callId && {
+        tools: [{ apiName: 'readFile', arguments: '{}', id: callId, identifier: 'fs' }],
+      }),
+    });
+    const result = (id: string, callId: string, parentId: string) => ({
+      content: 'src/app.ts:42',
+      id,
+      parentId,
+      role: 'tool',
+      tool_call_id: callId,
+    });
+    const summary = { content: 'summary', id: 'group-123', role: 'compressedGroup' };
+
+    const withKeepRecent = (messages: any[], keepRecentTokens: number) => ({
+      ...createInstruction(messages),
+      payload: { ...createInstruction(messages).payload, keepRecentTokens },
+    });
+
+    it('summarizes only the history before the cut and keeps the recent steps verbatim', async () => {
+      const history = [
+        { content: 'start', id: 'u1', role: 'user' },
+        step('a1', 8000, 'c1'),
+        result('t1', 'c1', 'a1'),
+        step('a2', 8000, 'c2'),
+        result('t2', 'c2', 'a2'),
+        step('a3', 4000, 'c3'),
+        result('t3', 'c3', 'a3'),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      // The DB read returns the new group after the kept rows (e.g. a timestamp tie).
+      compressionFinalizeGroup.mockResolvedValue({
+        messages: [history[0], ...history.slice(3), summary],
+      });
+      const state = createState({ messages: history });
+
+      const output = await compressContext(host)(withKeepRecent(history, 15_000), state);
+
+      // a2..t3 (~12k) fit in 15k; a1 would exceed it. The latest user stays out.
+      expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 't1']);
+      expect(output.newState.messages.map((message: any) => message.id)).toEqual([
+        'u1',
+        'group-123',
+        'a2',
+        't2',
+        'a3',
+        't3',
+      ]);
+      expect(output.nextContext?.payload).toMatchObject({ parentMessageId: 'a3' });
+      expect(lifecycleDispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: expect.objectContaining({ keptRecentMessages: 4 }),
+          type: 'afterCompact',
+        }),
+      );
+    });
+
+    it('never splits a tool call from its result at the cut', async () => {
+      const history = [
+        { content: 'start', id: 'u1', role: 'user' },
+        step('a1', 9000, 'c1'),
+        result('t1', 'c1', 'a1'),
+        step('a2', 1000),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      const state = createState({ messages: history });
+
+      // t1 alone would fit, but only a whole step can be kept.
+      await compressContext(host)(withKeepRecent(history, 2000), state);
+
+      expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 't1']);
+    });
+
+    it('keeps the latest user turn when the tail reaches back past it', async () => {
+      const history = [
+        { content: 'old question', id: 'u0', role: 'user' },
+        step('a0', 30_000),
+        { content: 'current task', id: 'u1', role: 'user' },
+        step('a1', 4000, 'c1'),
+        result('t1', 'c1', 'a1'),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      const state = createState({ messages: history });
+
+      await compressContext(host)(withKeepRecent(history, 20_000), state);
+
+      expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['u0', 'a0']);
+    });
+
+    it('skips without creating a group when the whole history fits in the tail', async () => {
+      const history = [
+        { content: 'start', id: 'u1', role: 'user' },
+        step('a1', 2000, 'c1'),
+        result('t1', 'c1', 'a1'),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      const state = createState({ messages: history });
+
+      const output = await compressContext(host)(withKeepRecent(history, 20_000), state);
+
+      expect(compressionCreateGroup).not.toHaveBeenCalled();
+      expect(output.nextContext?.payload).toMatchObject({ skipped: true });
+      expect(output.newState.messages).toEqual(history);
+    });
+
+    it('compresses everything but the latest user when the newest step exceeds the budget', async () => {
+      const history = [
+        { content: 'start', id: 'u1', role: 'user' },
+        step('a1', 1000),
+        step('a2', 50_000),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      const state = createState({ messages: history });
+
+      await compressContext(host)(withKeepRecent(history, 20_000), state);
+
+      expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 'a2']);
+    });
+  });
 });

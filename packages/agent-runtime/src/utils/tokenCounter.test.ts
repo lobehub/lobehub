@@ -2,9 +2,11 @@ import type { MessageContextAccounting, UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_KEEP_RECENT_TOKENS,
   DEFAULT_MAX_CONTEXT,
   DEFAULT_THRESHOLD_RATIO,
   getCompressionThreshold,
+  getKeepRecentTokens,
   shouldCompress,
   shouldCompressAfterContextBuild,
 } from './tokenCounter';
@@ -397,6 +399,55 @@ describe('tokenCounter', () => {
       });
 
       expect(result.needsCompression).toBe(false);
+    });
+
+    describe('kept recent tail', () => {
+      const messagesWithHistory = (historyTokens: number) => [
+        mkMsg({ content: 'hi', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: historyTokens } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+      const check = (historyTokens: number, keepRecentTokens?: number) =>
+        shouldCompressAfterContextBuild({
+          contextAccounting: mkAccounting({ system: 40_000, total: 105_000 }),
+          messages: messagesWithHistory(historyTokens),
+          options: {
+            driftMultiplier: 1,
+            keepRecentTokens,
+            maxWindowToken: 200_000,
+            thresholdRatio: 0.5,
+          },
+        }).needsCompression;
+
+      it('skips when the history beyond the kept tail is below the compressible floor', () => {
+        // 25k of history: 15k floor met without a tail, but only 5k remains past a 20k tail.
+        expect(check(25_000)).toBe(true);
+        expect(check(25_000, 20_000)).toBe(false);
+      });
+
+      it('compresses once the history beyond the kept tail clears the floor', () => {
+        // Floor is 15k (15% of the 100k threshold).
+        expect(check(34_000, 20_000)).toBe(false);
+        expect(check(35_000, 20_000)).toBe(true);
+      });
+    });
+  });
+
+  describe('getKeepRecentTokens', () => {
+    it('defaults to 20k when the threshold leaves room for it', () => {
+      expect(getKeepRecentTokens(100_000)).toBe(DEFAULT_KEEP_RECENT_TOKENS);
+    });
+
+    it('caps the kept tail at 30% of the compression threshold', () => {
+      expect(getKeepRecentTokens(16_000)).toBe(4800);
+      expect(getKeepRecentTokens(100_000, 50_000)).toBe(30_000);
+    });
+
+    it('honors an explicit zero to keep only the latest user message', () => {
+      expect(getKeepRecentTokens(100_000, 0)).toBe(0);
     });
   });
 });

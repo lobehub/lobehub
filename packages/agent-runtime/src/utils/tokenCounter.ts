@@ -14,6 +14,14 @@ export interface TokenCountOptions {
    * Default {@link DEFAULT_DRIFT_MULTIPLIER} (1.25).
    */
   driftMultiplier?: number;
+  /**
+   * Resolved raw-token budget of recent history `compress_context` keeps
+   * verbatim after the cut point (see {@link getKeepRecentTokens}). That tail is
+   * not compressible, so it is subtracted from the compressible history before
+   * the {@link TokenCountOptions.minCompressibleTokens} floor is applied.
+   * Default 0 (no kept tail).
+   */
+  keepRecentTokens?: number;
   /** Model's max context window token count */
   maxWindowToken?: number;
   /**
@@ -46,6 +54,12 @@ export const DEFAULT_MIN_COMPRESSIBLE_RATIO = 0.15;
 /** Default minimum compressible history floor in tokens */
 export const DEFAULT_MIN_COMPRESSIBLE_TOKENS = 8_000;
 
+/** Default raw-token budget of recent history kept verbatim across a compression. */
+export const DEFAULT_KEEP_RECENT_TOKENS = 20_000;
+
+/** The kept tail never exceeds this share of the compression threshold. */
+export const MAX_KEEP_RECENT_RATIO = 0.3;
+
 /**
  * Calculate the compression threshold based on max context window
  */
@@ -74,6 +88,42 @@ export function getMinCompressibleTokens(
     DEFAULT_MIN_COMPRESSIBLE_TOKENS,
   );
   return Math.min(scaledFloor, Math.floor(threshold * 0.5));
+}
+
+/**
+ * Resolve how many raw tokens of recent history compression keeps verbatim.
+ *
+ * Uses the configured value (default {@link DEFAULT_KEEP_RECENT_TOKENS}) capped
+ * at {@link MAX_KEEP_RECENT_RATIO} of the compression threshold, so a small
+ * window still frees most of its budget when it compresses.
+ */
+export function getKeepRecentTokens(threshold: number, configured?: number): number {
+  const requested = Math.max(0, configured ?? DEFAULT_KEEP_RECENT_TOKENS);
+  return Math.min(requested, Math.floor(threshold * MAX_KEEP_RECENT_RATIO));
+}
+
+/**
+ * Whether the compressible history clears the minimum floor once the kept
+ * recent tail is set aside.
+ *
+ * The tail `compress_context` keeps holds at most `keepRecentTokens` (or nothing
+ * when no safe cut fits), so subtracting the full budget is a lower bound of
+ * what the summary actually replaces.
+ */
+function hasEnoughCompressibleHistory(
+  compressibleRawTotal: number,
+  threshold: number,
+  driftMultiplier: number,
+  options: Pick<TokenCountOptions, 'keepRecentTokens' | 'minCompressibleTokens'>,
+): boolean {
+  const compressibleBeyondTail = Math.max(
+    0,
+    compressibleRawTotal - Math.max(0, options.keepRecentTokens ?? 0),
+  );
+  return (
+    Math.ceil(compressibleBeyondTail * driftMultiplier) >=
+    getMinCompressibleTokens(threshold, options)
+  );
 }
 
 /**
@@ -129,8 +179,8 @@ export interface CompressionCheckResult {
   currentTokenCount: number;
   /**
    * `true` when `adjustedTokenCount > threshold` and the compressible history
-   * (excluding the preserved latest user message and a single existing summary)
-   * meets the minimum compressible token floor.
+   * (excluding the preserved latest user message, a single existing summary and
+   * the kept recent tail) meets the minimum compressible token floor.
    */
   needsCompression: boolean;
   /** Compression threshold (`maxWindowToken × thresholdRatio`) */
@@ -163,8 +213,12 @@ export function shouldCompress(
   let needsCompression = accounting.adjustedTotal > threshold;
   if (needsCompression) {
     const compressibleRawTotal = sumCompressibleRawTokens(messages, accounting.messages);
-    const minCompressibleTokens = getMinCompressibleTokens(threshold, options);
-    needsCompression = Math.ceil(compressibleRawTotal * driftMultiplier) >= minCompressibleTokens;
+    needsCompression = hasEnoughCompressibleHistory(
+      compressibleRawTotal,
+      threshold,
+      driftMultiplier,
+      options,
+    );
   }
 
   return {
@@ -231,9 +285,12 @@ export function shouldCompressAfterContextBuild({
     const rawCompressibleTotal = sumCompressibleRawTokens(messages, rawAccounting.messages);
 
     const effectiveCompressibleRaw = Math.min(assembledConversationRaw, rawCompressibleTotal);
-    const minCompressibleTokens = getMinCompressibleTokens(threshold, options);
-    needsCompression =
-      Math.ceil(effectiveCompressibleRaw * driftMultiplier) >= minCompressibleTokens;
+    needsCompression = hasEnoughCompressibleHistory(
+      effectiveCompressibleRaw,
+      threshold,
+      driftMultiplier,
+      options,
+    );
   }
 
   return {

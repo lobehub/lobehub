@@ -123,6 +123,8 @@ export interface Agent {
 export interface CompressionBudget {
   driftMultiplier?: number;
   existingSummary?: string;
+  /** Resolved kept-tail budget; see `TokenCountOptions.keepRecentTokens`. */
+  keepRecentTokens?: number;
   maxWindowToken?: number;
   minCompressibleTokens?: number;
   thresholdRatio?: number;
@@ -429,6 +431,12 @@ export interface AgentInstructionCompressContext extends AgentInstructionBase {
     currentTokenCount: number;
     /** Existing summary to incorporate (for incremental compression) */
     existingSummary?: string;
+    /**
+     * Raw-token budget of recent history kept verbatim after the summary (see
+     * `findCompressionCutIndex`). Omitted or 0 compresses everything except
+     * the latest user message.
+     */
+    keepRecentTokens?: number;
     /** Messages to compress */
     messages: any[];
   };
