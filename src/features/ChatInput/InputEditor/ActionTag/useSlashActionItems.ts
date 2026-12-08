@@ -2,7 +2,6 @@ import { isDesktop } from '@lobechat/const';
 import { type ProjectSkillItem } from '@lobechat/electron-client-ipc';
 import type { IEditor, SlashOptions } from '@lobehub/editor';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import isEqual from 'fast-deep-equal';
 import Fuse from 'fuse.js';
 import { $getSelection, $isRangeSelection } from 'lexical';
 import { ArchiveIcon, MessageSquarePlusIcon, TargetIcon } from 'lucide-react';
@@ -15,30 +14,19 @@ import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
-import {
-  agentOwnedSkillActions,
-  agentOwnedSkillSelectors,
-  useAgentOwnedSkillStore,
-} from '@/store/agentOwnedSkill';
+import { agentOwnedSkillActions } from '@/store/agentOwnedSkill';
 import { useChatStore } from '@/store/chat';
 import { useToolStore } from '@/store/tool';
-import { agentDocumentSkillsSelectors, projectSkillsSelectors } from '@/store/tool/selectors';
+import { projectSkillsSelectors } from '@/store/tool/selectors';
 
 import { useAgentId } from '../../hooks/useAgentId';
 import { useTopicId } from '../../hooks/useTopicId';
 import { useChatInputStore } from '../../store';
+import { type AgentSkillChoice, useAgentSkillChoices } from './agentSkillChoices';
 import { INSERT_ACTION_TAG_COMMAND, type InsertActionTagPayload } from './command';
 import { insertGoalTag } from './goalTag';
 import { type ActionTagData, BUILTIN_COMMANDS, GOAL_COMMAND_TYPE } from './types';
 import { useInstalledSkillsAndTools } from './useInstalledSkillsAndTools';
-
-/** One of the agent's own skills, from the registry or a legacy document bundle. */
-interface AgentSkillChoice {
-  description?: string;
-  /** `agent-skills:<name>`, what the composer chip and the runtime resolve. */
-  identifier: string;
-  label: string;
-}
 
 type SlashItem = NonNullable<SlashOptions['items'] extends (infer U)[] ? U : never>;
 
@@ -107,42 +95,12 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
       projectSkillsSelectors.getProjectSkills(projectSkillsDirectory, remoteDeviceId)(s)?.skills,
   );
 
-  // Agent-document skill bundles (the "Agent skills" group in the working
-  // sidebar). The registry is a per-agent replica, so a switch paints the
-  // cached bundles at once.
+  // The agent's own skills: legacy document bundles and registry skills (what
+  // Agent Signal, the skills tool and "Convert to skill" create now). Both are
+  // per-agent replicas shared with the sidebar and the `@` menu.
   useToolStore((s) => s.useFetchAgentDocumentSkills)(agentId);
-  const agentDocumentSkills = useToolStore(
-    agentDocumentSkillsSelectors.getAgentDocumentSkills(agentId),
-    isEqual,
-  );
-
-  // The agent's own registry skills (what Agent Signal, the skills tool and
-  // "Convert to skill" create now). Same per-agent replica as the sidebar's
-  // skills tab, so both show the same list.
   agentOwnedSkillActions.useFetchSkillList(agentId);
-  const agentOwnedSkills = useAgentOwnedSkillStore(
-    agentOwnedSkillSelectors.getSkillList(agentId),
-    isEqual,
-  );
-
-  // One entry per `agent-skills:<name>` identifier: a registry skill shadows a
-  // legacy document skill of the same name, as it does at runtime.
-  const agentSkills = useMemo<AgentSkillChoice[]>(() => {
-    const owned: AgentSkillChoice[] = (agentOwnedSkills ?? []).map((skill) => ({
-      description: skill.description || undefined,
-      identifier: skill.identifier,
-      label: skill.name,
-    }));
-    const ownedIdentifiers = new Set(owned.map((skill) => skill.identifier));
-    const legacy: AgentSkillChoice[] = agentDocumentSkills
-      .filter((skill) => !ownedIdentifiers.has(skill.identifier))
-      .map((skill) => ({
-        description: skill.description ?? undefined,
-        identifier: skill.identifier,
-        label: skill.title || skill.name,
-      }));
-    return [...owned, ...legacy];
-  }, [agentOwnedSkills, agentDocumentSkills]);
+  const agentSkills = useAgentSkillChoices(agentId);
 
   // Installed skills shared with the @ mention menu (builtin / lobehub / market / user agent skills).
   // Tools intentionally stay out of slash — they remain @-mention only.
