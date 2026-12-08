@@ -162,6 +162,7 @@ beforeEach(() => {
   mocks.mutateWorkspaceDeviceWorkingDirs.mockResolvedValue([]);
   mocks.isRunningOnTopic.mockResolvedValue(true);
   mocks.resolveDeviceAgentRunAccountDefault.mockResolvedValue(undefined);
+  mocks.mergeMetadata.mockResolvedValue(undefined);
   mocks.resolveDeviceAgentRunCredential.mockResolvedValue(undefined);
   mocks.resolveDeviceDispatchAuthorizationFailure.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
@@ -343,6 +344,39 @@ describe('dispatchToWakingCliDevice', () => {
       expect.objectContaining({ detail: 'db down', operationId: 'op-1' }),
     );
     error.mockRestore();
+  });
+});
+
+describe('run connection', () => {
+  it('records which app and version on the device received the run', async () => {
+    const connection = {
+      channel: 'desktop',
+      connectionId: 'conn-lobehub',
+      userAgent: 'LobeHub Desktop/2.3.8-canary.1',
+    };
+    mocks.dispatchAgentRun.mockResolvedValue({ connection, success: true });
+    const { deps } = createDeps();
+
+    await dispatch(deps);
+    await runScheduledWork();
+
+    expect(mocks.mergeMetadata).toHaveBeenCalledWith('op-1', {
+      heteroDeviceRoute: expect.objectContaining({ connection, deviceId: 'managed-a' }),
+    });
+  });
+
+  it('records the route without a connection when the gateway reports none', async () => {
+    const { deps } = createDeps();
+
+    await dispatch(deps);
+    await runScheduledWork();
+
+    const routeCall = mocks.mergeMetadata.mock.calls.find(
+      ([, meta]) => meta && 'heteroDeviceRoute' in meta,
+    );
+    expect(routeCall).toBeDefined();
+    expect(routeCall![1].heteroDeviceRoute).toMatchObject({ deviceId: 'managed-a' });
+    expect(routeCall![1].heteroDeviceRoute).not.toHaveProperty('connection');
   });
 });
 

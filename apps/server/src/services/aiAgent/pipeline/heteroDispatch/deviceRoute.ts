@@ -1,4 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
+import type { AgentRunConnection } from '@lobechat/device-gateway-client';
 import debug from 'debug';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -13,6 +14,13 @@ const log = debug('lobe-server:ai-agent-service');
  * The operation row is that durable copy.
  */
 export interface HeteroDeviceRoute {
+  /**
+   * The device connection the gateway sent the run to — which app and version
+   * ran it. One device can hold several connections (two desktop apps, the
+   * desktop app and `lh connect`), so `deviceId` alone does not say. Absent
+   * when the gateway did not report it or the run was never dispatched.
+   */
+  connection?: AgentRunConnection;
   deviceId: string;
   deviceUserId?: string;
   deviceWorkspaceId?: string;
