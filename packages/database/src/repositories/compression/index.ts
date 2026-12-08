@@ -137,6 +137,9 @@ export class CompressionRepository {
           content,
           description: JSON.stringify(metadata),
           editorData,
+          ...(metadata?.withheldDocumentReads?.length && {
+            metadata: { withheldDocumentReads: metadata.withheldDocumentReads },
+          }),
           topicId,
           type: MessageGroupType.Compression,
           userId: this.userId,
