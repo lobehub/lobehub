@@ -32,7 +32,7 @@ const createFakeRedis = () => {
           queued.push(() => expire(key, seconds));
           return pipe;
         },
-        exec: async () => Promise.all(queued.map((run) => run())),
+        exec: async () => Promise.all(queued.map(async (run) => [null, await run()])),
       };
       return pipe;
     },
@@ -124,6 +124,46 @@ describe('redisService.contextReplay', () => {
     expect(mgetKeys()).toEqual([RedisKeys.contextReplay.snapshot('user-1', 'msg-3')]);
     expect(Object.keys(snapshots)).toEqual(['msg-1', 'msg-2']);
     expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('earlier turn');
+  });
+
+  it('reads the replacement once the cached key could have expired', async () => {
+    vi.useFakeTimers();
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'old'));
+    vi.advanceTimersByTime(CONTEXT_REPLAY_TTL_SECONDS * 1000);
+    seed('user-1', snapshot('msg-1', 'replacement'));
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
+  });
+
+  it('caches a download only after its renewal confirms the key', async () => {
+    seed('user-1', snapshot('msg-1', 'kept'));
+    const pipeline = redis.pipeline;
+    redis.pipeline = () => ({
+      ...pipeline(),
+      exec: async () => {
+        throw new Error('x');
+      },
+    });
+
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    redis.pipeline = pipeline;
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(redis.mget).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops serving a cached snapshot whose key Redis no longer holds', async () => {
+    vi.useFakeTimers();
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'evicted'));
+    vi.advanceTimersByTime(10 * 60 * 1000);
+    redis.values.clear();
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(snapshots).toEqual({});
   });
 
   it('hands every read its own copy of a cached snapshot', async () => {
