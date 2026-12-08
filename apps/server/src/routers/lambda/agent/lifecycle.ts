@@ -211,7 +211,8 @@ export const lifecycleRouter = router({
     .mutation(async ({ input, ctx }) => {
       // Forking creates a caller-owned Agent and is governed by `agent:fork`,
       // independently of the source Agent's collaborative-edit permission.
-      const result = await ctx.agentModel.duplicate(input.agentId, input.newTitle);
+      // A platform agent's copy is detached: an ordinary agent from its resolved config.
+      const result = await ctx.agentService.duplicateAgent(input.agentId, input.newTitle);
       if (ctx.workspaceId && result) {
         await new ResourcePermissionModel(ctx.serverDB, ctx.workspaceId).setAccessLevel(
           'agent',
@@ -222,6 +223,29 @@ export const lifecycleRouter = router({
       }
       return result;
     }),
+  /**
+   * Add a platform agent (see `@/business/server/platformAgents`) to the current
+   * scope. Idempotent: returns the existing agent when it was already added.
+   */
+  addPlatformAgent: agentProcedure
+    .use(withScopedPermission('agent:create'))
+    .input(z.object({ id: z.string().min(1).max(64) }))
+    .mutation(async ({ input, ctx }) => {
+      const result = await ctx.agentService.addPlatformAgent(input.id);
+      if (result.created) {
+        await createAgentDirectChannel({
+          agentId: result.agentId,
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
+      }
+      return result;
+    }),
+  /** The platform agents this deployment offers; empty in the open-source build. */
+  listPlatformAgents: agentProcedure.query(async ({ ctx }) =>
+    ctx.agentService.listPlatformAgents(),
+  ),
   /**
    * Get an agent by forkedFromIdentifier stored in params
    * @returns agent id if exists, null otherwise

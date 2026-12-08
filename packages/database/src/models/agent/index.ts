@@ -70,6 +70,7 @@ export class AgentModel {
   existsById = this.withContext(find.existsById);
   existsOwnedById = this.withContext(find.existsOwnedById);
   getAgentModelConfig = this.withContext(find.getAgentModelConfig);
+  getSlugAndModelById = this.withContext(find.getSlugAndModelById);
   getAgentAgencyConfig = this.withContext(find.getAgentAgencyConfig);
   getAgentSnapshotForTaskCreate = this.withContext(find.getAgentSnapshotForTaskCreate);
   getTopicShareSubject = this.withContext(find.getTopicShareSubject);
@@ -94,6 +95,7 @@ export class AgentModel {
   create = this.withContext(create.create);
   batchCreate = this.withContext(create.batchCreate);
   duplicate = this.withContext(create.duplicate);
+  createPlatformAgent = this.withContext(create.createPlatformAgent);
   getBuiltinAgent = this.withContext(create.getBuiltinAgent);
 
   // **************** Update *************** //

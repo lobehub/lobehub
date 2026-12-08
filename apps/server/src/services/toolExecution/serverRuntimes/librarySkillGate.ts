@@ -15,6 +15,7 @@ import {
 
 import { AgentModel } from '@/database/models/agent';
 import { UserModel } from '@/database/models/user';
+import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 
 import type { ToolExecutionContext } from '../types';
 
@@ -100,7 +101,9 @@ export const resolveAgentSkillGates = async (
 
   const agentModel = new AgentModel(context.serverDB, context.userId, context.workspaceId);
   const [agentConfig, userSettings] = await Promise.all([
-    agentModel.getAgentConfigById(context.agentId),
+    agentModel
+      .getAgentConfigById(context.agentId)
+      .then((row) => row && applyPlatformAgentOverlay(row)),
     settings === undefined && !context.agentShareVisitor
       ? readSkillUserSettings(new UserModel(context.serverDB, context.userId))
       : settings,

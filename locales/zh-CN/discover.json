@@ -292,6 +292,7 @@
   "marketplaceAgents.featured": "精选",
   "marketplaceAgents.installed": "已将 {{name}} 添加到你的助理",
   "marketplaceAgents.noDescription": "暂无简介",
+  "marketplaceAgents.platform.title": "平台助理",
   "marketplaceAgents.skillCount": "{{count}} 个技能",
   "marketplaceAgents.tabs.all": "全部",
   "marketplaceAgents.tabs.public": "公开",
