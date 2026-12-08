@@ -8,10 +8,9 @@ export const WORKING_DIRS_MAX = 20;
 /**
  * Compute the next `workingDirs` list after the user picks `entry`: move it to
  * the front (most-recent-first), drop any earlier entry with the same path, and
- * cap the length (oldest `~/.lobehub/worktrees` entries go first). Blank paths are ignored (returns the list unchanged).
- *
- * The server stores `workingDirs` verbatim — there is no server-side dedupe or
- * cap — so the client owns this logic.
+ * cap the length with `capWorkingDirs` (older `~/.lobehub/worktrees` entries go
+ * first). Blank paths are ignored (returns the list unchanged). Mirrors the
+ * server's `upsertWorkingDir` for run-registered directories.
  */
 export const nextWorkingDirs = (
   entry: WorkingDirEntry,

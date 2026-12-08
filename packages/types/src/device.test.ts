@@ -379,10 +379,16 @@ describe('capWorkingDirs', () => {
     ]);
   });
 
-  it('always keeps the first entry even when it is a worktree', () => {
-    expect(capWorkingDirs([wt('new'), wt('old'), { path: '/a' }], 2)).toEqual([
-      wt('new'),
-      { path: '/a' },
-    ]);
+  it('keeps worktrees in the most recent half and cuts the tail instead', () => {
+    expect(
+      capWorkingDirs([wt('new'), wt('old'), { path: '/a' }, { path: '/b' }, { path: '/c' }], 4),
+    ).toEqual([wt('new'), wt('old'), { path: '/a' }, { path: '/b' }]);
+    // A full list with a just-used worktree near the head: it keeps its slot
+    // (and its file-access approval); the oldest repository is cut.
+    const repos = Array.from({ length: 18 }, (_, i) => ({ path: `/repo${i}` }));
+    const result = capWorkingDirs([{ path: '/new' }, wt('thread-a'), ...repos], 19);
+    expect(result).toHaveLength(19);
+    expect(result[1]).toEqual(wt('thread-a'));
+    expect(result.at(-1)).toEqual({ path: '/repo16' });
   });
 });

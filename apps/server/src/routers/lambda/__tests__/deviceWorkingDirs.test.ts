@@ -77,8 +77,9 @@ describe('preserveWorkspaceCache', () => {
 describe('upsertWorkingDir', () => {
   it('evicts a ~/.lobehub/worktrees entry before an older repository when full', () => {
     const current: WorkingDirEntry[] = [
+      ...Array.from({ length: WORKING_DIRS_MAX - 2 }, (_, i) => ({ path: `/repo${i}` })),
       { path: '/Users/me/.lobehub/worktrees/app-1a2b3c4d/lobe-channel-x' },
-      ...Array.from({ length: WORKING_DIRS_MAX - 1 }, (_, i) => ({ path: `/repo${i}` })),
+      { path: `/repo${WORKING_DIRS_MAX - 2}` },
     ];
     const result = upsertWorkingDir({ path: '/new' }, current);
     expect(result).toHaveLength(WORKING_DIRS_MAX);

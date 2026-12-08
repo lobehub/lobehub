@@ -125,8 +125,10 @@ export const isCentralWorktreePath = (path: string | undefined): boolean => {
  * central worktrees ({@link isCentralWorktreePath}) before any other directory.
  * Runs record a worktree per topic or Channel Thread, so a plain cut would push
  * the repositories people actually pick out of the list (and with them the
- * registered source a topic worktree inherits file access from). The first
- * entry, the one just used, is always kept.
+ * registered source a topic worktree inherits file access from). Worktrees in
+ * the most recent half are never preferred for eviction: they belong to topics
+ * or Threads still in use, and dropping their entry would revoke the device's
+ * file-access approval for them mid-conversation.
  */
 export const capWorkingDirs = <T extends { path: string }>(
   list: readonly T[],
@@ -135,8 +137,9 @@ export const capWorkingDirs = <T extends { path: string }>(
   let excess = list.length - max;
   if (excess <= 0) return [...list];
 
+  const protectedCount = Math.max(1, Math.floor(max / 2));
   const dropped = new Set<number>();
-  for (let i = list.length - 1; i > 0 && excess > 0; i -= 1) {
+  for (let i = list.length - 1; i >= protectedCount && excess > 0; i -= 1) {
     if (!isCentralWorktreePath(list[i].path)) continue;
     dropped.add(i);
     excess -= 1;
