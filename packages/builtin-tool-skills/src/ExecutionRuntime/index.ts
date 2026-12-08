@@ -573,6 +573,11 @@ export class SkillsExecutionRuntime {
         content += '\n\n' + resourcesTreePrompt(skill.name, skill.resources);
       }
 
+      // A registry skill one agent owns is that agent's skill, not the user's
+      // library: label it like an agent-document skill.
+      const isAgentSkill =
+        !!skill.ownerAgentId || skill.identifier?.startsWith(AGENT_SKILLS_IDENTIFIER_PREFIX);
+
       return {
         content,
         state: {
@@ -580,7 +585,7 @@ export class SkillsExecutionRuntime {
           hasResources,
           id: skill.id,
           name: skill.name,
-          source: 'user',
+          source: isAgentSkill ? 'agent' : 'user',
         },
         success: true,
       };

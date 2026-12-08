@@ -41,6 +41,22 @@ export const createLibrarySkillGate = (
     getLibrarySkillMode(plugins, identifier) !== 'disabled' || inRunPool.has(identifier);
 };
 
+/** The part of a resolved `agent_skills` row the skill gates read. */
+export interface SkillGateRow {
+  identifier: string;
+  ownerAgentId?: string | null;
+}
+
+/**
+ * Whether a resolved DB skill is a library skill, opted into per agent
+ * ({@link createLibrarySkillGate}). A skill an agent owns (`ownerAgentId`) is
+ * not: it belongs to that agent and is on for its runs — the registry only
+ * returns it to a run of its owner. Decided by the row, not the identifier
+ * prefix, which legacy agent-document skills share. The explicit disable and
+ * an Agent Share grant still apply to it.
+ */
+export const requiresLibraryOptIn = (skill: SkillGateRow): boolean => !skill.ownerAgentId;
+
 /** A failed settings read keeps previously uninstallable skills off unless this agent chose them. */
 interface SkillUserSettings {
   market?: { accessToken?: string };

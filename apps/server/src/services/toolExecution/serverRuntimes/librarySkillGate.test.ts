@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createLibrarySkillGate, resolveAgentSkillGates } from './librarySkillGate';
+import {
+  createLibrarySkillGate,
+  requiresLibraryOptIn,
+  resolveAgentSkillGates,
+} from './librarySkillGate';
 
 const mocks = vi.hoisted(() => ({ getAgentConfigById: vi.fn(), getUserSettings: vi.fn() }));
 
@@ -15,6 +19,25 @@ vi.mock('@/database/models/user', () => ({
     return { getUserSettings: mocks.getUserSettings };
   }),
 }));
+
+describe('requiresLibraryOptIn', () => {
+  it('asks a library skill for opt-in', () => {
+    expect(requiresLibraryOptIn({ identifier: 'excalidraw', ownerAgentId: null })).toBe(true);
+    expect(requiresLibraryOptIn({ identifier: 'excalidraw' })).toBe(true);
+  });
+
+  it('does not ask a skill an agent owns, whatever its identifier', () => {
+    expect(requiresLibraryOptIn({ identifier: 'agent-skills:review', ownerAgentId: 'agt-1' })).toBe(
+      false,
+    );
+  });
+
+  it('decides by the row, not the agent-skills prefix legacy documents share', () => {
+    expect(requiresLibraryOptIn({ identifier: 'agent-skills:review', ownerAgentId: null })).toBe(
+      true,
+    );
+  });
+});
 
 describe('createLibrarySkillGate', () => {
   it('refuses a library skill the agent never turned on', () => {
