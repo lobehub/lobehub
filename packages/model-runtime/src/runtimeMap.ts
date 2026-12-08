@@ -1,5 +1,6 @@
 import { LobeAi21AI } from './providers/ai21';
 import { Lobe302AI } from './providers/ai302';
+import { LobeModelPopAI } from './providers/modelpop';
 import { LobeAi360AI } from './providers/ai360';
 import { LobeAiHubMixAI } from './providers/aihubmix';
 import { LobeAkashChatAI } from './providers/akashchat';
@@ -93,6 +94,7 @@ import { LobeZhipuAI } from './providers/zhipu';
 export const providerRuntimeMap = {
   ai21: LobeAi21AI,
   ai302: Lobe302AI,
+  modelpop: LobeModelPopAI,
   ai360: LobeAi360AI,
   aihubmix: LobeAiHubMixAI,
   akashchat: LobeAkashChatAI,
