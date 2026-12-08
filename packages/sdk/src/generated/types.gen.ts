@@ -3410,6 +3410,8 @@ export type AgentSignalReceipt = {
         rollbackStatus?: 'available' | 'conflict' | 'failed' | 'not_found' | 'rolled_back' | 'unsupported';
         scopeId?: string;
         scopeType?: string;
+        skillId?: string;
+        skillVersion?: number;
         selfIteration?: {
             ideas?: Array<{
                 evidenceRefs: Array<{

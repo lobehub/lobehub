@@ -28,6 +28,8 @@ interface TestResourceRuntime {
   }>;
   replaceSkillContentCAS: (input: ReplaceSkillContentCASInput) => Promise<{
     agentDocumentId?: string;
+    skillId?: string;
+    skillVersion?: number;
     status?: string;
     documentId?: string;
     expectedCurrentDocumentUpdatedAt?: string;
@@ -281,5 +283,41 @@ describe('createResourceRuntimePrimitives', () => {
         userId: 'user_1',
       }),
     ).rejects.toThrow('boom');
+  });
+
+  it('returns the registry version a refine published, for undo', async () => {
+    const service = createResourceRuntimePrimitives({
+      agentId: 'agent_1',
+      db: {} as LobeChatDatabase,
+      memoryReason: (count) => `reason ${count}`,
+      skillDocumentService: createSkillDocumentService({
+        readSkillTargetSnapshot: vi.fn().mockResolvedValue({
+          agentDocumentId: 'skl_1',
+          contentHash: 'sha256:before',
+          documentId: 'skl_1',
+          managed: true,
+          writable: true,
+        }),
+        replaceSkillIndex: vi.fn().mockResolvedValue({
+          bundle: { agentDocumentId: 'skl_1', documentId: 'skl_1' },
+          index: { agentDocumentId: 'skl_1', documentId: 'skl_1' },
+          name: 'support-skill',
+          store: 'registry',
+          title: 'support-skill',
+          version: 4,
+        }),
+      }),
+      userId: 'user_1',
+    }) as unknown as TestResourceRuntime;
+
+    const result = await service.replaceSkillContentCAS({
+      bodyMarkdown: 'Updated',
+      idempotencyKey: 'skill_replace_1',
+      skillDocumentId: 'skl_1',
+      userId: 'user_1',
+    });
+
+    expect(result).toMatchObject({ skillId: 'skl_1', skillVersion: 4 });
+    expect(result).not.toHaveProperty('historyId');
   });
 });

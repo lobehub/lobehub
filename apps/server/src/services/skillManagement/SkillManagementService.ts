@@ -31,7 +31,10 @@ type RegistrySkillService = Pick<
   'createAgentSkill' | 'getAgentSkill' | 'listAgentSkills' | 'updateAgentSkill'
 >;
 
-type SourceDocumentModel = Pick<AgentDocumentModel, 'findById' | 'updateDocumentIdentity'>;
+type SourceDocumentModel = Pick<
+  AgentDocumentModel,
+  'delete' | 'findById' | 'updateDocumentIdentity'
+>;
 
 /** Dependency overrides for focused tests. */
 export interface SkillManagementServiceDeps {
@@ -50,6 +53,27 @@ type ResolvedSkill =
  */
 export const getSkillWriteForbiddenReason = (error: unknown): string | undefined =>
   error instanceof SkillRegistryError && error.code === 'FORBIDDEN' ? error.message : undefined;
+
+/**
+ * The registry skill was created from a document, but the document could not
+ * be moved to the recycle bin afterwards. The skill exists (`skill`); the
+ * document is still in the tree and should be removed by hand.
+ */
+export class SkillSourceDocumentRemovalError extends Error {
+  constructor(
+    public skill: SkillDetail,
+    public sourceAgentDocumentId: string,
+    cause: unknown,
+  ) {
+    super(
+      `Skill "${skill.name}" was created, but its source document could not be moved to the recycle bin: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }. Delete the document by hand.`,
+      { cause },
+    );
+    this.name = 'SkillSourceDocumentRemovalError';
+  }
+}
 
 const isMissing = (error: unknown) =>
   error instanceof SkillRegistryError &&
@@ -135,9 +159,13 @@ export class SkillManagementService {
    * Creates a new skill in the skill registry.
    *
    * With `sourceAgentDocumentId` (a hinted or user-picked agent document), the
-   * skill is created from `bodyMarkdown` and the source document stays where it
-   * is; it is marked converted (`metadata.agentSignal.hintIsSkill = false`,
-   * `convertedToSkillId`) so it is no longer offered as a skill candidate.
+   * skill is created from `bodyMarkdown` and the document leaves the tree, as
+   * the legacy conversion did by turning it into the skill's `SKILL.md`: it is
+   * marked converted (`metadata.agentSignal.convertedToSkillId`,
+   * `hintIsSkill = false`) and moved to the recycle bin, where it can be
+   * restored. If that fails after the skill exists, the error is logged and a
+   * {@link SkillSourceDocumentRemovalError} is thrown instead of returning as
+   * if the conversion had completed.
    */
   async createSkill(input: CreateSkillInput): Promise<SkillDetail> {
     const name = validateSkillName(input.name);
@@ -163,23 +191,36 @@ export class SkillManagementService {
       origin: input.origin ?? { kind: 'system' },
     });
 
+    const detail = toRegistryDetail(skill, { includeContent: true });
+
     if (source) {
       const metadata = (source.metadata ?? {}) as Record<string, unknown>;
       const agentSignal = (metadata.agentSignal ?? {}) as Record<string, unknown>;
 
-      await this.agentDocumentModel.updateDocumentIdentity(source.id, {
-        metadata: {
-          ...metadata,
-          agentSignal: {
-            ...agentSignal,
-            convertedToSkillId: skill.id,
-            hintIsSkill: false,
+      try {
+        await this.agentDocumentModel.updateDocumentIdentity(source.id, {
+          metadata: {
+            ...metadata,
+            agentSignal: {
+              ...agentSignal,
+              convertedToSkillId: skill.id,
+              hintIsSkill: false,
+            },
           },
-        },
-      });
+        });
+        await this.agentDocumentModel.delete(source.id, `Converted to skill ${skill.id}`);
+      } catch (error) {
+        console.error(
+          '[skill-management] created skill %s from document %s but could not remove the document:',
+          skill.id,
+          source.id,
+          error,
+        );
+        throw new SkillSourceDocumentRemovalError(detail, source.id, error);
+      }
     }
 
-    return toRegistryDetail(skill, { includeContent: true });
+    return detail;
   }
 
   /** Lists registry and legacy skills by name; a legacy skill shadowed by a registry one is left out. */

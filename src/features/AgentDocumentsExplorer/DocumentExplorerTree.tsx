@@ -34,6 +34,7 @@ import {
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import type { NativeContextMenuItem } from '@/libs/contextMenu/types';
 import { agentDocumentService } from '@/services/agentDocument';
+import { agentOwnedSkillActions } from '@/store/agentOwnedSkill';
 import { useGlobalStore } from '@/store/global';
 import type { AgentDocumentSort } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -332,7 +333,8 @@ const DocumentExplorerTree = memo<Props>((props) => {
                 tracingId: generation.tracingId,
               });
             }
-            await mutate();
+            // The document left the tree and the skill joined the agent's own skills.
+            await Promise.all([mutate(), agentOwnedSkillActions.syncSkillChange(agentId)]);
             return undefined;
           } catch (error) {
             return error instanceof Error ? error.message : String(error);

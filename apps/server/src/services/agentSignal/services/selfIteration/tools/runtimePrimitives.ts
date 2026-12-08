@@ -137,6 +137,9 @@ export const createResourceRuntimePrimitives = ({
         expectedCurrentDocumentUpdatedAt: result.expectedCurrentDocumentUpdatedAt,
         historyId: result.preMutationHistoryId,
         skillDocumentId: result.bundle.agentDocumentId,
+        ...(result.store === 'registry' && result.version
+          ? { skillId: result.bundle.agentDocumentId, skillVersion: result.version }
+          : {}),
         summary: `Refined managed skill ${result.name}.`,
         target: {
           agentDocumentId: result.bundle.agentDocumentId,
@@ -255,6 +258,7 @@ export const createResourceRuntimePrimitives = ({
           ? { expectedCurrentDocumentUpdatedAt: result.expectedCurrentDocumentUpdatedAt }
           : {}),
         ...(result.historyId ? { historyId: result.historyId } : {}),
+        ...(result.skillId ? { skillId: result.skillId, skillVersion: result.skillVersion } : {}),
       };
     },
     writeMemory: async (rawInput) => {

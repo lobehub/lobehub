@@ -21,6 +21,7 @@ import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { mutate } from '@/libs/swr';
 import { userMemoryKeys } from '@/libs/swr/keys';
 import { agentSignalService } from '@/services/agentSignal';
+import { agentOwnedSkillActions } from '@/store/agentOwnedSkill';
 import { agentSignalActions } from '@/store/agentSignal';
 import { useChatStore } from '@/store/chat';
 
@@ -183,8 +184,13 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
       target?.type === 'memory' &&
       target.operation === 'create' &&
       Boolean(target.id);
+    // A registry skill refine is undone by republishing the version before it.
+    const rollbackSkillId = receipt.metadata?.skillId;
+    const isRegistrySkillUndo = Boolean(rollbackSkillId && receipt.metadata?.skillVersion);
     const hasRollbackTarget =
-      isMemoryUndo || (Boolean(rollbackDocumentId) && Boolean(rollbackHistoryId));
+      isMemoryUndo ||
+      isRegistrySkillUndo ||
+      (Boolean(rollbackDocumentId) && Boolean(rollbackHistoryId));
     const canRollback = hasRollbackTarget && effectiveRollbackStatus === 'available';
     const handleOpen = useCallback(() => {
       if (memoryOpenTarget?.type === 'portal') {
@@ -245,6 +251,11 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
           if (target?.type === 'memory' && target.memoryLayer && target.id) {
             void mutate(userMemoryKeys.memoryDetail(target.memoryLayer, target.id));
           }
+          // The undo published a version: refresh the skills tab and an open skill view.
+          if (rollbackSkillId) {
+            void agentOwnedSkillActions.syncSkillChange(receipt.agentId, rollbackSkillId);
+            void mutate(['agent-managed-skill', receipt.agentId, rollbackSkillId]);
+          }
           return;
         }
 
@@ -292,6 +303,7 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
       rollbackAgentDocumentId,
       rollbackDocumentId,
       rollbackHistoryId,
+      rollbackSkillId,
       t,
       target,
     ]);

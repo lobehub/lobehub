@@ -80,7 +80,7 @@ Body`,
       }
     });
 
-    it('should create a registry skill from the document and keep the document in place', async () => {
+    it('should create a registry skill from the document and move the document out of the tree', async () => {
       // Registry packages land in object storage; record the zip like the upload would.
       vi.spyOn(skillRegistryStorage, 'storeZip').mockImplementation(async (_owner, hash, bytes) => {
         await serverDB
@@ -137,15 +137,18 @@ Body`,
       expect(version.note).toBe(`Converted from agent document ${sourceAgentDocumentId}`);
       expect(version.origin).toEqual({ agentId, kind: 'editor' });
 
-      // The source document stays where it was, marked converted.
-      const sourceRow = await new AgentDocumentModel(serverDB, userId).findById(
-        sourceAgentDocumentId,
-      );
+      // The source document leaves the tree (recycle bin), marked converted.
+      expect(await agentDocumentModel.findById(sourceAgentDocumentId)).toBeUndefined();
+      const sourceRow = await agentDocumentModel.findById(sourceAgentDocumentId, {
+        includeDeleted: true,
+      });
       expect(sourceRow?.fileType).not.toBe(SKILL_INDEX_FILE_TYPE);
-      expect(sourceRow?.parentId).toBeNull();
+      expect(sourceRow?.deletedAt).toBeInstanceOf(Date);
       expect(sourceRow?.metadata).toMatchObject({
         agentSignal: { convertedToSkillId: row.id, hintIsSkill: false },
       });
+      const listed = await caller.listDocuments({ agentId });
+      expect(listed.map((item: { id: string }) => item.id)).not.toContain(sourceAgentDocumentId);
       const bundles = (await agentDocumentModel.findByAgent(agentId)).filter(
         (item) => item.fileType === SKILL_BUNDLE_FILE_TYPE,
       );

@@ -7,6 +7,7 @@ import { deriveAgentDocumentFields } from '@/database/models/agentDocuments';
 import { router } from '@/libs/trpc/lambda';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { getUnifiedSkillNamespaceRootPath } from '@/server/services/agentDocumentVfs/mounts/skills/path';
+import { SkillSourceDocumentRemovalError } from '@/server/services/skillManagement';
 import { SkillRegistryError } from '@/server/services/skillRegistry';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
@@ -61,6 +62,11 @@ const REGISTRY_ERROR_TO_TRPC_CODE = {
 
 const convertSkillErrorToTRPC = (error: unknown): never => {
   if (error instanceof TRPCError) throw error;
+
+  // The skill exists but the document is still in the tree: say so instead of a generic failure.
+  if (error instanceof SkillSourceDocumentRemovalError) {
+    throw new TRPCError({ cause: error, code: 'INTERNAL_SERVER_ERROR', message: error.message });
+  }
 
   if (error instanceof SkillRegistryError) {
     throw new TRPCError({
@@ -164,10 +170,9 @@ export const skillsRouter = router({
   /**
    * Converts an existing agent document into one of the agent's skills.
    *
-   * The skill is created in the skill registry from the document's body. The
-   * source document stays where it is and is marked converted
-   * (`metadata.agentSignal.convertedToSkillId`), so it is no longer offered as
-   * a skill candidate.
+   * The skill is created in the skill registry from the document's body, and
+   * the document leaves the tree: it is marked converted
+   * (`metadata.agentSignal.convertedToSkillId`) and moved to the recycle bin.
    */
   convertDocumentToSkill: agentDocumentProcedureWrite
     .input(

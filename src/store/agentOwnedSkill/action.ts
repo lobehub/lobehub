@@ -8,7 +8,7 @@ import { setNamespace } from '@/utils/storeDebug';
 
 import { type AgentOwnedSkillState, initialState } from './initialState';
 import { AgentOwnedSkillPrivateAction } from './privateAction';
-import { type AgentOwnedSkillParams } from './projection';
+import { agentOwnedSkillKey, type AgentOwnedSkillParams } from './projection';
 import { useAgentOwnedSkillStore } from './store';
 
 const n = setNamespace('agentOwnedSkill');
@@ -42,6 +42,19 @@ export class AgentOwnedSkillActionImpl {
 
   refreshSkillList = async (agentId?: string): Promise<void> => {
     await this.#private.list.revalidate(agentId);
+  };
+
+  /**
+   * Re-reads an agent's own skills after a change made outside this store — a
+   * document converted into a skill, an Agent Signal undo that published a
+   * version: the list (fetched even when no list is mounted) and, with
+   * `skillId`, that skill's detail when a modal shows it.
+   */
+  syncSkillChange = async (agentId: string, skillId?: string): Promise<void> => {
+    await Promise.all([
+      this.#private.list.fetch(agentId, { fresh: true }),
+      skillId ? this.#private.detail.revalidate(agentOwnedSkillKey({ agentId, skillId })) : null,
+    ]);
   };
 
   /**

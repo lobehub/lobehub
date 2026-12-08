@@ -742,6 +742,9 @@ export const createReviewRuntimePrimitives = (
           ? { expectedCurrentDocumentUpdatedAt: result.expectedCurrentDocumentUpdatedAt }
           : {}),
         ...(result.preMutationHistoryId ? { historyId: result.preMutationHistoryId } : {}),
+        ...(result.store === 'registry' && result.version
+          ? { skillId: result.bundle.agentDocumentId, skillVersion: result.version }
+          : {}),
         resourceId: result.bundle.agentDocumentId,
         summary: `Refined managed skill ${result.name}.`,
         target: {

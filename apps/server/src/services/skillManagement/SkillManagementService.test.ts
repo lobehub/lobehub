@@ -20,7 +20,11 @@ import { SkillRegistryService } from '../skillRegistry';
 import { skillRegistryStorage } from '../skillRegistry/storage';
 import { SKILL_BUNDLE_FILE_TYPE } from './constants';
 import { SkillManagementDocumentService } from './SkillManagementDocumentService';
-import { getSkillWriteForbiddenReason, SkillManagementService } from './SkillManagementService';
+import {
+  getSkillWriteForbiddenReason,
+  SkillManagementService,
+  SkillSourceDocumentRemovalError,
+} from './SkillManagementService';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'skill-management-service-user';
@@ -127,7 +131,7 @@ describe('SkillManagementService', () => {
       expect(await serverDB.select().from(agentSkills)).toHaveLength(0);
     });
 
-    it('creates from a hinted document and marks the document converted, leaving it in place', async () => {
+    it('creates from a hinted document and moves the document to the recycle bin, marked converted', async () => {
       const source = await new AgentDocumentModel(serverDB, userId).create(
         agentId,
         'release-checklist.md',
@@ -156,10 +160,15 @@ describe('SkillManagementService', () => {
       expect(version.note).toBe(`Converted from agent document ${source!.id}`);
       expect(version.origin).toEqual({ kind: 'system' });
 
-      const after = await new AgentDocumentModel(serverDB, userId).findById(source!.id);
-      expect(after?.content).toBe('Run the release checklist.');
-      expect(after?.parentId).toBeNull();
-      expect(after?.metadata).toMatchObject({
+      const model = new AgentDocumentModel(serverDB, userId);
+      // Gone from the tree, like the legacy conversion that turned it into SKILL.md ...
+      expect(await model.findById(source!.id)).toBeUndefined();
+      // ... but restorable from the recycle bin, and traceable to the skill.
+      const trashed = await model.findById(source!.id, { includeDeleted: true });
+      expect(trashed?.deletedAt).toBeInstanceOf(Date);
+      expect(trashed?.deleteReason).toBe(`Converted to skill ${skill.bundle.agentDocumentId}`);
+      expect(trashed?.content).toBe('Run the release checklist.');
+      expect(trashed?.metadata).toMatchObject({
         agentSignal: {
           convertedToSkillId: skill.bundle.agentDocumentId,
           hintIsSkill: false,
@@ -167,6 +176,37 @@ describe('SkillManagementService', () => {
         },
       });
       expect(await listLegacyBundles()).toHaveLength(0);
+    });
+
+    it('surfaces a failed document removal after the skill was created', async () => {
+      const model = new AgentDocumentModel(serverDB, userId);
+      const source = await model.create(agentId, 'note.md', 'Body');
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failing = new SkillManagementService(serverDB, userId, undefined, {
+        agentDocumentModel: {
+          delete: vi.fn().mockRejectedValue(new Error('db down')),
+          findById: (id) => model.findById(id),
+          updateDocumentIdentity: (id, params) => model.updateDocumentIdentity(id, params),
+        },
+      });
+
+      const thrown = await failing
+        .createSkill({
+          agentId,
+          bodyMarkdown: 'Body',
+          description: 'd',
+          name: 'half-done',
+          sourceAgentDocumentId: source!.id,
+          title: 'Half done',
+        })
+        .catch((caught: unknown) => caught);
+
+      expect(thrown).toBeInstanceOf(SkillSourceDocumentRemovalError);
+      expect((thrown as Error).message).toContain('Skill "half-done" was created');
+      expect((thrown as SkillSourceDocumentRemovalError).skill.store).toBe('registry');
+      expect(error).toHaveBeenCalled();
+      expect(await serverDB.select().from(agentSkills)).toHaveLength(1);
+      expect(await model.findById(source!.id)).toBeDefined();
     });
 
     it('rejects a source document of another agent before writing', async () => {
