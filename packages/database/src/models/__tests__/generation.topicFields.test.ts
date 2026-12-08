@@ -57,4 +57,12 @@ describe('GenerationModel.create copies the topic fields', () => {
     expect(result.type).toBe('music');
     expect(result.visibility).toBe('private');
   });
+
+  it('refuses a batch the caller cannot reach', async () => {
+    await serverDB.insert(users).values({ id: 'stranger' });
+
+    await expect(
+      new GenerationModel(serverDB, 'stranger').create({ generationBatchId: 'batch' }),
+    ).rejects.toThrow('Generation batch not found');
+  });
 });
