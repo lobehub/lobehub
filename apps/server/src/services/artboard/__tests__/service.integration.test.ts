@@ -241,6 +241,54 @@ describe('ArtboardService.create', () => {
     expect(artboard.content.edges.map((edge) => edge.label)).toEqual(['']);
   });
 
+  it('names the default page after the first page it is created with, leaving no empty page', async () => {
+    const { artboard } = await service().create(
+      {
+        files: baseFiles,
+        ops: [
+          { page: { name: '聊天里的卡片' }, ref: 'chat', type: 'addPage' },
+          { page: { name: '升级流程' }, ref: 'flow', type: 'addPage' },
+          { group: { kind: 'other', pageId: 'chat', title: '卡片' }, type: 'addGroup' },
+          { group: { kind: 'other', pageId: 'flow', title: '流程' }, type: 'addGroup' },
+        ],
+        title: '移动端升级提示',
+      },
+      context,
+    );
+
+    const { groups, pages } = artboard.content;
+    expect(pages.map((p) => p.name)).toEqual(['聊天里的卡片', '升级流程']);
+    expect(groups.map((g) => g.pageId)).toEqual([pages[0].id, pages[1].id]);
+  });
+
+  it('keeps the default page when content lands on it before a page is added', async () => {
+    const { artboard } = await service().create(
+      {
+        files: baseFiles,
+        ops: [
+          { group: { kind: 'other', title: '默认页上的组' }, type: 'addGroup' },
+          { page: { name: '第二页' }, type: 'addPage' },
+        ],
+        title: '画板',
+      },
+      context,
+    );
+
+    const { groups, pages } = artboard.content;
+    expect(pages.map((p) => p.name)).toEqual(['Page 1', '第二页']);
+    expect(groups.map((g) => g.pageId)).toEqual([pages[0].id]);
+  });
+
+  it('adds a page next to the existing ones on update', async () => {
+    const { artboard } = await service().create({ files: baseFiles, title: '画板' }, context);
+
+    const result = await service().update(artboard.id, artboard.revision, [
+      { page: { name: '新页' }, type: 'addPage' },
+    ]);
+
+    expect(result.artboard.content.pages.map((p) => p.name)).toEqual(['Page 1', '新页']);
+  });
+
   it('links the conversation’s project but creates no task when none is given', async () => {
     const result = await service().create(
       { files: baseFiles, description: '讨论首次进入的流程', title: '首次进入' },
