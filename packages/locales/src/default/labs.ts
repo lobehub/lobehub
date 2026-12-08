@@ -25,15 +25,12 @@ export default {
   'features.desktopSplitView.desc':
     'Show two desktop tabs side by side, with independent navigation and a resizable divider.',
   'features.desktopSplitView.title': 'Split tab view',
-  'features.heteroSessionImport.desc':
-    'Add an "Import local agent sessions" entry to the topic list menu: scan local Claude Code / Codex CLI transcripts and import them as topics, with incremental sync on re-import.',
   'features.evalCapture.desc':
     'Adds a message action that captures a conversation turn — its prior context, input and the answer it produced — as an evaluation test case.',
   'features.evalCapture.title': 'Save a turn as an eval case',
   'features.deviceTunnel.desc':
     'Give a port on the working device a link, so a dev server running there can be opened from here. The link only works for people who can reach that device.',
   'features.deviceTunnel.title': 'Remote port links',
-  'features.heteroSessionImport.title': 'Local agent session import',
   'features.imessage.desc':
     'Connect agents to iMessage through the local LobeHub Desktop BlueBubbles bridge.',
   'features.imessage.title': 'iMessage channel',

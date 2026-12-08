@@ -1872,6 +1872,12 @@ export default {
   'connectAgent.create.createFailed': 'Connect failed',
   'connectAgent.create.doneTitle': '{{name}} connected',
   'connectAgent.create.doneTitleMany': '{{total}} agents connected',
+  'connectAgent.create.syncHistory': 'Sync chat history',
+  'connectAgent.create.syncHistoryHint':
+    'Bring earlier local sessions into LobeHub as topics you can continue',
+  'connectAgent.create.syncHistoryNone': 'No local history to sync',
+  'connectAgent.create.syncHistoryResult': 'Synced {{sessions}} sessions · {{messages}} messages',
+  'connectAgent.create.syncHistoryFailed': ', {{count}} failed',
   'connectAgent.create.doneHint': 'All set — open one to give it its first task.',
   'connectAgent.create.openChat': 'Open chat',
   'connectAgent.create.done': 'Done',

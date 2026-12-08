@@ -55,10 +55,12 @@ import {
 } from '@/features/DeviceManager/devicePicker';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
+import type { SyncHistoryResult } from '@/features/HeteroSessionImport/syncAgentHistory';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { deviceService } from '@/services/device';
 import { useAgentStore } from '@/store/agent';
 import { heteroAgentDefaultName } from '@/store/agent/utils/heteroAgentDefaultName';
+import { useChatStore } from '@/store/chat';
 import { isDevicePresenceUnknown, useDeviceList } from '@/store/device';
 import { useHomeStore } from '@/store/home';
 import { densityTokens } from '@/styles/density.stylex';
@@ -69,6 +71,12 @@ import { DeviceSwitch } from './DeviceSwitch';
 import { persistWorkspaceDeviceOverrides, resolveConnectPlan } from './localTarget';
 import type { ConnectableProvider, ConnectAgentProfile } from './providers';
 import { buildConnectAgentConfig, CONNECTABLE_PROVIDERS } from './providers';
+import {
+  supportsHistorySync,
+  syncCreatedAgentsHistory,
+  SyncHistoryCheckbox,
+  SyncHistoryResultText,
+} from './SyncHistory';
 import type { ScanTarget } from './useAgentScan';
 import { useAgentScan } from './useAgentScan';
 
@@ -254,6 +262,8 @@ interface CreatedAgent {
   agentId: string;
   locationLabel: string;
   provider: ConnectableProvider;
+  /** Outcome of the "sync history" step; absent when it was not run. */
+  sync?: SyncHistoryResult;
   title: string;
   version?: string;
 }
@@ -406,6 +416,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     const currentDeviceId = currentMachine.ids[0];
     const [showOffline, setShowOffline] = useState(false);
     const refreshAgentList = useHomeStore((s) => s.refreshAgentList);
+    const refreshTopic = useChatStore((s) => s.refreshTopic);
 
     // Workspace agents must bind workspace devices: a workspace agent on a
     // personal device is unreachable to other members and rejected server-side.
@@ -435,6 +446,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     >({});
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
+    const [syncHistory, setSyncHistory] = useState(true);
     const [creating, setCreating] = useState(false);
     const [createError, setCreateError] = useState<string | undefined>();
     const [done, setDone] = useState<CreatedAgent[] | null>(null);
@@ -508,6 +520,12 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
       () => CONNECTABLE_PROVIDERS.filter((provider) => selectedTypes.includes(provider.type)),
       [selectedTypes],
     );
+    // Transcripts are local files: only Desktop, only this computer, and only the
+    // two CLIs whose sessions the importer understands.
+    const canSyncHistory =
+      isDesktop &&
+      target?.kind === 'local' &&
+      selectedProviders.some((p) => supportsHistorySync(p.type));
     // Customize (step 3) only applies to a single selection
     const single = selectedProviders.length === 1 ? selectedProviders[0] : null;
     const singleVersion = single ? scanState.agents?.[single.type]?.version : undefined;
@@ -636,9 +654,13 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             }),
           );
           await refreshAgentList();
+          // Pull the CLI's earlier local sessions in as topics. Only this computer's
+          // transcripts are readable (Desktop), and a failed sync must not undo the
+          // connection that already succeeded.
           if (workspaceOverrideDeviceId) {
             await persistWorkspaceDeviceOverrides(created, workspaceOverrideDeviceId);
           }
+          if (canSyncHistory && syncHistory) await syncCreatedAgentsHistory(created, refreshTopic);
           if (draft) return draft.onCreated(created[0].agentId, target.kind);
           setDone(created);
           onTitleChange?.(
@@ -664,7 +686,10 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
         refreshAgentList,
         scanState,
         selectedProviders,
+        canSyncHistory,
+        refreshTopic,
         storeCreateAgent,
+        syncHistory,
         t,
         target,
         targetLabel,
@@ -697,6 +722,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                     {agent.provider.title}
                     {agent.version ? ` ${agent.version}` : ''} · {agent.locationLabel}
                   </Text>
+                  {agent.sync && <SyncHistoryResultText result={agent.sync} />}
                 </Flexbox>
                 <div {...stylex.props(styles.dot)} />
                 {showOpenChat && (
@@ -1009,6 +1035,14 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
 
           {!draft && scanState.status === 'success' && detectedCount > 0 && (
             <CreateVisibilityField state={visibilityState} />
+          )}
+
+          {canSyncHistory && (
+            <SyncHistoryCheckbox
+              checked={syncHistory}
+              disabled={creating}
+              onChange={setSyncHistory}
+            />
           )}
 
           {createError && (

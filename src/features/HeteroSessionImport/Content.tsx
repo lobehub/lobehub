@@ -10,6 +10,7 @@ import {
   Button,
   Checkbox,
   createStaticStyles,
+  cx,
   Flexbox,
   Icon,
   Progress,
@@ -19,7 +20,7 @@ import {
   Text,
   useModalContext,
 } from '@lobehub/ui';
-import { Check, FolderSearch, TriangleAlert, X } from 'lucide-react';
+import { Check, FolderSearch, TriangleAlert } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -31,6 +32,7 @@ import { densityVars } from '@/styles/densityVars';
 
 import { SessionRow } from './SessionList';
 import SidebarTree, { type TreeScope } from './SidebarTree';
+import { importHeteroSession } from './syncAgentHistory';
 import { deriveSessionStatus, dirKeyOf, fmtTokens, type ImportRowState, selectable } from './utils';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -38,6 +40,33 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: ${densityVars.contentGap};
     padding-inline: ${densityVars.cardPadding};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+  `,
+  heroIcon: css`
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+
+    color: ${cssVar.colorSuccess};
+
+    background: ${cssVar.colorSuccessBg};
+  `,
+  heroIconWarning: css`
+    color: ${cssVar.colorWarning};
+    background: ${cssVar.colorWarningBg};
+  `,
+  resultList: css`
+    overflow: hidden auto;
+
+    max-height: 360px;
+    padding: 4px;
+    border: 1px solid ${cssVar.colorBorderSecondary};
+    border-radius: ${cssVar.borderRadiusLG};
+
+    background: ${cssVar.colorBgContainer};
   `,
 }));
 
@@ -172,16 +201,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
 
   const importOne = useCallback(
     async (digest: HeteroSessionDigest): Promise<ImportRowState> => {
-      const payload = await electronHeteroSessionService.readLocalSession({
-        filePath: digest.filePath,
-        source: digest.source,
-      });
-      if (!payload) return { ok: false };
-      const [result] = await topicService.importHeteroSessions({
-        agentId,
-        sessions: [payload],
-      });
-      return { inserted: result?.insertedMessages ?? 0, ok: true };
+      return importHeteroSession(agentId, digest);
     },
     [agentId],
   );
@@ -241,7 +261,8 @@ const Content = memo<ContentProps>(({ agentId }) => {
   const doneStats = {
     failed: doneStates.filter((v) => !v.ok).length,
     inserted: doneStates.reduce((sum, v) => sum + (v.ok ? v.inserted : 0), 0),
-    ok: doneStates.filter((v) => v.ok).length,
+    ok: doneStates.filter((v) => v.ok && !v.skipped).length,
+    skipped: doneStates.filter((v) => v.ok && v.skipped).length,
   };
   const pct = selectedItems.length
     ? Math.round((doneStates.length / selectedItems.length) * 100)
@@ -281,14 +302,61 @@ const Content = memo<ContentProps>(({ agentId }) => {
       </Flexbox>
     );
 
+  const renderRow = ({ digest }: { digest: HeteroSessionDigest }) => (
+    <SessionRow
+      checked={selected.has(digest.sessionId)}
+      importState={progress[digest.sessionId]}
+      importing={importing}
+      item={{ digest, status: statusOf(digest) }}
+      key={`${digest.source}-${digest.sessionId}`}
+      showDir={importing || !scope.includes('::')}
+      showRetry={phase === 'done'}
+      onRetry={retry}
+      onToggle={toggle}
+    />
+  );
+
   return (
     <Flexbox>
-      <Flexbox horizontal style={{ height: CONTENT_HEIGHT }}>
-        {!importing && (
+      {importing ? (
+        // result view sizes to its content: a fixed-height shell left four
+        // rows floating in a wall of blank space
+        <Flexbox gap={20} style={{ padding: '8px 24px 24px' }}>
+          {phase === 'done' && (
+            <Flexbox align="center" gap={10} style={{ paddingBlock: 8 }}>
+              <div className={cx(styles.heroIcon, doneStats.failed > 0 && styles.heroIconWarning)}>
+                <Icon icon={doneStats.failed ? TriangleAlert : Check} size={24} />
+              </div>
+              <Text fontSize={16} weight={600}>
+                {t('heteroImport.done.summary', {
+                  messages: doneStats.inserted.toLocaleString(),
+                  sessions: doneStats.ok,
+                })}
+              </Text>
+              {doneStats.skipped > 0 && (
+                <Text fontSize={13} type="secondary">
+                  {t('heteroImport.done.skipped', { count: doneStats.skipped }).replace(
+                    /^[,，]\s*/,
+                    '',
+                  )}
+                </Text>
+              )}
+              {doneStats.failed > 0 && (
+                <Text fontSize={13} type="warning">
+                  {t('heteroImport.done.failed', { count: doneStats.failed }).replace(
+                    /^[,，]\s*/,
+                    '',
+                  )}
+                </Text>
+              )}
+            </Flexbox>
+          )}
+          <div className={styles.resultList}>{rows.map(renderRow)}</div>
+        </Flexbox>
+      ) : (
+        <Flexbox horizontal style={{ height: CONTENT_HEIGHT }}>
           <SidebarTree groups={groups} scope={scope} onScopeChange={setScope} onSetPref={setPref} />
-        )}
-        <Flexbox style={{ flex: 1, minWidth: 0 }}>
-          {!importing && (
+          <Flexbox style={{ flex: 1, minWidth: 0 }}>
             <Flexbox gap={8} style={{ padding: '0 16px 10px' }}>
               <SearchBar
                 placeholder={t('heteroImport.searchPlaceholder')}
@@ -313,29 +381,17 @@ const Content = memo<ContentProps>(({ agentId }) => {
                 </Checkbox>
               </Flexbox>
             </Flexbox>
-          )}
-          <ScrollShadow style={{ flex: 1, padding: '0 8px 8px' }}>
-            {rows.map(({ digest }) => (
-              <SessionRow
-                checked={selected.has(digest.sessionId)}
-                importState={progress[digest.sessionId]}
-                importing={importing}
-                item={{ digest, status: statusOf(digest) }}
-                key={`${digest.source}-${digest.sessionId}`}
-                showDir={!scope.includes('::')}
-                showRetry={phase === 'done'}
-                onRetry={retry}
-                onToggle={toggle}
-              />
-            ))}
-            {rows.length === 0 && (
-              <Flexbox align="center" paddingBlock={48}>
-                <Text type="secondary">{t('heteroImport.searchEmpty')}</Text>
-              </Flexbox>
-            )}
-          </ScrollShadow>
+            <ScrollShadow style={{ flex: 1, padding: '0 8px 8px' }}>
+              {rows.map(renderRow)}
+              {rows.length === 0 && (
+                <Flexbox align="center" paddingBlock={48}>
+                  <Text type="secondary">{t('heteroImport.searchEmpty')}</Text>
+                </Flexbox>
+              )}
+            </ScrollShadow>
+          </Flexbox>
         </Flexbox>
-      </Flexbox>
+      )}
 
       {phase === 'select' && (
         <Flexbox horizontal align="center" className={styles.footer} justify="space-between">
@@ -374,24 +430,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
       )}
 
       {phase === 'done' && (
-        <Flexbox horizontal align="center" className={styles.footer} justify="space-between">
-          <Flexbox horizontal align="center" gap={8} style={{ fontSize: 13 }}>
-            <Icon
-              icon={doneStats.failed ? X : Check}
-              style={{
-                color: doneStats.failed
-                  ? 'var(--lobe-color-warning, #faad14)'
-                  : 'var(--lobe-color-success, #52c41a)',
-              }}
-            />
-            <Text fontSize={13}>
-              {t('heteroImport.done.summary', {
-                messages: doneStats.inserted.toLocaleString(),
-                sessions: doneStats.ok,
-              })}
-              {doneStats.failed > 0 && t('heteroImport.done.failed', { count: doneStats.failed })}
-            </Text>
-          </Flexbox>
+        <Flexbox horizontal className={styles.footer} justify="flex-end">
           <Button variant="primary" onClick={close}>
             {t('heteroImport.done.cta')}
           </Button>
