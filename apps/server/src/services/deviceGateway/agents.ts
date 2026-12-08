@@ -3,6 +3,7 @@
  * and tool / MCP / message-API calls.
  */
 import {
+  type AgentRunConnection,
   describeGatewayRequestFailure,
   type DeviceMessageApiResult,
   type DeviceToolCallResult,
@@ -211,7 +212,12 @@ export async function dispatchAgentRun(
     /** Topic/run workspace forwarded to the device for hetero ingest. */
     ingestWorkspaceId?: string;
   },
-): Promise<{ error?: string; errorData?: DeviceUnavailableErrorData; success: boolean }> {
+): Promise<{
+  connection?: AgentRunConnection;
+  error?: string;
+  errorData?: DeviceUnavailableErrorData;
+  success: boolean;
+}> {
   const client = getClient();
   if (!client) return { error: 'GATEWAY_NOT_CONFIGURED', success: false };
 

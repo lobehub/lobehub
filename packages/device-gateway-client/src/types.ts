@@ -15,7 +15,20 @@ export interface DeviceConnection {
   connectedAt: number;
   /** Per-install random UUID — the gateway's stale-connection dedupe key. */
   connectionId: string;
+  /**
+   * The client's `User-Agent` from its WebSocket handshake, naming the app and
+   * its version (e.g. `LobeHub Desktop/2.3.8-canary.1`, `Lobot Desktop/0.1.1`).
+   * Absent from gateways that predate it and from clients that send none.
+   */
+  userAgent?: string;
 }
+
+/**
+ * The connection the gateway sent an agent run to. One device can hold several
+ * connections at once (two desktop apps, the desktop app and `lh connect`), so
+ * the device id alone does not say which app and version ran the run.
+ */
+export type AgentRunConnection = Pick<DeviceConnection, 'channel' | 'connectionId' | 'userAgent'>;
 
 /**
  * A device as surfaced by the gateway `/api/device/devices` endpoint. Keyed by
