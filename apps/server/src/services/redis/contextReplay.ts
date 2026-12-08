@@ -25,8 +25,15 @@ const MEMORY_MAX_CHARS = 32 * 1024 * 1024;
 
 interface MemoryEntry {
   /**
-   * When this process last saw the Redis key hold this value with a full TTL: its own write or a
-   * renewal Redis confirmed. Without Redis, the last read. Past one TTL the entry is dropped.
+   * Whether Redis confirmed this value with a full TTL at `renewedAt`. Only confirmed entries are
+   * served while Redis is reachable; an unconfirmed one is the fallback copy of a commit or read
+   * that could not reach Redis, and Redis is read again for it once it recovers.
+   */
+  confirmed: boolean;
+  /**
+   * Confirmed: when this process last saw the Redis key hold this value with a full TTL (its own
+   * write or a renewal Redis confirmed). Unconfirmed: the last fallback read. Past one TTL the entry
+   * is dropped.
    */
   renewedAt: number;
   /** Serialized snapshot: every read parses a fresh object no caller can mutate for another. */
@@ -41,8 +48,9 @@ interface MemoryEntry {
  * (one sampled read was ~24 MB). It is also the fallback store while Redis is unavailable.
  *
  * Once the Redis key is gone, another worker can commit a different snapshot under the same
- * message id, so only values whose key is known to hold a full TTL are cached: this process's own
- * write, or a download whose renewal succeeded. Such an entry is served until that TTL would end.
+ * message id, so while Redis is reachable only values whose key is known to hold a full TTL are
+ * served: this process's own write, or a download whose renewal succeeded. Such an entry is served
+ * until that TTL would end; nothing done during an outage extends it.
  */
 const memory = new Map<string, MemoryEntry>();
 let memoryChars = 0;
@@ -57,9 +65,9 @@ const forget = (key: string) => {
   memoryChars -= entry.value.length;
 };
 
-const remember = (key: string, value: string, renewedAt = Date.now()) => {
+const remember = (key: string, value: string, confirmed: boolean, renewedAt = Date.now()) => {
   forget(key);
-  memory.set(key, { renewedAt, value });
+  memory.set(key, { confirmed, renewedAt, value });
   memoryChars += value.length;
   while (memoryChars > MEMORY_MAX_CHARS && memory.size > 1) forget(memory.keys().next().value!);
 };
@@ -95,8 +103,10 @@ const recallMany = (userId: string, ids: string[]): Record<string, ContextReplay
     ids.flatMap((id) => {
       const entry = recall(keyOf(userId, id));
       if (!entry) return [];
-      // Without Redis, a read renews the snapshot here the way `getMany` renews the Redis key.
-      entry.renewedAt = Date.now();
+      // A fallback read renews only its own fallback copy, the way `getMany` renews the Redis key.
+      // A confirmed entry stays bound to the TTL Redis confirmed: its key may expire and be
+      // replaced during the outage.
+      if (!entry.confirmed) entry.renewedAt = Date.now();
       return [[id, parse(entry.value)!]];
     }),
   );
@@ -104,7 +114,7 @@ const recallMany = (userId: string, ids: string[]): Record<string, ContextReplay
 const commitToMemory = (key: string, committed: ContextReplaySnapshot) => {
   const existing = recall(key);
   if (existing) return parse(existing.value)!;
-  remember(key, JSON.stringify(committed));
+  remember(key, JSON.stringify(committed), false);
   return committed;
 };
 
@@ -126,15 +136,16 @@ export const contextReplay = {
         // Stamped before sending, so the entry never outlives the TTL Redis starts counting later.
         const writtenAt = Date.now();
         if ((await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS, nx: true })) === 'OK') {
-          remember(key, value, writtenAt);
+          remember(key, value, true, writtenAt);
           return committed;
         }
-        const existingValue = await redis.get(key);
-        const existing = parse(existingValue);
-        // Another worker wrote it, with an unknown TTL left: not cached until a read renews it.
+        // Another worker wrote it, with an unknown TTL left: not cached until a read renews it, and
+        // any copy held here may predate it.
+        forget(key);
+        const existing = parse(await redis.get(key));
         if (existing) return existing;
         await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS });
-        remember(key, value, writtenAt);
+        remember(key, value, true, writtenAt);
         return committed;
       });
     } catch (error) {
@@ -158,7 +169,7 @@ export const contextReplay = {
       const downloaded = new Map<string, string>();
       for (const id of ids) {
         const entry = recall(keyOf(userId, id));
-        if (!entry) {
+        if (!entry?.confirmed) {
           missing.push(id);
           continue;
         }
@@ -194,10 +205,14 @@ export const contextReplay = {
           const key = keyOf(userId, id);
           if (renewed === 1) {
             const value = downloaded.get(id);
-            if (value !== undefined) remember(key, value, sentAt);
+            const entry = memory.get(key);
+            if (value !== undefined) remember(key, value, true, sentAt);
+            // `EXPIRE` confirms only that some value exists. Past the confirmed TTL the key may
+            // already hold a replacement, so this copy is no longer known to match it.
+            else if (entry && sentAt - entry.renewedAt < TTL_MS) entry.renewedAt = sentAt;
             else {
-              const entry = memory.get(key);
-              if (entry) entry.renewedAt = sentAt;
+              forget(key);
+              delete snapshots[id];
             }
             return;
           }

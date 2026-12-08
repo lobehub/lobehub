@@ -166,6 +166,56 @@ describe('redisService.contextReplay', () => {
     expect(snapshots).toEqual({});
   });
 
+  it('reads Redis again for a commit that fell back while Redis was down', async () => {
+    getRedisServiceClient.mockResolvedValueOnce(null);
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'local fallback'));
+    seed('user-1', snapshot('msg-1', 'committed elsewhere'));
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('committed elsewhere');
+  });
+
+  it('does not extend a confirmed snapshot by reading it during an outage', async () => {
+    vi.useFakeTimers();
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'old'));
+    vi.advanceTimersByTime(55 * 60 * 1000);
+    getRedisServiceClient.mockResolvedValueOnce(null);
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    vi.advanceTimersByTime(6 * 60 * 1000);
+    redis.values.clear();
+    seed('user-1', snapshot('msg-1', 'replacement'));
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
+  });
+
+  it('drops its cached copy when a commit finds another worker’s snapshot', async () => {
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'evicted'));
+    redis.values.clear();
+    seed('user-1', snapshot('msg-1', 'replacement'));
+
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'retry'));
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
+  });
+
+  it('does not renew a cached snapshot whose confirmed TTL ran out during the read', async () => {
+    vi.useFakeTimers();
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'old'));
+    vi.advanceTimersByTime(CONTEXT_REPLAY_TTL_SECONDS * 1000 - 1000);
+    redis.mget.mockImplementationOnce(async (...keys: string[]) => {
+      vi.advanceTimersByTime(2000);
+      return keys.map(() => null);
+    });
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1', 'msg-2']);
+
+    expect(snapshots).toEqual({});
+  });
+
   it('hands every read its own copy of a cached snapshot', async () => {
     await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'original'));
 
