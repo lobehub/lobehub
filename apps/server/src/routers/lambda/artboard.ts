@@ -2,6 +2,7 @@ import {
   artboardFileChangesSchema,
   artboardFileUploadsSchema,
   artboardOpSchema,
+  artboardSnapshotRecordsSchema,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -237,6 +238,12 @@ export const artboardRouter = router({
           ? { ...file, base64: Buffer.from(bytes).toString('base64') }
           : file;
       }),
+    ),
+
+  recordSnapshots: artboardProcedureWrite
+    .input(idInput.extend({ snapshots: artboardSnapshotRecordsSchema }))
+    .mutation(({ ctx, input }) =>
+      run('recordSnapshots', () => ctx.artboardService.recordSnapshots(input.id, input.snapshots)),
     ),
 
   reopenComment: artboardProcedureWrite

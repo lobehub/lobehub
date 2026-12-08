@@ -119,6 +119,7 @@ export * from './artboard';
 export * from './artboardFiles';
 export * from './artboardPublish';
 export * from './artboardReadiness';
+export * from './artboardSnapshot';
 export * from './connector';
 export * from './connectorToolIdentifier';
 export * from './heteroPermissionMode';

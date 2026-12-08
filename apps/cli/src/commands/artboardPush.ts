@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isArtboardTextPath, normalizeArtboardFilePath } from '@lobechat/types';
+import {
+  isArtboardSnapshotPath,
+  isArtboardTextPath,
+  normalizeArtboardFilePath,
+} from '@lobechat/types';
 
 interface RemoteFile {
   /** ETag of the stored object: the MD5 hex of its bytes. */
@@ -171,7 +175,10 @@ export const pushArtboardDir = async (
   await writeArtboardFiles(api, id, changed);
 
   if (options.prune) {
-    const missing = [...remote.keys()].filter((file) => !local.has(file));
+    // Screenshots are made from the pages, not kept in the folder.
+    const missing = [...remote.keys()].filter(
+      (file) => !local.has(file) && !isArtboardSnapshotPath(file),
+    );
     if (missing.length) {
       await api.writeFiles.mutate({ files: { deletes: missing }, id });
       result.deleted = missing;

@@ -1,9 +1,13 @@
-import type {
-  ArtboardBoardSource,
-  ArtboardCommentThreadView,
-  ArtboardCommentView,
-  ArtboardContent,
-  ArtboardItem,
+import {
+  type ArtboardBoardSnapshot,
+  type ArtboardBoardSource,
+  type ArtboardCommentThreadView,
+  type ArtboardCommentView,
+  type ArtboardContent,
+  type ArtboardItem,
+  type ArtboardMetadata,
+  artboardSnapshotKey,
+  isArtboardSnapshotStale,
 } from '@lobechat/types';
 
 import type { ArtboardCommentRow, ArtboardRow } from '@/database/models/artboard';
@@ -68,8 +72,26 @@ export const toArtboardContent = (
   structure: ArtboardStructure,
   openThreads: ArtboardCommentThread[],
   hashes: ReadonlyMap<string, string>,
+  metadata?: ArtboardMetadata | null,
 ): ArtboardContent => {
   const groupRects = new Map(structure.groups.map((group) => [group.id, group.rect]));
+  const snapshots = metadata?.snapshots ?? {};
+
+  // Matched by page and width: the same page laid out narrower is a different picture.
+  const snapshotOf = (board: ArtboardStructure['boards'][number]) => {
+    const entry =
+      board.type === 'html' && board.sourcePath
+        ? snapshots[artboardSnapshotKey(board.sourcePath, board.rect.w)]
+        : undefined;
+    if (!entry) return { dynamic: false, snapshot: null };
+    const snapshot: ArtboardBoardSnapshot = {
+      h: entry.h,
+      path: entry.path,
+      stale: isArtboardSnapshotStale(entry, hashes),
+      w: entry.w,
+    };
+    return { dynamic: entry.dynamic, snapshot };
+  };
 
   // A board may point at a file not written yet, or one deleted since: hash null, nothing to show.
   const sourceOf = (board: ArtboardStructure['boards'][number]): ArtboardBoardSource | null =>
@@ -79,6 +101,7 @@ export const toArtboardContent = (
 
   return {
     boards: structure.boards.map((board) => ({
+      ...snapshotOf(board),
       expected: board.expected,
       flowNodeId: board.acceptanceFlowNodeId,
       groupId: board.groupId,
