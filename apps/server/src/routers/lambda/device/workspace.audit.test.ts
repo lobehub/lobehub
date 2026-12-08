@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/business/server/deviceOperationAudit', () => ({
-  recordDeviceRegistrationChange: mocks.record,
+  recordDeviceOperation: mocks.record,
 }));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
   afterUnscoped: (fn: () => unknown) => fn(),
@@ -74,8 +74,9 @@ describe('workspace device rename / remove by an admin', () => {
     });
 
     expect(mocks.record).toHaveBeenCalledExactlyOnceWith({
-      change: { friendlyName: 'Build box', kind: 'renamed', previousName: 'SA1-8C16G' },
       deviceId: 'device-1',
+      input: { deviceId: 'device-1', friendlyName: 'Build box', previousName: 'SA1-8C16G' },
+      operation: 'device.renameWorkspaceDevice',
       userId: 'admin-1',
       workspaceId: 'workspace-1',
     });
@@ -93,8 +94,9 @@ describe('workspace device rename / remove by an admin', () => {
     await caller('admin').removeWorkspaceDevice({ deviceId: 'device-1' });
 
     expect(mocks.record).toHaveBeenCalledExactlyOnceWith({
-      change: { kind: 'removed', name: 'SA1-8C16G' },
       deviceId: 'device-1',
+      input: { deviceId: 'device-1', name: 'SA1-8C16G' },
+      operation: 'device.removeWorkspaceDevice',
       userId: 'admin-1',
       workspaceId: 'workspace-1',
     });

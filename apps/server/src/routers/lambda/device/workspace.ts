@@ -3,7 +3,7 @@ import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { recordDeviceRegistrationChange } from '@/business/server/deviceOperationAudit';
+import { recordDeviceOperation } from '@/business/server/deviceOperationAudit';
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import {
   requireWorkspaceRole,
@@ -360,17 +360,18 @@ export const workspaceRouter = router({
         : undefined;
       await model.updateWorkspaceDevice(deviceId, { ...value, workingDirs: nextWorkingDirs });
       if (value.friendlyName !== undefined && (value.friendlyName ?? null) !== row.friendlyName) {
-        const change = {
-          change: {
+        const record = {
+          deviceId,
+          input: {
+            deviceId,
             friendlyName: value.friendlyName ?? null,
-            kind: 'renamed' as const,
             previousName: row.friendlyName ?? null,
           },
-          deviceId,
+          operation: 'device.renameWorkspaceDevice',
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         };
-        afterUnscoped(() => recordDeviceRegistrationChange(change));
+        afterUnscoped(() => recordDeviceOperation(record));
       }
       return { success: true };
     }),
@@ -430,13 +431,14 @@ export const workspaceRouter = router({
       }
       const removed = await model.deleteWorkspaceDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
-      const change = {
-        change: { kind: 'removed' as const, name: row.friendlyName ?? row.hostname ?? null },
+      const record = {
         deviceId: input.deviceId,
+        input: { deviceId: input.deviceId, name: row.friendlyName ?? row.hostname ?? null },
+        operation: 'device.removeWorkspaceDevice',
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
       };
-      afterUnscoped(() => recordDeviceRegistrationChange(change));
+      afterUnscoped(() => recordDeviceOperation(record));
       return { success: true };
     }),
 });
