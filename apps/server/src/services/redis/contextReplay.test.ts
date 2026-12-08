@@ -188,6 +188,33 @@ describe('redisService.contextReplay', () => {
     expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('committed elsewhere');
   });
 
+  it('returns a fallback commit when Redis is back but the read still fails', async () => {
+    getRedisServiceClient.mockResolvedValueOnce(null);
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'local fallback'));
+    redis.mget.mockRejectedValue(new Error('down'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const read = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(read.storeFailed).toBe(true);
+    expect(read.snapshots['msg-1'].changes[0].messages[0].content).toBe('local fallback');
+    warn.mockRestore();
+  });
+
+  it('renews a cached snapshot whose entry a concurrent commit dropped mid-read', async () => {
+    vi.useFakeTimers();
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'kept'));
+    vi.advanceTimersByTime(10 * 60 * 1000);
+    redis.mget.mockImplementationOnce(async (...keys: string[]) => {
+      await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'retry'));
+      return keys.map(() => null);
+    });
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1', 'msg-2']);
+
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('kept');
+  });
+
   it('does not extend a confirmed snapshot by reading it during an outage', async () => {
     vi.useFakeTimers();
     await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'old'));

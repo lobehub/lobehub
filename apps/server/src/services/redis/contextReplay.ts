@@ -190,8 +190,12 @@ export const contextReplay = {
       const snapshots: Record<string, ContextReplaySnapshot> = {};
       const missing: string[] = [];
       const renew: string[] = [];
-      /** Downloaded values, cached only once their renewal confirms a full TTL. */
-      const downloaded = new Map<string, string>();
+      /**
+       * The value each renewal verifies, captured now: a concurrent commit, read or LRU eviction
+       * can drop the cache entry while this read awaits Redis. Downloads are cached only once
+       * their renewal confirms them.
+       */
+      const held = new Map<string, string>();
       for (const id of ids) {
         const entry = recall(keyOf(userId, id));
         if (!entry?.confirmed) {
@@ -199,7 +203,9 @@ export const contextReplay = {
           continue;
         }
         snapshots[id] = parse(entry.value)!;
-        if (Date.now() - entry.renewedAt >= RENEW_AFTER_MS) renew.push(id);
+        if (Date.now() - entry.renewedAt < RENEW_AFTER_MS) continue;
+        held.set(id, entry.value);
+        renew.push(id);
       }
       try {
         if (missing.length) {
@@ -210,19 +216,18 @@ export const contextReplay = {
             const value = values[index] ?? null;
             if (value === null) return;
             snapshots[id] = parse(value)!;
-            downloaded.set(id, value);
+            held.set(id, value);
             renew.push(id);
           });
         }
       } catch (error) {
         console.warn('[contextReplay] read fell back to process memory:', error);
-        return { snapshots, storeFailed: true };
+        // Fallback copies committed during an outage are the only replay copy this step has.
+        return { snapshots: { ...recallMany(userId, missing), ...snapshots }, storeFailed: true };
       }
       if (renew.length) {
         const keys = renew.map((id) => keyOf(userId, id));
-        const values = renew.map(
-          (id, index) => downloaded.get(id) ?? memory.get(keys[index])!.value,
-        );
+        const values = renew.map((id) => held.get(id)!);
         // Stamped before sending, so the entry never outlives the TTL Redis starts counting later.
         const sentAt = Date.now();
         const results = await redis
