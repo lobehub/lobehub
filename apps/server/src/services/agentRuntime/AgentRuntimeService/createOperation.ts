@@ -309,7 +309,6 @@ export async function createOperation(
         operationId,
         {
           acceptsMemberRuntimeEnd,
-          agentConfig,
           mirrorToOperationId,
           modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
           // Share-visitor runs execute as the creator (`userId`) but stream only
