@@ -132,8 +132,10 @@ export function getMessages(
   // return a function that can process each incoming line buffer:
   return function onLine(line: Uint8Array, fieldLength: number) {
     if (line.length === 0) {
-      // empty line denotes end of message. Trigger the callback and start a new message:
-      onMessage?.(message);
+      // empty line denotes end of message. A block without a `data` field is
+      // not dispatched (comments and keepalives land here); dispatching it as
+      // an empty message made every consumer parse `''` as a malformed chunk.
+      if (message.data !== '') onMessage?.(message);
       message = newMessage();
     } else if (fieldLength > 0) {
       // exclude comments and lines with no values
