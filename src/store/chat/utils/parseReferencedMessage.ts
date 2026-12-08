@@ -44,7 +44,7 @@ export const splitReferencedMessage = (
   if (!match) return { body: content };
   return {
     body: content.slice(match[0].length),
-    reference: parseInner(match[1], match[2]),
+    reference: parseInner(match[1].replaceAll('&quot;', '"'), match[2]),
   };
 };
 
