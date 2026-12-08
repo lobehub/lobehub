@@ -17,13 +17,26 @@ export const ARTBOARD_SNAPSHOT_MAX_CSS_HEIGHT = Math.floor(16_383 / ARTBOARD_SNA
 
 export const isArtboardSnapshotPath = (path: string) => path.startsWith(ARTBOARD_SNAPSHOT_DIR);
 
+/** 64-bit FNV-1a as 16 hex digits: a short, stable name for a path, with no Node dependency. */
+const pathHash = (text: string) => {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(text))
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  return hash.toString(16).padStart(16, '0');
+};
+
+const MAX_SNAPSHOT_NAME = 60;
+
 /**
- * One screenshot per page and viewport: `.snapshots/<page path>.<width>x<height>.webp`. The
- * viewport height counts too: `vh` units, height media queries and fixed-bottom elements lay out
- * differently at another height.
+ * One screenshot per page and viewport, flat under `.snapshots/`: a hash of the page path, the
+ * page's file name (cut short) to stay readable, then `<width>x<height>.webp`. Its length stays
+ * bounded however deep or long the page path is. The viewport height counts too: `vh` units,
+ * height media queries and fixed-bottom elements lay out differently at another height.
  */
-export const artboardSnapshotPath = (sourcePath: string, width: number, height: number) =>
-  `${ARTBOARD_SNAPSHOT_DIR}${sourcePath}.${Math.round(width)}x${Math.round(height)}.webp`;
+export const artboardSnapshotPath = (sourcePath: string, width: number, height: number) => {
+  const name = sourcePath.slice(sourcePath.lastIndexOf('/') + 1).slice(0, MAX_SNAPSHOT_NAME);
+  return `${ARTBOARD_SNAPSHOT_DIR}${pathHash(sourcePath)}-${name}.${Math.round(width)}x${Math.round(height)}.webp`;
+};
 
 /** The key a snapshot is recorded under in the artboard metadata. */
 export const artboardSnapshotKey = (sourcePath: string, width: number, height: number) =>

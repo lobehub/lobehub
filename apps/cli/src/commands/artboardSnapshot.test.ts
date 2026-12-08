@@ -1,4 +1,4 @@
-import type { ArtboardBoardView } from '@lobechat/types';
+import { type ArtboardBoardView, artboardSnapshotPath } from '@lobechat/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -132,8 +132,8 @@ describe('snapshotArtboard', () => {
     expect(writeFiles.mock.calls[0][0]).toEqual({
       files: {
         writes: [
-          { base64: 'UklGRg==', path: '.snapshots/pages/a b.html.390x844.webp' },
-          { base64: 'UklGRg==', path: '.snapshots/motion.html.390x844.webp' },
+          { base64: 'UklGRg==', path: artboardSnapshotPath('pages/a b.html', 390, 844) },
+          { base64: 'UklGRg==', path: artboardSnapshotPath('motion.html', 390, 844) },
         ],
       },
       id: 'art_1',
@@ -145,7 +145,7 @@ describe('snapshotArtboard', () => {
         {
           dynamic: false,
           h: 944,
-          path: '.snapshots/pages/a b.html.390x844.webp',
+          path: artboardSnapshotPath('pages/a b.html', 390, 844),
           source: 'pages/a b.html',
           vh: 844,
           w: 390,
@@ -153,7 +153,7 @@ describe('snapshotArtboard', () => {
         {
           dynamic: true,
           h: 944,
-          path: '.snapshots/motion.html.390x844.webp',
+          path: artboardSnapshotPath('motion.html', 390, 844),
           source: 'motion.html',
           vh: 844,
           w: 390,
