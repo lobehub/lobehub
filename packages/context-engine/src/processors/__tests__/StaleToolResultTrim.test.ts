@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PipelineContext } from '../../types';
-import {
-  cacheEconomicsForProvider,
-  DEFAULT_PROTECTED_TOOL_IDENTIFIERS,
-  StaleToolResultTrimProcessor,
-} from '../StaleToolResultTrim';
+import { cacheEconomicsForProvider, StaleToolResultTrimProcessor } from '../StaleToolResultTrim';
 
 const previousTurnMessage = (createdAt: string) => ({
   content: 'previous turn done',
@@ -1080,11 +1076,19 @@ describe('StaleToolResultTrimProcessor', () => {
     });
 
     it('protects whitelisted instructional tools from both result and call-arg trimming', async () => {
-      expect(DEFAULT_PROTECTED_TOOL_IDENTIFIERS).toEqual([
-        'builtin-skills',
-        'lobe-skills',
-        'lobe-activator',
-      ]);
+      const defaultProtectedMessages = [
+        toolMessage('builtin-skills', 'runCommand', 's'.repeat(5000)),
+        toolMessage('lobe-skills', 'runCommand', 'l'.repeat(5000)),
+        toolMessage('lobe-activator', 'activateTools', 'a'.repeat(5000)),
+        ...recencyPadding(3),
+      ];
+      const defaultResult = await createProcessor().process(
+        createContext(defaultProtectedMessages),
+      );
+      expect(defaultResult.messages[0].content).toBe('s'.repeat(5000));
+      expect(defaultResult.messages[1].content).toBe('l'.repeat(5000));
+      expect(defaultResult.messages[2].content).toBe('a'.repeat(5000));
+      expect(defaultResult.metadata.staleToolResultTrim?.trimmedMessages ?? 0).toBe(0);
 
       const messages = [
         readFileResult('/a.ts', 'x'.repeat(5000), [0, 200]),
@@ -1101,7 +1105,7 @@ describe('StaleToolResultTrimProcessor', () => {
       const processor = new StaleToolResultTrimProcessor({
         keepRecentMessages: 3,
         minTotalToolChars: 0,
-        protectedToolIdentifiers: [...DEFAULT_PROTECTED_TOOL_IDENTIFIERS, 'lobe-local-system'],
+        protectedToolIdentifiers: ['lobe-local-system'],
       });
       const result = await processor.process(createContext(messages));
       expect(result.messages[0].content).toBe('x'.repeat(5000));
