@@ -349,3 +349,113 @@ it('rejects finalizeCompression if a document read was deleted mid-summarization
     }),
   ).rejects.toThrow(/source|access|revok/i);
 });
+
+it('clears inherited withheldDocumentReads when a deleted document is restored, read again, and re-compacted', async () => {
+  await db.insert(agents).values({ id: 'doc-agent-4', userId });
+  const agentDocumentModel = new AgentDocumentModel(db, userId);
+  const doc = await agentDocumentModel.create('doc-agent-4', 'restored.md', 'RESTORED SECRET BODY');
+  await db.insert(messages).values([
+    {
+      agentId: 'doc-agent-4',
+      content: 'RESTORED SECRET BODY',
+      id: 'first-read-t',
+      role: 'tool',
+      topicId: 'compression-topic',
+      userId,
+    },
+    {
+      agentId: 'doc-agent-4',
+      content: 'RESTORED SECRET BODY',
+      id: 'second-read-t',
+      role: 'tool',
+      topicId: 'compression-topic',
+      userId,
+    },
+  ]);
+  await db.insert(messagePlugins).values([
+    {
+      apiName: 'readDocument',
+      arguments: JSON.stringify({ id: doc.id }),
+      id: 'first-read-t',
+      identifier: 'lobe-agent-documents',
+      state: { content: 'RESTORED SECRET BODY', id: doc.id },
+      toolCallId: 'call_restore_1',
+      type: 'builtin',
+      userId,
+    },
+    {
+      apiName: 'readDocument',
+      arguments: JSON.stringify({ id: doc.id }),
+      id: 'second-read-t',
+      identifier: 'lobe-agent-documents',
+      state: { content: 'RESTORED SECRET BODY', id: doc.id },
+      toolCallId: 'call_restore_2',
+      type: 'builtin',
+      userId,
+    },
+  ]);
+
+  // 1. Delete -> compact into group1 (sanitized, carries withheldDocumentReads: [doc.id])
+  await agentDocumentModel.delete(doc.id);
+  const group1 = await service.createCompressionGroup(
+    'compression-topic',
+    ['scope-u', 'first-read-t'],
+    { agentId: 'doc-agent-4' },
+  );
+  await service.finalizeCompression(group1.messageGroupId, 'Sanitized summary 1', {
+    agentId: 'doc-agent-4',
+    topicId: 'compression-topic',
+  });
+
+  // 2. Restore -> re-compact group1 together with the fresh live read (`second-read-t`)
+  await agentDocumentModel.restore(doc.id);
+  const group2 = await service.createCompressionGroup('compression-topic', ['second-read-t'], {
+    agentId: 'doc-agent-4',
+    sourceGroupIds: [group1.messageGroupId],
+  });
+  expect(JSON.stringify(group2.messagesToSummarize)).toContain('RESTORED SECRET BODY');
+  const finalized2 = await service.finalizeCompression(
+    group2.messageGroupId,
+    'Summary quoting RESTORED SECRET BODY',
+    {
+      agentId: 'doc-agent-4',
+      sourceGroupIds: [group1.messageGroupId],
+      topicId: 'compression-topic',
+    },
+  );
+
+  // 3. Delete again -> send a new user turn after group2
+  await agentDocumentModel.delete(doc.id);
+  await db.insert(messages).values({
+    agentId: 'doc-agent-4',
+    content: 'after second delete',
+    id: 'after-second-delete-u',
+    role: 'user',
+    topicId: 'compression-topic',
+    userId,
+  });
+  const nextTurn = await new MessagesEngine({
+    contextReplay: {
+      actorId: 'doc-agent-4',
+      invocationId: 'next-after-restore',
+      validateSources: async (ids) => ids.filter((id) => id === `document-read:${doc.id}`),
+    },
+    enableSystemDate: false,
+    messages: [
+      ...(finalized2.messages ?? []),
+      { content: 'after second delete', id: 'after-second-delete-u', role: 'user' } as any,
+    ],
+    model: 'gpt-4',
+    provider: 'openai',
+    revokedDocumentReads: [{ documentIds: [doc.id] }],
+    systemRole: 'role',
+  }).process();
+  expect(JSON.stringify(nextTurn.messages)).not.toContain('Summary quoting RESTORED SECRET BODY');
+
+  await expect(
+    service.createCompressionGroup('compression-topic', ['after-second-delete-u'], {
+      agentId: 'doc-agent-4',
+      sourceGroupIds: [group2.messageGroupId],
+    }),
+  ).rejects.toThrow(/source|access|revok/i);
+});

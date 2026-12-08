@@ -19,6 +19,7 @@ import {
 import { createTimingHelpers, getDurationMs } from '@lobechat/utils';
 import pMap from 'p-map';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { MessageModel } from '@/database/models/message';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
@@ -681,9 +682,53 @@ export class MessageService {
     const inheritedWithheld = sourceGroups.flatMap(
       (group) => group.metadata?.withheldDocumentReads ?? [],
     );
-    const withheldDocumentReads = [
+    // Only preserve a withholding marker when every occurrence entering the new
+    // summary was actually withheld. A restored document read again (or still live
+    // on another member / un-withheld source group) reaches `messagesToSummarize`
+    // or `existingSummary` in full, so its marker must be cleared (across both
+    // binding id and backing documentId aliases).
+    const liveReads = [
+      ...uncheckedSourceReads,
+      ...selectedReadChecks.filter(({ revoked }) => revoked.length === 0).map(({ read }) => read),
+    ];
+    const liveReadIds = new Set(liveReads.map((read) => read.documentId));
+    const candidateWithheld = [
       ...new Set([...inheritedWithheld, ...failedSelectedReads.map((read) => read.documentId)]),
-    ].sort();
+    ];
+    if (candidateWithheld.length > 0 && liveReadIds.size > 0) {
+      const agentIds = [
+        ...new Set(
+          [access.agentId, ...liveReads.map((read) => read.agentId)].filter((id): id is string =>
+            Boolean(id),
+          ),
+        ),
+      ];
+      if (agentIds.length > 0) {
+        const agentDocumentModel = new AgentDocumentModel(
+          access.db,
+          access.userId,
+          access.workspaceId,
+        );
+        const bindings = (
+          await pMap(
+            agentIds,
+            (targetAgentId) =>
+              agentDocumentModel.listBindingStatesByRefs(targetAgentId, [
+                ...candidateWithheld,
+                ...liveReadIds,
+              ]),
+            { concurrency: 5 },
+          )
+        ).flat();
+        for (const binding of bindings) {
+          if (liveReadIds.has(binding.id) || liveReadIds.has(binding.documentId)) {
+            liveReadIds.add(binding.id);
+            liveReadIds.add(binding.documentId);
+          }
+        }
+      }
+    }
+    const withheldDocumentReads = candidateWithheld.filter((id) => !liveReadIds.has(id)).sort();
 
     return { revokedSelectedReads, withheldDocumentReads };
   }
