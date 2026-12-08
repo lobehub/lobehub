@@ -413,5 +413,112 @@ describe('AgentShareModel grant lifecycle', () => {
         AgentShareModel.requestGrantedUserIds(serverDB, share!.id, [visitorId]),
       ).resolves.toEqual([]);
     });
+
+    it('never narrows an all-channel approval back to a single channel', async () => {
+      const model = new AgentShareModel(serverDB, ownerId);
+      const share = await model.create(agentId, 'card');
+      const approval = {
+        channelId: 'channel',
+        grantId: 'grant-all-channels',
+        shareId: share!.id,
+        userId: visitorId,
+      };
+
+      await expect(
+        AgentShareModel.grantByRequest(
+          serverDB,
+          { ...approval, allChannels: true },
+          { actorUserId: ownerId },
+        ),
+      ).resolves.toEqual({ widened: true });
+
+      // A retried approval that comes back without `allChannels` still finds the widened
+      // grant live and leaves its source untouched instead of downgrading it.
+      await expect(
+        AgentShareModel.grantByRequest(serverDB, approval, { actorUserId: ownerId }),
+      ).resolves.toEqual({ widened: false });
+
+      const [row] = await serverDB
+        .select()
+        .from(agentShareGrants)
+        .where(eq(agentShareGrants.shareId, share!.id));
+      expect(row).toMatchObject({
+        revokedAt: null,
+        source: { allChannels: true, grantId: 'grant-all-channels', type: 'request' },
+      });
+    });
+
+    it('takes over a live card grant when a request approval lands', async () => {
+      const model = new AgentShareModel(serverDB, ownerId);
+      const share = await model.create(agentId, 'card');
+      await AgentShareModel.grant(serverDB, {
+        issuedAt: new Date(),
+        shareId: share!.id,
+        source: { channelId: 'channel', messageId: 'message', type: 'card' },
+        userId: visitorId,
+      });
+
+      await expect(
+        AgentShareModel.grantByRequest(
+          serverDB,
+          {
+            channelId: 'channel',
+            grantId: 'grant-over-card',
+            shareId: share!.id,
+            userId: visitorId,
+          },
+          { actorUserId: ownerId },
+        ),
+      ).resolves.toEqual({ widened: false });
+
+      const [row] = await serverDB
+        .select()
+        .from(agentShareGrants)
+        .where(eq(agentShareGrants.shareId, share!.id));
+      expect(row).toMatchObject({
+        revokedAt: null,
+        source: requestSource('grant-over-card'),
+      });
+    });
+
+    describe('revokeRequestGrant', () => {
+      it('returns false for an agent that has no share', async () => {
+        const model = new AgentShareModel(serverDB, ownerId);
+
+        await expect(
+          model.revokeRequestGrant(unsharedAgentId, visitorId, 'grant-missing'),
+        ).resolves.toBe(false);
+      });
+
+      it('hands a withdrawn approval over to another one still standing', async () => {
+        const model = new AgentShareModel(serverDB, ownerId);
+        const share = await model.create(agentId, 'card');
+        await AgentShareModel.grantByRequest(
+          serverDB,
+          {
+            channelId: 'channel',
+            grantId: 'grant-first',
+            shareId: share!.id,
+            userId: visitorId,
+          },
+          { actorUserId: ownerId },
+        );
+
+        await expect(
+          model.revokeRequestGrant(agentId, visitorId, 'grant-first', {
+            handOverTo: async () => ({ channelId: 'channel-2', grantId: 'grant-second' }),
+          }),
+        ).resolves.toBe('handed_over');
+
+        const [row] = await serverDB
+          .select()
+          .from(agentShareGrants)
+          .where(eq(agentShareGrants.shareId, share!.id));
+        expect(row).toMatchObject({
+          revokedAt: null,
+          source: { channelId: 'channel-2', grantId: 'grant-second', type: 'request' },
+        });
+      });
+    });
   });
 });
