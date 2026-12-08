@@ -32,10 +32,12 @@ import { startDocumentDrag } from '@/features/ChatInput/InputEditor/ReferDocumen
 import {
   filterSkillItems,
   type SkillListItem,
+  SkillScopeSwitch,
   SkillSection,
   SkillsList,
   SkillsSearchBar,
   useProjectSkills,
+  useSkillScope,
 } from '@/features/SkillsList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { showContextMenu } from '@/libs/contextMenu';
@@ -52,7 +54,7 @@ import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 import { standardizeIdentifier } from '@/utils/identifier';
 
-import AgentOwnedSkillsList, { useAgentOwnedSkills } from './AgentOwnedSkills';
+import { useAgentOwnedSkillRows, useAgentOwnedSkills } from './AgentOwnedSkills';
 import DeviceLevelSkills from './DeviceLevelSkills';
 import { webDocumentRowMarker } from './markers.stylex';
 import ProjectLevelSkills from './ProjectLevelSkills';
@@ -366,6 +368,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       isDocumentMode ? 'documents' : 'skills',
     );
     const [skillSearchQuery, setSkillSearchQuery] = useState('');
+    const [skillScope, setSkillScope] = useSkillScope('sidebar');
     const activeDocumentIdentifier = docId ? standardizeIdentifier(docId) : undefined;
     const filterOptions = isDocumentMode ? DOCUMENT_MODE_FILTER_OPTIONS : FILTER_OPTIONS;
     const resolvedFilter = controlledFilter ?? filter;
@@ -391,7 +394,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     // Include disabled inventory so the management entry survives disabling every skill.
     const userSkillItems = useUserSkills(enabled, canManageSkills);
     // The agent's own registry skills: they belong to this agent alone, so they
-    // list in the agent section next to its document skills.
+    // share one list with its document skills under "This agent".
     const {
       error: ownedSkillsError,
       isLoading: isOwnedSkillsLoading,
@@ -444,15 +447,22 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [skillBundleViews],
     );
 
-    const matchedSkillItems = useMemo(
-      () => filterSkillItems(skillItems, skillSearchQuery),
-      [skillItems, skillSearchQuery],
+    // One list of everything that belongs to this agent: its registry skills,
+    // then its document skills. The row handlers below dispatch by source.
+    const agentSkillItems = useMemo(
+      () => [...ownedSkillItems, ...skillItems],
+      [ownedSkillItems, skillItems],
     );
 
-    const matchedOwnedSkillItems = useMemo(
-      () => filterSkillItems(ownedSkillItems, skillSearchQuery),
-      [ownedSkillItems, skillSearchQuery],
+    const matchedAgentSkillItems = useMemo(
+      () => filterSkillItems(agentSkillItems, skillSearchQuery),
+      [agentSkillItems, skillSearchQuery],
     );
+
+    const ownedRows = useAgentOwnedSkillRows({
+      agentId: agentId || '',
+      canManage: !isDocumentMode && canManageAgentOwnedSkills,
+    });
 
     const openAgentDocument = useCallback(
       (documentId: string, agentDocumentId?: string) => {
@@ -578,6 +588,53 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [getAgentSkillIdentifier],
     );
 
+    // The merged agent list: registry rows go to the owned-skill handlers,
+    // document rows to the document-skill ones.
+    const {
+      handleContextMenu: handleOwnedSkillContextMenu,
+      handleDragStart: handleOwnedSkillDragStart,
+      isOwned,
+      openDetail: openOwnedSkill,
+      renderExtra: renderOwnedSkillExtra,
+      selectSkill: selectOwnedSkill,
+    } = ownedRows;
+
+    const openMergedAgentSkill = useCallback(
+      (item: SkillListItem) => (isOwned(item) ? openOwnedSkill(item) : openAgentSkill(item)),
+      [isOwned, openAgentSkill, openOwnedSkill],
+    );
+
+    // Both pickers exist only while a composer is mounted; otherwise a click opens the skill.
+    const selectMergedAgentSkill = useMemo(
+      () =>
+        isDocumentMode || !selectAgentSkill || !selectOwnedSkill
+          ? undefined
+          : (item: SkillListItem) =>
+              isOwned(item) ? selectOwnedSkill(item) : selectAgentSkill(item),
+      [isDocumentMode, isOwned, selectAgentSkill, selectOwnedSkill],
+    );
+
+    const handleMergedAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        if (isOwned(item)) return handleOwnedSkillContextMenu(item, event);
+        if (canManageUserSkills) handleAgentSkillContextMenu(item, event);
+      },
+      [canManageUserSkills, handleAgentSkillContextMenu, handleOwnedSkillContextMenu, isOwned],
+    );
+
+    const handleMergedAgentSkillDragStart = useCallback(
+      (item: SkillListItem, event: DragEvent) =>
+        isOwned(item)
+          ? handleOwnedSkillDragStart(item, event)
+          : handleAgentSkillDragStart(item, event),
+      [handleAgentSkillDragStart, handleOwnedSkillDragStart, isOwned],
+    );
+
+    const renderMergedAgentSkillExtra = useCallback(
+      (item: SkillListItem) => (isOwned(item) ? renderOwnedSkillExtra(item) : null),
+      [isOwned, renderOwnedSkillExtra],
+    );
+
     if (!agentId) return null;
 
     if (isLoading) {
@@ -621,23 +678,16 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     const renderAgentSkillsList = () => (
       <Flexbox gap={1}>
-        {matchedSkillItems.length > 0 && (
+        {matchedAgentSkillItems.length > 0 && (
           <SkillsList
             compact
-            items={matchedSkillItems}
+            items={matchedAgentSkillItems}
+            renderSkillExtra={renderMergedAgentSkillExtra}
             onOpenFile={openAgentSkillFile}
-            onOpenSkill={openAgentSkill}
-            onSelectSkill={isDocumentMode ? undefined : selectAgentSkill}
-            onSkillContextMenu={canManageUserSkills ? handleAgentSkillContextMenu : undefined}
-            onSkillDragStart={handleAgentSkillDragStart}
-          />
-        )}
-        {matchedOwnedSkillItems.length > 0 && (
-          <AgentOwnedSkillsList
-            agentId={agentId}
-            canManage={!isDocumentMode && canManageAgentOwnedSkills}
-            items={matchedOwnedSkillItems}
-            selectable={!isDocumentMode}
+            onOpenSkill={openMergedAgentSkill}
+            onSelectSkill={selectMergedAgentSkill}
+            onSkillContextMenu={handleMergedAgentSkillContextMenu}
+            onSkillDragStart={handleMergedAgentSkillDragStart}
           />
         )}
         {!!ownedSkillsError && (
@@ -657,18 +707,28 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       // This is an invocation picker for agent/project/device/user skills, not a
       // full capability inventory. Builtin bundles intentionally keep their existing
       // slash/profile entry points instead of being copied into this sidebar.
-      // Sections render in fixed order — agent → project → device → user — and each one
-      // hides itself when it has nothing to show. When exactly one source has
-      // items we drop the group header and render the list flat (no redundant
-      // "User skills 1" label above a single row). When everything is empty we
-      // fall back to a single placeholder.
+      // "This agent" holds the agent's registry and document skills as one list;
+      // "Others" the project, device and user sections. "All" shows both, agent
+      // first. Each section hides itself when it has nothing to show, and a
+      // single remaining source renders flat (no redundant header).
       // A failed own-skill fetch keeps the agent section up, carrying its retry.
-      const hasAgent = skillItems.length > 0 || ownedSkillItems.length > 0 || !!ownedSkillsError;
+      const hasAgent = agentSkillItems.length > 0 || !!ownedSkillsError;
       const hasProject = showProjectSkills && projectSkillItems.length > 0;
       const hasDevice = showProjectSkills && deviceSkillItems.length > 0;
       const hasUser = userSkillItems.length > 0;
-      const activeCount =
-        (hasAgent ? 1 : 0) + (hasProject ? 1 : 0) + (hasDevice ? 1 : 0) + (hasUser ? 1 : 0);
+      const otherCount = (hasProject ? 1 : 0) + (hasDevice ? 1 : 0) + (hasUser ? 1 : 0);
+      const activeCount = (hasAgent ? 1 : 0) + otherCount;
+      const isAgentLoading = isOwnedSkillsLoading;
+      const isOtherLoading = showProjectSkills && isProjectSkillsLoading;
+
+      const loadingOrEmpty = (loading: boolean, emptyText: string) => {
+        if (loading) return <SkeletonList compact rows={6} />;
+        return (
+          <Center flex={1} paddingBlock={24}>
+            <Empty description={emptyText} icon={SkillsIcon} />
+          </Center>
+        );
+      };
 
       if (activeCount === 0) {
         if (showProjectSkills && projectSkillsError) {
@@ -678,76 +738,96 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         // Project skills refetch on a working-directory switch (new SWR key →
         // empty items while in flight). Show the loader instead of flashing the
         // empty placeholder when there's nothing else to render yet.
-        if ((showProjectSkills && isProjectSkillsLoading) || isOwnedSkillsLoading) {
-          return <SkeletonList compact rows={6} />;
-        }
-        return (
-          <Center flex={1} paddingBlock={24}>
-            <Empty description={t('workingPanel.skills.empty')} icon={SkillsIcon} />
-          </Center>
-        );
+        return loadingOrEmpty(isOtherLoading || isAgentLoading, t('workingPanel.skills.empty'));
       }
 
+      const showAgent = skillScope !== 'other';
+      const showOthers = skillScope !== 'agent';
       // `flat` keys off the unfiltered sources so typing doesn't make headers jump.
-      const flat = activeCount === 1;
-      const agentMatchCount = matchedSkillItems.length + matchedOwnedSkillItems.length;
-      const hasMatchedAgent = agentMatchCount > 0 || !!ownedSkillsError;
-      const hasMatchedProject =
-        hasProject && filterSkillItems(projectSkillItems, skillSearchQuery).length > 0;
-      const hasMatchedDevice =
-        hasDevice && filterSkillItems(deviceSkillItems, skillSearchQuery).length > 0;
-      const hasMatchedUser = filterSkillItems(userSkillItems, skillSearchQuery).length > 0;
-      const hasMatch = hasMatchedAgent || hasMatchedProject || hasMatchedDevice || hasMatchedUser;
+      const flat = skillScope === 'all' ? activeCount === 1 : true;
+      const othersFlat = skillScope === 'all' ? activeCount === 1 : otherCount === 1;
+
+      const renderScopeBody = () => {
+        if (skillScope === 'agent' && !hasAgent)
+          return loadingOrEmpty(isAgentLoading, t('skillScope.agentEmpty'));
+        if (skillScope === 'other' && otherCount === 0) {
+          if (showProjectSkills && projectSkillsError)
+            return <AsyncError align={'start'} error={projectSkillsError} variant={'inline'} />;
+          return loadingOrEmpty(isOtherLoading, t('skillScope.otherEmpty'));
+        }
+
+        const hasMatchedAgent =
+          showAgent && (matchedAgentSkillItems.length > 0 || !!ownedSkillsError);
+        const hasMatchedProject =
+          showOthers &&
+          hasProject &&
+          filterSkillItems(projectSkillItems, skillSearchQuery).length > 0;
+        const hasMatchedDevice =
+          showOthers &&
+          hasDevice &&
+          filterSkillItems(deviceSkillItems, skillSearchQuery).length > 0;
+        const hasMatchedUser =
+          showOthers && filterSkillItems(userSkillItems, skillSearchQuery).length > 0;
+        const hasMatch = hasMatchedAgent || hasMatchedProject || hasMatchedDevice || hasMatchedUser;
+        const showUser = showOthers && hasUser;
+
+        return (
+          <>
+            <SkillsSearchBar onSearch={setSkillSearchQuery} />
+            {!hasMatch && !(showUser && canManageSkills) && (
+              <Center flex={1} paddingBlock={24}>
+                <Empty description={t('workingPanel.skills.noSearchResults')} icon={SkillsIcon} />
+              </Center>
+            )}
+            {hasMatchedAgent &&
+              (flat ? (
+                renderAgentSkillsList()
+              ) : (
+                <SkillSection
+                  compact
+                  sectionHeader={{
+                    count: matchedAgentSkillItems.length,
+                    title: t('workingPanel.skills.section.agent'),
+                  }}
+                >
+                  {renderAgentSkillsList()}
+                </SkillSection>
+              ))}
+            {hasMatchedProject && (
+              <ProjectLevelSkills
+                deviceId={deviceId}
+                hideHeader={othersFlat}
+                searchQuery={skillSearchQuery}
+                workingDirectory={workingDirectory!}
+              />
+            )}
+            {hasMatchedDevice && (
+              <DeviceLevelSkills
+                deviceId={deviceId}
+                hideHeader={othersFlat}
+                searchQuery={skillSearchQuery}
+                workingDirectory={workingDirectory!}
+              />
+            )}
+            {showUser && (
+              <UserLevelSkills
+                hideHeader={othersFlat}
+                searchQuery={skillSearchQuery}
+                onManage={
+                  canManageSkills
+                    ? () => navigate(buildAgentProfileTabPath(agentId, 'skills'))
+                    : undefined
+                }
+              />
+            )}
+          </>
+        );
+      };
 
       return (
         <Flexbox gap={12}>
-          <SkillsSearchBar onSearch={setSkillSearchQuery} />
-          {!hasMatch && !(hasUser && canManageSkills) && (
-            <Center flex={1} paddingBlock={24}>
-              <Empty description={t('workingPanel.skills.noSearchResults')} icon={SkillsIcon} />
-            </Center>
-          )}
-          {hasMatchedAgent &&
-            (flat ? (
-              renderAgentSkillsList()
-            ) : (
-              <SkillSection
-                compact
-                sectionHeader={{
-                  count: agentMatchCount,
-                  title: t('workingPanel.skills.section.agent'),
-                }}
-              >
-                {renderAgentSkillsList()}
-              </SkillSection>
-            ))}
-          {hasMatchedProject && (
-            <ProjectLevelSkills
-              deviceId={deviceId}
-              hideHeader={flat}
-              searchQuery={skillSearchQuery}
-              workingDirectory={workingDirectory!}
-            />
-          )}
-          {hasMatchedDevice && (
-            <DeviceLevelSkills
-              deviceId={deviceId}
-              hideHeader={flat}
-              searchQuery={skillSearchQuery}
-              workingDirectory={workingDirectory!}
-            />
-          )}
-          {hasUser && (
-            <UserLevelSkills
-              hideHeader={flat}
-              searchQuery={skillSearchQuery}
-              onManage={
-                canManageSkills
-                  ? () => navigate(buildAgentProfileTabPath(agentId, 'skills'))
-                  : undefined
-              }
-            />
-          )}
+          <SkillScopeSwitch block value={skillScope} onChange={setSkillScope} />
+          {renderScopeBody()}
         </Flexbox>
       );
     };

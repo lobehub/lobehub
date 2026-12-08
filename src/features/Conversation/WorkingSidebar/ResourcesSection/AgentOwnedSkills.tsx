@@ -1,19 +1,13 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
-import { ActionIcon, type DropdownItem, DropdownMenu, Flexbox, Icon, Tag, Text } from '@lobehub/ui';
-import { LibraryBigIcon, MoreHorizontalIcon, PanelRightOpenIcon } from 'lucide-react';
+import { ActionIcon, DropdownMenu, Flexbox, Text } from '@lobehub/ui';
+import { MoreHorizontalIcon } from 'lucide-react';
 import type React from 'react';
-import { memo, useCallback, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { ICON_SIZE } from '@/const/iconSize';
-import {
-  openAgentOwnedSkillModal,
-  openPromoteAgentOwnedSkillModal,
-} from '@/features/AgentOwnedSkillModal/loader';
+import { useAgentOwnedSkillMenu } from '@/features/AgentOwnedSkillModal/useAgentOwnedSkillMenu';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
-import { type SkillListItem, SkillsList } from '@/features/SkillsList';
-import { showContextMenu } from '@/libs/contextMenu';
+import type { SkillListItem } from '@/features/SkillsList';
 import type { AgentOwnedSkillListItem } from '@/services/skill';
 import {
   agentOwnedSkillActions,
@@ -51,153 +45,75 @@ export const useAgentOwnedSkills = (agentId: string | undefined, enabled = true)
   };
 };
 
-interface AgentOwnedSkillsListProps {
+interface AgentOwnedSkillRowsOptions {
   agentId: string;
-  /** Show "Promote to library" (a write on the agent). */
+  /** Offer "Promote to library" (a write on the agent). */
   canManage: boolean;
-  /** Rows to render, already filtered by the search query. */
-  items: SkillListItem[];
-  /** Pick into the composer instead of opening the detail. */
-  selectable?: boolean;
 }
 
 /**
- * Rows of the agent's own skills, tagged "Agent only" with their current
- * version. Click selects into the composer (or opens the detail when there is
- * none); the row menu and right-click open the detail or promote the skill.
+ * Row behaviour for the agent's own registry skills when they share one list
+ * with its document skills: click selects into the composer by the registry
+ * identifier, the trailing slot shows the version and a menu, and the menu or
+ * a right-click opens the detail or promotes the skill. `isOwned` tells the
+ * host which rows these handlers are for.
  */
-const AgentOwnedSkillsList = memo<AgentOwnedSkillsListProps>(
-  ({ agentId, canManage, items, selectable = true }) => {
-    const { t } = useTranslation('chat');
-    const inWorkspace = !!useActiveWorkspaceId();
-    const list = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillList(agentId));
-    const byId = useMemo(() => new Map((list ?? []).map((skill) => [skill.id, skill])), [list]);
+export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRowsOptions) => {
+  const { t } = useTranslation('chat');
+  const list = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillList(agentId));
+  const byId = useMemo(() => new Map((list ?? []).map((skill) => [skill.id, skill])), [list]);
+  const { buildMenuItems, openDetail, showSkillContextMenu } = useAgentOwnedSkillMenu(
+    agentId,
+    canManage,
+  );
 
-    const getIdentifier = useCallback(
-      (item: SkillListItem) => byId.get(item.id)?.identifier,
-      [byId],
-    );
-    const selectSkill = useSelectSkill('agentSkill', getIdentifier);
+  const isOwned = useCallback((item: SkillListItem) => byId.has(item.id), [byId]);
 
-    const openDetail = useCallback(
-      (item: SkillListItem) => {
-        void openAgentOwnedSkillModal({ agentId, skillId: item.id, title: item.name });
-      },
-      [agentId],
-    );
+  const getIdentifier = useCallback((item: SkillListItem) => byId.get(item.id)?.identifier, [byId]);
+  const selectSkill = useSelectSkill('agentSkill', getIdentifier);
 
-    const promote = useCallback(
-      (item: SkillListItem) => {
-        void openPromoteAgentOwnedSkillModal({
-          agentId,
-          inWorkspace,
-          name: item.name,
-          skillId: item.id,
-        });
-      },
-      [agentId, inWorkspace],
-    );
+  const handleDragStart = useCallback(
+    (item: SkillListItem, event: React.DragEvent) => {
+      const type = getIdentifier(item);
+      if (!type) return;
+      startSkillDrag(event, { category: 'agentSkill', label: item.name, type });
+    },
+    [getIdentifier],
+  );
 
-    const buildMenuItems = useCallback(
-      (item: SkillListItem): DropdownItem[] => [
-        {
-          icon: <Icon icon={PanelRightOpenIcon} />,
-          key: 'details',
-          label: t('agentOwnedSkill.action.details'),
-          onClick: () => openDetail(item),
-        },
-        ...(canManage
-          ? [
-              {
-                icon: <Icon icon={LibraryBigIcon} />,
-                key: 'promote',
-                label: t('agentOwnedSkill.action.promote'),
-                onClick: () => promote(item),
-              },
-            ]
-          : []),
-      ],
-      [canManage, openDetail, promote, t],
-    );
+  const renderExtra = useCallback(
+    (item: SkillListItem) => {
+      const version = byId.get(item.id)?.latestVersion;
+      return (
+        <Flexbox horizontal align={'center'} flex={'none'} gap={4}>
+          {version ? (
+            <Text fontSize={12} type={'secondary'}>
+              {`v${version}`}
+            </Text>
+          ) : null}
+          {/* lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps menu clicks off the row */}
+          <span style={{ display: 'inline-flex' }} onClick={(event) => event.stopPropagation()}>
+            <DropdownMenu items={buildMenuItems(item)} placement={'bottomRight'}>
+              <ActionIcon
+                aria-label={t('agentOwnedSkill.action.more')}
+                icon={MoreHorizontalIcon}
+                size={'small'}
+                title={t('agentOwnedSkill.action.more')}
+              />
+            </DropdownMenu>
+          </span>
+        </Flexbox>
+      );
+    },
+    [buildMenuItems, byId, t],
+  );
 
-    const handleContextMenu = useCallback(
-      (item: SkillListItem, event: React.MouseEvent) => {
-        event.preventDefault();
-        showContextMenu([
-          {
-            icon: <PanelRightOpenIcon size={ICON_SIZE.sm} />,
-            key: 'details',
-            label: t('agentOwnedSkill.action.details'),
-            onClick: () => openDetail(item),
-          },
-          ...(canManage
-            ? [
-                {
-                  icon: <LibraryBigIcon size={ICON_SIZE.sm} />,
-                  key: 'promote',
-                  label: t('agentOwnedSkill.action.promote'),
-                  onClick: () => promote(item),
-                },
-              ]
-            : []),
-        ]);
-      },
-      [canManage, openDetail, promote, t],
-    );
-
-    const handleDragStart = useCallback(
-      (item: SkillListItem, event: React.DragEvent) => {
-        const type = getIdentifier(item);
-        if (!type) return;
-        startSkillDrag(event, { category: 'agentSkill', label: item.name, type });
-      },
-      [getIdentifier],
-    );
-
-    const renderExtra = useCallback(
-      (item: SkillListItem) => {
-        const version = byId.get(item.id)?.latestVersion;
-        return (
-          <Flexbox horizontal align={'center'} flex={'none'} gap={4}>
-            <Tag size={'small'} style={{ margin: 0 }}>
-              {t('agentOwnedSkill.tag')}
-            </Tag>
-            {version ? (
-              <Text fontSize={12} type={'secondary'}>
-                {`v${version}`}
-              </Text>
-            ) : null}
-            {/* lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps menu clicks off the row */}
-            <span style={{ display: 'inline-flex' }} onClick={(event) => event.stopPropagation()}>
-              <DropdownMenu items={buildMenuItems(item)} placement={'bottomRight'}>
-                <ActionIcon
-                  aria-label={t('agentOwnedSkill.action.more')}
-                  icon={MoreHorizontalIcon}
-                  size={'small'}
-                  title={t('agentOwnedSkill.action.more')}
-                />
-              </DropdownMenu>
-            </span>
-          </Flexbox>
-        );
-      },
-      [buildMenuItems, byId, t],
-    );
-
-    return (
-      <SkillsList
-        compact
-        items={items}
-        renderSkillExtra={renderExtra}
-        onOpenSkill={openDetail}
-        onSelectSkill={selectable ? selectSkill : undefined}
-        onSkillContextMenu={handleContextMenu}
-        onSkillDragStart={handleDragStart}
-      />
-    );
-  },
-);
-
-AgentOwnedSkillsList.displayName = 'AgentOwnedSkillsList';
-
-export default AgentOwnedSkillsList;
+  return {
+    handleContextMenu: showSkillContextMenu,
+    handleDragStart,
+    isOwned,
+    openDetail,
+    renderExtra,
+    selectSkill,
+  };
+};
