@@ -69,6 +69,8 @@ export interface SkillDetail extends SkillSummary {
   frontmatter: SkillFrontmatter;
   /** Document history id captured immediately before a mutating skill write. */
   preMutationHistoryId?: string;
+  /** Backing `documents.id` of the document a skill was converted from (now in the recycle bin). */
+  sourceDocumentId?: string;
 }
 
 /** Current managed skill target snapshot used by proposal merge preflight checks. */

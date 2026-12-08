@@ -24,7 +24,6 @@ const openDocumentMock = vi.hoisted(() => vi.fn());
 const removeDocumentMock = vi.hoisted(() => vi.fn());
 const convertDocumentToSkillMock = vi.hoisted(() => vi.fn());
 const openConvertToSkillModalMock = vi.hoisted(() => vi.fn());
-const syncSkillChangeMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
@@ -82,10 +81,6 @@ vi.mock('@/services/agentDocument', () => ({
 vi.mock('./ConvertToSkillModal', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   openConvertToSkillModal: openConvertToSkillModalMock,
-}));
-
-vi.mock('@/store/agentOwnedSkill', () => ({
-  agentOwnedSkillActions: { syncSkillChange: syncSkillChangeMock },
 }));
 
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
@@ -347,10 +342,9 @@ describe('DocumentExplorerTree', () => {
     expect(screen.queryByTestId('tree-menu-sop-row-new-folder')).not.toBeInTheDocument();
   });
 
-  it('refreshes the document tree and the agent’s skills after converting a document', async () => {
+  it('converts a document into a skill and refreshes the document tree', async () => {
     const mutate = vi.fn().mockResolvedValue(undefined);
     convertDocumentToSkillMock.mockResolvedValue({ name: 'weekly-report' });
-    syncSkillChangeMock.mockResolvedValue(undefined);
     render(
       <DocumentExplorerTree
         agentId="agent-1"
@@ -374,7 +368,6 @@ describe('DocumentExplorerTree', () => {
       title: 'Weekly report',
     });
     expect(mutate).toHaveBeenCalled();
-    expect(syncSkillChangeMock).toHaveBeenCalledWith('agent-1');
   });
 
   it('offers a sub-document entry on a plain document', () => {

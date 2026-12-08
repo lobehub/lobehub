@@ -1,9 +1,11 @@
 import type { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
 import { type AgentContextDocument } from '@lobechat/context-engine';
 
+import { revalidateReplica } from '@/libs/replica';
 import { lambdaClient, withLlmRelay } from '@/libs/trpc/client';
 import { invalidateDocumentMutation } from '@/services/document/invalidation';
 import { oneShotRelay } from '@/services/llmRelay';
+import { agentOwnedSkillListResource } from '@/store/agentOwnedSkill/projection';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
@@ -269,16 +271,19 @@ class AgentDocumentService {
     title: string;
   }) => {
     const result = await lambdaClient.agentDocument.convertDocumentToSkill.mutate(params);
-    // The conversion reparents the same row into a skill bundle, preserving its
-    // documents.id / agent_documents.id. An editor that still has the document
-    // open is cached as plain markdown, so invalidate its editor caches too —
-    // otherwise the next autosave from that stale editor would overwrite the
-    // generated SKILL.md frontmatter/body via the document save path.
-    await invalidateDocumentMutation({
-      agentId: params.agentId,
-      cause: 'agent-document',
-      documentId: result.index.documentId,
-    });
+    // The skill is created in the skill registry and the source document moves
+    // to the recycle bin. Refresh the document tree and the source document's
+    // editor caches — an editor that still has it open must not keep
+    // autosaving into a trashed row — and the agent's own skills, so the skills
+    // tab and the `/` menu show the new skill from every entry point.
+    await Promise.all([
+      invalidateDocumentMutation({
+        agentId: params.agentId,
+        cause: 'agent-document',
+        documentId: result.sourceDocumentId,
+      }),
+      revalidateReplica(agentOwnedSkillListResource, params.agentId),
+    ]);
 
     return result;
   };

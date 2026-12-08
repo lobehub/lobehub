@@ -153,6 +153,8 @@ describe('SkillManagementService', () => {
       });
 
       expect(skill.store).toBe('registry');
+      // Lets the client drop the trashed document's editor caches.
+      expect(skill.sourceDocumentId).toBe(source!.documentId);
       const [version] = await serverDB
         .select()
         .from(agentSkillVersions)

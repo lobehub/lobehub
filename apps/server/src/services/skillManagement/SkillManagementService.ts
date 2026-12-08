@@ -191,7 +191,10 @@ export class SkillManagementService {
       origin: input.origin ?? { kind: 'system' },
     });
 
-    const detail = toRegistryDetail(skill, { includeContent: true });
+    const detail: SkillDetail = {
+      ...toRegistryDetail(skill, { includeContent: true }),
+      ...(source ? { sourceDocumentId: source.documentId } : {}),
+    };
 
     if (source) {
       const metadata = (source.metadata ?? {}) as Record<string, unknown>;
