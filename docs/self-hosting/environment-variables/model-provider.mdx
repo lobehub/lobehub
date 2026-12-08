@@ -1046,4 +1046,27 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## Vora Compute
+
+### `VORA_API_KEY`
+
+- Type: Optional
+- Description: A shared Vora Compute API key for the deployment. Create one on the [Vora Compute API keys page](https://inference.voracompute.com/console/keys). A non-empty value enables the provider on the server; without it, users enter their own key in Settings.
+- Default: -
+- Example: `vora_sk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+
+### `VORA_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the Vora Compute OpenAI-compatible API base URL.
+- Default: `https://api.voracompute.com/v1`
+- Example: `https://api.voracompute.com/v1`
+
+### `VORA_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the Vora Compute model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate multiple entries with commas.
+- Default: -
+- Example: `-all,+qwen4-35b-a3b`
+
 [model-list]: /docs/self-hosting/advanced/model-list

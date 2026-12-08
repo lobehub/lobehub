@@ -1,0 +1,48 @@
+---
+title: 在 LobeHub 中使用 Vora Compute
+description: >-
+  在 LobeHub 中配置 Vora Compute，通过位于欧盟境内 GPU 上的开源权重模型（Qwen4 35B-A3B，100 万上下文）进行对话，支持 API 提示词零留存与固定月费无限 Token 套餐。
+tags:
+  - Vora Compute
+  - Qwen4
+  - 欧盟托管
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 Vora Compute
+
+[Vora Compute](https://voracompute.com/inference) 提供兼容 OpenAI 接口的推理 API，在欧盟境内的 GPU 上运行开源权重模型，并保证 API 提示词零留存。付费套餐采用固定订阅制，包含不限量 Token 与请求（受账户并发上限约束），当前费率与限制请见 [模型与限制](https://inference.voracompute.com/docs/models) 和 [定价页面](https://voracompute.com/inference#pricing)。
+
+默认内置模型为 `qwen4-35b-a3b`（**Qwen4 35B-A3B**，FP8 精度，1,000,000 上下文窗口，最大输出 32,768 Token），支持函数调用、结构化 JSON 输出、Base64 图像理解以及可调节的 `reasoning_effort`（`none` / `low` / `medium` / `high`）。
+
+<Steps>
+  ### 步骤一：创建 Vora Compute API Key
+
+  - 前往 [Vora Compute 控制台](https://inference.voracompute.com/console/keys) 注册或登录账号。
+  - 使用 API Key 需要有效的付费订阅或试点权限（详见[定价页面](https://voracompute.com/inference#pricing)）。
+  - 在 [API Keys 页面](https://inference.voracompute.com/console/keys) 生成并复制 `vora_sk_...` 密钥。
+
+  ### 步骤二：在 LobeHub 中配置 Vora Compute
+
+  - 打开 **设置 → AI 服务商**，在列表中选择 **Vora Compute**。
+  - 启用服务商并粘贴你的 `vora_sk_...` API Key。
+  - **API 代理地址** 留空即使用官方端点 `https://api.voracompute.com/v1`。
+  - 点击 **检查**，使用 `qwen4-35b-a3b` 验证连通性。
+
+  ### 步骤三：选择模型
+
+  - 默认已启用 `qwen4-35b-a3b`。点击 **获取模型列表** 可随时从 `https://api.voracompute.com/v1/models` 同步最新上线的对话模型。
+  - 在助手的模型选择器中选择 **Qwen4 35B-A3B** 即可开始对话。
+</Steps>
+
+## 服务端配置
+
+自托管部署可通过环境变量设置 `VORA_API_KEY`（以及可选的 `VORA_PROXY_URL`、`VORA_MODEL_LIST`）。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#vora-compute)。
+
+## 注意事项与常见问题
+
+- **401 Unauthorized**：请确认 `vora_sk_...` 密钥在 [API Keys 页面](https://inference.voracompute.com/console/keys) 处于有效状态，且账户已开通付费套餐或试点权限。
+- **429 Too Many Requests**：Vora Compute 单账户最多同时执行 4 个并发请求（超过 262,144 Token 的长上下文请求最多同时 2 个），请等待在途请求完成后重试。
+- **视觉输入限制**：单次请求最多 8 张 Base64 编码的 JPEG / PNG / WebP 图片，解码后总计不超过 10 MiB（整包 JSON 不超过 15 MiB）。
+- **服务状态**：实时可用性请查看 [Vora Compute 状态页](https://inference.voracompute.com/status)。
