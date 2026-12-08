@@ -8,11 +8,15 @@ import { densityVars } from '@/styles/densityVars';
 
 import AgentSelect from './AgentSelect';
 import { getGreetingKey } from './greeting';
+import { HOME_INPUT_TEXT_INSET } from './InputArea/constants';
 
 const styles = createStaticStyles(({ css }) => ({
   root: css`
     /* Unbroken names must stay inside the start-aligned header's text lane. */
     max-width: 100%;
+
+    /* Start the avatar and greeting on the composer's text line, not its border. */
+    padding-inline-start: ${HOME_INPUT_TEXT_INSET}px;
   `,
   greeting: css`
     overflow: hidden;
