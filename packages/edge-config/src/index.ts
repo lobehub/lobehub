@@ -88,12 +88,6 @@ export class EdgeConfig {
     return { blacklist, whitelist };
   };
 
-  getFeatureFlags = async () => {
-    const featureFlags = await this.getValue('feature_flags');
-    debug('Feature flags retrieved: %O', featureFlags);
-    return featureFlags;
-  };
-
   getBillboards = async () => {
     const billboards = await this.getValue('billboards');
     debug('Billboards retrieved: %O', billboards);

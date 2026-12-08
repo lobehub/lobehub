@@ -76,7 +76,7 @@ describe.skipIf(!url)('EdgeConfig on a real Redis', () => {
     await raw.set('edge-config:assistant_whitelist', JSON.stringify(['ok']));
 
     const edgeConfig = new EdgeConfig();
-    expect(await edgeConfig.getValue('feature_flags')).toBeUndefined();
+    expect(await edgeConfig.getValue('billboards')).toBeUndefined();
     expect(await edgeConfig.getAgentRestrictions()).toEqual({
       blacklist: undefined,
       whitelist: ['ok'],
