@@ -158,6 +158,11 @@ export default {
   'responseLanguage.title': 'Which language should we use to communicate?',
   'responseLanguage.title2': 'Start with language, build true understanding.',
   'responseLanguage.title3': 'Let me speak clearly and understand you better~',
+  'scenario.personal.desc': 'Just for me — set up my own assistant',
+  'scenario.personal.title': 'Personal use',
+  'scenario.team.desc': 'Create a workspace and set up my team together',
+  'scenario.team.title': 'Team or company',
+  'scenario.title': 'How will you mainly use it?',
   'telemetry.agreement':
     'All data collected is anonymous and used solely to improve the product experience. By continuing, you confirm that you understand and agree to the <terms>Terms and Conditions</terms> and <privacy>Privacy Policy</privacy>.',
   'telemetry.desc':
