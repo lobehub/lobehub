@@ -419,6 +419,21 @@ describe('lh artboard', () => {
     expect(error.mock.calls).toEqual([['snapshots 1 (dynamic: index.html)']]);
   });
 
+  it('still refreshes stale screenshots when a push uploads nothing', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artboard-push-cmd-'));
+    listFiles.mockResolvedValue([{ contentType: 'text/css', hash: 'x', path: 'app.css', size: 1 }]);
+    writeFiles.mockResolvedValue({ files: [] });
+
+    await run(['artboard', 'push', 'art_8f2k', dir, '--prune']);
+    fs.rmSync(dir, { force: true, recursive: true });
+
+    expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'art_8f2k', {
+      paths: [],
+      serverUrl: 'https://app.test',
+      stale: true,
+    });
+  });
+
   it('removes files', async () => {
     writeFiles.mockResolvedValue({ files: [] });
     await run(['artboard', 'files', 'rm', 'art_8f2k', 'pages/a.html', 'shots/b.png']);

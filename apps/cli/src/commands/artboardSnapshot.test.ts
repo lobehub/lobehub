@@ -36,6 +36,7 @@ describe('selectSnapshotTargets', () => {
     board('a', 'pages/a.html', 390),
     board('a-wide', 'pages/a.html', 1280.4),
     board('a-again', 'pages/a.html', 390),
+    board('a-short', 'pages/a.html', 390, { rect: { h: 700, w: 390, x: 0, y: 0 } }),
     board('b', 'pages/b.html', 390, { snapshot: fresh }),
     board('c', 'pages/c.html', 390, { snapshot: { ...fresh, stale: true } }),
     board('img', 'shots/x.png', 390, { type: 'image' }),
@@ -51,14 +52,20 @@ describe('selectSnapshotTargets', () => {
     ).toEqual([
       { h: 844, source: 'pages/a.html', w: 390 },
       { h: 844, source: 'pages/a.html', w: 1280 },
+      { h: 700, source: 'pages/a.html', w: 390 },
       { h: 844, source: 'pages/new.html', w: 390 },
     ]);
   });
 
   it('captures boards whose snapshot is missing or stale, skipping images, decisions and unwritten pages', () => {
-    expect(selectSnapshotTargets(boards, { stale: true }).map((t) => `${t.source}@${t.w}`)).toEqual(
-      ['pages/a.html@390', 'pages/a.html@1280', 'pages/c.html@390'],
-    );
+    expect(
+      selectSnapshotTargets(boards, { stale: true }).map((t) => `${t.source}@${t.w}x${t.h}`),
+    ).toEqual([
+      'pages/a.html@390x844',
+      'pages/a.html@1280x844',
+      'pages/a.html@390x700',
+      'pages/c.html@390x844',
+    ]);
   });
 });
 
@@ -120,8 +127,8 @@ describe('snapshotArtboard', () => {
     expect(writeFiles.mock.calls[0][0]).toEqual({
       files: {
         writes: [
-          { base64: 'UklGRg==', path: '.snapshots/pages/a b.html.390.webp' },
-          { base64: 'UklGRg==', path: '.snapshots/motion.html.390.webp' },
+          { base64: 'UklGRg==', path: '.snapshots/pages/a b.html.390x844.webp' },
+          { base64: 'UklGRg==', path: '.snapshots/motion.html.390x844.webp' },
         ],
       },
       id: 'art_1',
@@ -132,15 +139,17 @@ describe('snapshotArtboard', () => {
         {
           dynamic: false,
           h: 944,
-          path: '.snapshots/pages/a b.html.390.webp',
+          path: '.snapshots/pages/a b.html.390x844.webp',
           source: 'pages/a b.html',
+          vh: 844,
           w: 390,
         },
         {
           dynamic: true,
           h: 944,
-          path: '.snapshots/motion.html.390.webp',
+          path: '.snapshots/motion.html.390x844.webp',
           source: 'motion.html',
+          vh: 844,
           w: 390,
         },
       ],

@@ -1068,7 +1068,7 @@ describe('ArtboardService snapshots', () => {
             { content: css, path: 'styles/app.css' },
             {
               base64: Buffer.from(webp).toString('base64'),
-              path: '.snapshots/pages/home.html.390.webp',
+              path: '.snapshots/pages/home.html.390x844.webp',
             },
           ],
         },
@@ -1111,8 +1111,9 @@ describe('ArtboardService snapshots', () => {
       {
         dynamic: true,
         h: 1200,
-        path: '.snapshots/pages/home.html.390.webp',
+        path: '.snapshots/pages/home.html.390x844.webp',
         source: 'pages/home.html',
+        vh: 844,
         w: 390,
       },
     ]);
@@ -1121,7 +1122,7 @@ describe('ArtboardService snapshots', () => {
     expect(artboard.revision).toBe(before);
     expect(artboard.content.boards[0]).toMatchObject({
       dynamic: true,
-      snapshot: { h: 1200, path: '.snapshots/pages/home.html.390.webp', stale: false, w: 390 },
+      snapshot: { h: 1200, path: '.snapshots/pages/home.html.390x844.webp', stale: false, w: 390 },
     });
   });
 
@@ -1131,8 +1132,9 @@ describe('ArtboardService snapshots', () => {
         {
           dynamic: false,
           h: 844,
-          path: '.snapshots/pages/home.html.390.webp',
+          path: '.snapshots/pages/home.html.390x844.webp',
           source: 'pages/home.html',
+          vh: 844,
           w: 390,
         },
       ]);
@@ -1153,14 +1155,15 @@ describe('ArtboardService snapshots', () => {
     }
   });
 
-  it('ignores unrelated files, and matches only the width it was taken at', async () => {
+  it('ignores unrelated files, and matches only the viewport it was taken at', async () => {
     const id = await createStyled();
     await service().recordSnapshots(id, [
       {
         dynamic: false,
         h: 844,
-        path: '.snapshots/pages/home.html.390.webp',
+        path: '.snapshots/pages/home.html.390x844.webp',
         source: 'pages/home.html',
+        vh: 844,
         w: 390,
       },
     ]);
@@ -1169,11 +1172,13 @@ describe('ArtboardService snapshots', () => {
     });
     expect((await boardOf(id)).snapshot?.stale).toBe(false);
 
-    const { artboard } = await service().get(id);
-    await service().update(id, artboard.revision, [
-      { id: artboard.content.boards[0].id, patch: { w: 430 }, type: 'updateBoard' },
-    ]);
-    expect((await boardOf(id)).snapshot).toBeNull();
+    for (const patch of [{ h: 700 }, { h: 844, w: 430 }]) {
+      const { artboard } = await service().get(id);
+      await service().update(id, artboard.revision, [
+        { id: artboard.content.boards[0].id, patch, type: 'updateBoard' },
+      ]);
+      expect((await boardOf(id)).snapshot, JSON.stringify(patch)).toBeNull();
+    }
   });
 
   it('refuses a snapshot file that was not written, or a page that does not exist', async () => {
@@ -1184,15 +1189,23 @@ describe('ArtboardService snapshots', () => {
         {
           dynamic: false,
           h: 844,
-          path: '.snapshots/pages/none.html.390.webp',
+          path: '.snapshots/pages/none.html.390x844.webp',
           source: 'pages/home.html',
+          vh: 844,
           w: 390,
         },
       ]),
     );
     const outside = await errorOf(
       service().recordSnapshots(id, [
-        { dynamic: false, h: 844, path: 'styles/app.css', source: 'pages/home.html', w: 390 },
+        {
+          dynamic: false,
+          h: 844,
+          path: 'styles/app.css',
+          source: 'pages/home.html',
+          vh: 844,
+          w: 390,
+        },
       ]),
     );
     const missingPage = await errorOf(
@@ -1200,8 +1213,9 @@ describe('ArtboardService snapshots', () => {
         {
           dynamic: false,
           h: 844,
-          path: '.snapshots/pages/home.html.390.webp',
+          path: '.snapshots/pages/home.html.390x844.webp',
           source: 'pages/gone.html',
+          vh: 844,
           w: 390,
         },
       ]),

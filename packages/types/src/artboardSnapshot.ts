@@ -17,13 +17,17 @@ export const ARTBOARD_SNAPSHOT_MAX_CSS_HEIGHT = Math.floor(16_383 / ARTBOARD_SNA
 
 export const isArtboardSnapshotPath = (path: string) => path.startsWith(ARTBOARD_SNAPSHOT_DIR);
 
-/** One screenshot per page and viewport width: `.snapshots/<page path>.<width>.webp`. */
-export const artboardSnapshotPath = (sourcePath: string, width: number) =>
-  `${ARTBOARD_SNAPSHOT_DIR}${sourcePath}.${Math.round(width)}.webp`;
+/**
+ * One screenshot per page and viewport: `.snapshots/<page path>.<width>x<height>.webp`. The
+ * viewport height counts too: `vh` units, height media queries and fixed-bottom elements lay out
+ * differently at another height.
+ */
+export const artboardSnapshotPath = (sourcePath: string, width: number, height: number) =>
+  `${ARTBOARD_SNAPSHOT_DIR}${sourcePath}.${Math.round(width)}x${Math.round(height)}.webp`;
 
 /** The key a snapshot is recorded under in the artboard metadata. */
-export const artboardSnapshotKey = (sourcePath: string, width: number) =>
-  `${sourcePath}#${Math.round(width)}`;
+export const artboardSnapshotKey = (sourcePath: string, width: number, height: number) =>
+  `${sourcePath}#${Math.round(width)}x${Math.round(height)}`;
 
 export const artboardSnapshotRecordSchema = z
   .object({
@@ -39,6 +43,8 @@ export const artboardSnapshotRecordSchema = z
       .min(1)
       .max(ARTBOARD_FILE_LIMITS.maxPathLength)
       .refine(isArtboardHtmlPath, 'source must be an .html page'),
+    /** CSS pixel viewport height the page was laid out at (the board's rect height). */
+    vh: z.number().int().positive().max(8192),
     /** CSS pixel width the page was laid out at (the board's rect width). */
     w: z.number().int().positive().max(4096),
   })
@@ -62,6 +68,8 @@ export interface ArtboardSnapshotEntry {
   h: number;
   path: string;
   takenAt: string;
+  /** Viewport height at capture; `h` is the image height, taller for a full-page capture. */
+  vh: number;
   w: number;
 }
 
