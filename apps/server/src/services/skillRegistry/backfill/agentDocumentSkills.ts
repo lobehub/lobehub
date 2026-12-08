@@ -1,6 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import {
   agentDocuments,
+  agents,
   DOCUMENT_FOLDER_TYPE,
   documents,
   SKILL_BUNDLE_FILE_TYPE,
@@ -98,6 +99,7 @@ const collectBundle = (bundleId: string, descendants: ChildRow[]) => {
  * agent through `agent_documents` — into the registry as that agent's own
  * skills, with the same name. Their runtime identifier,
  * `agent-skills:<name>`, stays the same, so pins and references keep working.
+ * Each is written as the agent's creator, in the bundle's workspace.
  *
  * The legacy documents are left as they are. A bundle bound to several agents
  * becomes one skill per agent; a deleted binding is not moved. An agent that
@@ -145,8 +147,13 @@ export const backfillAgentDocumentSkills = async (
     const bundleIds = bundles.map((bundle) => bundle.id);
     const [bindings, descendants] = await Promise.all([
       db
-        .select({ agentId: agentDocuments.agentId, documentId: agentDocuments.documentId })
+        .select({
+          agentId: agentDocuments.agentId,
+          agentUserId: agents.userId,
+          documentId: agentDocuments.documentId,
+        })
         .from(agentDocuments)
+        .leftJoin(agents, eq(agents.id, agentDocuments.agentId))
         .where(and(inArray(agentDocuments.documentId, bundleIds), isNull(agentDocuments.deletedAt)))
         .orderBy(asc(agentDocuments.agentId)),
       loadDescendants(db, bundleIds),
@@ -160,9 +167,8 @@ export const backfillAgentDocumentSkills = async (
         userId: bundle.userId,
         workspaceId: bundle.workspaceId,
       };
-      const agentIds = bindings
-        .filter((binding) => binding.documentId === bundle.id)
-        .map((binding) => binding.agentId);
+      const bound = bindings.filter((binding) => binding.documentId === bundle.id);
+      const agentIds = bound.map((binding) => binding.agentId);
       if (!agentIds.length) {
         skip('unbound', base);
         continue;
@@ -193,10 +199,19 @@ export const backfillAgentDocumentSkills = async (
         toSingleLine(bundle.title) ||
         name;
 
-      for (const agentId of agentIds) {
+      for (const { agentId, agentUserId } of bound) {
         if (limit !== undefined && stats.migrated >= limit) return stats;
-        const fields = { ...base, agentId };
-        const userId = bundle.userId;
+        const fields = { ...base, agentId, agentUserId };
+        if (!agentUserId) {
+          skip('agentNotFound', fields);
+          continue;
+        }
+        // The skill becomes part of the agent, so it is written as the agent's
+        // creator — someone allowed to manage it — not as whoever wrote the
+        // bundle: in a workspace that may be another member, whom the
+        // registry would refuse. The bundle's workspace stays the scope; an
+        // agent outside it is not found.
+        const userId = agentUserId;
         const workspaceId = bundle.workspaceId ?? undefined;
 
         try {

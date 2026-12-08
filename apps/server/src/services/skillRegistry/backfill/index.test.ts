@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { unzipSync } from 'fflate';
 import { sha256 } from 'js-sha256';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,9 +14,14 @@ import {
   documents,
   globalFiles,
   SKILL_BUNDLE_FILE_TYPE,
+  SKILL_FILE_FILE_TYPE,
   SKILL_INDEX_FILE_TYPE,
   SKILL_MANAGEMENT_SOURCE,
+  SKILL_SCRIPT_FILE_TYPE,
+  SKILL_VERSION_FILE_TYPE,
+  USER_SKILL_SOURCE,
   users,
+  workspaceMembers,
   workspaces,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -28,6 +34,7 @@ import { backfillSkillRegistry } from './index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 const userId = 'skill-backfill-user';
+const memberId = 'skill-backfill-member';
 const agentA = 'skill-backfill-agent-a';
 const agentB = 'skill-backfill-agent-b';
 
@@ -37,7 +44,10 @@ let objects: Map<string, Uint8Array>;
 let userSkillObjects: Map<string, Uint8Array>;
 
 beforeEach(async () => {
-  await serverDB.insert(users).values({ id: userId }).onConflictDoNothing();
+  await serverDB
+    .insert(users)
+    .values([{ id: userId }, { id: memberId }])
+    .onConflictDoNothing();
   await serverDB.insert(agents).values([
     { id: agentA, userId, visibility: 'private' },
     { id: agentB, userId, visibility: 'public' },
@@ -84,6 +94,7 @@ const doc = (values: {
   filename: string;
   parentId?: string;
   source?: string;
+  userId?: string;
   workspaceId?: string;
 }) => ({
   content: values.content ?? '',
@@ -96,7 +107,7 @@ const doc = (values: {
   title: values.filename,
   totalCharCount: values.content?.length ?? 0,
   totalLineCount: 0,
-  userId,
+  userId: values.userId ?? userId,
   workspaceId: values.workspaceId,
 });
 
@@ -104,12 +115,13 @@ const doc = (values: {
 const insertAgentBundle = async (
   name: string,
   agentId: string,
-  options: { deleted?: boolean; workspaceId?: string } = {},
+  options: { deleted?: boolean; userId?: string; workspaceId?: string } = {},
 ) => {
   const { workspaceId } = options;
+  const author = options.userId ?? userId;
   const [bundle] = await serverDB
     .insert(documents)
-    .values(doc({ fileType: SKILL_BUNDLE_FILE_TYPE, filename: name, workspaceId }))
+    .values(doc({ fileType: SKILL_BUNDLE_FILE_TYPE, filename: name, userId: author, workspaceId }))
     .returning();
   await serverDB.insert(documents).values(
     doc({
@@ -117,6 +129,7 @@ const insertAgentBundle = async (
       fileType: SKILL_INDEX_FILE_TYPE,
       filename: 'SKILL.md',
       parentId: bundle.id,
+      userId: author,
       workspaceId,
     }),
   );
@@ -127,6 +140,7 @@ const insertAgentBundle = async (
         fileType: DOCUMENT_FOLDER_TYPE,
         filename: 'scripts',
         parentId: bundle.id,
+        userId: author,
         workspaceId,
       }),
     )
@@ -137,6 +151,7 @@ const insertAgentBundle = async (
       fileType: 'custom/document',
       filename: 'dedupe.py',
       parentId: folder.id,
+      userId: author,
       workspaceId,
     }),
   );
@@ -144,7 +159,7 @@ const insertAgentBundle = async (
     agentId,
     deletedAt: options.deleted ? new Date() : null,
     documentId: bundle.id,
-    userId,
+    userId: author,
     workspaceId,
   });
   return bundle;
@@ -249,6 +264,105 @@ describe('backfillSkillRegistry', () => {
     expect(skill).toMatchObject({ ownerAgentId: agentA, userId, workspaceId: ws.id });
     const [version] = await serverDB.select().from(agentSkillVersions);
     expect(version.workspaceId).toBe(ws.id);
+  });
+
+  it('writes a workspace agent’s skill as the agent’s creator, whoever wrote the bundle', async () => {
+    const [ws] = await serverDB
+      .insert(workspaces)
+      .values({ name: 'skill-backfill-ws3', primaryOwnerId: userId, slug: 'skill-backfill-ws3' })
+      .returning();
+    // The bundle's author is a plain member: the registry lets only the
+    // agent's creator or a workspace owner change the agent's skills.
+    await serverDB.insert(workspaceMembers).values([
+      { role: 'owner', userId, workspaceId: ws.id },
+      { role: 'member', userId: memberId, workspaceId: ws.id },
+    ]);
+    await serverDB.update(agents).set({ workspaceId: ws.id });
+    const bundle = await insertAgentBundle('their-notes', agentB, {
+      userId: memberId,
+      workspaceId: ws.id,
+    });
+
+    const result = await run(true);
+
+    expect(result['agent-documents']).toMatchObject({ failed: 0, migrated: 1 });
+    const [skill] = await allSkills();
+    expect(skill).toMatchObject({ ownerAgentId: agentB, userId, workspaceId: ws.id });
+    expect(Object.keys(skill.resources ?? {})).toEqual(['scripts/dedupe.py']);
+    const [version] = await serverDB.select().from(agentSkillVersions);
+    expect(version.origin).toMatchObject({ sourceDocumentId: bundle.id });
+    expect((await run(true))['agent-documents']).toMatchObject({ alreadyMigrated: 1 });
+  });
+
+  it('carries a pre-archive user skill’s current files into its latest version', async () => {
+    const [bundle] = await serverDB
+      .insert(documents)
+      .values(
+        doc({
+          description: 'Old checks',
+          fileType: SKILL_BUNDLE_FILE_TYPE,
+          filename: 'old-checks',
+          source: USER_SKILL_SOURCE,
+        }),
+      )
+      .returning();
+    const skillMd = (body: string) =>
+      `---\nname: old-checks\ndescription: Old checks\n---\n\n${body}\n`;
+    await serverDB.insert(documents).values([
+      doc({
+        content: skillMd('v2 body'),
+        fileType: SKILL_INDEX_FILE_TYPE,
+        filename: 'SKILL.md',
+        parentId: bundle.id,
+        source: USER_SKILL_SOURCE,
+      }),
+      doc({
+        content: 'echo legacy',
+        fileType: SKILL_SCRIPT_FILE_TYPE,
+        filename: 'scripts/check.sh',
+        parentId: bundle.id,
+        source: USER_SKILL_SOURCE,
+      }),
+      doc({
+        content: '# Notes',
+        fileType: SKILL_FILE_FILE_TYPE,
+        filename: 'references/notes.md',
+        parentId: bundle.id,
+        source: USER_SKILL_SOURCE,
+      }),
+      ...[1, 2].map((version) => ({
+        ...doc({
+          content: skillMd(`v${version} body`),
+          fileType: SKILL_VERSION_FILE_TYPE,
+          filename: `v${version}`,
+          parentId: bundle.id,
+          source: USER_SKILL_SOURCE,
+        }),
+        metadata: { version },
+      })),
+    ]);
+
+    const result = await run(true);
+
+    expect(result['user-skills']).toMatchObject({ failed: 0, migrated: 1 });
+    const model = new AgentSkillRegistryModel(serverDB, userId);
+    const skill = await model.findLibraryByName('old-checks');
+    expect(skill).toMatchObject({ content: 'v2 body', latestVersion: 2 });
+    expect(Object.keys(skill!.resources ?? {}).sort()).toEqual([
+      'references/notes.md',
+      'scripts/check.sh',
+    ]);
+    const v2 = await model.findVersion(skill!.id, 2);
+    expect(Object.keys(v2!.resources ?? {}).sort()).toEqual([
+      'references/notes.md',
+      'scripts/check.sh',
+    ]);
+    // The zip the latest version points at holds the files too.
+    const zip = unzipSync(objects.get(`skills/zip/${v2!.zipFileHash}.zip`)!);
+    expect(new TextDecoder().decode(zip['scripts/check.sh'])).toBe('echo legacy');
+    // An older pre-archive version never recorded its files: SKILL.md alone.
+    const v1 = await model.findVersion(skill!.id, 1);
+    expect(v1).toMatchObject({ content: 'v1 body', resources: {} });
   });
 
   it('moves a user skill into the library with every version, reusing its archives', async () => {
