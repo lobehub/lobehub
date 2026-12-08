@@ -654,7 +654,6 @@ export default {
   'artboard.finalize.pending.goChoose': 'Go to the choice',
   'artboard.finalize.pending.goAnswer': 'Answer',
   'artboard.finalize.pending.view': 'View',
-  'artboard.header.noTask': 'This artboard has no task, so it can’t be finalized',
   'artboard.header.questions_one': '{{count}} question to answer',
   'artboard.header.questions_other': '{{count}} questions to answer',
   'artboard.tool.select': 'Select',

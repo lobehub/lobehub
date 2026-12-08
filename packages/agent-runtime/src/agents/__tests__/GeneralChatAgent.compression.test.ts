@@ -1,0 +1,340 @@
+import type { MessageContextAccounting } from '@lobechat/types';
+import { describe, expect, it, vi } from 'vitest';
+
+import { AgentRuntime } from '../../core/runtime';
+import { callLlm } from '../../executors/callLlm';
+import type { AgentRuntimeHost } from '../../transport';
+import type { AgentInstructionCallLLM, AgentRuntimeContext, AgentState } from '../../types';
+import { GeneralChatAgent } from '../GeneralChatAgent';
+
+const createMockState = (overrides: Partial<AgentState> = {}): AgentState => ({
+  cost: {
+    calculatedAt: new Date().toISOString(),
+    currency: 'USD',
+    llm: { byModel: [], currency: 'USD', total: 0 },
+    tools: { byTool: [], currency: 'USD', total: 0 },
+    total: 0,
+  },
+  createdAt: new Date().toISOString(),
+  lastModified: new Date().toISOString(),
+  maxSteps: 100,
+  messages: [],
+  operationId: 'test-session',
+  status: 'running',
+  stepCount: 0,
+  usage: {
+    humanInteraction: {
+      approvalRequests: 0,
+      promptRequests: 0,
+      selectRequests: 0,
+      totalWaitingTimeMs: 0,
+    },
+    llm: { apiCalls: 0, processingTimeMs: 0, tokens: { input: 0, output: 0, total: 0 } },
+    tools: { byName: {}, totalCalls: 0, totalTimeMs: 0 },
+  },
+  ...overrides,
+});
+
+const createMockContext = (
+  phase: AgentRuntimeContext['phase'],
+  payload?: unknown,
+): AgentRuntimeContext => ({
+  payload,
+  phase,
+  session: {
+    messageCount: 0,
+    sessionId: 'test-session',
+    status: 'running',
+    stepCount: 0,
+  },
+});
+
+const createAccounting = (total: number, system = 0, tools = 0): MessageContextAccounting => ({
+  bySource: {
+    content: Math.max(0, total - system - tools),
+    fileContext: 0,
+    reasoning: 0,
+    thoughtSignature: 0,
+    toolCallId: 0,
+    toolCalls: 0,
+    toolDefinition: tools,
+  },
+  estimator: 'tokenx',
+  media: { audio: 0, image: 0, video: 0 },
+  messageCount: 3,
+  system,
+  total,
+});
+
+const createMockHost = (contextAccounting: MessageContextAccounting) => {
+  const publishEvent = vi.fn().mockResolvedValue(undefined);
+  const runAttempt = vi.fn().mockResolvedValue({
+    ok: true,
+    output: {
+      content: 'ok',
+      finishReason: 'stop',
+      imageList: [],
+      toolCalls: [],
+      toolsCalling: [],
+    },
+  });
+  const commitContextReplay = vi.fn().mockResolvedValue({});
+  const createAssistantMessage = vi.fn().mockResolvedValue({ id: 'asst-created-1' });
+  const update = vi.fn().mockResolvedValue(undefined);
+
+  const host: AgentRuntimeHost = {
+    operation: {
+      agentId: 'agt-1',
+      operationId: 'op-1',
+      stepIndex: 0,
+      topicId: 'tpc-1',
+      userId: 'user-1',
+    },
+    transports: {
+      context: {
+        build: vi.fn().mockResolvedValue({
+          contextAccounting,
+          messages: [{ content: 'hi', role: 'user' }],
+          modelParameters: {},
+          replayAssistantReasoning: false,
+          resolvedTools: {
+            enabledToolIds: [],
+            manifestMap: {},
+            promptManifestMap: {},
+            tools: [],
+          },
+        }),
+      },
+      llm: {
+        retryPolicy: {
+          classifyError: () => ({ code: 'unknown', kind: 'non_retryable' as const }),
+          maxAttempts: () => 1,
+          resolveRetryBudget: () => 0,
+        },
+        runAttempt,
+      },
+      messages: {
+        commitContextReplay,
+        createAssistantMessage,
+        findById: vi.fn().mockImplementation(async (id: string) => ({ id, role: 'assistant' })),
+        query: vi.fn().mockResolvedValue([]),
+        update,
+      },
+      stream: {
+        publishEvent,
+      },
+    } as unknown as AgentRuntimeHost['transports'],
+  };
+
+  return { commitContextReplay, createAssistantMessage, host, publishEvent, runAttempt };
+};
+
+describe('Post-Context-Engine compression flow', () => {
+  it('short-circuits call_llm into compression_required when CE injections push payload over threshold, preserving placeholder', async () => {
+    const agent = new GeneralChatAgent({
+      agentConfig: { maxSteps: 100 },
+      compressionConfig: {
+        enabled: true,
+        maxWindowToken: 200_000,
+        thresholdRatio: 0.5,
+      },
+      modelRuntimeConfig: {
+        model: 'gpt-4o-mini',
+        provider: 'openai',
+      },
+      operationId: 'op-1',
+    });
+
+    const state = createMockState({
+      messages: [
+        { content: 'Analyze repo', id: 'u1', role: 'user' },
+        {
+          content: 'Findings',
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 70_000 } },
+          role: 'assistant',
+        },
+      ] as any,
+    });
+
+    // 1. Agent emits call_llm carrying compressionBudget (not pre-CE compress_context)
+    const callInstruction = (await agent.runner(
+      createMockContext('tool_result', { parentMessageId: 'a1' }),
+      state,
+    )) as AgentInstructionCallLLM;
+    expect(callInstruction.type).toBe('call_llm');
+    expect(callInstruction.payload.compressionBudget).toEqual({
+      maxWindowToken: 200_000,
+      thresholdRatio: 0.5,
+    });
+
+    // 2. ContextBuilder injects 35k system/tools → total 105k (> 100k threshold)
+    const { commitContextReplay, host, publishEvent, runAttempt } = createMockHost(
+      createAccounting(105_000, 20_000, 15_000),
+    );
+    const execResult = await callLlm(host)(callInstruction, state);
+
+    // Must not emit stream_start, commit replay, or call the LLM
+    expect(publishEvent).not.toHaveBeenCalled();
+    expect(commitContextReplay).not.toHaveBeenCalled();
+    expect(runAttempt).not.toHaveBeenCalled();
+    expect(execResult.nextContext?.phase).toBe('compression_required');
+    expect(execResult.newState.pendingAssistantMessageId).toBe('asst-created-1');
+
+    // 3. Agent converts compression_required into compress_context
+    const compressInstruction = await agent.runner(execResult.nextContext!, execResult.newState);
+    expect(compressInstruction).toEqual({
+      payload: {
+        currentTokenCount: 105_000,
+        existingSummary: undefined,
+        messages: state.messages,
+      },
+      type: 'compress_context',
+    });
+
+    // 4. After compression completes, compression_result reuses the pending placeholder and omits compressionBudget
+    const postCompressCall = (await agent.runner(
+      createMockContext('compression_result', {
+        compressedMessages: [{ content: 'Summary', id: 'cg1', role: 'compressedGroup' }],
+        groupId: 'cg1',
+        parentMessageId: 'a1',
+      }),
+      execResult.newState,
+    )) as AgentInstructionCallLLM;
+    expect(postCompressCall.type).toBe('call_llm');
+    expect((postCompressCall.payload as any).assistantMessageId).toBe('asst-created-1');
+    expect(postCompressCall.payload.compressionBudget).toBeUndefined();
+  });
+
+  it('dispatches directly to LLM without compressing when CE trimming brings oversized raw history under threshold', async () => {
+    const agent = new GeneralChatAgent({
+      agentConfig: { maxSteps: 100 },
+      compressionConfig: {
+        enabled: true,
+        maxWindowToken: 200_000,
+        thresholdRatio: 0.5,
+      },
+      modelRuntimeConfig: {
+        model: 'gpt-4o-mini',
+        provider: 'openai',
+      },
+      operationId: 'op-1',
+    });
+
+    const state = createMockState({
+      messages: [
+        { content: 'Analyze repo', id: 'u1', role: 'user' },
+        {
+          content: 'Huge old history',
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 110_000 } },
+          role: 'assistant',
+        },
+      ] as any,
+    });
+
+    const callInstruction = (await agent.runner(
+      createMockContext('tool_result', { parentMessageId: 'a1' }),
+      state,
+    )) as AgentInstructionCallLLM;
+
+    // ContextBuilder trimmed old tool results down to 60k (< 100k threshold)
+    const { host, publishEvent, runAttempt } = createMockHost(
+      createAccounting(60_000, 5_000, 5_000),
+    );
+    const execResult = await callLlm(host)(callInstruction, state);
+
+    expect(publishEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'stream_start' }));
+    expect(runAttempt).toHaveBeenCalledTimes(1);
+    expect(execResult.nextContext?.phase).toBe('llm_result');
+  });
+
+  it('does not repeatedly trigger compression on small tool turns after an oversized user message', async () => {
+    const agent = new GeneralChatAgent({
+      agentConfig: { maxSteps: 100 },
+      compressionConfig: {
+        enabled: true,
+        maxWindowToken: 200_000,
+        thresholdRatio: 0.5,
+      },
+      modelRuntimeConfig: {
+        model: 'gpt-4o-mini',
+        provider: 'openai',
+      },
+      operationId: 'op-1',
+    });
+
+    const state = createMockState({
+      messages: [
+        { content: 'error log line '.repeat(40_000), id: 'user-oversized', role: 'user' },
+        {
+          content: 'Checking file',
+          id: 'asst-1',
+          metadata: { usage: { totalOutputTokens: 1_000 } },
+          role: 'assistant',
+        },
+        { content: 'file content ok', id: 'tool-1', role: 'tool', tool_call_id: 'call-1' },
+      ] as any,
+    });
+
+    const callInstruction = (await agent.runner(
+      createMockContext('tool_result', { parentMessageId: 'tool-1' }),
+      state,
+    )) as AgentInstructionCallLLM;
+
+    const { host, runAttempt } = createMockHost(createAccounting(145_000, 3_000, 2_000));
+    const execResult = await callLlm(host)(callInstruction, state);
+
+    expect(runAttempt).toHaveBeenCalledTimes(1);
+    expect(execResult.nextContext?.phase).toBe('llm_result');
+  });
+
+  it('preserves pendingAssistantMessageId and does not increment state.llmCalls when AgentRuntime.step() short-circuits to compression_required', async () => {
+    const agent = new GeneralChatAgent({
+      agentConfig: { maxSteps: 100 },
+      compressionConfig: {
+        enabled: true,
+        maxWindowToken: 200_000,
+        thresholdRatio: 0.5,
+      },
+      modelRuntimeConfig: {
+        model: 'gpt-4o-mini',
+        provider: 'openai',
+      },
+      operationId: 'op-1',
+    });
+
+    const { host, publishEvent, runAttempt } = createMockHost(
+      createAccounting(105_000, 20_000, 15_000),
+    );
+    const runtime = new AgentRuntime(agent, {
+      executors: {
+        call_llm: callLlm(host),
+      },
+    });
+
+    const state = createMockState({
+      llmCalls: 0,
+      messages: [
+        { content: 'Analyze repo', id: 'u1', role: 'user' },
+        {
+          content: 'Findings',
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 70_000 } },
+          role: 'assistant',
+        },
+      ] as any,
+    });
+
+    const stepResult = await runtime.step(
+      state,
+      createMockContext('tool_result', { parentMessageId: 'a1' }),
+    );
+
+    expect(publishEvent).not.toHaveBeenCalled();
+    expect(runAttempt).not.toHaveBeenCalled();
+    expect(stepResult.nextContext?.phase).toBe('compression_required');
+    expect(stepResult.newState.pendingAssistantMessageId).toBe('asst-created-1');
+    expect(stepResult.newState.llmCalls).toBe(0);
+  });
+});

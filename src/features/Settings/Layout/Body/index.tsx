@@ -1,9 +1,11 @@
 'use client';
 
-import { Accordion, Flexbox } from '@lobehub/ui';
+import { Accordion, cssVar, Flexbox, Icon } from '@lobehub/ui';
+import { ArrowUpRight } from 'lucide-react';
 import { Fragment, memo, useMemo } from 'react';
 import { Link } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import { SearchSection } from '@/features/SettingsSearch';
@@ -78,9 +80,22 @@ const Body = memo(() => {
                         }}
                       >
                         <NavItem
-                          active={activeTab === item.key && !activeSubSection}
+                          active={!item.href && activeTab === item.key && !activeSubSection}
                           icon={item.icon}
                           title={item.label}
+                          slots={
+                            item.external
+                              ? {
+                                  titleSuffix: (
+                                    <Icon
+                                      color={cssVar.colorTextQuaternary}
+                                      icon={ArrowUpRight}
+                                      size={ICON_SIZE.sm}
+                                    />
+                                  ),
+                                }
+                              : undefined
+                          }
                         />
                       </Link>
                       {item.key === SettingsTabs.Memory && activeTab === item.key && (

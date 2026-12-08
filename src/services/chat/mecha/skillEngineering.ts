@@ -76,7 +76,7 @@ export const resolveClientSkills = async (
 
 /**
  * Whether a client-side run has any skill to offer, for deciding if the skill
- * APIs of `lobe-skills` can be left out of its first request.
+ * APIs of `builtin-skills` can be left out of its first request.
  *
  * Answers from the run's own resolved agent config, so it reads the same
  * plugins and chat config the run does, and from the same agent profile the
@@ -130,7 +130,7 @@ export const resolveClientRunHasSkills = async ({
     !agentSkillsSelectors.isAgentSkillListSynced(toolState) ||
     !confirmedUninstalledBuiltinTools(toolState)
   ) {
-    log('Skill lists are not confirmed by the server; keeping lobe-skills loaded');
+    log('Skill lists are not confirmed by the server; keeping builtin-skills loaded');
     return undefined;
   }
 

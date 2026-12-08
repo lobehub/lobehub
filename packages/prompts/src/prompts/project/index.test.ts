@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCoordinatorHandoffPrompt, buildProjectContextPrompt } from './index';
+import {
+  buildCoordinatorHandoffPrompt,
+  buildProjectContextPrompt,
+  HETERO_ARTBOARD_RULES,
+} from './index';
 
 const input = {
   knowledgeBases: [
@@ -209,5 +213,15 @@ describe('buildCoordinatorHandoffPrompt', () => {
     expect(prompt).toContain('Only when no group Channel of this project has that member');
     expect(prompt).not.toContain('createTask');
     expect(prompt.match(/<coordination_rules>/g)).toHaveLength(1);
+  });
+});
+
+describe('HETERO_ARTBOARD_RULES', () => {
+  it('sends design work to the project artboard instead of an outside canvas', () => {
+    expect(HETERO_ARTBOARD_RULES.startsWith('<artboard_rules>')).toBe(true);
+    expect(HETERO_ARTBOARD_RULES.endsWith('</artboard_rules>')).toBe(true);
+    expect(HETERO_ARTBOARD_RULES).toContain('claude.ai Artifact');
+    expect(HETERO_ARTBOARD_RULES).toContain('lh artboard files write');
+    expect(HETERO_ARTBOARD_RULES).toContain('LOBEHUB_CLI');
   });
 });

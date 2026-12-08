@@ -100,7 +100,7 @@ export const CreateTaskInspector = memo<BuiltinInspectorProps<CreateTaskParams, 
         {parentIdentifier && (
           <Tooltip title={t('builtins.lobe-task.create.subtaskOf', { parent: parentIdentifier })}>
             <span {...stylex.props(styles.subtaskTag)}>
-              <Icon icon={CornerDownRight} size={11} />
+              <Icon icon={CornerDownRight} />
               {parentIdentifier}
             </span>
           </Tooltip>

@@ -26,8 +26,8 @@ const AccountPoolBinding = memo<{ agentId: string }>(({ agentId }) => {
     <Flexbox gap={6} style={{ marginBlockEnd: 8 }}>
       {/* The label keeps its width: a narrow modal squeezes the select, not the label. */}
       <Flexbox horizontal align={'center'} gap={12}>
-        <Flexbox horizontal align={'center'} gap={6} style={{ flexShrink: 0 }}>
-          <Icon color={cssVar.colorTextSecondary} icon={LayersIcon} size={14} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ flexShrink: 0, fontSize: 13 }}>
+          <Icon color={cssVar.colorTextSecondary} icon={LayersIcon} />
           <span style={{ fontSize: 13, whiteSpace: 'nowrap', wordBreak: 'keep-all' }}>
             {t('heteroAgent.claudeQuota.manage.pool.label')}
           </span>

@@ -28,8 +28,8 @@ const InlineError = memo<InlineErrorProps>(({ summary, detail, onRetry }) => {
 
   return (
     <Flexbox gap={4} paddingBlock={4}>
-      <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
-        <Icon icon={TriangleAlert} size={14} />
+      <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }} wrap={'wrap'}>
+        <Icon icon={TriangleAlert} />
         <Text fontSize={13} type={'secondary'}>
           {summary}
         </Text>

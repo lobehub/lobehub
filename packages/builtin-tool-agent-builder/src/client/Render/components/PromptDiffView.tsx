@@ -44,6 +44,7 @@ const styles = stylex.create({
     overflowWrap: 'anywhere',
     whiteSpace: 'pre-wrap',
   },
+  promptHeader: { fontSize: '12px' },
   promptLabel: {
     overflow: 'hidden',
     minWidth: '0',
@@ -142,7 +143,7 @@ const PromptDiffView = memo<PromptDiffViewProps>(({ newPrompt = '', previousProm
       >
         <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
           <span {...stylex.props(styles.statusIcon)}>
-            <CheckCircle size={14} />
+            <CheckCircle size="1em" />
           </span>
           <span {...stylex.props(styles.statusText)}>{t(statusKey)}</span>
         </Flexbox>
@@ -170,8 +171,13 @@ const PromptDiffView = memo<PromptDiffViewProps>(({ newPrompt = '', previousProm
 
       {showPreview && (
         <Flexbox className={stylex.props(styles.contentBox).className} gap={8}>
-          <Flexbox horizontal align={'center'} gap={6}>
-            <FileText className={stylex.props(styles.fileIcon).className} size={14} />
+          <Flexbox
+            horizontal
+            align={'center'}
+            className={stylex.props(styles.promptHeader).className}
+            gap={6}
+          >
+            <FileText className={stylex.props(styles.fileIcon).className} size="1em" />
             <span {...stylex.props(styles.promptLabel)}>
               {t('builtins.lobe-agent-builder.render.updatePrompt.newPrompt', {
                 count: newPrompt.length,

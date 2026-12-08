@@ -75,6 +75,7 @@ export {
   renderPlaceholderTemplate,
   ToolCallProcessor,
   ToolMessageReorder,
+  withholdRevokedDocumentReads,
 } from './processors';
 export {
   contextReplayFileIds,

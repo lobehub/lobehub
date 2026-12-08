@@ -2438,8 +2438,8 @@ describe('AgentModel', () => {
       // Call batchDelete with empty array
       const result = await agentModel.batchDelete([]);
 
-      // Should return undefined (early return)
-      expect(result).toBeUndefined();
+      // Early return: nothing deleted, nothing released
+      expect(result).toEqual({ releasedFiles: [] });
 
       // Verify agent still exists
       const existingAgent = await serverDB.query.agents.findFirst({

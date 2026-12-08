@@ -361,6 +361,38 @@ export default {
   'agentNotFound.descPersonal': 'It may have been deleted, or the link is wrong.',
   'agentNotFound.title': "This agent doesn't exist or you don't have access",
   'agentNotFound.viewAgents': 'View all agents',
+  'agentOwnedSkill.action.details': 'View details',
+  'agentOwnedSkill.action.more': 'More actions',
+  'agentOwnedSkill.action.promote': 'Add to library',
+  'agentOwnedSkill.detail.notFound':
+    'This skill no longer belongs to this agent. It may have been deleted or added to the library.',
+  'agentOwnedSkill.detail.tab.content': 'Content',
+  'agentOwnedSkill.detail.tab.versions': 'Versions ({{count}})',
+  'agentOwnedSkill.promote.action': 'Add to library',
+  'agentOwnedSkill.promote.content':
+    '“{{name}}” moves into your skill library. This agent keeps using it, and other agents can enable it too.',
+  'agentOwnedSkill.promote.error': "Couldn't add the skill to the library. Try again.",
+  'agentOwnedSkill.promote.forbidden':
+    "Only the agent's creator or a workspace owner can add its skills to the library.",
+  'agentOwnedSkill.promote.nameTaken':
+    'The library already has a skill with this name. Rename one of them and try again.',
+  'agentOwnedSkill.promote.success': '“{{name}}” is now in your skill library',
+  'agentOwnedSkill.promote.title': 'Add “{{name}}” to the library?',
+  'agentOwnedSkill.promote.visibility.label': 'Who can see it',
+  'agentOwnedSkill.promote.visibility.private': 'Only me',
+  'agentOwnedSkill.promote.visibility.privateHint':
+    'Only you can find and enable it in the workspace library.',
+  'agentOwnedSkill.promote.visibility.public': 'Workspace members',
+  'agentOwnedSkill.promote.visibility.publicHint': 'Every workspace member can find and enable it.',
+  'agentOwnedSkill.versions.current': 'Current',
+  'agentOwnedSkill.versions.empty': 'No version history yet',
+  'agentOwnedSkill.versions.noNote': 'No note',
+  'skillScope.agent': 'This agent',
+  'skillScope.agentEmpty': 'This agent has no skills of its own yet',
+  'skillScope.agentGroupTitle': "This agent's own",
+  'skillScope.all': 'All',
+  'skillScope.other': 'Others',
+  'skillScope.otherEmpty': 'No other skills available',
   'agentSkillModal.frontmatterInvalid':
     "This skill's SKILL.md has malformed frontmatter, so its name and description come from the last saved version. Open the document to fix it.",
   'agentSkillModal.loadFailed': "Couldn't load this skill",
@@ -1058,7 +1090,7 @@ export default {
   'heteroAgent.executionTarget.unselected': 'Not selected',
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
-  'heteroAgent.executionTarget.auto': 'Auto',
+  'heteroAgent.executionTarget.auto': 'Auto-select device',
   'heteroAgent.executionTarget.autoAgentPicks': 'Auto · Agent picks',
   'heteroAgent.executionTarget.autoDesc':
     'Use an online device automatically, picking one when several are available',
@@ -1083,7 +1115,7 @@ export default {
   'heteroAgent.executionTarget.localSandboxUnavailable': 'Not available on this device: {{reason}}',
   'heteroAgent.executionTarget.manage': 'Manage',
   'heteroAgent.executionTarget.noDevices':
-    'No other devices yet. Run `lh connect` on another computer to add one.',
+    'No other devices yet. Run lh connect on another computer to add one.',
   'heteroAgent.executionTarget.noWorkspaceDevices':
     'No workspace devices yet. Run `{{cmd}}` on a machine to enroll it for every member.',
   'heteroAgent.executionTarget.none': 'No device',
@@ -2076,6 +2108,8 @@ export default {
   'globalApproval.userRequestLabel': 'Request',
   'followUpPlaceholder': 'Follow up.',
   'followUpPlaceholderHeterogeneous': 'Follow up.',
+  'followUpPlaceholderAlternate.queue': 'Follow up. <key/> to queue it instead',
+  'followUpPlaceholderAlternate.steer': 'Follow up. <key/> to steer the current run instead',
   'sendPlaceholder': 'Ask, create, or start a task, <hotkey><hotkey/>',
   'sendPlaceholderChat': 'Ask, search, or brainstorm, <hotkey><hotkey/>',
   'sendPlaceholderChatWithAgentAssignment':

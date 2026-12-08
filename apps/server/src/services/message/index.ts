@@ -1,5 +1,10 @@
-import { collectDocumentReads, contextReplayFileIds } from '@lobechat/context-engine';
-import { type LobeChatDatabase } from '@lobechat/database';
+import {
+  collectDocumentReads,
+  contextReplayFileIds,
+  type RevokedDocumentReads,
+  withholdRevokedDocumentReads,
+} from '@lobechat/context-engine';
+import { type CompressionGroupResult, type LobeChatDatabase } from '@lobechat/database';
 import { CompressionRepository } from '@lobechat/database';
 import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
 import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
@@ -14,6 +19,7 @@ import {
 import { createTimingHelpers, getDurationMs } from '@lobechat/utils';
 import pMap from 'p-map';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { MessageModel } from '@/database/models/message';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
 import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
@@ -565,23 +571,32 @@ export class MessageService {
 
   // =============== Compression Methods ===============
 
-  private async assertCompressionSources(
+  private async inspectCompressionSources(
     selected: UIChatMessage[],
-    sourceGroupIds: string[],
+    sourceGroups: CompressionGroupResult[],
     options: QueryOptions,
-  ) {
-    const sourceMembers = (
-      await pMap(sourceGroupIds, (id) => this.compressionRepository.getCompressedMessages(id), {
-        concurrency: 5,
-      })
-    ).flat();
-    const sourceMessages = await this.messageModel.queryByIds(
-      sourceMembers.map((message) => message.id),
+    alreadyWithheldSelectedReads?: ReadonlySet<string>,
+  ): Promise<{ revokedSelectedReads: RevokedDocumentReads[]; withheldDocumentReads: string[] }> {
+    const sourceMembersByGroup = await pMap(
+      sourceGroups,
+      async (group) => ({
+        group,
+        members: await this.compressionRepository.getCompressedMessages(group.id),
+      }),
+      { concurrency: 5 },
     );
+    const allSourceMemberIds = sourceMembersByGroup.flatMap(({ members }) =>
+      members.map((message) => message.id),
+    );
+    const sourceMessages =
+      allSourceMemberIds.length > 0 ? await this.messageModel.queryByIds(allSourceMemberIds) : [];
+    const sourceMessageById = new Map(sourceMessages.map((message) => [message.id, message]));
     const history = [...selected, ...sourceMessages];
+    const resolvedAgentId =
+      options.agentId || history.find((message) => message.agentId)?.agentId || undefined;
     const access = {
       ...this.compressionAccess,
-      agentId: options.agentId ?? undefined,
+      agentId: resolvedAgentId,
       topicId: options.topicId ?? undefined,
     };
     const { snapshots } = await loadContextReplays(
@@ -592,20 +607,130 @@ export class MessageService {
       access,
       contextReplayFileIds(history).map((id) => `file:${id}`),
     );
-    const revokedReads = await pMap(
-      collectDocumentReads(history),
+    if (Object.values(snapshots).some((snapshot) => snapshot.invalidated) || revokedFiles.length) {
+      throw new Error('Compression source access has been revoked');
+    }
+
+    // Prior compression groups already baked their member text into `group.content`
+    // (`existingSummary`). A revoked read inside one is safe only when that group had
+    // already withheld the read before its summary was generated.
+    const uncheckedSourceReads = sourceMembersByGroup.flatMap(({ group, members }) => {
+      const withheld = new Set(group.metadata?.withheldDocumentReads ?? []);
+      const groupMessages = members
+        .map((member) => sourceMessageById.get(member.id))
+        .filter((message): message is UIChatMessage => Boolean(message));
+      return collectDocumentReads(groupMessages).filter((read) => !withheld.has(read.documentId));
+    });
+    const revokedSourceGroupReads = await pMap(
+      uncheckedSourceReads,
       (read) =>
         revokedContextSources({ ...access, agentId: read.agentId ?? access.agentId }, [
           `document-read:${read.documentId}`,
         ]),
       { concurrency: 5 },
     );
-    if (
-      Object.values(snapshots).some((snapshot) => snapshot.invalidated) ||
-      revokedFiles.length ||
-      revokedReads.some((ids) => ids.length)
-    )
+    if (revokedSourceGroupReads.some((ids) => ids.length > 0)) {
       throw new Error('Compression source access has been revoked');
+    }
+
+    // Check reads in `selected`: during `createCompressionGroup` we withhold any
+    // revoked tool results before returning `messagesToSummarize` to the summarizer;
+    // during `finalizeCompression` we verify no new read was revoked after summarizing started.
+    const selectedReads = collectDocumentReads(selected);
+    const selectedReadChecks = await pMap(
+      selectedReads,
+      async (read) => ({
+        read,
+        revoked: await revokedContextSources(
+          { ...access, agentId: read.agentId ?? access.agentId },
+          [`document-read:${read.documentId}`],
+        ),
+      }),
+      { concurrency: 5 },
+    );
+    const failedSelectedReads = selectedReadChecks
+      .filter(({ revoked }) => revoked.length > 0)
+      .map(({ read }) => read);
+
+    if (
+      alreadyWithheldSelectedReads &&
+      failedSelectedReads.some((read) => !alreadyWithheldSelectedReads.has(read.documentId))
+    ) {
+      throw new Error('Compression source access has been revoked');
+    }
+
+    const revokedIdsByMember = new Map<string | undefined, Set<string>>();
+    for (const read of selectedReads) {
+      const member = read.agentId && read.agentId !== access.agentId ? read.agentId : undefined;
+      if (!revokedIdsByMember.has(member)) revokedIdsByMember.set(member, new Set());
+    }
+    for (const read of failedSelectedReads) {
+      const member = read.agentId && read.agentId !== access.agentId ? read.agentId : undefined;
+      const set = revokedIdsByMember.get(member) ?? new Set<string>();
+      set.add(read.documentId);
+      revokedIdsByMember.set(member, set);
+    }
+
+    const revokedSelectedReads: RevokedDocumentReads[] =
+      failedSelectedReads.length === 0
+        ? []
+        : [...revokedIdsByMember.entries()].map(([member, ids]) => ({
+            ...(member && { agentId: member }),
+            documentIds: [...ids].sort(),
+          }));
+
+    const inheritedWithheld = sourceGroups.flatMap(
+      (group) => group.metadata?.withheldDocumentReads ?? [],
+    );
+    // Only preserve a withholding marker when every occurrence entering the new
+    // summary was actually withheld. A restored document read again (or still live
+    // on another member / un-withheld source group) reaches `messagesToSummarize`
+    // or `existingSummary` in full, so its marker must be cleared (across both
+    // binding id and backing documentId aliases).
+    const liveReads = [
+      ...uncheckedSourceReads,
+      ...selectedReadChecks.filter(({ revoked }) => revoked.length === 0).map(({ read }) => read),
+    ];
+    const liveReadIds = new Set(liveReads.map((read) => read.documentId));
+    const candidateWithheld = [
+      ...new Set([...inheritedWithheld, ...failedSelectedReads.map((read) => read.documentId)]),
+    ];
+    if (candidateWithheld.length > 0 && liveReadIds.size > 0) {
+      const agentIds = [
+        ...new Set(
+          [access.agentId, ...liveReads.map((read) => read.agentId)].filter((id): id is string =>
+            Boolean(id),
+          ),
+        ),
+      ];
+      if (agentIds.length > 0) {
+        const agentDocumentModel = new AgentDocumentModel(
+          access.db,
+          access.userId,
+          access.workspaceId,
+        );
+        const bindings = (
+          await pMap(
+            agentIds,
+            (targetAgentId) =>
+              agentDocumentModel.listBindingStatesByRefs(targetAgentId, [
+                ...candidateWithheld,
+                ...liveReadIds,
+              ]),
+            { concurrency: 5 },
+          )
+        ).flat();
+        for (const binding of bindings) {
+          if (liveReadIds.has(binding.id) || liveReadIds.has(binding.documentId)) {
+            liveReadIds.add(binding.id);
+            liveReadIds.add(binding.documentId);
+          }
+        }
+      }
+    }
+    const withheldDocumentReads = candidateWithheld.filter((id) => !liveReadIds.has(id)).sort();
+
+    return { revokedSelectedReads, withheldDocumentReads };
   }
 
   /**
@@ -639,16 +764,24 @@ export class MessageService {
     )
       throw new Error('Compression selection belongs to another conversation or is unavailable');
     const selectedById = new Map(selected.map((message) => [message.id, message]));
-    const messagesToSummarize = selectedIds.map((id) => selectedById.get(id)!);
+    const rawMessagesToSummarize = selectedIds.map((id) => selectedById.get(id)!);
     const sourceGroups = (await this.compressionRepository.getCompressionGroups(topicId)).filter(
       (group) => sourceGroupIds.includes(group.id),
     );
     if (sourceGroups.length !== sourceGroupIds.length)
       throw new Error('Compression source group is unavailable');
-    await this.assertCompressionSources(messagesToSummarize, sourceGroupIds, {
-      ...options,
-      topicId,
-    });
+    const { revokedSelectedReads, withheldDocumentReads } = await this.inspectCompressionSources(
+      rawMessagesToSummarize,
+      sourceGroups,
+      {
+        ...options,
+        topicId,
+      },
+    );
+    const { messages: messagesToSummarize } = withholdRevokedDocumentReads(
+      rawMessagesToSummarize,
+      revokedSelectedReads,
+    );
 
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
@@ -656,6 +789,7 @@ export class MessageService {
       messageIds: selectedIds,
       metadata: {
         originalMessageCount: selectedIds.length,
+        ...(withheldDocumentReads.length > 0 && { withheldDocumentReads }),
       },
       sourceGroupIds,
       threadId: options?.threadId,
@@ -710,11 +844,18 @@ export class MessageService {
   ): Promise<{ messages?: UIChatMessage[]; success: boolean }> {
     const { agentId, groupId, sourceGroupIds, threadId, topicId } = params;
 
-    const members = await this.compressionRepository.getCompressedMessages(messageGroupId);
-    await this.assertCompressionSources(
+    const requestedSourceGroupIds = [...new Set(sourceGroupIds ?? [])];
+    const [members, allGroups] = await Promise.all([
+      this.compressionRepository.getCompressedMessages(messageGroupId),
+      this.compressionRepository.getCompressionGroups(topicId),
+    ]);
+    const pendingGroup = allGroups.find((group) => group.id === messageGroupId);
+    const sourceGroups = allGroups.filter((group) => requestedSourceGroupIds.includes(group.id));
+    await this.inspectCompressionSources(
       await this.messageModel.queryByIds(members.map((message) => message.id)),
-      sourceGroupIds ?? [],
+      sourceGroups,
       params,
+      new Set(pendingGroup?.metadata?.withheldDocumentReads ?? []),
     );
 
     // 1. Update the new group and atomically replace prior compression groups.

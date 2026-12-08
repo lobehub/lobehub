@@ -86,7 +86,7 @@ import {
   getNativeHeteroSessionBindingKey,
   resolveHeteroResume,
 } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
-import { snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
+import { type QueuedMessage, snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { chatPortalSelectors } from '@/store/chat/slices/portal/selectors';
 import { topicListFilterOf } from '@/store/chat/slices/topic/projection';
@@ -280,6 +280,7 @@ export class ConversationLifecycleActionImpl {
     onMessagePersisted,
     onTopicCreated,
     preserveComposer,
+    followUpMode,
     queueHead,
     signal,
     sourceTopic,
@@ -656,24 +657,27 @@ export class ConversationLifecycleActionImpl {
         context: operationContext,
         isGatewayRun: runtimeType === 'gateway' && !directMentionRoute && !willCreateNewTopic,
       });
+    /** This send as a queued message. */
+    const toQueuedMessage = (): QueuedMessage => ({
+      content: message,
+      createdAt: Date.now(),
+      editorData: editorData ?? undefined,
+      files: fileIdList,
+      filesPreview: snapshotQueuedFiles(files),
+      ...(forceRuntime ? { forceRuntime } : {}),
+      ...(followUpMode && { followUpMode }),
+      id: nanoid(),
+      interruptMode: 'soft',
+      metadata: userMessageMetadata,
+    });
     /** Queue this send behind what holds `key`; on the server when the run can join it there. */
     const queueThisSend = (key: string) => {
-      const queuedId = nanoid();
+      const queued = toQueuedMessage();
+      const queuedId = queued.id;
       const queueOnServer = canQueue(key);
       this.#get().enqueueMessage(
         key,
-        {
-          id: queuedId,
-          content: message,
-          editorData: editorData ?? undefined,
-          files: fileIdList,
-          filesPreview: snapshotQueuedFiles(files),
-          ...(forceRuntime ? { forceRuntime } : {}),
-          interruptMode: 'soft',
-          metadata: userMessageMetadata,
-          createdAt: Date.now(),
-          ...(queueOnServer && { serverDelivery: 'appending' as const }),
-        },
+        { ...queued, ...(queueOnServer && { serverDelivery: 'appending' as const }) },
         runningQueueBlockingOp?.id,
       );
       if (queueOnServer)
@@ -709,17 +713,7 @@ export class ConversationLifecycleActionImpl {
       willCreateNewTopic,
     );
     if (orphanedQueueKey && !onlyAddUserMessage && !queueHead) {
-      this.#get().enqueueMessage(orphanedQueueKey, {
-        content: message,
-        createdAt: Date.now(),
-        editorData: editorData ?? undefined,
-        files: fileIdList,
-        filesPreview: snapshotQueuedFiles(files),
-        ...(forceRuntime ? { forceRuntime } : {}),
-        id: nanoid(),
-        interruptMode: 'soft',
-        metadata: userMessageMetadata,
-      });
+      this.#get().enqueueMessage(orphanedQueueKey, toQueuedMessage());
       const restarted = drainQueuedTurn(this.#get, orphanedQueueKey);
       notifyMessageAccepted();
 

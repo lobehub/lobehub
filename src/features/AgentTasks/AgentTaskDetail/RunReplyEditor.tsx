@@ -44,7 +44,7 @@ const RunReplyEditor = memo<RunReplyEditorProps>(({ onSubmit, onCancel, placehol
         <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} padding={8}>
           <Button
             disabled={submitting}
-            icon={<ChevronLeft size={14} />}
+            icon={<ChevronLeft size={'1em'} />}
             size={'small'}
             style={{ color: cssVar.colorTextDescription }}
             variant={'ghost'}

@@ -71,6 +71,8 @@ const normalizeAgentShareConfig = (
   skillGrants: config?.skillGrants,
   seedDefaultGrants: config?.seedDefaultGrants,
   slug: config?.slug,
+  /** Left absent like `slug`: readers take absent as `playful`. */
+  tipStyle: config?.tipStyle,
   tipsEnabled: config?.tipsEnabled ?? DEFAULT_AGENT_SHARE_CONFIG.tipsEnabled,
   toolGrants: config?.toolGrants ?? DEFAULT_AGENT_SHARE_CONFIG.toolGrants,
 });
@@ -1068,6 +1070,7 @@ export class AgentShareModel {
         // Server-side only: the profile counts the tools `autoGrantAgentTools`
         // opens from the Agent's own tool settings.
         agentChatConfig: agents.chatConfig,
+        agentCreatedAt: agents.createdAt,
         agentDescription: agents.description,
         agentId: agentShares.agentId,
         // Model identity is for a server-side capability lookup only (what

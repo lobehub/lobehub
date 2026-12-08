@@ -100,7 +100,7 @@ const InlineErrorText = memo<InlineErrorTextProps>(({ children, detail, style })
     <div className={className} ref={rootRef} role={'alert'} style={{ ...rootStyle, ...style }}>
       <div {...stylex.props(styles.error)}>
         <span {...stylex.props(styles.icon)}>
-          <Icon icon={CircleAlert} size={12} />
+          <Icon icon={CircleAlert} />
         </span>
         {/* Shrinks to its text so the toggle stays next to the message, not at the far edge. */}
         <span style={{ flex: '0 1 auto', minWidth: 0 }}>{children}</span>

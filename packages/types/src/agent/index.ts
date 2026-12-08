@@ -14,6 +14,7 @@ export * from './heterogeneousRuntimeConfig';
 export * from './heteroSelectorCapabilities';
 export * from './item';
 export * from './modelSelection';
+export * from './platformAgent';
 export * from './pluginConfig';
 export * from './profile';
 export * from './runtimeAdditionalContext';

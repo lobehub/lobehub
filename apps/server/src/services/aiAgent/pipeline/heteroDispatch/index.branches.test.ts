@@ -1,5 +1,5 @@
 import { HETEROGENEOUS_PROVIDER_BINDING_LOCAL_ONLY_ERROR } from '@lobechat/heterogeneous-agents';
-import { CHANNEL_INSTRUCTIONS } from '@lobechat/prompts';
+import { CHANNEL_CLI_INSTRUCTIONS } from '@lobechat/prompts';
 import { ChatErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -145,7 +145,10 @@ const createDeps = (overrides: Partial<HeteroDispatchDeps> = {}) => {
     bindTopicWorkingDirectory: vi.fn().mockResolvedValue(undefined),
     db: {} as any,
     getMarketService: vi.fn().mockRejectedValue(new Error('market unavailable')),
-    messageModel: { query: vi.fn().mockResolvedValue([]) } as any,
+    messageModel: {
+      query: vi.fn().mockResolvedValue([]),
+      updateMetadata: vi.fn().mockResolvedValue(undefined),
+    } as any,
     resolveDeviceWorkspaceId: vi.fn().mockResolvedValue(undefined),
     topicModel: topicModel as any,
     userId: 'user-1',
@@ -248,7 +251,7 @@ describe('Channel history context', () => {
       );
       expect(result.success).toBe(true);
       const dispatched = mocks.dispatchAgentRun.mock.calls[0][0];
-      expect((dispatched.systemContext ?? '').includes(CHANNEL_INSTRUCTIONS)).toBe(channel);
+      expect((dispatched.systemContext ?? '').includes(CHANNEL_CLI_INSTRUCTIONS)).toBe(channel);
       const signed = mocks.signHeteroOperationJWT.mock.calls[0][0];
       expect(signed.capabilities.includes('channel:read')).toBe(channel);
     },
@@ -540,6 +543,10 @@ describe('dispatchHeteroAgent — hosted external agents', () => {
         queuedAt: expect.any(String),
         state: 'pending',
       },
+    });
+    // The reply is written to this placeholder; it carries the run's id like a device run's turns.
+    expect(deps.messageModel.updateMetadata).toHaveBeenCalledWith('asst-1', {
+      operationId: result.operationId,
     });
     expect(mocks.executeToolCall).not.toHaveBeenCalled();
     expect(mocks.publishAgentRuntimeInit).toHaveBeenCalledTimes(1);

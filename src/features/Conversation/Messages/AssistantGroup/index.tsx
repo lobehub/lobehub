@@ -3,6 +3,7 @@
 import { findLatestWorkRootOperationId } from '@lobechat/conversation-flow';
 import type { AssistantContentBlock, EmojiReaction, UISignalCallbacksBlock } from '@lobechat/types';
 import { Flexbox, Tag } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { memo, Suspense, useCallback, useMemo } from 'react';
@@ -59,10 +60,19 @@ const EditState = dynamic(() => import('./components/EditState'), {
   ssr: false,
 });
 
+const actionBarHolderStyles = stylex.create({
+  // The action bar is portaled in only on hover. Spacing it from the usage row
+  // only while it is mounted keeps the idle usage row on the message's left edge.
+  holder: {
+    height: '28px',
+    marginInlineEnd: { 'default': '8px', ':empty': 0 },
+  },
+});
+
 const actionBarHolder = (
   <div
     {...{ [MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES.assistantGroup]: '' }}
-    {...sx(selectionStyles.hidden, { height: '28px' })}
+    {...sx(selectionStyles.hidden, actionBarHolderStyles.holder)}
   />
 );
 
@@ -325,7 +335,7 @@ const GroupMessage = memo<GroupMessageProps>(
             {/* Model + token usage rides the action row instead of claiming a
                 band of its own between the answer and the round's artifacts. */}
             {showMessageUsage && model && (
-              <Flexbox horizontal align={'center'} paddingInline={8}>
+              <Flexbox horizontal align={'center'}>
                 <Usage model={model} performance={performance} provider={provider!} usage={usage} />
               </Flexbox>
             )}

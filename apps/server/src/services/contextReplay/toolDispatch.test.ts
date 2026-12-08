@@ -132,7 +132,7 @@ it('bound device offline -> the run falls back to the cloud sandbox and its call
       }),
     ).resolves.toBeUndefined();
   await expect(
-    assertCurrentToolDispatch({ ...run, identifier: 'lobe-skills', apiName: 'runCommand' }),
+    assertCurrentToolDispatch({ ...run, identifier: 'builtin-skills', apiName: 'runCommand' }),
   ).resolves.toBeUndefined();
 });
 
@@ -185,7 +185,7 @@ it('execution turned off mid-run refuses execution but not skill reads', async (
     assertCurrentToolDispatch({ ...run, identifier: 'lobe-cloud-sandbox', apiName: 'runCommand' }),
   ).rejects.toThrow(/changed from "sandbox" to "none"/);
   await expect(
-    assertCurrentToolDispatch({ ...run, identifier: 'lobe-skills', apiName: 'activateSkill' }),
+    assertCurrentToolDispatch({ ...run, identifier: 'builtin-skills', apiName: 'activateSkill' }),
   ).resolves.toBeUndefined();
 });
 

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { ProviderIcon } from '@/components/LobeIcons';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import BaseErrorForm from '@/features/Conversation/Error/BaseErrorForm';
 import ProviderWebsiteButton from '@/features/Conversation/Error/ProviderWebsiteButton';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -25,7 +26,7 @@ const GenerationInvalidAPIKey = memo<GenerationInvalidAPIKeyProps>(({ provider, 
 
   return (
     <BaseErrorForm
-      avatar={<ProviderIcon provider={provider} shape={'square'} size={40} />}
+      avatar={<ProviderIcon provider={provider} shape={'square'} size={ICON_DISPLAY_SIZE.md} />}
       title={t(`unlock.apiKey.title`, { name: providerName, ns: 'error' })}
       action={
         <Flexbox horizontal gap={8}>

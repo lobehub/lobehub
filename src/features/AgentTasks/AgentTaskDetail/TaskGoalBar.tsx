@@ -16,14 +16,14 @@ const TaskGoalBar = memo(() => {
   if (!goal) return null;
 
   return (
-    <Flexbox horizontal align="center" gap={8} style={{ maxWidth: '100%', minWidth: 0 }}>
+    <Flexbox horizontal align="center" gap={4} style={{ maxWidth: '100%', minWidth: 0 }}>
       <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
         {t('taskDetail.partOfGoal')}
       </Text>
       <Button
-        icon={<Icon icon={TargetIcon} size={16} />}
+        icon={<Icon icon={TargetIcon} />}
         size={'small'}
-        style={{ maxWidth: '100%', minWidth: 0 }}
+        style={{ maxWidth: '100%', minWidth: 0, paddingInline: 6 }}
         variant={'ghost'}
         // The agent-less route: the goal's supervising agent may be private to its
         // creator, while the goal itself stays readable.

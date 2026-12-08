@@ -70,6 +70,7 @@ export class AgentModel {
   existsById = this.withContext(find.existsById);
   existsOwnedById = this.withContext(find.existsOwnedById);
   getAgentModelConfig = this.withContext(find.getAgentModelConfig);
+  getSlugAndModelById = this.withContext(find.getSlugAndModelById);
   getAgentAgencyConfig = this.withContext(find.getAgentAgencyConfig);
   getAgentSnapshotForTaskCreate = this.withContext(find.getAgentSnapshotForTaskCreate);
   getTopicShareSubject = this.withContext(find.getTopicShareSubject);
@@ -94,6 +95,7 @@ export class AgentModel {
   create = this.withContext(create.create);
   batchCreate = this.withContext(create.batchCreate);
   duplicate = this.withContext(create.duplicate);
+  createPlatformAgent = this.withContext(create.createPlatformAgent);
   getBuiltinAgent = this.withContext(create.getBuiltinAgent);
 
   // **************** Update *************** //
@@ -109,19 +111,24 @@ export class AgentModel {
   // **************** Delete *************** //
 
   /**
-   * Delete an agent with its session links and legacy session shells. The
-   * unit of work spans the sessions aggregate, so it lives in
-   * {@link AgentDeletionRepository}; this forwards to it.
+   * Delete an agent with its session links, legacy session shells and the
+   * storage only it held. The unit of work spans the sessions and files
+   * aggregates, so it lives in {@link AgentDeletionRepository}; this forwards
+   * to it. Callers remove the returned `releasedFiles`' objects after commit.
    */
-  delete = (agentId: string) =>
+  delete = (...args: Parameters<AgentDeletionRepository['deleteAgent']>) =>
     new AgentDeletionRepository(this.ctx.db, this.ctx.userId, this.ctx.workspaceId).deleteAgent(
-      agentId,
+      ...args,
     );
   assertDeletable = this.withContext(remove.assertDeletable);
   detachFromSurvivingTopics = this.withContext(remove.detachFromSurvivingTopics);
   findSessionIdsByAgentIds = this.withContext(remove.findSessionIdsByAgentIds);
   findAgentIdsBySessionIds = this.withContext(remove.findAgentIdsBySessionIds);
-  batchDelete = this.withContext(remove.batchDelete);
+  /** Delete session-less (virtual) agents; see {@link AgentDeletionRepository.batchDelete}. */
+  batchDelete = (...args: Parameters<AgentDeletionRepository['batchDelete']>) =>
+    new AgentDeletionRepository(this.ctx.db, this.ctx.userId, this.ctx.workspaceId).batchDelete(
+      ...args,
+    );
 
   // **************** Recycle bin *************** //
 

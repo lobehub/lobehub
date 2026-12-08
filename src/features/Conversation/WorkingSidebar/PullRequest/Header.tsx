@@ -18,6 +18,7 @@ import {
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useGitRemoteBranches } from '@/store/device';
 import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
@@ -61,7 +62,7 @@ const Header = memo<HeaderProps>(
 
     const menuItems: DropdownItem[] = [
       {
-        icon: <Icon icon={LinkIcon} size={14} />,
+        icon: <Icon icon={LinkIcon} />,
         key: 'copy',
         label: t('workingPanel.pr.menu.copyLink'),
         onClick: async () => {
@@ -113,7 +114,7 @@ const Header = memo<HeaderProps>(
             <span {...stylex.props(headStyles.ref)} title={detail.headRefName}>
               {detail.headRefName}
             </span>
-            <Icon icon={ArrowRightIcon} size={11} />
+            <Icon icon={ArrowRightIcon} size={ICON_SIZE.xxs} />
             {canChangeBase ? (
               <DropdownMenu
                 virtual
@@ -128,7 +129,7 @@ const Header = memo<HeaderProps>(
                   title={t('workingPanel.pr.header.changeBase')}
                 >
                   {detail.baseRefName}
-                  <Icon icon={ChevronDownIcon} size={10} />
+                  <Icon icon={ChevronDownIcon} />
                 </span>
               </DropdownMenu>
             ) : (

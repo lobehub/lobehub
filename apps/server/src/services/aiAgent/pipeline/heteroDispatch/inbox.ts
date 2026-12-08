@@ -1,12 +1,14 @@
 import type { ExecAgentResult } from '@lobechat/types';
 import debug from 'debug';
 
+import { onAgentInboxRunQueued } from '@/business/server/agentInboxQueued';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import {
   EXTERNAL_INBOX_METADATA_KEY,
   type ExternalInboxEntry,
 } from '@/server/services/agentInbox/entry';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import type { HeteroDispatchDeps, HeteroRun } from './types';
 import { failHeteroDispatch } from './utils';
@@ -38,6 +40,11 @@ export const queueToExternalInbox = async (
   const { agentId, assistantMessageId, operationId, topicId } = run;
 
   await persistOperationMetadata();
+  // The reply lands on this placeholder (`agentNotify`). Mark it as the run's own, as a device
+  // run's messages are, so whatever reads the run's turns by `metadata.operationId` finds it.
+  await deps.messageModel
+    .updateMetadata(assistantMessageId, { operationId })
+    .catch((error) => log('execAgent: failed to mark the inbox run placeholder: %O', error));
   await createStreamEventManager()
     .publishAgentRuntimeInit(operationId, {
       agentId,
@@ -72,6 +79,17 @@ export const queueToExternalInbox = async (
       { error: 'Agent inbox unavailable', message: 'Hosted external agent queue failed' },
     );
   }
+
+  // Let the deployment tell the agent's platform there is work, after the response. Unscoped: a
+  // wake may retry for seconds and must not hold a step's settlement flush.
+  afterUnscoped(() =>
+    onAgentInboxRunQueued({
+      agentId,
+      channel: !!channel,
+      queuedAt: entry.queuedAt,
+      runId: operationId,
+    }),
+  );
 
   return undefined;
 };

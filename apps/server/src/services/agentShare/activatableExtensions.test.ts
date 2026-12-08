@@ -78,6 +78,46 @@ describe('listShareActivatableExtensionIds', () => {
     expect(ids).toEqual(['gmail', 'agent-own-mcp', 'plugin-installed']);
   });
 
+  it('keeps pre-cutoff user-defined MCPs and legacy custom plugins on a pre-cutoff Agent', async () => {
+    mocks.queryAvailableForAgent.mockResolvedValue([
+      {
+        createdAt: '2026-11-20T00:00:00Z',
+        id: '1',
+        identifier: 'legacy-mcp',
+        isEnabled: true,
+        sourceType: 'custom',
+        status: 'connected',
+      },
+      {
+        createdAt: '2026-12-07T00:00:00Z',
+        id: '2',
+        identifier: 'new-mcp',
+        isEnabled: true,
+        sourceType: 'custom',
+        status: 'connected',
+      },
+    ]);
+    mocks.queryPlugins.mockResolvedValue([{ identifier: 'legacy-custom', type: 'customPlugin' }]);
+
+    await expect(
+      listShareActivatableExtensionIds({
+        agentCreatedAt: '2026-11-25T00:00:00Z',
+        agentId: 'agent-1',
+        db: {} as any,
+        userId: 'owner',
+      }),
+    ).resolves.toEqual(['legacy-mcp', 'legacy-custom']);
+
+    await expect(
+      listShareActivatableExtensionIds({
+        agentCreatedAt: '2026-12-07T00:00:00Z',
+        agentId: 'agent-1',
+        db: {} as any,
+        userId: 'owner',
+      }),
+    ).resolves.toEqual([]);
+  });
+
   it('keeps the database extensions when the Market lookup fails', async () => {
     const ids = await listShareActivatableExtensionIds({
       agentId: 'agent-1',

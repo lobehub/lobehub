@@ -1,6 +1,6 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID, isHeterogeneousAgentModelId } from '@lobechat/const';
-import { applyWorkingDirByDevicePatch } from '@lobechat/types';
+import { applyWorkingDirByDevicePatch, isPlatformAgentSlug } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, type SQL } from 'drizzle-orm';
@@ -587,7 +587,9 @@ export const updateSlug = async (
   // A builtin agent IS its slug: `getBuiltinAgent` resolves it by that string,
   // so renaming one away would silently mint a second, empty inbox / page
   // agent and strand the original's history on an ordinary agent.
-  if (current.slug && RESERVED_AGENT_SLUGS.has(current.slug))
+  // Same for a platform agent: its slug is what links the row to the
+  // definition, and renaming it would strand the row with a stale snapshot.
+  if (current.slug && (RESERVED_AGENT_SLUGS.has(current.slug) || isPlatformAgentSlug(current.slug)))
     return { reason: 'builtin', success: false };
   if (RESERVED_AGENT_SLUGS.has(next)) return { reason: 'reserved', success: false };
 

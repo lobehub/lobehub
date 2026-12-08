@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { cx, Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -136,11 +137,15 @@ export const OptionCard = memo<OptionCardProps>(
       </Flexbox>
       {multiSelect ? (
         <span {...stylex.props(styles.checkbox, selected && styles.checkboxChecked)}>
-          {selected && <Icon icon={Check} size={{ size: 12, strokeWidth: 3 }} />}
+          {selected && <Icon icon={Check} size={{ size: ICON_SIZE.xs, strokeWidth: 3 }} />}
         </span>
       ) : (
         selected && (
-          <Icon className={stylex.props(styles.optionCheck).className} icon={Check} size={16} />
+          <Icon
+            className={stylex.props(styles.optionCheck).className}
+            icon={Check}
+            size={ICON_SIZE.md}
+          />
         )
       )}
     </Flexbox>

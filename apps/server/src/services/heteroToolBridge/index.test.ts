@@ -263,6 +263,48 @@ describe('HeteroToolBridge', () => {
     expect(await listed()).toContain('my-mcp');
   });
 
+  it('lists a pre-cutoff user-defined MCP for a pre-cutoff agent by default', async () => {
+    mocks.resolveToolSets.mockResolvedValue([
+      {
+        createdAt: new Date('2026-11-20T00:00:00Z'),
+        id: 'c1',
+        identifier: 'legacy-mcp',
+        isEnabled: true,
+        mcpServerUrl: 'https://mcp.example.com',
+        name: 'Legacy MCP',
+        sourceType: 'custom',
+        status: 'connected',
+        toolIdentifier: 'legacy-mcp',
+      },
+      {
+        createdAt: new Date('2026-12-07T00:00:00Z'),
+        id: 'c2',
+        identifier: 'new-mcp',
+        isEnabled: true,
+        mcpServerUrl: 'https://mcp2.example.com',
+        name: 'New MCP',
+        sourceType: 'custom',
+        status: 'connected',
+        toolIdentifier: 'new-mcp',
+      },
+    ]);
+    mocks.queryByConnector.mockResolvedValue([
+      { permission: 'auto', toolName: 'ping', userConnectorId: 'c1' },
+      { permission: 'auto', toolName: 'pong', userConnectorId: 'c2' },
+    ]);
+    mocks.getAgentToolPolicy.mockResolvedValue({
+      chatConfig: {},
+      createdAt: new Date('2026-11-25T00:00:00Z'),
+      plugins: [],
+    });
+
+    const ids = (
+      (await bridge().search({})) as { categories: { identifier: string }[] }
+    ).categories.map((category) => category.identifier);
+    expect(ids).toContain('legacy-mcp');
+    expect(ids).not.toContain('new-mcp');
+  });
+
   it('runs a LobeHub Skill (e.g. GitHub) through the builtin executor', async () => {
     mocks.skillManifests.mockResolvedValue([manifest('github', 'list_issues')]);
 

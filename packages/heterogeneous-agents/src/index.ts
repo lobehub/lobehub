@@ -110,6 +110,7 @@ export { getHeterogeneousTypeLabel, HETEROGENEOUS_TYPE_LABELS } from './labels';
 export {
   buildHeterogeneousSystemPrompt,
   lobeHubIdentityPrompt,
+  remoteViewerFilePrompt,
   shareVisitorWorkPrompt,
 } from './lobeHubSystemPrompt';
 export type {

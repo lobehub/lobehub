@@ -76,7 +76,7 @@ export const ImageRefTag = memo<ImageRefTagProps>(({ number, src }) => {
       {upload ? (
         <img alt={''} draggable={false} src={src} {...stylex.props(styles.thumbnail)} />
       ) : (
-        <Icon icon={ImageIcon} size={14} />
+        <Icon icon={ImageIcon} />
       )}
       {label}
     </span>

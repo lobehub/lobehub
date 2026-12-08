@@ -67,7 +67,7 @@ const VideoSuccessItem = memo<VideoSuccessItemProps>(
         />
         {isEditing && (
           <div className={editingStyles.badge}>
-            <SquarePenIcon size={12} />
+            <SquarePenIcon size="1em" />
             {t('generation.editing.badge')}
           </div>
         )}

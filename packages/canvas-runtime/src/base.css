@@ -526,6 +526,9 @@
     position: absolute;
     inset-block-start: 12px;
     inset-inline-end: 16px;
+
+    width: 32px;
+    height: 32px;
     color: color-mix(in srgb, var(--lobe-color-primary) 15%, transparent);
   }
 

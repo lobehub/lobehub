@@ -286,7 +286,12 @@ export class AgentRuntime {
         // happened. Counting it up-front would let the fallback in the success
         // and error paths report a model call that never ran, and inflate the
         // `maxSteps` budget with it.
-        if (instruction.type === 'call_llm') executedLlmInstructions += 1;
+        if (
+          instruction.type === 'call_llm' &&
+          result.nextContext?.phase !== 'compression_required'
+        ) {
+          executedLlmInstructions += 1;
+        }
 
         // Accumulate events
         allEvents.push(...result.events);
@@ -299,7 +304,11 @@ export class AgentRuntime {
         // once — it has now either reused that message id or created its own —
         // so clear the seed before the next step. Otherwise a later assistant
         // turn in the same operation would reuse the id and overwrite this one.
-        if (instruction.type === 'call_llm' && currentState.pendingAssistantMessageId) {
+        if (
+          instruction.type === 'call_llm' &&
+          currentState.pendingAssistantMessageId &&
+          result.nextContext?.phase !== 'compression_required'
+        ) {
           currentState.pendingAssistantMessageId = undefined;
         }
 

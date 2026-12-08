@@ -330,6 +330,7 @@ export const execAgentTurn = async (
         agent: {
           autoSkillIds,
           chatConfig: agentConfig.chatConfig,
+          createdAt: agentConfig.createdAt,
           disabledPluginIds,
           plugins: agentConfig.plugins,
         },

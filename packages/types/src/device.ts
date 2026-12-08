@@ -292,6 +292,15 @@ export interface DeviceListItem {
    * offline. Never sent by the server.
    */
   onlineUnknown?: boolean;
+  /**
+   * True when the row belongs to the caller: every personal row, and a
+   * workspace row the caller enrolled or shared from their own machine. False
+   * for a workspace device another member made public. Lets agents and the CLI
+   * tell "my computer" apart from a colleague's shared machine without a
+   * separate identity lookup. `undefined` only on client-hydrated snapshots
+   * written before the field existed.
+   */
+  ownedByCaller?: boolean;
   platform: string | null;
   registered: boolean;
   /** Personal (own) vs. workspace-enrolled device — drives picker grouping. */

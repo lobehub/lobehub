@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 /**
@@ -45,13 +46,15 @@ const styles = stylex.create({
     backgroundImage: { 'default': null, ':hover': 'none' },
   },
   /* Closes the row, so the mark lines up down the menu against the edge; a
-     picked row's check sits just before it rather than after it. */
+     picked row's check sits just before it rather than after it. The extra
+     start padding keeps it clear of a long title that runs up to it. */
   trailing: {
     display: 'flex',
     flex: 'none',
     gap: '8px',
     alignItems: 'center',
     marginInlineStart: 'auto',
+    paddingInlineStart: '8px',
   },
   optionActive: {
     backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillTertiary },
@@ -258,17 +261,21 @@ const OptionRow = memo<OptionRowProps>(
         <div data-option-trailing {...stylex.props(styles.trailing, disabled && styles.dimmed)}>
           {/* The group already dims, so the check does not dim a second time. */}
           {active && !arrow ? (
-            <Icon className={stylex.props(styles.check).className} icon={CheckIcon} size={14} />
+            <Icon
+              className={stylex.props(styles.check).className}
+              icon={CheckIcon}
+              size={ICON_SIZE.xs}
+            />
           ) : null}
           {trailing}
         </div>
       ) : null}
-      {arrow ? <Icon icon={ChevronRightIcon} size={14} /> : null}
+      {arrow ? <Icon icon={ChevronRightIcon} size={ICON_SIZE.xs} /> : null}
       {active && !arrow && !trailing ? (
         <Icon
           className={stylex.props(styles.check, disabled && styles.dimmed).className}
           icon={CheckIcon}
-          size={14}
+          size={ICON_SIZE.xs}
         />
       ) : null}
     </div>

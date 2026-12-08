@@ -12,6 +12,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { isWorkspaceNonOwner } from '@/server/routers/lambda/_helpers/assertWorkspaceRowManageable';
 import { getResourceConfigAccess } from '@/server/routers/lambda/_helpers/resourceConfigGuard';
 import { agentGroupRouter } from '@/server/routers/lambda/agentGroup';
+import { AgentGroupService } from '@/server/services/agentGroup';
 import { EditLockService } from '@/server/services/editLock';
 import {
   assertCanEditResource,
@@ -47,6 +48,8 @@ const groupMembersById = (members: ChatGroupAgentItem[]) => {
 
 export class ChatGroupService extends BaseService {
   private agentGroupRepo: AgentGroupRepository;
+  /** Group deletes and member removals, which release the deleted agents' storage. */
+  private agentGroupService: AgentGroupService;
   private chatGroupModel: ChatGroupModel;
   private workspaceRole?: string;
 
@@ -59,6 +62,7 @@ export class ChatGroupService extends BaseService {
     super(db, userId, workspaceId);
     this.workspaceRole = workspaceRole;
     this.agentGroupRepo = new AgentGroupRepository(db, this.userId, workspaceId);
+    this.agentGroupService = new AgentGroupService(db, this.userId, workspaceId);
     this.chatGroupModel = new ChatGroupModel(db, this.userId, workspaceId);
   }
 
@@ -121,7 +125,7 @@ export class ChatGroupService extends BaseService {
           }
         }
       } catch (error) {
-        await this.agentGroupRepo.deleteGroup(group.id);
+        await this.agentGroupService.deleteGroup(group.id);
         throw error;
       }
 
@@ -207,7 +211,7 @@ export class ChatGroupService extends BaseService {
         }
       }
 
-      await this.agentGroupRepo.deleteGroup(id);
+      await this.agentGroupService.deleteGroup(id);
 
       if (this.workspaceId) {
         await new ResourcePermissionModel(this.db, this.workspaceId).removeAll('agentGroup', id);
@@ -244,7 +248,7 @@ export class ChatGroupService extends BaseService {
       }
 
       try {
-        await this.agentGroupRepo.removeAgentsFromGroup(id, [...new Set(agentIds)]);
+        await this.agentGroupService.removeAgentsFromGroup(id, [...new Set(agentIds)]);
       } catch (error) {
         if (
           error instanceof Error &&

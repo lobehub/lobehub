@@ -1,6 +1,7 @@
 import type { AgentRuntimeContext } from '@lobechat/agent-runtime';
 import { extractActivatedToolIdsFromMessages } from '@lobechat/agent-runtime';
 import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
+import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { getShellSyntaxGuidance } from '@lobechat/builtin-tool-local-system';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
@@ -785,7 +786,7 @@ export const prepareOperation = async (
         ? buildCoordinatorHandoffContext(deps, resolvedAgentId, shareGate)
         : undefined,
     toolsResult.enabledToolIds?.includes(ArtboardIdentifier)
-      ? buildArtboardCommentsPrompt(deps, appContext?.projectId, topicId)
+      ? buildArtboardCommentsPrompt(deps, topicId)
       : undefined,
   ]);
   const projectPrompt =
@@ -888,6 +889,7 @@ export const prepareOperation = async (
     agentConfig,
     agentPlugins,
     autoSkillIds: ctx.autoSkillIds,
+    cloudSandboxAvailable: !!toolsResult.enabledToolIds?.includes(CloudSandboxIdentifier),
     implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
     disabledPluginIds,
     executionPlan,
@@ -907,7 +909,7 @@ export const prepareOperation = async (
   });
 
   // 18b. A run with no skill to offer starts without the skill APIs of
-  // `lobe-skills`; its sandbox shell and `exportFile` stay. The full manifest
+  // `builtin-skills`; its sandbox shell and `exportFile` stay. The full manifest
   // waits in `deferredManifestMap` until a skill is installed mid-run.
   const skillsToolSet: DeferUnusedSkillsToolParams['toolSet'] = {
     activatableToolIds,
@@ -929,7 +931,7 @@ export const prepareOperation = async (
       toolSet: skillsToolSet,
     })
   ) {
-    log('execAgent: deferred the skill APIs of lobe-skills (no skill available or used)');
+    log('execAgent: deferred the skill APIs of builtin-skills (no skill available or used)');
   }
 
   // Resolve learned expertise once so every step in this operation uses the exact same snapshot.

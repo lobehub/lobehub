@@ -73,11 +73,7 @@ const FindingRow = memo<{ onSelect: (nodeId: string) => void; view: GoalNodeView
           gap={8}
           onClick={() => setOpen(!open)}
         >
-          <Icon
-            className={cx(styles.arrow, open && styles.arrowOpen)}
-            icon={ChevronRight}
-            size={14}
-          />
+          <Icon className={cx(styles.arrow, open && styles.arrowOpen)} icon={ChevronRight} />
           <KindDot kind={'finding'} />
           {/* The title takes the slack so the attribution and the timestamp
               line up as columns, matching the deliverables list directly

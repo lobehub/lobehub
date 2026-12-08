@@ -26,7 +26,7 @@ const TaskDetailSections = memo(() => {
   return (
     <div className={styles.root}>
       <div className={styles.grid}>
-        <Flexbox className={styles.main} gap={densityVars.contentGap}>
+        <Flexbox className={styles.main} gap={12}>
           <div className={styles.meta}>
             <TaskGoalBar />
             <TaskParentBar />
@@ -38,7 +38,7 @@ const TaskDetailSections = memo(() => {
         <div className={styles.side}>
           <TaskProperties />
         </div>
-        <Flexbox className={styles.body} gap={densityVars.space3xl}>
+        <Flexbox className={styles.body} gap={densityVars.space4xl}>
           <TaskInstruction />
           <TaskAcceptance />
           <TaskSubtasks />

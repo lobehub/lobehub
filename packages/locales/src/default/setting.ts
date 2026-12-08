@@ -908,9 +908,23 @@ export default {
   'devices.channel.connected': 'Connected {{time}}',
   'devices.channel.unknown': 'Unknown client',
   'devices.currentBadge': 'This device',
+  'devices.activity.boundAgents.bindExisting': 'Bind existing agent',
+  'devices.activity.boundAgents.createNew': 'New agent',
   'devices.activity.boundAgents.empty': 'No agents are set to run on this device',
   'devices.activity.boundAgents.open': 'Open agent',
   'devices.activity.boundAgents.title': 'Bound agents',
+  'devices.bindAgent.empty':
+    'No agents available to bind yet. Create a new agent to run on this device.',
+  'devices.bindAgent.heteroHint':
+    'External CLI agents open on their execution environment page so you can verify or install the CLI on this device.',
+  'devices.bindAgent.label': 'Bind to an existing agent',
+  'devices.bindAgent.modalDesc':
+    'Choose an agent to run its commands and file tools on "{{device}}".',
+  'devices.bindAgent.modalTitle': 'Bind agent to device',
+  'devices.bindAgent.placeholder': 'Select an agent',
+  'devices.bindAgent.submit': 'Bind & chat',
+  'devices.bindAgent.submitConfigure': 'Bind & configure',
+  'devices.bindAgent.success': 'Bound "{{name}}" to this device',
   'devices.activity.error': "Couldn't load this device's activity",
   'devices.activity.loading': 'Loading…',
   'devices.activity.runningTopics.empty': 'Nothing is running on this device right now',
@@ -969,8 +983,15 @@ export default {
   'devices.card.cpuUsage': 'CPU usage',
   'devices.card.diskUsage': 'Disk usage',
   'devices.card.hostname': 'Hostname',
+  'devices.card.idle': 'Idle',
   'devices.card.memoryUsage': 'Memory usage',
+  'devices.card.offlineDesc':
+    'Tasks cannot run on this device while offline. Open the desktop app or run the CLI to reconnect.',
+  'devices.card.offlineTitle': 'Device offline',
   'devices.card.runningTopics': 'Running topics',
+  'devices.card.sleepingDesc':
+    'Wakes automatically when a new task starts without consuming runtime while asleep.',
+  'devices.card.sleepingTitle': 'Sleeping while idle',
   'devices.card.workingDir': 'Working directory',
   'devices.connectWizard.button': 'Connect device',
   'devices.connectWizard.cli.connectDesc':
@@ -1047,12 +1068,24 @@ export default {
   'devices.managed.create.class.label': 'Size',
   'devices.managed.create.class.notIncluded': 'Not in your plan',
   'devices.managed.create.class.placeholder': 'Choose a size',
+  'devices.managed.create.custom.cpuLabel': 'CPU',
+  'devices.managed.create.custom.cpuValue': '{{cores}} vCPU',
+  'devices.managed.create.custom.estimatedRate': 'Estimated {{rate}}/hr',
+  'devices.managed.create.custom.memoryLabel': 'Memory',
+  'devices.managed.create.custom.memoryValue': '{{gib}} GiB',
   'devices.managed.create.desc':
     'LobeHub runs this cloud machine for you. It sleeps when idle and wakes when an agent needs it.',
   'devices.managed.create.failed': 'Could not create the cloud machine. Try again.',
   'devices.managed.create.forbidden':
     'Only workspace members who can add devices can create a cloud machine.',
   'devices.managed.create.loadFailed': 'Could not load cloud machine options. Try again.',
+  'devices.managed.create.mode.dedicatedDesc':
+    'Always-on cloud computer with dedicated resources for sustained workloads.',
+  'devices.managed.create.mode.dedicatedTitle': 'Dedicated',
+  'devices.managed.create.mode.elasticDesc':
+    'On-demand cloud computer that fits your dynamic workload.',
+  'devices.managed.create.mode.elasticTitle': 'Elastic',
+  'devices.managed.create.mode.label': 'Compute mode',
   'devices.managed.create.name.label': 'Name',
   'devices.managed.create.name.placeholder': 'My cloud machine',
   'devices.managed.create.noClass': 'Your plan includes no cloud machine size.',
@@ -1062,10 +1095,31 @@ export default {
     'You already have {{count}} of {{limit}} cloud machines. Upgrade your plan or remove one to create another.',
   'devices.managed.create.quotaRefused':
     'Your plan does not allow another cloud machine right now.',
+  'devices.managed.create.size.custom': 'Custom',
+  'devices.managed.create.size.customHint': 'CPU & RAM',
+  'devices.managed.create.size.label': 'Configuration',
+  'devices.managed.create.size.large': 'Large',
+  'devices.managed.create.size.medium': 'Medium',
+  'devices.managed.create.size.small': 'Small',
+  'devices.managed.create.size.spec': '{{cpu}} vCPU · {{memory}} GiB',
   'devices.managed.create.submit': 'Create',
   'devices.managed.create.success': 'Cloud machine created. It starts in about a minute.',
   'devices.managed.create.title': 'Create a cloud machine',
   'devices.managed.remove.confirmDesc': 'This deletes the cloud machine. You cannot undo this.',
+  'devices.managed.resize.button': 'Resize',
+  'devices.managed.resize.cancel': 'Cancel',
+  'devices.managed.resize.currentSpec':
+    'Current: {{cpu}} vCPU · {{memory}} GiB · {{storage}} GiB disk',
+  'devices.managed.resize.downgradeHint':
+    'Disk capacity ({{storage}} GiB) stays unchanged. CPU and memory update in place without restarting unless current memory usage exceeds the new limit.',
+  'devices.managed.resize.failed': 'Failed to resize cloud machine',
+  'devices.managed.resize.loadFailed': 'Failed to load resize options.',
+  'devices.managed.resize.quotaExceeded': 'This configuration exceeds your plan resource limits.',
+  'devices.managed.resize.rateChange': 'Estimated rate: {{from}}/hr → {{to}}/hr',
+  'devices.managed.resize.submit': 'Apply changes',
+  'devices.managed.resize.success': 'Configuration updated',
+  'devices.managed.resize.title': 'Resize {{name}}',
+  'devices.managed.resize.titleFallback': 'Resize cloud machine',
   'devices.managed.status.deleting': 'Deleting',
   'devices.managed.status.failed': 'Unavailable',
   'devices.managed.status.sleeping': 'Sleeping',
@@ -1082,7 +1136,7 @@ export default {
   'devices.search.placeholder': 'Search name or hostname',
   'devices.sections.cloud': 'Cloud machines',
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
-  'devices.sections.own': 'Your devices',
+  'devices.sections.own': 'Self-hosted servers',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.confirm': 'Share',
@@ -1342,6 +1396,7 @@ export default {
   'notification.item.credit_balance_low': 'Balance running low',
   'notification.item.image_generation_completed': 'Image generation completed',
   'notification.item.storage_overage_cap_reached': 'Storage pay-as-you-go cap reached',
+  'notification.item.subscription_cancelled': 'Subscription ended',
   'notification.item.subscription_one_time_expired': 'One-time plan ended',
   'notification.item.subscription_one_time_expiring': 'One-time plan ending soon',
   'notification.item.subscription_payment_failed': 'Subscription renewal payment failed',
@@ -1537,6 +1592,7 @@ export default {
   'settingAgent.tools.remove': 'Remove from this agent',
   'settingAgent.tools.type.builtin': 'Built-in tool',
   'settingAgent.tools.type.composio': 'Connected app',
+  'settingAgent.tools.type.cli-connector': 'Connected app',
   'settingAgent.tools.type.custom-connector': 'Custom connector',
   'settingAgent.tools.type.lobehub-skill': 'Connected app',
   'settingAgent.tools.type.plugin': 'Connector',
@@ -1627,6 +1683,10 @@ export default {
   'settingAgent.instruction.title': 'Instruction',
   'settingAgent.instruction.description':
     'Define the agent’s identity, responsibilities, working methods, and response style. These instructions apply in every conversation.',
+  'settingAgent.instruction.platform.title': 'Maintained by the platform',
+  'settingAgent.instruction.platform.description':
+    'This agent’s instruction and tools are kept up to date by the platform and cannot be edited here. Duplicate it to customize your own copy, which will no longer receive platform updates.',
+  'settingAgent.instruction.platform.duplicate': 'Duplicate to customize',
   'settingAgent.knowledgePage.title': 'Knowledge base',
   'settingAgent.knowledgePage.desc': 'The knowledge bases and files it can search when it answers.',
   'settingAgent.knowledgePage.libraries.title': 'Knowledge bases',
@@ -1678,6 +1738,8 @@ export default {
   'settingAgent.device.local.desc': 'Uses the files and tools on this computer.',
   'settingAgent.device.none.title': 'No device',
   'settingAgent.device.none.desc': 'Chat only: no files, no commands.',
+  'settingAgent.device.preboundDesc':
+    'The new agent will run its files and commands on this device.',
   'settingAgent.modelPolicy.fixedTip':
     'The model is fixed in Agent profile and cannot be switched while chatting.',
   'settingAgent.modelPolicy.title': 'Model',
@@ -3302,6 +3364,8 @@ When I am ___, I need ___
   'workspace.auditLog.actions.budget.pool_created': 'Dedicated budget created',
   'workspace.auditLog.actions.budget.pool_deleted': 'Dedicated budget deleted',
   'workspace.auditLog.actions.budget.pool_updated': 'Dedicated budget updated',
+  'workspace.auditLog.actions.device.removed': 'Device removed',
+  'workspace.auditLog.actions.device.renamed': 'Device renamed',
   'workspace.auditLog.actions.api_key.created': 'API key created',
   'workspace.auditLog.actions.api_key.renamed': 'API key renamed',
   'workspace.auditLog.actions.api_key.revoked': 'API key revoked',
@@ -3491,6 +3555,7 @@ When I am ___, I need ___
   'workspace.auditLog.resourceTypes.api_key': 'API key',
   'workspace.auditLog.resourceTypes.agent': 'Agent',
   'workspace.auditLog.resourceTypes.auto_top_up': 'Auto top-up',
+  'workspace.auditLog.resourceTypes.device': 'Device',
   'workspace.auditLog.resourceTypes.budget': 'Budget',
   'workspace.auditLog.resourceTypes.credential': 'Credential',
   'workspace.auditLog.resourceTypes.document': 'Document',
@@ -4181,6 +4246,7 @@ When I am ___, I need ___
   'workspace.wizard.step1.slug.placeholder': 'example-team',
   'workspace.wizard.step1.slug.required': 'Workspace URL is required',
   'workspace.wizard.step1.slug.taken': 'This URL is already taken',
+  'workspace.wizard.step1.slug.useSuggestion': 'Use "{{slug}}"',
   'workspace.wizard.step1.subtitle': 'Unlock agent collaboration with your teammates',
   'workspace.wizard.step1.title': 'Workspace details',
   'workspace.wizard.step2.billing.basicSummary': 'Up to 3 members · free',
@@ -4568,6 +4634,8 @@ When I am ___, I need ___
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
     'Only the member who enrolled this device or a workspace owner can rename or remove it.',
+  'workspaceSetting.devices.readonlyHintManaged':
+    'Only the member who enrolled this device, a workspace owner or an admin can rename or remove it.',
   'workspaceSetting.devices.unknownEnroller': 'an unknown member',
   'workspaceSetting.group.admin': 'Admin',
   'workspaceSetting.group.agent': 'Agent',
@@ -4730,6 +4798,18 @@ When I am ___, I need ___
   // ===== Additional Builtin Tools =====
   'tools.builtins.lobe-activator.description': 'Discover and activate tools and skills',
   'tools.builtins.lobe-activator.title': 'Tools & skills activator',
+  'tools.cliConnectors.feishu.title': 'Feishu',
+  'tools.cliConnectors.feishu.description':
+    'Read and edit Feishu Base, Docs, Sheets and Wiki as you, through lark-cli in the cloud sandbox',
+  'tools.builtins.lobe-a2ui.title': 'Cards',
+  'tools.builtins.lobe-a2ui.description':
+    'Answer with visual cards: reports, comparisons, schedules, charts, tables and forms',
+  'tools.builtins.lobe-work.title': 'Works',
+  'tools.builtins.lobe-work.description':
+    'Show what you produced as a Work card under your reply, such as an image collection or a published link',
+  'tools.builtins.lobe-webhook.title': 'Webhooks',
+  'tools.builtins.lobe-webhook.description':
+    'Manage the custom webhooks of this agent: create a URL other systems call to run it, then test, pause or delete it',
   'tools.builtins.lobe-agent-builder.description':
     'Configure agent metadata, model settings, plugins, and the system prompt',
   'tools.builtins.lobe-agent-builder.title': 'Agent builder',
@@ -4774,8 +4854,9 @@ When I am ___, I need ___
   'tools.builtins.lobe-skill-store.description':
     'Browse and install agent skills from the LobeHub marketplace. Use this when you need extended capabilities or want to install a specific skill.',
   'tools.builtins.lobe-skill-store.title': 'Skill store',
-  'tools.builtins.lobe-skills.description': 'Activate and use reusable skill packages',
-  'tools.builtins.lobe-skills.title': 'Skills',
+  'tools.builtins.builtin-skills.description':
+    "Activate and use reusable skill packages, and write this agent's own skills",
+  'tools.builtins.builtin-skills.title': 'Skills',
   'tools.builtins.builtin-dashboard.description':
     'Build live monitoring widgets from sandboxed scripts, preview them with real data and put them on dashboards',
   'tools.builtins.builtin-dashboard.title': 'Dashboards',
@@ -5972,6 +6053,8 @@ When I am ___, I need ___
   'market.skills.github.update': 'Update ({{count}})',
   'market.skills.github.updateFailed': "Couldn't update. Try again later.",
   'market.skills.github.updateOne': 'Update',
+  'market.skills.import.archive': 'Import local archive',
+  'market.skills.import.url': 'Import from link',
   'market.skills.install': 'Install',
   'market.skills.installFailed': "Couldn't install. Try again later.",
   'market.skills.installed': 'Installed',

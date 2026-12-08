@@ -18,6 +18,7 @@ describe('model prompt policy', () => {
   it('turns the feature off for a listed official id', () => {
     expect(isModelPromptFeatureEnabled('inlineVisuals', 'gemini-3.5-flash')).toBe(false);
     expect(isModelPromptFeatureEnabled('inlineVisuals', 'gpt-5.4-nano')).toBe(false);
+    expect(isModelPromptFeatureEnabled('inlineVisuals', 'gemini-3.8-flash')).toBe(false);
   });
 
   it('keeps the feature for third-party spellings, siblings and unlisted models', () => {

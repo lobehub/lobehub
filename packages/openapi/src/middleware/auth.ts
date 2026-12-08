@@ -16,8 +16,14 @@ const log = debug('lobe-hono:auth-middleware');
 
 const AGENT_INBOX_PATH = '/api/v1/agent/inbox';
 
+/** A deployment's MCP endpoint may serve the same inbox to the same key (Cloud's `/mcp`). */
+const MCP_PATH = '/mcp';
+
+const isUnder = (pathname: string, base: string) =>
+  pathname === base || pathname.startsWith(`${base}/`);
+
 const isAgentInboxPath = (pathname: string) =>
-  pathname === AGENT_INBOX_PATH || pathname.startsWith(`${AGENT_INBOX_PATH}/`);
+  isUnder(pathname, AGENT_INBOX_PATH) || isUnder(pathname, MCP_PATH);
 
 /**
  * Standard Hono authentication middleware
@@ -69,7 +75,7 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
         if (apiKeyRecord?.enabled) {
           const isExpired = apiKeyRecord.expiresAt && new Date() > new Date(apiKeyRecord.expiresAt);
 
-          // An agent inbox key speaks for one hosted agent, on the agent inbox alone.
+          // An agent inbox key speaks for one hosted agent, on the agent inbox alone (REST or MCP).
           const misusedInboxKey =
             !!resolveAgentInboxAgentId(apiKeyRecord.scopes) &&
             !isAgentInboxPath(new URL(c.req.url).pathname);
@@ -114,7 +120,9 @@ export const userAuthMiddleware = async (c: Context, next: Next) => {
 
       try {
         // Use direct JWT validation instead of OIDCService
-        const tokenInfo = await validateOIDCJWT(bearerToken);
+        const tokenInfo = await validateOIDCJWT(bearerToken, {
+          pathname: new URL(c.req.url).pathname,
+        });
         if (tokenInfo.tokenData?.purpose === 'hetero-operation') {
           throw new Error('Operation tokens are only accepted by heterogeneous model endpoints');
         }

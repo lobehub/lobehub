@@ -3,28 +3,29 @@
 import { isDesktop } from '@lobechat/const';
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
-import { isManagedCloudDevice } from '@lobechat/types';
+import { agentDisplayName, isManagedCloudDevice } from '@lobechat/types';
 import { Button, Flexbox, Icon, Popover, Tag, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   ChevronDownIcon,
-  CloudIcon,
   ExternalLinkIcon,
   InfoIcon,
   MonitorDownIcon,
-  PlusIcon,
   SettingsIcon,
   ShieldCheckIcon,
 } from 'lucide-react';
 import { memo, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import InstantSwitch from '@/components/InstantSwitch';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useLocalSandboxCapability } from '@/features/ChatInput/hooks/useLocalSandboxCapability';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import DeviceLoadMeter, { useDeviceLoad } from '@/features/DeviceManager/DeviceLoadMeter';
 import {
   devicePoolForAgent,
@@ -118,33 +119,6 @@ const styles = stylex.create({
     fontSize: '12px',
     color: cssVar.colorTextQuaternary,
   },
-  cloudCard: {
-    alignItems: 'center',
-    backgroundColor: { 'default': cssVar.colorInfoBg, ':hover': cssVar.colorInfoBgHover },
-    backgroundImage: 'none',
-    borderColor: cssVar.colorInfoBorder,
-    borderRadius: cssVar.borderRadius,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    cursor: 'pointer',
-    display: 'flex',
-    gap: '8px',
-    marginBlockStart: '4px',
-    paddingBlock: densityTokens['--lobe-density-space-sm'],
-    paddingInline: '8px',
-    textAlign: 'start',
-    transition: 'background-color 0.2s',
-    width: '100%',
-  },
-  cloudCardIcon: {
-    alignItems: 'center',
-    color: cssVar.colorInfo,
-    display: 'flex',
-    flex: 'none',
-    height: '16px',
-    justifyContent: 'center',
-    width: '16px',
-  },
   downloadCard: {
     cursor: 'pointer',
     display: 'flex',
@@ -233,12 +207,20 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const agentWorkspaceId = useAgentStore((s) => s.agentMap[agentId]?.workspaceId);
   const isWorkspaceAgent = Boolean(agentWorkspaceId);
   const agentVisibility = useAgentStore((s) => s.agentMap[agentId]?.visibility);
+  const agentDefaultDeviceName = useAgentStore((s) =>
+    s.agentMap[agentId] ? agentDisplayName(s.agentMap[agentId], '') || undefined : undefined,
+  );
   // The stored (shared) policy, not the effective one: the effective config
   // drops the policy for a private Agent's owner, for whom it is dormant.
   const sharedSelectionPolicy = useAgentStore(
     (s) => s.agentMap[agentId]?.agencyConfig?.executionTargetSelectionPolicy,
   );
   const { canManageAgent } = useAgentManagementAccess(agentId);
+  const createManagedVisibility = resolveAgentManagedDeviceVisibility({
+    agentVisibility,
+    canManageAgent,
+    isWorkspaceAgent,
+  });
 
   // Shared config merged with the caller's per-agent override —
   // the hook eagerly fetches the `workspaceUserSettings` bucket on mount so
@@ -548,12 +530,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // machine is enrolled into the workspace pool.
   const showWebDownloadCard = !isDesktop && !isWorkspaceAgent && isPoolEmpty;
   const showWorkspaceEnrollHint = isWorkspaceAgent && isPoolEmpty;
-  // This machine is never "another device", so a pool holding only its own rows
-  // still gets the hint to connect a second machine.
-  const showNoOtherDevicesHint =
-    isDesktop &&
-    !isWorkspaceAgent &&
-    (isPoolEmpty || (poolStatus === 'devices' && otherDevices.length === 0));
   const isThisComputerBound =
     isDesktop && !!boundDevice && isThisComputerDevice(boundDevice, localMachineDeviceIds);
 
@@ -599,7 +575,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
     // A fenced run looks identical to an unfenced one until a command fails, so
     // the chip — the only always-visible surface — has to say which it is.
     if (canShowExecutionTargetSelector && localSandboxEnabled) {
-      chipIcon = <Icon icon={ShieldCheckIcon} size={14} />;
+      chipIcon = <Icon icon={ShieldCheckIcon} />;
       chipLabel = t('heteroAgent.executionTarget.localSandbox');
     }
   } else if (chipExecutionTarget === 'device') {
@@ -695,7 +671,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           </span>
           <Tooltip title={t('heteroAgent.executionTarget.infoTooltip')}>
             <span {...stylex.props(styles.headerInfo)}>
-              <Icon icon={InfoIcon} size={12} />
+              <Icon icon={InfoIcon} size={ICON_SIZE.xs} />
             </span>
           </Tooltip>
         </Flexbox>
@@ -708,7 +684,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
               navigate('/settings/devices');
             }}
           >
-            <Icon icon={SettingsIcon} size={11} />
+            <Icon icon={SettingsIcon} />
             <span>{t('heteroAgent.executionTarget.manage')}</span>
           </button>
         ) : (
@@ -718,7 +694,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
             rel="noreferrer"
             target="_blank"
           >
-            <Icon icon={ExternalLinkIcon} size={11} />
+            <Icon icon={ExternalLinkIcon} />
             <span>{t('heteroAgent.executionTarget.downloadDesktop')}</span>
           </a>
         )}
@@ -748,8 +724,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {/* The first level is one plain list with no section labels: the choices
           that run nowhere in particular (no device, auto), the sandboxes, then
           a row per device group whose choices open beside it. A
-          heterogeneous agent has neither of the first two rows. */}
-      {isHetero ? null : (
+          heterogeneous agent has neither of the first two rows. "No device" is
+          not offered as a choice any more — an agent always has somewhere to
+          run by default. It stays listed only while it is the current target
+          (an earlier explicit pick, or a host without a sandbox). */}
+      {isHetero || !isActive('none') ? null : (
         <OptionRow
           compact
           active={isActive('none')}
@@ -809,7 +788,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           compact
           active={isLocalSandboxActive}
           disabled={!canUseLocalSandbox}
-          icon={<Icon icon={ShieldCheckIcon} size={14} />}
+          icon={<Icon icon={ShieldCheckIcon} size={ICON_SIZE.xs} />}
           label={t('heteroAgent.executionTarget.localSandbox')}
           tags={tagsFor(isLocalSandboxActive)}
           desc={
@@ -836,7 +815,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
                 />
                 <Tooltip title={t('heteroAgent.executionTarget.localSandboxNetworkTip')}>
                   <span {...stylex.props(styles.extraInfo)}>
-                    <Icon icon={InfoIcon} size={12} />
+                    <Icon icon={InfoIcon} size={ICON_SIZE.xs} />
                   </span>
                 </Tooltip>
               </>
@@ -938,36 +917,17 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {/* Highlight Cloud Machine whenever the user has none yet — positioned
           above desktop download on web so cloud conversion leads the flow. */}
       {showCloudMachineCard ? (
-        <button
-          type={'button'}
-          {...stylex.props(styles.cloudCard)}
-          onClick={() => {
-            setOpen(false);
-            navigate('/settings/devices');
+        <ManagedDeviceCreateEntry
+          defaultName={agentDefaultDeviceName}
+          placement={'menu'}
+          scope={isWorkspaceAgent ? 'workspace' : 'personal'}
+          surface={'chat_switcher'}
+          visibility={createManagedVisibility}
+          onBeforeOpen={() => setOpen(false)}
+          onCreated={(created) => {
+            void handleSelect('device', created.deviceId);
           }}
-        >
-          <div {...stylex.props(styles.cloudCardIcon)}>
-            <Icon icon={CloudIcon} size={15} />
-          </div>
-          <div {...stylex.props(styles.optionMeta)}>
-            <Flexbox horizontal align={'center'} gap={6}>
-              <div {...stylex.props(styles.optionTitle)}>
-                {t('heteroAgent.executionTarget.cloudMachineCardTitle')}
-              </div>
-              <Tag color={'info'} size={'small'} style={{ flex: 'none' }}>
-                {t('heteroAgent.executionTarget.cloudMachineRecommended')}
-              </Tag>
-            </Flexbox>
-            <div {...stylex.props(styles.desc)}>
-              {t('heteroAgent.executionTarget.cloudMachineCardDesc')}
-            </div>
-          </div>
-          <Icon
-            className={stylex.props(styles.downloadCardArrow).className}
-            icon={PlusIcon}
-            size={13}
-          />
-        </button>
+        />
       ) : null}
       {/* On web with no remote device, guide the user to the desktop app (which
           unlocks local execution + `lh connect`) rather than a muted dead-end. */}
@@ -979,7 +939,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           target="_blank"
         >
           <div {...stylex.props(styles.optionIcon)}>
-            <Icon icon={MonitorDownIcon} size={14} />
+            <Icon icon={MonitorDownIcon} size={ICON_SIZE.xs} />
           </div>
           <div {...stylex.props(styles.optionMeta)}>
             <div {...stylex.props(styles.optionTitle)}>
@@ -992,12 +952,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           <Icon
             className={stylex.props(styles.downloadCardArrow).className}
             icon={ExternalLinkIcon}
-            size={13}
+            size={ICON_SIZE.xs}
           />
         </a>
-      ) : null}
-      {showNoOtherDevicesHint ? (
-        <div {...stylex.props(styles.empty)}>{t('heteroAgent.executionTarget.noDevices')}</div>
       ) : null}
     </Flexbox>
   );
@@ -1007,7 +964,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {chipIcon}
       <span {...stylex.props(styles.buttonLabel)}>{chipLabel}</span>
       {load && <DeviceLoadMeter load={load} />}
-      {canShowExecutionTargetSelector ? <Icon icon={ChevronDownIcon} size={12} /> : null}
+      {canShowExecutionTargetSelector ? <Icon icon={ChevronDownIcon} /> : null}
     </div>
   );
 

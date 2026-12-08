@@ -5,6 +5,7 @@ import {
   RedisKeyScopeNamespace,
   tryInitializeRedisWithPrefix,
 } from '@/server/modules/Redis';
+import { isRedisReplyError } from '@/server/modules/Redis/conditionalGet';
 import type { BaseRedisProvider } from '@/server/modules/Redis/types';
 
 // The send-path caches are an optimization layered on a hot path, so a send
@@ -57,7 +58,9 @@ const observeFailures = (client: BaseRedisProvider, scope: RedisKeyScope): BaseR
         const result = value.apply(target, args);
         return result instanceof Promise
           ? result.catch((error) => {
-              openCircuit(scope);
+              // A reply error means Redis answered, so it is no outage; a caller may still
+              // handle it, as the conditional read falls back to MGET on a refused script.
+              if (!isRedisReplyError(error)) openCircuit(scope);
               throw error;
             })
           : result;
@@ -146,3 +149,10 @@ export const getPatientRedisServiceClient = async (
   }
   return pending;
 };
+
+/**
+ * The private-network Redis at `INTERNAL_REDIS_URL`, a separate instance from the
+ * `REDIS_URL` one above: its keys carry no `REDIS_PREFIX`, and a read failure throws
+ * instead of returning `null`. `null` when the variable is not set.
+ */
+export { getInternalRedisClient } from '@/server/modules/Redis/internal';

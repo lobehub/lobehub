@@ -103,6 +103,7 @@ export enum SettingsTabs {
   Labels = 'labels',
   Labs = 'labs',
   LLM = 'llm',
+  Mcp = 'mcp',
   Memory = 'memory',
   Notification = 'notification',
   OAuthApps = 'oauth-apps',
@@ -410,6 +411,11 @@ export interface SystemStatus {
    * — see MODEL_DETAIL_PANEL_EXPANDABLE_KEYS.
    */
   modelDetailPanelCollapsedKeys?: ModelDetailPanelExpandedKey[];
+  /**
+   * Rail tab the user last picked in the ModelSwitchPanel, a provider id or its Favorites tab;
+   * the panel opens on it while the tab still lists models.
+   */
+  modelSwitchPanelTab?: string;
   /**
    * ModelSwitchPanel width
    */

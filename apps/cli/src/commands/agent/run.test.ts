@@ -98,6 +98,56 @@ describe('lh agent run', () => {
     expect(input).not.toHaveProperty('selectedSkillIds');
   });
 
+  it('--permission-mode starts the new topic in that Claude Code mode', async () => {
+    const input = await runAgent(
+      '--agent-id',
+      'agt-1',
+      '--prompt',
+      'Hello',
+      '--permission-mode',
+      'default',
+    );
+
+    expect(input.appContext).toEqual({ initialTopicMetadata: { heteroPermissionMode: 'default' } });
+  });
+
+  it('sends no appContext when --permission-mode is absent', async () => {
+    const input = await runAgent('--agent-id', 'agt-1', '--prompt', 'Hello');
+
+    expect(input).not.toHaveProperty('appContext');
+  });
+
+  it('rejects an unknown --permission-mode before calling the server', async () => {
+    await expect(
+      runAgent('--agent-id', 'agt-1', '--prompt', 'Hello', '--permission-mode', 'yolo'),
+    ).rejects.toThrow(/Use one of/);
+
+    expect(mockExecAgent).not.toHaveBeenCalled();
+  });
+
+  it('refuses --permission-mode with --topic-id: a topic keeps the mode it was born with', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit');
+    }) as never);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(
+      runAgent(
+        '--agent-id',
+        'agt-1',
+        '--prompt',
+        'Hello',
+        '--topic-id',
+        'tpc-1',
+        '--permission-mode',
+        'plan',
+      ),
+    ).rejects.toThrow('exit');
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(mockExecAgent).not.toHaveBeenCalled();
+  });
+
   it('defaults to headless approval when --no-headless is absent', async () => {
     const input = await runAgent('--agent-id', 'agt-1', '--prompt', 'Hello');
 

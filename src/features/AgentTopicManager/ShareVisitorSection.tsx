@@ -88,7 +88,7 @@ const ShareVisitorCard = memo<ShareVisitorCardProps>(({ agentId, conversation, l
             style={NUMBER_STYLE}
             title={`${totalTokens} tokens`}
           >
-            <Icon icon={Zap} size={11} />
+            <Icon icon={Zap} />
             {formatTokenNumber(totalTokens)}
           </Flexbox>
         )}
@@ -100,7 +100,7 @@ const ShareVisitorCard = memo<ShareVisitorCardProps>(({ agentId, conversation, l
             style={NUMBER_STYLE}
             title={`$${totalCost.toFixed(4)}`}
           >
-            <Icon icon={CircleDollarSign} size={11} />
+            <Icon icon={CircleDollarSign} />
             {formatPrice(totalCost, 2)}
           </Flexbox>
         )}

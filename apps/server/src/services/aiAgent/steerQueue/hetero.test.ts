@@ -158,6 +158,36 @@ describe('takeHeteroSteer', () => {
       expect(delivery.entryIds).toEqual(['a', 'b']);
     });
 
+    it('stops at a follow-up sent to queue (Cmd/Ctrl+Enter); it and the rest wait for the run end', async () => {
+      mocks.drain.mockResolvedValue([
+        followUp('a', 1),
+        { ...followUp('b', 2), followUpMode: 'queue' as const },
+        followUp('c', 3),
+      ]);
+
+      const message = await steer();
+
+      expect(message).toMatchObject({ content: 'prompt a' });
+      expect(mocks.settle.mock.calls[0][2]).toEqual(['b', 'c']);
+    });
+
+    it('steers a follow-up sent to steer while the setting is Queue', async () => {
+      mocks.drain.mockResolvedValue([
+        { ...followUp('a', 1), followUpMode: 'steer' as const },
+        followUp('b', 2),
+      ]);
+
+      const message = await takeHeteroSteer(ctx, {
+        agentId: 'agt-1',
+        operationId: 'op-1',
+        resolveMode: async (mode) => (mode === 'setting' ? 'queue' : mode),
+        scope,
+      });
+
+      expect(message).toMatchObject({ content: 'prompt a' });
+      expect(mocks.settle.mock.calls[0][2]).toEqual(['b']);
+    });
+
     it('sends a single follow-up as it is', async () => {
       mocks.drain.mockResolvedValue([followUp('a', 1)]);
 

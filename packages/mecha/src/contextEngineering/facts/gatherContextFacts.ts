@@ -20,10 +20,12 @@ import {
 import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
 import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { BRANDING_PROVIDER, DEFAULT_MODEL } from '@lobechat/business-const';
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import {
   type AgentBuilderContext,
   type AgentManagementContext,
+  type AvailableProviderInfo,
   collectDocumentReads,
   type DocumentReferenceItem,
   type GroupAgentBuilderContext,
@@ -54,6 +56,24 @@ export const AVAILABLE_AGENTS_LIMIT = 10;
 const AVAILABLE_PROVIDERS_LIMIT = 5;
 /** How many provider lookups run at once. */
 export const FACT_CONCURRENCY = 8;
+
+/**
+ * LobeHub's own provider leads the list, with the default model first inside it,
+ * so the provider cap can never cut it and the model reads it as the default pick.
+ * Other providers keep the order they were listed in.
+ */
+const prioritizeDefaultProvider = (providers: AvailableProviderInfo[]): AvailableProviderInfo[] => {
+  const index = providers.findIndex((provider) => provider.id === BRANDING_PROVIDER);
+  if (index === -1) return providers;
+
+  const branding = providers[index];
+  const defaultModel = branding.models.find((model) => model.id === DEFAULT_MODEL);
+  const models = defaultModel
+    ? [defaultModel, ...branding.models.filter((model) => model !== defaultModel)]
+    : branding.models;
+
+  return [{ ...branding, models }, ...providers.filter((_, i) => i !== index)];
+};
 
 const messageContents = (messages: ContextFactRequest['messages']) =>
   messages.map((message) => message.content).filter((c): c is string => typeof c === 'string');
@@ -510,7 +530,10 @@ const gatherAgentManagementContext = async (
     context = {
       ...context,
       availablePlugins: [...listAvailablePlugins(request.features), ...(customPlugins ?? [])],
-      availableProviders: (enabledProviders ?? []).slice(0, AVAILABLE_PROVIDERS_LIMIT),
+      availableProviders: prioritizeDefaultProvider(enabledProviders ?? []).slice(
+        0,
+        AVAILABLE_PROVIDERS_LIMIT,
+      ),
     };
   }
 
@@ -534,10 +557,10 @@ export const gatherContextFacts = async (
   const docsAgentId = documentsAgentId(request);
   const sandboxEnabled = request.enabledToolIds.includes(CloudSandboxIdentifier);
   // Two tools reach the sandbox, and the optional one is not the common case:
-  // `lobe-skills` keeps its shell on even for a run without skills, and when no
+  // `builtin-skills` keeps its shell on even for a run without skills, and when no
   // device is routed its runCommand / execScript open the SAME session in the
   // SAME directory as the cloud-sandbox tool. When a device IS routed and the
-  // cloud-sandbox tool is not enabled, `lobe-skills` executes on the device and
+  // cloud-sandbox tool is not enabled, `builtin-skills` executes on the device and
   // uses `deviceSystemPrompt` (which has no `{{sandbox_workspace}}`
   // placeholder), so no sandbox lookup is needed.
   const sandboxShellEnabled =

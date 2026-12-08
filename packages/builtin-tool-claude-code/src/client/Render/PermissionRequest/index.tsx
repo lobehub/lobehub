@@ -28,6 +28,7 @@ const styles = stylex.create({
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: cssVar.borderRadius,
   },
+  resultRow: { fontSize: '13px' },
 });
 
 const DENIALS = new Set<ClaudeCodePermissionOptionId>(['deny', 'keep_planning']);
@@ -53,9 +54,13 @@ const PermissionRequestResult = memo<
 
   return (
     <Flexbox gap={8}>
-      <Flexbox horizontal align={'center'} gap={8}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={stylex.props(styles.resultRow).className}
+        gap={8}
+      >
         <Icon
-          size={14}
           icon={
             !option
               ? CircleSlash

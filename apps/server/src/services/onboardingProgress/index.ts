@@ -65,12 +65,6 @@ export const projectOnboardingGenerationProgress = (
   if (understanding.status === 'failed') {
     return { phase: 'failed', sessionId: understanding.id, steps };
   }
-  if (understanding.status === 'partial') {
-    return { phase: 'partial', sessionId: understanding.id, steps };
-  }
-  if (taskRecommendations?.status === 'failed' || taskRecommendations?.status === 'partial') {
-    return { phase: 'partial', sessionId: understanding.id, steps };
-  }
   if (collectSources === 'pending' || collectSources === 'running') {
     return { phase: 'collecting-sources', sessionId: understanding.id, steps };
   }
@@ -80,11 +74,18 @@ export const projectOnboardingGenerationProgress = (
   if (detailedPersona === 'running') {
     return { phase: 'generating-detailed-persona', sessionId: understanding.id, steps };
   }
-  if (taskRecommendationsStatus === 'running') {
+  if (taskRecommendations?.status === 'pending' || taskRecommendationsStatus === 'running') {
     return { phase: 'recommending-tasks', sessionId: understanding.id, steps };
   }
   if (understanding.status === 'processing') {
     return { phase: 'generating-understanding', sessionId: understanding.id, steps };
+  }
+  if (
+    understanding.status === 'partial' ||
+    taskRecommendations?.status === 'failed' ||
+    taskRecommendations?.status === 'partial'
+  ) {
+    return { phase: 'partial', sessionId: understanding.id, steps };
   }
   return { phase: 'completed', sessionId: understanding.id, steps };
 };

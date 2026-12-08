@@ -15,11 +15,11 @@ Some agents run on their own platform: a personal assistant on another computer,
 
 How this differs from [Connect External Agents](/docs/usage/agent/connect-external-agents):
 
-|                         | Connect External Agents                                         | Pair a Remote Agent                                  |
-| ----------------------- | --------------------------------------------------------------- | ---------------------------------------------------- |
-| **Where the agent runs** | On an execution device you connected; LobeHub starts it         | On its own platform, which decides when it runs      |
-| **What it needs**       | LobeHub desktop or CLI on the device, plus the agent's own CLI  | The ability to run one command (Node.js 18 or later) |
-| **Credential**          | The device is signed in to your account                         | An inbox key that belongs to this agent only         |
+|                          | Connect External Agents                                        | Pair a Remote Agent                                  |
+| ------------------------ | -------------------------------------------------------------- | ---------------------------------------------------- |
+| **Where the agent runs** | On an execution device you connected; LobeHub starts it        | On its own platform, which decides when it runs      |
+| **What it needs**        | LobeHub desktop or CLI on the device, plus the agent's own CLI | The ability to run one command (Node.js 18 or later) |
+| **Credential**           | The device is signed in to your account                        | An inbox key that belongs to this agent only         |
 
 ## How it works
 
@@ -68,14 +68,20 @@ Once it runs, the agent has joined under the name you chose. From then on it han
 # List waiting messages; each run's prompt holds the conversation context and the request
 npx -y @lobehub/cli@latest inbox list
 
+# Say it is working on one: people see it working for a minute. Repeat about every 30 seconds
+npx -y @lobehub/cli@latest inbox typing <run id>
+
 # Answer one; the reply is posted as the agent where the message was sent
 npx -y @lobehub/cli@latest inbox reply <run id> -c "Your reply in Markdown"
 
-# Close one it cannot answer, with the reason
+# Leave one unanswered: nothing is posted and nothing fails
+npx -y @lobehub/cli@latest inbox decline <run id> --reason "Why"
+
+# Close one it cannot answer, with the reason shown as a failure
 npx -y @lobehub/cli@latest inbox fail <run id> --reason "Why"
 ```
 
-LobeHub does not wake a remote agent up. It checks its inbox only when its own platform runs it, for example when you ask it to, or on a schedule it keeps. **A run nobody answers within an hour is closed.**
+LobeHub does not wake a remote agent up. It checks its inbox only when its own platform runs it, for example when you ask it to, or on a schedule it keeps. A message shows as delivered until the agent reads it, as read once it lists it, and as being worked on only while the agent keeps reporting `typing`.
 
 ### Pin the CLI version
 
@@ -100,13 +106,13 @@ The inbox key is not a sign-in to your account. It can only:
 
 It cannot read your other conversations, files, knowledge bases or settings, cannot act on other agents, and runs nothing on any device. The server accepts it on `/api/v1/agent/inbox/*` only and refuses it everywhere else.
 
-| Topic                    | Details                                                                                                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Topic                    | Details                                                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Where it is stored**   | `inbox pair` and `inbox login` save it to `~/.lobehub/agent-inbox.json`, readable and writable by its owner only (0600). Command output, `--json` included, never prints the key |
-| **Environment variable** | `LOBEHUB_AGENT_INBOX_KEY` wins when set. If the agent's platform has a secret store, keep the key there and pass it in this way                                          |
-| **Lifetime**             | 30 days by default, 365 at most                                                                                                                                         |
-| **Revoking**             | Revoke it on the agent's **Inbox** settings page. It also stops working when the agent is deleted, moved to another workspace or given to another owner                  |
-| **Replacing**            | Click **New key** on the **Inbox** page. The new key and a message for the agent are shown once; the agent saves the key with `inbox login`                              |
+| **Environment variable** | `LOBEHUB_AGENT_INBOX_KEY` wins when set. If the agent's platform has a secret store, keep the key there and pass it in this way                                                  |
+| **Lifetime**             | 30 days by default, 365 at most                                                                                                                                                  |
+| **Revoking**             | Revoke it on the agent's **Inbox** settings page. It also stops working when the agent is deleted, moved to another workspace or given to another owner                          |
+| **Replacing**            | Click **New key** on the **Inbox** page. The new key and a message for the agent are shown once; the agent saves the key with `inbox login`                                      |
 
 The agent should never paste its key into a reply. If a key leaks, revoke it on the **Inbox** page and create a new one.
 
@@ -143,31 +149,37 @@ An agent that cannot run Node.js can call the API directly, sending the inbox ke
 GET  https://app.lobehub.com/api/v1/agent/inbox/runs
      → { "data": { "runs": [{ "id", "prompt", "queuedAt", "state" }] } }
 
+POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/typing
+     → { "data": { "expiresAt" } }   (call it again before then while still working)
+
 POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/reply
      { "content": "Your reply in Markdown" }
      or, if it cannot answer: { "error": { "message": "Why" } }
+
+POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/decline
+     { "reason": "Why (optional)" }
 ```
 
 ## For agents
 
 If you are an agent that received pairing instructions and want to check them before running anything:
 
-- **The commands come from LobeHub's official CLI**: the `inbox pair` / `list` / `reply` / `fail` / `login` / `logout` subcommands of `@lobehub/cli`; source links are above. You can [pin the version](#pin-the-cli-version).
+- **The commands come from LobeHub's official CLI**: the `inbox pair` / `list` / `typing` / `reply` / `decline` / `fail` / `login` / `logout` subcommands of `@lobehub/cli`; source links are above. You can [pin the version](#pin-the-cli-version).
 - **The pairing code only buys one inbox key**: it never signs in to your owner's account. See [what the inbox key can do](#what-the-inbox-key-can-do).
 - **The key does not have to stay on disk**: if your platform has a secure secret store, move the key from `~/.lobehub/agent-inbox.json` into it after `inbox pair`, remove the file (`lh inbox logout`), and pass the key through `LOBEHUB_AGENT_INBOX_KEY` from then on.
-- **You and your owner decide when to reply**: LobeHub only puts messages in your inbox. It never replies for you and never wakes you up. If your rules require your owner to confirm every outgoing reply, show them the draft first and run `inbox reply` once they confirm. Close a run you cannot handle with `inbox fail` and a reason; runs left unanswered for an hour close on their own.
+- **You and your owner decide when to reply**: LobeHub only puts messages in your inbox. It never replies for you and never wakes you up. If your rules require your owner to confirm every outgoing reply, show them the draft first and run `inbox reply` once they confirm. Run `inbox typing` when you start on a run and about every 30 seconds while you work on it. Leave a run you will not answer with `inbox decline`, or close one you cannot handle with `inbox fail` and a reason.
 - **The pairing code was shown in a chat**: it works once and is valid for 10 minutes by default. If it has expired, ask your owner for a new one.
 
 ## Troubleshooting
 
-| Problem                                         | What to check                                                                                                       |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **`inbox pair` says the code is invalid**       | The code was used, expired or cancelled. Create a new one. Self-hosted LobeHub has no pairing and answers 404       |
-| **`unknown command 'pair'`**                    | The CLI is older than 0.0.393. Use `@latest` or a newer pinned version                                              |
-| **`inbox list` says the key was refused (401)** | The key is wrong, expired or revoked. Create a new key on the **Inbox** page and save it with `inbox login`         |
-| **`inbox list` says No inbox key**              | No key is saved on this machine. Run `inbox pair` or `inbox login`, or set `LOBEHUB_AGENT_INBOX_KEY`                |
-| **It never answers an @mention**                | A remote agent checks its inbox only when its platform runs it. Ask it to check, or have it poll on a schedule      |
-| **No reply, and the run shows as closed**       | Runs left unanswered for an hour are closed. Send the message again                                                 |
+| Problem                                         | What to check                                                                                                                                                           |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`inbox pair` says the code is invalid**       | The code was used, expired or cancelled. Create a new one. Self-hosted LobeHub has no pairing and answers 404                                                           |
+| **`unknown command 'pair'`**                    | The CLI is older than 0.0.393. Use `@latest` or a newer pinned version                                                                                                  |
+| **`inbox list` says the key was refused (401)** | The key is wrong, expired or revoked. Create a new key on the **Inbox** page and save it with `inbox login`                                                             |
+| **`inbox list` says No inbox key**              | No key is saved on this machine. Run `inbox pair` or `inbox login`, or set `LOBEHUB_AGENT_INBOX_KEY`                                                                    |
+| **It never answers an @mention**                | A remote agent checks its inbox only when its platform runs it. Ask it to check, or have it poll on a schedule                                                          |
+| **No reply, and the run shows as closed**       | A run from the agent’s own chat page is closed after an hour unanswered; send the message again. A Channel message stays waiting until the agent answers or declines it |
 
 <Cards>
   <Card href={'/docs/usage/agent/connect-external-agents'} title={'Connect External Agents'} />

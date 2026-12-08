@@ -1,5 +1,5 @@
 import type { SkillManifest } from '@lobechat/types';
-import { skillManifestSchema } from '@lobechat/types';
+import { SKILL_VISIBILITY, skillManifestSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -20,6 +20,8 @@ import {
   SkillResourceService,
 } from '@/server/services/skill';
 import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill/vaultGitHubToken';
+import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
+import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 
@@ -71,6 +73,58 @@ const handleSkillImportError = (error: unknown): never => {
     });
   }
   throw error;
+};
+
+const skillRegistryErrorToTRPCCode = (
+  code: SkillRegistryError['code'],
+): 'BAD_REQUEST' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND' => {
+  switch (code) {
+    // In a workspace, only the agent's creator or a workspace owner may
+    // change (or promote) the agent's own skills.
+    case 'FORBIDDEN': {
+      return 'FORBIDDEN';
+    }
+    case 'AGENT_NOT_FOUND':
+    case 'NOT_FOUND': {
+      return 'NOT_FOUND';
+    }
+    case 'NAME_TAKEN':
+    case 'STALE': {
+      return 'CONFLICT';
+    }
+    default: {
+      return 'BAD_REQUEST';
+    }
+  }
+};
+
+const handleSkillRegistryError = (error: unknown): never => {
+  if (error instanceof SkillRegistryError) {
+    throw new TRPCError({
+      cause: error,
+      code: skillRegistryErrorToTRPCCode(error.code),
+      message: error.message,
+    });
+  }
+  throw error;
+};
+
+/**
+ * The full `SKILL.md` of a registry skill: the row keeps the body and the
+ * description apart, the viewer reads them as one file. Falls back to the body
+ * alone for a row whose name or description no longer renders.
+ */
+const toSkillMarkdown = (skill: { content: string | null; description: string; name: string }) => {
+  const body = skill.content ?? '';
+  try {
+    return renderSkillIndexContent({
+      bodyMarkdown: body,
+      description: skill.description,
+      name: skill.name,
+    });
+  } catch {
+    return body;
+  }
 };
 
 // ===== Procedures with Context =====
@@ -145,6 +199,27 @@ const skillWriteProcedure = skillProcedure
     });
   });
 
+// An agent's own skills (`owner_agent_id` set) live in the registry, outside
+// the library the procedures above read. The RBAC gate on writes only admits
+// the role; SkillRegistryService additionally requires the caller to manage
+// the agent itself (its creator or a workspace owner) and throws FORBIDDEN.
+const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
+  const { ctx } = opts;
+  return opts.next({
+    ctx: {
+      skillRegistryService: new SkillRegistryService(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ),
+    },
+  });
+});
+
+const agentOwnedSkillWriteProcedure = agentOwnedSkillProcedure.use(
+  withScopedPermission('agent:update'),
+);
+
 const skillResourceProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
 
@@ -202,6 +277,87 @@ export const agentSkillsRouter = router({
   ensureFromMarket: skillWriteProcedure
     .input(ensureMarketSkillsInputSchema)
     .mutation(async ({ ctx, input }) => ensureMarketSkills(input.identifiers, ctx)),
+
+  // ===== Agent-owned skills =====
+
+  /** One of an agent's own skills: its `SKILL.md`, files and version history. */
+  getAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ agentId: z.string(), id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        const skill = await ctx.skillRegistryService.getAgentSkill(
+          input.agentId,
+          { id: input.id },
+          { includeFiles: true, includeVersions: true },
+        );
+        return {
+          description: skill.description,
+          files: skill.files ?? [],
+          id: skill.id,
+          identifier: skill.identifier,
+          latestVersion: skill.latestVersion,
+          name: skill.name,
+          skillMd: toSkillMarkdown(skill),
+          updatedAt: skill.updatedAt,
+          versions: (skill.versions ?? []).map((version) => ({
+            createdAt: version.createdAt,
+            id: version.id,
+            note: version.note,
+            origin: version.origin,
+            version: version.version,
+          })),
+        };
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /** The skills one agent owns, metadata only. */
+  listAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ agentId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        const skills = await ctx.skillRegistryService.listAgentSkills(input.agentId);
+        return skills.map((skill) => ({
+          description: skill.description,
+          files: Object.keys(skill.resources ?? {}),
+          id: skill.id,
+          identifier: skill.identifier,
+          latestVersion: skill.latestVersion,
+          name: skill.name,
+          updatedAt: skill.updatedAt,
+        }));
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /**
+   * Moves an agent's own skill into the library; the agent keeps it through a
+   * binding. Visibility is ignored in personal mode, so it is stored private.
+   */
+  promoteAgentOwned: agentOwnedSkillWriteProcedure
+    .input(
+      z.object({
+        agentId: z.string(),
+        id: z.string(),
+        visibility: z.enum(SKILL_VISIBILITY),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      try {
+        const skill = await ctx.skillRegistryService.promoteAgentSkill(
+          input.agentId,
+          input.id,
+          ctx.workspaceId ? input.visibility : 'private',
+        );
+        return { id: skill.id, identifier: skill.identifier, name: skill.name };
+      } catch (error) {
+        // A library name clash arrives as NAME_TAKEN (CONFLICT); another
+        // member's agent as FORBIDDEN.
+        return handleSkillRegistryError(error);
+      }
+    }),
 
   // ===== Query =====
 

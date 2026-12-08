@@ -1,4 +1,4 @@
-import type { UIChatMessage } from '@lobechat/types';
+import type { MessageContextAccounting, UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,6 +6,7 @@ import {
   DEFAULT_THRESHOLD_RATIO,
   getCompressionThreshold,
   shouldCompress,
+  shouldCompressAfterContextBuild,
 } from './tokenCounter';
 
 // Test fixtures only set the fields shouldCompress / countContextTokens read.
@@ -56,7 +57,7 @@ describe('tokenCounter', () => {
   describe('shouldCompress', () => {
     // Regression: Attachments are previewed instead of triggering
     // compression, which would drop their content from older messages.
-    it('previews older attachments instead of compressing for attachment text', () => {
+    it('previews attachments instead of compressing for attachment text', () => {
       const paper = 'Salt gland development in Limonium bicolor. '.repeat(2000);
       const fileItem = { fileType: 'application/pdf', name: 'paper.pdf', size: paper.length };
       const messages = ['old', 'mid', 'new'].map((id) =>
@@ -71,7 +72,7 @@ describe('tokenCounter', () => {
       const result = shouldCompress(messages, { maxWindowToken: 64_000 });
 
       expect(result.needsCompression).toBe(false);
-      expect(result.attachmentPreviewFileIds.sort()).toEqual(['file-mid', 'file-old']);
+      expect(result.attachmentPreviewFileIds.sort()).toEqual(['file-mid', 'file-new', 'file-old']);
     });
 
     it('should return needsCompression=false when under threshold', () => {
@@ -182,6 +183,220 @@ describe('tokenCounter', () => {
 
       expect(withTools.needsCompression).toBe(true);
       expect(withTools.currentTokenCount).toBeGreaterThan(withoutTools.currentTokenCount);
+    });
+
+    it('should NOT trigger compression when only a single oversized user message exceeds threshold', () => {
+      // Single user prompt larger than the 100k threshold (200k * 0.5)
+      const hugeUser = mkMsg({ content: 'error log line '.repeat(40_000), id: 'u1', role: 'user' });
+
+      const result = shouldCompress([hugeUser], { driftMultiplier: 1, maxWindowToken: 200_000 });
+
+      expect(result.currentTokenCount).toBeGreaterThan(100_000);
+      expect(result.needsCompression).toBe(false);
+    });
+
+    it('should NOT re-compress on every small tool turn after an oversized user message until compressible delta meets threshold', () => {
+      // Threshold = 100k (200k * 0.5), minCompressibleTokens = max(15k, 8k) = 15k
+      const hugeUser = mkMsg({ content: 'error log line '.repeat(40_000), id: 'u1', role: 'user' });
+      const smallAssistant = mkMsg({
+        id: 'a1',
+        metadata: { usage: { totalOutputTokens: 1_000 } as any } as any,
+        role: 'assistant',
+      });
+      const smallTool = mkMsg({ content: 'ok '.repeat(500), id: 't1', role: 'tool' });
+
+      const smallDelta = shouldCompress([hugeUser, smallAssistant, smallTool], {
+        driftMultiplier: 1,
+        maxWindowToken: 200_000,
+      });
+      expect(smallDelta.currentTokenCount).toBeGreaterThan(100_000);
+      expect(smallDelta.needsCompression).toBe(false);
+
+      // Once compressible history accumulates >= 15k tokens, compression fires normally
+      const bigAssistant = mkMsg({
+        id: 'a2',
+        metadata: { usage: { totalOutputTokens: 16_000 } as any } as any,
+        role: 'assistant',
+      });
+      const enoughDelta = shouldCompress([hugeUser, smallAssistant, smallTool, bigAssistant], {
+        driftMultiplier: 1,
+        maxWindowToken: 200_000,
+      });
+      expect(enoughDelta.needsCompression).toBe(true);
+    });
+
+    it('should NOT treat a single existing compressedGroup plus oversized user message as compressible delta', () => {
+      const existingSummary = mkMsg({
+        content: 'summary '.repeat(5_000),
+        id: 'cg1',
+        role: 'compressedGroup',
+      });
+      const hugeUser = mkMsg({ content: 'error log line '.repeat(40_000), id: 'u1', role: 'user' });
+      const smallAssistant = mkMsg({
+        id: 'a1',
+        metadata: { usage: { totalOutputTokens: 2_000 } as any } as any,
+        role: 'assistant',
+      });
+
+      const result = shouldCompress([existingSummary, hugeUser, smallAssistant], {
+        driftMultiplier: 1,
+        maxWindowToken: 200_000,
+        thresholdRatio: 0.65,
+      });
+      expect(result.currentTokenCount).toBeGreaterThan(130_000);
+      expect(result.needsCompression).toBe(false);
+    });
+
+    it('should NOT trigger compression when oversized tool definitions alone push tiny history over threshold', () => {
+      const hugeTool = {
+        function: {
+          description: 'x'.repeat(700_000),
+          name: 'huge_mcp_tool',
+          parameters: { properties: {}, type: 'object' },
+        },
+        type: 'function',
+      };
+      const messages = [
+        mkMsg({ content: 'hi', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 1_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompress(messages, {
+        driftMultiplier: 1,
+        maxWindowToken: 200_000,
+        tools: [hugeTool],
+      });
+      expect(result.currentTokenCount).toBeGreaterThan(100_000);
+      expect(result.needsCompression).toBe(false);
+    });
+
+    it('should still allow compressing multiple existing compressedGroups when they exceed the compressible floor', () => {
+      const cg1 = mkMsg({
+        content: 'old summary '.repeat(5_000),
+        id: 'cg1',
+        role: 'compressedGroup',
+      });
+      const cg2 = mkMsg({
+        content: 'newer summary '.repeat(5_000),
+        id: 'cg2',
+        role: 'compressedGroup',
+      });
+      const user = mkMsg({ content: 'continue', id: 'u1', role: 'user' });
+
+      const result = shouldCompress([cg1, cg2, user], {
+        driftMultiplier: 1,
+        maxWindowToken: 30_000,
+        thresholdRatio: 0.5,
+      });
+      expect(result.needsCompression).toBe(true);
+    });
+  });
+
+  describe('shouldCompressAfterContextBuild', () => {
+    const mkAccounting = (overrides: {
+      system?: number;
+      tools?: number;
+      total: number;
+    }): MessageContextAccounting => ({
+      bySource: {
+        content: Math.max(0, overrides.total - (overrides.system ?? 0) - (overrides.tools ?? 0)),
+        fileContext: 0,
+        reasoning: 0,
+        thoughtSignature: 0,
+        toolCallId: 0,
+        toolCalls: 0,
+        toolDefinition: overrides.tools ?? 0,
+      },
+      estimator: 'tokenx',
+      media: { audio: 0, image: 0, video: 0 },
+      messageCount: 3,
+      system: overrides.system ?? 0,
+      total: overrides.total,
+    });
+
+    it('triggers compression when CE injections (system/docs/tools) push sub-threshold messages over threshold', () => {
+      // Raw messages are only ~70k (< 100k), but CE injects 35k of system + tools → 105k > 100k
+      const messages = [
+        mkMsg({ content: 'Start task', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 70_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompressAfterContextBuild({
+        contextAccounting: mkAccounting({ system: 20_000, tools: 15_000, total: 105_000 }),
+        messages,
+        options: { driftMultiplier: 1, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      });
+
+      expect(result.needsCompression).toBe(true);
+      expect(result.currentTokenCount).toBe(105_000);
+    });
+
+    it('skips compression when CE trimming/truncation brings oversized raw messages back under threshold', () => {
+      // Raw messages look like 110k (> 100k), but CE staleToolResultTrim / historyTruncate shrinks them to 60k
+      const messages = [
+        mkMsg({ content: 'Start task', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 110_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompressAfterContextBuild({
+        contextAccounting: mkAccounting({ system: 5_000, tools: 5_000, total: 60_000 }),
+        messages,
+        options: { driftMultiplier: 1, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      });
+
+      expect(result.needsCompression).toBe(false);
+      expect(result.currentTokenCount).toBe(60_000);
+    });
+
+    it('prevents repeated compression when oversized latest user message plus tiny tool delta exceeds threshold', () => {
+      const messages = [
+        mkMsg({ content: 'error log line '.repeat(40_000), id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 2_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompressAfterContextBuild({
+        contextAccounting: mkAccounting({ system: 3_000, tools: 2_000, total: 145_000 }),
+        messages,
+        options: { driftMultiplier: 1, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      });
+
+      expect(result.needsCompression).toBe(false);
+    });
+
+    it('prevents repeated compression when system and tool definitions alone dominate over threshold', () => {
+      // Total 105k > 100k, but system (30k) + tools (65k) = 95k leaves only 10k assembled conversation (< 15k floor)
+      const messages = [
+        mkMsg({ content: 'hi', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 30_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompressAfterContextBuild({
+        contextAccounting: mkAccounting({ system: 30_000, tools: 65_000, total: 105_000 }),
+        messages,
+        options: { driftMultiplier: 1, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      });
+
+      expect(result.needsCompression).toBe(false);
     });
   });
 });

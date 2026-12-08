@@ -15,6 +15,7 @@ import {
   runtimeManagedToolIds,
 } from '@lobechat/builtin-tools';
 import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
+import { isOptInCustomPlugin } from '@lobechat/const';
 import type {
   AgentGroupConfig,
   LobeToolManifest,
@@ -38,6 +39,7 @@ import {
   getActivePluginIds,
   getOptedInPluginIds,
   manifestBaseIdentifier,
+  normalizeBuiltinToolIdentifier,
   resolveToolMode,
 } from '@lobechat/types';
 import debug from 'debug';
@@ -226,8 +228,10 @@ export const discoverTools = async (
     toolMode === 'agent'
       ? getActivePluginIds(agentConfig?.plugins)
       : getOptedInPluginIds(agentConfig?.plugins);
+  // Skills ids saved before the rename (`lobe-skills`) resolve to the current
+  // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds)]
+    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
@@ -241,9 +245,11 @@ export const discoverTools = async (
                   ? DashboardIdentifier
                   : id,
             ),
-            ...(additionalPluginIds || []),
-            ...effectiveSelectedToolIds,
-            ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
+            ...[
+              ...(additionalPluginIds || []),
+              ...effectiveSelectedToolIds,
+              ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
+            ].map(normalizeBuiltinToolIdentifier),
           ]),
         ];
 
@@ -383,7 +389,7 @@ export const discoverTools = async (
         !boundConnectorIds.has(p.identifier) &&
         !disabledPluginIdSet.has(p.identifier) &&
         isConnectorOn(p.identifier) &&
-        (p.type !== 'customPlugin' || isOptInConnectorOn(p.identifier)) &&
+        (!isOptInCustomPlugin(p, agentConfig.createdAt) || isOptInConnectorOn(p.identifier)) &&
         (!shareGrantedExtensionIds || shareGrantedExtensionIds.has(p.identifier)),
     );
     log(

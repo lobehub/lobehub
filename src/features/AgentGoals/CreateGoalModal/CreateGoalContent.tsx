@@ -664,8 +664,8 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
 
           <Flexbox className={styles.reviewSection} gap={10}>
             <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-              <Flexbox horizontal align={'center'} gap={8}>
-                <Icon color={cssVar.colorTextTertiary} icon={ShieldCheck} size={16} />
+              <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                <Icon color={cssVar.colorTextTertiary} icon={ShieldCheck} />
                 <Text fontSize={13} style={{ flex: 'none' }} weight={600}>
                   {t('createGoal.criteriaTitle')}
                 </Text>

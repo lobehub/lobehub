@@ -4,13 +4,14 @@ import { ClaudeCode, Codex, HermesAgent } from '@lobehub/icons';
 import { Button, Divider, Flexbox, Icon, Text, useModalContext } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ChevronRightIcon } from 'lucide-react';
+import { ChevronRightIcon, CloudIcon, ServerIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import { ConnectAgentContent } from '@/features/ConnectAgent';
 import CreateVisibilityField, { useCreateVisibility } from '@/features/CreateVisibilityField';
 import { useGlobalStore } from '@/store/global';
@@ -27,6 +28,33 @@ import {
 } from './useCreateAgentIdentityForm';
 
 const styles = stylex.create({
+  boundDeviceCard: {
+    alignItems: 'center',
+    backgroundColor: cssVar.colorFillQuaternary,
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    borderStyle: 'solid',
+    borderWidth: 1,
+    columnGap: densityTokens['--lobe-density-space-base'],
+    display: 'flex',
+    paddingBlock: densityTokens['--lobe-density-space-md'],
+    paddingInline: densityTokens['--lobe-density-space-base'],
+  },
+  boundDeviceIcon: {
+    alignItems: 'center',
+    backgroundColor: cssVar.colorFillSecondary,
+    borderRadius: cssVar.borderRadius,
+    color: cssVar.colorText,
+    display: 'flex',
+    flexShrink: 0,
+    height: 32,
+    justifyContent: 'center',
+    width: 32,
+  },
+  boundDeviceIconCloud: {
+    backgroundColor: cssVar.colorInfoBg,
+    color: cssVar.colorInfoText,
+  },
   draftBar: {
     alignItems: 'center',
     backgroundColor: cssVar.colorFillQuaternary,
@@ -89,20 +117,36 @@ const runtimeBrands = [ClaudeCode, Codex, HermesAgent];
 
 /** Create directly, or choose an installed runtime on the user's own machine. */
 const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
-  ({ groupId, onCreated, onModeChange, visibility }) => {
+  ({ boundDevice, groupId, onCreated, onModeChange, visibility }) => {
     const { t } = useTranslation(['setting', 'common']);
     const { close } = useModalContext();
     const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
     const { compact, tokens } = useDensity();
     const avatarSize = compact ? 52 : 60;
     // `visibility` is only the starting point; in a workspace the user sees and
-    // can change who the agent is for before it exists.
-    const visibilityState = useCreateVisibility({ groupId, visibility });
+    // can change who the agent is for before it exists. A private workspace
+    // device cannot be set as the shared default of a public workspace agent, so
+    // block switching to `public` unless a folder already locked the choice.
+    const rawVisibilityState = useCreateVisibility({
+      groupId,
+      visibility: visibility ?? (boundDevice?.visibility === 'private' ? 'private' : undefined),
+    });
+    const privateDeviceLocksVisibility =
+      boundDevice?.visibility === 'private' && !rawVisibilityState.locked;
+    const visibilityState = privateDeviceLocksVisibility
+      ? {
+          ...rawVisibilityState,
+          canPublish: false,
+          publishBlockedReason: t('settingAgent.devicePolicy.privateDevicePublicAgent'),
+          value: 'private' as const,
+        }
+      : rawVisibilityState;
     /** Shown under the identity row: the modal stays open, so the refusal belongs next to the control. */
     const [avatarError, setAvatarError] = useState('');
     const { pickingRuntime, runtimeCreating, setRuntimeCreating, setRuntimeMode } =
       useCreateRuntimeMode(onModeChange);
     const form = useCreateAgentIdentityForm({
+      boundDevice,
       groupId,
       onCreated: (agentId, created) => {
         close();
@@ -213,33 +257,76 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
             </Text>
           )}
         </Flexbox>
-        <DeviceField cloudHost={form.cloudHost} value={form.device} onChange={form.setDevice} />
+        {boundDevice ? (
+          <Flexbox gap={tokens.spaceXs}>
+            <Text
+              fontSize={tokens.fontSize}
+              lineHeight={`${tokens.lineHeight}px`}
+              type={'secondary'}
+            >
+              {t('settingAgent.device.label')}
+            </Text>
+            <div {...stylex.props(styles.boundDeviceCard)}>
+              <span
+                {...stylex.props(
+                  styles.boundDeviceIcon,
+                  boundDevice.isCloud && styles.boundDeviceIconCloud,
+                )}
+              >
+                <Icon icon={boundDevice.isCloud ? CloudIcon : ServerIcon} size={ICON_SIZE.md} />
+              </span>
+              <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
+                <Text
+                  ellipsis
+                  fontSize={tokens.fontSize}
+                  lineHeight={`${tokens.lineHeight}px`}
+                  weight={500}
+                >
+                  {boundDevice.displayName || boundDevice.deviceId}
+                </Text>
+                <Text fontSize={12} type={'secondary'}>
+                  {t('settingAgent.device.preboundDesc')}
+                </Text>
+              </Flexbox>
+            </div>
+          </Flexbox>
+        ) : (
+          <DeviceField cloudHost={form.cloudHost} value={form.device} onChange={form.setDevice} />
+        )}
         <CreateVisibilityField state={visibilityState} />
-        <Divider {...stylex.props(styles.orDivider)}>{t('or', { ns: 'common' })}</Divider>
-        <button
-          disabled={runtimeEntryDisabled}
-          type={'button'}
-          {...stylex.props(
-            styles.runtimeEntry,
-            runtimeEntryDisabled && styles.runtimeEntryDisabled,
-          )}
-          onClick={() => setRuntimeMode(true)}
-        >
-          <Flexbox aria-hidden horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
-            {runtimeBrands.map((brand) => (
-              <brand.Avatar key={brand.title} size={tokens.largeIconSize} />
-            ))}
-          </Flexbox>
-          <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-            <Text fontSize={tokens.fontSize} lineHeight={`${tokens.lineHeight}px`} weight={500}>
-              {t('settingAgent.identity.externalRuntimeEntry')}
-            </Text>
-            <Text fontSize={12} type={'secondary'}>
-              {t('settingAgent.identity.externalRuntimeDesc')}
-            </Text>
-          </Flexbox>
-          <Icon icon={ChevronRightIcon} size={16} {...stylex.props(styles.runtimeEntryChevron)} />
-        </button>
+        {!boundDevice && (
+          <>
+            <Divider {...stylex.props(styles.orDivider)}>{t('or', { ns: 'common' })}</Divider>
+            <button
+              disabled={runtimeEntryDisabled}
+              type={'button'}
+              {...stylex.props(
+                styles.runtimeEntry,
+                runtimeEntryDisabled && styles.runtimeEntryDisabled,
+              )}
+              onClick={() => setRuntimeMode(true)}
+            >
+              <Flexbox aria-hidden horizontal align={'center'} gap={4} style={{ flex: 'none' }}>
+                {runtimeBrands.map((brand) => (
+                  <brand.Avatar key={brand.title} size={tokens.largeIconSize} />
+                ))}
+              </Flexbox>
+              <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
+                <Text fontSize={tokens.fontSize} lineHeight={`${tokens.lineHeight}px`} weight={500}>
+                  {t('settingAgent.identity.externalRuntimeEntry')}
+                </Text>
+                <Text fontSize={12} type={'secondary'}>
+                  {t('settingAgent.identity.externalRuntimeDesc')}
+                </Text>
+              </Flexbox>
+              <Icon
+                icon={ChevronRightIcon}
+                size={ICON_SIZE.md}
+                {...stylex.props(styles.runtimeEntryChevron)}
+              />
+            </button>
+          </>
+        )}
         {form.error && (
           <Text fontSize={12} role={'alert'} type={'danger'}>
             {form.error}

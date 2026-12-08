@@ -4,6 +4,7 @@ import { isManagedCloudDevice, sortDevicesByActivity } from '@lobechat/types';
 import debug from 'debug';
 
 import { DeviceModel } from '@/database/models/device';
+import { UserModel } from '@/database/models/user';
 
 import { deviceGateway } from './index';
 import { recordDevicesSeen } from './lastSeen';
@@ -70,6 +71,24 @@ export const getScopedOnlineDevices = async (
     deviceGateway.queryDeviceList(userId, workspaceId),
   ]);
 
+  // Workspace rows another member enrolled carry that member's name, so the
+  // model can tell "my computer" from a colleague's public machine. One lookup
+  // for all of them; a failed lookup only drops the names, never ownership.
+  const otherOwnerIds = [...new Set(rows.map((row) => row.userId))].filter(
+    (id): id is string => !!id && id !== userId,
+  );
+  const ownerNames = new Map<string, string | null>();
+  if (otherOwnerIds.length > 0) {
+    try {
+      const owners = await UserModel.getDisplayInfoByIds(serverDB, otherOwnerIds);
+      for (const owner of owners) {
+        ownerNames.set(owner.id, owner.fullName || owner.username || null);
+      }
+    } catch (error) {
+      log('device owner lookup failed: %O', error);
+    }
+  }
+
   const registeredDeviceIds = new Set(rows.map((device) => device.deviceId));
   const authorizedOnline = filterAuthorizedDevicePresence(registeredDeviceIds, online, scope);
   const liveById = new Map(authorizedOnline.map((d) => [d.deviceId, d]));
@@ -78,6 +97,7 @@ export const getScopedOnlineDevices = async (
   const fromDb = rows.map((row): DeviceAttachment => {
     seen.add(row.deviceId);
     const live = liveById.get(row.deviceId);
+    const ownedByCaller = row.userId === userId;
     return {
       channels: live?.channels,
       deviceId: row.deviceId,
@@ -86,6 +106,8 @@ export const getScopedOnlineDevices = async (
       lastSeen: live?.lastSeen ?? row.lastSeenAt.toISOString(),
       ...(isManagedCloudDevice(row) && { managed: true }),
       online: !!live,
+      ownedByCaller,
+      ...(!ownedByCaller && { ownerName: ownerNames.get(row.userId) ?? null }),
       platform: live?.platform ?? row.platform ?? '',
       scope,
     };
@@ -97,7 +119,7 @@ export const getScopedOnlineDevices = async (
   // must never become visible or executable again.
   const transient = authorizedOnline
     .filter((d) => !seen.has(d.deviceId))
-    .map((d): DeviceAttachment => ({ ...d, friendlyName: null, scope }));
+    .map((d): DeviceAttachment => ({ ...d, friendlyName: null, ownedByCaller: true, scope }));
 
   // Online first, then most recently active — the same order the settings list
   // and the run-target picker render, so "the first device" means the same

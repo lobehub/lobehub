@@ -523,7 +523,7 @@ const InputEditor = memo<{
       });
     } else if (option.metadata?.type === 'skill' || option.metadata?.type === 'tool') {
       const payload: InsertActionTagPayload = {
-        category: option.metadata.actionCategory as 'skill' | 'tool',
+        category: option.metadata.actionCategory as 'skill' | 'agentSkill' | 'tool',
         label: String(option.label),
         type: String(option.metadata.actionType),
       };
@@ -711,6 +711,12 @@ const InputEditor = memo<{
           }
           if (shouldSendOnEnter(e)) {
             send();
+            return true;
+          }
+          // Where Enter sends, Cmd/Ctrl+Enter breaks the line — unless the host
+          // offers the alternate send now (a conversation with a run going).
+          if (isCommandPressed(e) && storeApi.getState().resolveAlternateSend?.()) {
+            send({ alternate: true });
             return true;
           }
         }}

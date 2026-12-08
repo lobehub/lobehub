@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import Agent from '@/features/AgentSidebar/Header/Agent';
 import { useNavigateToAgentTopics } from '@/features/AgentSidebar/Topic/hooks/useTopicNavigation';
 import { channelRunTopicTitle } from '@/features/AgentTopicManager/utils';
@@ -59,7 +60,7 @@ const ChannelGroup = ({
       <AccordionHeader>
         <AccordionTrigger style={sectionTriggerStyle}>
           <Flexbox horizontal align={'center'} gap={6} height={24} style={{ minWidth: 0 }}>
-            <Icon color={cssVar.colorTextDescription} icon={Hash} size={14} />
+            <Icon color={cssVar.colorTextDescription} icon={Hash} size={ICON_SIZE.sm} />
             <SectionTitle>{group.channel.title}</SectionTitle>
             <Text fontSize={11} style={COUNT_STYLE} type={'secondary'}>
               {group.topics.length}

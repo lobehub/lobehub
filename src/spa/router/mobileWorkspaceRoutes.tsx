@@ -13,7 +13,10 @@ import { projectsRouteMeta } from '@/features/Projects/routeMeta';
 import { memoryChildren } from '@/spa/router/memoryRoutes';
 import { pageListLoader } from '@/spa/router/pageListLoader';
 import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
-import { resourceRoute as desktopResourceRoute } from '@/spa/router/resourceRoutes';
+import {
+  artboardRoute as desktopArtboardRoute,
+  resourceRoute as desktopResourceRoute,
+} from '@/spa/router/resourceRoutes';
 import { routeMeta } from '@/spa/router/routeMeta';
 import { overlayRoutes, withHandle } from '@/spa/router/routeOverlay';
 import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
@@ -138,6 +141,14 @@ const resourceRoute: RouteObject = {
   ),
   errorElement: <ErrorBoundary />,
   path: 'resource',
+};
+
+// An artboard's own page, reused from desktop inside the mobile page layout.
+const artboardRoute: RouteObject = {
+  children: [{ ...desktopArtboardRoute, path: undefined }],
+  element: pageLayout('Mobile > Artboard > Page Layout'),
+  errorElement: <ErrorBoundary />,
+  path: 'artboards',
 };
 
 const memoryRoute: RouteObject = {
@@ -282,6 +293,7 @@ export const mobileWorkspaceRoutes: RouteObject[] = [
   taskWorkspaceRoute,
   ...projectRoutes,
   resourceRoute,
+  artboardRoute,
   memoryRoute,
   pageRoute,
   generationRoute('image'),

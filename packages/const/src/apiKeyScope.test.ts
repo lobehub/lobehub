@@ -88,6 +88,7 @@ describe('HETERO_CALLER_SCOPES', () => {
     ['artboard.publish', 'mutation'],
     ['artboard.unpublish', 'mutation'],
     ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.createBatch', 'mutation'],
     ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
     ['channel.emoji.packs', 'query'],
@@ -101,6 +102,7 @@ describe('HETERO_CALLER_SCOPES', () => {
   it.each([
     ['botMessage.sendMessage', 'mutation'],
     ['channel.emoji.create', 'mutation'],
+    ['channel.emoji.createBatch', 'mutation'],
     ['channel.emoji.createPack', 'mutation'],
     ['channel.emoji.favorites', 'query'],
     ['channel.emoji.packs', 'query'],

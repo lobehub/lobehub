@@ -314,8 +314,10 @@ const readDiscoverableConnectors = async (
         !candidates.has(c.identifier) &&
         !ctx.disabledPluginIds?.includes(c.identifier) &&
         // Default discovery covers the catalog's connections; a user-defined
-        // MCP is off until the agent turns it on.
-        (!!discoverableIds || !isOptInMcpConnector(c) || !!ctx.optedInIds?.has(c.identifier)) &&
+        // MCP is off until the agent turns it on, except for legacy agent + MCP pairs.
+        (!!discoverableIds ||
+          !isOptInMcpConnector(c, ctx.agentConfig.createdAt) ||
+          !!ctx.optedInIds?.has(c.identifier)) &&
         c.isEnabled &&
         c.status === 'connected' &&
         hasCallableMcpEndpoint(c),

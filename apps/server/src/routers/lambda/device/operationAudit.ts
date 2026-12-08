@@ -18,6 +18,7 @@ export const AUDITED_DEVICE_OPERATIONS: ReadonlySet<string> = new Set([
   'createTerminalSession',
   'createTunnel',
   'getLocalFilePreview',
+  'killShellCommand',
   'listProjectDirectory',
   'moveProjectFiles',
   'openTunnel',

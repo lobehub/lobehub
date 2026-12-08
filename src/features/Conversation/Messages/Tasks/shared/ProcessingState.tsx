@@ -232,7 +232,7 @@ const ProcessingState = memo<ProcessingStateProps>(
               {/* Elapsed Time */}
               {startedAt && (
                 <Text as={'span'} fontSize={12} type={'secondary'}>
-                  <Timer size={12} />
+                  <Timer size="1em" />
                   <Text as={'span'} fontSize={12} type={'secondary'} weight={500}>
                     {formatElapsedTime(elapsedTime)}
                   </Text>
@@ -243,7 +243,7 @@ const ProcessingState = memo<ProcessingStateProps>(
               {/* LLM calls (`totalSteps` holds the LLM-call total) */}
               {totalSteps !== undefined && totalSteps > 0 && (
                 <Text as={'span'} fontSize={12} type={'secondary'}>
-                  <BrainCircuit size={12} />
+                  <BrainCircuit size="1em" />
                   <Text as={'span'} fontSize={12} type={'secondary'} weight={500}>
                     {totalSteps}
                   </Text>
@@ -257,7 +257,7 @@ const ProcessingState = memo<ProcessingStateProps>(
                     <div {...stylex.props(styles.separator)} />
                   )}
                   <Text as={'span'} fontSize={12} type={'secondary'}>
-                    <Wrench size={12} />
+                    <Wrench size="1em" />
                     <Text as={'span'} fontSize={12} type={'secondary'} weight={500}>
                       {totalToolCalls}
                     </Text>
@@ -310,7 +310,7 @@ const ProcessingState = memo<ProcessingStateProps>(
             <Flexbox horizontal align="center" gap={8}>
               {startedAt && (
                 <Text as={'span'} fontSize={12} type={'secondary'}>
-                  <Timer size={12} />
+                  <Timer size="1em" />
                   <Text as={'span'} fontSize={12} type={'secondary'} weight={500}>
                     {formatElapsedTime(elapsedTime)}
                   </Text>
@@ -322,7 +322,7 @@ const ProcessingState = memo<ProcessingStateProps>(
             <Flexbox horizontal align="center" gap={12}>
               {totalSteps !== undefined && totalSteps > 0 && (
                 <Text as={'span'} fontSize={12} type={'secondary'}>
-                  <BrainCircuit size={12} />
+                  <BrainCircuit size="1em" />
                   <Text as={'span'} fontSize={12} type={'secondary'} weight={500}>
                     {totalSteps}
                   </Text>
@@ -335,7 +335,7 @@ const ProcessingState = memo<ProcessingStateProps>(
                     <div {...stylex.props(styles.separator)} />
                   )}
                   <Text as={'span'} fontSize={12} type={'secondary'}>
-                    <Wrench size={12} />
+                    <Wrench size="1em" />
                     <Text as={'span'} fontSize={12} type={'secondary'} weight={500}>
                       {totalToolCalls}
                     </Text>

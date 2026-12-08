@@ -16,6 +16,8 @@ export const generateSystemPrompt = (devices?: DeviceAttachment[]): string => {
       // in device settings; fall back to the raw hostname.
       name: d.friendlyName || d.hostname,
       os: d.platform,
+      ownedByCaller: d.ownedByCaller,
+      ownerName: d.ownerName,
       scope: d.scope,
     })),
   );
@@ -37,6 +39,7 @@ ${deviceSection}
 - When only one device is online, activate it directly without asking the user to choose.
 - When multiple devices are online, present the list and let the user choose which device to activate.
 - Each device carries a \`scope\` (\`personal\` = the user's own machine, \`workspace\` = a device shared with the workspace) and a \`name\` (the user-set alias, falling back to the hostname). A personal conversation lists only personal devices; a workspace conversation lists the workspace's devices plus the user's own personal devices, so the list is already scoped to this context — surface the \`name\` and \`scope\` when listing so the user can confirm which machine it is.
+- Each device also carries an \`owner\`: \`you\` for the user's own machine, \`member\` for a device another member owns (named in \`owner-name\`). A \`workspace\` device can belong to a colleague who made it public. When the user says "my computer", "my Mac" or similar, match ONLY devices with \`owner="you"\`; never pick or try a colleague's device for it. If none of the user's own devices fits, say so and tell them to connect or share that machine to this workspace, instead of guessing.
 </guidelines>
 `;
 };

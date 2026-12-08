@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { isSkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import {
   classifyEditedFile,
   CLOUD_SANDBOX_IDENTIFIER,
@@ -167,7 +167,7 @@ export const redeployFileWork = async (_params: {
  * - `lobe-cloud-sandbox` exportFile — `state.path` IS the sandbox location.
  *   Unlike edits, an export carries no other success signal, so the persisted
  *   result state is required.
- * - `lobe-skills` exportFile — a skill flow (e.g. the pptx skill) routes ALL
+ * - `builtin-skills` exportFile — a skill flow (e.g. the pptx skill) routes ALL
  *   its tool calls through the skills tool, so its export is the only record
  *   carrying the artifact's path. Its state has NO `path` field (only
  *   fileId/filename/url…) and a FAILED export persists no state at all
@@ -191,7 +191,7 @@ const resolveExportedSandboxPath = (
     const path = typeof state?.path === 'string' ? state.path.trim() : '';
     return path ? normalizeScanPath(path) : undefined;
   }
-  if (record.identifier === SkillsIdentifier) {
+  if (isSkillsIdentifier(record.identifier)) {
     if (typeof record.state !== 'object' || record.state === null) return undefined;
     try {
       const path: unknown = JSON.parse(record.arguments ?? '')?.path;
@@ -279,7 +279,7 @@ const collectOperationRecords = async (
  *   too: binary entity formats are produced by sandbox code execution (not by
  *   the text-based write/edit tools), so the export call is the only persisted
  *   record carrying their path. Both export surfaces count — the sandbox
- *   tool's `exportFile` and the skills tool's (`lobe-skills`) `exportFile`.
+ *   tool's `exportFile` and the skills tool's (`builtin-skills`) `exportFile`.
  * - `deleted` files are skipped (nothing to persist).
  * - One version per operation via the dedup key `op:${operationId}`; a retry of
  *   the same operation is idempotent — an existence probe short-circuits before
@@ -599,7 +599,7 @@ export const registerWorksForOperation = async (
   // every export. It must be the SAME sandbox the run's tools wrote to: the
   // session is keyed by the acting account (`workspaceId`) and the drive
   // entitlement (`sandboxStorage` claim) on the trusted token, plus the topic's
-  // placement. Resolve them exactly like the `lobe-skills` / `lobe-cloud-sandbox`
+  // placement. Resolve them exactly like the `builtin-skills` / `lobe-cloud-sandbox`
   // runtimes do; a token without them reaches the personal ephemeral sandbox,
   // where a workspace or drive-entitled run's file does not exist, so the
   // export fails and the file card never appears.

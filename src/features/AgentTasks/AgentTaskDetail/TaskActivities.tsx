@@ -21,6 +21,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import AgentProfilePopup from '@/features/AgentProfileCard/AgentProfilePopup';
 import type { BriefItem } from '@/features/DailyBrief/types';
 import MemberProfilePopup from '@/features/MemberProfileCard/MemberProfilePopup';
@@ -185,7 +186,7 @@ const RowMark = ({
       <Avatar avatar={author.avatar} size={16} />
     </ActivityAuthorProfile>
   ) : (
-    <Icon color={cssVar.colorTextTertiary} icon={icon} size={14} />
+    <Icon color={cssVar.colorTextTertiary} icon={icon} size={ICON_SIZE.sm} />
   );
 
 /** Compact one-line row for created / topic / comment bookkeeping. */
@@ -269,7 +270,10 @@ const PriorityMark = ({ level }: { level: number | null }) => {
   const meta = PRIORITY_META[level ?? 0] ?? PRIORITY_META[0];
   const IconRender = meta.icon;
   return (
-    <IconRender color={meta.level === 1 ? cssVar.orange : cssVar.colorTextTertiary} size={14} />
+    <IconRender
+      color={meta.level === 1 ? cssVar.orange : cssVar.colorTextTertiary}
+      size={ICON_SIZE.sm}
+    />
   );
 };
 
@@ -532,12 +536,16 @@ const TaskActivities = memo<TaskActivitiesProps>(({ variant = 'activity' }) => {
           return <ActivityRow activity={activity} key={key} />;
         }),
       )
-    ) : (
+    ) : variant === 'result' ? (
       <Empty
         description={t('taskDetail.activitiesEmpty')}
         icon={BotMessageSquare}
         style={{ marginTop: 8 }}
       />
+    ) : (
+      <Text color={cssVar.colorTextTertiary} fontSize={12} style={{ paddingInlineStart: 16 }}>
+        {t('taskDetail.activitiesEmpty')}
+      </Text>
     );
 
   const loadMoreFooter =

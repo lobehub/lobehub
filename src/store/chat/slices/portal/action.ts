@@ -511,6 +511,11 @@ export class ChatPortalActionImpl {
     this.#get().pushPortalView({ agentId, type: PortalViewType.AgentDetail });
   };
 
+  /** An artboard beside a surface that has no working sidebar to dock it in. */
+  openArtboardView = (artboardId: string): void => {
+    this.#get().pushPortalView({ artboardId, type: PortalViewType.Artboard });
+  };
+
   openDocument = (documentId: string, agentDocumentId?: string): void => {
     this.#get().pushPortalView({ agentDocumentId, documentId, type: PortalViewType.Document });
   };

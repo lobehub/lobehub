@@ -1,0 +1,282 @@
+import type { BuiltinServerRuntimeOutput, SkillVersionOrigin } from '@lobechat/types';
+
+import {
+  AGENT_SKILL_ERROR_CODES,
+  type AgentSkillErrorCode,
+  type AgentSkillFile,
+  type AgentSkillListItem,
+  type AgentSkillTarget,
+  type AgentSkillVersionItem,
+  type AgentSkillWriteState,
+  type CreateSkillArgs,
+  type GetSkillArgs,
+  type GetSkillState,
+  type ListSkillsArgs,
+  type ListSkillsState,
+  type UpdateSkillArgs,
+} from '../types';
+
+/** A skill as the runtime lists it. */
+export type AgentSkillSummary = AgentSkillListItem;
+
+/** A skill read in full: its `SKILL.md` body, every file and the version history. */
+export interface AgentSkillDetail extends AgentSkillSummary {
+  body: string;
+  files: AgentSkillFile[];
+  versions: AgentSkillVersionItem[];
+}
+
+/** The skill after a write, at the version just published. */
+export interface AgentSkillWriteResult extends AgentSkillSummary {
+  /** Paths of the files beside `SKILL.md`. */
+  files: string[];
+}
+
+/**
+ * The skill registry, as the authoring APIs need it. Each method throws an error
+ * carrying a `code` from {@link AGENT_SKILL_ERROR_CODES} when the registry
+ * refuses the call.
+ */
+export interface SkillAuthoringService {
+  createSkill: (
+    params: CreateSkillArgs & { agentId: string; origin?: SkillVersionOrigin },
+  ) => Promise<AgentSkillWriteResult>;
+  getSkill: (params: AgentSkillTarget & { agentId: string }) => Promise<AgentSkillDetail>;
+  listSkills: (params: { agentId: string }) => Promise<AgentSkillSummary[]>;
+  updateSkill: (
+    params: UpdateSkillArgs & { agentId: string; origin?: SkillVersionOrigin },
+  ) => Promise<AgentSkillWriteResult>;
+}
+
+export interface SkillAuthoringContext {
+  agentId?: string | null;
+  operationId?: string | null;
+}
+
+const ERROR_HINTS: Record<AgentSkillErrorCode, string> = {
+  AGENT_NOT_FOUND: 'Skills can only be written for the agent of this conversation.',
+  FORBIDDEN:
+    "Only the agent's creator or a workspace owner can change its skills; tell the user instead of retrying.",
+  INVALID: 'Fix the arguments and call again.',
+  NAME_TAKEN:
+    'Read it with getSkill and change it with updateSkill instead of creating a near-duplicate, or pick a different name if it is really a different skill.',
+  NOT_FOUND: "Call listSkills to see this agent's skills.",
+  STALE:
+    'Call getSkill again, reapply your change on the latest body and files, and retry updateSkill with the new version as baseVersion.',
+};
+
+const resolveErrorCode = (error: unknown): AgentSkillErrorCode | undefined => {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' && (AGENT_SKILL_ERROR_CODES as readonly string[]).includes(code)
+    ? (code as AgentSkillErrorCode)
+    : undefined;
+};
+
+const escapeAttr = (value: string) =>
+  value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+
+const describeFiles = (files: string[]) =>
+  files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
+
+/**
+ * Runs the skills tool's authoring APIs (`listSkills` / `getSkill` /
+ * `createSkill` / `updateSkill`) on top of an injected skill registry.
+ *
+ * Use when:
+ * - A chat agent authors or edits its own skills (`SKILL.md` plus files).
+ *
+ * Expects:
+ * - The operation context provides the conversation's `agentId`.
+ *
+ * Returns:
+ * - Model-facing `content` and result-domain `state`; failures carry the
+ *   registry error code as `error.type` and a recovery hint in `content`.
+ */
+export class SkillAuthoringRuntime {
+  constructor(private service: SkillAuthoringService) {}
+
+  private resolveAgentId(context?: SkillAuthoringContext) {
+    return context?.agentId || undefined;
+  }
+
+  private origin(agentId: string, context?: SkillAuthoringContext): SkillVersionOrigin {
+    return {
+      agentId,
+      kind: 'agent',
+      ...(context?.operationId ? { operationId: context.operationId } : {}),
+    };
+  }
+
+  private noAgentResult(): BuiltinServerRuntimeOutput {
+    const message = 'Cannot manage skills without an agent: this conversation has no agent.';
+    return {
+      content: message,
+      error: { message, type: 'AGENT_NOT_FOUND' },
+      success: false,
+    };
+  }
+
+  private invalidResult(message: string): BuiltinServerRuntimeOutput {
+    return { content: message, error: { message, type: 'INVALID' }, success: false };
+  }
+
+  private errorResult(error: unknown): BuiltinServerRuntimeOutput {
+    const code = resolveErrorCode(error);
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      content: code ? `${message} ${ERROR_HINTS[code]}` : message,
+      error: { message, type: code ?? 'SkillRegistryError' },
+      success: false,
+    };
+  }
+
+  private hasTarget(target: AgentSkillTarget) {
+    return Boolean(target.id?.trim() || target.name?.trim());
+  }
+
+  listSkills = async (
+    _args: ListSkillsArgs | undefined,
+    context?: SkillAuthoringContext,
+  ): Promise<BuiltinServerRuntimeOutput> => {
+    const agentId = this.resolveAgentId(context);
+    if (!agentId) return this.noAgentResult();
+
+    try {
+      const skills = await this.service.listSkills({ agentId });
+      const state: ListSkillsState = {
+        skills: skills.map(({ description, id, name, version }) => ({
+          description,
+          id,
+          name,
+          version,
+        })),
+      };
+
+      if (skills.length === 0)
+        return {
+          content: 'This agent has no skills yet. Create one with createSkill.',
+          state,
+          success: true,
+        };
+
+      return {
+        content: [
+          `This agent has ${skills.length} skill${skills.length === 1 ? '' : 's'}:`,
+          ...skills.map(
+            (skill) => `- ${skill.name} (v${skill.version}, id: ${skill.id}): ${skill.description}`,
+          ),
+        ].join('\n'),
+        state,
+        success: true,
+      };
+    } catch (error) {
+      return this.errorResult(error);
+    }
+  };
+
+  getSkill = async (
+    args: GetSkillArgs,
+    context?: SkillAuthoringContext,
+  ): Promise<BuiltinServerRuntimeOutput> => {
+    const agentId = this.resolveAgentId(context);
+    if (!agentId) return this.noAgentResult();
+    if (!this.hasTarget(args ?? {})) return this.invalidResult('Pass the skill name or id.');
+
+    try {
+      const skill = await this.service.getSkill({ agentId, id: args.id, name: args.name });
+      const state: GetSkillState = {
+        files: skill.files.map((file) => file.path),
+        id: skill.id,
+        name: skill.name,
+        version: skill.version,
+        versions: skill.versions,
+      };
+
+      const lines = [
+        `<skill name="${escapeAttr(skill.name)}" id="${escapeAttr(skill.id)}" version="${skill.version}">`,
+        `<description>${skill.description}</description>`,
+        '<file path="SKILL.md">',
+        skill.body,
+        '</file>',
+        ...skill.files.flatMap((file) => [
+          `<file path="${escapeAttr(file.path)}">`,
+          file.content || '(empty or binary; not shown)',
+          '</file>',
+        ]),
+      ];
+      if (skill.versions.length > 0)
+        lines.push(
+          '<versions>',
+          ...skill.versions.map((item) => `v${item.version}${item.note ? `: ${item.note}` : ''}`),
+          '</versions>',
+        );
+      lines.push('</skill>', `To change it, call updateSkill with baseVersion ${skill.version}.`);
+
+      return { content: lines.join('\n'), state, success: true };
+    } catch (error) {
+      return this.errorResult(error);
+    }
+  };
+
+  createSkill = async (
+    args: CreateSkillArgs,
+    context?: SkillAuthoringContext,
+  ): Promise<BuiltinServerRuntimeOutput> => {
+    const agentId = this.resolveAgentId(context);
+    if (!agentId) return this.noAgentResult();
+
+    try {
+      const skill = await this.service.createSkill({
+        ...args,
+        agentId,
+        origin: this.origin(agentId, context),
+      });
+      const state: AgentSkillWriteState = {
+        files: skill.files,
+        id: skill.id,
+        name: skill.name,
+        version: skill.version,
+      };
+
+      return {
+        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.`,
+        state,
+        success: true,
+      };
+    } catch (error) {
+      return this.errorResult(error);
+    }
+  };
+
+  updateSkill = async (
+    args: UpdateSkillArgs,
+    context?: SkillAuthoringContext,
+  ): Promise<BuiltinServerRuntimeOutput> => {
+    const agentId = this.resolveAgentId(context);
+    if (!agentId) return this.noAgentResult();
+    if (!this.hasTarget(args ?? {}))
+      return this.invalidResult('Pass the name or id of the skill to update.');
+
+    try {
+      const skill = await this.service.updateSkill({
+        ...args,
+        agentId,
+        origin: this.origin(agentId, context),
+      });
+      const state: AgentSkillWriteState = {
+        files: skill.files,
+        id: skill.id,
+        name: skill.name,
+        version: skill.version,
+      };
+
+      return {
+        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.`,
+        state,
+        success: true,
+      };
+    } catch (error) {
+      return this.errorResult(error);
+    }
+  };
+}

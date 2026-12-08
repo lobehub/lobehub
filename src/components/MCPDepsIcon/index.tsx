@@ -19,6 +19,8 @@ import SiYarn from '@icons-pack/react-simple-icons/icons/SiYarn';
 import { cssVar, Icon, Tooltip } from '@lobehub/ui';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import Java from './Java';
 import PowerShell from './PowerShell';
 import Terminal from './Terminal';
@@ -55,7 +57,7 @@ const icons: any = {
   yarn: SiYarn,
 };
 
-const InstallationIcon = memo<{ size?: number; type: string }>(({ type, size = 20 }) => {
+const InstallationIcon = memo<{ size?: number; type: string }>(({ type, size = ICON_SIZE.xl }) => {
   const iconType = type.split(' ')[0];
   if (iconType === 'none') return;
   return (

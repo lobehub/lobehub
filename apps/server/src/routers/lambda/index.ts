@@ -2,12 +2,14 @@
  * This file contains the root router of Lobe Chat tRPC-backend
  */
 import { accountDeletionRouter } from '@/business/server/lambda-routers/accountDeletion';
+import { agentShareRouter } from '@/business/server/lambda-routers/agentShare';
 import { artifactShareRouter } from '@/business/server/lambda-routers/artifactShare';
 import { channelRouter } from '@/business/server/lambda-routers/channel';
 import { contactRouter } from '@/business/server/lambda-routers/contact';
 import { fileShareRouter } from '@/business/server/lambda-routers/fileShare';
 import { pageShareRouter } from '@/business/server/lambda-routers/pageShare';
 import { referralRouter } from '@/business/server/lambda-routers/referral';
+import { shareChatRouter } from '@/business/server/lambda-routers/shareChat';
 import { spendRouter } from '@/business/server/lambda-routers/spend';
 import { storageOverageRouter } from '@/business/server/lambda-routers/storageOverage';
 import { subscriptionRouter } from '@/business/server/lambda-routers/subscription';
@@ -41,8 +43,8 @@ import { agentLabelRouter } from './agentLabel';
 import { agentNotifyRouter } from './agentNotify';
 import { agentQuotaRouter } from './agentQuota';
 import { agentRunBoardRouter } from './agentRunBoard';
-import { agentShareRouter } from './agentShare';
 import { agentSignalRouter } from './agentSignal';
+import { agentSkillRegistryRouter } from './agentSkillRegistry';
 import { agentSkillsRouter } from './agentSkills';
 import { agentSteerQueueRouter } from './agentSteerQueue';
 import { agentTraceRouter } from './agentTrace';
@@ -116,7 +118,6 @@ import { searchRouter } from './search';
 import { sessionRouter } from './session';
 import { sessionGroupRouter } from './sessionGroup';
 import { shareRouter } from './share';
-import { shareChatRouter } from './shareChat';
 import { taskRouter } from './task';
 import { taskLabelRouter } from './taskLabel';
 import { threadRouter } from './thread';
@@ -151,6 +152,7 @@ export const lambdaRouter = router({
   agentEval: agentEvalRouter,
   agentEvalExternal: agentEvalExternalRouter,
   agentLabel: agentLabelRouter,
+  agentSkillRegistry: agentSkillRegistryRouter,
   agentSkills: agentSkillsRouter,
   environment: environmentRouter,
   favorite: favoriteRouter,

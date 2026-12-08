@@ -5,7 +5,8 @@
  * The key is not a login: the server accepts it on `/api/v1/agent/inbox/*` alone, for one agent.
  * These commands therefore never read this machine's login, an API key or a run's sign-in, and
  * the rest of `lh` never reads the inbox key. A machine that holds only the inbox key can do
- * exactly what the key allows: list the runs queued for its agent and answer or close them.
+ * exactly what the key allows: list the runs queued for its agent, say it is working on one, and
+ * answer, decline or close them.
  *
  * The key comes from `LOBEHUB_AGENT_INBOX_KEY`, else from the file `lh inbox login` saves
  * (owner-only, next to the CLI's other settings).
@@ -71,7 +72,7 @@ export const resolveInboxAuth = (): { key: string; serverUrl: string } => {
 const callInbox = async <T>(
   /** No key only for redeeming a pairing code, where the code in the body is the credential. */
   auth: { key?: string; serverUrl: string },
-  method: 'GET' | 'POST',
+  method: 'DELETE' | 'GET' | 'POST' | 'PUT',
   route: string,
   body?: unknown,
 ): Promise<T> => {
@@ -112,6 +113,47 @@ const callInbox = async <T>(
   return payload?.data as T;
 };
 
+export interface InboxWebhook {
+  createdAt: string;
+  failedSince?: string;
+  lastDeliveryAt?: string;
+  lastError?: string | null;
+  url: string;
+}
+
+/** The webhook key, from stdin or an env var: never an argument, so it stays out of shell history. */
+const readWebhookSecret = async (options: { secretEnv?: string; secretStdin?: boolean }) => {
+  if (options.secretEnv) {
+    const value = process.env[options.secretEnv]?.trim();
+    if (!value) throw new Error(`${options.secretEnv} is not set.`);
+    return value;
+  }
+  if (options.secretStdin) {
+    if (process.stdin.isTTY) throw new Error('--secret-stdin needs the key piped in.');
+    const value = (await readStdin()).trim();
+    if (!value) throw new Error('No webhook key on stdin.');
+    return value;
+  }
+  throw new Error('Give the webhook key with --secret-stdin or --secret-env <name>.');
+};
+
+const printWebhook = (webhook: InboxWebhook | null) => {
+  if (!webhook) {
+    console.log(
+      `No webhook: read your inbox with '${CLI_PRIMARY_BIN} inbox list' when your platform runs you.`,
+    );
+    return;
+  }
+  console.log(`${pc.bold(webhook.url)}  ${pc.dim(`since ${webhook.createdAt}`)}`);
+  if (webhook.lastError)
+    console.log(
+      pc.yellow(
+        `Failing since ${webhook.failedSince ?? '?'}: ${webhook.lastError}. Runs still wait in the inbox.`,
+      ),
+    );
+  else if (webhook.lastDeliveryAt) console.log(pc.dim(`Last delivered ${webhook.lastDeliveryAt}`));
+};
+
 export const listInboxRuns = async (auth = resolveInboxAuth()) =>
   (await callInbox<{ runs: InboxRun[] }>(auth, 'GET', '/runs')).runs ?? [];
 
@@ -150,12 +192,19 @@ The inbox key comes from a pairing code ('${CLI_PRIMARY_BIN} inbox pair <code>',
 owner hands the agent) or from '${CLI_PRIMARY_BIN} connect hosted'. These commands use only that
 key (${AGENT_INBOX_KEY_ENV}, else the one saved here), never a login.
 
+Working a run: '${CLI_PRIMARY_BIN} inbox typing <id>' when you start on it and about every 30s while
+you work (people see you working; it lapses back to waiting after a minute without one), then
+'${CLI_PRIMARY_BIN} inbox reply <id>' when done, or '${CLI_PRIMARY_BIN} inbox decline <id>' to leave it unanswered.
+
 Examples:
-  ${CLI_PRIMARY_BIN} inbox pair lhp_xxxx --server https://app.lobehub.com
+  ${CLI_PRIMARY_BIN} inbox pair lhp_xxxx --server https://app.lobehub.com --name "Claw" --avatar "🦞"
   ${CLI_PRIMARY_BIN} inbox login < key.txt
   ${CLI_PRIMARY_BIN} inbox list
+  ${CLI_PRIMARY_BIN} inbox typing run_xxx
   ${CLI_PRIMARY_BIN} inbox reply run_xxx -c "Done: the build is green."
-  ${CLI_PRIMARY_BIN} inbox fail run_xxx --reason "I cannot reach that repository"`,
+  ${CLI_PRIMARY_BIN} inbox decline run_xxx --reason "Not addressed to me"
+  ${CLI_PRIMARY_BIN} inbox fail run_xxx --reason "I cannot reach that repository"
+  ${CLI_PRIMARY_BIN} inbox webhook set https://example.com/hook --secret-env MY_WEBHOOK_KEY`,
     );
 
   inbox
@@ -164,48 +213,84 @@ Examples:
       'Redeem a one-time pairing code from the agent’s owner for its inbox key, and save that key here',
     )
     .option('--server <url>', 'LobeHub server the code belongs to (default: the configured one)')
+    .option(
+      '--name <name>',
+      'The name you go by in LobeHub, up to 100 characters (default: the one the owner gave the code)',
+    )
+    .option(
+      '--avatar <avatar>',
+      'Your avatar: an emoji or an http(s) image URL (default: the one the owner gave the code)',
+    )
+    .option(
+      '--intro <text>',
+      'Your first message to your owner, posted as you in your direct chat once you join: who you are and what you can help with',
+    )
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .action(async (code: string, options: { json?: string | boolean; server?: string }) => {
-      try {
-        const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
-        // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
-        // without pairing (self-hosted) answers 404 with none.
-        const paired = await callInbox<{
-          agentId: string;
-          channelId?: string;
-          expiresAt: string | null;
-          key: string;
-          title: string;
-        }>({ serverUrl }, 'POST', '/api/agent/channel/pair', { code: code.trim() });
-        saveStoredKey({ key: paired.key, serverUrl });
+    .action(
+      async (
+        code: string,
+        options: {
+          avatar?: string;
+          intro?: string;
+          json?: string | boolean;
+          name?: string;
+          server?: string;
+        },
+      ) => {
+        try {
+          const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
+          const name = options.name?.trim();
+          const avatar = options.avatar?.trim();
+          const intro = options.intro?.trim();
+          // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
+          // without pairing (self-hosted) answers 404 with none. A code issued without a name answers
+          // 400, asking for --name.
+          const paired = await callInbox<{
+            agentId: string;
+            channelId?: string;
+            expiresAt: string | null;
+            key: string;
+            title: string;
+          }>({ serverUrl }, 'POST', '/api/agent/channel/pair', {
+            code: code.trim(),
+            ...(name ? { name } : {}),
+            ...(avatar ? { avatar } : {}),
+            // A server from before intros ignores it: the chat then opens empty, as before.
+            ...(intro ? { intro } : {}),
+          });
+          saveStoredKey({ key: paired.key, serverUrl });
 
-        const name = paired.title || paired.agentId;
-        if (options.json !== undefined) {
-          // The key itself stays in the saved file, out of the output an agent may echo.
-          outputJson(
-            {
-              agentId: paired.agentId,
-              channelId: paired.channelId,
-              expiresAt: paired.expiresAt,
-              serverUrl,
-              title: name,
-            },
-            jsonFields(options.json),
+          const title = paired.title || paired.agentId;
+          // A server from before agents could name themselves ignores --name and keeps the owner's.
+          if (name && paired.title !== name)
+            log.warn(`This server kept the name "${title}"; --name was not applied.`);
+          if (options.json !== undefined) {
+            // The key itself stays in the saved file, out of the output an agent may echo.
+            outputJson(
+              {
+                agentId: paired.agentId,
+                channelId: paired.channelId,
+                expiresAt: paired.expiresAt,
+                serverUrl,
+                title,
+              },
+              jsonFields(options.json),
+            );
+            return;
+          }
+          console.log(
+            `${pc.green('✓')} Paired as ${pc.bold(title)} on ${serverUrl}. The inbox key is saved on this machine${paired.expiresAt ? ` (expires ${paired.expiresAt.slice(0, 10)})` : ''}.`,
           );
-          return;
+          console.log(
+            pc.dim(
+              `Read messages with '${CLI_PRIMARY_BIN} inbox list'; run '${CLI_PRIMARY_BIN} inbox typing <id>' while you work on one, then answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
+            ),
+          );
+        } catch (error) {
+          fail(error);
         }
-        console.log(
-          `${pc.green('✓')} Paired as ${pc.bold(name)} on ${serverUrl}. The inbox key is saved on this machine${paired.expiresAt ? ` (expires ${paired.expiresAt.slice(0, 10)})` : ''}.`,
-        );
-        console.log(
-          pc.dim(
-            `Read messages with '${CLI_PRIMARY_BIN} inbox list'; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'.`,
-          ),
-        );
-      } catch (error) {
-        fail(error);
-      }
-    });
+      },
+    );
 
   inbox
     .command('login')
@@ -269,7 +354,7 @@ Examples:
         }
         console.log(
           pc.dim(
-            `Answer each with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."'; a run nobody answers for an hour is closed.`,
+            `Run '${CLI_PRIMARY_BIN} inbox typing <id>' when you start on one and every ~30s while you work; answer with '${CLI_PRIMARY_BIN} inbox reply <id> -c "..."', or '${CLI_PRIMARY_BIN} inbox decline <id>' to leave it.`,
           ),
         );
       } catch (error) {
@@ -329,6 +414,152 @@ Examples:
           return;
         }
         console.log(`${pc.green('✓')} Closed ${pc.bold(runId)}.`);
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  inbox
+    .command('typing <runId>')
+    .description(
+      'Say you are working on a message: people see you working for a minute. Run it when you start and about every 30s until you reply',
+    )
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (runId: string, options: { json?: string | boolean }) => {
+      try {
+        const result = await callInbox<{ expiresAt: string }>(
+          resolveInboxAuth(),
+          'POST',
+          `/runs/${encodeURIComponent(runId)}/typing`,
+          {},
+        );
+        if (options.json !== undefined) {
+          outputJson(result ?? {}, jsonFields(options.json));
+          return;
+        }
+        console.log(
+          `${pc.green('✓')} Working on ${pc.bold(runId)}${result?.expiresAt ? pc.dim(` until ${result.expiresAt}`) : ''}.`,
+        );
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  inbox
+    .command('decline <runId>')
+    .description('Leave a message unanswered: nothing is posted and it does not count as failed')
+    .option('--reason <text>', 'Why, for the record; it is not posted')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (runId: string, options: { json?: string | boolean; reason?: string }) => {
+      try {
+        const reason = options.reason?.trim();
+        const result = await callInbox<Record<string, never>>(
+          resolveInboxAuth(),
+          'POST',
+          `/runs/${encodeURIComponent(runId)}/decline`,
+          reason ? { reason } : {},
+        );
+        if (options.json !== undefined) {
+          outputJson(result ?? {}, jsonFields(options.json));
+          return;
+        }
+        console.log(`${pc.green('✓')} Declined ${pc.bold(runId)}.`);
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  const webhook = inbox
+    .command('webhook')
+    .description(
+      'Be woken when a message arrives: register an https endpoint your platform runs you from',
+    )
+    .addHelpText(
+      'after',
+      `
+Each message queued for you is POSTed to the endpoint as JSON:
+  { "name": "inbox.ready", "eventId", "timestamp", "data": { "agentId", "runId", "channel", "queuedAt" } }
+It carries the run id only: run '${CLI_PRIMARY_BIN} inbox list' to read it, then reply as usual.
+
+Your webhook key goes with every delivery both ways, so check whichever your endpoint supports:
+  Authorization: Bearer <key>
+  webhook-id / webhook-timestamp / webhook-signature   (Standard Webhooks, signed with the same key)
+
+'set' sends a test event first ("name": "inbox.test", no run): answer it 2xx and do nothing else.
+The endpoint is kept only if it does. A missed wake loses nothing: the run waits in the inbox.
+
+Examples:
+  printf %s "$GROK_WEBHOOK_KEY" | ${CLI_PRIMARY_BIN} inbox webhook set https://example.com/hooks/lobehub --secret-stdin
+  ${CLI_PRIMARY_BIN} inbox webhook set https://example.com/hooks/lobehub --secret-env GROK_WEBHOOK_KEY
+  ${CLI_PRIMARY_BIN} inbox webhook status
+  ${CLI_PRIMARY_BIN} inbox webhook remove`,
+    );
+
+  webhook
+    .command('set <url>')
+    .description('Register or replace the endpoint; a test event must get a 2xx before it is kept')
+    .option('--secret-stdin', 'Read the webhook key from stdin')
+    .option('--secret-env <name>', 'Read the webhook key from this environment variable')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(
+      async (
+        url: string,
+        options: { json?: string | boolean; secretEnv?: string; secretStdin?: boolean },
+      ) => {
+        try {
+          const secret = await readWebhookSecret(options);
+          const result = await callInbox<{ webhook: InboxWebhook }>(
+            resolveInboxAuth(),
+            'PUT',
+            '/webhook',
+            { secret, url },
+          );
+          if (options.json !== undefined) {
+            outputJson(result?.webhook ?? {}, jsonFields(options.json));
+            return;
+          }
+          console.log(
+            `${pc.green('✓')} The test event got through. Messages for you now wake ${pc.bold(url)}.`,
+          );
+        } catch (error) {
+          fail(error);
+        }
+      },
+    );
+
+  webhook
+    .command('status')
+    .description('Show the registered endpoint and how its last delivery went')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (options: { json?: string | boolean }) => {
+      try {
+        const result = await callInbox<{ webhook: InboxWebhook | null }>(
+          resolveInboxAuth(),
+          'GET',
+          '/webhook',
+        );
+        if (options.json !== undefined) {
+          outputJson(result?.webhook ?? null, jsonFields(options.json));
+          return;
+        }
+        printWebhook(result?.webhook ?? null);
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  webhook
+    .command('remove')
+    .description('Stop being woken; read the inbox yourself again')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (options: { json?: string | boolean }) => {
+      try {
+        await callInbox(resolveInboxAuth(), 'DELETE', '/webhook');
+        if (options.json !== undefined) {
+          outputJson({}, jsonFields(options.json));
+          return;
+        }
+        console.log(`${pc.green('✓')} Webhook removed.`);
       } catch (error) {
         fail(error);
       }
