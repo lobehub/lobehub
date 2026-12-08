@@ -12,7 +12,6 @@ import type {
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
-import type { ChannelReplyError } from './channelReplyError';
 import type { ChannelMessageVoice } from './channelVoice';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import type { UIChatMessage } from './message/ui/chat';
@@ -161,12 +160,25 @@ export type ChannelMemberGrantMetadata = Record<string, unknown>;
 /** Free-form Thread state that does not need its own column. */
 export type ChannelThreadMetadata = Record<string, unknown>;
 
+/**
+ * The card an Agent's message carries in its reply slot after the reply failed. Its full shape
+ * (failure kinds, actions, the classified error) belongs to the deployment that writes it, so it
+ * can grow without a release of these types; they name only what every reader keys on.
+ */
+export interface ChannelReplyErrorRef {
+  /** The failed job; its retry and resume take this id. */
+  jobId: string;
+  /** One sentence explaining what happened. */
+  summary: string;
+}
+
 /** Free-form public message state that does not need its own column. */
 export type ChannelMessageMetadata = Record<string, unknown> & {
-  /** Present while an Agent's reply slot shows why its reply failed; see {@link ChannelReplyError}. */
-  replyError?: ChannelReplyError;
+  /** Present while an Agent's reply slot shows why its reply failed. */
+  replyError?: ChannelReplyErrorRef;
 };
 
+/** @deprecated The card's full shape lives with the deployment that writes it; it leaves here next. */
 export * from './channelReplyError';
 
 /**
@@ -796,7 +808,7 @@ export interface ChannelPublicMessage {
   receipt?: ChannelPublicMessageReceipt | null;
   recipientMemberIds: string[];
   /** Set while this Agent message is the card of a failed reply; null otherwise. */
-  replyError?: ChannelReplyError | null;
+  replyError?: ChannelReplyErrorRef | null;
   /** Bounded public quote, including when its original is outside the loaded page. */
   replyTo?: Pick<
     ChannelPublicMessage,
