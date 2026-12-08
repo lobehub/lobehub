@@ -447,6 +447,7 @@ export const callLlm =
         const cache = resolveCompressionCacheSignal({
           messages: llmPayload.messages,
           model,
+          pendingAssistantId: assistantMessage.id,
           provider,
         });
         // A warm compression rebuilds this exact request and summarizes on top of

@@ -123,4 +123,27 @@ describe('resolveCompressionCacheSignal', () => {
       }).warm,
     ).toBe(true);
   });
+
+  it('ignores the placeholder created for the interrupted request', () => {
+    // A new turn crossing the threshold on its first call: the turn's own empty
+    // assistant row is seconds old but no request has filled it yet.
+    const messages = [
+      {
+        id: 'previous',
+        metadata: { promptCache: { requestStartedAt: NOW - 360_000, ttlSeconds: 300 } },
+        role: 'assistant',
+      },
+      { id: 'u-new', role: 'user' },
+      { createdAt: NOW - 1000, id: 'placeholder', role: 'assistant' },
+    ];
+
+    expect(
+      resolveCompressionCacheSignal({
+        messages,
+        now: NOW,
+        pendingAssistantId: 'placeholder',
+        provider: 'anthropic',
+      }),
+    ).toEqual({ gapMs: 360_000, ttlMs: 300_000, warm: false });
+  });
 });

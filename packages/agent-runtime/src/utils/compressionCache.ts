@@ -5,6 +5,7 @@ import type { CompressionCacheSignal } from '../types';
 
 interface CacheTimingMessage {
   createdAt?: unknown;
+  id?: string;
   metadata?: { promptCache?: MessagePromptCache } | null;
   model?: string | null;
   provider?: string | null;
@@ -43,20 +44,29 @@ const toEpochMs = (value: unknown): number | undefined => {
  * errs toward cold. No assistant turn means nothing was cached yet, and a turn
  * answered by another model or provider cached a prefix this request cannot
  * read, so both are cold.
+ *
+ * `pendingAssistantId` is the row the interrupted request would have filled. It
+ * is created (or seeded) for this call, so its time is not a past request.
  */
 export const resolveCompressionCacheSignal = ({
   messages,
   model,
   now = Date.now(),
+  pendingAssistantId,
   provider,
 }: {
   messages: readonly CacheTimingMessage[];
   model?: string;
   now?: number;
+  pendingAssistantId?: string;
   provider?: string;
 }): CompressionCacheSignal => {
   const fallbackTtlMs = cacheEconomicsForProvider(provider).ttlMs;
-  const lastAssistant = messages.findLast((message) => REQUEST_ROLES.has(message?.role ?? ''));
+  const lastAssistant = messages.findLast(
+    (message) =>
+      REQUEST_ROLES.has(message?.role ?? '') &&
+      (!pendingAssistantId || message.id !== pendingAssistantId),
+  );
   if (!lastAssistant) return { ttlMs: fallbackTtlMs, warm: false };
 
   const switchedModel =
