@@ -77,8 +77,12 @@ const toResult = (request: ConditionalGetRequest, reply: unknown): ConditionalGe
   return { hash: hashRedisValue(value), status: 'changed', value };
 };
 
-/** Redis answered and refused the script, as opposed to a timeout or a lost connection. */
-const isScriptRejection = (error: unknown) => error instanceof Error && error.name === 'ReplyError';
+/**
+ * Redis answered and refused the command (a `ReplyError`, such as a script error or WRONGTYPE),
+ * as opposed to a timeout or a lost connection: Redis itself is reachable.
+ */
+export const isRedisReplyError = (error: unknown) =>
+  error instanceof Error && error.name === 'ReplyError';
 
 /**
  * Reads string keys without re-downloading the values the caller already holds: Redis compares
@@ -108,7 +112,7 @@ export const getManyIfChanged = async (
       ...requests.map((request) => request.knownHash ?? ''),
     )) as unknown[];
   } catch (error) {
-    if (!isScriptRejection(error)) throw error;
+    if (!isRedisReplyError(error)) throw error;
     console.warn('[redis] conditional read script failed; using MGET:', error);
     const values = await client.mget(...keys);
     if (options.expireSeconds !== undefined) {

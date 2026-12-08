@@ -146,6 +146,9 @@ export const contextReplay = {
             ids.map((id) => keyOf(userId, id)),
           ),
         );
+        // Redis holds these keys again, so an outage copy of them is no longer the only one and
+        // must not outlive the confirmed copy in a later outage.
+        for (const key of values.keys()) fallback.delete(key);
         const snapshots = Object.fromEntries(
           ids.flatMap((id) => {
             const value = values.get(keyOf(userId, id));
