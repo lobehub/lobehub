@@ -374,6 +374,21 @@ describe('redisService.contextReplay', () => {
     warn.mockRestore();
   });
 
+  it('drops an outage copy once a commit finds the snapshot another worker kept', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redis.set.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'outage copy'));
+    seed('user-1', snapshot('msg-1', 'kept'));
+
+    const committed = await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'retry'));
+    failReads();
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(committed.changes[0].messages[0].content).toBe('kept');
+    expect(snapshots['msg-1']).toBeUndefined();
+    warn.mockRestore();
+  });
+
   it('retries a failed commit once so other instances can read it', async () => {
     redis.set.mockRejectedValueOnce(new Error('connection reset'));
 

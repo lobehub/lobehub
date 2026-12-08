@@ -115,9 +115,10 @@ export const contextReplay = {
           confirmed.remember(key, value, writtenAt);
           return committed;
         }
-        // Another worker wrote it, and any copy held here may predate it; the next read
-        // downloads and confirms the stored one.
+        // Another worker wrote it, and any copy held here, including one committed during an
+        // earlier outage, may differ from it; the next read downloads and confirms the stored one.
         confirmed.forget(key);
+        fallback.delete(key);
         const existing = parse(await redis.get(key));
         if (existing) return existing;
         await redis.set(key, value, { ex: CONTEXT_REPLAY_TTL_SECONDS });
