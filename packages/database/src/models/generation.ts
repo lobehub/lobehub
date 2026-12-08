@@ -10,7 +10,7 @@ import type {
 } from '@lobechat/types';
 import { FileSource } from '@lobechat/types';
 import debug from 'debug';
-import { and, count, desc, eq, exists, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, exists, inArray, isNull } from 'drizzle-orm';
 
 import { FileService } from '@/server/services/file';
 
@@ -101,18 +101,28 @@ export class GenerationModel {
       userId: this.userId,
     });
 
-    // `type` / `visibility` mirror the owning topic; fill whatever the caller left out
-    let { type, visibility } = value;
-    if (type === undefined || visibility === undefined) {
-      const [topic] = await this.db
-        .select({ type: generationTopics.type, visibility: generationTopics.visibility })
-        .from(generationBatches)
-        .innerJoin(generationTopics, eq(generationTopics.id, generationBatches.generationTopicId))
-        .where(eq(generationBatches.id, value.generationBatchId))
-        .limit(1);
-      type ??= topic?.type as GenerationTopicType | undefined;
-      visibility ??= topic?.visibility;
-    }
+    // `type` / `visibility` mirror the owning topic; the batch must be one this caller can reach
+    const [topic] = await this.db
+      .select({ type: generationTopics.type, visibility: generationTopics.visibility })
+      .from(generationBatches)
+      .innerJoin(generationTopics, eq(generationTopics.id, generationBatches.generationTopicId))
+      .where(
+        and(
+          eq(generationBatches.id, value.generationBatchId),
+          buildWorkspaceWhere(
+            { userId: this.userId, workspaceId: this.workspaceId },
+            generationBatches,
+          ),
+          buildWorkspaceWhere(
+            { userId: this.userId, workspaceId: this.workspaceId },
+            generationTopics,
+          ),
+        ),
+      )
+      .limit(1);
+    if (!topic) throw new Error('Generation batch not found');
+    const type = value.type ?? (topic.type as GenerationTopicType);
+    const visibility = value.visibility ?? topic.visibility;
 
     const [result] = await this.db
       .insert(generations)
@@ -126,6 +136,31 @@ export class GenerationModel {
 
     log('Generation created successfully: %s', result.id);
     return result;
+  }
+
+  /**
+   * Point every generation of a topic at the topic's new `visibility` (generations mirror it so
+   * per-space counts need no join). Called by `GenerationTopicRepo` in the same transaction that
+   * flips the topic.
+   */
+  async syncVisibilityByTopic(topicId: string, visibility: 'private' | 'public'): Promise<void> {
+    await this.db
+      .update(generations)
+      .set({ visibility })
+      .where(
+        and(
+          this.workspaceId
+            ? eq(generations.workspaceId, this.workspaceId)
+            : isNull(generations.workspaceId),
+          inArray(
+            generations.generationBatchId,
+            this.db
+              .select({ id: generationBatches.id })
+              .from(generationBatches)
+              .where(eq(generationBatches.generationTopicId, topicId)),
+          ),
+        ),
+      );
   }
 
   async findById(id: string): Promise<GenerationItem | undefined> {

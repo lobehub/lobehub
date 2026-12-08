@@ -6,6 +6,7 @@ import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceA
 import { serverDBEnv } from '@/config/db';
 import { GenerationTopicModel } from '@/database/models/generationTopic';
 import { GenerationDeletionRepo } from '@/database/repositories/generationDeletion';
+import { GenerationTopicRepo } from '@/database/repositories/generationTopic';
 import { type GenerationTopicItem } from '@/database/schemas/generation';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -24,6 +25,7 @@ const generationTopicProcedure = wsCompatProcedure.use(serverDatabase).use(async
       generationDeletionRepo: new GenerationDeletionRepo(ctx.serverDB, ctx.userId, wsId),
       generationService: new GenerationService(ctx.serverDB, ctx.userId, wsId),
       generationTopicModel: new GenerationTopicModel(ctx.serverDB, ctx.userId, wsId),
+      generationTopicRepo: new GenerationTopicRepo(ctx.serverDB, ctx.userId, wsId),
     },
   });
 });
@@ -185,7 +187,7 @@ export const generationTopicRouter = router({
 
       if (topic.visibility === input.visibility) return { success: true };
 
-      await ctx.generationTopicModel.setVisibility(input.id, input.visibility);
+      await ctx.generationTopicRepo.setVisibility(input.id, input.visibility);
       return { success: true };
     }),
 });
