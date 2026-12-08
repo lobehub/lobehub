@@ -22,6 +22,7 @@ import { isMacOS } from '@/utils/platform';
 
 import { NavPanelDensityContext } from '../density';
 import { useNavPanelSizeChangeHandler } from '../hooks/useNavPanel';
+import { useShowLeftPanel } from '../useShowLeftPanel';
 import { BACK_BUTTON_ID } from './BackButton';
 
 const draggableStyles = createStaticStyles(({ css, cssVar }) => ({
@@ -117,11 +118,11 @@ const classNames = {
 const hiddenLayerStyle = { display: 'none' };
 
 export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, homeContent }) => {
-  const [expand, togglePanel, isStatusInit] = useGlobalStore((s) => [
-    systemStatusSelectors.showLeftPanel(s),
+  const [togglePanel, isStatusInit] = useGlobalStore((s) => [
     s.toggleLeftPanel,
     systemStatusSelectors.isStatusInit(s),
   ]);
+  const expand = useShowLeftPanel();
   const handleSizeChange = useNavPanelSizeChangeHandler();
   const interfaceDensity = useInterfaceDensity();
 

@@ -1,3 +1,9 @@
+/**
+ * Nav key for a route that takes the whole window: the nav panel collapses
+ * there without touching the user's saved sidebar preference.
+ */
+export const FULLSCREEN_NAV_KEY = 'fullscreen';
+
 export const resolveNavPanelKey = (
   pathname: string,
   activeWorkspaceSlug: string | null,
@@ -13,6 +19,11 @@ export const resolveNavPanelKey = (
   }
 
   switch (rootSegment) {
+    // An artboard's own page is a canvas: it takes the whole window.
+    case 'artboards': {
+      return childSegment ? FULLSCREEN_NAV_KEY : 'home';
+    }
+
     case 'agent': {
       return grandchildSegment === 'docs' ? 'agent-docs' : 'agent';
     }
