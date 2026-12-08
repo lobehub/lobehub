@@ -192,6 +192,14 @@ export default {
   'document_mentioned_title': 'You were mentioned in a document',
   'document_liked': '{{actorLabel}} liked your document "{{documentTitle}}".',
   'document_liked_title': 'Someone liked your document',
+  'subscription_cancelled':
+    'Your {{plan}} subscription has ended and your account is now on the Free plan. You can subscribe again anytime from the plans page.',
+  'subscription_cancelled_action': 'View plans',
+  'subscription_cancelled_payment_failed':
+    "We couldn't charge your payment method for your {{plan}} renewal, so the subscription was cancelled and your account is now on the Free plan. Subscribe again with another payment method to get your benefits back.",
+  'subscription_cancelled_payment_failed_action': 'View plans',
+  'subscription_cancelled_payment_failed_title': 'Your {{plan}} subscription was cancelled',
+  'subscription_cancelled_title': 'Your {{plan}} subscription has ended',
   'subscription_one_time_expired_action': 'Renew {{plan}}',
   'subscription_one_time_expired_detail':
     'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} to get your benefits back, including its monthly cloud machine runtime.',
