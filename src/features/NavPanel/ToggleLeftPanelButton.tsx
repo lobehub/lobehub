@@ -16,6 +16,7 @@ import { useHeaderActionSize } from '@/styles/density';
 import { isMacOS } from '@/utils/platform';
 
 import { useCloseMobileNavDrawer } from './MobileDrawerContext';
+import { useIsFullscreenRoute } from './useShowLeftPanel';
 
 export const TOGGLE_BUTTON_ID = 'toggle_left_panel_button';
 
@@ -51,10 +52,13 @@ const ToggleLeftPanelButton = memo<ToggleLeftPanelButtonProps>(
     ]);
     const hotkey = useUserStore(settingsSelectors.getHotkeyById(HotkeyEnum.ToggleLeftPanel));
     const closeMobileDrawer = useCloseMobileNavDrawer();
+    const isFullscreenRoute = useIsFullscreenRoute();
 
     const { t } = useTranslation(['chat', 'hotkey']);
 
     if (isMacDesktop && !forceVisible) return null;
+    // A full screen route has no panel to toggle.
+    if (isFullscreenRoute && !closeMobileDrawer) return null;
 
     // Inside the mobile nav drawer there is no left panel to toggle: the
     // sidebar is the drawer, so the collapse button closes it.
