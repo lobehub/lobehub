@@ -5,7 +5,7 @@ import {
   computerUsePrompt,
   lobeHubIdentityPrompt,
   remoteViewerFilePrompt,
-  shareVisitorWorkPrompt,
+  shareVisitorContextPrompt,
 } from './lobeHubSystemPrompt';
 
 describe('buildHeterogeneousSystemPrompt', () => {
@@ -14,17 +14,6 @@ describe('buildHeterogeneousSystemPrompt', () => {
       buildHeterogeneousSystemPrompt('claude-code', { systemRole: '  Answer in Chinese.\n' }),
     ).toBe(
       `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\nAnswer in Chinese.`,
-    );
-  });
-
-  it('adds the Work rule for a share visitor, before the core instruction', () => {
-    expect(
-      buildHeterogeneousSystemPrompt('claude-code', {
-        shareVisitor: true,
-        systemRole: 'Answer in Chinese.',
-      }),
-    ).toBe(
-      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${shareVisitorWorkPrompt}\n\nAnswer in Chinese.`,
     );
   });
 
@@ -55,8 +44,13 @@ describe('buildHeterogeneousSystemPrompt', () => {
   });
 
   it('sends nothing to an agent that runs on its own system prompt alone', () => {
-    expect(
-      buildHeterogeneousSystemPrompt('codex', { shareVisitor: true, systemRole: 'Answer.' }),
-    ).toBeUndefined();
+    expect(buildHeterogeneousSystemPrompt('codex', { systemRole: 'Answer.' })).toBeUndefined();
+  });
+});
+
+describe('shareVisitorContextPrompt', () => {
+  it('says the writer is a visitor, not the owner, and how to deliver files', () => {
+    expect(shareVisitorContextPrompt).toContain('not the owner of this machine');
+    expect(shareVisitorContextPrompt).toContain('lh work create --file <path>');
   });
 });

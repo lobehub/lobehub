@@ -15,4 +15,10 @@ describe('dispatchedModeSpawnOptions', () => {
     expect(dispatchedModeSpawnOptions('claude-code', resolved)).toEqual(resolved);
     expect(dispatchedModeSpawnOptions('codex', resolved)).toEqual({});
   });
+
+  it('denies permission requests for Claude Code only', () => {
+    const resolved = { denyToolPermissions: true };
+    expect(dispatchedModeSpawnOptions('claude-code', resolved)).toEqual(resolved);
+    expect(dispatchedModeSpawnOptions('codex', resolved)).toEqual({});
+  });
 });

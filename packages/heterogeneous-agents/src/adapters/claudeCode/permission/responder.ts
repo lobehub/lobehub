@@ -10,6 +10,9 @@ import {
 import { resolveClaudeCodePermissionMode } from './args';
 import {
   buildClaudeCodePermissionIntervention,
+  CLAUDE_CODE_PERMISSION_NOTE_KEY,
+  CLAUDE_CODE_PERMISSION_OPTION,
+  type ClaudeCodePermissionInterventionArgs,
   type ClaudeCodePermissionRequest,
   type ClaudeCodePermissionResult,
   claudeCodePermissionToolCallId,
@@ -32,6 +35,35 @@ export const askThroughBridge =
   (bridge: AskUserBridge): ClaudeCodePermissionAsk =>
   (intervention) =>
     bridge.pending(intervention, { timeoutMs: Number.POSITIVE_INFINITY });
+
+/**
+ * The reason a run nobody may approve for gives Claude Code with each denial.
+ * Claude Code reads a denial that carries a note as "carry on another way"
+ * (see `resolveClaudeCodePermissionDecision`), where a bare one stops the turn.
+ */
+export const UNATTENDED_PERMISSION_DENIAL_NOTE =
+  'this run serves a visitor of a shared agent, and nobody can approve actions on this machine for them. Do it another way that needs no approval, or tell the visitor what you could not do.';
+
+/**
+ * Deny every tool permission request with {@link UNATTENDED_PERMISSION_DENIAL_NOTE}
+ * instead of raising a card. A share visitor's run executes on the agent
+ * owner's machine, so a visitor must not approve actions there, and the owner
+ * is not watching: a card would hold the run until someone stopped it. Plan
+ * mode switches still go to `ask`: they act on nothing outside the session.
+ */
+export const denyToolPermissions =
+  (ask: ClaudeCodePermissionAsk): ClaudeCodePermissionAsk =>
+  async (intervention) => {
+    const kind = (intervention.arguments as Partial<ClaudeCodePermissionInterventionArgs>)
+      ?.claudeCodePermission?.kind;
+    if (kind !== 'tool') return ask(intervention);
+    return {
+      result: {
+        decision: CLAUDE_CODE_PERMISSION_OPTION.deny,
+        [CLAUDE_CODE_PERMISSION_NOTE_KEY]: UNATTENDED_PERMISSION_DENIAL_NOTE,
+      },
+    };
+  };
 
 /**
  * Answer one permission request: raise its card, wait, and turn the answer into

@@ -18,6 +18,7 @@ import {
 import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
+  denyToolPermissions,
   isRunningAsRoot,
   PermissionModeReporter,
   resolveClaudeCodePermissionMode,
@@ -72,6 +73,12 @@ export interface SpawnAgentOptions {
   commandVersion?: string;
   /** Working directory for the spawned child. Defaults to `process.cwd()`. */
   cwd?: string;
+  /**
+   * (Claude Code, with `permissionMode` prompts) Deny every tool permission
+   * request with a reason instead of raising a card: nobody may approve for
+   * the run, as in a share visitor's run on the agent owner's machine.
+   */
+  denyToolPermissions?: boolean;
   /** Create a dedicated Unix process group. Disable beneath a detached wrapper. */
   detached?: boolean;
   /** Extra environment variables merged on top of `process.env`. */
@@ -567,8 +574,9 @@ const spawnCliAgent = async (
   if (claudeLive && permissionMode && permissionPrompts && options.askUserBridge) {
     const bridge = options.askUserBridge;
     const isRoot = isRunningAsRoot();
+    const ask = askThroughBridge(bridge);
     attachClaudeCodePermissionResponder(claudeLive, {
-      ask: askThroughBridge(bridge),
+      ask: options.denyToolPermissions ? denyToolPermissions(ask) : ask,
       cancel: (toolCallId) => bridge.cancel(toolCallId, 'session_ended'),
       isRoot,
     });
