@@ -118,6 +118,20 @@ describe('pushArtboardDir', () => {
     expect(result.deleted).toEqual(['old.html']);
   });
 
+  it('keeps the screenshots made from the pages when pruning', async () => {
+    put('index.html', '<p>hi</p>');
+    const { api, writeFiles } = client([
+      { contentType: 'text/html', hash: md5('<p>hi</p>'), path: 'index.html', size: 9 },
+      { contentType: 'image/webp', hash: 's', path: '.snapshots/index.html.390.webp', size: 1 },
+      { contentType: 'text/html', hash: 'x', path: 'old.html', size: 1 },
+    ]);
+
+    const result = await pushArtboardDir(api, 'art_1', dir, { prune: true });
+
+    expect(writeFiles.mock.calls[0][0]).toEqual({ files: { deletes: ['old.html'] }, id: 'art_1' });
+    expect(result.deleted).toEqual(['old.html']);
+  });
+
   it('prunes every remote file missing locally, even one a board points at', async () => {
     put('index.html', '<p>hi</p>');
     const remote = [

@@ -1,4 +1,8 @@
-import { ARTBOARD_DEFAULT_PAGE_NAME, type ArtboardPhase } from '@lobechat/types';
+import {
+  ARTBOARD_DEFAULT_PAGE_NAME,
+  type ArtboardPhase,
+  type ArtboardSnapshotEntry,
+} from '@lobechat/types';
 import { and, desc, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { artboardBoards, artboardComments, artboardPages, artboards } from '../../schemas/artboard';
@@ -267,6 +271,24 @@ export class ArtboardModel {
       .where(and(eq(artboards.id, id), this.scope()))
       .returning();
     return row;
+  };
+
+  /**
+   * Merge screenshot entries into `metadata.snapshots` in one statement, so captures of different
+   * pages can land concurrently. The revision stays (no board changed); updatedAt moves so open
+   * viewers pick the new screenshot up.
+   */
+  mergeSnapshots = async (
+    id: string,
+    entries: Record<string, ArtboardSnapshotEntry>,
+  ): Promise<void> => {
+    if (Object.keys(entries).length === 0) return;
+    await this.db
+      .update(artboards)
+      .set({
+        metadata: sql`jsonb_set(coalesce(${artboards.metadata}, '{}'::jsonb), '{snapshots}', coalesce(${artboards.metadata} -> 'snapshots', '{}'::jsonb) || ${JSON.stringify(entries)}::jsonb)`,
+      })
+      .where(and(eq(artboards.id, id), this.scope()));
   };
 
   update = async (id: string, params: UpdateArtboardParams): Promise<ArtboardRow> => {

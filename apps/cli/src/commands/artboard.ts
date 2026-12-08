@@ -10,11 +10,17 @@ import {
 import type { Command } from 'commander';
 
 import { getTrpcClient, type TrpcClient } from '../api/client';
+import { resolveServerUrl } from '../settings';
 import { confirm, outputJson } from '../utils/format';
 import { registerArtboardCommentCommands } from './artboardComments';
 import { registerArtboardOpsCommand } from './artboardOps';
 import { pushArtboardDir, toLocalArtboardFile, writeArtboardFiles } from './artboardPush';
 import { registerArtboardSkillCommand } from './artboardSkill';
+import {
+  type ArtboardSnapshotResult,
+  describeSnapshotResult,
+  snapshotArtboard,
+} from './artboardSnapshot';
 import { resolveUrlBuilder, resourcePath, withUrls } from './resourceUrl';
 
 interface BoardLike {
@@ -75,6 +81,35 @@ const positiveInteger = (value: string) => {
 
 const topicId = () => process.env.LOBEHUB_TOPIC_ID || undefined;
 
+const SNAPSHOT_HELP =
+  'Do not screenshot the HTML pages (also LOBEHUB_ARTBOARD_SNAPSHOT=0). Screenshots need a local Chrome or Chromium and are skipped without one';
+
+/**
+ * Screenshot pages after a write so phones can show an image instead of loading each page.
+ * Best-effort: it never fails the command that wrote the files.
+ */
+const takeSnapshots = async (
+  client: TrpcClient,
+  id: string,
+  enabled: boolean,
+  paths?: string[],
+): Promise<ArtboardSnapshotResult | undefined> => {
+  if (!enabled) return;
+  // Stale boards too: a changed stylesheet or image, a new or resized board all leave one behind.
+  const result = await snapshotArtboard(client.artboard, id, {
+    paths,
+    serverUrl: resolveServerUrl(),
+    stale: true,
+  });
+  // Nothing captured and nothing failed (no browser, nothing to do): say nothing.
+  return result.captured.length || result.failed.length ? result : undefined;
+};
+
+const printSnapshots = (result?: ArtboardSnapshotResult) => {
+  if (!result) return;
+  for (const line of describeSnapshotResult(result)) console.error(line);
+};
+
 export const registerArtboardCommand = (program: Command) => {
   const artboard = program
     .command('artboard')
@@ -95,6 +130,7 @@ export const registerArtboardCommand = (program: Command) => {
       '--ops <json>',
       'Initial ops (addGroup, addBoard, addEdge, addRound, addPage, …) as a JSON array, or @file.json; shapes: lh artboard ops',
     )
+    .option('--no-snapshot', SNAPSHOT_HELP)
     .option('--json', 'Print structured JSON')
     .action(
       async (options: {
@@ -102,6 +138,7 @@ export const registerArtboardCommand = (program: Command) => {
         files?: string;
         json?: boolean;
         ops?: string;
+        snapshot: boolean;
         task?: string;
         title: string;
       }) => {
@@ -114,7 +151,10 @@ export const registerArtboardCommand = (program: Command) => {
           title: options.title,
           topicId: topicId(),
         });
-        return printBoard(client, result, options.json);
+        const snapshots = await takeSnapshots(client, result.artboard.id, options.snapshot);
+        if (options.json) return printBoard(client, { ...result, snapshots }, true);
+        await printBoard(client, result);
+        printSnapshots(snapshots);
       },
     );
 
@@ -127,11 +167,18 @@ export const registerArtboardCommand = (program: Command) => {
       '--ops <json>',
       'Ops (add/update/remove Board, Group, Page; addRound, updateRound; addEdge, removeEdge; setCheck) as a JSON array, or @file.json; shapes: lh artboard ops',
     )
+    .option('--no-snapshot', SNAPSHOT_HELP)
     .option('--json', 'Print structured JSON')
     .action(
       async (
         id: string,
-        options: { files?: string; json?: boolean; ops?: string; revision: number },
+        options: {
+          files?: string;
+          json?: boolean;
+          ops?: string;
+          revision: number;
+          snapshot: boolean;
+        },
       ) => {
         if (options.files === undefined && options.ops === undefined)
           throw new Error('Pass --ops, --files or both');
@@ -142,7 +189,10 @@ export const registerArtboardCommand = (program: Command) => {
           ops: parseOps(options.ops),
           revision: options.revision,
         });
-        return printBoard(client, result, options.json);
+        const snapshots = await takeSnapshots(client, id, options.snapshot);
+        if (options.json) return printBoard(client, { ...result, snapshots }, true);
+        await printBoard(client, result);
+        printSnapshots(snapshots);
       },
     );
 
@@ -196,17 +246,28 @@ export const registerArtboardCommand = (program: Command) => {
       'Upload the HTML pages, styles and images under <dir> as files of the artboard; unchanged files are skipped',
     )
     .option('--prune', 'Also delete artboard files that are not in <dir>')
+    .option('--no-snapshot', SNAPSHOT_HELP)
     .option('--json', 'Print structured JSON')
-    .action(async (id: string, dir: string, options: { json?: boolean; prune?: boolean }) => {
-      const client = await getTrpcClient();
-      const result = await pushArtboardDir(client.artboard, id, dir, { prune: options.prune });
-      if (options.json) return outputJson(result);
-      console.log(
-        `pushed ${result.uploaded.length} · unchanged ${result.unchanged.length} · deleted ${result.deleted.length}`,
-      );
-      for (const skipped of result.skipped)
-        console.log(`skipped ${skipped}: not a file a board can serve`);
-    });
+    .action(
+      async (
+        id: string,
+        dir: string,
+        options: { json?: boolean; prune?: boolean; snapshot: boolean },
+      ) => {
+        const client = await getTrpcClient();
+        const result = await pushArtboardDir(client.artboard, id, dir, { prune: options.prune });
+        const snapshots = result.uploaded.length
+          ? await takeSnapshots(client, id, options.snapshot, result.uploaded)
+          : undefined;
+        if (options.json) return outputJson({ ...result, ...(snapshots && { snapshots }) });
+        console.log(
+          `pushed ${result.uploaded.length} · unchanged ${result.unchanged.length} · deleted ${result.deleted.length}`,
+        );
+        for (const skipped of result.skipped)
+          console.log(`skipped ${skipped}: not a file a board can serve`);
+        printSnapshots(snapshots);
+      },
+    );
 
   const files = artboard
     .command('files')
@@ -237,13 +298,35 @@ export const registerArtboardCommand = (program: Command) => {
     .command('write <id> <path>')
     .description('Write one file of the artboard from stdin, or from a local file with --from')
     .option('--from <file>', 'Local file to upload instead of stdin')
-    .action(async (id: string, path: string, options: { from?: string }) => {
+    .option('--no-snapshot', SNAPSHOT_HELP)
+    .action(async (id: string, path: string, options: { from?: string; snapshot: boolean }) => {
       const normalized = normalizeArtboardFilePath(path);
       if (!normalized) throw new Error(`${path} is not a file a board can serve`);
       const bytes = options.from ? fs.readFileSync(options.from) : await buffer(process.stdin);
       const client = await getTrpcClient();
       await writeArtboardFiles(client.artboard, id, [toLocalArtboardFile(normalized, bytes)]);
       console.log(`wrote ${normalized}  ${bytes.byteLength} B`);
+      printSnapshots(await takeSnapshots(client, id, options.snapshot, [normalized]));
+    });
+
+  artboard
+    .command('snapshot <id> [paths...]')
+    .description(
+      'Screenshot HTML boards in a local Chrome so phones show an image; without paths, every board whose screenshot is missing or out of date',
+    )
+    .option('--json', 'Print structured JSON')
+    .action(async (id: string, paths: string[], options: { json?: boolean }) => {
+      const client = await getTrpcClient();
+      const result = await snapshotArtboard(client.artboard, id, {
+        ...(paths.length ? { paths } : { stale: true }),
+        serverUrl: resolveServerUrl(),
+      });
+      if (options.json) return outputJson(result);
+      if (result.skipped === 'no-browser')
+        throw new Error('No Chrome or Chromium found; set LOBEHUB_CHROME_PATH to one');
+      if (result.skipped) console.log(`nothing captured: ${result.skipped}`);
+      for (const line of describeSnapshotResult(result)) console.log(line);
+      if (result.failed.length) process.exitCode = 1;
     });
 
   files
