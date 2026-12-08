@@ -16,6 +16,7 @@ import {
   globalFiles,
   messagePlugins,
   messages,
+  trashItems,
   users,
   works,
   workVersions,
@@ -23,6 +24,7 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 
 import { TrashService } from '../index';
+import { withClockPastBudgetAfterFirstRead } from './clock';
 
 vi.mock('@/server/services/worktreeCleanup', () => ({ scheduleWorktreeCleanup: vi.fn() }));
 
@@ -337,6 +339,33 @@ describe('storage release on permanent delete', () => {
       ).toEqual([{ id: recent.documentId }]);
       expect(await fileIds(['file-expired-doc', 'file-recent-doc'])).toEqual(['file-recent-doc']);
       expect(deletedKeys).toEqual(['files/file-expired-doc.png']);
+    });
+
+    it('erases at least one expired document a tick after the roots spent the time budget, the rest next tick', async () => {
+      const agent = await agentModel.create({ title: 'Writer' });
+      const topic = await topicModel.create({ title: 'expired' });
+      await service.trashTopics([topic.id]);
+      await serverDB.update(trashItems).set({ expiresAt: new Date(Date.now() - 1000) });
+      const first = await addAgentDocument(agent.id, 'file-doc-1');
+      const second = await addAgentDocument(agent.id, 'file-doc-2');
+      await serverDB
+        .update(agentDocuments)
+        .set({ deletedAt: new Date(Date.now() - TRASH_RETENTION_MS - 1000) })
+        .where(inArray(agentDocuments.id, [first.bindingId, second.bindingId]));
+      const remaining = () =>
+        serverDB
+          .select({ id: documents.id })
+          .from(documents)
+          .where(inArray(documents.id, [first.documentId, second.documentId]));
+
+      // The expired topic takes the whole budget; one document still goes.
+      expect(
+        await withClockPastBudgetAfterFirstRead(() => TrashService.sweepExpired(serverDB)),
+      ).toMatchObject({ failed: 0, purged: 2 });
+      expect(await remaining()).toHaveLength(1);
+
+      expect(await TrashService.sweepExpired(serverDB)).toMatchObject({ failed: 0, purged: 1 });
+      expect(await remaining()).toEqual([]);
     });
   });
 });

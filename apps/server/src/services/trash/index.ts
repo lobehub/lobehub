@@ -517,7 +517,11 @@ export class TrashService {
       deletedBefore: new Date(now.getTime() - TRASH_RETENTION_MS),
       limit,
     });
+    // Same budget, but at least one document per tick: a backlog of expired
+    // roots above that spends it every tick must not keep these waiting forever.
+    let documentsErased = 0;
     for (const document of expiredDocuments) {
+      if (documentsErased > 0 && Date.now() >= deadline) break;
       const vfs = new AgentDocumentVfsService(
         db,
         document.userId,
@@ -525,6 +529,7 @@ export class TrashService {
       );
       try {
         await vfs.deletePermanently(document.id, { agentId: document.agentId });
+        documentsErased += 1;
         outcome.purged += 1;
       } catch (error) {
         // Already erased with a trashed folder earlier in this batch, or restored meanwhile.

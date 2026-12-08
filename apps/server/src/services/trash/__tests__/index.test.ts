@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { TRASH_EMPTY_BATCH_SIZE, TRASH_PURGE_TIME_BUDGET_MS } from '@lobechat/const';
+import { TRASH_EMPTY_BATCH_SIZE } from '@lobechat/const';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,6 +28,7 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 
 import { TrashService } from '../index';
+import { withClockPastBudgetAfterFirstRead } from './clock';
 
 // Trashing a topic starts the cleanup of the worktree the app created for it.
 const scheduleWorktreeCleanup = vi.hoisted(() => vi.fn());
@@ -112,23 +113,6 @@ afterEach(async () => {
   restoreRace.afterOwnerCheck = undefined;
   await serverDB.delete(users);
 });
-
-/**
- * Run `fn` with a clock whose first read (the call taking its deadline) is now
- * and every later read is a full time budget on, as if each root were slow.
- */
-const withClockPastBudgetAfterFirstRead = async <T>(fn: () => Promise<T>): Promise<T> => {
-  const start = Date.now();
-  let reads = 0;
-  const clock = vi
-    .spyOn(Date, 'now')
-    .mockImplementation(() => (reads++ === 0 ? start : start + TRASH_PURGE_TIME_BUDGET_MS));
-  try {
-    return await fn();
-  } finally {
-    clock.mockRestore();
-  }
-};
 
 /** Topic metadata whose worktree cleanup still waits on its device: holds the topic's purge. */
 const waitingWorktreeCleanup = () => ({
