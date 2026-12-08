@@ -17,6 +17,7 @@ import { useModelAndProvider } from '../../hooks/useModelAndProvider';
 import { usePanelHandlers } from '../../hooks/usePanelHandlers';
 import { styles } from '../../styles';
 import { getListItemKey, menuKey, resolvePanelHiddenPredicate } from '../../utils';
+import { Footer } from '../Footer';
 import type { PricingMode } from '../ModelDetailPanel';
 import { ProviderRail } from '../ProviderRail';
 import { Toolbar } from '../Toolbar';
@@ -239,6 +240,7 @@ export const List: FC<ListProps> = ({
             })}
           </MetaColumnsContext>
         </Flexbox>
+        <Footer provider={activeProvider} onNavigate={handleClose} />
       </Flexbox>
     </Flexbox>
   );
