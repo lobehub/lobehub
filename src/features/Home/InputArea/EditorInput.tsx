@@ -17,6 +17,7 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import DeviceSelectSkeleton from './DeviceSelectSkeleton';
@@ -92,6 +93,9 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
       () => ({
         minHeight: bodyHeight,
         resize: false,
+        // Inset the text by the density's content gap, like the loading
+        // fallback and the header above, instead of the editor's fixed 12px.
+        styles: { body: { paddingInline: densityVars.contentGap } },
         style: {
           borderRadius: radius,
           boxShadow: '0 1px 2px rgba(0,0,0,.03), 0 12px 32px rgba(0,0,0,.04)',

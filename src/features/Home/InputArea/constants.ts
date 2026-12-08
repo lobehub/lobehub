@@ -11,12 +11,6 @@ export interface HomeInputMetrics {
 
 export const HOME_INPUT_BOTTOM_PADDING = 8;
 
-/**
- * @lobehub/editor's ChatInput insets its text by a fixed 12px in every density.
- * The loading fallback and the header above the composer start on this line.
- */
-export const HOME_INPUT_TEXT_INSET = 12;
-
 const createInputMetrics = ({
   actionBarHeight,
   bodyHeight,

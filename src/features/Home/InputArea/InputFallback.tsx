@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { densityVars } from '@/styles/densityVars';
 
-import { HOME_INPUT_BOTTOM_PADDING, HOME_INPUT_METRICS, HOME_INPUT_TEXT_INSET } from './constants';
+import { HOME_INPUT_BOTTOM_PADDING, HOME_INPUT_METRICS } from './constants';
 import DeviceSelectSkeleton from './DeviceSelectSkeleton';
 
 const { compact, loose } = HOME_INPUT_METRICS;
@@ -63,7 +63,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     width: 100%;
     min-height: 0;
     padding-block: 8px 0;
-    padding-inline: ${HOME_INPUT_TEXT_INSET}px;
+    padding-inline: ${densityVars.contentGap};
     border: 0;
 
     font-family: inherit;
