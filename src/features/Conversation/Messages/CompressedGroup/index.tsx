@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import StreamingMarkdown from '@/components/StreamingMarkdown';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 import { shinyTextStyles } from '@/styles/loading';
 
 import { dataSelectors, useConversationStore, useConversationStoreApi } from '../../store';
@@ -64,7 +65,8 @@ const styles = stylex.create({
     paddingBlock: '4px',
     paddingInline: '0',
     borderStyle: 'none',
-    fontSize: '14px',
+    // Follow the interface density like the neighbouring step rows (13px in compact).
+    fontSize: densityTokens['--lobe-density-font-size'],
     color: { 'default': cssVar.colorTextDescription, ':hover': cssVar.colorTextSecondary },
     backgroundColor: 'transparent',
     backgroundImage: 'none',
