@@ -38,6 +38,7 @@ import {
 } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
 import type { LobeChatDatabase } from '@/database/type';
+import type { GenerationTopicType } from '@/database/types/generation';
 import { appEnv } from '@/envs/app';
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -368,7 +369,9 @@ export const videoRouter = router({
         const newGeneration: NewGeneration = {
           generationBatchId: batch.id,
           seed: params.seed ?? null,
+          type: generationTopic.type as GenerationTopicType,
           userId,
+          visibility: generationTopic.visibility,
           workspaceId: wsId,
         };
         const [generation] = await tx.insert(generations).values(newGeneration).returning();

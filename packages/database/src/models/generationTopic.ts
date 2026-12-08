@@ -10,9 +10,9 @@ import type { LobeChatDatabase } from '../type';
 import type { DeletedGeneration, GenerationTopicType } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
-type GenerationTopicUpdate = Pick<Partial<ImageGenerationTopic>, 'coverUrl' | 'title'> & {
-  visibility?: 'private' | 'public';
-};
+// No `visibility`: flipping it also moves the topic's generations, which only
+// `GenerationTopicRepo.setVisibility` does.
+type GenerationTopicUpdate = Pick<Partial<ImageGenerationTopic>, 'coverUrl' | 'title'>;
 
 export class GenerationTopicModel {
   private userId: string;
@@ -158,6 +158,9 @@ export class GenerationTopicModel {
    * The combined `user_id = ?` + `visibility = fromVisibility` guards keep the
    * operation creator-only and idempotent against rows already at the target
    * visibility.
+   *
+   * Touches the topic row only; use `GenerationTopicRepo.setVisibility` so the topic's
+   * generations (which mirror `visibility`) follow in the same transaction.
    *
    * Unpublishing is safe by design — after the flip, `buildWorkspaceWhere`
    * hides the topic (and its batches/generations) from other members on the

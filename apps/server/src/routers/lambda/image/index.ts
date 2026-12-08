@@ -19,6 +19,7 @@ import { UserModel } from '@/database/models/user';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import { type NewGeneration, type NewGenerationBatch } from '@/database/schemas';
 import { asyncTasks, generationBatches, generations } from '@/database/schemas';
+import type { GenerationTopicType } from '@/database/types/generation';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerGlobalConfig } from '@/server/globalConfig';
@@ -355,7 +356,9 @@ export const imageRouter = router({
             return {
               generationBatchId: batch.id,
               seed: seeds[index],
+              type: generationTopic.type as GenerationTopicType,
               userId,
+              visibility: generationTopic.visibility,
               workspaceId: wsId,
             };
           });

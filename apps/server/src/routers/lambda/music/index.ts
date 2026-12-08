@@ -22,6 +22,7 @@ import {
   type NewGeneration,
   type NewGenerationBatch,
 } from '@/database/schemas';
+import type { GenerationTopicType } from '@/database/types/generation';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { createAsyncCaller } from '@/server/routers/async/caller';
@@ -179,7 +180,9 @@ export const musicRouter = router({
 
         const newGenerations: NewGeneration[] = Array.from({ length: songCount }, () => ({
           generationBatchId: batch.id,
+          type: generationTopic.type as GenerationTopicType,
           userId,
+          visibility: generationTopic.visibility,
           workspaceId: wsId,
         }));
         const createdGenerations = await tx.insert(generations).values(newGenerations).returning();
