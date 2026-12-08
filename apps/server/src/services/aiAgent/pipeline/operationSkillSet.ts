@@ -14,7 +14,6 @@ import debug from 'debug';
 
 import {
   type BusinessConnectorSkillIds,
-  loadBusinessConnectorSkills,
   resolveBusinessConnectorSkillIds,
 } from '@/business/server/connectorSkills';
 import type { AgentModel } from '@/database/models/agent';
@@ -23,6 +22,7 @@ import { TaskModel } from '@/database/models/task';
 import { isDeviceCapablePlan } from '@/helpers/executionTarget';
 import { resolvePlatformAgentSkillIds } from '@/server/services/agent/platformAgent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import { readTaskSkillIds, UserSkillService } from '@/server/services/userSkill';
 
 import { filterSkillsByShareGate } from '../shareGate';

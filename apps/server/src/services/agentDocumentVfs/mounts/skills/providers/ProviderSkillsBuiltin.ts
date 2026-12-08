@@ -1,8 +1,8 @@
 import { builtinSkills } from '@lobechat/builtin-skills';
 import type { BuiltinSkill } from '@lobechat/types';
 
-import { loadBusinessConnectorSkills } from '@/business/server/connectorSkills';
 import { AgentDocumentVfsError } from '@/server/services/agentDocumentVfs/errors';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 
 import type { SkillMountProvider, SkillMountProviderRequest } from '../SkillMount';
 import type { SkillMountNode } from '../types';

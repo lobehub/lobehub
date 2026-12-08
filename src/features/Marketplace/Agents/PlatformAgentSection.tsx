@@ -88,7 +88,7 @@ const PlatformAgentRow = memo<{ agent: PlatformAgentSummary }>(({ agent }) => {
       <span {...stylex.props(catalogRowStyles.action)} onClick={(event) => event.stopPropagation()}>
         {localId ? (
           <span {...stylex.props(styles.added)}>
-            <Icon icon={CheckIcon} size={14} />
+            <Icon icon={CheckIcon} />
             {t('marketplaceAgents.added')}
           </span>
         ) : (

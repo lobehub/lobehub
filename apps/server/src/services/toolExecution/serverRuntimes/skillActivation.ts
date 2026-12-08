@@ -9,12 +9,12 @@ import { resolveShareAllowedSkillIds } from '@lobechat/const';
 import type { BuiltinSkill } from '@lobechat/types';
 import debug from 'debug';
 
-import { loadBusinessConnectorSkills } from '@/business/server/connectorSkills';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { TaskModel } from '@/database/models/task';
 import type { LobeChatDatabase } from '@/database/type';
 import { filterBuiltinSkills } from '@/helpers/skillFilters';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import {
   canonicalUserSkillIdentifier,
