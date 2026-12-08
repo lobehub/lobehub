@@ -4,7 +4,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { refreshDevicePools, updateAgentConfigById } = vi.hoisted(() => ({
+const { hetero, refreshDevicePools, updateAgentConfigById } = vi.hoisted(() => ({
+  hetero: { value: true },
   refreshDevicePools: vi.fn(),
   updateAgentConfigById: vi.fn(),
 }));
@@ -17,7 +18,10 @@ vi.mock('@/store/agent', () => ({
     selector({ agentMap: {}, updateAgentConfigById }),
 }));
 vi.mock('@/store/agent/selectors', () => ({
-  agentByIdSelectors: { getAgencyConfigById: () => () => ({ devicePoolId: 'dp-1' }) },
+  agentByIdSelectors: {
+    getAgencyConfigById: () => () => ({ devicePoolId: 'dp-1' }),
+    isAgentHeterogeneousById: () => () => hetero.value,
+  },
 }));
 vi.mock('@/store/devicePool', () => ({
   devicePoolSelectors: { pools: () => [{ id: 'dp-1', members: [], name: 'Team' }] },
@@ -28,6 +32,7 @@ vi.mock('@/store/devicePool', () => ({
 const { useAgentDevicePool } = await import('./useAgentDevicePool');
 
 beforeEach(() => {
+  hetero.value = true;
   vi.clearAllMocks();
   refreshDevicePools.mockResolvedValue(undefined);
   updateAgentConfigById.mockResolvedValue(undefined);
@@ -53,5 +58,15 @@ describe('useAgentDevicePool', () => {
       agencyConfig: { devicePoolId: null },
     });
     expect(refreshDevicePools).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the target of an agent that is not a CLI agent alone when it binds a pool', async () => {
+    hetero.value = false;
+    const { result } = renderHook(() => useAgentDevicePool('agt'));
+
+    await act(() => result.current.bind('dp-2'));
+    expect(updateAgentConfigById).toHaveBeenLastCalledWith('agt', {
+      agencyConfig: { devicePoolId: 'dp-2' },
+    });
   });
 });

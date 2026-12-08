@@ -70,6 +70,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
           'channel': t('tab.integration'),
           'deliveries': t('tab.deliveries'),
           'engine': t('tab.engine'),
+          'devices': t('tab.devices'),
           'environment': t('tab.environment'),
           'graph': t('agentTab.graph', { ns: 'setting' }),
           'inbox': t('tab.inbox'),

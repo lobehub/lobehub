@@ -1,6 +1,6 @@
 'use client';
 
-import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
+import { HETEROGENEOUS_TYPE_LABELS, isDevicePoolRouted } from '@lobechat/heterogeneous-agents';
 import { isHeteroSelectorAvailable } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
 import { Alert, Button, Flexbox } from '@lobehub/ui';
@@ -9,7 +9,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
-import { isDevicePoolRouted } from '@lobechat/heterogeneous-agents';
 import {
   useAccountPoolGatePending,
   useAccountPoolRouted,

@@ -44,6 +44,7 @@ const styles = StyleSheet.create({
 
 // One editor per route: the shell stays small and each page loads only its own editor.
 const EngineEditor = lazy(() => import('./features/EngineEditor'));
+const DevicesEditor = lazy(() => import('./features/DevicesEditor'));
 const EnvironmentEditor = lazy(() => import('./features/EnvironmentEditor'));
 const InstructionEditor = lazy(() => import('./features/InstructionEditor'));
 const KnowledgeEditor = lazy(() => import('./features/KnowledgeEditor'));
@@ -53,9 +54,17 @@ const ToolsEditor = lazy(() => import('./features/ToolsEditor'));
 
 /** Which page of the profile group the shell renders. They share one editing session. */
 export type AgentProfileViewKey =
-  'engine' | 'environment' | 'instruction' | 'knowledge' | 'profile' | 'skills' | 'tools';
+  | 'devices'
+  | 'engine'
+  | 'environment'
+  | 'instruction'
+  | 'knowledge'
+  | 'profile'
+  | 'skills'
+  | 'tools';
 
 const VIEWS: Record<AgentProfileViewKey, FC> = {
+  devices: DevicesEditor,
   engine: EngineEditor,
   environment: EnvironmentEditor,
   instruction: InstructionEditor,

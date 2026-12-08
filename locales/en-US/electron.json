@@ -26,6 +26,7 @@
   "navigation.chat": "Chat",
   "navigation.dashboard": "Dashboards",
   "navigation.deliveries": "Deliveries",
+  "navigation.devices": "Agent devices",
   "navigation.document": "Document",
   "navigation.engine": "Agent engine",
   "navigation.environment": "Agent environment",

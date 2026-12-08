@@ -15,6 +15,7 @@ import {
   PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
+  ServerCogIcon,
   Share2Icon,
   SparklesIcon,
   UsersIcon,
@@ -79,6 +80,11 @@ const SkillsDynamicMeta = lazy(() =>
 const EnvironmentDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.EnvironmentDynamicMeta,
+  })),
+);
+const DevicesDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.DevicesDynamicMeta,
   })),
 );
 const ToolsDynamicMeta = lazy(() =>
@@ -231,6 +237,13 @@ export const agentEnvironmentRouteMeta = routeMeta({
   icon: MonitorSmartphoneIcon,
   Skeleton: ProfileSkeleton,
   titleKey: 'navigation.environment',
+});
+
+export const agentDevicesRouteMeta = routeMeta({
+  DynamicMeta: DevicesDynamicMeta,
+  icon: ServerCogIcon,
+  Skeleton: ProfileSkeleton,
+  titleKey: 'navigation.devices',
 });
 
 export const agentToolsRouteMeta = routeMeta({

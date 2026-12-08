@@ -2306,6 +2306,7 @@ export default {
   'tab.group.setup': 'Capabilities',
   'tab.context': 'Context',
   'tab.engine': 'Engine',
+  'tab.devices': 'Devices',
   'tab.environment': 'Environment',
   'tab.instruction': 'Instruction',
   'tab.knowledge': 'Knowledge base',

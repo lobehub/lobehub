@@ -35,6 +35,7 @@ export default {
   'navigation.knowledgeBase': 'Knowledge base',
   'navigation.lobehub': 'LobeHub',
   'navigation.engine': 'Agent engine',
+  'navigation.devices': 'Agent devices',
   'navigation.environment': 'Agent environment',
   'navigation.inbox': 'Inbox',
   'navigation.instruction': 'Agent instruction',

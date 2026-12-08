@@ -17,7 +17,7 @@ import {
 } from '@lobechat/types';
 import { Alert, Flexbox, Switch, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { Fingerprint, LayersIcon, ServerCogIcon } from 'lucide-react';
+import { Fingerprint, LayersIcon } from 'lucide-react';
 import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -25,9 +25,6 @@ import AgentSubscriptionAccounts, {
   ManagePoolsButton,
 } from '@/features/AgentAccountPool/AgentSubscriptionAccounts';
 import { useAccountPoolFeatures } from '@/features/AgentAccountPool/useAccountPoolFeatures';
-import AgentDevicePoolBinding, {
-  ManageDevicePoolsButton,
-} from '@/features/AgentDevicePool/AgentDevicePoolBinding';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
@@ -285,15 +282,6 @@ const EnvironmentEditor = memo(() => {
         ) : isHeterogeneous && heterogeneousProvider ? (
           // CLI agents: pick where new topics run, then configure that environment.
           <>
-            {/* Which devices the agent may operate: all of them, or only a pool's. */}
-            <WorkspaceAgentPolicyCard
-              fullWidth
-              action={<ManageDevicePoolsButton />}
-              icon={ServerCogIcon}
-              title={t('devicePools.agent.title')}
-            >
-              <AgentDevicePoolBinding agentId={agentId} />
-            </WorkspaceAgentPolicyCard>
             <AgentEnvironmentPanel
               agentId={agentId}
               deviceId={executionTarget.deviceId}

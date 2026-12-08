@@ -9,6 +9,7 @@ import {
   agentChannelRouteMeta,
   agentChannelRunTopicRouteMeta,
   agentDeliveriesRouteMeta,
+  agentDevicesRouteMeta,
   agentDocumentsRouteMeta,
   agentEngineRouteMeta,
   agentEnvironmentRouteMeta,
@@ -127,6 +128,14 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentEnvironmentRouteMeta },
     path: 'environment',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/devices'),
+      'Desktop > Chat > Devices',
+    ),
+    handle: { meta: agentDevicesRouteMeta },
+    path: 'devices',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/tools'), 'Desktop > Chat > Tools'),

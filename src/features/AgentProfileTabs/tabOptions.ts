@@ -4,6 +4,7 @@ export type AgentProfileTab =
   | 'automations'
   | 'channel'
   | 'deliveries'
+  | 'devices'
   | 'engine'
   | 'environment'
   | 'graph'
@@ -38,7 +39,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const AGENT_PROFILE_ROUTE =
-  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|inbox|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
+  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|devices|tools|skills|opening|graph|inbox|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
 
 /**
  * The profile-group tab a URL belongs to, if any. Anchored on Agent subroutes,
@@ -129,6 +130,9 @@ export const buildAgentProfileTabOptions = ({
   const showEnvironment = (canConfigure && !hosted) || active === 'environment';
   // Where a hosted agent's runs wait for it, and the keys it takes them with.
   const showInbox = (canConfigure && hosted) || active === 'inbox';
+  // Which devices the agent may operate: all of them, or one device pool's. A hosted agent runs on
+  // its own platform and operates none of ours.
+  const showDevices = (canConfigure && !hosted) || active === 'devices';
   const showTools = (canConfigure && !heterogeneous) || active === 'tools';
   const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
   const showOpening = (canConfigure && openingSupported) || active === 'opening';
@@ -163,6 +167,7 @@ export const buildAgentProfileTabOptions = ({
     showOpening ? { label: labels.opening, value: 'opening' as const } : null,
     showEngine ? { label: labels.engine, value: 'engine' as const } : null,
     showEnvironment ? { label: labels.environment, value: 'environment' as const } : null,
+    showDevices ? { label: labels.devices, value: 'devices' as const } : null,
     showTools ? { label: labels.tools, value: 'tools' as const } : null,
     showSkills ? { label: labels.skills, value: 'skills' as const } : null,
     showInbox ? { label: labels.inbox, value: 'inbox' as const } : null,
@@ -182,7 +187,7 @@ export const buildAgentProfileTabOptions = ({
 const AGENT_PROFILE_TAB_GROUPS: { key: AgentProfileTabGroupKey; tabs: AgentProfileTab[] }[] = [
   { key: 'profile', tabs: ['profile'] },
   { key: 'shape', tabs: ['instruction', 'knowledge', 'opening'] },
-  { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills'] },
+  { key: 'setup', tabs: ['engine', 'environment', 'devices', 'tools', 'skills'] },
   { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
   { key: 'growth', tabs: ['self-evolving', 'deliveries', 'statistics'] },

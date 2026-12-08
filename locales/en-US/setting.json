@@ -579,6 +579,8 @@
   "devicePools.agent.manage": "Manage device pools",
   "devicePools.agent.missing": "Deleted pool",
   "devicePools.agent.noPools": "Create a device pool in Devices settings to limit this agent to a set of devices.",
+  "devicePools.agent.page.desc": "Choose which devices this agent can operate. By default it can use any device you can use; limit it to a device pool and every other device is off limits.",
+  "devicePools.agent.page.title": "Devices",
   "devicePools.agent.readonly": "Only people who manage this agent can change its device scope.",
   "devicePools.agent.scope.all": "All devices",
   "devicePools.agent.scopeHint.all": "This agent can use any device you can use.",

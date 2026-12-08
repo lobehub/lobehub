@@ -579,6 +579,8 @@
   "devicePools.agent.manage": "管理设备池",
   "devicePools.agent.missing": "已删除的设备池",
   "devicePools.agent.noPools": "在「设备」设置里创建设备池，就能把这个 Agent 限定在一组设备内。",
+  "devicePools.agent.page.desc": "选择这个 Agent 可以操作的设备。默认可以使用你有权使用的任何设备；限定到某个设备池后，其他设备一律没有权限。",
+  "devicePools.agent.page.title": "设备",
   "devicePools.agent.readonly": "只有能管理这个 Agent 的人才能修改它的设备范围。",
   "devicePools.agent.scope.all": "全部设备",
   "devicePools.agent.scopeHint.all": "这个 Agent 可以使用你有权使用的任何设备。",

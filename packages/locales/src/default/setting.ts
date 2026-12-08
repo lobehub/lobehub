@@ -6051,6 +6051,9 @@ When I am ___, I need ___
   'devicePools.form.namePlaceholder': 'Pool name, e.g. Build machines',
   'devicePools.form.descriptionPlaceholder': 'Description (optional)',
   'devicePools.agent.title': 'Device scope',
+  'devicePools.agent.page.title': 'Devices',
+  'devicePools.agent.page.desc':
+    'Choose which devices this agent can operate. By default it can use any device you can use; limit it to a device pool and every other device is off limits.',
   'devicePools.agent.manage': 'Manage device pools',
   'devicePools.agent.count_one': '{{count}} device',
   'devicePools.agent.count_other': '{{count}} devices',

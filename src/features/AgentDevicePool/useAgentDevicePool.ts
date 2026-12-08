@@ -22,21 +22,22 @@ export const useAgentDevicePool = (agentId: string) => {
   const agencyConfig = useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const { canManageAgent } = useAgentManagementAccess(agentId);
+  const isHeterogeneous = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
   const [saving, setSaving] = useState(false);
 
   const poolId = agencyConfig?.devicePoolId ?? undefined;
   const bound = poolId ? pools?.find((pool) => pool.id === poolId) : undefined;
 
   /**
-   * Bind the agent to `next`, or back to its single device with `null`. A pool
-   * runs on devices, so binding one also sets the device target.
+   * Limit the agent to the pool `next`, or back to every device with `null`. A
+   * CLI agent's pool runs on devices, so binding one also sets its device target.
    */
   const bind = async (next: string | null) => {
     setSaving(true);
     try {
       await updateAgentConfigById(agentId, {
         agencyConfig: next
-          ? { devicePoolId: next, executionTarget: 'device' }
+          ? { devicePoolId: next, ...(isHeterogeneous && { executionTarget: 'device' as const }) }
           : { devicePoolId: null },
       });
       // The pools list names the agents bound to each pool.
