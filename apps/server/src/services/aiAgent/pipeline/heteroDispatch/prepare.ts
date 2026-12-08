@@ -10,7 +10,7 @@ import {
   resolveClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
 import {
-  CHANNEL_INSTRUCTIONS,
+  CHANNEL_CLI_INSTRUCTIONS,
   formatContextSelections,
   formatPageSelections,
 } from '@lobechat/prompts';
@@ -352,7 +352,7 @@ export const prepareHeteroRun = async (
     viewedTaskContext,
     viewedGoalContext,
     selectionContext,
-    isChannelOperation ? CHANNEL_INSTRUCTIONS : undefined,
+    isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
   );
   // A share visitor gets no goal capability (see `heteroOperationCapabilities`),
   // so a `/goal` prompt must not add goal instructions either.

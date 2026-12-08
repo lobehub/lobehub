@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildChannelPrompt,
+  CHANNEL_CLI_INSTRUCTIONS,
   CHANNEL_INSTRUCTIONS,
   CHANNEL_REPLY_GUIDELINES,
   projectChannelHistory,
@@ -130,7 +131,7 @@ describe('Channel request prompt', () => {
     );
     // Another Agent's report names a conversation this one is not in.
     expect(prompt).toContain('<channel_message from="Coder" type="agent" boundary="b0">');
-    expect(CHANNEL_INSTRUCTIONS).toContain('`--exchange`');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('`--exchange <channelId>`');
     expect(
       projectChannelHistory({
         cutoffSequence: 1,
@@ -420,5 +421,42 @@ describe('Channel request prompt', () => {
     expect(
       prompt.match(new RegExp(`<channel_request [^>]*boundary="${boundary}"`, 'g')),
     ).toHaveLength(1);
+  });
+});
+
+describe('channel instructions per runtime', () => {
+  it('gives an external runtime every lh channel command, including posting in another Channel', () => {
+    for (const command of [
+      'lh channel history',
+      'lh channel message',
+      'lh channel react',
+      'lh channel list',
+      'lh channel send',
+      'lh channel post --channel',
+      'lh channel post --user',
+      'lh channel create-thread',
+      'lh channel threads',
+      'lh card render',
+      'lh file upload',
+      'lh connector request',
+      'lh vault request',
+    ])
+      expect(CHANNEL_CLI_INSTRUCTIONS).toContain(command);
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('LOBEHUB_CLI');
+    expect(CHANNEL_CLI_INSTRUCTIONS).not.toContain('postMessage');
+  });
+
+  it('leaves the CLI and builtin tool lists out of a native run, whose tools describe themselves', () => {
+    expect(CHANNEL_INSTRUCTIONS).not.toContain('lh channel');
+    expect(CHANNEL_INSTRUCTIONS).not.toContain('lobe-channel.');
+    expect(CHANNEL_INSTRUCTIONS).toContain('postMessage with that userId');
+  });
+
+  it('shares the request context, reply guidelines and reference rule between both', () => {
+    for (const instructions of [CHANNEL_INSTRUCTIONS, CHANNEL_CLI_INSTRUCTIONS]) {
+      expect(instructions).toContain('channel_request');
+      expect(instructions).toContain(CHANNEL_REPLY_GUIDELINES);
+      expect(instructions).toContain('<#chn_…>');
+    }
   });
 });
