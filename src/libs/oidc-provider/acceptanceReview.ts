@@ -12,6 +12,8 @@ import {
   siteReviewFromResource,
 } from '@lobechat/const';
 
+import { isLobotClient, LOBOT_SIGN_IN_PATH } from './lobotSignIn';
+
 export const isAcceptanceReviewClient = (clientId: string | undefined) =>
   clientId === ACCEPTANCE_CLIENT_ID;
 
@@ -42,10 +44,12 @@ export const extensionCorsDecision = (clientId: string | undefined, origin: stri
 // that was accepted for the acceptance:extension scope only.
 export const EXTENSION_SIGN_IN_PATH = '/oidc/extension-sign-in';
 
-export const interactionPathFor = (clientId: string | undefined, prompt: string, uid: string) =>
-  isAcceptanceExtensionClient(clientId) && prompt === 'login'
-    ? `${EXTENSION_SIGN_IN_PATH}/${uid}`
-    : `/oauth/consent/${uid}`;
+export const interactionPathFor = (clientId: string | undefined, prompt: string, uid: string) => {
+  if (isAcceptanceExtensionClient(clientId) && prompt === 'login')
+    return `${EXTENSION_SIGN_IN_PATH}/${uid}`;
+  if (isLobotClient(clientId)) return `${LOBOT_SIGN_IN_PATH}/${uid}`;
+  return `/oauth/consent/${uid}`;
+};
 
 export const extensionGrantScopes = (clientId: string | undefined) =>
   isAcceptanceExtensionClient(clientId)

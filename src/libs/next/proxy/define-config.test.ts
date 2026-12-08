@@ -171,8 +171,12 @@ describe('OIDC protocol endpoints', () => {
     const { auth } = await import('@/auth');
     vi.mocked(auth.api.getSession).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
 
-    const lobot = await callMiddleware('/oidc/auth?client_id=lobot-desktop&response_type=code');
+    const lobot = await callMiddleware(
+      '/oidc/auth?client_id=lobot-desktop&response_type=code&state=s-1',
+    );
     const lobotLocation = new URL(lobot.response!.headers.get('location')!);
+    // Marks the sign-in it starts, so that sign-in can skip the confirmation page.
+    expect(lobot.response!.headers.get('set-cookie')).toContain('lobot_sign_in_started=');
     expect(lobotLocation.pathname).toBe('/signin/lobot');
     expect(
       new URL(lobotLocation.searchParams.get('callbackUrl')!).searchParams.get('client_id'),
@@ -180,6 +184,7 @@ describe('OIDC protocol endpoints', () => {
 
     const other = await callMiddleware('/oidc/auth?client_id=lca_1&response_type=code');
     expect(new URL(other.response!.headers.get('location')!).pathname).toBe('/signin');
+    expect(other.response!.headers.get('set-cookie')).toBeNull();
   });
 
   it.each(['/signin/lobot', '/signup/lobot'])('serves %s without a session', async (path) => {

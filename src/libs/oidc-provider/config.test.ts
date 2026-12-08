@@ -46,7 +46,7 @@ describe('OIDC default clients', () => {
     const lobot = defaultClients.find((c) => c.client_id === 'lobot-desktop');
 
     expect(lobot).toMatchObject({
-      client_name: 'Lobot',
+      client_name: 'Lobot Desktop',
       logo_uri: 'https://hub-apac-1.lobeobjects.space/lobot-desktop-icon.png',
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],

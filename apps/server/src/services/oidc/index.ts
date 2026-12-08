@@ -102,6 +102,38 @@ export class OIDCService {
   }
 
   /**
+   * Grant everything a consent prompt is asking for and return the saved grant's id: what the
+   * user approves on the consent page, or what a Lobot sign-in approves for them.
+   */
+  async grantConsentPrompt(
+    accountId: string,
+    details: Awaited<ReturnType<OIDCService['getInteractionDetails']>>,
+  ) {
+    const clientId = details.params.client_id as string;
+    const grant = await this.findOrCreateGrants(accountId, clientId, details.grantId);
+    const promptDetails = details.prompt.details;
+
+    const missingOIDCScope = (promptDetails.missingOIDCScope as string[]) || [];
+    grant.addOIDCScope(missingOIDCScope.join(' '));
+    log('Added OIDC scopes to grant: %s', missingOIDCScope.join(' '));
+
+    const missingOIDCClaims = (promptDetails.missingOIDCClaims as string[]) || [];
+    grant.addOIDCClaims(missingOIDCClaims);
+    log('Added OIDC claims to grant: %s', missingOIDCClaims.join(' '));
+
+    const missingResourceScopes =
+      (promptDetails.missingResourceScopes as Record<string, string[]>) || {};
+    for (const [indicator, scopes] of Object.entries(missingResourceScopes)) {
+      grant.addResourceScope(indicator, scopes.join(' '));
+      log('Added resource scopes for %s to grant: %s', indicator, scopes.join(' '));
+    }
+
+    const grantId = await grant.save();
+    log('Saved grant with ID: %s', grantId);
+    return grantId;
+  }
+
+  /**
    * Mint a one-time pairing code that `lh login --pair <code>` redeems without a browser.
    *
    * The code is a device code the signed-in user has already approved: it carries the same
