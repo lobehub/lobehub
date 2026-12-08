@@ -3,9 +3,11 @@ import type { Context } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessengerInstallationModel } from '@/database/models/messengerInstallation';
+import { appEnv } from '@/envs/app';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { exchangeCode } from '@/server/services/messenger/oauth/slackOAuth';
 import { consumeOAuthState } from '@/server/services/messenger/oauth/stateStore';
+import { messengerPlatformRegistry } from '@/server/services/messenger/platforms';
 
 import { messengerOAuthCallback } from '../messengerOAuthCallback';
 
@@ -203,6 +205,28 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       expect(loc.origin + loc.pathname).toBe('https://slack.com/app/open');
       expect(loc.searchParams.get('team')).toBe('T_ACME');
       expect(loc.searchParams.get('id')).toBe('A_APP');
+    });
+
+    it('passes the APP_URL origin, not the request origin, to the post-install deep link', async () => {
+      const oauth = messengerPlatformRegistry.getPlatform('slack')!.oauth!;
+      const spy = vi.spyOn(oauth, 'buildPostInstallRedirect');
+      const appUrl = appEnv.APP_URL;
+      appEnv.APP_URL = 'https://app.example.com/base/';
+
+      try {
+        const raw = new Request(
+          'http://0.0.0.0:3210/api/agent/messenger/slack/oauth/callback?code=c&state=s',
+        );
+        const ctx = buildContext('slack', 'code=c&state=s');
+        (ctx.req as any).raw = raw;
+        (ctx.req as any).url = raw.url;
+        await messengerOAuthCallback(ctx);
+
+        expect(spy).toHaveBeenCalledWith(expect.anything(), 'https://app.example.com');
+      } finally {
+        appEnv.APP_URL = appUrl;
+        spy.mockRestore();
+      }
     });
 
     it('stores refreshToken + tokenExpiresAt when token rotation is enabled', async () => {

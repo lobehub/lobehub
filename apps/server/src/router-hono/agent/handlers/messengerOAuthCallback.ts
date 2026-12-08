@@ -194,7 +194,10 @@ export async function messengerOAuthCallback(c: Context): Promise<Response> {
 
   // 6. Hand off to the platform's deep-link if it provides one, otherwise
   // fall back to the Marketplace app with a `installed=ok` flag.
-  const deepLink = definition.oauth.buildPostInstallRedirect?.(install, appEnv.APP_URL!);
+  const deepLink = definition.oauth.buildPostInstallRedirect?.(
+    install,
+    new URL(appEnv.APP_URL!).origin,
+  );
   if (deepLink) {
     log(
       'callback[%s]: install complete for tenant=%s, redirecting to %s',
