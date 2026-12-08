@@ -6,6 +6,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   openAgentOwnedSkillModal,
   openPromoteAgentOwnedSkillModal,
@@ -124,7 +125,7 @@ const AgentOwnedSkillsList = memo<AgentOwnedSkillsListProps>(
         event.preventDefault();
         showContextMenu([
           {
-            icon: <PanelRightOpenIcon size={14} />,
+            icon: <PanelRightOpenIcon size={ICON_SIZE.sm} />,
             key: 'details',
             label: t('agentOwnedSkill.action.details'),
             onClick: () => openDetail(item),
@@ -132,7 +133,7 @@ const AgentOwnedSkillsList = memo<AgentOwnedSkillsListProps>(
           ...(canManage
             ? [
                 {
-                  icon: <LibraryBigIcon size={14} />,
+                  icon: <LibraryBigIcon size={ICON_SIZE.sm} />,
                   key: 'promote',
                   label: t('agentOwnedSkill.action.promote'),
                   onClick: () => promote(item),
