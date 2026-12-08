@@ -39,12 +39,13 @@ const CONNECTION_ERROR_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EPIPE']);
 // admin_shutdown, crash_shutdown, cannot_connect_now; class 08 is connection_exception.
 const SERVER_GONE_SQLSTATES = new Set(['57P01', '57P02', '57P03']);
 
-const CONNECT_TIMEOUT_MESSAGES = [
-  // pg-pool: no connection became free within connectionTimeoutMillis
-  'timeout exceeded when trying to connect',
-  // pg-pool: opening a new connection took longer than connectionTimeoutMillis
-  'Connection terminated due to connection timeout',
-];
+/**
+ * Any timeout in the chain rules a retry out. pg-pool reports a pool checkout
+ * timeout as `timeout exceeded when trying to connect` and a connect timeout
+ * as `Connection terminated due to connection timeout`, which would otherwise
+ * match `Connection terminated`.
+ */
+const TIMEOUT_PATTERN = /timeout/i;
 
 interface ErrorLike {
   code?: unknown;
@@ -81,14 +82,12 @@ const isConnectionErrorCode = (code: unknown) =>
 
 /**
  * Whether `error`, or any error in its `cause` chain, means the connection to
- * the server failed or was closed. Timeouts waiting for a pool connection are
- * not connection errors here.
+ * the server failed or was closed. An error whose chain carries a timeout
+ * anywhere (pool checkout or connect timeout) is not.
  */
 export const isConnectionError = (error: unknown): boolean => {
   const chain = causeChain(error);
-  if (chain.some((e) => CONNECT_TIMEOUT_MESSAGES.some((m) => messageOf(e).includes(m)))) {
-    return false;
-  }
+  if (chain.some((e) => TIMEOUT_PATTERN.test(messageOf(e)))) return false;
   return chain.some(
     (e) =>
       isConnectionErrorCode(e.code) ||

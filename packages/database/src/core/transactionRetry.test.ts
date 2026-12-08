@@ -111,6 +111,24 @@ describe('withTransactionRetry', () => {
     expect(callback).not.toHaveBeenCalled();
   });
 
+  it('does not retry a connect timeout wrapped in the cause of a drizzle query error', async () => {
+    // pg-pool's connect timeout reads `Connection terminated due to connection timeout`,
+    // which also contains the `Connection terminated` of a dropped connection.
+    const error = drizzleQueryError(
+      new Error('Connection terminated due to connection timeout', {
+        cause: new Error('Connection terminated unexpectedly'),
+      }),
+    );
+    const { db, transaction } = fakeDB([{ before: error }, 'ok']);
+    const callback = vi.fn(async () => 'result');
+
+    await expect(withTransactionRetry(db, 'test').transaction(callback)).rejects.toBe(error);
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(callback).not.toHaveBeenCalled();
+    expect(consoleWarn).not.toHaveBeenCalled();
+  });
+
   it('gives up after three attempts that fail before the callback, throwing the last error', async () => {
     const errors = [connectionError(), connectionError(), connectionError()];
     const { db, transaction } = fakeDB(errors.map((before) => ({ before })));
@@ -170,6 +188,15 @@ describe('isConnectionError', () => {
         new Error('Connection terminated due to connection timeout', {
           cause: new Error('Connection terminated unexpectedly'),
         }),
+      ),
+    ],
+    [
+      'a connection error with a timeout anywhere in its cause chain, in any case',
+      Object.assign(
+        new Error('Connection terminated unexpectedly', {
+          cause: new Error('Query read TIMEOUT'),
+        }),
+        { code: 'ECONNRESET' },
       ),
     ],
     ['a string', 'Connection terminated'],
