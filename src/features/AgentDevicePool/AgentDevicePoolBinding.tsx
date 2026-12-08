@@ -50,6 +50,7 @@ const styles = stylex.create({
   },
   optionReadonly: {
     cursor: 'default',
+    opacity: 0.75,
     backgroundColor: { 'default': 'transparent', ':hover': 'transparent' },
   },
   optionSelected: {
@@ -90,13 +91,15 @@ interface ScopeOptionProps {
   description: ReactNode;
   disabled: boolean;
   icon: LucideIcon;
+  /** Shown after the title and never truncated, e.g. the device count. */
+  meta?: ReactNode;
   onSelect: () => void;
   selected: boolean;
   title: ReactNode;
 }
 
 const ScopeOption = memo<ScopeOptionProps>(
-  ({ description, disabled, icon, onSelect, selected, title }) => (
+  ({ description, disabled, icon, meta, onSelect, selected, title }) => (
     <div
       aria-checked={selected}
       aria-disabled={disabled}
@@ -105,7 +108,7 @@ const ScopeOption = memo<ScopeOptionProps>(
       {...stylex.props(
         styles.option,
         selected && styles.optionSelected,
-        disabled && styles.optionReadonly,
+        disabled && !selected && styles.optionReadonly,
       )}
       onClick={() => !disabled && !selected && onSelect()}
       onKeyDown={(e) => {
@@ -121,12 +124,17 @@ const ScopeOption = memo<ScopeOptionProps>(
         <Icon icon={icon} size={16} />
       </span>
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-        <Text ellipsis weight={500}>
-          {title}
-        </Text>
-        <Text ellipsis fontSize={12} type={'secondary'}>
-          {description}
-        </Text>
+        <Flexbox horizontal align={'baseline'} gap={8} style={{ minWidth: 0 }}>
+          <Text ellipsis style={{ minWidth: 0 }} weight={500}>
+            {title}
+          </Text>
+          {meta && (
+            <Text fontSize={12} style={{ flex: 'none', whiteSpace: 'nowrap' }} type={'secondary'}>
+              {meta}
+            </Text>
+          )}
+        </Flexbox>
+        <div style={{ minWidth: 0, overflow: 'hidden' }}>{description}</div>
       </Flexbox>
     </div>
   ),
@@ -148,18 +156,50 @@ const AgentDevicePoolBinding = memo<{ agentId: string }>(({ agentId }) => {
   const onlineIds = new Set((devices ?? []).filter((d) => d.online).map((d) => d.deviceId));
   const disabled = !canManage || saving;
 
-  const memberSummary = (pool: (typeof pools)[number]) => {
-    const names = pool.members.map((m) => {
-      const online = !!m.gatewayDeviceId && onlineIds.has(m.gatewayDeviceId);
-      return `${online ? '●' : '○'} ${m.name ?? t('devicePools.unknownDevice')}`;
-    });
-    return names.length ? names.join('   ') : t('devicePools.emptyMembers.member');
-  };
+  const memberSummary = (pool: (typeof pools)[number]) =>
+    pool.members.length === 0 ? (
+      <Text fontSize={12} type={'secondary'}>
+        {t('devicePools.emptyMembers.member')}
+      </Text>
+    ) : (
+      <Flexbox horizontal gap={12} style={{ overflow: 'hidden' }}>
+        {pool.members.map((m) => {
+          const online = !!m.gatewayDeviceId && onlineIds.has(m.gatewayDeviceId);
+          return (
+            <Flexbox
+              horizontal
+              align={'center'}
+              gap={6}
+              key={m.id}
+              style={{ flex: '0 1 auto', minWidth: 0 }}
+            >
+              <span
+                style={{
+                  background: online ? cssVar.colorSuccess : cssVar.colorTextQuaternary,
+                  borderRadius: '50%',
+                  flex: 'none',
+                  height: 6,
+                  width: 6,
+                }}
+              />
+              <Text ellipsis fontSize={12} style={{ minWidth: 0 }} type={'secondary'}>
+                {m.name ?? t('devicePools.unknownDevice')}
+              </Text>
+            </Flexbox>
+          );
+        })}
+      </Flexbox>
+    );
+  const text = (value: ReactNode) => (
+    <Text ellipsis fontSize={12} type={'secondary'}>
+      {value}
+    </Text>
+  );
 
   return (
     <Flexbox gap={8} role={'radiogroup'}>
       <ScopeOption
-        description={t('devicePools.agent.scopeHint.all')}
+        description={text(t('devicePools.agent.scopeHint.all'))}
         disabled={disabled}
         icon={LaptopIcon}
         selected={!poolId}
@@ -172,15 +212,16 @@ const AgentDevicePoolBinding = memo<{ agentId: string }>(({ agentId }) => {
           disabled={disabled}
           icon={ServerCogIcon}
           key={pool.id}
+          meta={t('devicePools.agent.count', { count: pool.members.length })}
           selected={poolId === pool.id}
-          title={t('devicePools.agent.option', { count: pool.members.length, name: pool.name })}
+          title={pool.name}
           onSelect={() => void bind(pool.id)}
         />
       ))}
       {poolId && !bound && (
         <ScopeOption
           selected
-          description={t('devicePools.agent.scopeHint.pool')}
+          description={text(t('devicePools.agent.scopeHint.pool'))}
           disabled={disabled}
           icon={ServerCogIcon}
           title={t('devicePools.agent.missing')}
@@ -192,10 +233,13 @@ const AgentDevicePoolBinding = memo<{ agentId: string }>(({ agentId }) => {
           ? t('devicePools.agent.scopeHint.pool')
           : pools.length === 0
             ? t('devicePools.agent.noPools')
-            : !canManage
-              ? t('devicePools.agent.readonly')
-              : null}
+            : null}
       </Text>
+      {!canManage && (
+        <Text fontSize={12} type={'secondary'}>
+          {t('devicePools.agent.readonly')}
+        </Text>
+      )}
     </Flexbox>
   );
 });
