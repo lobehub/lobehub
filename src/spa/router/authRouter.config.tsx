@@ -79,8 +79,16 @@ export const authRoutes: RouteObject[] = [
         path: 'signin',
       },
       {
+        element: lazyElement(() => import('@/routes/auth/signin/lobot')),
+        path: 'signin/lobot',
+      },
+      {
         element: lazyElement(() => import('@/routes/auth/signup')),
         path: 'signup',
+      },
+      {
+        element: lazyElement(() => import('@/routes/auth/signup/lobot')),
+        path: 'signup/lobot',
       },
       {
         element: lazyElement(() => import('@/routes/auth/verify-email')),

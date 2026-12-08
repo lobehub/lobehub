@@ -9,6 +9,7 @@ import { LOBE_LOCALE_COOKIE } from '@/const/locale';
 import { appEnv } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
 import { type Locales } from '@/locales/resources';
+import { LOBOT_SIGNIN_PATH, LOBOT_SIGNUP_PATH, resolveSignInPath } from '@/utils/lobotAuth';
 import { parseBrowserLanguage } from '@/utils/locale';
 import { DEFAULT_LANG, locales, RouteVariants } from '@/utils/server/routeVariants';
 
@@ -229,6 +230,8 @@ export function defineConfig() {
     // better auth
     '/signin',
     '/signup',
+    LOBOT_SIGNIN_PATH,
+    LOBOT_SIGNUP_PATH,
     '/auth-error',
     '/verify-email',
     '/reset-password',
@@ -310,7 +313,9 @@ export function defineConfig() {
         logBetterAuth('Request a protected route, redirecting to sign-in page');
 
         const callbackUrl = `${appEnv.APP_URL}${req.nextUrl.pathname}${req.nextUrl.search}`;
-        const signInUrl = new URL('/signin', appEnv.APP_URL);
+        // A Lobot app authorization gets Lobot's own entry page, not the LobeHub sign-in.
+        const signInPath = resolveSignInPath(`${req.nextUrl.pathname}${req.nextUrl.search}`);
+        const signInUrl = new URL(signInPath, appEnv.APP_URL);
         signInUrl.searchParams.set('callbackUrl', callbackUrl);
         const hl = req.nextUrl.searchParams.get('hl');
         if (hl) {

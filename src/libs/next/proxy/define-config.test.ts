@@ -166,6 +166,30 @@ describe('OIDC protocol endpoints', () => {
 
     expect(getSession).toHaveBeenCalled();
   });
+
+  it('sends a signed-out Lobot authorization to the Lobot entry page', async () => {
+    const { auth } = await import('@/auth');
+    vi.mocked(auth.api.getSession).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+    const lobot = await callMiddleware('/oidc/auth?client_id=lobot-desktop&response_type=code');
+    const lobotLocation = new URL(lobot.response!.headers.get('location')!);
+    expect(lobotLocation.pathname).toBe('/signin/lobot');
+    expect(
+      new URL(lobotLocation.searchParams.get('callbackUrl')!).searchParams.get('client_id'),
+    ).toBe('lobot-desktop');
+
+    const other = await callMiddleware('/oidc/auth?client_id=lca_1&response_type=code');
+    expect(new URL(other.response!.headers.get('location')!).pathname).toBe('/signin');
+  });
+
+  it.each(['/signin/lobot', '/signup/lobot'])('serves %s without a session', async (path) => {
+    const { getSession, response } = await callMiddleware(path);
+
+    expect(getSession).not.toHaveBeenCalled();
+    expect(response?.headers.get('x-middleware-rewrite')).toMatch(
+      new RegExp(`/spa-auth/[^/]+${path}$`),
+    );
+  });
 });
 
 describe('project deep links', () => {
