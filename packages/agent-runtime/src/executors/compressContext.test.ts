@@ -310,7 +310,11 @@ describe('compressContext executor', () => {
     expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
     expect(result.events).toContainEqual({
       groupId: 'group-123',
+      model: 'gpt-4',
       parentMessageId: undefined,
+      provider: 'openai',
+      strategy: 'cold_main_model',
+      usage: { totalInputTokens: 10, totalOutputTokens: 5, totalTokens: 15 },
       type: 'compression_complete',
     });
     expect(result.newState.usage.llm.tokens).toEqual({ input: 10, output: 5, total: 15 });

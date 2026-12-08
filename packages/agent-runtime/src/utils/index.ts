@@ -1,3 +1,4 @@
+export * from './compressionCache';
 export * from './compressionCutPoint';
 export * from './discoveredAgentFiles';
 export * from './llmCalls';
