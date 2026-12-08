@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('getServerConfig', () => {
   beforeEach(() => {
@@ -41,6 +41,35 @@ describe('getServerConfig', () => {
         'https://registry.npmmirror.com/@lobehub/plugins-index/v1/files/public',
       );
     });
+  });
+
+  describe('SHARE_PUBLIC_URL', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    it.each([undefined, '', '   '])('treats %j as not configured', async (value) => {
+      const { getAppConfig } = await import('../app');
+      vi.stubEnv('SHARE_PUBLIC_URL', value);
+      expect(getAppConfig().SHARE_PUBLIC_URL).toBeUndefined();
+    });
+
+    it('drops trailing slashes from the origin', async () => {
+      const { getAppConfig } = await import('../app');
+      vi.stubEnv('SHARE_PUBLIC_URL', 'https://lobot.im/');
+      expect(getAppConfig().SHARE_PUBLIC_URL).toBe('https://lobot.im');
+    });
+
+    it.each(['https://lobot.im/u', 'https://user:pass@lobot.im', 'ftp://lobot.im', 'lobot.im'])(
+      'rejects %j, which is not a bare http(s) origin',
+      async (value) => {
+        const { getAppConfig } = await import('../app');
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.stubEnv('SHARE_PUBLIC_URL', value);
+        expect(() => getAppConfig()).toThrow('Invalid environment variables');
+      },
+    );
   });
 
   describe('INTERNAL_APP_URL', () => {

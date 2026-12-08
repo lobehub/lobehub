@@ -23,6 +23,7 @@ interface MockGlobalConfigOptions {
   enablePageCollab?: boolean;
   enableWorkspacePageCollab?: boolean;
   filesConfigEnv?: string;
+  sharePublicUrl?: string;
   toolNameMaxLengthEnv?: string;
 }
 
@@ -49,6 +50,7 @@ const mockGlobalConfigDependencies = (
         : { AGENT_GATEWAY_PROTOCOL: options.agentGatewayProtocol }),
       ...(options.agentGatewayUrl ? { AGENT_GATEWAY_URL: options.agentGatewayUrl } : {}),
       ...(options.appUrl ? { APP_URL: options.appUrl } : {}),
+      ...(options.sharePublicUrl ? { SHARE_PUBLIC_URL: options.sharePublicUrl } : {}),
       ...(options.enableAgentGateway === undefined
         ? {}
         : { ENABLE_AGENT_GATEWAY: options.enableAgentGateway }),
@@ -300,6 +302,17 @@ describe('getServerGlobalConfig', () => {
       'deviceGatewayUrl',
       'https://device-gateway.example.com',
     );
+  });
+
+  it('publishes SHARE_PUBLIC_URL as the origin of shared pages', async () => {
+    await expect(
+      loadServerConfig(false, { sharePublicUrl: 'https://lobot.im' }),
+    ).resolves.toHaveProperty('shareOrigin', 'https://lobot.im');
+  });
+
+  it('leaves shareOrigin out when SHARE_PUBLIC_URL is not set', async () => {
+    const config = await loadServerConfig(false);
+    expect(config).not.toHaveProperty('shareOrigin');
   });
 
   it('should expose the OIDC issuer derived from APP_URL, as the provider does', async () => {

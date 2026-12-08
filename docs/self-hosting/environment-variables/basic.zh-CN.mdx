@@ -159,6 +159,13 @@ LobeHub 在部署时提供了一些额外的配置项，你可以使用环境变
 - 默认值：-
 - 示例：`https://device-gateway.example.com` 或 `http://your_server_ip:8788`
 
+### `SHARE_PUBLIC_URL`
+
+- 类型：可选
+- 描述：分享页面的公开域名，用于个人名片（`/u/:handle`）和 Agent 分享页（`/a/:slug`）。客户端会基于它生成这两类链接；不设置时使用应用自身的地址。请填写不含路径、凭据、查询参数或 `#` 片段的 HTTP 或 HTTPS 地址。
+- 默认值：-
+- 示例：`https://share.example.com`
+
 ### `PROXY_URL`
 
 - 类型：可选

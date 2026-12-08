@@ -215,6 +215,8 @@ export const getServerGlobalConfig = async () => {
         }
       : undefined),
 
+    ...(appEnv.SHARE_PUBLIC_URL ? { shareOrigin: appEnv.SHARE_PUBLIC_URL } : undefined),
+
     // Expose Agent Gateway URL to client (used by hetero agents; also required for queue mode)
     ...(appEnv.AGENT_GATEWAY_URL ? { agentGatewayUrl: appEnv.AGENT_GATEWAY_URL } : undefined),
     agentGatewayProtocol: resolveAgentGatewayProtocol(),

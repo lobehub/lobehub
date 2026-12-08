@@ -29,6 +29,10 @@ const APP_URL =
 // Falls back to APP_URL if not set
 const INTERNAL_APP_URL = process.env.INTERNAL_APP_URL || APP_URL;
 
+// Compose forwards an unset `${VAR:-}` as `''`; blank means not configured.
+const blankToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
 const ASSISTANT_INDEX_URL = 'https://registry.npmmirror.com/@lobehub/agents-index/v1/files/public';
 
 const PLUGINS_INDEX_URL = 'https://registry.npmmirror.com/@lobehub/plugins-index/v1/files/public';
@@ -50,6 +54,23 @@ export const getAppConfig = () => {
 
       APP_URL: z.string(),
       INTERNAL_APP_URL: z.string().optional(),
+      /**
+       * Public origin of the pages people share: a person's card (`/u/:handle`) and an Agent's
+       * share page (`/a/:slug`), e.g. `https://lobot.im`. Published to clients as `shareOrigin`;
+       * unset, they build those links on the app's own origin.
+       */
+      SHARE_PUBLIC_URL: z.preprocess(
+        blankToUndefined,
+        z
+          // `abort` skips the refine on unparseable input.
+          .url({ abort: true, protocol: /^https?$/ })
+          .refine((value) => {
+            const { password, pathname, username } = new URL(value);
+            return !username && !password && /^\/*$/.test(pathname) && !/[?#]/.test(value);
+          }, 'Expected an http(s) origin without credentials, path, query or fragment')
+          .transform((value) => value.replace(/\/+$/, ''))
+          .optional(),
+      ),
       VIDEO_GENERATION_PREFER_WEBHOOK: z.boolean().optional(),
       WEBHOOK_PROXY_URL: z.string().url().optional(),
       VERCEL_EDGE_CONFIG: z.string().optional(),
@@ -141,6 +162,7 @@ export const getAppConfig = () => {
 
       APP_URL,
       INTERNAL_APP_URL,
+      SHARE_PUBLIC_URL: process.env.SHARE_PUBLIC_URL,
       VIDEO_GENERATION_PREFER_WEBHOOK: process.env.VIDEO_GENERATION_PREFER_WEBHOOK === '1',
       WEBHOOK_PROXY_URL: process.env.WEBHOOK_PROXY_URL,
       MIDDLEWARE_REWRITE_THROUGH_LOCAL: process.env.MIDDLEWARE_REWRITE_THROUGH_LOCAL === '1',

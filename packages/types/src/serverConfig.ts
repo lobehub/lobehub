@@ -248,6 +248,12 @@ export interface GlobalServerConfig {
    * authorization unless the trusted client is configured), Onlyboxes, or none.
    */
   sandbox?: 'market' | 'onlyboxes' | 'unconfigured';
+  /**
+   * Public origin of shared pages (`SHARE_PUBLIC_URL`), e.g. `https://lobot.im`: clients build a
+   * person's card link (`/u/:handle`) and an Agent's share link (`/a/:slug`) on it. Absent when
+   * not configured; clients then use the app's own origin.
+   */
+  shareOrigin?: string;
   systemAgent?: PartialDeep<UserServiceModelConfig>;
   telemetry: {
     langfuse?: boolean;
