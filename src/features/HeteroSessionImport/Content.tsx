@@ -24,7 +24,7 @@ import { Check, FolderSearch, TriangleAlert } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { electronHeteroSessionService } from '@/services/electron/heteroSession';
 import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
@@ -325,7 +325,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
           {phase === 'done' && (
             <Flexbox align="center" gap={10} style={{ paddingBlock: 8 }}>
               <div className={cx(styles.heroIcon, doneStats.failed > 0 && styles.heroIconWarning)}>
-                <Icon icon={doneStats.failed ? TriangleAlert : Check} size={24} />
+                <Icon icon={doneStats.failed ? TriangleAlert : Check} size={ICON_SIZE.xxl} />
               </div>
               <Text fontSize={16} weight={600}>
                 {t('heteroImport.done.summary', {
