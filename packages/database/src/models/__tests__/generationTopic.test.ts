@@ -693,6 +693,43 @@ describe('GenerationTopicModel', () => {
       expect(row?.visibility).toBe('private');
     });
 
+    it('should carry the new visibility to the topic’s generations, and only those', async () => {
+      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const created = await workspaceModel.create('Mirror', 'image', 'public');
+      const other = await workspaceModel.create('Untouched', 'image', 'public');
+      const batch = (id: string, generationTopicId: string) => ({
+        generationTopicId,
+        id,
+        model: 'm',
+        prompt: 'p',
+        provider: 'p',
+        userId,
+        workspaceId,
+      });
+      await serverDB
+        .insert(generationBatches)
+        .values([batch('mb1', created.id), batch('mb2', other.id)]);
+      const gen = (id: string, generationBatchId: string) => ({
+        generationBatchId,
+        id,
+        type: 'image' as const,
+        userId,
+        visibility: 'public' as const,
+        workspaceId,
+      });
+      await serverDB
+        .insert(generations)
+        .values([gen('mg1', 'mb1'), gen('mg2', 'mb1'), gen('mg3', 'mb2')]);
+
+      await workspaceModel.setVisibility(created.id, 'private');
+      const rows = await serverDB.select().from(generations).orderBy(generations.id);
+      expect(rows.map((r) => r.visibility)).toEqual(['private', 'private', 'public']);
+
+      await workspaceModel.update(created.id, { visibility: 'public' });
+      const after = await serverDB.select().from(generations).orderBy(generations.id);
+      expect(after.map((r) => r.visibility)).toEqual(['public', 'public', 'public']);
+    });
+
     it('should be a no-op when the topic already sits at the target visibility', async () => {
       const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
       const created = await workspaceModel.create('Already Private', 'image', 'private');

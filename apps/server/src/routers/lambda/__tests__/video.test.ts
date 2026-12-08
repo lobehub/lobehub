@@ -228,7 +228,11 @@ describe('videoRouter', () => {
     );
     mockFindUserById.mockResolvedValue({ email: 'user@example.com' });
     mockFindPreviousGeneration.mockResolvedValue(undefined);
-    mockGenerationTopicFindById.mockResolvedValue({ id: 'topic-1' });
+    mockGenerationTopicFindById.mockResolvedValue({
+      id: 'topic-1',
+      type: 'video',
+      visibility: 'private',
+    });
     mockGetVideoAvgLatencies.mockResolvedValue(new Map());
     mockIsLobeHubModelAvailable.mockResolvedValue(true);
     mockServerDB.query.generationBatches.findFirst.mockResolvedValue(undefined);
@@ -336,6 +340,20 @@ describe('videoRouter', () => {
             },
           }),
         }),
+      );
+    });
+
+    it('should stamp the generation with its topic type and visibility', async () => {
+      const { mockInsert } = setupMocks();
+      mockCreateVideo.mockResolvedValue({ completionMode: 'webhook', inferenceId: 'inf-type' });
+
+      const caller = videoRouter.createCaller(mockCtx);
+      await caller.createVideo(defaultInput);
+
+      const values = mockInsert.mock.results[0].value.values;
+      expect(values).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ type: 'video', visibility: 'private' }),
       );
     });
 

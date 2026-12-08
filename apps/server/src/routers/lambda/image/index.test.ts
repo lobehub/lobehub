@@ -202,7 +202,11 @@ describe('imageRouter', () => {
     mockFindUserById.mockResolvedValue({ email: 'user@example.com' });
     mockIsLobeHubModelAvailable.mockResolvedValue(true);
     mockGetAiProviderModelList.mockResolvedValue([]);
-    mockGenerationTopicFindById.mockResolvedValue({ id: 'topic-1' });
+    mockGenerationTopicFindById.mockResolvedValue({
+      id: 'topic-1',
+      type: 'image',
+      visibility: 'public',
+    });
 
     // Setup default transaction mock
     const mockBatch = {
@@ -747,6 +751,17 @@ describe('imageRouter', () => {
           userId: mockUserId,
         }),
       );
+    });
+
+    it('stamps every generation with its topic type and visibility', async () => {
+      const caller = imageRouter.createCaller(createMockCtx());
+      await caller.createImage(createDefaultInput());
+
+      // insertValues: [0] batch, [1] generations[]
+      expect(mockInsertValues[1]).toEqual([
+        expect.objectContaining({ type: 'image', visibility: 'public' }),
+        expect.objectContaining({ type: 'image', visibility: 'public' }),
+      ]);
     });
 
     it('threads per-generation prechargeItems into each asyncTask metadata', async () => {

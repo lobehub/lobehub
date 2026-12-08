@@ -935,7 +935,13 @@ describe('GenerationBatchModel guards', () => {
         { ...testBatch, createdAt: at(1), id: 'b1' },
         { ...testBatch, createdAt: at(2), id: 'b2' },
         { ...testBatch, createdAt: at(3), generationTopicId: 'video-topic', id: 'b3' },
-        { ...testBatch, createdAt: at(4), generationTopicId: 'other-topic', id: 'b4', userId: otherUserId },
+        {
+          ...testBatch,
+          createdAt: at(4),
+          generationTopicId: 'other-topic',
+          id: 'b4',
+          userId: otherUserId,
+        },
       ]);
     };
 
@@ -950,9 +956,9 @@ describe('GenerationBatchModel guards', () => {
     });
 
     it('does not lose rows whose timestamps differ only below a millisecond', async () => {
-      await serverDB.insert(generationBatches).values(
-        ['m1', 'm2', 'm3'].map((id) => ({ ...testBatch, id })),
-      );
+      await serverDB
+        .insert(generationBatches)
+        .values(['m1', 'm2', 'm3'].map((id) => ({ ...testBatch, id })));
       // Same millisecond, different microseconds: the cursor only carries milliseconds.
       await serverDB.execute(sql`update generation_batches set created_at = case id
         when 'm1' then '2026-02-01 00:00:00.123900+00'::timestamptz
@@ -989,6 +995,148 @@ describe('GenerationBatchModel guards', () => {
         type: 'video',
       });
       expect(videos.items.map((b) => b.id)).toEqual(['b3']);
+    });
+  });
+
+  describe('countGenerationsByType', () => {
+    const gen = (
+      id: string,
+      generationBatchId: string,
+      type: 'image' | 'music' | 'video' | null,
+      owner = userId,
+      extra: Record<string, unknown> = {},
+    ) => ({ generationBatchId, id, seed: 1, type, userId: owner, ...extra });
+
+    it('counts every result of the personal space per type, not other users', async () => {
+      await serverDB.insert(generationTopics).values({ id: 'video-topic', type: 'video', userId });
+      await serverDB.insert(generationTopics).values({ id: 'other-topic', userId: otherUserId });
+      await serverDB.insert(generationBatches).values([
+        { ...testBatch, id: 'c1' },
+        { ...testBatch, id: 'c2' },
+        { ...testBatch, generationTopicId: 'video-topic', id: 'c3' },
+        { ...testBatch, generationTopicId: 'other-topic', id: 'c4', userId: otherUserId },
+      ]);
+      await serverDB
+        .insert(generations)
+        .values([
+          gen('g1', 'c1', 'image'),
+          gen('g2', 'c1', 'image'),
+          gen('g3', 'c2', 'image'),
+          gen('g4', 'c3', 'video'),
+          gen('g5', 'c4', 'image', otherUserId),
+        ]);
+
+      expect(await generationBatchModel.countGenerationsByType()).toEqual({
+        image: 3,
+        music: 0,
+        video: 1,
+      });
+    });
+
+    it('is zero for an empty space', async () => {
+      expect(await generationBatchModel.countGenerationsByType()).toEqual({
+        image: 0,
+        music: 0,
+        video: 0,
+      });
+    });
+
+    it('does not mix a workspace with the personal space', async () => {
+      await serverDB.insert(generationTopics).values({ id: 'ws-topic', userId, workspaceId });
+      await serverDB.insert(generationBatches).values([
+        { ...testBatch, id: 'p1' },
+        { ...testBatch, generationTopicId: 'ws-topic', id: 'w1', workspaceId },
+      ]);
+      await serverDB
+        .insert(generations)
+        .values([gen('g1', 'p1', 'image'), gen('g2', 'w1', 'image', userId, { workspaceId })]);
+
+      expect((await generationBatchModel.countGenerationsByType()).image).toBe(1);
+      const wsModel = new GenerationBatchModel(serverDB, userId, workspaceId);
+      expect((await wsModel.countGenerationsByType()).image).toBe(1);
+    });
+
+    describe('in a workspace: same set as queryRecentWithGenerations', () => {
+      const seed = async () => {
+        await serverDB.insert(generationTopics).values([
+          { id: 'pub', userId, visibility: 'public', workspaceId },
+          { id: 'mine-private', userId, visibility: 'private', workspaceId },
+          { id: 'theirs-private', userId: otherUserId, visibility: 'private', workspaceId },
+          {
+            id: 'theirs-public',
+            type: 'music',
+            userId: otherUserId,
+            visibility: 'public',
+            workspaceId,
+          },
+        ]);
+        await serverDB.insert(generationBatches).values(
+          [
+            ['b-pub', 'pub', userId],
+            ['b-mp', 'mine-private', userId],
+            ['b-tp', 'theirs-private', otherUserId],
+            ['b-tpub', 'theirs-public', otherUserId],
+          ].map(([id, generationTopicId, owner]) => ({
+            ...testBatch,
+            generationTopicId,
+            id,
+            userId: owner,
+            workspaceId,
+          })),
+        );
+        const w = { workspaceId };
+        await serverDB
+          .insert(generations)
+          .values([
+            gen('g1', 'b-pub', 'image', userId, { ...w, visibility: 'public' }),
+            gen('g2', 'b-pub', 'image', otherUserId, { ...w, visibility: 'public' }),
+            gen('g3', 'b-mp', 'image', userId, { ...w, visibility: 'private' }),
+            gen('g4', 'b-tp', 'image', otherUserId, { ...w, visibility: 'private' }),
+            gen('g5', 'b-tpub', 'music', otherUserId, { ...w, visibility: 'public' }),
+          ]);
+      };
+
+      const listedGenerations = async (model: GenerationBatchModel) => {
+        const { items } = await model.queryRecentWithGenerations({ limit: 100 });
+        return items.reduce<Record<string, number>>((acc, item) => {
+          // the model is mocked above, so count batches' generations through the DB rows
+          acc[item.id] = 1;
+          return acc;
+        }, {});
+      };
+
+      it('counts public work of every member plus the caller own private work, never others private', async () => {
+        await seed();
+        const wsModel = new GenerationBatchModel(serverDB, userId, workspaceId);
+
+        expect(await wsModel.countGenerationsByType()).toEqual({ image: 3, music: 1, video: 0 });
+        // the other member sees the same public work, plus their own private topic instead of mine
+        const otherModel = new GenerationBatchModel(serverDB, otherUserId, workspaceId);
+        expect(await otherModel.countGenerationsByType()).toEqual({ image: 3, music: 1, video: 0 });
+        // batches the list pages through: b-pub, b-mp, b-tpub for me (b-tp is another's private)
+        expect(Object.keys(await listedGenerations(wsModel)).sort()).toEqual([
+          'b-mp',
+          'b-pub',
+          'b-tpub',
+        ]);
+      });
+
+      it('drops results when their topic is deleted (hard delete cascades), like the list', async () => {
+        await seed();
+        await serverDB.delete(generationTopics).where(eq(generationTopics.id, 'pub'));
+        const wsModel = new GenerationBatchModel(serverDB, userId, workspaceId);
+
+        expect(await wsModel.countGenerationsByType()).toEqual({ image: 1, music: 1, video: 0 });
+      });
+
+      it('leaves out trashed generations and rows not backfilled yet', async () => {
+        await seed();
+        await serverDB.update(generations).set({ isDeleted: true }).where(eq(generations.id, 'g1'));
+        await serverDB.update(generations).set({ type: null }).where(eq(generations.id, 'g2'));
+        const wsModel = new GenerationBatchModel(serverDB, userId, workspaceId);
+
+        expect(await wsModel.countGenerationsByType()).toEqual({ image: 1, music: 1, video: 0 });
+      });
     });
   });
 });

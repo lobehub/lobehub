@@ -23,6 +23,7 @@ import type {
 } from '../schemas/generation';
 import { generationBatches, generations, generationTopics } from '../schemas/generation';
 import type { LobeChatDatabase, Transaction } from '../type';
+import type { GenerationTopicType } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { FileModel } from './file';
 
@@ -100,10 +101,26 @@ export class GenerationModel {
       userId: this.userId,
     });
 
+    // `type` / `visibility` mirror the owning topic; fill whatever the caller left out
+    let { type, visibility } = value;
+    if (type === undefined || visibility === undefined) {
+      const [topic] = await this.db
+        .select({ type: generationTopics.type, visibility: generationTopics.visibility })
+        .from(generationBatches)
+        .innerJoin(generationTopics, eq(generationTopics.id, generationBatches.generationTopicId))
+        .where(eq(generationBatches.id, value.generationBatchId))
+        .limit(1);
+      type ??= topic?.type as GenerationTopicType | undefined;
+      visibility ??= topic?.visibility;
+    }
+
     const [result] = await this.db
       .insert(generations)
       .values(
-        buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, { ...value }),
+        buildWorkspacePayload(
+          { userId: this.userId, workspaceId: this.workspaceId },
+          { ...value, type, visibility },
+        ),
       )
       .returning();
 
