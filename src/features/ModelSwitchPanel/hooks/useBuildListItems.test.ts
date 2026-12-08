@@ -339,13 +339,13 @@ describe('buildListItems favorites', () => {
     expect(listedIds(view)).toEqual(['gpt-4o']);
   });
 
-  it('opens on the current provider when no starred model is listed', () => {
+  it('hides the Favorites tab and opens on the current provider when no star is listed', () => {
     const view = buildListItems(catalog, {
       currentProvider: 'openai',
       favoriteModels: [{ model: 'gone', provider: 'lobehub' }],
     });
 
-    expect(view.hasFavoritesTab).toBe(true);
+    expect(view.hasFavoritesTab).toBe(false);
     expect(view.activeProvider).toBe('openai');
   });
 
@@ -428,9 +428,30 @@ describe('buildListItems favorites', () => {
     });
   });
 
-  it('reopens on the picked provider tab even when stars are listed', () => {
-    const view = buildListItems(catalog, { favoriteModels, provider: 'openai' });
+  it('reopens on the tab saved from an earlier opening, even when stars are listed', () => {
+    const view = buildListItems(catalog, { favoriteModels, lastProvider: 'openai' });
 
+    expect(view.activeProvider).toBe('openai');
+  });
+
+  it('prefers the tab picked in the open panel over the saved one', () => {
+    const view = buildListItems(catalog, {
+      favoriteModels,
+      lastProvider: 'openai',
+      provider: FAVORITES_TAB,
+    });
+
+    expect(view.activeProvider).toBe(FAVORITES_TAB);
+  });
+
+  it('drops a saved Favorites pick once no star is listed', () => {
+    const view = buildListItems(catalog, {
+      currentProvider: 'openai',
+      favoriteModels: [],
+      lastProvider: FAVORITES_TAB,
+    });
+
+    expect(view.hasFavoritesTab).toBe(false);
     expect(view.activeProvider).toBe('openai');
   });
 

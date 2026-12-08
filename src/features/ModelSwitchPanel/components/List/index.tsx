@@ -132,7 +132,8 @@ export const List: FC<ListProps> = ({
     currentProvider: provider,
     favoriteModels,
     featuredModels: resolveListGuardOptions(!!ModelItemComponent, featuredModels),
-    provider: pickedProvider ?? lastPickedTab,
+    lastProvider: lastPickedTab,
+    provider: pickedProvider,
     searchKeyword,
     sortModelLast,
   });

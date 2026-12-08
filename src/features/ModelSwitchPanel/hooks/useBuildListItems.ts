@@ -128,8 +128,13 @@ interface ListViewOptions {
    */
   currentProvider?: string;
   /**
-   * Rail tab the caller picked: a provider id or {@link FAVORITES_TAB}. Ignored while searching,
-   * which spans every provider, and when the tab no longer lists models.
+   * Rail tab picked in an earlier opening of the panel, used when {@link provider} is unset. Unlike
+   * a current pick, a saved Favorites pick does not keep the tab without stars.
+   */
+  lastProvider?: string;
+  /**
+   * Rail tab the caller picked in the open panel: a provider id or {@link FAVORITES_TAB}. Ignored
+   * while searching, which spans every provider, and when the tab no longer lists models.
    */
   provider?: string;
   searchKeyword?: string;
@@ -145,7 +150,10 @@ export interface ModelListView {
   activeProvider?: string;
   /** In the Favorites tab, whether the user has no star listed, for the empty-state hint. */
   favoritesEmpty?: boolean;
-  /** Whether the rail offers the Favorites tab. */
+  /**
+   * Whether the rail offers the Favorites tab: only while a starred model is listed, or while the
+   * open panel shows it, so taking back the last star leaves its empty state in place.
+   */
   hasFavoritesTab: boolean;
   items: ListItem[];
   /** Rail entries: every provider with at least one listed model, lobehub first. */
@@ -284,7 +292,12 @@ const getItemModel = (item: ListItem): { model: string; provider: string } => {
 
 export const buildListView = (
   catalog: ProviderCatalog | undefined,
-  { currentProvider, provider: pickedProvider, searchKeyword = '' }: ListViewOptions = {},
+  {
+    currentProvider,
+    lastProvider,
+    provider: pickedProvider,
+    searchKeyword = '',
+  }: ListViewOptions = {},
 ): ModelListView => {
   if (!catalog) return { hasFavoritesTab: false, items: [{ type: 'no-provider' }], providers: [] };
 
@@ -298,7 +311,8 @@ export const buildListView = (
     sortModelLast,
     sortedProviders,
   } = catalog;
-  const hasFavoritesTab = !!favoriteItems;
+  const hasFavoritesTab =
+    !!favoriteItems && (favoriteItems.length > 0 || pickedProvider === FAVORITES_TAB);
   const keyword = searchKeyword.toLowerCase().trim();
   const matchesSearch = (text: string): boolean => !keyword || text.toLowerCase().includes(keyword);
 
@@ -342,18 +356,21 @@ export const buildListView = (
     };
   }
 
-  // A pick whose tab is gone (a disabled provider, or Favorites in a generation list) counts as
-  // no pick, so the panel falls back to the stars or the current model's provider.
+  // A pick whose tab is gone (a disabled provider, Favorites without stars, or Favorites in a
+  // generation list) counts as no pick, so the panel falls back to the current model's provider.
+  const pick = pickedProvider ?? lastProvider;
   const picked =
-    pickedProvider === FAVORITES_TAB
-      ? favoriteItems && pickedProvider
-      : pickedProvider && lists.has(pickedProvider)
-        ? pickedProvider
+    pick === FAVORITES_TAB
+      ? hasFavoritesTab
+        ? pick
+        : undefined
+      : pick && lists.has(pick)
+        ? pick
         : undefined;
 
   // A tab the user picked stays open even when its last star is taken back, so the row does not
   // jump away under the cursor; unpicked, the panel opens on the stars when any is listed.
-  if (favoriteItems && (picked === FAVORITES_TAB || (!picked && favoriteItems.length > 0))) {
+  if (favoriteItems && hasFavoritesTab && (picked === FAVORITES_TAB || !picked)) {
     return {
       activeProvider: FAVORITES_TAB,
       hasFavoritesTab,
@@ -398,6 +415,7 @@ export const useBuildListItems = (
     currentProvider,
     favoriteModels,
     featuredModels,
+    lastProvider,
     provider,
     searchKeyword,
     sortModelLast,
@@ -410,7 +428,7 @@ export const useBuildListItems = (
   );
 
   return useMemo(
-    () => buildListView(catalog, { currentProvider, provider, searchKeyword }),
-    [catalog, currentProvider, provider, searchKeyword],
+    () => buildListView(catalog, { currentProvider, lastProvider, provider, searchKeyword }),
+    [catalog, currentProvider, lastProvider, provider, searchKeyword],
   );
 };
