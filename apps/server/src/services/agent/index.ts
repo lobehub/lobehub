@@ -1,7 +1,11 @@
 import { type BuiltinAgentSlug } from '@lobechat/builtin-agents';
 import { BUILTIN_AGENTS } from '@lobechat/builtin-agents';
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
-import { DEFAULT_MODEL, isAgentShareModelRestrictionExempt } from '@lobechat/const';
+import {
+  DEFAULT_MODEL,
+  isAgentShareModelRestrictionExempt,
+  isHeterogeneousAgentModelId,
+} from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type AgentItem,
@@ -29,6 +33,7 @@ import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
 import { mergeAgentDefaultConfig } from '@/database/utils/agentConfig';
 import { normalizeInboxAgentAvatar, normalizeInboxAgentTitle } from '@/database/utils/inboxAgent';
 import { getRedisConfig } from '@/envs/redis';
+import { takesPlatformDefaultTarget } from '@/helpers/executionTarget';
 import { getServerDefaultAgentConfig } from '@/server/globalConfig';
 import {
   getJSONFromRedis,
@@ -118,8 +123,23 @@ export class AgentService {
       });
     }
 
+    // A new agent picks an online device every run (`auto`) unless the caller
+    // chose a target. Hidden copies (a Market agent run from an @ mention) and
+    // heterogeneous agents keep their own runtime.
+    const config =
+      !input.config?.virtual &&
+      takesPlatformDefaultTarget(
+        input.config?.agencyConfig ?? undefined,
+        isHeterogeneousAgentModelId(input.config?.model ?? ''),
+      )
+        ? {
+            ...input.config,
+            agencyConfig: { ...input.config?.agencyConfig, executionTarget: 'auto' as const },
+          }
+        : input.config;
+
     const agent = await this.agentModel.create({
-      ...input.config,
+      ...config,
       sessionGroupId: input.groupId,
       ...(visibility || folderVisibility ? { visibility: visibility ?? folderVisibility } : {}),
     });

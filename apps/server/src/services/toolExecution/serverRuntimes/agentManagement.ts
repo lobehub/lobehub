@@ -13,6 +13,7 @@ import {
 } from '@lobechat/builtin-tool-agent-management';
 import { buildBackgroundSubAgentReceipt } from '@lobechat/builtin-tool-lobe-agent';
 import { isOnDemandBuiltinTool } from '@lobechat/builtin-tools';
+import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import { searchAgentsResultsPrompt } from '@lobechat/prompts';
 import {
   type HeterogeneousProviderConfig,
@@ -206,6 +207,11 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           };
 
           const agent = await agentModel.create({
+            // Picks an online device every run, like every new agent
+            // (`AgentService.createAgent`); heterogeneous agents keep their runtime.
+            ...(isHeterogeneousAgentModelId(params.model ?? '')
+              ? {}
+              : { agencyConfig: { executionTarget: 'auto' as const } }),
             avatar: params.avatar,
             backgroundColor: params.backgroundColor,
             description: params.description,
