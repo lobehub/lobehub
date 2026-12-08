@@ -7,7 +7,7 @@ import type { Config } from 'drizzle-kit';
 
 dotenv.config();
 
-let connectionString = process.env.DATABASE_URL!;
+const connectionString = process.env.DATABASE_URL!;
 
 export default {
   dbCredentials: {
@@ -19,3 +19,4 @@ export default {
   schema: './packages/database/src/schemas',
   strict: true,
 } satisfies Config;
+// temporary: Migration Freeze verification, reverted in the next commit
