@@ -40,6 +40,7 @@ export {
   type RevokedDocumentReads,
   RevokedDocumentResultFilter,
   type RevokedDocumentResultFilterConfig,
+  withholdRevokedDocumentReads,
 } from './RevokedDocumentResultFilter';
 export {
   cacheEconomicsForProvider,

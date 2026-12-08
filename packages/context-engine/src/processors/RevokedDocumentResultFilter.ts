@@ -1,7 +1,7 @@
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
-import type { Message, PipelineContext, ProcessorOptions } from '../types';
+import type { PipelineContext, ProcessorOptions } from '../types';
 
 declare module '../types' {
   interface PipelineContextMetadataOverrides {
@@ -233,6 +233,134 @@ interface RevokedSet {
   unverified: Set<string>;
 }
 
+const buildRevokedSets = (revokedDocumentReads?: readonly RevokedDocumentReads[]) => {
+  const byAgent = new Map<string, RevokedSet>();
+  let fallback: RevokedSet | undefined;
+  let hasRevocations = false;
+
+  for (const reads of revokedDocumentReads ?? []) {
+    const set: RevokedSet = {
+      agentDocumentRead: new Set(reads.agentDocumentReadIds ?? []),
+      any: new Set(reads.documentIds ?? []),
+      unverified: new Set(reads.unverifiedIds ?? []),
+    };
+    // An empty member set still matters: it keeps that member's reads from
+    // falling back to the conversation agent's revocations.
+    if (reads.agentId) byAgent.set(reads.agentId, set);
+    else fallback = set;
+    if (set.any.size > 0 || set.agentDocumentRead.size > 0 || set.unverified.size > 0)
+      hasRevocations = true;
+  }
+
+  return { byAgent, fallback, hasRevocations };
+};
+
+const replacementForToolRead = (tool: ToolLike, set: RevokedSet): string | undefined => {
+  const isAgentDocumentRead = tool.apiName === 'readDocument';
+  const isRevoked = (id: string) =>
+    set.any.has(id) || (isAgentDocumentRead && set.agentDocumentRead.has(id));
+
+  const ids = [...documentIdsOfRead(tool)];
+  const revoked = ids.filter(isRevoked);
+  const unverified = ids.filter((id) => !isRevoked(id) && set.unverified.has(id));
+  if (revoked.length === 0 && unverified.length === 0) return undefined;
+  const kept = ids.filter((id) => !isRevoked(id));
+
+  return revoked.length > 0
+    ? formatRevokedDocumentResult(revoked, kept)
+    : formatUnverifiedDocumentResult(unverified);
+};
+
+/**
+ * Replaces historical `readDocument` / `readKnowledge` results whose document
+ * has been deleted or disabled, across both flat `role: 'tool'` rows and nested
+ * assistant/council tool results.
+ */
+export const withholdRevokedDocumentReads = <T extends Record<string, any>>(
+  messages: readonly T[],
+  revokedDocumentReads?: readonly RevokedDocumentReads[],
+): { filteredMessages: number; hasRevocations: boolean; messages: T[] } => {
+  const { byAgent, fallback, hasRevocations } = buildRevokedSets(revokedDocumentReads);
+  if (!hasRevocations)
+    return { filteredMessages: 0, hasRevocations: false, messages: [...messages] };
+
+  const callers = byAgent.size > 0 ? callerAgentsOf(messages) : undefined;
+  let filteredMessages = 0;
+
+  const visitMessage = (message: Record<string, any>, inherited?: string): Record<string, any> => {
+    const currentAgentId = nonEmptyString(message.agentId) ? message.agentId : inherited;
+    let nextMessage = message;
+
+    const tool = toolOfMessage(nextMessage);
+    if (tool) {
+      const agentId = callers ? (agentOfToolMessage(nextMessage, callers) ?? inherited) : undefined;
+      const set = (agentId ? byAgent.get(agentId) : undefined) ?? fallback;
+      const replacement = set ? replacementForToolRead(tool, set) : undefined;
+      if (replacement !== undefined) {
+        filteredMessages += 1;
+        nextMessage = {
+          ...nextMessage,
+          // Unverified ids among `kept` are offered for a re-read, which the
+          // tools gate on the live binding.
+          content: replacement,
+          // The state mirrors the body (readDocument keeps the full text there).
+          pluginState: undefined,
+        };
+      }
+    }
+
+    if (Array.isArray(nextMessage.tools)) {
+      const set = (currentAgentId ? byAgent.get(currentAgentId) : undefined) ?? fallback;
+      if (set) {
+        let toolsChanged = false;
+        const nextTools = (nextMessage.tools as Record<string, any>[]).map((nested) => {
+          if (!nested?.result) return nested;
+          const replacement = replacementForToolRead(
+            {
+              apiName: nested.apiName,
+              arguments: nested.arguments,
+              identifier: nested.identifier,
+              state: nested.result?.state,
+            },
+            set,
+          );
+          if (replacement === undefined) return nested;
+          toolsChanged = true;
+          filteredMessages += 1;
+          return {
+            ...nested,
+            result: { ...nested.result, content: replacement, state: undefined },
+          };
+        });
+        if (toolsChanged) nextMessage = { ...nextMessage, tools: nextTools };
+      }
+    }
+
+    for (const key of ['children', 'members', 'tasks'] as const) {
+      const list = nextMessage[key];
+      if (!Array.isArray(list)) continue;
+      let listChanged = false;
+      const nextList = list.map((item: Record<string, any>) => {
+        if (!item || typeof item !== 'object') return item;
+        const updated = visitMessage(item, currentAgentId);
+        if (updated !== item) listChanged = true;
+        return updated;
+      });
+      if (listChanged) nextMessage = { ...nextMessage, [key]: nextList };
+    }
+
+    return nextMessage;
+  };
+
+  const nextMessages = messages.map((message) => visitMessage(message) as T);
+
+  return {
+    filteredMessages,
+    hasRevocations: true,
+    messages: nextMessages,
+  };
+};
+
 /**
  * Withholds the body of historical document reads whose document has since
  * been deleted or disabled. Agent-document injection already follows the live
@@ -252,70 +380,25 @@ interface RevokedSet {
 export class RevokedDocumentResultFilter extends BaseProcessor {
   readonly name = 'RevokedDocumentResultFilter';
 
-  private byAgent = new Map<string, RevokedSet>();
-  private fallback?: RevokedSet;
-  private hasRevocations = false;
-
-  constructor(config: RevokedDocumentResultFilterConfig, options: ProcessorOptions = {}) {
+  constructor(
+    private config: RevokedDocumentResultFilterConfig,
+    options: ProcessorOptions = {},
+  ) {
     super(options);
-    for (const reads of config.revokedDocumentReads ?? []) {
-      const set: RevokedSet = {
-        agentDocumentRead: new Set(reads.agentDocumentReadIds ?? []),
-        unverified: new Set(reads.unverifiedIds ?? []),
-        any: new Set(reads.documentIds ?? []),
-      };
-      // An empty member set still matters: it keeps that member's reads from
-      // falling back to the conversation agent's revocations.
-      if (reads.agentId) this.byAgent.set(reads.agentId, set);
-      else this.fallback = set;
-      if (set.any.size > 0 || set.agentDocumentRead.size > 0 || set.unverified.size > 0)
-        this.hasRevocations = true;
-    }
   }
 
   protected async doProcess(context: PipelineContext): Promise<PipelineContext> {
-    if (!this.hasRevocations) return this.markAsExecuted(context);
+    const { filteredMessages, hasRevocations, messages } = withholdRevokedDocumentReads(
+      context.messages,
+      this.config.revokedDocumentReads,
+    );
+    if (!hasRevocations) return this.markAsExecuted(context);
 
     const clonedContext = this.cloneContext(context);
-    const callers = this.byAgent.size > 0 ? callerAgentsOf(clonedContext.messages) : undefined;
-    let filteredMessages = 0;
-
-    clonedContext.messages = clonedContext.messages.map((message: Message) => {
-      const tool = toolOfMessage(message);
-      if (!tool) return message;
-
-      const agentId = callers ? agentOfToolMessage(message, callers) : undefined;
-      const set = (agentId ? this.byAgent.get(agentId) : undefined) ?? this.fallback;
-      if (!set) return message;
-
-      const isAgentDocumentRead = tool.apiName === 'readDocument';
-      const isRevoked = (id: string) =>
-        set.any.has(id) || (isAgentDocumentRead && set.agentDocumentRead.has(id));
-
-      const ids = [...documentIdsOfRead(tool)];
-      const revoked = ids.filter(isRevoked);
-      const unverified = ids.filter((id) => !isRevoked(id) && set.unverified.has(id));
-      if (revoked.length === 0 && unverified.length === 0) return message;
-      const kept = ids.filter((id) => !isRevoked(id));
-
-      filteredMessages += 1;
-      return {
-        ...message,
-        // Unverified ids among `kept` are offered for a re-read, which the
-        // tools gate on the live binding.
-        content:
-          revoked.length > 0
-            ? formatRevokedDocumentResult(revoked, kept)
-            : formatUnverifiedDocumentResult(unverified),
-        // The state mirrors the body (readDocument keeps the full text there).
-        pluginState: undefined,
-      };
-    });
-
+    clonedContext.messages = messages;
     if (filteredMessages > 0) {
       log('Withheld %d historical read(s) of revoked documents', filteredMessages);
     }
-
     clonedContext.metadata.revokedDocumentResultFilter = { filteredMessages };
     return this.markAsExecuted(clonedContext);
   }
