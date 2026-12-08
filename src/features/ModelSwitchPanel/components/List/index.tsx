@@ -223,6 +223,21 @@ export const List: FC<ListProps> = ({
     [activeProvider, pickedProvider, searchKeyword, setFavoriteModel, t],
   );
   const inFavoritesTab = activeProvider === FAVORITES_TAB;
+  /** Rows name their provider only when the stars come from more than one. */
+  const favoritesMixProviders = useMemo(
+    () =>
+      inFavoritesTab &&
+      new Set(
+        listItems.map((item) =>
+          item.type === 'featured-model-item'
+            ? item.provider.id
+            : item.type === 'no-provider'
+              ? ''
+              : item.data.providers[0]?.id,
+        ),
+      ).size > 1,
+    [inFavoritesTab, listItems],
+  );
   const getRowFavorite = useCallback(
     (modelId: string, providerId: string): RowFavorite | undefined => {
       if (!favoriteModels) return;
@@ -230,13 +245,21 @@ export const List: FC<ListProps> = ({
 
       return {
         favorite,
-        favoritesTabProvider: inFavoritesTab
+        inFavoritesTab,
+        provider: favoritesMixProviders
           ? providers.find((item) => item.id === providerId)
           : undefined,
         onToggle: () => void toggleFavorite({ model: modelId, provider: providerId }, !favorite),
       };
     },
-    [favoriteKeys, favoriteModels, inFavoritesTab, providers, toggleFavorite],
+    [
+      favoriteKeys,
+      favoriteModels,
+      favoritesMixProviders,
+      inFavoritesTab,
+      providers,
+      toggleFavorite,
+    ],
   );
 
   return (

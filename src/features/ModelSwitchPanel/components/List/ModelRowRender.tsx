@@ -16,12 +16,17 @@ import { ImageOutputMark, ModelRowMeta } from './ModelRowMeta';
 export interface RowFavorite {
   favorite: boolean;
   /**
-   * The row's provider, set in the Favorites tab. That tab mixes providers, so the row names its
-   * own: the same model starred from two providers would otherwise show as two identical rows.
-   * Every row there is starred, so a set star shows only on hover.
+   * Whether the row is in the Favorites tab, where every row is starred, so a set star shows only
+   * on hover.
    */
-  favoritesTabProvider?: ProviderSummary;
+  inFavoritesTab?: boolean;
   onToggle: () => void;
+  /**
+   * The row's provider, set in a Favorites tab that mixes providers, so the same model starred from
+   * two providers does not show as two identical rows. Unset when every star comes from one
+   * provider (a LobeHub-only account), where the icon would repeat on every row.
+   */
+  provider?: ProviderSummary;
 }
 
 interface ModelRowRenderProps {
@@ -91,7 +96,7 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
             {favorite && (
               <FavoriteToggle
                 favorite={favorite.favorite}
-                hideStarred={!!favorite.favoritesTabProvider}
+                hideStarred={!!favorite.inFavoritesTab}
                 onToggle={favorite.onToggle}
               />
             )}
@@ -100,10 +105,10 @@ export const ModelRowRender = memo<ModelRowRenderProps>(
         }
         nameSuffix={
           <>
-            {favorite?.favoritesTabProvider && (
-              <Tooltip title={favorite.favoritesTabProvider.name}>
+            {favorite?.provider && (
+              <Tooltip title={favorite.provider.name}>
                 <ProviderIcon
-                  provider={favorite.favoritesTabProvider.id}
+                  provider={favorite.provider.id}
                   size={ICON_SIZE.sm}
                   style={{ flex: 'none' }}
                   type={'mono'}
