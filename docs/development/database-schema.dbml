@@ -3052,6 +3052,8 @@ table generations {
   async_task_id uuid
   file_id text
   seed integer
+  type varchar(32)
+  visibility text
   asset jsonb
   deleted_at "timestamp with time zone"
   is_deleted boolean
@@ -3064,6 +3066,8 @@ table generations {
     generation_batch_id [name: 'generations_batch_id_idx']
     file_id [name: 'generations_file_id_idx']
     workspace_id [name: 'generations_workspace_id_idx']
+    (user_id, type) [name: 'generations_personal_type_idx']
+    (workspace_id, type, visibility, user_id) [name: 'generations_workspace_type_idx']
   }
 }
 
