@@ -136,6 +136,31 @@ describe('denyToolPermissions', () => {
     expect(requests).toHaveLength(1);
     expect(written).toEqual([]);
   });
+
+  it('never lets a plan approval widen permissions', async () => {
+    const { bridge, live, requests, written } = setup({ unattended: true });
+    live.observe(
+      line({
+        ...canUseTool,
+        request: { ...canUseTool.request, input: { plan: 'Clean up' }, tool_name: 'ExitPlanMode' },
+      }),
+    );
+    await flush();
+
+    // The card offers no option that stops Claude Code asking...
+    const card = JSON.parse(requests[0].data.arguments);
+    const offered = card.questions[0].options.map((o: any) => o.id);
+    expect(offered).toEqual(['approve_default', 'keep_planning']);
+    expect(card.claudeCodePermission.options).toEqual(offered);
+
+    // ...and an answer naming one anyway keeps it asking.
+    bridge.resolve('cc-permission-req-7', { result: { q: 'approve_bypass' } });
+    await flush();
+    expect(written.at(-1).response.response).toMatchObject({
+      behavior: 'allow',
+      updatedPermissions: [{ destination: 'session', mode: 'default', type: 'setMode' }],
+    });
+  });
 });
 
 describe('buildSetPermissionModeRequest', () => {
