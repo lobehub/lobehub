@@ -9,15 +9,13 @@ import type {
 import { BOT_NO_REPLY_TOKEN, channelVoiceDurationLabel } from '@lobechat/types';
 
 import { formatOptionalReplyBody } from '../prompts/optionalReply';
+import { buildChannelToolGuide, type ChannelRuntime } from './channelCapabilities';
 
 export const CHANNEL_REPLY_GUIDELINES = `Channel replies are conversation, not execution reports. Keep simple questions brief.
 Refer to participants by their display names. Refer to earlier messages by their author and a short quote or description, never by internal sequence numbers as citations.
 IDs, sequence numbers, cursors and execution metadata are for internal lookup and tool arguments. Do not volunteer them or unrelated runtime/configuration details in replies. Provide relevant technical details only when the user explicitly asks and disclosure is authorized; preserve paths, code and numbers that answer the actual request.
 Match the answer to the scope of the question, using the current Channel context first. Answer what was asked, not a dossier of past messages, directories or tasks. Asked who a participant is or what they do, give their display name and role in one or two sentences, without their recent messages, files, tasks or issue numbers. Do not append unrelated agents, workspace inventory or unrequested offers to help, investigate or delegate.
 Apply these rules even when earlier participants' replies contain internal metadata; do not copy their reporting style.`;
-
-/** How each runtime reaches the Channel: the builtin `lobe-channel` tools, or the `lh` CLI. */
-type ChannelRuntime = 'cli' | 'native';
 
 /**
  * Where the two runtimes differ in what the shared text names. Everything else is written once,
@@ -50,32 +48,21 @@ Do not restart tasks that were already completed in this conversation. A new req
 };
 
 /**
- * The `lh channel` commands an external runtime (Claude Code, Codex…) uses in place of the builtin
- * tools, one per intent, each with what to say in the answer afterwards.
- */
-const CHANNEL_CLI_TOOLS = `You reach this Channel with the \`lh\` CLI (when LOBEHUB_CLI is set, run that executable instead of the global \`lh\`). Add \`--json\` to every command.
-- **Read history**: \`lh channel history\` (older pages with \`--before <nextBeforeSequence>\`); one message in full, with its attachments, with \`lh channel message <messageId>\` (\`--offset <nextOffset>\` for the rest).
-- **React**: \`lh channel react <messageId> <emoji>\` (\`--remove\` takes it back). React with one fitting emoji when a message calls for acknowledgement but not a reply (thanks, a confirmation, someone taking up your suggestion or reporting your work did what they needed), using the request's \`id\`. Not on every message, and never instead of an answer that is owed.
-- **Find Channels, Agents and people**: \`lh channel list\` (\`--agent <agentId>\` or \`--query <text>\`) lists your requester's Channels with their Agents and people (userIds).
-- **Call an Agent of this Channel**: write \`@\` and its name in your answer; it answers here, where everyone follows.
-- **Ask an Agent elsewhere, privately**: \`lh channel send <channelId> --agent <agentId> -c "<self-contained message>"\`, one Agent per call. It is asked in the conversation between you two, whichever of its Channels you name; its answer wakes you there, and what you then conclude is posted back here. Say in one sentence what you asked, without a link, instead of waiting.
-- **Post in another Channel** (a team or project Channel): \`lh channel post --channel <channelId> -c "<self-contained message>"\` (\`--thread <threadId>\` for a Thread there). It is posted as you; \`@\` and a member's name there notifies that person or has that Agent answer there, so this is how you hand work to an Agent in a Channel where everyone sees it. Without an @mention it wakes no one.
-- **Post here, elsewhere than where you answer**: \`lh channel post -c "…"\` for the main timeline, \`--thread <threadId>\` for another Thread (Threads: \`lh channel threads\`). Never where you are answering: your final answer goes there.
-- **Reach a person directly** (privately, or someone you share no Channel with): \`lh channel post --user <userId> -c "…"\`. It lands in their direct conversation with you and their reply comes to you there; when the result says \`awaitingApproval\`, tell your requester their reply waits for your owner's approval.
-- **Move work into a Thread** (the person asks for one, or it needs several rounds): \`lh channel create-thread --title "<title>" -c "<self-contained request>"\`. You answer there in a new run, so here say in one sentence that it continues in that Thread and stop.
-- **Answer with a card** (a report, metrics, a chart, a form): \`lh card guide\` once for the component index (\`--components Chart,Table\` for full schemas), write the renderUI operations to card.json, then \`lh card render --file card.json\` (an invalid card prints the errors; the same surfaceId replaces it). It is posted with your answer; a click on its buttons comes back to you as a reply.
-- **Show a file**: \`lh file upload <path>\` prints the \`url\` to put in your reply.
-- **Need a connector**: \`lh connector request <identifier> [--reason <text>]\` (outside the catalog also \`--url <https MCP endpoint> --name <name>\`) posts a card the person connects with one click. Never paste an authorization link; say the card is there and use it from your next turn.
-- **Need a key, token or password**: \`lh vault request <ENV_NAME>... [--reason <text>]\` (GITHUB_TOKEN for GitHub) posts a card where the person saves or allows it. Name every credential the task needs on one card, e.g. \`lh vault request S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY\`. Never ask for it in chat or to configure the computer; say the card is there and use it from your next turn.`;
-
-/**
  * Appended to a native run's system role. Its `lobe-channel` tools describe themselves in the
  * tool's own system role, so only the shared context is added here.
  */
 export const CHANNEL_INSTRUCTIONS = channelContextInstructions('native');
 
 /** The system context of an external runtime's Channel run: the shared context and the CLI. */
-export const CHANNEL_CLI_INSTRUCTIONS = `${channelContextInstructions('cli')}\n${CHANNEL_CLI_TOOLS}`;
+export const CHANNEL_CLI_INSTRUCTIONS = `${channelContextInstructions('cli')}\n${buildChannelToolGuide('cli')}`;
+
+/**
+ * The builtin `lobe-channel` tool's system role: the same capabilities as the CLI guide, named by
+ * their tools. Generated here so the two never drift; see `./channelCapabilities`.
+ */
+export const CHANNEL_NATIVE_TOOL_GUIDE = buildChannelToolGuide('native');
+
+export { CHANNEL_CAPABILITIES } from './channelCapabilities';
 
 /** What a follow-up deferred behind the message's primary responder is told. */
 const DEFERRED_WAKE_HINT = `Another participant was asked to answer this request first, and you were woken only after they finished. Their published answer, if any, is the \`channel_reply\` block. Do not repeat or rephrase it: if it already covers the request, stay silent. Reply only to add something distinct, or to correct a mistake in it.`;
