@@ -152,7 +152,9 @@
   "username.title": "By the way, what should I call you?",
   "username.title2": "Let’s get to know each other first!",
   "username.title3": "That way, we can chat more naturally from now on~",
-  "workspaceCreate.provisioning.desc": "Payment received. This usually takes a few seconds.",
-  "workspaceCreate.provisioning.title": "Setting up your workspace…",
-  "workspaceCreate.skip": "Skip for now"
+  "workspaceCreate.desc": "A workspace is where your team shares agents, files and knowledge. You can change the name later.",
+  "workspaceCreate.hint": "Free to start. You can invite teammates and pick a plan in the next steps.",
+  "workspaceCreate.limitReached": "You have reached the limit of free workspaces. Upgrade an existing one or remove one to create another.",
+  "workspaceCreate.placeholder": "e.g. Acme Design Team",
+  "workspaceCreate.title": "What should we call your team?"
 }

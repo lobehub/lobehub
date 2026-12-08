@@ -152,7 +152,9 @@
   "username.title": "对了，我该如何称呼你？",
   "username.title2": "让我们先认识一下",
   "username.title3": "以后就能更流畅地交流了",
-  "workspaceCreate.provisioning.desc": "已收到付款，通常只需要几秒钟。",
-  "workspaceCreate.provisioning.title": "正在开通你的 Workspace…",
-  "workspaceCreate.skip": "先跳过"
+  "workspaceCreate.desc": "Workspace 是团队共享助手、文件和知识的地方，名称之后可以修改。",
+  "workspaceCreate.hint": "免费开始。下一步邀请队友，之后再选择套餐。",
+  "workspaceCreate.limitReached": "免费 Workspace 数量已达上限，请升级已有的 Workspace 或删除一个后再创建。",
+  "workspaceCreate.placeholder": "例如：Acme 设计团队",
+  "workspaceCreate.title": "给你的团队起个名字"
 }
