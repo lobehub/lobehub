@@ -55,6 +55,8 @@ export interface SkillAuthoringContext {
 
 const ERROR_HINTS: Record<AgentSkillErrorCode, string> = {
   AGENT_NOT_FOUND: 'Skills can only be written for the agent of this conversation.',
+  FORBIDDEN:
+    "Only the agent's creator or a workspace owner can change its skills; tell the user instead of retrying.",
   INVALID: 'Fix the arguments and call again.',
   NAME_TAKEN:
     'Read it with getSkill and change it with updateSkill instead of creating a near-duplicate, or pick a different name if it is really a different skill.',

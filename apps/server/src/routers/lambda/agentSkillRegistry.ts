@@ -20,6 +20,9 @@ const toTRPCCode = (code: SkillRegistryError['code']) => {
     case 'NOT_FOUND': {
       return 'NOT_FOUND' as const;
     }
+    case 'FORBIDDEN': {
+      return 'FORBIDDEN' as const;
+    }
     case 'NAME_TAKEN': {
       return 'CONFLICT' as const;
     }

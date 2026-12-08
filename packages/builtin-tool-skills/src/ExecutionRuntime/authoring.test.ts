@@ -104,6 +104,11 @@ describe('SkillAuthoringRuntime', () => {
   describe('registry errors', () => {
     it.each<[AgentSkillErrorCode, string, string]>([
       ['AGENT_NOT_FOUND', 'Agent not found: agent-1', 'agent of this conversation'],
+      [
+        'FORBIDDEN',
+        "Only the agent's creator or a workspace owner can change this agent's skills.",
+        'tell the user instead of retrying',
+      ],
       ['INVALID', 'Invalid skill name', 'Fix the arguments'],
       ['NAME_TAKEN', 'This agent already has a skill named "x"', 'updateSkill instead'],
       ['NOT_FOUND', 'This agent has no skill named "x".', 'Call listSkills'],

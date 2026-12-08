@@ -1,5 +1,6 @@
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
-import { GoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
+import { DashboardIdentifier, isDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
+import { GoalIdentifier, isGoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
 import type { DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
 import { generateSystemPrompt, RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
@@ -227,22 +228,29 @@ export const discoverTools = async (
     toolMode === 'agent'
       ? getActivePluginIds(agentConfig?.plugins)
       : getOptedInPluginIds(agentConfig?.plugins);
-  // Ids saved before a builtin tool's rename (`lobe-skills`, `lobe-goal`,
-  // `lobe-dashboard`) resolve to the current one; agent configs already do so
-  // through `parsePluginEntry`.
+  // Skills ids saved before the rename (`lobe-skills`) resolve to the current
+  // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
     ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
-          ...new Set(
-            [
-              ...configuredPluginIds,
+          ...new Set([
+            // An agent that enabled the goal or dashboard tool before its
+            // rename still carries the legacy id; resolve it to the current one.
+            ...configuredPluginIds.map((id) =>
+              isGoalIdentifier(id)
+                ? GoalIdentifier
+                : isDashboardIdentifier(id)
+                  ? DashboardIdentifier
+                  : id,
+            ),
+            ...[
               ...(additionalPluginIds || []),
               ...effectiveSelectedToolIds,
               ...(shareGate ? getShareGrantActivatedPluginIds(shareGate) : []),
             ].map(normalizeBuiltinToolIdentifier),
-          ),
+          ]),
         ];
 
   // Share allowlist runs EARLY, before connector resolution / credential

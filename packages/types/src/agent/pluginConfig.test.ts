@@ -264,8 +264,8 @@ describe('connectors', () => {
 describe('renamed builtin tool identifiers', () => {
   it('normalizes the legacy skills id and leaves other ids alone', () => {
     expect(normalizeBuiltinToolIdentifier('lobe-skills')).toBe('builtin-skills');
-    expect(normalizeBuiltinToolIdentifier('lobe-goal')).toBe('builtin-goal');
-    expect(normalizeBuiltinToolIdentifier('lobe-dashboard')).toBe('builtin-dashboard');
+    expect(normalizeBuiltinToolIdentifier('lobe-goal')).toBe('lobe-goal');
+    expect(normalizeBuiltinToolIdentifier('lobe-dashboard')).toBe('lobe-dashboard');
     expect(normalizeBuiltinToolIdentifier('lobe-skill-store')).toBe('lobe-skill-store');
     expect(normalizeBuiltinToolIdentifier('constructor')).toBe('constructor');
   });
@@ -278,7 +278,7 @@ describe('renamed builtin tool identifiers', () => {
       mode: 'pinned',
     });
     expect(getActivePluginIds(plugins)).toEqual(['builtin-skills']);
-    expect(getOptedInPluginIds(plugins)).toEqual(['builtin-skills', 'builtin-goal']);
+    expect(getOptedInPluginIds(plugins)).toEqual(['builtin-skills', 'lobe-goal']);
     expect(getPluginMode(plugins, 'builtin-skills')).toBe('pinned');
     expect(getPluginMode(plugins, 'lobe-skills')).toBe('pinned');
   });

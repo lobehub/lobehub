@@ -7,6 +7,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 const REGISTRY_CODE_BY_TRPC_CODE: Record<string, AgentSkillErrorCode> = {
   BAD_REQUEST: 'INVALID',
   CONFLICT: 'NAME_TAKEN',
+  FORBIDDEN: 'FORBIDDEN',
   NOT_FOUND: 'NOT_FOUND',
   PRECONDITION_FAILED: 'STALE',
 };

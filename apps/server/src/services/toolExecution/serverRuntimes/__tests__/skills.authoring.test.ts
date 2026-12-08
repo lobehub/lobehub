@@ -307,6 +307,20 @@ describe('skillsRuntime skill authoring', () => {
     expect(result.content).toContain('Call getSkill again');
   });
 
+  it("surfaces FORBIDDEN when the caller cannot change another member's agent", async () => {
+    const message = "Only the agent's creator or a workspace owner can change this agent's skills.";
+    registry.updateAgentSkill.mockRejectedValue(
+      Object.assign(new Error(message), { code: 'FORBIDDEN' }),
+    );
+    const runtime = await createRuntime();
+
+    const result = await runtime.updateSkill({ body: 'new', name: 'weekly-report' });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toEqual({ message, type: 'FORBIDDEN' });
+    expect(result.content).toContain('can change its skills; tell the user instead of retrying');
+  });
+
   it.each(['createSkill', 'updateSkill', 'getSkill', 'listSkills'] as const)(
     'refuses %s for an Agent Share visitor run without touching the registry',
     async (apiName) => {

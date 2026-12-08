@@ -205,6 +205,7 @@ export interface ExportFileState {
 /** Error codes the skill registry reports; anything else is an unexpected failure. */
 export const AGENT_SKILL_ERROR_CODES = [
   'AGENT_NOT_FOUND',
+  'FORBIDDEN',
   'INVALID',
   'NAME_TAKEN',
   'NOT_FOUND',

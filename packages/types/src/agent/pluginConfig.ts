@@ -49,11 +49,10 @@ export const AgentPluginEntrySchema: z.ZodType<AgentPluginEntry> = z.union([
  * their legacy id. Literal copies of each tool package's `Legacy…Identifier`
  * (this package cannot depend on the tool packages); the tool packages keep
  * their renders, executors and runtimes registered under both ids for
- * message history.
+ * message history. Only the skills tool for now: the goal and dashboard
+ * renames keep their own handling.
  */
 const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
-  ['lobe-dashboard', 'builtin-dashboard'],
-  ['lobe-goal', 'builtin-goal'],
   ['lobe-skills', 'builtin-skills'],
 ]);
 

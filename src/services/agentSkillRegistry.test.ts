@@ -48,6 +48,7 @@ describe('agentSkillRegistryService', () => {
 
   it.each([
     ['CONFLICT', 'NAME_TAKEN'],
+    ['FORBIDDEN', 'FORBIDDEN'],
     ['PRECONDITION_FAILED', 'STALE'],
     ['NOT_FOUND', 'NOT_FOUND'],
     ['BAD_REQUEST', 'INVALID'],
