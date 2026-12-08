@@ -8,6 +8,8 @@ import { logger } from 'hono/logger';
 import { prettyJSON } from 'hono/pretty-json';
 import { z } from 'zod';
 
+import { appEnv } from '@/envs/app';
+
 import { errorInitFromException, getRequestId, renderApiError } from './common/errors';
 import { routeDoc } from './common/openapi';
 import { SCALAR_CUSTOM_CSS } from './docs-theme';
@@ -113,7 +115,9 @@ const serveLlms = (kind: 'full' | 'index') => async (c: Context) => {
     text = (kind === 'full' ? renderLlmsFull : renderLlmsIndex)(spec, LLMS_ORIGIN_PLACEHOLDER);
     llmsCache.set(kind, text);
   }
-  return c.text(text.replaceAll(LLMS_ORIGIN_PLACEHOLDER, new URL(c.req.url).origin));
+  // APP_URL, not the request: behind a reverse proxy a self-hosted standalone server sees its bind
+  // address (`0.0.0.0:<PORT>`) in `request.url`.
+  return c.text(text.replaceAll(LLMS_ORIGIN_PLACEHOLDER, new URL(appEnv.APP_URL!).origin));
 };
 app.get('/llms.txt', serveLlms('index'));
 app.get('/llms-full.txt', serveLlms('full'));

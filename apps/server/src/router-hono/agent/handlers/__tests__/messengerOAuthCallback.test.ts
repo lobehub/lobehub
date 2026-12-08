@@ -112,7 +112,9 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
     it('redirects to settings with error when the upstream returned ?error=', async () => {
       const res = await messengerOAuthCallback(buildContext('slack', 'error=access_denied'));
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      // Relative, so a self-hosted server behind a proxy never sends its bind address.
+      expect(res.headers.get('location')).toMatch(/^\/marketplace\/app\/slack\?/);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.pathname).toBe('/marketplace/app/slack');
       expect(loc.searchParams.get('error')).toBe('access_denied');
     });
@@ -120,7 +122,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
     it('redirects to settings with missing_code_or_state when params are absent', async () => {
       const res = await messengerOAuthCallback(buildContext('slack', ''));
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.pathname).toBe('/marketplace/app/slack');
       expect(loc.searchParams.get('error')).toBe('missing_code_or_state');
     });
@@ -135,7 +137,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       vi.mocked(consumeOAuthState).mockResolvedValue(null);
       const res = await messengerOAuthCallback(buildContext('slack', 'code=c&state=s'));
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.searchParams.get('error')).toBe('invalid_state');
     });
 
@@ -143,7 +145,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       vi.mocked(exchangeCode).mockRejectedValue(new Error('upstream 502'));
       const res = await messengerOAuthCallback(buildContext('slack', 'code=c&state=s'));
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.searchParams.get('error')).toBe('exchange_failed');
     });
 
@@ -157,7 +159,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       });
       const res = await messengerOAuthCallback(buildContext('slack', 'code=c&state=s'));
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       // missing_tenant is mapped to exchange_failed at the route level since
       // the adapter throws — error code surface stays generic per platform.
       expect(loc.searchParams.get('error')).toBe('exchange_failed');
@@ -197,7 +199,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       );
 
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.origin + loc.pathname).toBe('https://slack.com/app/open');
       expect(loc.searchParams.get('team')).toBe('T_ACME');
       expect(loc.searchParams.get('id')).toBe('A_APP');
@@ -256,7 +258,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       );
 
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.pathname).toBe('/marketplace/app/slack');
       expect(loc.searchParams.get('error')).toBe('already_installed');
       expect(loc.searchParams.get('workspace')).toBe('Acme Inc');
@@ -276,7 +278,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
         expect.anything(),
       );
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.origin + loc.pathname).toBe('https://slack.com/app/open');
     });
 
@@ -294,7 +296,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
         expect.anything(),
       );
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.origin + loc.pathname).toBe('https://slack.com/app/open');
     });
   });
@@ -325,7 +327,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       );
 
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.pathname).toBe('/marketplace/app/slack');
       expect(loc.searchParams.get('installed')).toBe('ok');
     });
@@ -381,7 +383,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       );
 
       expect(res.status).toBe(302);
-      const loc = new URL(res.headers.get('location')!);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.pathname).toBe('/marketplace/app/discord');
       expect(loc.searchParams.get('installed')).toBe('ok');
     });
