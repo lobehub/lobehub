@@ -57,6 +57,15 @@ export const artboardSnapshotRecordsSchema = z
   .min(1)
   .max(ARTBOARD_FILE_LIMITS.maxFiles);
 
+/**
+ * The artboard's file versions (path → ETag) read before the pages were loaded. A file written
+ * between the capture and the record keeps its older version in the fingerprint, so the
+ * screenshot shows as stale instead of fresh.
+ */
+export const artboardSnapshotVersionsSchema = z
+  .record(z.string().min(1).max(ARTBOARD_FILE_LIMITS.maxPathLength), z.string().max(200))
+  .refine((value) => Object.keys(value).length <= ARTBOARD_FILE_LIMITS.maxFiles, 'too many files');
+
 /** What the server keeps per snapshot, in `artboards.metadata.snapshots`. */
 export interface ArtboardSnapshotEntry {
   dynamic: boolean;

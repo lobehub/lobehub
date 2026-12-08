@@ -74,7 +74,12 @@ const api = (boards: ArtboardBoardView[], fileBaseUrl: string | null = '/artboar
   const writeFiles = vi.fn(async () => ({}));
   const value: ArtboardSnapshotApi = {
     get: { query: vi.fn(async () => ({ artboard: { content: { boards } }, fileBaseUrl })) },
-    listFiles: { query: vi.fn(async () => []) },
+    listFiles: {
+      query: vi.fn(async () => [
+        { hash: 'p1', path: 'pages/a b.html', size: 1 },
+        { hash: 's1', path: '.snapshots/old.webp', size: 1 },
+      ]),
+    },
     prepareFileUploads: { mutate: vi.fn(async () => ({ uploads: [] })) },
     recordSnapshots: { mutate: recordSnapshots },
     writeFiles: { mutate: writeFiles },
@@ -135,6 +140,7 @@ describe('snapshotArtboard', () => {
     });
     expect(recordSnapshots).toHaveBeenCalledWith({
       id: 'art_1',
+      versions: { 'pages/a b.html': 'p1' },
       snapshots: [
         {
           dynamic: false,
