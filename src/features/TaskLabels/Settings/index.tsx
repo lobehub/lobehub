@@ -21,6 +21,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useFetchTaskLabels } from '@/hooks/useFetchTaskLabels';
 import { usePermission } from '@/hooks/usePermission';
@@ -108,7 +109,7 @@ const TaskLabelRow = memo<RowProps>(({ canManage, depth, label, manageBlockedRea
       {...sx(styles.row, { paddingInlineStart: 12 + depth * 24 })}
     >
       <Flexbox horizontal align={'center'} flex={1} gap={12} style={{ minWidth: 0 }}>
-        <TaskLabelDot color={label.color} size={10} />
+        <TaskLabelDot color={label.color} size={ICON_SIZE.xxs} />
         <Text ellipsis weight={500}>
           {label.name}
         </Text>

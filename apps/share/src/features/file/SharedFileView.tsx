@@ -11,6 +11,7 @@ import useSWR from 'swr';
 
 import { ShareHero } from '@/business/client/features/ShareShell';
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { shareKeys } from '@/libs/swr/keys';
 import { lambdaClient } from '@/libs/trpc/client';
 import { formatSize } from '@/utils/format';
@@ -51,7 +52,7 @@ const FileHero = ({ data }: { data: SharedFileData }) => {
   return (
     <Flexbox horizontal align={'flex-end'} gap={16} justify={'space-between'} wrap={'wrap'}>
       <ShareHero
-        avatar={<FileIcon fileName={file.name} size={48} variant={'raw'} />}
+        avatar={<FileIcon fileName={file.name} size={ICON_DISPLAY_SIZE.lg} variant={'raw'} />}
         title={file.name}
         byline={[
           extension,

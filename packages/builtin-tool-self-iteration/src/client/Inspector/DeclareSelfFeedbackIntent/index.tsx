@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinInspectorProps } from '@lobechat/types';
 import { cx, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -85,17 +86,13 @@ export const DeclareSelfFeedbackIntentInspector = memo<
       {isSettled &&
         pluginState &&
         (pluginState.accepted ? (
-          <Icon
-            className={stylex.props(styles.iconAccepted).className}
-            icon={CheckCircle2}
-            size={14}
-          />
+          <Icon className={stylex.props(styles.iconAccepted).className} icon={CheckCircle2} />
         ) : (
           <>
             <Icon
               className={stylex.props(styles.iconRejected).className}
               icon={CircleAlert}
-              size={14}
+              size={ICON_SIZE.xs}
             />
             <span {...stylex.props(styles.meta)}>
               {t('builtins.lobe-self-feedback-intent.inspector.rejected')}

@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import AgentItem from '@/features/PageEditor/Copilot/AgentSelector/AgentItem';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -258,7 +259,7 @@ const MoveTopicsContent = memo<MoveTopicsContentProps>(({ onMoved, sourceAgentId
   return (
     <Flexbox align={'center'} gap={20} justify={'center'} padding={48}>
       <Flexbox align={'center'} gap={12}>
-        <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={32} />
+        <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={ICON_DISPLAY_SIZE.sm} />
         <Text weight={500}>{t('management.moveModal.done', { count })}</Text>
       </Flexbox>
       <Flexbox horizontal gap={8}>

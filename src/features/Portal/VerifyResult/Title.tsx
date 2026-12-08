@@ -70,7 +70,7 @@ const Title = () => {
             color: cssVar[sIcon.text],
           }}
         >
-          <Icon icon={sIcon.icon} size={13} spin={result?.status === 'running'} />
+          <Icon icon={sIcon.icon} spin={result?.status === 'running'} />
           {label}
         </span>
       )}

@@ -242,7 +242,7 @@ export const BindAgentSection = ({
         </div>
         <Button
           disabled={!canBind}
-          icon={<Icon icon={ArrowRightIcon} size={14} />}
+          icon={<Icon icon={ArrowRightIcon} />}
           iconPosition={'end'}
           loading={binding}
           style={{ flex: 'none' }}

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import useSWRInfinite from 'swr/infinite';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import LinearIcon from '@/features/Integrations/Linear/LinearIcon';
 import { linearKeys } from '@/features/Integrations/Linear/swrKeys';
 import { type LinearIssueFilterParams, linearService } from '@/services/linear';
@@ -127,7 +128,7 @@ const IssueList = memo<IssueListProps>(({ disabled, filter, onSelectionChange, s
   if (!filter) {
     body = placeholder(
       <>
-        <LinearIcon size={24} style={{ opacity: 0.25 }} />
+        <LinearIcon size={ICON_SIZE.xxl} style={{ opacity: 0.25 }} />
         <Text type={'secondary'}>{t('linear.sync.list.pickTeam')}</Text>
       </>,
     );
@@ -189,7 +190,7 @@ const IssueList = memo<IssueListProps>(({ disabled, filter, onSelectionChange, s
                   title={t('linear.sync.list.linked', { task: issue.linkedTaskIdentifier })}
                   {...stylex.props(styles.synced)}
                 >
-                  <Icon color={cssVar.colorSuccess} icon={CheckIcon} size={14} />
+                  <Icon color={cssVar.colorSuccess} icon={CheckIcon} />
                   {issue.linkedTaskIdentifier}
                 </Flexbox>
               ) : null}

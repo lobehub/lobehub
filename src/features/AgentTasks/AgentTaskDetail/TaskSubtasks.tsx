@@ -19,6 +19,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { showContextMenu } from '@/libs/contextMenu';
@@ -129,15 +130,15 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <TaskPriorityTag priority={task.priority} size={14} taskIdentifier={task.id} />
+        <TaskPriorityTag priority={task.priority} size={ICON_SIZE.xs} taskIdentifier={task.id} />
       </span>
       <span
         role={'presentation'}
         style={{ alignItems: 'center', display: 'inline-flex', flex: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <TaskStatusTag size={14} status={status} taskIdentifier={task.id}>
-          {hasRunningTopic ? <TopicStatusIcon size={14} status="running" /> : undefined}
+        <TaskStatusTag size={ICON_SIZE.xs} status={status} taskIdentifier={task.id}>
+          {hasRunningTopic ? <TopicStatusIcon size={ICON_SIZE.xs} status="running" /> : undefined}
         </TaskStatusTag>
       </span>
       {hasName && (
@@ -145,7 +146,9 @@ const SubtaskTitle = memo<{ task: TaskDetailSubtask }>(({ task }) => {
           {task.identifier}
         </Text>
       )}
-      {task.archivedAt && <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={14} />}
+      {task.archivedAt && (
+        <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={ICON_SIZE.xs} />
+      )}
       <Text ellipsis style={{ flex: 1, fontSize: 'inherit', minWidth: 0 }}>
         {task.name || task.identifier}
       </Text>
@@ -462,7 +465,7 @@ const TaskSubtasks = memo(() => {
               onClick={toggleCreating}
               {...stylex.props(emptyStyles.add, !canEditTask && emptyStyles.disabled)}
             >
-              <Icon icon={Plus} size={13} />
+              <Icon icon={Plus} />
               {t('taskDetail.addSubtask')}
             </button>
           )}

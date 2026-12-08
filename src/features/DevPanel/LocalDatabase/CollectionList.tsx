@@ -39,7 +39,7 @@ const ListItem = ({ active, count, icon: Icon, indent, name, onClick }: ListItem
     )}
     onClick={onClick}
   >
-    <Icon className={styles.listIcon} size={14} />
+    <Icon className={styles.listIcon} size={'1em'} />
     <span className={styles.listName}>{name}</span>
     <span className={styles.listCount}>{count}</span>
   </button>

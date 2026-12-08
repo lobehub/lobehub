@@ -7,6 +7,8 @@ import { Icon } from '@lobehub/ui';
 import { CpuIcon } from 'lucide-react';
 import { type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 /**
  * Outward icon buckets. Mobile platforms get their own bucket instead of reusing
  * the desktop one; runtimes (e.g. Termux, stored as `metadata.runtime`) never get
@@ -23,7 +25,7 @@ export const getDeviceKind = (platform: string | null | undefined): DeviceKind =
   return 'unknown';
 };
 
-const getDesktopIcon = (platform: string, size: number): ReactNode => {
+const getDesktopIcon = (platform: string, size: number | string): ReactNode => {
   switch (platform) {
     case 'darwin': {
       return <SiApple color="currentColor" size={size} />;
@@ -37,7 +39,10 @@ const getDesktopIcon = (platform: string, size: number): ReactNode => {
   }
 };
 
-export const getDeviceIcon = (platform: string | null | undefined, size = 18): ReactNode => {
+export const getDeviceIcon = (
+  platform: string | null | undefined,
+  size: number | string = ICON_SIZE.lg,
+): ReactNode => {
   switch (getDeviceKind(platform)) {
     case 'android': {
       return <SiAndroid color="currentColor" size={size} />;
@@ -51,7 +56,7 @@ export const getDeviceIcon = (platform: string | null | undefined, size = 18): R
     default: {
       // Generic placeholder — never the desktop monitor, so an unrecognised
       // (e.g. future mobile) platform isn't passed off as a desktop.
-      return <Icon icon={CpuIcon} size={size} />;
+      return <Icon icon={CpuIcon} size={typeof size === 'number' ? size : undefined} />;
     }
   }
 };

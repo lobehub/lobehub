@@ -6,6 +6,8 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { type FC } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import CredIcon from './CredIcon';
 import { CRED_TYPE_ICONS } from './credTypes';
 
@@ -49,7 +51,11 @@ interface CredModalTitleProps {
 const CredModalTitle: FC<CredModalTitleProps> = ({ cred, title, type }) => (
   <Flexbox horizontal align={'center'} gap={12} style={{ minWidth: 0 }}>
     <span {...stylex.props(styles.icon)}>
-      {cred ? <CredIcon cred={cred} size={16} /> : <Icon icon={CRED_TYPE_ICONS[type]} size={16} />}
+      {cred ? (
+        <CredIcon cred={cred} size={ICON_SIZE.md} />
+      ) : (
+        <Icon icon={CRED_TYPE_ICONS[type]} size={ICON_SIZE.md} />
+      )}
     </span>
     <span {...stylex.props(styles.title)}>{title}</span>
   </Flexbox>

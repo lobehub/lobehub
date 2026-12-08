@@ -477,7 +477,7 @@ const ExperimentDashboard = memo(() => {
   // export and delete; the run-state actions (rerun, stop) stay as buttons.
   const menuItems: DropdownItem[] = [
     {
-      icon: <Download size={16} />,
+      icon: <Download size="1em" />,
       key: 'export',
       label: t('lobeBench.dashboard.export'),
       onClick: exportCsv,
@@ -485,7 +485,7 @@ const ExperimentDashboard = memo(() => {
     {
       danger: true,
       disabled: active,
-      icon: <Trash2 size={16} />,
+      icon: <Trash2 size="1em" />,
       key: 'delete',
       label: active ? t('lobeBench.experiment.delete.active') : t('common.delete'),
       onClick: () => {

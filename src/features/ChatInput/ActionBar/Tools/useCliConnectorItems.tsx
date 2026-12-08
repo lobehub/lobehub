@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useFeishuCliConnection } from '@/features/Connectors/FeishuCliConnect';
 
 import { SKILL_ICON_SIZE } from './constants';
@@ -55,7 +56,7 @@ export const useCliConnectorItems = <T,>(createItem: (input: CliConnectorItemInp
         });
 
         return createItem({
-          badge: <Icon icon={SquareTerminal} size={12} />,
+          badge: <Icon icon={SquareTerminal} size={ICON_SIZE.xs} />,
           icon: <Avatar avatar={icon} shape={'square'} size={SKILL_ICON_SIZE} />,
           id: identifier,
           popoverContent: (

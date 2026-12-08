@@ -65,6 +65,7 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
   },
@@ -100,7 +101,7 @@ export const RunSkillInspector = memo<
       <div className={inspectorTextStyles.root}>
         <span className={shinyTextStyles.shinyText}>{label}:</span>
         <span {...stylex.props(styles.chip)}>
-          <SkillsIcon className={stylex.props(styles.skillIcon).className} size={12} />
+          <SkillsIcon className={stylex.props(styles.skillIcon).className} size="1em" />
           <span {...stylex.props(styles.skillName)}>{displayName}</span>
         </span>
       </div>
@@ -112,7 +113,7 @@ export const RunSkillInspector = memo<
       <span className={cx(isLoading && shinyTextStyles.shinyText)}>{label}:</span>
       {displayName && (
         <span {...stylex.props(styles.chip)}>
-          <SkillsIcon className={stylex.props(styles.skillIcon).className} size={12} />
+          <SkillsIcon className={stylex.props(styles.skillIcon).className} size="1em" />
           <span {...stylex.props(styles.skillName)}>{displayName}</span>
         </span>
       )}

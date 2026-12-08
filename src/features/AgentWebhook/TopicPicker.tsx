@@ -7,6 +7,8 @@ import { CheckIcon, ChevronDownIcon, SearchIcon } from 'lucide-react';
 import { memo, type UIEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { pickerStyles as styles } from './pickerStyles';
 import { useWebhookTopics, type WebhookTopicOption } from './useWebhookTopics';
 
@@ -61,7 +63,7 @@ const TopicPicker = memo<TopicPickerProps>(({ agentId, onChange, value }) => {
               : t('webhook.topic.ownHint')}
           </span>
         </Flexbox>
-        {selected && <Icon icon={CheckIcon} size={14} />}
+        {selected && <Icon icon={CheckIcon} />}
       </button>
     );
   };
@@ -72,7 +74,7 @@ const TopicPicker = memo<TopicPickerProps>(({ agentId, onChange, value }) => {
         allowClear
         aria-label={t('webhook.topic.searchPlaceholder')}
         placeholder={t('webhook.topic.searchPlaceholder')}
-        prefix={<Icon icon={SearchIcon} size={14} />}
+        prefix={<Icon icon={SearchIcon} size={ICON_SIZE.sm} />}
         value={keyword}
         onChange={(event) => setKeyword(event.target.value)}
       />
@@ -110,7 +112,7 @@ const TopicPicker = memo<TopicPickerProps>(({ agentId, onChange, value }) => {
         <Text ellipsis style={{ flex: 1, minWidth: 0 }}>
           {value ? titleOf(value) : t('webhook.topic.own')}
         </Text>
-        <Icon icon={ChevronDownIcon} size={14} />
+        <Icon icon={ChevronDownIcon} />
       </button>
     </Popover>
   );

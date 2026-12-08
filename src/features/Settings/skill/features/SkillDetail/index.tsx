@@ -173,7 +173,7 @@ const LobehubConnectorAction = memo<LobehubConnectorActionProps>(
             <ManageTooltip title={canEdit ? undefined : scope.manageReason}>
               <Button
                 disabled={!canCreate || !canEdit}
-                icon={<KeyRound size={14} />}
+                icon={<KeyRound size="1em" />}
                 loading={isConnecting}
                 size="small"
                 onClick={() => {
@@ -189,7 +189,7 @@ const LobehubConnectorAction = memo<LobehubConnectorActionProps>(
             <Button
               danger
               disabled={!canEdit}
-              icon={<Unplug size={14} />}
+              icon={<Unplug size="1em" />}
               loading={isConnecting}
               size="small"
               onClick={handleConfirmDisconnect}
@@ -205,7 +205,7 @@ const LobehubConnectorAction = memo<LobehubConnectorActionProps>(
       <ManageTooltip title={canEdit ? undefined : scope.manageReason}>
         <Button
           disabled={!canCreate || !canEdit}
-          icon={<SquareArrowOutUpRight size={14} />}
+          icon={<SquareArrowOutUpRight size="1em" />}
           loading={isConnecting}
           size="small"
           onClick={() => {
@@ -438,7 +438,7 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
             <Button
               danger
               disabled={!canEdit || !canManage}
-              icon={<Trash2 size={14} />}
+              icon={<Trash2 size="1em" />}
               size="small"
               onClick={handleDeleteAgentSkill}
             >
@@ -543,7 +543,7 @@ const SkillDetail = memo<SkillDetailProps>(({ identifier, type, onDelete, visibi
           {canMigrateLegacy ? (
             <Button
               disabled={!canCreate || !canEdit}
-              icon={<Wrench size={14} />}
+              icon={<Wrench size="1em" />}
               size="small"
               variant="primary"
               onClick={() => {

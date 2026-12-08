@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from '@lobehub/ui';
+import { createStaticStyles, cssVar, cx, Icon, Text } from '@lobehub/ui';
 import { CheckCircle, DiffIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,13 +42,13 @@ export const UpdatePlanInspector = memo<BuiltinInspectorProps<UpdatePlanParams, 
         </span>
         {completed && (
           <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12}>
-            <Icon icon={CheckCircle} size={12} />
+            <Icon icon={CheckCircle} />
             {t('builtins.lobe-agent.apiName.updatePlan.completed')}
           </Text>
         )}
         {hasUpdates && !completed && (
           <Text code as={'span'} color={cssVar.colorWarning} fontSize={12}>
-            <Icon icon={DiffIcon} size={12} />
+            <Icon icon={DiffIcon} />
             {t('builtins.lobe-agent.apiName.updatePlan.modified')}
           </Text>
         )}

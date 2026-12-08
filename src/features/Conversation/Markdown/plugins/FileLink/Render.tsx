@@ -11,6 +11,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { EntityLinkRender, parseLobeLink } from '@/features/EntityLink';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
@@ -102,7 +103,7 @@ const getAppOrigin = () =>
 const FileLabel = ({ label }: { label: string }) => (
   <>
     <span aria-hidden {...stylex.props(stylesAtomic['icon'])}>
-      <FileIcon fileName={label} size={16} variant={'raw'} />
+      <FileIcon fileName={label} size={ICON_SIZE.sm} variant={'raw'} />
     </span>
     <span {...stylex.props(stylesAtomic['label'])}>{label}</span>
   </>
@@ -211,7 +212,7 @@ const Render = memo<MarkdownElementProps<FileLinkProperties>>(({ node }) => {
             type={'button'}
             onClick={handleCopy}
           >
-            <Icon icon={CopyIcon} size={12} />
+            <Icon icon={CopyIcon} size={ICON_SIZE.xs} />
           </button>
           {/* Outside the anchor: the desktop preload claims clicks via
               `closest('a')`, so a nested button would never fire. */}
@@ -222,7 +223,7 @@ const Render = memo<MarkdownElementProps<FileLinkProperties>>(({ node }) => {
             type={'button'}
             onClick={handleOpenInBrowser}
           >
-            <Icon icon={ExternalLinkIcon} size={12} />
+            <Icon icon={ExternalLinkIcon} size={ICON_SIZE.xs} />
           </button>
         </>
       )}

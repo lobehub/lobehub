@@ -5,6 +5,7 @@ import { lazy, memo, type ReactNode, Suspense, useCallback, useState } from 'rea
 import { useTranslation } from 'react-i18next';
 import { shallow } from 'zustand/shallow';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useBriefStore } from '@/store/brief';
 import { useTaskStore } from '@/store/task';
 
@@ -56,7 +57,7 @@ type CommentMode = { type: 'feedback' } | { key: string; type: 'comment' };
 
 const SuccessTag = memo<{ label: string }>(({ label }) => (
   <Flexbox horizontal align={'center'} gap={4}>
-    <Icon color={cssVar.colorTextQuaternary} icon={Check} size={14} />
+    <Icon color={cssVar.colorTextQuaternary} icon={Check} size={ICON_SIZE.xs} />
     <Text className={styles.resolvedTag}>{label}</Text>
   </Flexbox>
 ));

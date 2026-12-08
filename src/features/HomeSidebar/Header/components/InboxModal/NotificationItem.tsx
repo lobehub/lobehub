@@ -195,7 +195,7 @@ const NotificationItem = memo<NotificationItemProps>(
               >
                 {preview}
               </Text>
-              <Flexbox horizontal align="center" gap={6}>
+              <Flexbox horizontal align="center" gap={6} style={{ fontSize: 12 }}>
                 {/* The actor snapshot exists so the reader can tell WHO acted
                     without recognizing the avatar — render the name visibly. */}
                 {actor?.name && (
@@ -213,7 +213,7 @@ const NotificationItem = memo<NotificationItemProps>(
                 </Text>
                 {context && (
                   <>
-                    <Icon color={cssVar.colorTextDescription} icon={TypeIcon} size={12} />
+                    <Icon color={cssVar.colorTextDescription} icon={TypeIcon} />
                     <Text ellipsis fontSize={12} type="secondary">
                       {context}
                     </Text>

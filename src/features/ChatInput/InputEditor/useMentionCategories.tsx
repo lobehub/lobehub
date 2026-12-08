@@ -273,7 +273,7 @@ export const useMentionCategories = (): MentionSource => {
       if (privateItems.length > 0) {
         categories.push({
           id: 'agent-private',
-          icon: <Icon icon={Lock} size={16} />,
+          icon: <Icon icon={Lock} />,
           items: privateItems,
           label: t('mention.category.privateAgents'),
         });
@@ -290,7 +290,7 @@ export const useMentionCategories = (): MentionSource => {
             : t('mention.category.agents');
         categories.push({
           id,
-          icon: <Icon icon={Bot} size={16} />,
+          icon: <Icon icon={Bot} />,
           items: workspaceItems,
           label,
         });
@@ -301,12 +301,12 @@ export const useMentionCategories = (): MentionSource => {
       // difference between the two.
       agentCategory = isCurrentContextPrivate
         ? {
-            icon: <Icon icon={Lock} size={16} />,
+            icon: <Icon icon={Lock} />,
             id: 'agent-private',
             label: t('mention.category.privateAgents'),
           }
         : {
-            icon: <Icon icon={Bot} size={16} />,
+            icon: <Icon icon={Bot} />,
             id: privateItems.length > 0 ? 'agent-workspace' : 'agent',
             label:
               privateItems.length > 0
@@ -339,7 +339,7 @@ export const useMentionCategories = (): MentionSource => {
       if (items.length > 0) {
         categories.push({
           id: 'member',
-          icon: <Icon icon={Users} size={16} />,
+          icon: <Icon icon={Users} />,
           items,
           label: t('mention.category.members'),
         });
@@ -355,7 +355,7 @@ export const useMentionCategories = (): MentionSource => {
           const label =
             title.length > MAX_TOPIC_LABEL ? `${title.slice(0, MAX_TOPIC_LABEL)}...` : title;
           return {
-            icon: <Icon icon={MessageSquareText} size={16} />,
+            icon: <Icon icon={MessageSquareText} />,
             key: `topic-${topic.id}`,
             label,
             metadata: {
@@ -370,7 +370,7 @@ export const useMentionCategories = (): MentionSource => {
       if (items.length > 0) {
         categories.push({
           id: 'topic',
-          icon: <Icon icon={MessageSquareText} size={16} />,
+          icon: <Icon icon={MessageSquareText} />,
           items,
           label: t('mention.category.topics'),
         });
@@ -382,7 +382,7 @@ export const useMentionCategories = (): MentionSource => {
     if (skillItems.length > 0) {
       categories.push({
         id: 'skill',
-        icon: <Icon icon={SkillsIcon} size={16} />,
+        icon: <Icon icon={SkillsIcon} />,
         items: skillItems.map((item) => ({
           icon: <MentionItemIcon avatar={item.icon} category={'skill'} label={item.label} />,
           key: `skill-${item.type}`,
@@ -401,7 +401,7 @@ export const useMentionCategories = (): MentionSource => {
 
     const installedSkills = new Set(skillItems.map((item) => item.type));
     const skillCategory: Omit<MentionCategory, 'items'> = {
-      icon: <Icon icon={SkillsIcon} size={16} />,
+      icon: <Icon icon={SkillsIcon} />,
       id: 'skill',
       label: t('mention.category.skills'),
     };
@@ -423,7 +423,7 @@ export const useMentionCategories = (): MentionSource => {
     if (toolItems.length > 0) {
       categories.push({
         id: 'tool',
-        icon: <Icon icon={Wrench} size={16} />,
+        icon: <Icon icon={Wrench} />,
         items: toolItems.map((item) => ({
           icon: <MentionItemIcon avatar={item.icon} category={'tool'} label={item.label} />,
           key: `tool-${item.type}`,

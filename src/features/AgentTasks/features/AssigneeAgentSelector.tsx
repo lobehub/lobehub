@@ -15,6 +15,7 @@ import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { type SidebarAgentItem } from '@/database/repositories/home';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
@@ -461,9 +462,11 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
           ) : (
             <NavItem
               active={active}
-              icon={<Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={18} />}
               style={{ flexShrink: 0 }}
               title={unassignedLabel}
+              icon={
+                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={ICON_SIZE.lg} />
+              }
               onClick={() => handleSelect(option)}
             />
           )}
@@ -495,7 +498,7 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
           // Keep focus in the search box so the arrow keys still move the list.
           onMouseDown={(event) => event.preventDefault()}
         >
-          <Icon icon={row.collapsed ? ChevronRight : ChevronDown} size={14} />
+          <Icon icon={row.collapsed ? ChevronRight : ChevronDown} />
           <span className={styles.sectionToggleTitle}>{row.title}</span>
           {row.collapsed && <span>{row.count}</span>}
         </button>

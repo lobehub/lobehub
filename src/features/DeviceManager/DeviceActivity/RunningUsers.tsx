@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { useClientDataSWR } from '@/libs/swr';
 import { deviceService } from '@/services/device';
@@ -97,7 +98,7 @@ export const DeviceRunningSummaryValue = memo<{ deviceId: string; online?: boole
             aria-label={t('devices.activity.error')}
             color={cssVar.colorWarning}
             icon={TriangleAlertIcon}
-            size={14}
+            size={ICON_SIZE.sm}
           />
         </Tooltip>
       );
@@ -118,7 +119,7 @@ export const DeviceRunningSummaryValue = memo<{ deviceId: string; online?: boole
 
     return (
       <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-        <RunningGlyph size={14} />
+        <RunningGlyph size={ICON_SIZE.sm} />
         <Text fontSize={13} style={{ flex: 'none' }}>
           {summary.count}
         </Text>

@@ -98,7 +98,7 @@ function AddDirectoryContent({
       )}
       {fixedDeviceName ? (
         <Flexbox horizontal align="center" gap={8}>
-          {getDeviceIcon(fixedDevice?.platform, 16)}
+          {getDeviceIcon(fixedDevice?.platform, '1em')}
           <Text weight={500}>{fixedDeviceName}</Text>
         </Flexbox>
       ) : (
