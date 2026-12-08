@@ -15,10 +15,19 @@ describe('artboard snapshot paths', () => {
   it('names one file per page and width, which is a valid artboard path', () => {
     const path = artboardSnapshotPath('pages/home.html', 390.4, 844);
 
-    expect(path).toBe('.snapshots/pages/home.html.390x844.webp');
+    expect(path).toMatch(/^\.snapshots\/[\da-f]{16}-home\.html\.390x844\.webp$/);
+    expect(artboardSnapshotPath('pages/home.html', 390, 844)).toBe(path);
+    expect(artboardSnapshotPath('other/home.html', 390, 844)).not.toBe(path);
     expect(normalizeArtboardFilePath(path)).toBe(path);
     expect(isArtboardSnapshotPath(path)).toBe(true);
     expect(isArtboardSnapshotPath('pages/home.html')).toBe(false);
+
+    // A page path at the length limit still gets a valid, bounded snapshot path.
+    const longSource = `${'d'.repeat(60)}/${'e'.repeat(60)}/${'f'.repeat(70)}.html`;
+    expect(normalizeArtboardFilePath(longSource)).toBe(longSource);
+    const longPath = artboardSnapshotPath(longSource, 1280, 2000);
+    expect(normalizeArtboardFilePath(longPath)).toBe(longPath);
+    expect(longPath.length).toBeLessThan(120);
     expect(artboardSnapshotKey('pages/home.html', 390, 844)).toBe('pages/home.html#390x844');
     expect(artboardSnapshotKey('pages/home.html', 390, 700)).not.toBe(
       artboardSnapshotKey('pages/home.html', 390, 844),
