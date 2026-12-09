@@ -1,9 +1,9 @@
 import type { ChatStreamPayload, UIChatMessage } from '@lobechat/types';
 
 import {
-  chatHistoryPrompts,
   compressContextSystemPrompt,
   compressContextUserPrompt,
+  compressionHistoryPrompts,
 } from '../prompts';
 
 /**
@@ -20,7 +20,7 @@ export const chainCompressContext = (
       role: 'system',
     },
     {
-      content: `${existingSummary ? `Existing conversation summary:\n${existingSummary}\n\nNew conversation history:\n` : ''}${chatHistoryPrompts(messages)}
+      content: `${existingSummary ? `Existing conversation summary:\n${existingSummary}\n\nNew conversation history:\n` : ''}${compressionHistoryPrompts(messages)}
 
 ${compressContextUserPrompt}`,
       role: 'user',
