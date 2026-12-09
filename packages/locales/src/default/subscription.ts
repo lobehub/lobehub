@@ -58,6 +58,11 @@ export default {
   'bonusCampaign.notStackable':
     'The {{name}} offer does not stack with your current discount, so this change includes no free months.',
   'bonusCampaign.offer': '{{plan}}: buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.offerAllPlans': 'Buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.offerShort': 'Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.planOffers': '{{plan}}: {{offers}}',
+  'bonusCampaign.termBonus': '+{{months}} mo free',
+  'bonusCampaign.termBonusUpTo': 'Up to +{{months}} mo free',
   'bonusCampaign.totalFor': '{{total}} for {{months}} months',
   'bonusCampaign.upgradeIncludes':
     '{{name}}: this change adds {{months}} free months after the paid term.',
