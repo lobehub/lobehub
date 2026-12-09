@@ -597,6 +597,13 @@ export interface ResolveExecutionPlanParams {
    */
   soleOwnDeviceId?: string;
   /**
+   * The device the user sent this turn from (`metadata.sourceDevice`, verified
+   * as theirs by the server). Read only by the `auto` target, which routes to
+   * it while it is online, so a person working on one of several machines gets
+   * that machine instead of an ambiguous pick. Never changes another target.
+   */
+  sourceDeviceId?: string;
+  /**
    * What initiated this run. Bot triggers have no UI to pick a device, so a
    * stored `local` target (in-process IPC, unreachable from the cloud bot
    * server) is upgraded to `auto` and auto-activates an online device. `none`
@@ -631,8 +638,9 @@ export interface ResolveExecutionPlanParams {
  *    `sandboxFallback` the degraded run resolves to the sandbox instead.
  * 4. With online info: a bound device is used only if online (an offline
  *    binding stays unrouted rather than guessing another machine). An UNBOUND
- *    run auto-activates ONLY in the opt-in `auto` mode (single device → use it;
- *    several → stay unrouted so the model picks one). `local` / `device` never
+ *    run auto-activates ONLY in the opt-in `auto` mode (the device the user
+ *    sent from → use it; else single device → use it; several → stay
+ *    unrouted so the model picks one). `local` / `device` never
  *    silently grab a device — they stay unrouted until one is bound/requested.
  * 5. A bound device that is not online but is listed in `wakeableDeviceIds`
  *    (a managed cloud device) resolves to `device-wakeable`: the caller wakes
@@ -656,6 +664,7 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
     sandboxExecutionAvailable,
     sandboxFallback,
     soleOwnDeviceId,
+    sourceDeviceId,
     trigger,
     wakeableDeviceIds,
     workspaceScoped,
@@ -767,10 +776,14 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
   }
 
   // Unbound. Auto-activation — picking a device the user never selected — is
-  // exclusive to the opt-in `auto` mode: one online device is used directly;
-  // with several, stay unrouted so the model selects one via the remote-device
-  // tool.
+  // exclusive to the opt-in `auto` mode: the machine the user sent this turn
+  // from wins while it is online; otherwise one online device is used
+  // directly; with several, stay unrouted so the model selects one via the
+  // remote-device tool.
   if (target === 'auto') {
+    if (sourceDeviceId && onlineDeviceIds.includes(sourceDeviceId)) {
+      return { deviceId: sourceDeviceId, kind: 'device', target: effectiveTarget };
+    }
     if (onlineDeviceIds.length === 1) {
       return { deviceId: onlineDeviceIds[0], kind: 'device', target: effectiveTarget };
     }

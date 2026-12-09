@@ -3,11 +3,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import type {
   AgentSenderMetadata,
-  ChatAudioItem,
-  ChatFileItem,
   ChatTopicMetadata,
-  ChatVideoItem,
-  FileAccessScope,
   HeterogeneousProviderConfig,
   HeterogeneousRuntimePinSources,
   HeterogeneousTopicPin,
@@ -32,22 +28,20 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
-import { DocumentService } from '@/server/services/document';
-import { FileService } from '@/server/services/file';
-import { resolveAttachmentsByFileIds } from '@/server/services/file/resolveAttachments';
 import { toTitleText } from '@/utils/markdownToTxt';
 
 import type { DeviceAccessReason } from '../deviceAccessPolicy';
 import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
-import { ingestAttachment } from '../ingestAttachment';
 import type { AgentShareGate } from '../shareGate';
 import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
 import type { InternalExecAgentParams } from '../types';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
 import { withProjectSandboxFallback } from './projectOwnDevice';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
+import { resolveRunAttachments, type RunAttachments } from './runAttachments';
 import { createStageTracer, openStageMark } from './sendTracing';
 import { assertShareHeteroAllowed } from './shareHeteroGate';
+import { resolveSourceDevice } from './sourceDevice';
 import { pickTopicModelPin } from './topicModelPin';
 import { hasPendingTopicMove, resolveTurnProjectId, withProjectSandbox } from './topicProject';
 import { withUserTurnConversationMode } from './userTurnConversationMode';
@@ -64,15 +58,6 @@ export interface TurnSetupDeps {
   topicModel: TopicModel;
   userId: string;
   workspaceId?: string;
-}
-
-export interface RunAttachments {
-  audioList?: ChatAudioItem[];
-  fileIds?: string[];
-  fileList?: ChatFileItem[];
-  imageList?: Array<{ alt: string; id: string; url: string }>;
-  videoList?: ChatVideoItem[];
-  warnings: string[];
 }
 
 /**
@@ -146,194 +131,6 @@ export const resolveNewTopicSnapshot = async (
   };
 };
 
-/**
- * Resolve a run's attachments into the lists the message + context layers
- * consume. This is the single standard ingestion path shared by BOTH branches
- * of {@link AiAgentService.execAgent} — the heterogeneous-agent branch (which
- * returns early) and the normal agent branch — so neither hand-rolls its own
- * upload.
- *
- * Two sources are merged:
- * - `files`: raw buffers / URLs delivered by bot/IM channels (Slack, Telegram,
- *   …). These have never touched our storage, so they're uploaded to S3 here.
- * - `attachedFileIds`: already-uploaded ids (the SPA gateway path). Resolved to
- *   signed URLs and classified via {@link resolveAttachmentsByFileIds}.
- *
- * Per-file ingestion failures are collected into `warnings` and never thrown,
- * so a single bad attachment can't block the run (the text prompt still works).
- */
-const resolveRunAttachments = async (
-  deps: TurnSetupDeps,
-  {
-    attachedFileIds,
-    fileAccessScope,
-    files,
-    throwIfAborted,
-  }: {
-    attachedFileIds?: string[];
-    fileAccessScope: FileAccessScope;
-    files?: InternalExecAgentParams['files'];
-    throwIfAborted: (stage: string) => Promise<void>;
-  },
-): Promise<RunAttachments> => {
-  const warnings: string[] = [];
-  let fileIds: string[] | undefined;
-  let imageList: Array<{ alt: string; id: string; url: string }> | undefined;
-  let videoList: ChatVideoItem[] | undefined;
-  let audioList: ChatAudioItem[] | undefined;
-  let fileList: ChatFileItem[] | undefined;
-
-  // Upload raw bot/IM files to S3 and classify them (image / video / audio / document).
-  if (files && files.length > 0) {
-    fileIds = [];
-    imageList = [];
-    videoList = [];
-    audioList = [];
-    fileList = [];
-    const fileService = new FileService(deps.db, deps.userId, deps.workspaceId);
-    const documentService = new DocumentService(deps.db, deps.userId, deps.workspaceId);
-
-    for (const file of files) {
-      await throwIfAborted('file upload');
-
-      try {
-        const result = await ingestAttachment(file, fileService, deps.userId, deps.workspaceId);
-        fileIds.push(result.fileId);
-
-        if (result.isImage) {
-          imageList.push({
-            alt: file.name || 'image',
-            id: result.fileId,
-            url: result.resolvedUrl,
-          });
-          continue;
-        }
-
-        if (result.isVideo) {
-          videoList.push({
-            alt: file.name || 'video',
-            id: result.fileId,
-            url: result.resolvedUrl,
-          });
-          continue;
-        }
-
-        if (result.isAudio) {
-          audioList.push({
-            alt: file.name || 'audio',
-            id: result.fileId,
-            url: result.resolvedUrl,
-          });
-          continue;
-        }
-
-        // Non-image / non-video / non-audio: parse file content into the documents table so
-        // the MessageContentProcessor can inject it via filesPrompts(). Mirrors
-        // what the web upload path does, ensuring bot-uploaded PDFs / text /
-        // JSON / .skill files are actually visible to the LLM (instead of
-        // being silently uploaded but never read).
-        let content: string | undefined;
-        try {
-          const document = await documentService.parseFile(result.fileId);
-          content = document.content ?? undefined;
-        } catch (parseError) {
-          log(
-            'execAgent: parseFile failed for %s (fileId=%s): %O',
-            file.name,
-            result.fileId,
-            parseError,
-          );
-          warnings.push(
-            `File "${file.name || 'unknown'}" was uploaded but its contents could not be extracted.`,
-          );
-        }
-
-        fileList.push({
-          content,
-          fileType: file.mimeType ?? 'application/octet-stream',
-          id: result.fileId,
-          name: file.name ?? 'file',
-          size: file.size ?? 0,
-          url: result.resolvedUrl || '',
-        });
-      } catch (error) {
-        log('execAgent: failed to ingest file %s: %O', file.name || file.url, error);
-        // A quota rejection is actionable, so name it rather than leaving the
-        // sender to guess why every attachment silently vanished.
-        warnings.push(
-          (error as { code?: string })?.code === 'FORBIDDEN'
-            ? `File "${file.name || 'unknown'}" was skipped: storage limit reached.`
-            : `File "${file.name || 'unknown'}" could not be uploaded and was skipped.`,
-        );
-      }
-    }
-
-    if (fileIds.length > 0) {
-      log(
-        'execAgent: uploaded %d files to S3 (%d images, %d videos, %d audios, %d documents)',
-        fileIds.length,
-        imageList.length,
-        videoList.length,
-        audioList.length,
-        fileList.length,
-      );
-    }
-    if (imageList.length === 0) imageList = undefined;
-    if (videoList.length === 0) videoList = undefined;
-    if (audioList.length === 0) audioList = undefined;
-    if (fileList.length === 0) fileList = undefined;
-  }
-
-  // Attach already-uploaded files referenced by fileIds (e.g. SPA Gateway mode).
-  // These files are already in the `files` table; resolve URLs + classify, and
-  // merge into the imageList/videoList/fileList passed to the LLM and stored
-  // as message relations via messagesFiles.
-  if (attachedFileIds && attachedFileIds.length > 0) {
-    await throwIfAborted('file resolution');
-
-    try {
-      const resolved = await resolveAttachmentsByFileIds({
-        db: deps.db,
-        fileAccessScope,
-        fileIds: attachedFileIds,
-        userId: deps.userId,
-        workspaceId: deps.workspaceId,
-      });
-
-      warnings.push(...resolved.warnings);
-
-      if (resolved.orderedFileIds.length > 0) {
-        fileIds = [...(fileIds ?? []), ...resolved.orderedFileIds];
-
-        if (resolved.imageList.length > 0) {
-          imageList = [...(imageList ?? []), ...resolved.imageList];
-        }
-        if (resolved.videoList.length > 0) {
-          videoList = [...(videoList ?? []), ...resolved.videoList];
-        }
-        if (resolved.audioList.length > 0) {
-          audioList = [...(audioList ?? []), ...resolved.audioList];
-        }
-        if (resolved.fileList.length > 0) {
-          fileList = [...(fileList ?? []), ...resolved.fileList];
-        }
-      }
-    } catch (err) {
-      // Non-fatal: a resolver hiccup (S3 / DB blip) must not block the run —
-      // the text prompt still works. Persist the file→message relation anyway
-      // so the attachment isn't lost; only its preview / parsed content is.
-      log('execAgent: attachment resolution failed, continuing without previews: %O', err);
-      fileIds = Array.from(new Set([...(fileIds ?? []), ...attachedFileIds]));
-    }
-  }
-
-  // Normalize an empty (all-failed) upload to undefined so callers don't attach
-  // an empty messagesFiles relation.
-  if (fileIds && fileIds.length === 0) fileIds = undefined;
-
-  return { audioList, fileIds, fileList, imageList, videoList, warnings };
-};
-
 export interface TurnSetupInput {
   agentConfig: AgentConfigWithId;
   /**
@@ -384,6 +181,8 @@ export interface TurnSetupInput {
   selectedToolIds?: string[];
   /** Shared-agent visitor gate — set only by the shareChat router. */
   shareGate?: AgentShareGate;
+  /** See `ExecAgentParams.sourceDeviceId`. */
+  sourceDeviceId?: string;
   /** The prompt was queued behind a running turn; see `ExecAgentParams.steer`. */
   steer?: boolean;
   throwIfExecutionAborted: (stage: string) => Promise<void>;
@@ -498,6 +297,7 @@ export const setupTurn = async (
     selectedSkillIds,
     selectedToolIds,
     shareGate,
+    sourceDeviceId,
     steer,
     throwIfExecutionAborted,
     title,
@@ -937,6 +737,12 @@ export const setupTurn = async (
   const heteroType = (heteroProviderType ?? model) as HeterogeneousAgentType;
 
   // ── Shared turn setup (runs for BOTH hetero and normal agents) ──────────
+  // Only a person's own send carries the device they typed on: a share visitor
+  // acts on someone else's agent, and bot / agent turns have no such device.
+  const sourceDevice =
+    shareGate || botSender || agentSender
+      ? undefined
+      : await resolveSourceDevice(deps, sourceDeviceId);
   const requestTriggerMetadata = buildUserTurnMetadata({
     agentSender,
     appContext,
@@ -946,6 +752,7 @@ export const setupTurn = async (
     hasMentionedAgents,
     selectedSkillIds,
     selectedToolIds,
+    sourceDevice,
     steer,
     trigger,
   });

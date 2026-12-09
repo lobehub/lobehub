@@ -63,7 +63,13 @@ export const resolveDevicePlan = async (
   deps: ToolDiscoveryDeps,
   ctx: Pick<
     ExecRunContext,
-    'agentConfig' | 'assistantMessageId' | 'canUseDevice' | 'runFacts' | 'shareGate' | 'topicId'
+    | 'agentConfig'
+    | 'assistantMessageId'
+    | 'canUseDevice'
+    | 'runFacts'
+    | 'shareGate'
+    | 'topicId'
+    | 'userMessageMetadata'
   >,
   input: Pick<
     ToolDiscoveryInput,
@@ -121,6 +127,8 @@ export const resolveDevicePlan = async (
     requestedDeviceId,
     sandboxFallback: shareGate ? shareGateGrantsCloudSandbox(shareGate) : false,
     soleOwnDeviceId,
+    // The machine the user sent this turn from, verified at turn setup.
+    sourceDeviceId: ctx.userMessageMetadata?.sourceDevice?.id,
     trigger: requestTrigger,
     wakeableDeviceIds: wakeableDevices.map((device) => device.deviceId),
   });
