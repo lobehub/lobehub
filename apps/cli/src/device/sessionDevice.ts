@@ -47,11 +47,12 @@ export const readSessionDevice = (key = resolveSessionKey()): SessionDevice | un
   }
 };
 
-const pruneStale = (dir: string, now: number) => {
+/** Delete files in `dir` untouched for `maxAgeMs`. Best effort, never throws. */
+export const pruneStale = (dir: string, now: number, maxAgeMs = STALE_AFTER_MS) => {
   try {
     for (const name of readdirSync(dir)) {
       const file = path.join(dir, name);
-      if (now - statSync(file).mtimeMs > STALE_AFTER_MS) rmSync(file, { force: true });
+      if (now - statSync(file).mtimeMs > maxAgeMs) rmSync(file, { force: true });
     }
   } catch {
     // Best effort: a stale entry only costs a few bytes.

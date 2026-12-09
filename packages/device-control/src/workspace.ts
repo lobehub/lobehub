@@ -440,14 +440,15 @@ const scan = async (
 
   // Compared on real paths, so a symlink inside the working directory is
   // treated as the tree it points into.
-  const workingRoot = await realDir(path.resolve(params.root));
+  const workingRoot = params.root ? await realDir(path.resolve(params.root)) : undefined;
   const start = await realDir(await resolveTouchedDir(path.resolve(target)));
   // Outside the working directory the walk stops at the target's own
   // repository root, as the start-of-run scan does for the working
   // directory. The tool call already ran, so the user allowed reading there
   // (an approval, or auto-approve); that tree's rules are what the model
   // should follow while it works in it.
-  const root = isWithin(workingRoot, start) ? workingRoot : await resolveRepositoryRoot(start);
+  const root =
+    workingRoot && isWithin(workingRoot, start) ? workingRoot : await resolveRepositoryRoot(start);
 
   const known = new Set(
     await Promise.all((params.knownDirs ?? []).map((dir) => realDir(path.resolve(dir)))),
