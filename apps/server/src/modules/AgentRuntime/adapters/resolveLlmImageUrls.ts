@@ -1,5 +1,6 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import debug from 'debug';
+import pMap from 'p-map';
 
 import { appEnv } from '@/envs/app';
 import { resolveEnterpriseContentScopes } from '@/server/services/enterpriseKnowledge/contentAccess';
@@ -78,8 +79,9 @@ export const resolveLlmImageUrls = async <T extends { content?: unknown }>(
   const fileService = new FileService(serverDB, userId);
   const resolvedUrls = new Map<string, string>();
 
-  await Promise.all(
-    [...proxyUrlToFileId.entries()].map(async ([proxyUrl, fileId]) => {
+  await pMap(
+    [...proxyUrlToFileId.entries()],
+    async ([proxyUrl, fileId]) => {
       try {
         // Check enterprise governance per file so one revoked file does not block other
         // valid images in the turn, and never unwrap enterprise-governed files in
@@ -97,7 +99,8 @@ export const resolveLlmImageUrls = async <T extends { content?: unknown }>(
       } catch (error) {
         log('failed to unwrap proxy image %s, keeping original URL: %O', fileId, error);
       }
-    }),
+    },
+    { concurrency: 5 },
   );
 
   if (resolvedUrls.size === 0) return messages;
