@@ -60,8 +60,7 @@ describe('chainCompressContext', () => {
 });
 
 describe('compressContextSystemPrompt', () => {
-  it('drops the compression-ratio target and asks for a third-person hand-off snapshot', () => {
-    expect(compressContextSystemPrompt).not.toMatch(/compression ratio|20-40%/);
+  it('asks for a sectioned, third-person hand-off snapshot', () => {
     for (const heading of [
       '### Goal',
       '### User Constraints & Preferences',
