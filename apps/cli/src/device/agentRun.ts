@@ -40,8 +40,8 @@ import {
   notifyUnsettledAgentRunExit,
   registerAgentRun,
 } from './agentRunRegistry';
-import { runCredentialSpawnEnv } from './runCredentials';
 import { claimPrewarmedAgentRun, rememberAgentRunLaunch } from './heteroPrewarm';
+import { runCredentialSpawnEnv } from './runCredentials';
 
 export interface SpawnHeteroAgentRunParams {
   agentId?: string;

@@ -21,11 +21,11 @@ import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory'
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { prewarmHeteroAgent } from '@/server/services/aiAgent/heteroPrewarm';
 import {
   createFollowUpModeResolver,
   headEntryFollowUpMode,
 } from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
-import { prewarmHeteroAgent } from '@/server/services/aiAgent/heteroPrewarm';
 import {
   renewHeteroSteers,
   returnHeteroSteer,
