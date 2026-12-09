@@ -99,8 +99,8 @@ const MainContent = memo(() => {
   // The cover header belongs to the library's root, not to every folder in it.
   return (
     <ResourceManager
-      content={isOpeningItem ? <RouteLoading /> : undefined}
       explorerHero={folderId ? undefined : <LibraryHero library={data} />}
+      pendingItem={isOpeningItem ? <RouteLoading /> : undefined}
     />
   );
 });

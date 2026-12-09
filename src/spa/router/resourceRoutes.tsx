@@ -238,24 +238,27 @@ export const resourceRoute: RouteObject = {
         // (`file/<file_id>`) opened inside the library, all addressed by id.
         // Opened items get the viewer's skeleton instead of the inherited list,
         // and seed the page agent that wraps both viewers.
-        ...(
-          [
-            { icon: FolderIcon, path: 'folder/:folderId' },
-            { icon: FilePenIcon, path: 'docs/:itemId', Skeleton: PageEditorSkeleton },
-            { icon: FilesIcon, path: 'file/:itemId', Skeleton: FileViewerSkeleton },
-          ] as const
-        ).map(({ icon, path, ...item }) => ({
+        ...[
+          { icon: FolderIcon, path: 'folder/:folderId' },
+          {
+            icon: FilePenIcon,
+            loader: docsPageLoader,
+            path: 'docs/:itemId',
+            Skeleton: PageEditorSkeleton,
+          },
+          {
+            icon: FilesIcon,
+            loader: docsPageLoader,
+            path: 'file/:itemId',
+            Skeleton: FileViewerSkeleton,
+          },
+        ].map(({ icon, loader, path, Skeleton }) => ({
           element: dynamicElement(
             () => import('@/routes/(main)/resource/library'),
             `Desktop > Resource > Library > ${path}`,
           ),
-          handle: {
-            meta: createLibraryRouteMeta({
-              icon,
-              ...('Skeleton' in item && { Skeleton: item.Skeleton }),
-            }),
-          },
-          ...('Skeleton' in item && { loader: docsPageLoader }),
+          handle: { meta: createLibraryRouteMeta({ icon, Skeleton }) },
+          loader,
           path,
         })),
         // Legacy folder links (`/resource/library/<id>/<folderSlug>`) redirect to `folder/<id>`.

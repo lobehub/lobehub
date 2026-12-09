@@ -72,9 +72,15 @@ interface ResourceManagerProps {
   content?: ReactNode;
   /** Shown above the Explorer list, e.g. the library cover at a library's root. */
   explorerHero?: ReactNode;
+  /**
+   * Covers the base content while an opened item's viewer is still undecided,
+   * so its URL never paints the list. The Explorer stays mounted underneath and
+   * keeps its scroll, selection and filters for the way back.
+   */
+  pendingItem?: ReactNode;
 }
 
-const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero }) => {
+const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero, pendingItem }) => {
   const theme = useTheme();
   const [, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -169,6 +175,8 @@ const ResourceManager = memo<ResourceManagerProps>(({ content, explorerHero }) =
           {/* Explorer stays mounted to preserve its state, unless the caller
               swaps in its own base content (resource home dashboard) */}
           {content ?? <Explorer hero={explorerHero} />}
+
+          {pendingItem && <Flexbox className={styles.pageEditorOverlay}>{pendingItem}</Flexbox>}
 
           {/* Editor overlay */}
           {mode === 'editor' && (
