@@ -5,6 +5,8 @@ import {
 } from '@lobechat/context-engine';
 import type { MessageContextAccounting, UIChatMessage } from '@lobechat/types';
 
+import { findCompressionCutIndex } from './compressionCutPoint';
+
 /**
  * Options for token counting and compression threshold calculation
  */
@@ -16,9 +18,10 @@ export interface TokenCountOptions {
   driftMultiplier?: number;
   /**
    * Resolved raw-token budget of recent history `compress_context` keeps
-   * verbatim after the cut point (see {@link getKeepRecentTokens}). That tail is
-   * not compressible, so it is subtracted from the compressible history before
-   * the {@link TokenCountOptions.minCompressibleTokens} floor is applied.
+   * verbatim after the cut point (see {@link getKeepRecentTokens}). The tail that
+   * cut actually keeps is not compressible, so it is subtracted from the
+   * compressible history before the {@link TokenCountOptions.minCompressibleTokens}
+   * floor is applied.
    * Default 0 (no kept tail).
    */
   keepRecentTokens?: number;
@@ -103,27 +106,56 @@ export function getKeepRecentTokens(threshold: number, configured?: number): num
 }
 
 /**
- * Whether the compressible history clears the minimum floor once the kept
- * recent tail is set aside.
- *
- * The tail `compress_context` keeps holds at most `keepRecentTokens` (or nothing
- * when no safe cut fits), so subtracting the full budget is a lower bound of
- * what the summary actually replaces.
+ * Whether the compressible history clears the minimum floor once the recent
+ * tail `compress_context` keeps verbatim is set aside.
  */
 function hasEnoughCompressibleHistory(
   compressibleRawTotal: number,
+  keptTailRawTokens: number,
   threshold: number,
   driftMultiplier: number,
-  options: Pick<TokenCountOptions, 'keepRecentTokens' | 'minCompressibleTokens'>,
+  options: Pick<TokenCountOptions, 'minCompressibleTokens'>,
 ): boolean {
-  const compressibleBeyondTail = Math.max(
-    0,
-    compressibleRawTotal - Math.max(0, options.keepRecentTokens ?? 0),
-  );
+  const compressibleBeyondTail = Math.max(0, compressibleRawTotal - keptTailRawTokens);
   return (
     Math.ceil(compressibleBeyondTail * driftMultiplier) >=
     getMinCompressibleTokens(threshold, options)
   );
+}
+
+const findLatestUserIndex = (messages: UIChatMessage[]): number =>
+  messages.findLastIndex((message) => message.role === 'user');
+
+/**
+ * Raw tokens of the compressible rows `compress_context` would keep verbatim.
+ *
+ * Runs the same cut as the executor rather than assuming the full
+ * `keepRecentTokens` budget: when the newest step alone exceeds the budget the
+ * cut keeps nothing, and a tool call may pull the cut later than the budget
+ * allows, so subtracting the budget would skip a compression that frees enough.
+ * The latest user message is excluded, matching {@link sumCompressibleRawTokens}.
+ */
+function sumKeptTailRawTokens(
+  messages: UIChatMessage[],
+  messageBreakdowns: ReadonlyArray<{ total: number }>,
+  keepRecentTokens = 0,
+): number {
+  if (keepRecentTokens <= 0) return 0;
+
+  const rowIndexes = messages.flatMap((message, index) =>
+    message.role === 'compressedGroup' ? [] : [index],
+  );
+  const cutIndex = findCompressionCutIndex(
+    rowIndexes.map((index) => messages[index]),
+    keepRecentTokens,
+  );
+  const latestUserIndex = findLatestUserIndex(messages);
+
+  let rawTotal = 0;
+  for (const index of rowIndexes.slice(cutIndex)) {
+    if (index !== latestUserIndex) rawTotal += messageBreakdowns[index]?.total ?? 0;
+  }
+  return rawTotal;
 }
 
 /**
@@ -215,6 +247,7 @@ export function shouldCompress(
     const compressibleRawTotal = sumCompressibleRawTokens(messages, accounting.messages);
     needsCompression = hasEnoughCompressibleHistory(
       compressibleRawTotal,
+      sumKeptTailRawTokens(messages, accounting.messages, options.keepRecentTokens),
       threshold,
       driftMultiplier,
       options,
@@ -287,6 +320,7 @@ export function shouldCompressAfterContextBuild({
     const effectiveCompressibleRaw = Math.min(assembledConversationRaw, rawCompressibleTotal);
     needsCompression = hasEnoughCompressibleHistory(
       effectiveCompressibleRaw,
+      sumKeptTailRawTokens(messages, rawAccounting.messages, options.keepRecentTokens),
       threshold,
       driftMultiplier,
       options,

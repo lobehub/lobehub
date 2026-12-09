@@ -402,18 +402,22 @@ describe('tokenCounter', () => {
     });
 
     describe('kept recent tail', () => {
-      const messagesWithHistory = (historyTokens: number) => [
-        mkMsg({ content: 'hi', id: 'u1', role: 'user' }),
+      const step = (id: string, tokens: number) =>
         mkMsg({
-          id: 'a1',
-          metadata: { usage: { totalOutputTokens: historyTokens } as any } as any,
+          id,
+          metadata: { usage: { totalOutputTokens: tokens } as any } as any,
           role: 'assistant',
-        }),
+        });
+      /** An older step to summarize followed by a newer step the tail can keep. */
+      const messagesWithHistory = (olderTokens: number, newestTokens: number) => [
+        mkMsg({ content: 'hi', id: 'u1', role: 'user' }),
+        step('a1', olderTokens),
+        step('a2', newestTokens),
       ];
-      const check = (historyTokens: number, keepRecentTokens?: number) =>
+      const check = (olderTokens: number, newestTokens: number, keepRecentTokens?: number) =>
         shouldCompressAfterContextBuild({
           contextAccounting: mkAccounting({ system: 40_000, total: 105_000 }),
-          messages: messagesWithHistory(historyTokens),
+          messages: messagesWithHistory(olderTokens, newestTokens),
           options: {
             driftMultiplier: 1,
             keepRecentTokens,
@@ -423,15 +427,21 @@ describe('tokenCounter', () => {
         }).needsCompression;
 
       it('skips when the history beyond the kept tail is below the compressible floor', () => {
-        // 25k of history: 15k floor met without a tail, but only 5k remains past a 20k tail.
-        expect(check(25_000)).toBe(true);
-        expect(check(25_000, 20_000)).toBe(false);
+        // 25k of history: the 15k floor is met without a tail, but a kept 10k step
+        // leaves only 15k - 1 to summarize.
+        expect(check(14_999, 10_000)).toBe(true);
+        expect(check(14_999, 10_000, 20_000)).toBe(false);
       });
 
       it('compresses once the history beyond the kept tail clears the floor', () => {
         // Floor is 15k (15% of the 100k threshold).
-        expect(check(34_000, 20_000)).toBe(false);
-        expect(check(35_000, 20_000)).toBe(true);
+        expect(check(15_000, 10_000, 20_000)).toBe(true);
+      });
+
+      it('subtracts nothing when the newest step alone exceeds the tail budget', () => {
+        // The cut keeps no tail, so the whole 20k is summarized and clears the
+        // 15k floor even though it is within a 20k budget of it.
+        expect(check(5000, 15_000, 8000)).toBe(true);
       });
     });
   });
