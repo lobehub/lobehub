@@ -139,7 +139,7 @@ export default {
   'response.FreePlanLimit':
     'Your free allowance is used up. Top up or upgrade your plan to continue, or use a model on your own API key.',
   'response.InsufficientBudgetForAgentRunFee':
-    'Not enough credits for the agent run fee. Your own API key or CLI account pays for the model only; every agent task also runs on LobeHub’s cloud and carries a small run fee. Top up or upgrade your plan, then try again.',
+    'Not enough credits for the agent run fee. Your own API key or CLI account pays for the model only; every agent task also uses LobeHub’s cloud services and carries a small run fee. Top up or upgrade your plan, then try again.',
   'response.InsufficientBudgetForModel':
     'Your remaining balance is insufficient for this model. Please top up, upgrade your plan, or try a less expensive model.',
   'response.GoogleAIBlockReason.BLOCKLIST':
