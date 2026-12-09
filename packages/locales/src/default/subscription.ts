@@ -49,6 +49,18 @@ export default {
   'billingRecovery.planLocked':
     'Pay the outstanding invoice or cancel this subscription before changing plans.',
   'billingRecovery.title': 'Renewal payment failed',
+  'bonusCampaign.badge': '{{name}} · Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.claim': 'Claim {{months}} Free Months',
+  'bonusCampaign.countdown.days': 'Days',
+  'bonusCampaign.countdown.hours': 'Hrs',
+  'bonusCampaign.countdown.minutes': 'Min',
+  'bonusCampaign.countdown.seconds': 'Sec',
+  'bonusCampaign.notStackable':
+    'The {{name}} offer does not stack with your current discount, so this change includes no free months.',
+  'bonusCampaign.offer': '{{plan}}: buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.totalFor': '{{total}} for {{months}} months',
+  'bonusCampaign.upgradeIncludes':
+    '{{name}}: this change adds {{months}} free months after the paid term.',
   'crossPlatform.desc':
     'This subscription was purchased through the mobile app and cannot be modified here. Please manage your subscription on your mobile device.',
   'crossPlatform.manageOnMobile': 'Manage on mobile device',
