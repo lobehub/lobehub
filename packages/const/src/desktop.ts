@@ -23,12 +23,6 @@ export const LOBOT_DESKTOP_CLIENT_ID = 'lobot-desktop';
 /** OIDC client the Lobot iOS app signs in with, through an HTTPS universal-link callback. */
 export const LOBOT_MOBILE_CLIENT_ID = 'lobot-mobile';
 
-/** Lobot apps (desktop and iOS). Their new users skip LobeHub's web onboarding. */
-export const LOBOT_OIDC_CLIENT_IDS: readonly string[] = [
-  LOBOT_DESKTOP_CLIENT_ID,
-  LOBOT_MOBILE_CLIENT_ID,
-];
-
 /** Desktop apps that sign in through the `/oidc/callback/desktop` handoff. */
 export const DESKTOP_OIDC_CLIENT_IDS: readonly string[] = [
   LOBEHUB_DESKTOP_CLIENT_ID,

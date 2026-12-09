@@ -2,7 +2,7 @@ import { APPLE_APP_STORE_ID, BRANDING_NAME } from '@lobechat/business-const';
 
 import { translation } from '@/libs/i18n/serverTranslation';
 import { normalizeLocale } from '@/locales/resources';
-import { LOBOT_APP_NAME, LOBOT_SIGNIN_PATH, LOBOT_SIGNUP_PATH } from '@/utils/lobotAuth';
+import { findAppSignInPage } from '@/utils/oidcAppSignIn';
 
 interface AuthSeoEntry {
   canonicalPath?: string;
@@ -14,6 +14,16 @@ export async function buildAuthSeoEntry(locale: string, pathname: string): Promi
   const { t } = await translation('auth', normalizeLocale(locale));
   const normalizedPath =
     pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+
+  // An app's own pages carry its name and are reached only from the app: no canonical path.
+  const appPage = findAppSignInPage(normalizedPath);
+  if (appPage) {
+    const title =
+      appPage.page === 'signIn'
+        ? t('appSignIn.start.title', { appName: appPage.app.appName })
+        : t('betterAuth.signup.cardTitle', { appName: appPage.app.appName });
+    return { description: title, title };
+  }
 
   switch (normalizedPath) {
     case '/signin': {
@@ -29,15 +39,6 @@ export async function buildAuthSeoEntry(locale: string, pathname: string): Promi
         description: t('betterAuth.signup.subtitle'),
         title: t('betterAuth.signup.title'),
       };
-    }
-    // Lobot's pages carry Lobot's name and are reached only from its apps: no canonical path.
-    case LOBOT_SIGNIN_PATH: {
-      const title = t('lobot.start.title', { appName: LOBOT_APP_NAME });
-      return { description: title, title };
-    }
-    case LOBOT_SIGNUP_PATH: {
-      const title = t('betterAuth.signup.cardTitle', { appName: LOBOT_APP_NAME });
-      return { description: title, title };
     }
     default: {
       return {

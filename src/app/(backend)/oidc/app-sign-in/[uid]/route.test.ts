@@ -4,12 +4,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  LOBOT_SIGN_IN_STARTED_COOKIE,
-  markLobotSignInStarted,
-} from '@/libs/oidc-provider/lobotSignIn';
+import { APP_SIGN_IN_STARTED_COOKIE, markAppSignInStarted } from '@/libs/oidc-provider/appSignIn';
 
 import { GET } from './route';
+
+/** An app with sign-in pages of its own; the open-source default lists none. */
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BUSINESS_OIDC_APP_SIGN_INS: [
+    {
+      appName: 'Example',
+      clientIds: ['example-desktop', 'example-mobile'],
+      signInPath: '/signin/example',
+      signUpPath: '/signup/example',
+    },
+  ],
+}));
 
 const mocks = vi.hoisted(() => ({
   authEnv: { AUTH_SECRET: 'test-auth-secret', ENABLE_OIDC: true },
@@ -34,11 +44,11 @@ vi.mock('@/server/services/oidc', () => ({
 
 const STARTED_AT = Date.now() - 60_000;
 
-/** The cookie the proxy sets when it sends a signed-out Lobot authorization to sign in. */
+/** The cookie the proxy sets when it sends a signed-out app authorization to sign in. */
 const startedCookie = (state: string) => {
-  const response = markLobotSignInStarted(
+  const response = markAppSignInStarted(
     new NextResponse(null),
-    new URL(`https://lobehub.com/oidc/auth?client_id=lobot-desktop&state=${state}`),
+    new URL(`https://lobehub.com/oidc/auth?client_id=example-desktop&state=${state}`),
     STARTED_AT,
   );
   return response.headers.get('set-cookie')!.split(';')[0];
@@ -46,13 +56,13 @@ const startedCookie = (state: string) => {
 
 const visit = (cookie?: string, search = '') =>
   GET(
-    new NextRequest(`https://lobehub.com/oidc/lobot-sign-in/uid-1${search}`, {
+    new NextRequest(`https://lobehub.com/oidc/app-sign-in/uid-1${search}`, {
       headers: cookie ? { cookie } : undefined,
     }),
     { params: Promise.resolve({ uid: 'uid-1' }) },
   );
 
-const interaction = (prompt: string, clientId = 'lobot-desktop', accountId?: string) => ({
+const interaction = (prompt: string, clientId = 'example-desktop', accountId?: string) => ({
   uid: 'uid-1',
   params: { client_id: clientId, state: 's-1' },
   prompt: { details: {}, name: prompt },
@@ -64,7 +74,7 @@ const sessionCreatedAt = (createdAt: number) => ({
   user: { id: 'user_1' },
 });
 
-describe('GET /oidc/lobot-sign-in/[uid]', () => {
+describe('GET /oidc/app-sign-in/[uid]', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.authEnv.ENABLE_OIDC = true;
@@ -74,7 +84,7 @@ describe('GET /oidc/lobot-sign-in/[uid]', () => {
     mocks.grantConsentPrompt.mockResolvedValue('grant-1');
   });
 
-  it('signs in, then authorizes, someone who signed in during this Lobot authorization', async () => {
+  it('signs in, then authorizes, someone who signed in during this app authorization', async () => {
     const cookie = startedCookie('s-1');
 
     const login = await visit(cookie);
@@ -91,10 +101,10 @@ describe('GET /oidc/lobot-sign-in/[uid]', () => {
       consent: { grantId: 'grant-1' },
     });
     expect(consent.headers.get('location')).toBe('/oidc/auth/uid-1?x=1');
-    expect(consent.headers.get('set-cookie')).toContain(`${LOBOT_SIGN_IN_STARTED_COOKIE}=;`);
+    expect(consent.headers.get('set-cookie')).toContain(`${APP_SIGN_IN_STARTED_COOKIE}=;`);
   });
 
-  it('asks someone already signed in before the Lobot authorization to confirm', async () => {
+  it('asks someone already signed in before the app authorization to confirm', async () => {
     mocks.getSession.mockResolvedValue(sessionCreatedAt(STARTED_AT - 1000));
 
     const response = await visit(startedCookie('s-1'), '?hl=zh-CN');
@@ -131,7 +141,7 @@ describe('GET /oidc/lobot-sign-in/[uid]', () => {
 
   it('asks for confirmation when the provider session belongs to another account', async () => {
     mocks.getInteractionDetails.mockResolvedValue(
-      interaction('consent', 'lobot-desktop', 'user_2'),
+      interaction('consent', 'example-desktop', 'user_2'),
     );
 
     const response = await visit(startedCookie('s-1'));
