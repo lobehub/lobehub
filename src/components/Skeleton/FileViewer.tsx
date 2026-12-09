@@ -5,7 +5,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 
 import type { RouteSkeletonProps } from '@/spa/router/routeMeta';
-import { useDensityTokens } from '@/styles/density';
+import { useDensityTokens, useHeaderActionSize } from '@/styles/density';
 
 import SkeletonBar from './Bar';
 
@@ -26,6 +26,15 @@ const styles = stylex.create({
  */
 const FileViewerSkeleton = ({ chrome = 'page' }: RouteSkeletonProps) => {
   const { headerHeight } = useDensityTokens();
+  // `FileEditor` draws its header actions at the small header size.
+  const { blockSize, size } = useHeaderActionSize(true);
+
+  /** An icon in the `ActionIcon` box it renders in, so the glyph lands on the real icon. */
+  const action = (
+    <Flexbox align={'center'} flex={'none'} height={blockSize} justify={'center'} width={blockSize}>
+      <SkeletonBar height={size} width={size} />
+    </Flexbox>
+  );
 
   return (
     <Flexbox aria-busy flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
@@ -37,15 +46,16 @@ const FileViewerSkeleton = ({ chrome = 'page' }: RouteSkeletonProps) => {
           flex={'none'}
           height={headerHeight}
           justify={'space-between'}
-          paddingInline={16}
+          // `NavHeader`'s own inline padding.
+          paddingInline={8}
         >
           <Flexbox horizontal align={'center'} gap={12}>
-            <SkeletonBar height={16} width={16} />
+            {action}
             <SkeletonBar height={16} width={200} />
           </Flexbox>
           <Flexbox horizontal gap={8}>
-            <SkeletonBar height={20} width={20} />
-            <SkeletonBar height={20} width={20} />
+            {action}
+            {action}
           </Flexbox>
         </Flexbox>
       )}
