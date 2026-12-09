@@ -363,10 +363,11 @@ export default {
   'agentNotFound.viewAgents': 'View all agents',
   'agentOwnedSkill.action.details': 'View details',
   'agentOwnedSkill.action.more': 'More actions',
+  'agentOwnedSkill.action.preview': 'Preview',
   'agentOwnedSkill.action.promote': 'Add to library',
+  'agentOwnedSkill.detail.backToContent': 'Back to content',
   'agentOwnedSkill.detail.notFound':
     'This skill no longer belongs to this agent. It may have been deleted or added to the library.',
-  'agentOwnedSkill.detail.tab.content': 'Content',
   'agentOwnedSkill.detail.tab.versions': 'Versions ({{count}})',
   'agentOwnedSkill.promote.action': 'Add to library',
   'agentOwnedSkill.promote.content':
@@ -392,7 +393,6 @@ export default {
   'skillScope.agentGroupTitle': "This agent's own",
   'skillScope.all': 'All',
   'skillScope.other': 'Others',
-  'skillScope.otherEmpty': 'No other skills available',
   'agentSkillModal.frontmatterInvalid':
     "This skill's SKILL.md has malformed frontmatter, so its name and description come from the last saved version. Open the document to fix it.",
   'agentSkillModal.loadFailed': "Couldn't load this skill",

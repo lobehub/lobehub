@@ -3,25 +3,32 @@
 import { createModal, type ModalInstance } from '@lobehub/ui';
 import { t } from 'i18next';
 
-import AgentOwnedSkillDetailContent, {
-  type AgentOwnedSkillDetailContentProps,
-} from './DetailContent';
+import AgentOwnedSkillDetailContent from './DetailContent';
+import AgentOwnedSkillDetailHeader from './DetailHeader';
 import PromoteAgentOwnedSkillContent, {
   type PromoteAgentOwnedSkillContentProps,
 } from './PromoteContent';
+import { createDetailViewStore } from './viewStore';
 
-export interface AgentOwnedSkillModalOptions extends AgentOwnedSkillDetailContentProps {
+export interface AgentOwnedSkillModalOptions {
+  agentId: string;
+  skillId: string;
   /** The skill's name as the opener already knows it. */
   title: string;
 }
 
 /** Read-only detail of one of an agent's own skills. */
 export const createAgentOwnedSkillModal = ({
+  agentId,
+  skillId,
   title,
-  ...props
-}: AgentOwnedSkillModalOptions): ModalInstance =>
-  createModal({
-    content: <AgentOwnedSkillDetailContent {...props} />,
+}: AgentOwnedSkillModalOptions): ModalInstance => {
+  const viewStore = createDetailViewStore();
+
+  return createModal({
+    content: (
+      <AgentOwnedSkillDetailContent agentId={agentId} skillId={skillId} viewStore={viewStore} />
+    ),
     footer: null,
     maskClosable: true,
     styles: {
@@ -32,10 +39,19 @@ export const createAgentOwnedSkillModal = ({
         overflow: 'hidden',
         padding: 0,
       },
+      title: { flex: 1, minWidth: 0 },
     },
-    title: title || t('workingPanel.skills.detail.title', { ns: 'chat' }),
+    title: (
+      <AgentOwnedSkillDetailHeader
+        agentId={agentId}
+        fallbackTitle={title || t('workingPanel.skills.detail.title', { ns: 'chat' })}
+        skillId={skillId}
+        viewStore={viewStore}
+      />
+    ),
     width: 'min(90vw, 960px)',
   });
+};
 
 /** Confirms moving an agent's own skill into the library. */
 export const createPromoteAgentOwnedSkillModal = (
