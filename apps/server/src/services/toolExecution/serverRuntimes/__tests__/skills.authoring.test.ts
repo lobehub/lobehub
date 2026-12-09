@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => {
     findById: vi.fn(),
     findByName: vi.fn(),
     isLhCommand: vi.fn(),
-    getAgentConfigById: vi.fn(),
+    getAgentConfigById: vi.fn(async () => null),
     getAgentSkills: vi.fn(),
     getUserSettings: vi.fn(),
     marketService: {},
