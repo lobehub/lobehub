@@ -11,6 +11,10 @@ user-invocable: false
 - **Only edit files in `packages/locales/src/default/`** - Never hand-write translations in `locales/` JSON (except en-US/zh-CN previews); generated locales change only through `lobe-i18n`, plus the key deletions described in [Changing an existing key's English text](#changing-an-existing-keys-english-text)
 - Leave generated locales to the daily `auto-i18n.yml` workflow by default; run `bun run i18n` manually only when they are needed immediately
 
+## Copy Tone
+
+Write strings to the `Voice & Content` section of `DESIGN.md`. A notice about a limit, a charge or an error states the situation and the next step without judgment; it never presents the user's own choice (their API key, plan or settings) as the problem. A run-fee notice says "Your API key covers model usage. Agent tasks also use LobeHub’s cloud services, at $0.01 per task.", not "Not enough credits: the agent run fee applies even with your own API key" (zh: "额度不足：自己的 API Key 也需支付智能体运行费"). "only", "even", "still" and "只", "也需", "自己的" attached to the user's choice usually signal that blame.
+
 ## Key Naming Convention
 
 **Flat keys with dot notation** (not nested objects):
