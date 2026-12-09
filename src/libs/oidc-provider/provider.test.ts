@@ -93,7 +93,7 @@ describe('OIDC Provider - Market Client Integration', () => {
       vi.doUnmock('@/envs/app');
     });
 
-    it('should register lobot-mobile as a public native client with an https callback only', async () => {
+    it('should not register lobot-mobile in the open-source distribution', async () => {
       vi.doMock('@/envs/app', () => ({
         appEnv: {
           APP_URL: 'https://app.lobehub.com',
@@ -107,19 +107,7 @@ describe('OIDC Provider - Market Client Integration', () => {
       const lobotClient = await provider.Client.find('lobot-mobile');
 
       expect(await provider.Client.find('toby')).toBeUndefined();
-      expect(lobotClient?.applicationType).toBe('native');
-      expect(lobotClient?.tokenEndpointAuthMethod).toBe('none');
-      expect(lobotClient?.grantTypes).toEqual(['authorization_code', 'refresh_token']);
-      expect(
-        lobotClient?.redirectUriAllowed('https://app.lobehub.com/oidc/callback/lobot-mobile'),
-      ).toBe(true);
-      expect(
-        lobotClient?.redirectUriAllowed('https://lobehub.com/oidc/callback/lobot-mobile'),
-      ).toBe(true);
-      expect(lobotClient?.redirectUriAllowed('com.lobehub.lobot://auth/callback')).toBe(false);
-      expect(
-        lobotClient?.redirectUriAllowed('https://example.com/oidc/callback/lobot-mobile'),
-      ).toBe(false);
+      expect(lobotClient).toBeUndefined();
 
       vi.doUnmock('@/envs/app');
     });
