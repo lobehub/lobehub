@@ -1,6 +1,5 @@
 'use client';
 
-import { LOBOT_OIDC_CLIENT_IDS } from '@lobechat/const';
 import { Avatar, Block, Button, Flexbox, Skeleton, Text } from '@lobehub/ui';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import AuthCard from '@/features/AuthCard';
 import { useSession } from '@/libs/better-auth/auth-client';
 import type { OidcClientMetadata } from '@/types/oidc';
+import { findAppSignIn } from '@/utils/oidcAppSignIn';
 
 import OAuthApplicationLogo from './OAuthApplicationLogo';
 
@@ -29,8 +29,8 @@ const LoginConfirmClient = memo<LoginConfirmProps>(({ clientId, uid, clientMetad
 
   const [isLoading, setIsLoading] = React.useState(false);
   const [isSwitching, setIsSwitching] = React.useState(false);
-  // Lobot has no account switcher of its own, so its confirmation offers one.
-  const canSwitchAccount = LOBOT_OIDC_CLIENT_IDS.includes(clientId);
+  // An app with its own sign-in pages may have no account switcher, so its confirmation offers one.
+  const canSwitchAccount = !!findAppSignIn(clientId);
 
   const titleText = t('login.title', { clientName: clientDisplayName });
   const descriptionText = t('login.description', { clientName: clientDisplayName });
@@ -71,7 +71,7 @@ const LoginConfirmClient = memo<LoginConfirmProps>(({ clientId, uid, clientMetad
             </form>
             {canSwitchAccount && (
               <form
-                action={`/oidc/lobot-sign-in/${encodeURIComponent(uid)}/switch-account`}
+                action={`/oidc/app-sign-in/${encodeURIComponent(uid)}/switch-account`}
                 method="post"
                 style={{ width: '100%' }}
                 onSubmit={() => setIsSwitching(true)}

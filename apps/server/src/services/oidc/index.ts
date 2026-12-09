@@ -103,7 +103,7 @@ export class OIDCService {
 
   /**
    * Grant everything a consent prompt is asking for and return the saved grant's id: what the
-   * user approves on the consent page, or what a Lobot sign-in approves for them.
+   * user approves on the consent page, or what an app's own sign-in approves for them.
    */
   async grantConsentPrompt(
     accountId: string,

@@ -6,6 +6,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POST } from './route';
 
+/** An app with sign-in pages of its own; the open-source default lists none. */
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BUSINESS_OIDC_APP_SIGN_INS: [
+    {
+      appName: 'Example',
+      clientIds: ['example-desktop', 'example-mobile'],
+      signInPath: '/signin/example',
+      signUpPath: '/signup/example',
+    },
+  ],
+}));
+
 const mocks = vi.hoisted(() => ({
   authEnv: { AUTH_SECRET: 'test-auth-secret', ENABLE_OIDC: true },
   clearCurrentOIDCSession: vi.fn(),
@@ -28,16 +41,16 @@ vi.mock('@/server/services/oidc', () => ({
 
 const switchAccount = (headers: Record<string, string> = { 'sec-fetch-site': 'same-origin' }) =>
   POST(
-    new NextRequest('https://lobehub.com/oidc/lobot-sign-in/uid-1/switch-account', {
+    new NextRequest('https://lobehub.com/oidc/app-sign-in/uid-1/switch-account', {
       headers: { cookie: 'better-auth.session_token=abc; _session=s; _session.sig=x', ...headers },
       method: 'POST',
     }),
     { params: Promise.resolve({ uid: 'uid-1' }) },
   );
 
-const lobotInteraction = {
+const appInteraction = {
   params: {
-    client_id: 'lobot-desktop',
+    client_id: 'example-desktop',
     code_challenge: 'c',
     redirect_uri: 'http://127.0.0.1:1234/callback',
     resource: ['https://a.example', 'https://b.example'],
@@ -47,11 +60,11 @@ const lobotInteraction = {
   uid: 'uid-1',
 };
 
-describe('POST /oidc/lobot-sign-in/[uid]/switch-account', () => {
+describe('POST /oidc/app-sign-in/[uid]/switch-account', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.authEnv.ENABLE_OIDC = true;
-    mocks.getInteractionDetails.mockResolvedValue(lobotInteraction);
+    mocks.getInteractionDetails.mockResolvedValue(appInteraction);
     mocks.handler.mockResolvedValue(
       new Response(null, {
         headers: [['set-cookie', 'better-auth.session_token=; Max-Age=0; Path=/']],
@@ -64,7 +77,7 @@ describe('POST /oidc/lobot-sign-in/[uid]/switch-account', () => {
     });
   });
 
-  it('signs out of both sessions and restarts the same Lobot authorization', async () => {
+  it('signs out of both sessions and restarts the same app authorization', async () => {
     const response = await switchAccount();
 
     const signOut: Request = mocks.handler.mock.calls[0][0];
@@ -105,7 +118,7 @@ describe('POST /oidc/lobot-sign-in/[uid]/switch-account', () => {
   it('keeps other clients and other interactions signed in on the confirmation page', async () => {
     for (const details of [
       { params: { client_id: 'lobehub-desktop' }, uid: 'uid-1' },
-      { ...lobotInteraction, uid: 'uid-2' },
+      { ...appInteraction, uid: 'uid-2' },
     ]) {
       mocks.getInteractionDetails.mockResolvedValue(details);
       const response = await switchAccount();

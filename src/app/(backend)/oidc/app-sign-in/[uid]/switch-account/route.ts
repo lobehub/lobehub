@@ -5,14 +5,14 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
 import { auth } from '@/auth';
 import { authEnv } from '@/envs/auth';
-import { isLobotClient } from '@/libs/oidc-provider/lobotSignIn';
+import { hasAppSignIn } from '@/libs/oidc-provider/appSignIn';
 import {
   clearCurrentOIDCSession,
   type OIDCSessionCookieContext,
 } from '@/libs/oidc-provider/session-cleanup';
 import { OIDCService } from '@/server/services/oidc';
 
-const log = debug('lobe-oidc:lobot-switch-account');
+const log = debug('lobe-oidc:app-switch-account');
 
 const seeOther = (location: string) =>
   new NextResponse(null, { headers: { location }, status: 303 });
@@ -28,9 +28,9 @@ const isCrossSite = (request: NextRequest) => {
 };
 
 /**
- * Restart a Lobot authorization with another account. Lobot has no account switcher, so the
- * confirmation page offers one: sign out of LobeHub, then send the browser back to the same
- * authorization, which now lands on the Lobot entry page and returns to Lobot after sign-in.
+ * Restart an app authorization with another account. The app may have no account switcher, so
+ * the confirmation page offers one: sign out of LobeHub, then send the browser back to the same
+ * authorization, which now lands on the app's sign-in page and returns to the app after sign-in.
  */
 async function switchAccount(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
   if (!authEnv.ENABLE_OIDC) return new NextResponse(null, { status: 404 });
@@ -43,7 +43,7 @@ async function switchAccount(request: NextRequest, props: { params: Promise<{ ui
   try {
     const oidcService = await OIDCService.initialize();
     const details = await oidcService.getInteractionDetails(uid);
-    if (details.uid !== uid || !isLobotClient(details.params.client_id as string | undefined)) {
+    if (details.uid !== uid || !hasAppSignIn(details.params.client_id as string | undefined)) {
       return seeOther(consentPage);
     }
 

@@ -4,7 +4,7 @@ import urlJoin from 'url-join';
 
 import { OFFICIAL_SITE } from '@/const/url';
 import { isCustomORG } from '@/const/version';
-import { LOBOT_APP_NAME, LOBOT_SIGNIN_PATH, LOBOT_SIGNUP_PATH } from '@/utils/lobotAuth';
+import { findAppSignInPage } from '@/utils/oidcAppSignIn';
 
 import { readAuthResources } from '../shell/authResources';
 
@@ -33,6 +33,17 @@ export const buildAuthMeta = (locale: string, pathname: string): MetaDescriptor[
   let description = descriptionFallback;
   let canonical: string | undefined;
 
+  // An app's own pages carry its name and are reached only from the app: not indexed.
+  const appPage = findAppSignInPage(normalized);
+  if (appPage) {
+    const { appName } = appPage.app;
+    title =
+      appPage.page === 'signIn'
+        ? lookup(auth, 'appSignIn.start.title', 'Start using {{appName}}', appName)
+        : lookup(auth, 'betterAuth.signup.cardTitle', 'Create a {{appName}} account', appName);
+    description = title;
+  }
+
   switch (normalized) {
     case '/signin': {
       title = lookup(auth, 'betterAuth.signin.emailStep.title', 'Sign In');
@@ -44,22 +55,6 @@ export const buildAuthMeta = (locale: string, pathname: string): MetaDescriptor[
       title = lookup(auth, 'betterAuth.signup.title', 'Create Account');
       description = lookup(auth, 'betterAuth.signup.subtitle', descriptionFallback);
       canonical = urlJoin(OFFICIAL_SITE, '/signup');
-      break;
-    }
-    // Lobot's pages carry Lobot's name and are reached only from its apps: not indexed.
-    case LOBOT_SIGNIN_PATH: {
-      title = lookup(auth, 'lobot.start.title', 'Start using {{appName}}', LOBOT_APP_NAME);
-      description = title;
-      break;
-    }
-    case LOBOT_SIGNUP_PATH: {
-      title = lookup(
-        auth,
-        'betterAuth.signup.cardTitle',
-        'Create a {{appName}} account',
-        LOBOT_APP_NAME,
-      );
-      description = title;
       break;
     }
     default: {
