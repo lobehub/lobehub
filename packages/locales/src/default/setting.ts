@@ -4538,6 +4538,7 @@ When I am ___, I need ___
   'workspace.onboarding.plan.desc':
     'Free is enough to get started. Upgrade now, or any time in billing settings.',
   'workspace.onboarding.plan.hint': 'You can change your plan later in Settings → Billing.',
+  'workspace.onboarding.plan.viewDetails': 'Plan details',
   'workspace.onboarding.plan.continueFree': 'Continue with Free',
   'workspace.onboarding.plan.processing.title': 'Confirming your payment…',
   'workspace.onboarding.plan.processing.desc': 'This usually takes a few seconds.',

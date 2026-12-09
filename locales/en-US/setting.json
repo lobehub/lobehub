@@ -4518,6 +4518,7 @@
   "workspace.onboarding.plan.success.desc": "The new plan is active. Let’s finish setting up.",
   "workspace.onboarding.plan.success.title": "Your team is upgraded",
   "workspace.onboarding.plan.title": "Choose a plan for your team",
+  "workspace.onboarding.plan.viewDetails": "Plan details",
   "workspace.onboarding.prev": "Back",
   "workspace.onboarding.skip": "Skip",
   "workspace.onboarding.skipConfirm.cancel": "Continue setup",

@@ -4518,6 +4518,7 @@
   "workspace.onboarding.plan.success.desc": "新套餐已生效，继续完成设置吧。",
   "workspace.onboarding.plan.success.title": "团队已升级",
   "workspace.onboarding.plan.title": "为团队选择套餐",
+  "workspace.onboarding.plan.viewDetails": "套餐详情",
   "workspace.onboarding.prev": "返回",
   "workspace.onboarding.skip": "跳过",
   "workspace.onboarding.skipConfirm.cancel": "继续设置",

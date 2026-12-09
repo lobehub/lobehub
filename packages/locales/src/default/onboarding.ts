@@ -159,7 +159,7 @@ export default {
   'responseLanguage.title2': 'Start with language, build true understanding.',
   'responseLanguage.title3': 'Let me speak clearly and understand you better~',
   'scenario.personal.desc': 'Just for me — set up my own assistant',
-  'scenario.personal.title': 'Personal use',
+  'scenario.personal.title': 'Personal',
   'scenario.team.desc': 'Create a workspace and set up my team together',
   'scenario.team.title': 'Team or company',
   'scenario.title': 'How will you mainly use it?',
