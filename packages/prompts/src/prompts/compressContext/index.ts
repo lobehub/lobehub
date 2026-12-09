@@ -59,8 +59,11 @@ Preserve essential code snippets, commands, or technical syntax
 
 - The summary will be injected into a new conversation as context
 - Recipient should be able to continue the conversation seamlessly
-- Prioritize information that affects future responses`;
+- Prioritize information that affects future responses
+- \`<tool_call>\` records a tool the assistant invoked and its arguments; \`<tool_result>\` is that tool's output. Long arguments and results are truncated, so summarize what was done and found without inventing the omitted parts`;
 
 export const compressContextUserPrompt = `Please compress the above conversation history.
 
 Output ONLY the structured summary following the format specified. No additional commentary or meta-discussion.`;
+
+export * from './history';
