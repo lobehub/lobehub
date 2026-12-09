@@ -41,6 +41,56 @@ export interface ObservablePool {
   };
 }
 
+const MAX_CAUSE_DEPTH = 10;
+
+export interface PoolErrorSummary {
+  cause?: Array<{ code?: string; message: string }>;
+  code?: string;
+  message: string;
+  stack?: string;
+}
+
+const codeOf = (error: unknown) => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : undefined;
+};
+
+const messageOf = (error: unknown) => {
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === 'string' ? message : String(error);
+};
+
+/**
+ * The fields of a pool error that are safe to log: message, code and stack,
+ * and the message and code of each error in its `cause` chain. The error
+ * object itself is never logged: pg-pool attaches the failed client to an idle
+ * connection's error as `err.client`, and the client's `config` holds the
+ * connection string, password included.
+ */
+export const summarizePoolError = (error: unknown): PoolErrorSummary => {
+  const summary: PoolErrorSummary = { message: messageOf(error) };
+  const code = codeOf(error);
+  if (code) summary.code = code;
+  if (error instanceof Error && error.stack) summary.stack = error.stack;
+
+  const cause: NonNullable<PoolErrorSummary['cause']> = [];
+  const seen = new Set<unknown>([error]);
+  let current = (error as { cause?: unknown } | null)?.cause;
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    if (cause.length >= MAX_CAUSE_DEPTH) break;
+    seen.add(current);
+    const causeCode = codeOf(current);
+    cause.push(
+      causeCode
+        ? { code: causeCode, message: messageOf(current) }
+        : { message: messageOf(current) },
+    );
+    current = (current as { cause?: unknown }).cause;
+  }
+  if (cause.length > 0) summary.cause = cause;
+  return summary;
+};
+
 /**
  * Log connection errors of `pool` under `poolName` instead of letting them
  * become uncaught exceptions, and remove a checked-out connection from the
@@ -56,7 +106,10 @@ export const observePoolErrors = (pool: ObservablePool, poolName: string): void 
       if (logged.has(error)) return;
       logged.add(error);
     }
-    console.error(`[db-pool:${poolName}] connection error, connection discarded:`, error);
+    console.error(
+      `[db-pool:${poolName}] connection error, connection discarded:`,
+      summarizePoolError(error),
+    );
   };
 
   // pg-pool assigns `client.release` on every checkout, after 'acquire', and

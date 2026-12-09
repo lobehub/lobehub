@@ -1,14 +1,15 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events';
 import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
+import { inspect } from 'node:util';
 
-import { Pool as NeonPool } from '@neondatabase/serverless';
+import { Client as NeonClient, Pool as NeonPool } from '@neondatabase/serverless';
 import { sql } from 'drizzle-orm';
 import { drizzle as nodeDrizzle } from 'drizzle-orm/node-postgres';
 import { Pool as NodePool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { observePoolErrors } from './poolErrors';
+import { observePoolErrors, summarizePoolError } from './poolErrors';
 import { withTransactionRetry } from './transactionRetry';
 
 const authOk = Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0]);
@@ -289,6 +290,83 @@ describe('observePoolErrors', () => {
 
       expect(release).not.toHaveBeenCalled();
       await pool.end();
+    });
+  });
+
+  describe('logged errors', () => {
+    const PASSWORD = 'fake-pool-password-4f1c';
+
+    /** Everything the pool logged, serialized as deeply as a log shipper might. */
+    const loggedText = () =>
+      inspect([...consoleError.mock.calls, ...consoleWarn.mock.calls], {
+        depth: Infinity,
+        getters: true,
+        showHidden: true,
+      });
+
+    it('never logs the connection password of a node-postgres pool', async () => {
+      fakePostgres = await startFakePostgres();
+      const connectionString = fakePostgres.connectionString.replace(
+        'user:password@',
+        `user:${PASSWORD}@`,
+      );
+      const pool = new NodePool({ connectionString });
+      observePoolErrors(pool, 'secret-node-pool');
+      const idle = await pool.connect();
+      const checkedOut = await pool.connect();
+      idle.release();
+
+      fakePostgres.dropAllConnections();
+      await vi.waitFor(() => expect(errorLogFor(consoleError, 'secret-node-pool')).toHaveLength(2));
+      // pg-pool attaches the failed client to an idle connection's error; log it
+      // through the pool listener whatever order the listeners run in.
+      pool.emit(
+        'error',
+        Object.assign(new Error('idle dropped'), { client: checkedOut }),
+        checkedOut,
+      );
+
+      expect(errorLogFor(consoleError, 'secret-node-pool')).toHaveLength(3);
+      expect(loggedText()).toContain('Connection terminated unexpectedly');
+      expect(loggedText()).not.toContain(PASSWORD);
+      expect(pool.totalCount).toBe(0);
+      await expect(pool.end()).resolves.toBeUndefined();
+    });
+
+    it('never logs the connection password of a neon pool', async () => {
+      const connectionString = `postgresql://user:${PASSWORD}@127.0.0.1:1/db`;
+      const pool = new NeonPool({ connectionString });
+      observePoolErrors(pool, 'secret-neon-pool');
+      const client = new NeonClient({ connectionString });
+      pool.emit('connect', client);
+      pool.emit('acquire', client);
+
+      client.emit('error', Object.assign(new Error('checked-out dropped'), { client }));
+      pool.emit('error', Object.assign(new Error('idle dropped'), { client }), client);
+
+      expect(errorLogFor(consoleError, 'secret-neon-pool')).toHaveLength(2);
+      expect(loggedText()).toContain('idle dropped');
+      expect(loggedText()).not.toContain(PASSWORD);
+      await pool.end();
+    });
+
+    it('summarizes an error as its message, code, stack and cause chain', () => {
+      const root = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+      const error = Object.assign(
+        new Error('Connection terminated unexpectedly', { cause: root }),
+        {
+          client: { config: { connectionString: `postgresql://user:${PASSWORD}@db/app` } },
+        },
+      );
+
+      const summary = summarizePoolError(error);
+
+      expect(summary).toEqual({
+        cause: [{ code: 'ECONNRESET', message: 'read ECONNRESET' }],
+        message: 'Connection terminated unexpectedly',
+        stack: expect.stringContaining('Connection terminated unexpectedly'),
+      });
+      expect(inspect(summary, { depth: Infinity })).not.toContain(PASSWORD);
     });
   });
 });
