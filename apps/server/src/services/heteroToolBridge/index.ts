@@ -538,13 +538,20 @@ export class HeteroToolBridge {
   private getTargetDeviceId = () => {
     this.targetDevice ??= (async () => {
       if (!this.run.topicId) return undefined;
-      const [row] = await this.db
-        .select({ metadata: topics.metadata })
-        .from(topics)
-        .where(eq(topics.id, this.run.topicId))
-        .limit(1);
-      const id = (row?.metadata as { targetDeviceId?: unknown } | null | undefined)?.targetDeviceId;
-      return typeof id === 'string' && id ? id : undefined;
+      try {
+        const [row] = await this.db
+          .select({ metadata: topics.metadata })
+          .from(topics)
+          .where(eq(topics.id, this.run.topicId))
+          .limit(1);
+        const id = (row?.metadata as { targetDeviceId?: unknown } | null | undefined)
+          ?.targetDeviceId;
+        return typeof id === 'string' && id ? id : undefined;
+      } catch (error) {
+        // Fail closed: with no known target the device tools stay hidden and unreachable.
+        log('target device lookup failed for topic %s: %O', this.run.topicId, error);
+        return undefined;
+      }
     })();
     return this.targetDevice;
   };

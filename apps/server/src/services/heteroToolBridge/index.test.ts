@@ -332,6 +332,48 @@ describe('HeteroToolBridge', () => {
     });
   });
 
+  describe('a device the user chose for the conversation', () => {
+    const withTarget = (metadata: unknown) =>
+      new HeteroToolBridge(
+        {
+          select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ metadata }] }) }) }),
+        } as any,
+        run,
+      );
+
+    const ids = async (b: HeteroToolBridge) => {
+      const result = await b.search({});
+      return result.kind === 'categories' ? result.categories.map((c) => c.identifier) : [];
+    };
+
+    it('hides the device tools while no device is chosen', async () => {
+      expect(await ids(bridge())).not.toContain('lobe-local-system');
+      expect(await ids(withTarget({}))).not.toContain('lobe-local-system');
+    });
+
+    it('offers the device tools once a device is chosen, and runs them on that device only', async () => {
+      const b = withTarget({ targetDeviceId: 'dev_mac' });
+      expect(await ids(b)).toContain('lobe-local-system');
+
+      await b.exec({ api: 'readFile', arguments: { path: '/tmp/a' }, identifier: 'lobe-local-system' });
+      expect(mocks.executeTool).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ activeDeviceId: 'dev_mac' }),
+      );
+    });
+
+    it('does not pass the chosen device to other tools', async () => {
+      await withTarget({ targetDeviceId: 'dev_mac' }).exec({
+        api: 'run',
+        identifier: 'lobe-user-memory',
+      });
+      expect(mocks.executeTool).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ activeDeviceId: undefined }),
+      );
+    });
+  });
+
   it('keeps the agent’s read-only memory permission', async () => {
     mocks.getAgentToolPolicy.mockResolvedValue({
       chatConfig: { memory: { toolPermission: 'read-only' } },
