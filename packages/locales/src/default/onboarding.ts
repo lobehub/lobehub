@@ -189,6 +189,8 @@ export default {
   'username.title': 'By the way, what should I call you?',
   'username.title2': 'Let’s get to know each other first!',
   'username.title3': 'That way, we can chat more naturally from now on~',
+  'workspaceCreate.addDescription': 'Add a description',
+  'workspaceCreate.customized.description': 'Description',
   'workspaceCreate.desc':
     'A workspace is where your team shares agents, files and knowledge. You can change the name later.',
   'workspaceCreate.hint':
