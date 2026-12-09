@@ -31,6 +31,7 @@ vi.mock('@lobechat/builtin-tools', () => ({
     ...[
       { discoverable: false, identifier: 'agent-signal-review' },
       { identifier: 'lobe-agent' },
+      { identifier: 'lobe-local-system' },
       { identifier: 'lobe-user-memory' },
     ].map((tool) => ({
       ...tool,
@@ -355,7 +356,7 @@ describe('HeteroToolBridge', () => {
       const b = withTarget({ targetDeviceId: 'dev_mac' });
       expect(await ids(b)).toContain('lobe-local-system');
 
-      await b.exec({ api: 'readFile', arguments: { path: '/tmp/a' }, identifier: 'lobe-local-system' });
+      await b.exec({ api: 'run', identifier: 'lobe-local-system' });
       expect(mocks.executeTool).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ activeDeviceId: 'dev_mac' }),
