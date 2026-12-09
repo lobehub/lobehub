@@ -78,6 +78,21 @@ export const resolveLlmImageUrls = async <T extends { content?: unknown }>(
   if (proxyUrlToFileId.size === 0) return messages;
 
   const { serverDB, userId } = deps;
+  const uniqueFileIds = [...new Set(proxyUrlToFileId.values())];
+
+  // Batch the enterprise-scope check in one round trip; only fall back to per-file checks
+  // if the batch rejects (e.g. one revoked enterprise file mixed with ordinary images).
+  let batchScopes: Map<string, string> | undefined;
+  try {
+    batchScopes = await resolveEnterpriseContentScopes({ serverDB, userId }, uniqueFileIds);
+  } catch (error) {
+    log(
+      'batched enterprise scope lookup failed for %d files, falling back to per-file checks: %O',
+      uniqueFileIds.length,
+      error,
+    );
+  }
+
   const fileService = new FileService(serverDB, userId);
   const resolvedUrls = new Map<string, string>();
 
@@ -85,10 +100,8 @@ export const resolveLlmImageUrls = async <T extends { content?: unknown }>(
     [...proxyUrlToFileId.entries()],
     async ([proxyUrl, fileId]) => {
       try {
-        // Check enterprise governance per file so one governed/revoked file never blocks
-        // other ordinary images in the turn. Any enterprise-governed file stays on `/f/:id`
-        // rather than receiving an unauthenticated pre-signed storage URL.
-        const scopes = await resolveEnterpriseContentScopes({ serverDB, userId }, [fileId]);
+        const scopes =
+          batchScopes ?? (await resolveEnterpriseContentScopes({ serverDB, userId }, [fileId]));
         if (scopes.has(fileId)) {
           log('skipping enterprise-managed file %s to preserve /f/:id reader gate', fileId);
           return;

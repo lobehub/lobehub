@@ -155,6 +155,36 @@ describe('resolveLlmImageUrls', () => {
     expect((result[0].content as any)[1].image_url.url).toBe(okDirectUrl);
   });
 
+  it('batches enterprise-scope lookups across distinct /f/:id images into a single call', async () => {
+    const proxyUrl1 = 'https://app.lobehub.com/f/file_1';
+    const proxyUrl2 = 'https://app.lobehub.com/f/file_2';
+    getFullFileUrlMock.mockImplementation(async (url: string) =>
+      url === proxyUrl1
+        ? 'https://r2.example.com/assets/1.png'
+        : 'https://r2.example.com/assets/2.png',
+    );
+
+    const messages = [
+      {
+        content: [
+          { image_url: { url: proxyUrl1 }, type: 'image_url' },
+          { image_url: { url: proxyUrl2 }, type: 'image_url' },
+        ],
+        role: 'user',
+      },
+    ];
+
+    const result = await resolveLlmImageUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+
+    expect(resolveEnterpriseContentScopesMock).toHaveBeenCalledTimes(1);
+    expect(resolveEnterpriseContentScopesMock).toHaveBeenCalledWith(
+      { serverDB: fakeDB, userId: 'user_1' },
+      ['file_1', 'file_2'],
+    );
+    expect((result[0].content as any)[0].image_url.url).toBe('https://r2.example.com/assets/1.png');
+    expect((result[0].content as any)[1].image_url.url).toBe('https://r2.example.com/assets/2.png');
+  });
+
   it('never unwraps enterprise-governed files into unauthenticated direct URLs', async () => {
     const entUrl = 'https://app.lobehub.com/f/file_ent_managed';
     resolveEnterpriseContentScopesMock.mockResolvedValue(
