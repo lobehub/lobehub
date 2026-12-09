@@ -17,10 +17,8 @@ interface ImageUrlPart {
 }
 
 export interface ResolveLlmImageUrlsDeps {
-  isShareVisitor?: boolean;
   serverDB?: LobeChatDatabase;
   userId?: string;
-  workspaceId?: string;
 }
 
 const FILE_PROXY_PATH_PATTERN = /^\/f\/([^/]+)$/;
@@ -56,6 +54,10 @@ export const extractFileProxyId = (
  * steps (#24541), whereas `/f/:id` responds with a 302 redirect that strict upstream image
  * fetchers reject with 400. Rewriting only `image_url` parts preserves compatibility with
  * those providers without base64 payload inflation or proxying bytes through the app server.
+ *
+ * Enterprise-governed files are never unwrapped: `/f/[id]` gates them behind authenticated
+ * `resolveManagedContentReader` checks, so converting them into unauthenticated pre-signed
+ * URLs would bypass credential-scope and OIDC-purpose restrictions.
  */
 export const resolveLlmImageUrls = async <T extends { content?: unknown }>(
   messages: T[],
@@ -75,7 +77,7 @@ export const resolveLlmImageUrls = async <T extends { content?: unknown }>(
 
   if (proxyUrlToFileId.size === 0) return messages;
 
-  const { isShareVisitor, serverDB, userId, workspaceId } = deps;
+  const { serverDB, userId } = deps;
   const fileService = new FileService(serverDB, userId);
   const resolvedUrls = new Map<string, string>();
 
@@ -83,12 +85,12 @@ export const resolveLlmImageUrls = async <T extends { content?: unknown }>(
     [...proxyUrlToFileId.entries()],
     async ([proxyUrl, fileId]) => {
       try {
-        // Check enterprise governance per file so one revoked file does not block other
-        // valid images in the turn, and never unwrap enterprise-governed files in
-        // workspace or share-visitor runs (mirrors `/f/[id]`'s managed-reader rules).
+        // Check enterprise governance per file so one governed/revoked file never blocks
+        // other ordinary images in the turn. Any enterprise-governed file stays on `/f/:id`
+        // rather than receiving an unauthenticated pre-signed storage URL.
         const scopes = await resolveEnterpriseContentScopes({ serverDB, userId }, [fileId]);
-        if (scopes.has(fileId) && (workspaceId || isShareVisitor)) {
-          log('skipping enterprise-managed file %s in workspace/share-visitor context', fileId);
+        if (scopes.has(fileId)) {
+          log('skipping enterprise-managed file %s to preserve /f/:id reader gate', fileId);
           return;
         }
 

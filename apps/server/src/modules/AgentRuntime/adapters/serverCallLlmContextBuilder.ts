@@ -464,10 +464,8 @@ export const buildServerCallLlmContext = async ({
     );
 
   const processedMessages = await resolveLlmImageUrls(engineMessages, {
-    isShareVisitor: Boolean(ctx.agentShareVisitor),
     serverDB: ctx.serverDB,
     userId: ctx.userId,
-    workspaceId: ctx.workspaceId,
   });
 
   const {

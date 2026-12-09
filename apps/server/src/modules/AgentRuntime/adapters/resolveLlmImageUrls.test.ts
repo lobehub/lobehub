@@ -155,7 +155,7 @@ describe('resolveLlmImageUrls', () => {
     expect((result[0].content as any)[1].image_url.url).toBe(okDirectUrl);
   });
 
-  it('skips unwrapping enterprise-governed files in workspace or share-visitor contexts', async () => {
+  it('never unwraps enterprise-governed files into unauthenticated direct URLs', async () => {
     const entUrl = 'https://app.lobehub.com/f/file_ent_managed';
     resolveEnterpriseContentScopesMock.mockResolvedValue(
       new Map([['file_ent_managed', 'enterprise_kb_1']]),
@@ -165,19 +165,12 @@ describe('resolveLlmImageUrls', () => {
       { content: [{ image_url: { url: entUrl }, type: 'image_url' }], role: 'user' },
     ];
 
-    const wsResult = await resolveLlmImageUrls(messages, {
-      serverDB: fakeDB,
-      userId: 'user_1',
-      workspaceId: 'ws_1',
-    });
-    const shareResult = await resolveLlmImageUrls(messages, {
-      isShareVisitor: true,
+    const result = await resolveLlmImageUrls(messages, {
       serverDB: fakeDB,
       userId: 'user_1',
     });
 
-    expect(wsResult).toBe(messages);
-    expect(shareResult).toBe(messages);
+    expect(result).toBe(messages);
     expect(getFullFileUrlMock).not.toHaveBeenCalled();
   });
 });
