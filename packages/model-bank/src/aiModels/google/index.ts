@@ -1,3 +1,4 @@
+import { nanoBanana3Parameters } from '../../const/imageParameters';
 import type { AIChatModelCard } from '../../types';
 import { gemini25ChatModels } from './gemini25';
 import { googleImageModels } from './image';
@@ -607,6 +608,8 @@ const googleChatModels: AIChatModelCard[] = [
     id: 'gemini-nano-banana-3',
     isOfficial: true,
     maxOutput: 65_536,
+    // The chat `imageResolution` control offers the image page's 1K–8K from this list.
+    parameters: { resolution: nanoBanana3Parameters.resolution },
     // https://aistudio.google.com/docs/models/gemini-nano-banana-3 ($0.0336 per 1K image).
     // The per-image estimate adds ~550 thinking tokens measured at the default `medium` level.
     pricing: {
@@ -621,7 +624,6 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-12-08',
     settings: {
       // `imageResolution`, not `imageResolution2`: the API rejects `512` ("Image size 512 is not supported").
-      // 8K output is exposed only on the image page (`nanoBanana3Parameters`).
       extendParams: ['imageAspectRatio2', 'imageResolution'],
       reasoningEffort: { default: 'medium', levels: ['minimal', 'medium', 'high'] },
       searchImpl: 'params',
