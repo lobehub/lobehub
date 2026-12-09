@@ -99,6 +99,54 @@ describe('buildWakeSignal', () => {
     ).toBeUndefined();
   });
 
+  it('reads who a Telegram reply points at and ignores forum topic root anchors', () => {
+    const buildTelegram = (raw: Record<string, unknown>) =>
+      build(
+        { raw },
+        {
+          applicationId: '999',
+          platform: 'telegram',
+          platformThreadId: 'telegram:-100123',
+        },
+      );
+
+    expect(
+      buildTelegram({
+        reply_to_message: {
+          from: { first_name: 'AIRI', id: 999, is_bot: true, last_name: '助手', username: 'airi' },
+          message_id: 20,
+        },
+      }),
+    ).toMatchObject({
+      replyToAuthorId: '999',
+      replyToAuthorName: 'AIRI 助手',
+    });
+
+    expect(
+      buildTelegram({
+        reply_to_message: {
+          message_id: 21,
+          sender_chat: { id: -100777, title: 'Announcements' },
+        },
+      }),
+    ).toMatchObject({
+      replyToAuthorId: '-100777',
+      replyToAuthorName: 'Announcements',
+    });
+
+    expect(
+      buildTelegram({
+        is_topic_message: true,
+        message_thread_id: 42,
+        reply_to_message: {
+          forum_topic_created: { name: 'Topic' },
+          from: { first_name: 'AIRI', id: 999, is_bot: true },
+          message_id: 42,
+        },
+      }).replyToAuthorId,
+    ).toBeUndefined();
+  });
+
   it('carries channel keys, attachments and the clock', () => {
     const signal = build({ attachments: [{}] });
 

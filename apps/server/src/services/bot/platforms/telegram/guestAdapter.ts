@@ -1,4 +1,4 @@
-import type { TelegramRawMessage } from '@chat-adapter/telegram';
+import type { TelegramMessage, TelegramRawMessage } from '@chat-adapter/telegram';
 import { TelegramAdapter } from '@chat-adapter/telegram';
 import type { AdapterPostableMessage, RawMessage, WebhookOptions } from 'chat';
 import { Message } from 'chat';
@@ -12,6 +12,7 @@ import {
   messengerContentFromPostable,
 } from './guestOutbound';
 import { initializeTelegramGuestSession } from './guestSession';
+import { isTelegramDirectReplyToBot, type TelegramReplyMessageLike } from './replyTarget';
 import {
   encodeGuestTelegramThreadId,
   isGuestTelegramThreadId,
@@ -103,6 +104,26 @@ export class LobeTelegramAdapter extends TelegramAdapter {
       return;
     }
     super.processUpdate(update as never, options);
+  }
+
+  /**
+   * Treat a direct reply to this bot's own message as an explicit mention in
+   * Telegram groups. Unlike Discord, Telegram does not inject `@bot_username`
+   * into reply payloads, and `@chat-adapter/telegram` 4.38 only checks text /
+   * entity mentions.
+   */
+  protected override isBotMentioned(message: TelegramMessage, text: string): boolean {
+    if (super.isBotMentioned(message, text)) return true;
+
+    const botUserId =
+      this._botUserId ?? (/^\d+$/.test(this.sessionScope) ? this.sessionScope : undefined);
+
+    return isTelegramDirectReplyToBot(
+      message as TelegramReplyMessageLike,
+      text,
+      botUserId,
+      this._userName,
+    );
   }
 
   override isDM(threadId: string): boolean {
