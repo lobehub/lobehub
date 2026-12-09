@@ -42,6 +42,7 @@ import { buildViewedGoalContextPrompt } from '../viewedGoalContext';
 import { buildViewedTaskContextPrompt, joinSystemContext } from '../viewedTaskContext';
 import { resolveDispatchCollaborationMode } from './codexCollaboration';
 import { resolveDispatchPermissionMode } from './permissionMode';
+import { formatSourceDeviceContext } from './sourceDeviceContext';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 import { settleInOrder } from './utils';
 
@@ -352,6 +353,7 @@ export const prepareHeteroRun = async (
     viewedTaskContext,
     viewedGoalContext,
     selectionContext,
+    formatSourceDeviceContext(userMessageMetadata?.sourceDevice),
     isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
   );
   // A share visitor gets no goal capability (see `heteroOperationCapabilities`),
