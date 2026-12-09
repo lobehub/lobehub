@@ -42,11 +42,17 @@ export const MemoryHeaderSkeleton = () => {
  * one skeleton.
  */
 export const MemoryTimelineSkeleton = () => (
-  <Flexbox gap={24} paddingBlock={24} style={{ paddingLeft: 32 }}>
+  <Flexbox gap={24} style={{ paddingBottom: 24 }}>
     {Array.from({ length: 3 }).map((_, i) => (
-      <Flexbox gap={8} key={i}>
-        <Skeleton.Text fontSize={18} lineHeight={1.4} width={'30%'} />
-        <Skeleton.Text rows={4} style={{ marginBottom: 0 }} />
+      <Flexbox key={i}>
+        {/* `PeriodHeader`: one 22px line of text with 8px above and below. */}
+        <Flexbox horizontal align={'center'} height={38} paddingBlock={8}>
+          <SkeletonBar height={16} width={140} />
+        </Flexbox>
+        {/* `TimelineItemWrapper` indents the cards past the timeline dot. */}
+        <Flexbox paddingBlock={8} style={{ paddingInlineStart: 24 }}>
+          <Skeleton.Text rows={4} style={{ marginBottom: 0 }} />
+        </Flexbox>
       </Flexbox>
     ))}
   </Flexbox>
@@ -67,8 +73,9 @@ const MemoryListPageSkeleton = ({
             <SkeletonBar height={controlHeight} />
           ) : (
             <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
-              <SkeletonBar height={controlHeight} width={280} />
-              <SkeletonBar height={controlHeight} width={240} />
+              {/* The type tabs sit a little taller than the search bar. */}
+              <SkeletonBar height={controlHeight + 6} width={218} />
+              <SkeletonBar height={controlHeight} width={182} />
             </Flexbox>
           )}
           <MemoryTimelineSkeleton />
