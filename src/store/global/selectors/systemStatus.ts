@@ -75,6 +75,8 @@ export const systemStatus = (s: GlobalState) => s.status;
 
 export const NAV_PANEL_MIN_WIDTH = 240;
 export const NAV_PANEL_MAX_WIDTH = 400;
+/** Dragging the edge narrower than this and releasing collapses the left panel. */
+export const NAV_PANEL_COLLAPSE_THRESHOLD = 200;
 
 const normalizeNavPanelWidth = (width: number | string | undefined): number => {
   const parsed = typeof width === 'string' ? Number.parseInt(width) : width;

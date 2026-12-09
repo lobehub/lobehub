@@ -25,6 +25,11 @@ export const isMacDesktop = isDesktop && isMacOS();
 
 interface ToggleLeftPanelButtonProps {
   /**
+   * In-panel instances only render inside the mobile nav drawer (as its close
+   * button). On desktop the panel collapses by dragging its edge or by hotkey.
+   */
+  drawerOnly?: boolean;
+  /**
    * Render even on macOS desktop, where in-page instances hide by default.
    * The persistent titlebar toggle sets this.
    */
@@ -43,7 +48,7 @@ interface ToggleLeftPanelButtonProps {
 }
 
 const ToggleLeftPanelButton = memo<ToggleLeftPanelButtonProps>(
-  ({ title, showActive, icon, size, id = TOGGLE_BUTTON_ID, forceVisible }) => {
+  ({ title, showActive, icon, size, id = TOGGLE_BUTTON_ID, forceVisible, drawerOnly }) => {
     const headerActionSize = useHeaderActionSize(true);
     const [expand, togglePanel] = useGlobalStore((s) => [
       systemStatusSelectors.showLeftPanel(s),
@@ -55,6 +60,7 @@ const ToggleLeftPanelButton = memo<ToggleLeftPanelButtonProps>(
     const { t } = useTranslation(['chat', 'hotkey']);
 
     if (isMacDesktop && !forceVisible) return null;
+    if (drawerOnly && !closeMobileDrawer) return null;
 
     // Inside the mobile nav drawer there is no left panel to toggle: the
     // sidebar is the drawer, so the collapse button closes it.
