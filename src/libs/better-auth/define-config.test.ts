@@ -197,6 +197,20 @@ describe('defineConfig', () => {
     );
   });
 
+  it('should send the verification email when an unverified user signs in', async () => {
+    const { defineConfig } = await import('./define-config');
+
+    defineConfig({ plugins: [] });
+
+    // The sign-in page sends EMAIL_NOT_VERIFIED users to /verify-email, which says the
+    // email was already sent; Better Auth only sends it on sign-in with this flag.
+    expect(mocks.betterAuth).toHaveBeenCalledWith(
+      expect.objectContaining({
+        emailVerification: expect.objectContaining({ sendOnSignIn: true }),
+      }),
+    );
+  });
+
   it('should clear a mismatched OIDC session before creating a Better Auth session', async () => {
     const { defineConfig } = await import('./define-config');
     const context = { getCookie: vi.fn(), setCookie: vi.fn() };
