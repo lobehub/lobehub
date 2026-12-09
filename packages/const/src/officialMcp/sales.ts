@@ -223,6 +223,16 @@ export const SALES_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
+    author: 'MimikFlow',
+    category: 'sales',
+    description: 'Work hot B2B leads, follow-ups and booked meetings in MimikFlow',
+    icon: favicon('mimikflow.com'),
+    identifier: 'mimikflow',
+    label: 'MimikFlow',
+    url: 'https://mimikflow.com/api/mcp',
+  },
+  {
+    auth: 'oauth',
     author: 'Omnisend',
     category: 'sales',
     description: 'Work with email and SMS marketing in Omnisend',
