@@ -9,6 +9,7 @@ import { serverDBEnv } from '@/config/db';
 import * as schema from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { observePoolErrors } from './poolErrors';
+import { MAIN_DB_POOL_NAME, registerPoolForMetrics } from './poolMetrics';
 import { withTransactionRetry } from './transactionRetry';
 
 const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS = 30_000;
@@ -69,6 +70,7 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
     // Without an 'error' listener a dropped connection becomes an uncaughtException and exits
     // the process; a checked-out connection that drops is also removed from the pool right away.
     observePoolErrors(client, 'NodePool');
+    registerPoolForMetrics(MAIN_DB_POOL_NAME, client);
     return withTransactionRetry(nodeDrizzle(client, { schema }), 'NodePool');
   }
 
@@ -80,6 +82,7 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
   const client = new NeonPool({ connectionString, ...poolOptions });
   // NeonPool runs over WebSocket and ships the same pg-pool port, so the same handling applies.
   observePoolErrors(client, 'NeonPool');
+  registerPoolForMetrics(MAIN_DB_POOL_NAME, client);
   return withTransactionRetry(neonDrizzle(client, { schema }), 'NeonPool');
 };
 
