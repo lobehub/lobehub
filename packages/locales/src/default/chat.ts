@@ -1187,7 +1187,8 @@ export default {
     'Your API key pays the model provider only. Each agent task also runs on LobeHub’s cloud for {{fee}}. Top up or upgrade your plan, then send again.',
   'input.agentRunFeeUnfunded.ownKey.descTopUp':
     'Your API key pays the model provider only. Each agent task also runs on LobeHub’s cloud for {{fee}}. Top up, then send again.',
-  'input.agentRunFeeUnfunded.ownKey.title': 'Your own API key doesn’t cover the agent run fee',
+  'input.agentRunFeeUnfunded.ownKey.title':
+    'Not enough credits: the agent run fee applies even with your own API key',
   'input.agentRunFeeUnfunded.title': 'Not enough credits for the agent run fee',
   'input.agentRunFeeUnfunded.titleSwitchToAuto':
     'Usage is used up. Switch to Auto model to continue',
