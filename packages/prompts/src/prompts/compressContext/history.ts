@@ -74,20 +74,24 @@ const serializeToolResult = (message: UIChatMessage, keepWhole: boolean) => {
   }</tool_result>`;
 };
 
-/** Ids of the newest tool results that fit {@link COMPRESSION_RECENT_TOOL_RESULT_CHARS}. */
-const recentToolResultIds = (messages: UIChatMessage[]) => {
-  const ids = new Set<string>();
+/**
+ * Index from which tool results stay verbatim: the newest results that fit
+ * {@link COMPRESSION_RECENT_TOOL_RESULT_CHARS}. Positional, so duplicate or
+ * missing ids in synthetic input cannot exempt older results.
+ */
+const verbatimToolResultsFrom = (messages: UIChatMessage[]) => {
+  let from = messages.length;
   let budget = COMPRESSION_RECENT_TOOL_RESULT_CHARS;
 
   for (let i = messages.length - 1; i >= 0 && budget > 0; i--) {
     const message = messages[i];
     if (message.role !== 'tool') continue;
 
-    ids.add(message.id);
+    from = i;
     budget -= toolResultContent(message).length;
   }
 
-  return ids;
+  return from;
 };
 
 /**
@@ -100,16 +104,16 @@ const recentToolResultIds = (messages: UIChatMessage[]) => {
  * already record what happened.
  */
 export const compressionHistoryPrompts = (messages: UIChatMessage[]) => {
-  const recentToolResults = recentToolResultIds(messages);
+  const verbatimFrom = verbatimToolResultsFrom(messages);
 
   const lines = messages
-    .map((message) => {
+    .map((message, index) => {
       switch (message.role) {
         case 'assistant': {
           return serializeAssistant(message);
         }
         case 'tool': {
-          return serializeToolResult(message, recentToolResults.has(message.id));
+          return serializeToolResult(message, index >= verbatimFrom);
         }
         default: {
           return `<${message.role}>${message.content}</${message.role}>`;
