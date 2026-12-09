@@ -67,21 +67,17 @@ export class OIDCService {
         const accountMismatch = grant.accountId && grant.accountId !== accountId;
         const clientMismatch = grant.clientId && grant.clientId !== clientId;
 
+        // Leave the other grant in place: it still backs the tokens its own account or client
+        // holds, so destroying it would sign them out elsewhere. Only stop reusing it here.
         if (accountMismatch || clientMismatch) {
           log(
-            'Discarding stale grant %s due to mismatch (stored account=%s, client=%s; expected account=%s, client=%s)',
+            'Not reusing grant %s (stored account=%s, client=%s; expected account=%s, client=%s)',
             existingGrantId,
             grant.accountId,
             grant.clientId,
             accountId,
             clientId,
           );
-          try {
-            await grant.destroy();
-            log('Destroyed mismatched grant: %s', existingGrantId);
-          } catch (error) {
-            log('Failed to destroy mismatched grant %s: %O', existingGrantId, error);
-          }
           grant = undefined;
         }
       } else {
