@@ -997,7 +997,6 @@ export default {
   'detailModal.info.description': 'API description',
   'detailModal.info.name': 'API name',
   'detailModal.tabs.manifest': 'Manifest',
-  'detailModal.tabs.manifest': 'Manifest',
   'detailModal.title': 'Connector details',
   'dev.addConnector': 'Add',
   'dev.confirmDeleteDevPlugin': 'This local connector will be deleted permanently. Continue?',
