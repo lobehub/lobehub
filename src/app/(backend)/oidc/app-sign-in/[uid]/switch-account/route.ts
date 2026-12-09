@@ -6,6 +6,7 @@ import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
 import { auth } from '@/auth';
 import { authEnv } from '@/envs/auth';
 import { hasAppSignIn } from '@/libs/oidc-provider/appSignIn';
+import { restartAuthorizationUrl } from '@/libs/oidc-provider/restartAuthorization';
 import {
   clearCurrentOIDCSession,
   type OIDCSessionCookieContext,
@@ -47,14 +48,7 @@ async function switchAccount(request: NextRequest, props: { params: Promise<{ ui
       return seeOther(consentPage);
     }
 
-    const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(details.params)) {
-      // Multi-valued parameters such as `resource` arrive as arrays.
-      for (const item of Array.isArray(value) ? value : [value]) {
-        if (typeof item === 'string') query.append(key, item);
-      }
-    }
-    authorization = `/oidc/auth?${query}`;
+    authorization = restartAuthorizationUrl(details.params);
   } catch (error) {
     log('Cannot restart the authorization for %s: %O', uid, error);
     return seeOther(consentPage);

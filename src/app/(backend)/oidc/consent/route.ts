@@ -6,6 +6,11 @@ import { NextResponse } from 'next/server';
 import { authorizeOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
+import { restartAuthorizationUrl } from '@/libs/oidc-provider/restartAuthorization';
+import {
+  clearCurrentOIDCSession,
+  type OIDCSessionCookieContext,
+} from '@/libs/oidc-provider/session-cleanup';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
 
@@ -24,6 +29,33 @@ const accessCodeOf = (formData: FormData) => {
 const WRONG_ORIGIN = {
   error: 'wrong_origin',
   error_description: 'Open this acceptance from its preview address',
+};
+
+/**
+ * The provider session still belongs to another account than the one signed in to LobeHub, e.g.
+ * after an account switch the sign-in hook missed. Finishing the interaction would issue a grant
+ * for the signed-in account while the provider resumes the old one, which it rejects with
+ * `accountId mismatch`; submitting a login for the new account instead makes the provider sign
+ * the old one out and revoke its grants. Drop only this browser's provider session, keeping every
+ * grant, and start the same authorization over so it runs for the signed-in account.
+ */
+const restartWithoutStaleSession = async (
+  request: NextRequest,
+  params: Record<string, unknown>,
+) => {
+  const cookieWrites: Parameters<OIDCSessionCookieContext['setCookie']>[] = [];
+  await clearCurrentOIDCSession(await getServerDB(), {
+    getCookie: (name) => request.cookies.get(name)?.value ?? null,
+    setCookie: (...args) => cookieWrites.push(args),
+  });
+  log('Restarting the authorization without the stale OIDC session');
+
+  const response = new NextResponse(null, {
+    headers: { location: restartAuthorizationUrl(params) },
+    status: 303,
+  });
+  for (const cookieWrite of cookieWrites) response.cookies.set(...cookieWrite);
+  return response;
 };
 
 export async function POST(request: NextRequest) {
@@ -79,6 +111,10 @@ export async function POST(request: NextRequest) {
       log(`User accepted the request, Handling 'login' prompt`);
       const { userId } = await getUserAuth();
       log('Obtained userId: %s', userId);
+
+      if (userId && details.session?.accountId && details.session.accountId !== userId) {
+        return await restartWithoutStaleSession(request, details.params);
+      }
 
       if (details.prompt.name === 'login') {
         result = {
