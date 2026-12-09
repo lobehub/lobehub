@@ -4,6 +4,7 @@ import { type NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
 import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
+import { getOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { authEnv } from '@/envs/auth';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
@@ -19,6 +20,14 @@ const acceptanceReviewOf = async (
 ): Promise<OidcInteractionDetailsResponse['acceptanceReview']> => {
   const { userId } = await getUserAuth();
   return describeReviewTarget(await getServerDB(), userId, resource);
+};
+
+const clientAccessOf = async (
+  clientId: string,
+): Promise<OidcInteractionDetailsResponse['clientAccess']> => {
+  const { userId } = await getUserAuth();
+  if (!userId) return undefined;
+  return getOIDCClientAccess({ clientId, userId });
 };
 
 async function interaction(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
@@ -55,9 +64,12 @@ async function interaction(request: NextRequest, props: { params: Promise<{ uid:
       details.prompt.name === 'consent' && isAcceptanceReviewClient(clientId)
         ? await acceptanceReviewOf(details.params.resource)
         : undefined;
+    const clientAccess =
+      details.prompt.name === 'consent' ? await clientAccessOf(clientId) : undefined;
 
     return NextResponse.json<OidcInteractionDetailsResponse>({
       acceptanceReview,
+      clientAccess,
       clientId,
       clientMetadata,
       prompt: details.prompt.name,

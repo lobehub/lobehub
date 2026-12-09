@@ -22,6 +22,7 @@ vi.mock('@lobechat/business-const', async (importOriginal) => ({
 }));
 
 const mocks = vi.hoisted(() => ({
+  authorizeOIDCClientAccess: vi.fn(),
   authEnv: { AUTH_SECRET: 'test-auth-secret', ENABLE_OIDC: true },
   getInteractionDetails: vi.fn(),
   getInteractionResult: vi.fn(),
@@ -32,6 +33,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('debug', () => ({ default: () => vi.fn() }));
 vi.mock('@/envs/auth', () => ({ authEnv: mocks.authEnv }));
 vi.mock('@/auth', () => ({ auth: { api: { getSession: mocks.getSession } } }));
+vi.mock('@/business/server/oidcClientAccess', () => ({
+  authorizeOIDCClientAccess: mocks.authorizeOIDCClientAccess,
+}));
 vi.mock('@/server/services/oidc', () => ({
   OIDCService: {
     initialize: vi.fn(async () => ({
@@ -82,6 +86,7 @@ describe('GET /oidc/app-sign-in/[uid]', () => {
     mocks.getSession.mockResolvedValue(sessionCreatedAt(STARTED_AT + 1000));
     mocks.getInteractionResult.mockResolvedValue('http://internal-host/oidc/auth/uid-1?x=1');
     mocks.grantConsentPrompt.mockResolvedValue('grant-1');
+    mocks.authorizeOIDCClientAccess.mockResolvedValue({ allowed: true });
   });
 
   it('signs in, then authorizes, someone who signed in during this app authorization', async () => {
@@ -102,6 +107,21 @@ describe('GET /oidc/app-sign-in/[uid]', () => {
     });
     expect(consent.headers.get('location')).toBe('/oidc/auth/uid-1?x=1');
     expect(consent.headers.get('set-cookie')).toContain(`${APP_SIGN_IN_STARTED_COOKIE}=;`);
+  });
+
+  it('sends someone without access to the consent page to enter an access code', async () => {
+    mocks.getInteractionDetails.mockResolvedValue(interaction('consent'));
+    mocks.authorizeOIDCClientAccess.mockResolvedValue({ allowed: false, reason: 'codeRequired' });
+
+    const response = await visit(startedCookie('s-1'));
+
+    expect(mocks.authorizeOIDCClientAccess).toHaveBeenCalledWith({
+      clientId: 'example-desktop',
+      userId: 'user_1',
+    });
+    expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+    expect(mocks.getInteractionResult).not.toHaveBeenCalled();
+    expect(response.headers.get('location')).toBe('/oauth/consent/uid-1');
   });
 
   it('asks someone already signed in before the app authorization to confirm', async () => {

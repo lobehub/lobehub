@@ -10,11 +10,13 @@ import type { OidcClientMetadata, OidcInteractionDetailsResponse } from '@/types
 
 import OAuthApplicationLogo from '../OAuthApplicationLogo';
 import ThirdPartyNotice from '../ThirdPartyNotice';
+import AccessCodeConsent from './AccessCodeConsent';
 import BuiltinConsent from './BuiltinConsent';
 import ReviewTarget from './ReviewTarget';
 
 interface ClientProps {
   acceptanceReview?: OidcInteractionDetailsResponse['acceptanceReview'];
+  clientAccess?: OidcInteractionDetailsResponse['clientAccess'];
   clientId: string;
   clientMetadata: OidcClientMetadata;
   redirectUri?: string;
@@ -39,7 +41,7 @@ const BUILTIN_CLIENTS = new Set([
 ]);
 
 const ConsentClient = memo<ClientProps>(
-  ({ acceptanceReview, uid, clientId, scopes, clientMetadata }) => {
+  ({ acceptanceReview, clientAccess, uid, clientId, scopes, clientMetadata }) => {
     const { t } = useTranslation('oauth');
 
     const [isLoading, setIsLoading] = useState(false);
@@ -47,6 +49,11 @@ const ConsentClient = memo<ClientProps>(
 
     const clientDisplayName = clientMetadata?.clientName || clientId;
     const reviewDenied = acceptanceReview?.allowed === false;
+
+    // Checked before the built-in auto-submit: a gated client must not authorize on mount.
+    if (clientAccess?.allowed === false) {
+      return <AccessCodeConsent clientId={clientId} clientMetadata={clientMetadata} uid={uid} />;
+    }
 
     if (BUILTIN_CLIENTS.has(clientId)) {
       return <BuiltinConsent uid={uid} />;

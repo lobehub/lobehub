@@ -7,12 +7,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from './route';
 
 const mocks = vi.hoisted(() => ({
+  authorizeOIDCClientAccess: vi.fn(),
   latestPreviewOrigin: vi.fn(),
   getInteractionDetails: vi.fn(),
   getInteractionResult: vi.fn(),
   getUserAuth: vi.fn(),
   grantConsentPrompt: vi.fn(),
   resolveReviewAccess: vi.fn(),
+}));
+
+vi.mock('@/business/server/oidcClientAccess', () => ({
+  authorizeOIDCClientAccess: mocks.authorizeOIDCClientAccess,
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(async () => ({})) }));
@@ -52,6 +57,7 @@ describe('POST /oidc/consent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getUserAuth.mockResolvedValue({ userId: 'user-1' });
+    mocks.authorizeOIDCClientAccess.mockResolvedValue({ allowed: true });
     mocks.getInteractionDetails.mockResolvedValue({
       params: { client_id: 'lobehub-desktop' },
       prompt: { details: {}, name: 'login' },
@@ -78,6 +84,53 @@ describe('POST /oidc/consent', () => {
 
     expect(response.status).toBe(400);
     expect(mocks.getInteractionResult).not.toHaveBeenCalled();
+  });
+
+  describe('gated client', () => {
+    beforeEach(() => {
+      mocks.getInteractionDetails.mockResolvedValue({
+        params: { client_id: 'gated-client' },
+        prompt: { details: {}, name: 'consent' },
+      });
+      mocks.grantConsentPrompt.mockResolvedValue('grant-1');
+    });
+
+    it('sends a user without access back to the consent page with the reason', async () => {
+      mocks.authorizeOIDCClientAccess.mockResolvedValue({ allowed: false, reason: 'codeInvalid' });
+
+      const response = await POST(
+        createRequest({ accessCode: ' BAD1 ', consent: 'accept', uid: 'uid-1' }),
+      );
+
+      expect(mocks.authorizeOIDCClientAccess).toHaveBeenCalledWith({
+        accessCode: 'BAD1',
+        clientId: 'gated-client',
+        userId: 'user-1',
+      });
+      expect(response.status).toBe(303);
+      expect(response.headers.get('location')).toBe('/oauth/consent/uid-1?accessError=codeInvalid');
+      expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+      expect(mocks.getInteractionResult).not.toHaveBeenCalled();
+    });
+
+    it('issues the grant once access is allowed', async () => {
+      await POST(createRequest({ consent: 'accept', uid: 'uid-1' }));
+
+      expect(mocks.authorizeOIDCClientAccess).toHaveBeenCalledWith({
+        accessCode: undefined,
+        clientId: 'gated-client',
+        userId: 'user-1',
+      });
+      expect(mocks.getInteractionResult).toHaveBeenCalledWith('uid-1', {
+        consent: { grantId: 'grant-1' },
+      });
+    });
+
+    it('does not check access when the user denies', async () => {
+      await POST(createRequest({ consent: 'deny', uid: 'uid-1' }));
+
+      expect(mocks.authorizeOIDCClientAccess).not.toHaveBeenCalled();
+    });
   });
 
   describe('acceptance review client', () => {

@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
 import { auth } from '@/auth';
+import { authorizeOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { authEnv } from '@/envs/auth';
 import {
   APP_SIGN_IN_STARTED_COOKIE,
@@ -46,6 +47,12 @@ const finishFreshSignIn = async (request: NextRequest, uid: string) => {
   if (details.prompt.name === 'login') {
     result = { login: { accountId, remember: true } };
   } else if (details.prompt.name === 'consent') {
+    // A gated client may still need an access code, which only the consent page can collect.
+    const access = await authorizeOIDCClientAccess({
+      clientId: details.params.client_id as string,
+      userId: accountId,
+    });
+    if (!access.allowed) return;
     result = { consent: { grantId: await oidcService.grantConsentPrompt(accountId, details) } };
   } else {
     return;

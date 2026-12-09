@@ -8,6 +8,7 @@ import urlJoin from 'url-join';
 import { businessClientIdMetadataDocument } from '@/business/server/oidcResources';
 import { UserModel } from '@/database/models/user';
 import { appEnv } from '@/envs/app';
+import { reusableGrantId } from '@/libs/oidc-provider/grantReuse';
 import { getJWKS } from '@/libs/oidc-provider/jwt';
 import { OIDC_ISSUER_PATH, OIDC_ROUTES } from '@/libs/oidc-provider/routes';
 import { normalizeLocale } from '@/locales/resources';
@@ -363,7 +364,14 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
 
     loadExistingGrant: async (ctx) => {
       const { client, provider, result, session } = ctx.oidc;
-      const grantId = result?.consent?.grantId || session!.grantIdFor(client!.clientId);
+      const consentedGrantId = result?.consent?.grantId;
+      if (consentedGrantId) return provider.Grant.find(consentedGrantId);
+
+      const grantId = await reusableGrantId({
+        accountId: session?.accountId,
+        clientId: client!.clientId,
+        grantId: session!.grantIdFor(client!.clientId),
+      });
       if (grantId) return provider.Grant.find(grantId);
 
       const scopes = extensionGrantScopes(client?.clientId);
