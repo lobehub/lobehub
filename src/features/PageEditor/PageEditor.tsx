@@ -5,6 +5,7 @@ import { cssVar, Flexbox } from '@lobehub/ui';
 import type { FC, MouseEvent, ReactNode, UIEvent } from 'react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import type { ComposerTarget } from '@/features/Conversation/types';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
@@ -504,7 +505,11 @@ export const PageEditor: FC<PageEditorProps> = ({
   const handleCollabReset = useCallback(() => setCollabEpoch((epoch) => epoch + 1), []);
 
   return (
-    <PageAgentProvider pageId={pageId} syncActiveAgent={syncPageAgentActiveState}>
+    <PageAgentProvider
+      fallback={<PageEditorSkeleton />}
+      pageId={pageId}
+      syncActiveAgent={syncPageAgentActiveState}
+    >
       {/* A collaboration binding lives for the editor kernel's lifetime, so each room gets a
           fresh kernel, and a document that leaves the room path drops the binding. */}
       <EditorProvider

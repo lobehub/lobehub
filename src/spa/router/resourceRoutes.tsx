@@ -17,6 +17,7 @@ import {
 import type { RouteObject } from 'react-router';
 
 import { BusinessResourceRoutes } from '@/business/client/BusinessDesktopRoutes';
+import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import ResourceHomeSkeleton from '@/components/Skeleton/ResourceHome';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { artboardPageRouteMeta } from '@/features/Artboard/Library/routeMeta';
@@ -25,6 +26,7 @@ import {
   createDocsItemRouteMeta,
   createLibraryRouteMeta,
 } from '@/features/ResourceManager/routeMeta';
+import { docsPageLoader } from '@/spa/router/docsPageLoader';
 import { libraryTreeLoader } from '@/spa/router/libraryTreeLoader';
 import { routeMeta } from '@/spa/router/routeMeta';
 import { worksLoader } from '@/spa/router/worksLoader';
@@ -154,20 +156,31 @@ export const resourceRoute: RouteObject = {
           path: 'page',
         },
         // A page or file opened inside Docs, over the home dashboard.
-        ...(
-          [
-            { icon: FilePenIcon, path: 'page/:id', titleKey: 'navigation.resourcePages' },
-            { icon: FilesIcon, path: 'file/:id', titleKey: 'navigation.resourceFiles' },
-          ] as const
-        ).map(({ icon, path, titleKey }) => ({
+        {
           element: dynamicElement(
             () => import('@/routes/(main)/resource/(home)'),
-            `Desktop > Resource > Home > ${path}`,
+            'Desktop > Resource > Home > page/:id',
             { preloadId: 'resource' },
           ),
-          handle: { meta: createDocsItemRouteMeta(icon, titleKey) },
-          path,
-        })),
+          handle: {
+            meta: {
+              ...createDocsItemRouteMeta(FilePenIcon, 'navigation.resourcePages'),
+              // Without its own skeleton the page inherited the Docs list skeleton.
+              Skeleton: PageEditorSkeleton,
+            },
+          },
+          loader: docsPageLoader,
+          path: 'page/:id',
+        },
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/(home)'),
+            'Desktop > Resource > Home > file/:id',
+            { preloadId: 'resource' },
+          ),
+          handle: { meta: createDocsItemRouteMeta(FilesIcon, 'navigation.resourceFiles') },
+          path: 'file/:id',
+        },
         // Legacy category paths (/resource/documents, /resource/all, …)
         // redirect into the drive.
         {

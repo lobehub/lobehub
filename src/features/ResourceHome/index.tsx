@@ -58,7 +58,10 @@ const ResourceHomePage = memo(() => {
 
   // Sync the open item from the URL: `/resource/{file,page}/:id` paths, or
   // the drive explorer's own `?file=` preview.
-  useInitFileCheck(view.kind === 'file' || view.kind === 'page' ? view.id : null);
+  useInitFileCheck(
+    view.kind === 'file' || view.kind === 'page' ? view.id : null,
+    view.kind === 'page',
+  );
 
   if (view.kind === 'works') return <WorkGallery galleryKey={view.galleryKey} />;
 
