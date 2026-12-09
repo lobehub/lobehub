@@ -121,7 +121,7 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
               title={t('tab.backToChat')}
               onClick={() => navigate(urlJoin('/agent', agentId))}
             />
-            <ToggleLeftPanelButton />
+            <ToggleLeftPanelButton drawerOnly />
           </Flexbox>
           <Flexbox horizontal paddingBlock={'0 8px'} paddingInline={6}>
             <Agent />
