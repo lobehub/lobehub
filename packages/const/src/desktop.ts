@@ -20,8 +20,15 @@ export const LOBEHUB_DESKTOP_CLIENT_ID = 'lobehub-desktop';
  */
 export const LOBOT_DESKTOP_CLIENT_ID = 'lobot-desktop';
 
-/** OIDC client the Lobot iOS app signs in with, through an HTTPS universal-link callback. */
+/** OIDC client the Lobot iOS and Android apps sign in with, through an HTTPS app-link callback. */
 export const LOBOT_MOBILE_CLIENT_ID = 'lobot-mobile';
+
+/**
+ * Private-use scheme callback (RFC 8252 §7.1) for Lobot on Android systems that cannot
+ * verify its lobehub.com app link, such as Huawei's Zhuoyitong. PKCE keeps a code another
+ * app catches on this scheme from being redeemed.
+ */
+export const LOBOT_MOBILE_NATIVE_REDIRECT_URI = 'com.lobehub.lobot:/oauth/callback';
 
 /** Lobot apps (desktop and iOS). Their new users skip LobeHub's web onboarding. */
 export const LOBOT_OIDC_CLIENT_IDS: readonly string[] = [

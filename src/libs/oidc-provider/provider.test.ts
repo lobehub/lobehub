@@ -93,7 +93,7 @@ describe('OIDC Provider - Market Client Integration', () => {
       vi.doUnmock('@/envs/app');
     });
 
-    it('should register lobot-mobile as a public native client with an https callback only', async () => {
+    it('should register lobot-mobile as a public native client with https and private-scheme callbacks', async () => {
       vi.doMock('@/envs/app', () => ({
         appEnv: {
           APP_URL: 'https://app.lobehub.com',
@@ -116,7 +116,9 @@ describe('OIDC Provider - Market Client Integration', () => {
       expect(
         lobotClient?.redirectUriAllowed('https://lobehub.com/oidc/callback/lobot-mobile'),
       ).toBe(true);
+      expect(lobotClient?.redirectUriAllowed('com.lobehub.lobot:/oauth/callback')).toBe(true);
       expect(lobotClient?.redirectUriAllowed('com.lobehub.lobot://auth/callback')).toBe(false);
+      expect(lobotClient?.redirectUriAllowed('com.evil.app:/oauth/callback')).toBe(false);
       expect(
         lobotClient?.redirectUriAllowed('https://example.com/oidc/callback/lobot-mobile'),
       ).toBe(false);
