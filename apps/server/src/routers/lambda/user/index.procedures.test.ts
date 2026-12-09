@@ -25,6 +25,7 @@ function expected(): Array<
   [name: string, type: 'mutation' | 'query' | 'subscription', middlewares: number]
 > {
   return [
+    ['addDismissedCards', 'mutation', 11],
     ['addIslandDismissals', 'mutation', 11],
     ['confirmOnboardingUnderstanding', 'mutation', 14],
     ['createOnboardingTasks', 'mutation', 13],

@@ -1,3 +1,4 @@
+import { mergeDismissedCards } from '@lobechat/const/dismissedCards';
 import { mergeIslandDismissals } from '@lobechat/const/goal';
 import type {
   FavoriteModel,
@@ -586,6 +587,21 @@ export class UserModel {
       const next = mergeIslandDismissals(current, keys);
       return {
         next: next === current ? prev : { ...prev, islandDismissals: next },
+        result: next,
+      };
+    })) ?? [];
+
+  /**
+   * Add keys to `preference.dismissedCards` and return the stored list. Same row lock as every
+   * other preference writer, so neither two clients closing cards at once nor a concurrent
+   * preference save can drop a key.
+   */
+  addDismissedCards = async (keys: string[]): Promise<string[]> =>
+    (await this.mutatePreference((prev) => {
+      const current = prev.dismissedCards ?? [];
+      const next = mergeDismissedCards(current, keys);
+      return {
+        next: next === current ? prev : { ...prev, dismissedCards: next },
         result: next,
       };
     })) ?? [];

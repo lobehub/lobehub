@@ -9,6 +9,7 @@
     "./currency": "./src/currency.ts",
     "./desktop": "./src/desktop.ts",
     "./desktopGlobalShortcuts": "./src/desktopGlobalShortcuts.ts",
+    "./dismissedCards": "./src/dismissedCards.ts",
     "./goal": "./src/goal.ts",
     "./hotkeys": "./src/hotkeys.ts",
     "./iconSize": "./src/iconSize.ts",
