@@ -178,6 +178,11 @@ export interface ChatTopicMetadata {
   botCreator?: BotSenderMetadata | null;
 
   boundDeviceId?: string;
+  /**
+   * The device the user chose for this conversation to act on (its files and shell), while the
+   * agent itself keeps running where it is bound. Unset: the agent's own tools only.
+   */
+  targetDeviceId?: string;
   /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
   codexPlanDecision?: CodexPlanDecision | null;
   /** Committed with the first user turn; later turns inherit this intent. */
@@ -767,6 +772,7 @@ export const parseTopicScheduledRun = (raw: unknown): TopicScheduledRun | null =
 
 export const chatTopicMetadataUpdateSchema = z.object({
   boundDeviceId: z.string().optional(),
+  targetDeviceId: z.string().optional(),
   heteroEffort: z
     .custom<HeterogeneousReasoningEffort>((value) => typeof value === 'string')
     .optional(),

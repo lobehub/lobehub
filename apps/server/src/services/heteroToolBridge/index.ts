@@ -18,7 +18,7 @@ import { ConnectorLinkModel } from '@/database/models/connectorLink';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { PluginModel } from '@/database/models/plugin';
 import { UserModel } from '@/database/models/user';
-import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
+import { agentOperations, ConnectorToolPermission, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -53,7 +53,6 @@ const EXCLUDED_BUILTIN_IDS = new Set([
   'lobe-browser',
   'lobe-canvas',
   'lobe-cloud-sandbox',
-  'lobe-local-system',
   'lobe-page-agent',
   'lobe-remote-device',
   'builtin-skills',
@@ -61,6 +60,13 @@ const EXCLUDED_BUILTIN_IDS = new Set([
   'lobe-skills',
   'lobe-user-interaction',
 ]);
+
+/**
+ * The agent's own shell and files already run where the agent runs, so `lobe-local-system` stays
+ * out of the bridge, except when the user chose a device for the conversation (`targetDeviceId`):
+ * then it is how the agent reaches that device, and only through the bridge.
+ */
+const LOCAL_SYSTEM_ID = 'lobe-local-system';
 
 const DEFAULT_SEARCH_LIMIT = 8;
 const MAX_SEARCH_LIMIT = 20;
@@ -392,9 +398,10 @@ export class HeteroToolBridge {
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
       mcpService,
     });
-    const [agentVisibility, { chatConfig }] = await Promise.all([
+    const [agentVisibility, { chatConfig }, targetDeviceId] = await Promise.all([
       this.getAgentVisibility(),
       this.getToolSettings(),
+      this.getTargetDeviceId(),
     ]);
     const result = await service.executeTool(
       {
@@ -406,6 +413,8 @@ export class HeteroToolBridge {
         type: 'builtin',
       } as any,
       {
+        // Only the chosen device: a bridged call never falls back to the agent's own machine.
+        activeDeviceId: manifest.identifier === LOCAL_SYSTEM_ID ? targetDeviceId : undefined,
         agentId: this.run.agentId,
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
@@ -523,13 +532,31 @@ export class HeteroToolBridge {
     return this.dispatchFilter;
   };
 
+  private targetDevice?: Promise<string | undefined>;
+
+  /** The device the user chose for this conversation to act on, read from the server. */
+  private getTargetDeviceId = () => {
+    this.targetDevice ??= (async () => {
+      if (!this.run.topicId) return undefined;
+      const [row] = await this.db
+        .select({ metadata: topics.metadata })
+        .from(topics)
+        .where(eq(topics.id, this.run.topicId))
+        .limit(1);
+      const id = (row?.metadata as { targetDeviceId?: unknown } | null | undefined)?.targetDeviceId;
+      return typeof id === 'string' && id ? id : undefined;
+    })();
+    return this.targetDevice;
+  };
+
   private builtinCatalog?: Promise<ConnectorCatalogEntry[]>;
 
   private loadBuiltinCatalog = () => {
     this.builtinCatalog ??= (async () => {
-      const [allowed, { disabledIds }] = await Promise.all([
+      const [allowed, { disabledIds }, targetDeviceId] = await Promise.all([
         this.getDispatchFilter(),
         this.getToolSettings(),
+        this.getTargetDeviceId(),
       ]);
       return builtinTools
         .filter(
@@ -538,6 +565,7 @@ export class HeteroToolBridge {
             // verifier, …), which inject them explicitly; no agent picks them up by itself.
             tool.discoverable !== false &&
             !EXCLUDED_BUILTIN_IDS.has(tool.identifier) &&
+            (tool.identifier !== LOCAL_SYSTEM_ID || Boolean(targetDeviceId)) &&
             !disabledIds.has(tool.identifier) &&
             hasServerRuntime(tool.identifier),
         )
