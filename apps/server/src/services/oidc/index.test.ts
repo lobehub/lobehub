@@ -144,6 +144,38 @@ describe('OIDCService', () => {
     );
   });
 
+  it('grantConsentPrompt should grant every scope, claim and resource scope the prompt asks for', async () => {
+    const provider = createMockProvider();
+    const grant = {
+      addOIDCClaims: vi.fn(),
+      addOIDCScope: vi.fn(),
+      addResourceScope: vi.fn(),
+      save: vi.fn().mockResolvedValue('grant-saved'),
+    };
+    provider.Grant.mockImplementation(function () {
+      return grant as any;
+    });
+
+    const service = new OIDCService(provider as any);
+    const grantId = await service.grantConsentPrompt('account-1', {
+      params: { client_id: 'client-1' },
+      prompt: {
+        details: {
+          missingOIDCClaims: ['email'],
+          missingOIDCScope: ['openid', 'profile'],
+          missingResourceScopes: { 'urn:lobehub:chat': ['read', 'write'] },
+        },
+        name: 'consent',
+      },
+    } as any);
+
+    expect(provider.Grant).toHaveBeenCalledWith({ accountId: 'account-1', clientId: 'client-1' });
+    expect(grant.addOIDCScope).toHaveBeenCalledWith('openid profile');
+    expect(grant.addOIDCClaims).toHaveBeenCalledWith(['email']);
+    expect(grant.addResourceScope).toHaveBeenCalledWith('urn:lobehub:chat', 'read write');
+    expect(grantId).toBe('grant-saved');
+  });
+
   it('findOrCreateGrants should reuse existing matching grant', async () => {
     const provider = createMockProvider();
     const existingGrant = { accountId: 'account-1', clientId: 'client-1' };

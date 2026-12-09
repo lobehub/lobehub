@@ -1,17 +1,16 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Button, cssVar, Icon, Input, InputPassword, Text } from '@lobehub/ui';
+import { Button, cssVar, Flexbox, Icon, Input, InputPassword, Text } from '@lobehub/ui';
 import { Form } from '@lobehub/ui/form';
 import { Lock, Mail } from 'lucide-react';
-import { type CSSProperties, useEffect, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import InlineErrorText from '@/components/InlineErrorText';
 import { AuthCard } from '@/features/AuthCard';
 import AuthAgreement from '@/features/AuthShell/AuthAgreement';
-import { isEmbeddedAuth } from '@/features/AuthShell/embedded';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 
 import { EMAIL_REGEX } from '../SignIn/SignInEmailStep';
@@ -25,9 +24,35 @@ const INLINE_LINK_STYLE: CSSProperties = {
 
 const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 24px' };
 
-const BetterAuthSignUpForm = () => {
-  const { agreementChecked, businessElement, form, formError, loading, setAgreementChecked } =
-    useSignUp();
+export interface BetterAuthSignUpFormProps {
+  /** Application logo above the title. The title centers under it. */
+  logo?: ReactNode;
+  /**
+   * Content above the email form, such as provider sign-in buttons. It receives the form's
+   * agreement gate, so signing up through a provider asks for the same terms consent.
+   */
+  renderProviders?: (continueWithAgreement: (action: () => void) => void) => ReactNode;
+  /** Submit button label. Defaults to "Sign up". */
+  submitText?: ReactNode;
+  /** Card title. Defaults to "Create a {{appName}} account" with the LobeHub brand. */
+  title?: ReactNode;
+}
+
+const BetterAuthSignUpForm = ({
+  logo,
+  renderProviders,
+  submitText,
+  title,
+}: BetterAuthSignUpFormProps) => {
+  const {
+    agreementChecked,
+    businessElement,
+    continueWithAgreement,
+    form,
+    formError,
+    loading,
+    setAgreementChecked,
+  } = useSignUp();
 
   const { t } = useTranslation('auth');
   const navigate = useNavigate();
@@ -64,15 +89,13 @@ const BetterAuthSignUpForm = () => {
     </Text>
   );
 
-  return (
+  const card = (
     <AuthCard
+      centered={!!logo}
       footer={footer}
-      title={
-        isEmbeddedAuth()
-          ? t('betterAuth.signup.title')
-          : t('betterAuth.signup.cardTitle', { appName: BRANDING_NAME })
-      }
+      title={title ?? t('betterAuth.signup.cardTitle', { appName: BRANDING_NAME })}
     >
+      {renderProviders?.(continueWithAgreement)}
       <Form form={form} gap={0} layout="vertical">
         <Form.Field
           name="email"
@@ -154,10 +177,19 @@ const BetterAuthSignUpForm = () => {
         <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
         {formError && <InlineErrorText style={{ marginBlockEnd: 12 }}>{formError}</InlineErrorText>}
         <Button block htmlType="submit" loading={loading} size="large" variant="primary">
-          {t('betterAuth.signup.submit')}
+          {submitText ?? t('betterAuth.signup.submit')}
         </Button>
       </Form>
     </AuthCard>
+  );
+
+  if (!logo) return card;
+
+  return (
+    <Flexbox align={'center'} gap={24} width={'min(100%,440px)'}>
+      {logo}
+      {card}
+    </Flexbox>
   );
 };
 

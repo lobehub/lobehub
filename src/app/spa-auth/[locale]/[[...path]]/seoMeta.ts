@@ -2,6 +2,7 @@ import { APPLE_APP_STORE_ID, BRANDING_NAME } from '@lobechat/business-const';
 
 import { translation } from '@/libs/i18n/serverTranslation';
 import { normalizeLocale } from '@/locales/resources';
+import { LOBOT_APP_NAME, LOBOT_SIGNIN_PATH, LOBOT_SIGNUP_PATH } from '@/utils/lobotAuth';
 
 interface AuthSeoEntry {
   canonicalPath?: string;
@@ -28,6 +29,15 @@ export async function buildAuthSeoEntry(locale: string, pathname: string): Promi
         description: t('betterAuth.signup.subtitle'),
         title: t('betterAuth.signup.title'),
       };
+    }
+    // Lobot's pages carry Lobot's name and are reached only from its apps: no canonical path.
+    case LOBOT_SIGNIN_PATH: {
+      const title = t('lobot.start.title', { appName: LOBOT_APP_NAME });
+      return { description: title, title };
+    }
+    case LOBOT_SIGNUP_PATH: {
+      const title = t('betterAuth.signup.cardTitle', { appName: LOBOT_APP_NAME });
+      return { description: title, title };
     }
     default: {
       return {

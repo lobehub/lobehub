@@ -81,6 +81,7 @@
   "handoff.title.success": "授权已完成",
   "login.button": "确认登录",
   "login.description": "应用 {{clientName}} 申请使用你的账户进行登录",
+  "login.switchAccount": "使用其他账号",
   "login.title": "登录 {{clientName}}",
   "login.userWelcome": "欢迎回来，",
   "success.subTitle": "应用已获得授权。你可以关闭此页面了",
