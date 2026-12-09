@@ -20,6 +20,7 @@ import { BusinessResourceRoutes } from '@/business/client/BusinessDesktopRoutes'
 import FileViewerSkeleton from '@/components/Skeleton/FileViewer';
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import ResourceHomeSkeleton from '@/components/Skeleton/ResourceHome';
+import { createResourcePermissionSkeleton } from '@/components/Skeleton/ResourcePermission';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { artboardPageRouteMeta } from '@/features/Artboard/Library/routeMeta';
 import ResourceCategorySkeleton from '@/features/ResourceHome/Skeleton';
@@ -229,7 +230,7 @@ export const resourceRoute: RouteObject = {
           handle: {
             meta: createLibraryRouteMeta({
               icon: LibraryBigIcon,
-              Skeleton: createSurfaceSkeleton('form'),
+              Skeleton: createResourcePermissionSkeleton(true),
             }),
           },
           path: 'permission',
