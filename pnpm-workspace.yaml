@@ -119,5 +119,6 @@ overrides:
 patchedDependencies:
   '@modelcontextprotocol/client@2.4.0': patches/@modelcontextprotocol__client@2.4.0.patch
   '@upstash/qstash': patches/@upstash__qstash.patch
+  lexical@0.42.0: patches/lexical@0.42.0.patch
   micromark@4.0.3: patches/micromark@4.0.3.patch
   micromark-extension-gfm-autolink-literal@2.1.0: patches/micromark-extension-gfm-autolink-literal@2.1.0.patch
