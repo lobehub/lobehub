@@ -2,6 +2,8 @@ import { BRANDING_NAME, COPYRIGHT_FULL } from '@lobechat/business-const';
 
 import { getEmailSupportHtml, getEmailSupportText } from '@/libs/email/support';
 
+import { getEmailBrandMarkHtml } from './brand';
+
 /**
  * Email verification template
  * Sent to users when they sign up to verify their email address
@@ -18,9 +20,7 @@ export const getVerificationEmailTemplate = (params: {
 }) => {
   const { app, url, userName, expiresInSeconds } = params;
   const brandName = app?.name ?? BRANDING_NAME;
-  const brandMark = app
-    ? `<img src="${app.logoUrl}" width="24" height="24" alt="" style="display: block; width: 24px; height: 24px; margin-right: 10px; border: 0;">`
-    : `<span style="font-size: 24px; line-height: 1; margin-right: 10px;">🤯</span>`;
+  const brandMark = getEmailBrandMarkHtml(app?.logoUrl);
 
   // Format expiration time in a human-readable way
   const expiresInHours = expiresInSeconds / 3600;
