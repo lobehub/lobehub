@@ -56,6 +56,11 @@ export interface ContactAgentItem {
    */
   available: boolean;
   createdAt: Date;
+  /**
+   * The name I gave the Agent in my personal address book, shown in place of its own; null when
+   * none. Mine in every scope and never shown to anyone else.
+   */
+  remark?: string | null;
   type: 'agent';
 }
 
