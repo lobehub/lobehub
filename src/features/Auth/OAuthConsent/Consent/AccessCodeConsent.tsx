@@ -50,6 +50,7 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
     <Input
       aria-describedby={error ? ERROR_ID : undefined}
       aria-invalid={!!error}
+      aria-label={t('consent.accessCode.placeholder')}
       autoFocus={!offer}
       data-testid="oauth-access-code"
       name="accessCode"
@@ -64,7 +65,7 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
     />
   );
   const errorText = error && (
-    <Text id={ERROR_ID} type={'danger'}>
+    <Text id={ERROR_ID} role={'alert'} type={'danger'}>
       {t(`consent.accessCode.error.${error}`)}
     </Text>
   );
