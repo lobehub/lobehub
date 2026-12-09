@@ -712,7 +712,7 @@ export default {
     'Covers platform run fees for agent tasks only, not model usage. LobeHub adds nothing for models on your own API key; LobeHub-hosted models draw on your free allowance and top-ups.',
   'plans.limits.agentRunFee': 'Agent run fee {{value}} per task',
   'plans.limits.agentRunFee.tooltip':
-    'Pays for the LobeHub cloud services your agent tasks use, separate from model usage, and applies on your own API key too. Charged when a task finishes; tasks that fail, or that you stop within 30 seconds, are free.',
+    'Covers your agents running tasks in LobeHub’s cloud, separate from model usage, and applies on your own API key too. Charged when a task finishes; tasks that fail, or that you stop within 30 seconds, are free.',
   'plans.limits.artifactSiteSize': 'Up to {{value}} per published site',
   'plans.limits.artifactSites': '{{value}} active artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
@@ -957,7 +957,7 @@ export default {
     'LobeHub-hosted models are grouped by price. Plus models are more capable, higher-priced models, available on {{plus}} and above. Pro models are the flagship models at the top of the price range, available on {{pro}} and above; their usage counts toward your weekly limit and also has a weekly limit of its own. Tiers follow each provider’s pricing, so a model may change tier when its price changes. Models you call with your own API key are not tiered.',
   'qa.list.modelTier.q': 'What are Plus and Pro models?',
   'qa.list.runFee.a':
-    'The agent run fee pays for running each agent task: {{name}} orchestrates the task in the cloud and syncs its progress and results, even when the agent runs on your own computer. It is charged per task, separately from model usage, including models on your API key. Tasks that fail, or that you stop within 30 seconds, are free.',
+    'The agent run fee covers your agents running tasks in {{name}}’s cloud. It is charged per task, separately from model usage, whether you use {{name}}-hosted models or your own API key. Tasks that fail, or that you stop within 30 seconds, are free.',
   'qa.list.runFee.basic':
     'Only use your own API keys: subscribe to <basicLink>{{basic}}</basicLink>. It includes a monthly run fee allowance, without LobeHub-hosted model usage.',
   'qa.list.runFee.lead': 'When your credits can’t cover the run fee:',

@@ -13,7 +13,7 @@ user-invocable: false
 
 ## Copy Tone
 
-Write strings to the `Voice & Content` section of `DESIGN.md`. A notice about a limit, a charge or an error states the situation and the next step without judgment; it never presents the user's own choice (their API key, plan or settings) as the problem. A run-fee notice says "Your API key covers model usage. Agent tasks also use LobeHub’s cloud services, at $0.01 per task.", not "Not enough credits: the agent run fee applies even with your own API key" (zh: "额度不足：自己的 API Key 也需支付智能体运行费"). "only", "even", "still" and "只", "也需", "自己的" attached to the user's choice usually signal that blame.
+Write strings to the `Voice & Content` section of `DESIGN.md`. A notice about a limit, a charge or an error titles the next step and states the situation without judgment; it never presents the user's own choice (their API key, plan or settings) as the problem, nor says what the user's own key or money pays for. A run-fee notice says "Top up or upgrade to keep running agents" over "Besides your API key, running agents in LobeHub’s cloud carries a run fee of $0.01 per task", not "Not enough credits: the agent run fee applies even with your own API key" (zh: "额度不足：自己的 API Key 也需支付智能体运行费") or "Your API key covers model usage". "only", "even", "still" and "只", "也需", "自己的" attached to the user's choice usually signal that blame.
 
 ## Key Naming Convention
 
