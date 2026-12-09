@@ -34,10 +34,11 @@ const styles = stylex.create({
 
 interface PageEditorSkeletonProps extends RouteSkeletonProps {
   /**
-   * Whether the editor it stands in for renders the copilot panel. Defaults to
-   * the route's behavior: every surface but mobile.
+   * Whether the editor it stands in for shows its copilot panel open. The
+   * editor passes the state it resolved (a modal overrides the global
+   * preference); the route falls back to the global preference, never on mobile.
    */
-  rightPanel?: boolean;
+  panelOpen?: boolean;
 }
 
 /**
@@ -46,17 +47,15 @@ interface PageEditorSkeletonProps extends RouteSkeletonProps {
  * `DocumentIdMode`), so the route wait, the editor's own waits and the loaded
  * page read as one continuous skeleton instead of a card swapped for an article.
  */
-const PageEditorSkeleton = ({
-  chrome = 'page',
-  rightPanel = !isMobileSurface(),
-}: PageEditorSkeletonProps) => {
+const PageEditorSkeleton = ({ chrome = 'page', panelOpen }: PageEditorSkeletonProps) => {
   const { headerHeight } = useDensityTokens();
   // The open panel narrows the centered body column; reserve it so the body does
   // not shift sideways when the editor replaces the skeleton.
-  const [showPanel, panelWidth] = useGlobalStore((s) => [
+  const [globalPanelOpen, panelWidth] = useGlobalStore((s) => [
     systemStatusSelectors.showPageAgentPanel(s),
     systemStatusSelectors.pageAgentPanelWidth(s),
   ]);
+  const showPanel = panelOpen ?? (!isMobileSurface() && !!globalPanelOpen);
 
   return (
     <Flexbox horizontal flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
@@ -96,7 +95,7 @@ const PageEditorSkeleton = ({
           </Flexbox>
         </Flexbox>
       </Flexbox>
-      {rightPanel && showPanel && (
+      {showPanel && (
         <Flexbox
           className={stylex.props(styles.rightPanel).className}
           flex={'none'}

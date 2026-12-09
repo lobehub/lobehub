@@ -12,6 +12,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { FilesTabs } from '@/types/files';
 
 import HomeDashboard from './Home';
+import { isOpeningItem } from './openingItem';
 import { resolveResourceRoute } from './paths';
 
 const ResourceHomePage = memo(() => {
@@ -66,23 +67,13 @@ const ResourceHomePage = memo(() => {
     view.kind === 'page',
   );
 
-  // An item URL claims `currentViewItemId` before the first paint, but a file
-  // waits for its row to pick the viewer; hold the route skeleton meanwhile
-  // instead of flashing the Docs home. Going back clears the id, so the home
-  // still renders at once there; a missing item falls back to the home as before.
-  const isOpeningItem =
-    (view.kind === 'file' || view.kind === 'page') &&
-    mode === 'explorer' &&
-    currentViewItemId === view.id &&
-    !isItemMissing;
+  const opening = isOpeningItem(view, { currentViewItemId, isItemMissing, mode });
 
   if (view.kind === 'works') return <WorkGallery galleryKey={view.galleryKey} />;
 
   return (
     <ResourceManager
-      content={
-        view.kind === 'drive' ? undefined : isOpeningItem ? <RouteLoading /> : <HomeDashboard />
-      }
+      content={view.kind === 'drive' ? undefined : opening ? <RouteLoading /> : <HomeDashboard />}
     />
   );
 });

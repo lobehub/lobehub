@@ -35,6 +35,7 @@ import LockStatusBanner from './LockStatusBanner';
 import { PageAgentProvider } from './PageAgentProvider';
 import { PageEditorProvider } from './PageEditorProvider';
 import RightPanel from './RightPanel';
+import { usePageAgentPanelControl } from './RightPanel/OverrideContext';
 import { usePageEditorStore } from './store';
 import TableOfContents from './TableOfContents';
 import TitleSection from './TitleSection';
@@ -498,6 +499,9 @@ export const PageEditor: FC<PageEditorProps> = ({
   syncPageAgentActiveState,
 }) => {
   const { allowed: canEdit } = usePermission('edit_own_content');
+  // Resolved like the editor's own panel (a modal overrides the global
+  // preference), so the loading skeleton reserves exactly the panel that opens.
+  const { expand: panelExpand } = usePageAgentPanelControl();
   const collabEnabled = usePageCollabEnabled();
   // Known once the document loads; a SKILL.md then leaves the room path.
   const collabEligible = usePageCollabEligible(pageId);
@@ -506,7 +510,7 @@ export const PageEditor: FC<PageEditorProps> = ({
 
   return (
     <PageAgentProvider
-      fallback={<PageEditorSkeleton rightPanel={rightPanel !== false} />}
+      fallback={<PageEditorSkeleton panelOpen={rightPanel !== false && panelExpand} />}
       pageId={pageId}
       syncActiveAgent={syncPageAgentActiveState}
     >
