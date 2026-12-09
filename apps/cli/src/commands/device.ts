@@ -17,6 +17,7 @@ import {
 } from '../device/sessionDevice';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
+import { setPtyModulePath } from '../utils/pty';
 import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
@@ -322,7 +323,11 @@ export function registerDeviceCommand(program: Command) {
       // launch would start as plain Node.
       delete process.env.ELECTRON_RUN_AS_NODE;
 
-      let input: { gatewayUrl?: unknown; request?: ExecSessionOpenMessage };
+      let input: {
+        gatewayUrl?: unknown;
+        ptyModulePath?: unknown;
+        request?: ExecSessionOpenMessage;
+      };
       try {
         input = JSON.parse(await readStdin());
       } catch (error) {
@@ -339,6 +344,8 @@ export function registerDeviceCommand(program: Command) {
         process.exit(2);
         return;
       }
+
+      if (typeof input.ptyModulePath === 'string') setPtyModulePath(input.ptyModulePath);
 
       await handleExecSessionOpen(gatewayUrl, request, {
         error: (msg) => log.error(msg),

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { serveExecSession } from '../gatewayExecSession';
 
 vi.mock('@/modules/cliEmbedding', () => ({ resolveCliScript: () => '/app/cli/dist/index.js' }));
+vi.mock('electron', () => ({ app: { getAppPath: () => '/nonexistent-app' } }));
 vi.mock('@/utils/logger', () => ({
   createLogger: () => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }),
 }));
@@ -32,6 +33,7 @@ describe('serveExecSession', () => {
 
     serveExecSession('https://gateway.example', request, {
       execPath: '/app/LobeHub',
+      ptyModulePath: '/app/node_modules/@lydell/node-pty/lib/index.js',
       spawn: spawn as never,
     });
 
@@ -41,7 +43,11 @@ describe('serveExecSession', () => {
     expect(options.env.ELECTRON_RUN_AS_NODE).toBe('1');
     // Tokens stay off the command line.
     expect(args.join(' ')).not.toContain('device-token');
-    expect(JSON.parse(await written)).toEqual({ gatewayUrl: 'https://gateway.example', request });
+    expect(JSON.parse(await written)).toEqual({
+      gatewayUrl: 'https://gateway.example',
+      ptyModulePath: '/app/node_modules/@lydell/node-pty/lib/index.js',
+      request,
+    });
   });
 
   it('never throws when the CLI cannot start', () => {
