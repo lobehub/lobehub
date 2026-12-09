@@ -89,7 +89,7 @@ describe('resolveHomePreset', () => {
     const legacyMinimal = HOME_WIDGET_KEYS.filter((key) => key !== 'usage');
 
     it('keeps a pre-usage minimal selection minimal where the slot is empty', () => {
-      expect(resolveHomePreset({ hiddenWidgets: [...legacyMinimal], showPortrait: false })).toBe(
+      expect(resolveHomePreset({ hiddenWidgets: [...legacyMinimal], showPortrait: true })).toBe(
         'minimal',
       );
     });
@@ -100,10 +100,10 @@ describe('resolveHomePreset', () => {
 
     it('requires the usage switch too once the slot is active', () => {
       expect(
-        resolveHomePreset({ hiddenWidgets: [...legacyMinimal], showPortrait: false }, true),
+        resolveHomePreset({ hiddenWidgets: [...legacyMinimal], showPortrait: true }, true),
       ).toBeUndefined();
       expect(
-        resolveHomePreset({ hiddenWidgets: [...HOME_WIDGET_KEYS], showPortrait: false }, true),
+        resolveHomePreset({ hiddenWidgets: [...HOME_WIDGET_KEYS], showPortrait: true }, true),
       ).toBe('minimal');
     });
 
@@ -178,7 +178,7 @@ describe('isHomeWidgetHidden', () => {
   });
 
   it('keeps a stored preset after the task blocks left Home', () => {
-    expect(resolveHomePreset({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: false })).toBe(
+    expect(resolveHomePreset({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: true })).toBe(
       'minimal',
     );
     expect(isHomeMinimalLayout({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: false })).toBe(
@@ -282,13 +282,13 @@ describe('isUntouchedHomeDefault', () => {
     ).toBe(true);
   });
 
-  it('reads a version 1 status by the Minimal defaults, in any stored order', () => {
+  it('reads a version 1 status by the portrait-less Minimal defaults, in any stored order', () => {
     expect(
       isUntouchedHomeDefault({
-        hiddenHomeWidgets: [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets].reverse(),
+        hiddenHomeWidgets: [...HOME_WIDGET_KEYS].reverse(),
         homeDefaultsVersion: 1,
-        homeRecentsCount: HOME_CUSTOMIZE_DEFAULTS.homeRecentsCount,
-        showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
+        homeRecentsCount: 5,
+        showHomePortrait: false,
       }),
     ).toBe(true);
   });

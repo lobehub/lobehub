@@ -26,7 +26,7 @@ import { authSelectors } from '@/store/user/slices/auth/selectors';
 import { densityVars } from '@/styles/densityVars';
 
 import { HOME_ENTITY_PORTAL_SCOPE, isAcceptancePortalView } from './acceptancePortalView';
-import { isHomeMinimalLayout } from './CustomizeModal/config';
+import { useHomeMinimalLayout } from './CustomizeModal/useHomeCustomization';
 import { useHomeSpacing } from './homeDensity';
 import HomeHeader from './HomeHeader';
 import HomeModeContent from './HomeModeContent';
@@ -354,10 +354,7 @@ const Home = memo(() => {
   const hiddenWidgets = useGlobalStore(systemStatusSelectors.hiddenHomeWidgets);
   const promo = useHomePromoLine();
   const usageActive = useHomeUsageWidgetActive();
-  const minimal = isHomeMinimalLayout(
-    { hiddenWidgets, showPortrait: showHomePortrait },
-    usageActive,
-  );
+  const minimal = useHomeMinimalLayout();
   const [inputValue, setInputValue] = useState('');
 
   const drawerTopicId = useTaskStore(taskDetailSelectors.activeTopicDrawerTopicId);
@@ -473,11 +470,7 @@ const Home = memo(() => {
         gap={mainGap}
       >
         <Flexbox className={styles.inputArea} gap={12}>
-          <InputArea
-            showNewModelShortcuts
-            inputValue={inputValue}
-            onInputValueChange={handleInputValueChange}
-          />
+          <InputArea inputValue={inputValue} onInputValueChange={handleInputValueChange} />
         </Flexbox>
         <HomeModeContent
           inlineRail={railCollapsed && isLogin}

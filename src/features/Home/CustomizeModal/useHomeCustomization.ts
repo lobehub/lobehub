@@ -3,6 +3,8 @@ import { useCallback } from 'react';
 import { useHomeUsageWidgetActive } from '@/business/client/features/HomeUsageWidget';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useUserStore } from '@/store/user';
+import { authSelectors } from '@/store/user/slices/auth/selectors';
 
 import {
   HOME_COUNT_MAX,
@@ -38,9 +40,13 @@ interface HomeCustomization {
 }
 
 export const useHomeMinimalLayout = (): boolean => {
+  const isLogin = useUserStore(authSelectors.isLogin);
   const hiddenWidgets = useGlobalStore(systemStatusSelectors.hiddenHomeWidgets);
-  const showPortrait = useGlobalStore(systemStatusSelectors.showHomePortrait);
+  const showHomePortrait = useGlobalStore(systemStatusSelectors.showHomePortrait);
   const usageActive = useHomeUsageWidgetActive();
+  // Signed-out visitors never see the portrait, so the preference alone must
+  // not keep an otherwise empty dashboard from centering.
+  const showPortrait = Boolean(isLogin && showHomePortrait);
 
   return isHomeMinimalLayout({ hiddenWidgets, showPortrait }, usageActive);
 };
