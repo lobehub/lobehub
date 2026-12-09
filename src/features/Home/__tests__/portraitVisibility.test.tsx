@@ -178,7 +178,21 @@ describe('Home portrait visibility', () => {
     expect(screen.getByTestId('home-mode-content')).toBeInTheDocument();
   }, 20000);
 
-  it('centers an empty Minimal page for a signed-out visitor, who gets no portrait', async () => {
+  /** @example Minimal with the portrait fell back to the dashboard grid, top-aligned over an empty page. */
+  it('keeps the portrait and its bubble inside the centered Minimal block', async () => {
+    await renderHome({
+      hiddenWidgets: ['goals', 'needsYou', 'unread', 'running', 'news', 'suggestions', 'recents'],
+      promo: <span>Campaign</span>,
+      showHomePortrait: true,
+    });
+
+    expect(screen.queryByTestId('home-main')).not.toBeInTheDocument();
+    const speech = screen.getByTestId('home-minimal-speech');
+    expect(within(speech).getByTestId('home-portrait')).toBeInTheDocument();
+    expect(within(speech).getByText('Campaign')).toBeInTheDocument();
+  }, 20000);
+
+  it('centers an empty Minimal page for a signed-out visitor without the portrait', async () => {
     await renderHome({
       hiddenWidgets: ['goals', 'needsYou', 'unread', 'running', 'news', 'suggestions', 'recents'],
       isLogin: false,
@@ -186,7 +200,7 @@ describe('Home portrait visibility', () => {
     });
 
     expect(screen.queryByTestId('home-main')).not.toBeInTheDocument();
-    expect(screen.getByTestId('home-input-area')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-portrait')).not.toBeInTheDocument();
   }, 20000);
 
   it('shows no portrait to a signed-out visitor even with the preference on', async () => {

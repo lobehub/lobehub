@@ -114,36 +114,19 @@ describe('resolveHomePreset', () => {
 });
 
 describe('isHomeMinimalLayout', () => {
-  it('centers the page once every section and the portrait are off', () => {
-    expect(isHomeMinimalLayout({ hiddenWidgets: [...HOME_WIDGET_KEYS], showPortrait: false })).toBe(
-      true,
-    );
-  });
-
-  it('keeps the dashboard while the portrait still has a lane to sit in', () => {
-    expect(isHomeMinimalLayout({ hiddenWidgets: [...HOME_WIDGET_KEYS], showPortrait: true })).toBe(
-      false,
-    );
+  it('centers the page once every section is off', () => {
+    expect(isHomeMinimalLayout([...HOME_WIDGET_KEYS])).toBe(true);
   });
 
   it('ignores the usage key where its slot is empty, but demands it where active', () => {
     const legacyAllHidden = HOME_WIDGET_KEYS.filter((key) => key !== 'usage');
 
-    expect(isHomeMinimalLayout({ hiddenWidgets: [...legacyAllHidden], showPortrait: false })).toBe(
-      true,
-    );
-    expect(
-      isHomeMinimalLayout({ hiddenWidgets: [...legacyAllHidden], showPortrait: false }, true),
-    ).toBe(false);
+    expect(isHomeMinimalLayout([...legacyAllHidden])).toBe(true);
+    expect(isHomeMinimalLayout([...legacyAllHidden], true)).toBe(false);
   });
 
   it('keeps the dashboard while one section still has something to stack', () => {
-    expect(
-      isHomeMinimalLayout({
-        hiddenWidgets: HOME_WIDGET_KEYS.filter((key) => key !== 'recents'),
-        showPortrait: false,
-      }),
-    ).toBe(false);
+    expect(isHomeMinimalLayout(HOME_WIDGET_KEYS.filter((key) => key !== 'recents'))).toBe(false);
   });
 });
 
@@ -181,9 +164,7 @@ describe('isHomeWidgetHidden', () => {
     expect(resolveHomePreset({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: true })).toBe(
       'minimal',
     );
-    expect(isHomeMinimalLayout({ hiddenWidgets: STORED_WITH_TASK_KEYS, showPortrait: false })).toBe(
-      true,
-    );
+    expect(isHomeMinimalLayout(STORED_WITH_TASK_KEYS)).toBe(true);
   });
 });
 

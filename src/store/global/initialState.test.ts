@@ -99,9 +99,9 @@ describe('createInitialSystemStatus', () => {
     expect(resolveHomePreset(visibility)).toBe('minimal');
     expect(resolveHomePreset(visibility, true)).toBe('minimal');
     // The portrait and its promo bubble are marketing slots, so the default
-    // keeps them and the page is not the centered greeting + composer block.
+    // keeps them inside the centered block.
     expect(status.showHomePortrait).toBe(true);
-    expect(isHomeMinimalLayout(visibility, true)).toBe(false);
+    expect(isHomeMinimalLayout(visibility.hiddenWidgets, true)).toBe(true);
     expect(status.homeRecentsCount).toBe(5);
   });
 

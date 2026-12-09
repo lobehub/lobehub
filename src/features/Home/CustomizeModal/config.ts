@@ -63,8 +63,8 @@ export const HOME_PRESETS: Record<HomePresetKey, HomePreset> = {
   },
   full: { count: 8, hiddenWidgets: [], showPortrait: true },
   // The portrait stays on: it and its promo bubble are Home's marketing slots,
-  // alongside the new-model row under the composer. Switching it off is what
-  // turns the page into the centered greeting + composer block.
+  // alongside the new-model row under the composer. It renders inside the
+  // centered greeting + composer block, so it does not change the layout.
   minimal: { count: 5, hiddenWidgets: HOME_WIDGET_KEYS, showPortrait: true },
 };
 
@@ -252,11 +252,12 @@ export const resolveHomePreset = (
 };
 
 // Nothing is left to stack under the composer, so the page stops being a
-// dashboard: the greeting and the composer become one centered block. Derived
-// from the switches rather than stored, so it can never disagree with them.
-export const isHomeMinimalLayout = (state: HomeVisibilityState, usageActive = false): boolean =>
-  !state.showPortrait &&
-  effectiveHomeWidgetKeys(usageActive).every((key) => isHomeWidgetHidden(key, state.hiddenWidgets));
+// dashboard: the greeting, the portrait when it is on, and the composer become
+// one vertically centered block. The portrait sits in that block's header row,
+// so it does not decide the layout. Derived from the switches rather than
+// stored, so it can never disagree with them.
+export const isHomeMinimalLayout = (hiddenWidgets: string[], usageActive = false): boolean =>
+  effectiveHomeWidgetKeys(usageActive).every((key) => isHomeWidgetHidden(key, hiddenWidgets));
 
 // An error banner covers every widget whose content it reports on, not just the
 // one it is named after: the topic feed powers unread AND running, and the briefs
