@@ -11,7 +11,7 @@ import type {
   CompressionPromptResult,
   CompressionTransport,
 } from '@lobechat/agent-runtime';
-import { DEFAULT_MINI_SYSTEM_AGENT_ITEM } from '@lobechat/const';
+import { resolveFlashTierModel } from '@lobechat/const';
 import { chainCompressContext, compressContextPrefixInstruction } from '@lobechat/prompts';
 import type { UserSettings } from '@lobechat/types';
 
@@ -46,13 +46,11 @@ export class ServerCompressionTransport implements CompressionTransport {
    */
   async resolveModel(): Promise<CompressionModelConfig | undefined> {
     const settings = await new UserModel(this.serverDB, this.userId).getUserSettings();
-    const flash = (settings?.systemAgent as UserSettings['systemAgent'] | undefined)?.tiers?.flash;
+    const { model, provider } = resolveFlashTierModel(
+      settings?.systemAgent as UserSettings['systemAgent'] | undefined,
+    );
 
-    if (flash?.model && flash.provider) return { model: flash.model, provider: flash.provider };
-    return {
-      model: DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
-      provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
-    };
+    return { model, provider };
   }
 
   async createGroup(input: CompressionGroupCreateInput): Promise<CompressionGroupCreateResult> {
