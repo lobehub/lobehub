@@ -3,6 +3,7 @@ import type { RouteObject } from 'react-router';
 
 import MemorySkeleton from '@/components/Skeleton/Memory';
 import MemoryListSkeleton, { MemoryIdentitiesSkeleton } from '@/components/Skeleton/MemoryList';
+import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { activityListLoader } from '@/spa/router/activityListLoader';
 import { memoryRulesLoader } from '@/spa/router/expertiseLoaders';
 import { identitiesListLoader } from '@/spa/router/identitiesListLoader';
@@ -55,7 +56,12 @@ export const memoryChildren: RouteObject[] = [
       'Desktop > Memory > Contexts',
     ),
     handle: {
-      meta: routeMeta({ icon: BrainCircuit, titleKey: 'navigation.memoryContexts' }),
+      meta: routeMeta({
+        icon: BrainCircuit,
+        // The one memory page without its own header.
+        Skeleton: createSurfaceSkeleton('list', false),
+        titleKey: 'navigation.memoryContexts',
+      }),
     },
     path: 'contexts',
   },
