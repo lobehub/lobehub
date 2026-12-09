@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 
 /** The deployment's main way to get access to a gated OIDC client. */
 export interface ClientAccessOffer {
-  /** Primary action, shown above the access-code form. */
-  action: ReactNode;
-  description: string;
+  /** The offer itself, such as a plan card with its purchase action; it leads the page. */
+  content: ReactNode;
+  /** Page title shown above the offer. */
   title: string;
 }
 

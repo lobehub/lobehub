@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Flexbox, Input, Text } from '@lobehub/ui';
+import { Block, Button, Flexbox, Input, Text } from '@lobehub/ui';
 import { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -27,7 +27,7 @@ const ERROR_ID = 'oauth-access-code-error';
  * access yet. Submitting a code re-runs consent; a rejected code comes back with its reason.
  * The signed-in account is shown, since an account that already has access needs no code. When the
  * deployment offers another way in (such as a plan upgrade), the page leads with it and the code
- * form becomes the alternative below.
+ * becomes a compact alternative below.
  */
 const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetadata, uid }) => {
   const { t } = useTranslation('oauth');
@@ -46,8 +46,114 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
   const clientDisplayName = clientMetadata?.clientName || clientId;
   const offer = useBusinessClientAccessOffer(clientId);
 
+  const codeInput = (
+    <Input
+      aria-describedby={error ? ERROR_ID : undefined}
+      aria-invalid={!!error}
+      autoFocus={!offer}
+      data-testid="oauth-access-code"
+      name="accessCode"
+      placeholder={t('consent.accessCode.placeholder')}
+      size={'large'}
+      style={offer ? { flex: 1 } : undefined}
+      value={code}
+      onChange={(event) => {
+        setCode(event.target.value);
+        setEdited(true);
+      }}
+    />
+  );
+  const errorText = error && (
+    <Text id={ERROR_ID} type={'danger'}>
+      {t(`consent.accessCode.error.${error}`)}
+    </Text>
+  );
+  const submitButton = (
+    <Button
+      block={!offer}
+      data-testid="oauth-access-code-submit"
+      disabled={!code.trim() || isSwitching}
+      htmlType="submit"
+      loading={isLoading}
+      size={'large'}
+      variant={offer ? undefined : 'primary'}
+      onClick={() => {
+        if (consentInputRef.current) consentInputRef.current.value = 'accept';
+      }}
+    >
+      {t('consent.accessCode.submit')}
+    </Button>
+  );
+
+  const footer = (
+    <Flexbox gap={12} width={'100%'}>
+      <form
+        action="/oidc/consent"
+        method="post"
+        style={{ width: '100%' }}
+        onSubmit={(event) => {
+          if (isBusy) {
+            event.preventDefault();
+            return;
+          }
+          if (consentInputRef.current?.value === 'accept' && !code.trim()) {
+            event.preventDefault();
+            return;
+          }
+          setIsLoading(true);
+        }}
+      >
+        <input name="uid" type="hidden" value={uid} />
+        <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
+        <Flexbox gap={12}>
+          {offer ? (
+            // The code is the alternative to the offer: one compact row under it.
+            <Block gap={12} padding={16} variant={'outlined'}>
+              <Text weight={500}>{t('consent.accessCode.or')}</Text>
+              <Flexbox horizontal gap={8}>
+                {codeInput}
+                {submitButton}
+              </Flexbox>
+              {errorText}
+            </Block>
+          ) : (
+            <>
+              {codeInput}
+              {errorText}
+              {submitButton}
+            </>
+          )}
+          {offer && <SignedInAccount />}
+          <Button
+            block
+            data-testid="oauth-consent-deny"
+            disabled={isBusy}
+            htmlType="submit"
+            size={'large'}
+            variant={offer ? 'text' : undefined}
+            onClick={() => {
+              if (consentInputRef.current) consentInputRef.current.value = 'deny';
+            }}
+          >
+            {t('consent.buttons.deny')}
+          </Button>
+        </Flexbox>
+      </form>
+      <SwitchAccountForm
+        clientId={clientId}
+        disabled={isLoading}
+        loading={isSwitching}
+        uid={uid}
+        onSubmit={() => {
+          if (isBusy) return false;
+          setIsSwitching(true);
+        }}
+      />
+    </Flexbox>
+  );
+
   return (
-    <Flexbox gap={16} width={'min(100%,400px)'}>
+    <Flexbox gap={16} width={offer ? 'min(100%,600px)' : 'min(100%,400px)'}>
       <OAuthApplicationLogo
         clientDisplayName={clientDisplayName}
         isFirstParty={clientMetadata.isFirstParty}
@@ -55,101 +161,13 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
       />
       <AuthCard
         centered
+        footer={footer}
         title={offer?.title ?? t('consent.accessCode.title')}
-        footer={
-          <Flexbox gap={8} width={'100%'}>
-            {offer && (
-              <>
-                {offer.action}
-                <Text align={'center'} as={'div'} type={'secondary'}>
-                  {t('consent.accessCode.or')}
-                </Text>
-              </>
-            )}
-            <form
-              action="/oidc/consent"
-              method="post"
-              style={{ width: '100%' }}
-              onSubmit={(event) => {
-                if (isBusy) {
-                  event.preventDefault();
-                  return;
-                }
-                if (consentInputRef.current?.value === 'accept' && !code.trim()) {
-                  event.preventDefault();
-                  return;
-                }
-                setIsLoading(true);
-              }}
-            >
-              <input name="uid" type="hidden" value={uid} />
-              <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
-              <Flexbox gap={12}>
-                <Input
-                  aria-describedby={error ? ERROR_ID : undefined}
-                  aria-invalid={!!error}
-                  autoFocus={!offer}
-                  data-testid="oauth-access-code"
-                  name="accessCode"
-                  placeholder={t('consent.accessCode.placeholder')}
-                  size={'large'}
-                  value={code}
-                  onChange={(event) => {
-                    setCode(event.target.value);
-                    setEdited(true);
-                  }}
-                />
-                {error && (
-                  <Text id={ERROR_ID} type={'danger'}>
-                    {t(`consent.accessCode.error.${error}`)}
-                  </Text>
-                )}
-                <Button
-                  block
-                  data-testid="oauth-access-code-submit"
-                  disabled={!code.trim() || isSwitching}
-                  htmlType="submit"
-                  loading={isLoading}
-                  size={'large'}
-                  variant={offer ? undefined : 'primary'}
-                  onClick={() => {
-                    if (consentInputRef.current) consentInputRef.current.value = 'accept';
-                  }}
-                >
-                  {t('consent.accessCode.submit')}
-                </Button>
-                <Button
-                  block
-                  data-testid="oauth-consent-deny"
-                  disabled={isBusy}
-                  htmlType="submit"
-                  size={'large'}
-                  onClick={() => {
-                    if (consentInputRef.current) consentInputRef.current.value = 'deny';
-                  }}
-                >
-                  {t('consent.buttons.deny')}
-                </Button>
-              </Flexbox>
-            </form>
-            <SwitchAccountForm
-              clientId={clientId}
-              disabled={isLoading}
-              loading={isSwitching}
-              uid={uid}
-              onSubmit={() => {
-                if (isBusy) return false;
-                setIsSwitching(true);
-              }}
-            />
-          </Flexbox>
-        }
         subtitle={
-          offer?.description ??
-          t('consent.accessCode.description', { clientName: clientDisplayName })
+          offer ? undefined : t('consent.accessCode.description', { clientName: clientDisplayName })
         }
       >
-        <SignedInAccount />
+        {offer ? offer.content : <SignedInAccount />}
       </AuthCard>
     </Flexbox>
   );
