@@ -396,7 +396,7 @@ export default {
   'openDirect.unavailable': "This agent's conversation can't be opened right now.",
   // A person's card page, opened from their personal QR code or invite link.
   'userCard.action.accept': 'Accept',
-  'userCard.action.add': 'Add contact',
+  'userCard.action.add': 'Add to contacts',
   'userCard.action.decline': 'Decline',
   'userCard.action.message': 'Message',
   'userCard.action.requestSent': 'Request sent',
@@ -414,12 +414,12 @@ export default {
   'userCard.cta.platformMeta.windows': 'For Windows',
   'userCard.hero.inviteTitle': '{{name}} invited you to join Lobot',
   'userCard.hero.subtitle':
-    'Come chat with me here, and bring our Agents into the conversation too.',
+    'Come chat with me here, and bring our AI agents into the conversation too.',
   'userCard.lobotNotOpened':
     "Lobot didn't open. In WeChat, open this page in your browser first; otherwise install Lobot.",
   'userCard.mobile.openInLobot': 'Already installed? Open in Lobot',
   'userCard.mobile.sectionTitle': 'Or scan on your phone to get the mobile app',
-  'userCard.mobile.subtitle': 'Come chat with me on Lobot, or bring an Agent along',
+  'userCard.mobile.subtitle': 'Chat with me on Lobot — solo or with an AI agent',
   'userCard.notFound.description': 'The link may be wrong, or this account no longer exists.',
   'userCard.notFound.title': 'User not found',
   'userCard.openInLobot': 'Open in Lobot app',
