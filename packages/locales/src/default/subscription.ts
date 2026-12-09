@@ -657,10 +657,6 @@ export default {
   'plans.compare.noLimit': 'No limit',
   'plans.compare.none': 'None',
   'plans.compare.notIncluded': 'Not included',
-  'plans.compare.modelUsage': 'AI model service',
-  'plans.compare.modelUsage.available': 'Available',
-  'plans.compare.modelUsage.monthly': 'Up to {{amount}} a month',
-  'plans.compare.modelUsage.tooltip': 'Covers LobeHub-hosted model calls and agent run fees.',
   'plans.compare.monthlySpend': 'Monthly limit',
   'plans.compare.monthlySpend.desc': 'Resets at the start of each billing month',
   'plans.compare.monthlySpend.runs': 'About {{runs}} agent tasks',
@@ -730,7 +726,6 @@ export default {
   'plans.limits.messageChannels.tooltip':
     'Free plan bots go to sleep after two weeks without use; on a paid plan, only after a month. Bots in Webhook mode never sleep.',
   'plans.limits.messageChannels.unlimited': 'IM bots stay on for a month without use',
-  'plans.limits.modelUsage': 'Up to {{amount}} of AI model service a month',
   'plans.limits.monthlyCreditGrant': '{{value}} monthly credit',
   'plans.limits.monthlyCreditGrant.runs': 'About {{runs}} agent tasks a month',
   'plans.limits.autoMonthlySpend.tooltip':
