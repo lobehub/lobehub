@@ -11,7 +11,7 @@ import { useInitFileCheck } from './useInitFileCheck';
 
 /** Neither the knowledge item nor the document row has loaded yet (a cold reload). */
 const fileState = {
-  useFetchKnowledgeItem: () => ({ data: undefined }),
+  useFetchKnowledgeItem: vi.fn(() => ({ data: undefined, isLoading: true })),
 };
 
 vi.mock('@/store/file', () => ({
@@ -25,6 +25,7 @@ const wrapper = ({ children }: { children: ReactNode }) =>
 describe('useInitFileCheck', () => {
   beforeEach(() => {
     useResourceManagerStore.setState({ currentViewItemId: undefined, mode: 'explorer' });
+    fileState.useFetchKnowledgeItem.mockReturnValue({ data: undefined, isLoading: true });
   });
 
   it('opens the page editor for a page path before the row loads', () => {
@@ -35,11 +36,20 @@ describe('useInitFileCheck', () => {
     expect(currentViewItemId).toBe('docs_1');
   });
 
-  it('keeps waiting for the row on a file path', () => {
-    renderHook(() => useInitFileCheck('file_1'), { wrapper });
+  it('claims a file path before its row loads, without picking a viewer', () => {
+    const { result } = renderHook(() => useInitFileCheck('file_1'), { wrapper });
 
     const { currentViewItemId, mode } = useResourceManagerStore.getState();
     expect(mode).toBe('explorer');
     expect(currentViewItemId).toBe('file_1');
+    expect(result.current.isItemMissing).toBe(false);
+  });
+
+  it('reports a file whose lookup settled without a row as missing', () => {
+    fileState.useFetchKnowledgeItem.mockReturnValue({ data: undefined, isLoading: false });
+
+    const { result } = renderHook(() => useInitFileCheck('file_gone'), { wrapper });
+
+    expect(result.current.isItemMissing).toBe(true);
   });
 });

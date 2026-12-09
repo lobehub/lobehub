@@ -506,7 +506,7 @@ export const PageEditor: FC<PageEditorProps> = ({
 
   return (
     <PageAgentProvider
-      fallback={<PageEditorSkeleton />}
+      fallback={<PageEditorSkeleton rightPanel={rightPanel !== false} />}
       pageId={pageId}
       syncActiveAgent={syncPageAgentActiveState}
     >

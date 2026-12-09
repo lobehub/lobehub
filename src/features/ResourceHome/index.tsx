@@ -3,6 +3,7 @@
 import { memo, useLayoutEffect } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 
+import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import ResourceManager from '@/features/ResourceManager';
 import { useInitFileCheck } from '@/features/ResourceManager/hooks/useInitFileCheck';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
@@ -17,9 +18,11 @@ const ResourceHomePage = memo(() => {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useWorkspaceAwareNavigate();
-  const [setCategory, setLibraryId] = useResourceManagerStore((s) => [
+  const [setCategory, setLibraryId, mode, currentViewItemId] = useResourceManagerStore((s) => [
     s.setCategory,
     s.setLibraryId,
+    s.mode,
+    s.currentViewItemId,
   ]);
 
   const view = resolveResourceRoute(location.pathname, searchParams);
@@ -58,14 +61,30 @@ const ResourceHomePage = memo(() => {
 
   // Sync the open item from the URL: `/resource/{file,page}/:id` paths, or
   // the drive explorer's own `?file=` preview.
-  useInitFileCheck(
+  const { isItemMissing } = useInitFileCheck(
     view.kind === 'file' || view.kind === 'page' ? view.id : null,
     view.kind === 'page',
   );
 
+  // An item URL claims `currentViewItemId` before the first paint, but a file
+  // waits for its row to pick the viewer; hold the route skeleton meanwhile
+  // instead of flashing the Docs home. Going back clears the id, so the home
+  // still renders at once there; a missing item falls back to the home as before.
+  const isOpeningItem =
+    (view.kind === 'file' || view.kind === 'page') &&
+    mode === 'explorer' &&
+    currentViewItemId === view.id &&
+    !isItemMissing;
+
   if (view.kind === 'works') return <WorkGallery galleryKey={view.galleryKey} />;
 
-  return <ResourceManager content={view.kind === 'drive' ? undefined : <HomeDashboard />} />;
+  return (
+    <ResourceManager
+      content={
+        view.kind === 'drive' ? undefined : isOpeningItem ? <RouteLoading /> : <HomeDashboard />
+      }
+    />
+  );
 });
 
 ResourceHomePage.displayName = 'ResourceHomePage';

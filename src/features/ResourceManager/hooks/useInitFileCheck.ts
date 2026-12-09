@@ -34,21 +34,21 @@ export const useInitFileCheck = (pathFileId?: string | null, pathIsPage = false)
   const fileId = pathFileId ?? searchParams.get('file');
 
   const useFetchKnowledgeItem = useFileStore((s) => s.useFetchKnowledgeItem);
-  const { data: fileData } = useFetchKnowledgeItem(fileId || undefined);
+  const { data: fileData, isLoading } = useFetchKnowledgeItem(fileId || undefined);
   const documentData = useFileStore(documentSelectors.getDocumentById(fileId || undefined));
 
-  // Waiting for the row (an IndexedDB read or the network) here painted the
-  // Docs home under a page URL for a few frames on every reload.
+  // Claim the item before the first paint, so the host can hold its skeleton
+  // instead of painting the Docs home under an item URL while the row loads
+  // (an IndexedDB read or the network). A page path needs no row at all.
   useLayoutEffect(() => {
-    if (!pathIsPage || !fileId) return;
+    if (!fileId) return;
     setCurrentViewItemId(fileId);
-    setMode('page');
+    if (pathIsPage) setMode('page');
   }, [pathIsPage, fileId]);
 
   useEffect(() => {
     if (fileId) {
       if (pathIsPage) return;
-      setCurrentViewItemId(fileId);
 
       if (fileData || documentData) {
         const isPDF =
@@ -82,4 +82,12 @@ export const useInitFileCheck = (pathFileId?: string | null, pathIsPage = false)
       setCurrentViewItemId(undefined);
     }
   }, [fileId, fileData, documentData, pathIsPage]);
+
+  /**
+   * The item's lookup settled without a row (deleted, or no access): no viewer
+   * will open, so the host must stop holding its skeleton.
+   */
+  const isItemMissing = !!fileId && !pathIsPage && !isLoading && !fileData && !documentData;
+
+  return { isItemMissing };
 };

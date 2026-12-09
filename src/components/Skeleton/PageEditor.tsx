@@ -1,10 +1,15 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 
 import { CONVERSATION_MIN_WIDTH } from '@/const/layoutTokens';
 import type { RouteSkeletonProps } from '@/spa/router/routeMeta';
+import { useGlobalStore } from '@/store/global';
+import { systemStatusSelectors } from '@/store/global/selectors';
 import { useDensityTokens } from '@/styles/density';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import ArticleSkeleton from './Article';
 import SkeletonBar from './Bar';
@@ -19,51 +24,85 @@ const BLOCK_ANCHOR_PADDING = 54;
 /** Height of the invisible "Choose icon" ghost button above the title. */
 const ICON_BUTTON_HEIGHT = 24;
 
+const styles = stylex.create({
+  rightPanel: {
+    borderInlineStartWidth: '1px',
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: cssVar.colorBorderSecondary,
+  },
+});
+
+interface PageEditorSkeletonProps extends RouteSkeletonProps {
+  /**
+   * Whether the editor it stands in for renders the copilot panel. Defaults to
+   * the route's behavior: every surface but mobile.
+   */
+  rightPanel?: boolean;
+}
+
 /**
- * The page editor while the page loads: header, title and body in the same
- * places as `PageEditor` (`TitleSection` + `DocumentIdMode`'s body skeleton),
- * so the route wait, the editor's own waits and the loaded page read as one
- * continuous skeleton instead of a card that is swapped for an article.
+ * The page editor while the page loads: header, title, body and the copilot
+ * panel in the same places as `PageEditor` (`TitleSection` + the body of
+ * `DocumentIdMode`), so the route wait, the editor's own waits and the loaded
+ * page read as one continuous skeleton instead of a card swapped for an article.
  */
-const PageEditorSkeleton = ({ chrome = 'page' }: RouteSkeletonProps) => {
+const PageEditorSkeleton = ({
+  chrome = 'page',
+  rightPanel = !isMobileSurface(),
+}: PageEditorSkeletonProps) => {
   const { headerHeight } = useDensityTokens();
+  // The open panel narrows the centered body column; reserve it so the body does
+  // not shift sideways when the editor replaces the skeleton.
+  const [showPanel, panelWidth] = useGlobalStore((s) => [
+    systemStatusSelectors.showPageAgentPanel(s),
+    systemStatusSelectors.pageAgentPanelWidth(s),
+  ]);
 
   return (
-    <Flexbox aria-busy flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
-      {chrome !== 'body' && (
-        <Flexbox
-          horizontal
-          align={'center'}
-          flex={'none'}
-          height={headerHeight}
-          justify={'space-between'}
-          paddingInline={16}
-        >
-          {/* Back arrow + page title, as in `PageEditor`'s header. */}
-          <Flexbox horizontal align={'center'} gap={6}>
-            <SkeletonBar height={16} width={16} />
-            <SkeletonBar height={20} width={200} />
+    <Flexbox horizontal flex={1} height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
+      <Flexbox aria-busy flex={1} style={{ minWidth: 0 }}>
+        {chrome !== 'body' && (
+          <Flexbox
+            horizontal
+            align={'center'}
+            flex={'none'}
+            height={headerHeight}
+            justify={'space-between'}
+            paddingInline={16}
+          >
+            {/* Back arrow + page title, as in `PageEditor`'s header. */}
+            <Flexbox horizontal align={'center'} gap={6}>
+              <SkeletonBar height={16} width={16} />
+              <SkeletonBar height={20} width={200} />
+            </Flexbox>
+            <SkeletonBar height={28} width={96} />
           </Flexbox>
-          <SkeletonBar height={28} width={96} />
-        </Flexbox>
-      )}
-      <Flexbox width={'100%'}>
-        <Flexbox
-          paddingInline={16 + BLOCK_ANCHOR_PADDING}
-          style={{ alignSelf: 'center' }}
-          width={`min(${CONVERSATION_MIN_WIDTH}px, 100%)`}
-        >
-          <Flexbox gap={16} paddingBlock={16}>
-            <div style={{ height: ICON_BUTTON_HEIGHT }} />
-            <SkeletonBar height={44} width={320} />
+        )}
+        <Flexbox width={'100%'}>
+          <Flexbox
+            paddingInline={16 + BLOCK_ANCHOR_PADDING}
+            style={{ alignSelf: 'center' }}
+            width={`min(${CONVERSATION_MIN_WIDTH}px, 100%)`}
+          >
+            <Flexbox gap={16} paddingBlock={16}>
+              <div style={{ height: ICON_BUTTON_HEIGHT }} />
+              <SkeletonBar height={44} width={320} />
+            </Flexbox>
+            {/* The loaded body's first line sits 10px above `DocumentIdMode`'s own
+                skeleton; match the loaded page, which is what replaces this. */}
+            <div style={{ paddingBlock: '14px 24px' }}>
+              <ArticleSkeleton rows={8} />
+            </div>
           </Flexbox>
-          {/* The loaded body's first line sits 10px above `DocumentIdMode`'s own
-              skeleton; match the loaded page, which is what replaces this. */}
-          <div style={{ paddingBlock: '14px 24px' }}>
-            <ArticleSkeleton rows={8} />
-          </div>
         </Flexbox>
       </Flexbox>
+      {rightPanel && showPanel && (
+        <Flexbox
+          className={stylex.props(styles.rightPanel).className}
+          flex={'none'}
+          width={panelWidth}
+        />
+      )}
     </Flexbox>
   );
 };
