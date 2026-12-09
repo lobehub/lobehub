@@ -426,6 +426,18 @@ describe('topicSelectors', () => {
       expect(topicSelectors.currentActiveTopic(state)).toEqual(channelTopic);
     });
 
+    it('keeps channel results once the open list picks the channel source', () => {
+      const channelTopic = { ...topicItems[0], id: 'channel1', trigger: 'channel' };
+      const key = topicMapKey({ agentId: 'test' });
+      const state = merge(initialStore, {
+        activeAgentId: 'test',
+        searchTopics: [...topicItems, channelTopic],
+        topicDataMap: { [key]: { ...topicDataMap[key], includeTriggers: ['channel'] } },
+      });
+
+      expect(topicSelectors.searchTopics(state)).toEqual([...topicItems, channelTopic]);
+    });
+
     it('should return search topics if searching', () => {
       const searchTopics = [{ id: 'search1', name: 'Search 1' }];
       const state = merge(initialStore, { inSearchingMode: true, searchTopics });

@@ -67,8 +67,19 @@ const currentActiveTopic = (s: ChatStoreState): ChatTopic | undefined => {
   // the by-id detail cache so consumers keep real data (title, metadata, …).
   return s.activeTopicId ? s.topicDetailMap?.[s.activeTopicId] : undefined;
 };
+/** Whether the open container's list filter (the sidebar's source choice) lists Channel runs. */
+const listsChannelRuns = (s: ChatStoreState): boolean => {
+  const data = currentTopicData(s);
+  return matchesTopicTriggerFilter(TopicTrigger.Channel, {
+    excludeTriggers: data?.excludeTriggers,
+    includeTriggers: data?.includeTriggers,
+  });
+};
+
 const searchTopics = (s: ChatStoreState): ChatTopic[] =>
-  s.searchTopics.filter((topic) => topic.trigger !== TopicTrigger.Channel);
+  listsChannelRuns(s)
+    ? s.searchTopics
+    : s.searchTopics.filter((topic) => topic.trigger !== TopicTrigger.Channel);
 
 const displayTopics = (s: ChatStoreState): ChatTopic[] | undefined =>
   currentTopicsWithoutSystemTriggers(s);
@@ -346,14 +357,7 @@ const sidebarActiveTopic = (
 ): ChatTopic | undefined => {
   const topic = currentActiveTopic(s);
   // A Channel run joins the list only while the sidebar's source filter picks it.
-  if (topic?.trigger === TopicTrigger.Channel) {
-    const data = currentTopicData(s);
-    const filter = {
-      excludeTriggers: data?.excludeTriggers,
-      includeTriggers: data?.includeTriggers,
-    };
-    if (!matchesTopicTriggerFilter(topic.trigger, filter)) return undefined;
-  }
+  if (topic?.trigger === TopicTrigger.Channel && !listsChannelRuns(s)) return undefined;
   return !includeCompleted && topic && topic.id === s.justArchivedTopicId ? undefined : topic;
 };
 

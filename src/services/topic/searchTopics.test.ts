@@ -48,4 +48,16 @@ describe('TopicService.searchTopics', () => {
       task,
     ]);
   });
+
+  it('keeps channel conversations when the channel source is picked', async () => {
+    const results = [
+      { id: 'regular', trigger: null },
+      { id: 'channel', trigger: 'channel' },
+    ] as Awaited<ReturnType<typeof lambdaClient.topic.searchTopics.query>>;
+    vi.mocked(lambdaClient.topic.searchTopics.query).mockResolvedValueOnce(results);
+
+    await expect(
+      new TopicService().searchTopics('release', 'agt_1', undefined, false, true),
+    ).resolves.toEqual(results);
+  });
 });

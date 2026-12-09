@@ -190,6 +190,8 @@ export class TopicService {
     agentId?: string,
     groupId?: string,
     onlyMine?: boolean,
+    /** Keep Channel runs: the agent sidebar lists them as a picked source. */
+    includeChannel?: boolean,
   ): Promise<ChatTopic[]> => {
     const topics = await lambdaClient.topic.searchTopics.query({
       agentId,
@@ -197,6 +199,7 @@ export class TopicService {
       keywords,
       onlyMine: onlyMine || undefined,
     });
+    if (includeChannel) return topics as unknown as ChatTopic[];
     return topics.filter(
       (topic) => topic.trigger !== TopicTrigger.Channel,
     ) as unknown as ChatTopic[];

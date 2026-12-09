@@ -1396,16 +1396,27 @@ export class ChatTopicActionImpl {
     {
       agentId,
       groupId,
+      includeChannel,
       onlyMine,
     }: {
       agentId?: string;
       groupId?: string;
+      /** Keep Channel runs in the results (the sidebar's channel source is picked). */
+      includeChannel?: boolean;
       onlyMine?: boolean;
     } = {},
   ): SWRResponse<ChatTopic[]> =>
     useSWR<ChatTopic[]>(
-      keywords ? topicKeys.search(keywords, agentId, groupId, onlyMine || undefined) : null,
-      () => topicService.searchTopics(keywords ?? '', agentId, groupId, onlyMine),
+      keywords
+        ? topicKeys.search(
+            keywords,
+            agentId,
+            groupId,
+            onlyMine || undefined,
+            includeChannel || undefined,
+          )
+        : null,
+      () => topicService.searchTopics(keywords ?? '', agentId, groupId, onlyMine, includeChannel),
       {
         onSuccess: (data) => {
           // Search rows render the same status icon as the sidebar — pin

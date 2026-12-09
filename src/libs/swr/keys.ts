@@ -137,13 +137,13 @@ export const topicKeys = {
   ]),
   search: def(
     'topic:search',
-    (keywords: string, agentId?: string, groupId?: string, onlyMine?: boolean) => [
-      'topic:search',
-      keywords,
-      agentId,
-      groupId,
-      onlyMine,
-    ],
+    (
+      keywords: string,
+      agentId?: string,
+      groupId?: string,
+      onlyMine?: boolean,
+      includeChannel?: boolean,
+    ) => ['topic:search', keywords, agentId, groupId, onlyMine, includeChannel],
   ),
 };
 

@@ -5,7 +5,18 @@ import { useSidebarTopicSearch } from './useSidebarTopicSearch';
 
 const mocks = vi.hoisted(() => ({
   onlyMine: false,
+  topicSources: undefined as string[] | undefined,
   useSearchTopics: vi.fn(),
+}));
+
+vi.mock('@/store/agent', () => ({
+  useAgentStore: (selector: (state: unknown) => unknown) => selector({}),
+}));
+
+vi.mock('@/store/agent/selectors', () => ({
+  agentSelectors: {
+    currentAgentConfig: () => ({ chatConfig: { topicSources: mocks.topicSources } }),
+  },
 }));
 
 vi.mock('@/hooks/useTopicOnlyMine', () => ({ useTopicOnlyMine: () => mocks.onlyMine }));
@@ -18,6 +29,7 @@ vi.mock('@/store/chat', () => ({
 describe('useSidebarTopicSearch', () => {
   beforeEach(() => {
     mocks.onlyMine = false;
+    mocks.topicSources = undefined;
     mocks.useSearchTopics.mockClear();
   });
 
@@ -38,6 +50,18 @@ describe('useSidebarTopicSearch', () => {
 
     expect(mocks.useSearchTopics).toHaveBeenLastCalledWith('release', {
       agentId: 'agt_1',
+      onlyMine: false,
+    });
+  });
+
+  it('keeps Channel runs when the agent lists the channel source', () => {
+    mocks.topicSources = ['chat', 'channel'];
+
+    renderHook(() => useSidebarTopicSearch('release'));
+
+    expect(mocks.useSearchTopics).toHaveBeenLastCalledWith('release', {
+      agentId: 'agt_1',
+      includeChannel: true,
       onlyMine: false,
     });
   });
