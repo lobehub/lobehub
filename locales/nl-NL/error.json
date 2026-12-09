@@ -94,7 +94,6 @@
   "response.GoogleAIBlockReason.SAFETY": "De inhoud is geblokkeerd om veiligheidsredenen. Pas het aan en probeer het opnieuw.",
   "response.GoogleAIBlockReason.SPII": "De inhoud kan gevoelige persoonlijke informatie (SPII) bevatten. Verwijder gevoelige details en probeer het opnieuw.",
   "response.GoogleAIBlockReason.default": "De inhoud is geblokkeerd ({{blockReason}}). Pas het aan en probeer het opnieuw.",
-  "response.InsufficientBudgetForAgentRunFee": "Niet genoeg credits om de vergoeding voor de Agent-run te betalen. Elke Agent-run kost een kleine vergoeding, ook runs op je eigen CLI-account. Waardeer op of upgrade je abonnement en probeer het opnieuw.",
   "response.InsufficientBudgetForModel": "Je resterende saldo is onvoldoende voor dit model. Waardeer op, upgrade je abonnement of probeer een goedkoper model.",
   "response.InvalidAccessCode": "Ongeldige of lege toegangscode. Voer de juiste toegangscode in of voeg een aangepaste API-sleutel toe.",
   "response.LobeHubModelDeprecated": "Het model \"{{model}}\" is niet langer beschikbaar. Kies alstublieft een actueel model uit de modelkiezer.",
