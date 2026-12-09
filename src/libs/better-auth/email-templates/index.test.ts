@@ -48,6 +48,13 @@ describe('email templates', () => {
       expect(template.text).toContain('https://discord.gg/');
     },
   );
+
+  it.each(templates)("shows LobeHub's icon before the brand name, not an emoji", (template) => {
+    expect(template.html).toContain(
+      '<img src="https://hub-apac-1.lobeobjects.space/lobehub-desktop-icon.png"',
+    );
+    expect(template.html).not.toContain('🤯');
+  });
 });
 
 describe('email templates under custom branding', () => {
@@ -92,7 +99,24 @@ describe('email templates under custom branding', () => {
       for (const part of [html, subject, text]) {
         expect(part).not.toMatch(/LobeHub|LobeChat|Lobe AI/);
       }
+      // Without a logo of its own, a custom brand shows only its name, as `ProductLogo` does.
+      expect(html).not.toContain('lobehub-desktop-icon');
       expect(html).toContain('Acme');
     }
+  });
+});
+
+describe('verification email for an app with its own sign-in', () => {
+  it("shows the app's name and icon instead of the product brand", () => {
+    const { html, subject } = getVerificationEmailTemplate({
+      app: { logoUrl: 'https://cdn.example.com/app-icon.png', name: 'Example App' },
+      expiresInSeconds: 3600,
+      url: 'https://example.com/verify-email',
+    });
+
+    expect(subject).toBe('Verify Your Email - Example App');
+    expect(html).toContain('<img src="https://cdn.example.com/app-icon.png"');
+    expect(html).toContain('Thanks for creating an account with Example App.');
+    expect(html).not.toContain('🤯');
   });
 });

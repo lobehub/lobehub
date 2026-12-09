@@ -30,6 +30,37 @@ export const findAppSignInPage = (
   }
 };
 
+/**
+ * The app whose sign-in flow an auth page is part of: the app's own sign-in and sign-up pages,
+ * and any auth page (`/signin`, `/verify-email`, ...) whose `callbackUrl` continues the app's
+ * authorization.
+ */
+export const findAppSignInForAuthPage = (
+  pathname: string,
+  search: string,
+): BusinessOidcAppSignIn | undefined => {
+  const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  const callbackUrl = new URLSearchParams(search).get('callbackUrl');
+
+  return (
+    findAppSignInPage(path)?.app ??
+    (callbackUrl ? findAppSignInForAuthorization(callbackUrl) : undefined)
+  );
+};
+
+/**
+ * The app whose authorization an email link continues. Better Auth puts the page to open after
+ * the link in its `callbackURL` query parameter.
+ */
+export const findAppSignInForEmailLink = (link: string): BusinessOidcAppSignIn | undefined => {
+  try {
+    const callbackURL = new URL(link).searchParams.get('callbackURL');
+    return callbackURL ? findAppSignInForAuthorization(callbackURL) : undefined;
+  } catch {
+    return;
+  }
+};
+
 /** Every app sign-in and sign-up page; they are public like `/signin` and `/signup`. */
 export const APP_SIGN_IN_PAGE_PATHS: string[] = BUSINESS_OIDC_APP_SIGN_INS.flatMap((app) => [
   app.signInPath,
