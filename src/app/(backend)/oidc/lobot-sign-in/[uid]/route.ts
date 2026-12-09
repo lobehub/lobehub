@@ -24,13 +24,15 @@ const seeOther = (location: string) =>
 const finishFreshSignIn = async (request: NextRequest, uid: string) => {
   const oidcService = await OIDCService.initialize();
   const details = await oidcService.getInteractionDetails(uid);
-  if (!isLobotClient(details.params.client_id as string | undefined)) return;
+  // The provider reads the interaction from its cookie, not the URL; finish only the one named.
+  if (details.uid !== uid || !isLobotClient(details.params.client_id as string | undefined)) return;
 
   const session = await auth.api.getSession({ headers: request.headers });
   const accountId = session?.user?.id;
   if (!accountId) return;
 
   const fresh = signedInDuringLobotAuthorization({
+    clientId: details.params.client_id,
     cookie: request.cookies.get(LOBOT_SIGN_IN_STARTED_COOKIE)?.value,
     sessionCreatedAt: session.session?.createdAt,
     state: details.params.state,

@@ -53,6 +53,7 @@ const visit = (cookie?: string, search = '') =>
   );
 
 const interaction = (prompt: string, clientId = 'lobot-desktop', accountId?: string) => ({
+  uid: 'uid-1',
   params: { client_id: clientId, state: 's-1' },
   prompt: { details: {}, name: prompt },
   ...(accountId && { session: { accountId } }),
@@ -112,6 +113,15 @@ describe('GET /oidc/lobot-sign-in/[uid]', () => {
 
   it('never finishes an interaction for another client', async () => {
     mocks.getInteractionDetails.mockResolvedValue(interaction('login', 'lobehub-desktop'));
+
+    const response = await visit(startedCookie('s-1'));
+
+    expect(mocks.getInteractionResult).not.toHaveBeenCalled();
+    expect(response.headers.get('location')).toBe('/oauth/consent/uid-1');
+  });
+
+  it('asks for confirmation when the browser carries another interaction than the URL names', async () => {
+    mocks.getInteractionDetails.mockResolvedValue({ ...interaction('login'), uid: 'uid-2' });
 
     const response = await visit(startedCookie('s-1'));
 

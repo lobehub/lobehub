@@ -87,6 +87,7 @@ export default {
   'login.button': 'Confirm sign in',
   'login.description':
     'The application {{clientName}} is requesting to use your account for sign-in',
+  'login.switchAccount': 'Use another account',
   'login.title': 'Sign in to {{clientName}}',
   'login.userWelcome': 'Welcome back, ',
   'success.subTitle':

@@ -23,9 +23,19 @@ export const LOBOT_SIGN_IN_STARTED_COOKIE = 'lobot_sign_in_started';
 /** Long enough to create an account and verify its email, short enough not to linger. */
 const STARTED_MAX_AGE_SECONDS = 30 * 60;
 
+/**
+ * How recent the web session must be. Signing in on the Lobot page returns to the authorization
+ * within seconds; an older session was created somewhere else (say, a normal LobeHub sign-in
+ * after abandoning a Lobot link someone else sent), and a later visit to that same link must
+ * still ask for confirmation.
+ */
+const SIGNED_IN_MAX_AGE_MS = 5 * 60 * 1000;
+
 interface LobotSignInStarted {
   /** When the browser was sent to sign in, in milliseconds. */
   at: number;
+  /** The Lobot app that asked, so one app's record cannot authorize the other. */
+  clientId: string;
   /** The authorization's `state`, so the record matches only that authorization. */
   state: string;
 }
@@ -44,10 +54,12 @@ const encodeStarted = (started: LobotSignInStarted) => {
   return `${payload}.${sign(payload, secret)}`;
 };
 
-const lobotAuthorizationState = (authorizationUrl: URL) => {
+const lobotAuthorization = (authorizationUrl: URL) => {
   if (authorizationUrl.pathname !== '/oidc/auth') return;
-  if (!isLobotClient(authorizationUrl.searchParams.get('client_id') ?? undefined)) return;
-  return authorizationUrl.searchParams.get('state') || undefined;
+  const clientId = authorizationUrl.searchParams.get('client_id') ?? undefined;
+  const state = authorizationUrl.searchParams.get('state');
+  if (!clientId || !isLobotClient(clientId) || !state) return;
+  return { clientId, state };
 };
 
 /**
@@ -59,9 +71,9 @@ export const markLobotSignInStarted = (
   authorizationUrl: URL,
   now = Date.now(),
 ) => {
-  const state = lobotAuthorizationState(authorizationUrl);
-  if (!state) return response;
-  const value = encodeStarted({ at: now, state });
+  const authorization = lobotAuthorization(authorizationUrl);
+  if (!authorization) return response;
+  const value = encodeStarted({ at: now, ...authorization });
   if (!value) return response;
 
   // Through `response.cookies`: a raw Set-Cookie header would be dropped the next time anything
@@ -93,7 +105,12 @@ const parseStarted = (value: string | undefined): LobotSignInStarted | undefined
 
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    if (typeof parsed?.at === 'number' && typeof parsed?.state === 'string' && parsed.state) {
+    if (
+      typeof parsed?.at === 'number' &&
+      typeof parsed?.clientId === 'string' &&
+      typeof parsed?.state === 'string' &&
+      parsed.state
+    ) {
       return parsed;
     }
   } catch {
@@ -103,20 +120,24 @@ const parseStarted = (value: string | undefined): LobotSignInStarted | undefined
 
 /**
  * Whether the web session was created during this Lobot authorization: the browser was signed
- * out when it started, and the session is newer than that.
+ * out when it started, and the session is newer than that and only minutes old.
  */
 export const signedInDuringLobotAuthorization = ({
+  clientId,
   cookie,
   sessionCreatedAt,
   state,
 }: {
+  clientId: unknown;
   cookie: string | undefined;
   sessionCreatedAt: Date | string | undefined;
   state: unknown;
 }) => {
   const started = parseStarted(cookie);
-  if (!started || typeof state !== 'string' || started.state !== state) return false;
-  if (Date.now() - started.at > STARTED_MAX_AGE_SECONDS * 1000) return false;
+  if (!started || started.clientId !== clientId || started.state !== state) return false;
+  const now = Date.now();
+  if (now - started.at > STARTED_MAX_AGE_SECONDS * 1000) return false;
   if (!sessionCreatedAt) return false;
-  return new Date(sessionCreatedAt).getTime() >= started.at;
+  const createdAt = new Date(sessionCreatedAt).getTime();
+  return createdAt >= started.at && now - createdAt <= SIGNED_IN_MAX_AGE_MS;
 };

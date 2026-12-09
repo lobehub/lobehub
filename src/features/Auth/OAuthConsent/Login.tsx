@@ -1,5 +1,6 @@
 'use client';
 
+import { LOBOT_OIDC_CLIENT_IDS } from '@lobechat/const';
 import { Avatar, Block, Button, Flexbox, Skeleton, Text } from '@lobehub/ui';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,11 +12,12 @@ import type { OidcClientMetadata } from '@/types/oidc';
 import OAuthApplicationLogo from './OAuthApplicationLogo';
 
 interface LoginConfirmProps {
+  clientId: string;
   clientMetadata: OidcClientMetadata;
   uid: string;
 }
 
-const LoginConfirmClient = memo<LoginConfirmProps>(({ uid, clientMetadata }) => {
+const LoginConfirmClient = memo<LoginConfirmProps>(({ clientId, uid, clientMetadata }) => {
   const { t } = useTranslation('oauth'); // Assuming translations are in 'oauth'
 
   const clientDisplayName = clientMetadata?.clientName || 'the application';
@@ -26,6 +28,9 @@ const LoginConfirmClient = memo<LoginConfirmProps>(({ uid, clientMetadata }) => 
   const nickName = session?.user?.name || '';
 
   const [isLoading, setIsLoading] = React.useState(false);
+  const [isSwitching, setIsSwitching] = React.useState(false);
+  // Lobot has no account switcher of its own, so its confirmation offers one.
+  const canSwitchAccount = LOBOT_OIDC_CLIENT_IDS.includes(clientId);
 
   const titleText = t('login.title', { clientName: clientDisplayName });
   const descriptionText = t('login.description', { clientName: clientDisplayName });
@@ -43,28 +48,48 @@ const LoginConfirmClient = memo<LoginConfirmProps>(({ uid, clientMetadata }) => 
         subtitle={descriptionText}
         title={titleText}
         footer={
-          <form
-            action="/oidc/consent"
-            method="post"
-            style={{ width: '100%' }}
-            onSubmit={() => setIsLoading(true)}
-          >
-            {/* Adjust action URL */}
-            <input name="uid" type="hidden" value={uid} />
-            <input name="consent" type="hidden" value="accept" />
-            {/* Single confirmation button */}
-            <Button
-              block
-              data-testid="oauth-consent-accept"
-              disabled={!isUserStateInit}
-              htmlType="submit"
-              loading={isLoading}
-              size="large"
-              variant="primary"
+          <Flexbox gap={8} width={'100%'}>
+            <form
+              action="/oidc/consent"
+              method="post"
+              style={{ width: '100%' }}
+              onSubmit={() => setIsLoading(true)}
             >
-              {buttonText}
-            </Button>
-          </form>
+              <input name="uid" type="hidden" value={uid} />
+              <input name="consent" type="hidden" value="accept" />
+              <Button
+                block
+                data-testid="oauth-consent-accept"
+                disabled={!isUserStateInit || isSwitching}
+                htmlType="submit"
+                loading={isLoading}
+                size="large"
+                variant="primary"
+              >
+                {buttonText}
+              </Button>
+            </form>
+            {canSwitchAccount && (
+              <form
+                action={`/oidc/lobot-sign-in/${encodeURIComponent(uid)}/switch-account`}
+                method="post"
+                style={{ width: '100%' }}
+                onSubmit={() => setIsSwitching(true)}
+              >
+                <Button
+                  block
+                  data-testid="oauth-switch-account"
+                  disabled={!isUserStateInit || isLoading}
+                  htmlType="submit"
+                  loading={isSwitching}
+                  size="large"
+                  variant="text"
+                >
+                  {t('login.switchAccount')}
+                </Button>
+              </form>
+            )}
+          </Flexbox>
         }
       >
         <Block padding={16} variant={'outlined'}>

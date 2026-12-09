@@ -51,6 +51,7 @@ describe('markLobotSignInStarted', () => {
 describe('signedInDuringLobotAuthorization', () => {
   const cookie = cookieFor(LOBOT_AUTH);
   const later = new Date(STARTED_AT + 60_000);
+  const desktop = { clientId: 'lobot-desktop' };
 
   afterEach(() => {
     vi.useRealTimers();
@@ -59,14 +60,49 @@ describe('signedInDuringLobotAuthorization', () => {
   it('accepts a session created after this authorization sent the browser to sign in', () => {
     vi.useFakeTimers({ now: STARTED_AT + 2 * 60_000 });
     expect(
-      signedInDuringLobotAuthorization({ cookie, sessionCreatedAt: later, state: 's-1' }),
+      signedInDuringLobotAuthorization({
+        ...desktop,
+        cookie,
+        sessionCreatedAt: later,
+        state: 's-1',
+      }),
     ).toBe(true);
   });
 
   it('stops accepting once the record is older than half an hour', () => {
     vi.useFakeTimers({ now: STARTED_AT + 31 * 60_000 });
+    const justNow = new Date(STARTED_AT + 30 * 60_000);
     expect(
-      signedInDuringLobotAuthorization({ cookie, sessionCreatedAt: later, state: 's-1' }),
+      signedInDuringLobotAuthorization({
+        ...desktop,
+        cookie,
+        sessionCreatedAt: justNow,
+        state: 's-1',
+      }),
+    ).toBe(false);
+  });
+
+  it('rejects a session created minutes before this visit, e.g. a sign-in elsewhere', () => {
+    vi.useFakeTimers({ now: STARTED_AT + 7 * 60_000 });
+    expect(
+      signedInDuringLobotAuthorization({
+        ...desktop,
+        cookie,
+        sessionCreatedAt: later,
+        state: 's-1',
+      }),
+    ).toBe(false);
+  });
+
+  it('rejects the record of another Lobot app', () => {
+    vi.useFakeTimers({ now: STARTED_AT + 2 * 60_000 });
+    expect(
+      signedInDuringLobotAuthorization({
+        clientId: 'lobot-mobile',
+        cookie,
+        sessionCreatedAt: later,
+        state: 's-1',
+      }),
     ).toBe(false);
   });
 
@@ -74,13 +110,24 @@ describe('signedInDuringLobotAuthorization', () => {
     vi.useFakeTimers({ now: STARTED_AT + 2 * 60_000 });
     const before = new Date(STARTED_AT - 1);
     expect(
-      signedInDuringLobotAuthorization({ cookie, sessionCreatedAt: before, state: 's-1' }),
-    ).toBe(false);
-    expect(
-      signedInDuringLobotAuthorization({ cookie, sessionCreatedAt: later, state: 's-2' }),
+      signedInDuringLobotAuthorization({
+        ...desktop,
+        cookie,
+        sessionCreatedAt: before,
+        state: 's-1',
+      }),
     ).toBe(false);
     expect(
       signedInDuringLobotAuthorization({
+        ...desktop,
+        cookie,
+        sessionCreatedAt: later,
+        state: 's-2',
+      }),
+    ).toBe(false);
+    expect(
+      signedInDuringLobotAuthorization({
+        ...desktop,
         cookie: undefined,
         sessionCreatedAt: later,
         state: 's-1',
@@ -94,21 +141,27 @@ describe('signedInDuringLobotAuthorization', () => {
   it('rejects a record the server did not sign, such as one written from another subdomain', () => {
     vi.useFakeTimers({ now: STARTED_AT + 2 * 60_000 });
     const [payload, signature] = cookie!.split('.');
-    const forgedPayload = Buffer.from(JSON.stringify({ at: STARTED_AT, state: 's-2' })).toString(
-      'base64url',
-    );
+    const forgedPayload = Buffer.from(
+      JSON.stringify({ at: STARTED_AT, clientId: 'lobot-desktop', state: 's-2' }),
+    ).toString('base64url');
     for (const forged of [
-      JSON.stringify({ at: STARTED_AT, state: 's-1' }),
+      JSON.stringify({ at: STARTED_AT, clientId: 'lobot-desktop', state: 's-1' }),
       `${forgedPayload}.${signature}`,
       `${payload}.${signature.slice(0, -2)}xx`,
       payload,
     ]) {
       expect(
-        signedInDuringLobotAuthorization({ cookie: forged, sessionCreatedAt: later, state: 's-1' }),
+        signedInDuringLobotAuthorization({
+          ...desktop,
+          cookie: forged,
+          sessionCreatedAt: later,
+          state: 's-1',
+        }),
       ).toBe(false);
     }
     expect(
       signedInDuringLobotAuthorization({
+        ...desktop,
         cookie: `${forgedPayload}.${signature}`,
         sessionCreatedAt: later,
         state: 's-2',
