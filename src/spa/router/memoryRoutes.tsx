@@ -3,8 +3,8 @@ import type { RouteObject } from 'react-router';
 
 import MemorySkeleton from '@/components/Skeleton/Memory';
 import MemoryContextsSkeleton from '@/components/Skeleton/MemoryContexts';
-import MemoryRulesSkeleton from '@/components/Skeleton/MemoryRules';
 import MemoryListSkeleton, { MemoryIdentitiesSkeleton } from '@/components/Skeleton/MemoryList';
+import MemoryRulesSkeleton from '@/components/Skeleton/MemoryRules';
 import { activityListLoader } from '@/spa/router/activityListLoader';
 import { memoryRulesLoader } from '@/spa/router/expertiseLoaders';
 import { identitiesListLoader } from '@/spa/router/identitiesListLoader';
