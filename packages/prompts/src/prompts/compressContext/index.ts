@@ -31,7 +31,7 @@ What the user is trying to achieve overall, and the current request if it narrow
 Requirements, preferences and corrections the user stated, in their own terms where wording matters (exact names, formats, limits, tone, things to avoid). Include approaches the user or the assistant rejected, with the reason, so they are not proposed again.
 
 ### Key Facts & Decisions
-Facts established and decisions made that later work depends on: names, identifiers, file paths, URLs, commands, numbers, versions, configuration, sources and quotes, conclusions reached. Keep short code or commands verbatim only when the exact text matters.
+Facts established and decisions made that later work depends on: names, identifiers, file paths, URLs, commands, numbers, versions, configuration, sources and quotes, conclusions reached. Keep the URL of every source the work cites or relies on. Keep word for word any text the user is still working on or will reuse (drafts, templates, prompt or memory blocks, configuration, short code or commands) when it is short enough to carry; for a long one, keep its structure and the parts still being changed.
 
 ### Progress
 - **Done**: what is finished, with its result.
@@ -51,8 +51,9 @@ The immediate next action, if one follows from the conversation.
 - Record only what the conversation shows. Never invent or guess details.${TRANSCRIPT_TAGS_RULE}
 - Preserve identifiers, file paths, URLs, names, numbers and technical terms exactly.
 - The latest user instruction defines the current task. Never revive an objective the user later changed, dropped or replaced.
+- Record the state as of the end of the history, not an intermediate one: a file deleted and later recreated exists; a question later answered is answered.
 - Never list finished, abandoned or superseded work as In Progress or as the Next Step.
-- Fit the length to the amount of state worth keeping: a few lines for a short chat, more for long multi-step work. Prefer dense bullet points; drop greetings, filler, step-by-step narration and content the assistant can find again.
+- Fit the length to the amount of state worth keeping: a few lines for a short chat, more for long multi-step work. Prefer dense bullet points; drop greetings, filler, step-by-step narration and raw tool output whose relevant parts are already recorded.
 - These sections fit tasks of any kind, not only coding: research, writing, planning, analysis or conversation. For writing, keep the agreed outline, style and completed parts; for research, keep sources, findings and open questions.
 - Output only the snapshot, with no preamble, closing remarks or questions.`;
 
