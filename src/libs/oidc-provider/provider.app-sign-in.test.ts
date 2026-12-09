@@ -103,7 +103,7 @@ const browser = () => {
   return { visit };
 };
 
-const authorize = (clientId: string, redirectUri: string) => {
+const authorize = (clientId: string, redirectUri: string, extra: Record<string, string> = {}) => {
   const verifier = randomBytes(32).toString('base64url');
   const query = new URLSearchParams({
     client_id: clientId,
@@ -113,6 +113,7 @@ const authorize = (clientId: string, redirectUri: string) => {
     response_type: 'code',
     scope: 'openid profile',
     state: 'state-1',
+    ...extra,
   });
   return `/oidc/auth?${query}`;
 };
@@ -199,6 +200,15 @@ describe('app sign-in confirmation', () => {
 
     expect(done.location?.startsWith(APP_REDIRECT_URI)).toBe(true);
     expect(new URL(done.location!).searchParams.get('code')).toEqual(expect.any(String));
+  });
+
+  it('answers a silent re-authorization with login_required', async () => {
+    const { visit } = browser();
+    await signInOnce(visit, authorize(APP_CLIENT_ID, APP_REDIRECT_URI));
+
+    const silent = await visit(authorize(APP_CLIENT_ID, APP_REDIRECT_URI, { prompt: 'none' }));
+
+    expect(new URL(silent.location!).searchParams.get('error')).toBe('login_required');
   });
 
   it('asks a native app to confirm the account before its own consent step', async () => {
