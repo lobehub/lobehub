@@ -6,7 +6,7 @@
   },
   "dialect": "postgresql",
   "enums": {},
-  "id": "85b64e5d-fdfe-4316-9ee1-d0295ad7745c",
+  "id": "9cc4b1f1-d988-44da-8723-d671803a08eb",
   "policies": {},
   "prevId": "6a116abc-0c63-4dd5-a225-3315bf3162aa",
   "roles": {},
@@ -16371,14 +16371,6 @@
         "channel_members_config_owner_check": {
           "name": "channel_members_config_owner_check",
           "value": "\"channel_members\".\"config\" IS NULL OR \"channel_members\".\"actor_type\" <> 'user'"
-        },
-        "channel_members_remark_owner_check": {
-          "name": "channel_members_remark_owner_check",
-          "value": "\"channel_members\".\"remark\" IS NULL OR \"channel_members\".\"actor_type\" = 'user'"
-        },
-        "channel_members_nickname_owner_check": {
-          "name": "channel_members_nickname_owner_check",
-          "value": "\"channel_members\".\"nickname\" IS NULL OR \"channel_members\".\"actor_type\" = 'user'"
         }
       },
       "isRLSEnabled": false

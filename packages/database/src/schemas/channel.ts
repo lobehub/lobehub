@@ -293,15 +293,6 @@ export const channelMembers = pgTable(
       'channel_members_config_owner_check',
       sql`${t.config} IS NULL OR ${t.actorType} <> 'user'`,
     ),
-    // A person's own name for the conversation and their name in it; Agents go by `name`.
-    check(
-      'channel_members_remark_owner_check',
-      sql`${t.remark} IS NULL OR ${t.actorType} = 'user'`,
-    ),
-    check(
-      'channel_members_nickname_owner_check',
-      sql`${t.nickname} IS NULL OR ${t.actorType} = 'user'`,
-    ),
   ],
 );
 
