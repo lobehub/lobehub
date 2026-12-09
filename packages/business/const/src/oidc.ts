@@ -40,6 +40,11 @@ export interface BusinessOidcAppSignIn {
   appName: string;
   /** The app's OIDC clients. */
   clientIds: readonly string[];
+  /**
+   * Absolute URL of the app's square icon. Pages and emails of the app's sign-in flow show it
+   * in place of the product logo; without it they keep the product logo.
+   */
+  logoUrl?: string;
   /** Entry page, `/signin/<name>`: the auth routes serve `/signin/:app`. */
   signInPath: string;
   /** Account creation page, `/signup/<name>`, served by `/signup/:app`. */

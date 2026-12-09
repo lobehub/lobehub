@@ -96,3 +96,18 @@ describe('email templates under custom branding', () => {
     }
   });
 });
+
+describe('verification email for an app with its own sign-in', () => {
+  it("shows the app's name and icon instead of the product brand", () => {
+    const { html, subject } = getVerificationEmailTemplate({
+      app: { logoUrl: 'https://cdn.example.com/app-icon.png', name: 'Example App' },
+      expiresInSeconds: 3600,
+      url: 'https://example.com/verify-email',
+    });
+
+    expect(subject).toBe('Verify Your Email - Example App');
+    expect(html).toContain('<img src="https://cdn.example.com/app-icon.png"');
+    expect(html).toContain('Thanks for creating an account with Example App.');
+    expect(html).not.toContain('🤯');
+  });
+});

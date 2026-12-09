@@ -4,6 +4,8 @@ import {
   APP_SIGN_IN_PAGE_PATHS,
   findAppSignIn,
   findAppSignInForAuthorization,
+  findAppSignInForAuthPage,
+  findAppSignInForEmailLink,
   findAppSignInPage,
   resolveSignInPath,
 } from './oidcAppSignIn';
@@ -53,6 +55,55 @@ describe('findAppSignInPage', () => {
     expect(findAppSignInPage('/signin/example')).toEqual({ app: EXAMPLE_APP, page: 'signIn' });
     expect(findAppSignInPage('/signup/example')).toEqual({ app: EXAMPLE_APP, page: 'signUp' });
     expect(findAppSignInPage('/signin')).toBeUndefined();
+  });
+});
+
+describe('findAppSignInForAuthPage', () => {
+  const exampleAuth = encodeURIComponent('/oidc/auth?client_id=example-mobile&state=s');
+
+  it('finds the app on its own pages and on auth pages that continue its authorization', () => {
+    expect(findAppSignInForAuthPage('/signin/example', '')).toBe(EXAMPLE_APP);
+    expect(findAppSignInForAuthPage('/signup/example/', '?x=1')).toBe(EXAMPLE_APP);
+    expect(findAppSignInForAuthPage('/signin', `?callbackUrl=${exampleAuth}`)).toBe(EXAMPLE_APP);
+    expect(
+      findAppSignInForAuthPage('/verify-email', `?email=a%40b.c&callbackUrl=${exampleAuth}`),
+    ).toBe(EXAMPLE_APP);
+  });
+
+  it("finds nothing on LobeHub's own flow", () => {
+    expect(findAppSignInForAuthPage('/signin', '')).toBeUndefined();
+    expect(findAppSignInForAuthPage('/verify-email', '?callbackUrl=%2Fchat')).toBeUndefined();
+    expect(
+      findAppSignInForAuthPage(
+        '/signin',
+        `?callbackUrl=${encodeURIComponent('/oidc/auth?client_id=lobehub-desktop')}`,
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe('findAppSignInForEmailLink', () => {
+  it("reads the authorization from Better Auth's callbackURL", () => {
+    const callbackURL = encodeURIComponent(
+      'https://lobehub.com/oidc/auth?client_id=example-desktop',
+    );
+    expect(
+      findAppSignInForEmailLink(
+        `https://lobehub.com/api/auth/verify-email?token=t&callbackURL=${callbackURL}`,
+      ),
+    ).toBe(EXAMPLE_APP);
+  });
+
+  it('finds nothing for other links and invalid input', () => {
+    expect(
+      findAppSignInForEmailLink(
+        'https://lobehub.com/api/auth/verify-email?token=t&callbackURL=%2Fchat',
+      ),
+    ).toBeUndefined();
+    expect(
+      findAppSignInForEmailLink('https://lobehub.com/api/auth/verify-email?token=t'),
+    ).toBeUndefined();
+    expect(findAppSignInForEmailLink('not a url')).toBeUndefined();
   });
 });
 
