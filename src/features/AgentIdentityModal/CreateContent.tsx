@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import { ConnectAgentContent } from '@/features/ConnectAgent';
 import CreateVisibilityField, { useCreateVisibility } from '@/features/CreateVisibilityField';
 import { useGlobalStore } from '@/store/global';
@@ -272,7 +273,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
                   boundDevice.isCloud && styles.boundDeviceIconCloud,
                 )}
               >
-                <Icon icon={boundDevice.isCloud ? CloudIcon : ServerIcon} size={16} />
+                <Icon icon={boundDevice.isCloud ? CloudIcon : ServerIcon} size={ICON_SIZE.md} />
               </span>
               <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                 <Text
@@ -320,7 +321,7 @@ const CreateAgentIdentityContent = memo<CreateAgentIdentityContentProps>(
               </Flexbox>
               <Icon
                 icon={ChevronRightIcon}
-                size={16}
+                size={ICON_SIZE.md}
                 {...stylex.props(styles.runtimeEntryChevron)}
               />
             </button>

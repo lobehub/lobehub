@@ -42,6 +42,7 @@ import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
+import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
@@ -187,9 +188,8 @@ export const createServerContextFactProviders = ({
     },
 
     getAgentDefinition: async (agentId) => {
-      const config = (await new AgentModel(db, userId, ctx.workspaceId).getAgentConfigById(
-        agentId,
-      )) as Record<string, any> | null;
+      const row = await new AgentModel(db, userId, ctx.workspaceId).getAgentConfigById(agentId);
+      const config = (row && (await applyPlatformAgentOverlay(row))) as Record<string, any> | null;
       if (!config) return null;
       return {
         ...config,

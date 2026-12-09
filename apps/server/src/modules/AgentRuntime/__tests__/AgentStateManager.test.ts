@@ -2,13 +2,18 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 
-import { AgentStateManager, resetSlimAgentStateCache } from '../AgentStateManager';
+import {
+  AgentStateManager,
+  resetSlimAgentStateCache,
+  resetStatePartCache,
+} from '../AgentStateManager';
 
 // Mock Redis client. Hoisted so individual tests can assert on the exact
 // payloads handed to `setex` / `lpush`.
 const { redisMock, pipelineMock } = vi.hoisted(() => {
   const pipelineMock = {
-    exec: vi.fn(),
+    // Every queued command succeeded; these saves store no parts, so the replies are not read.
+    exec: vi.fn(async () => []),
     expire: vi.fn(),
     hmset: vi.fn(),
     lpush: vi.fn(),
@@ -23,8 +28,10 @@ const { redisMock, pipelineMock } = vi.hoisted(() => {
     get: vi.fn(),
     hget: vi.fn(),
     hgetall: vi.fn(),
+    hmget: vi.fn(),
     hmset: vi.fn(),
     keys: vi.fn(),
+    mget: vi.fn(),
     multi: vi.fn(() => pipelineMock),
     quit: vi.fn(),
     set: vi.fn(),
@@ -41,6 +48,12 @@ vi.mock('@/server/featureFlags', () => ({
   getServerFeatureFlagsStateFromRuntimeConfig: vi.fn(),
 }));
 
+/** An `hmget` mock answering from a stored hash. */
+const hmgetFrom =
+  (hash: Record<string, string | undefined>) =>
+  async (_key: string, ...fields: string[]) =>
+    fields.map((field) => hash[field] ?? null);
+
 const mockSlimFlag = (enabled: boolean) =>
   vi
     .mocked(getServerFeatureFlagsStateFromRuntimeConfig)
@@ -52,6 +65,7 @@ describe('AgentStateManager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetSlimAgentStateCache();
+    resetStatePartCache();
     mockSlimFlag(false);
     stateManager = new AgentStateManager();
   });
@@ -60,7 +74,6 @@ describe('AgentStateManager', () => {
     it('should create operation metadata successfully', async () => {
       const operationId = 'test-operation-id';
       const data = {
-        agentConfig: { test: true },
         modelRuntimeConfig: { model: 'gpt-4' },
         userId: 'user-123',
       };
@@ -76,11 +89,13 @@ describe('AgentStateManager', () => {
       const stored = redisMock.hmset.mock.calls.at(-1)?.[1] as Record<string, string>;
       expect(stored.acceptsMemberRuntimeEnd).toBe('true');
 
-      redisMock.hgetall.mockResolvedValueOnce(stored);
+      redisMock.hmget.mockImplementationOnce(hmgetFrom(stored));
       const meta = await stateManager.getOperationMetadata('op-supervisor');
       expect(meta?.acceptsMemberRuntimeEnd).toBe(true);
 
-      redisMock.hgetall.mockResolvedValueOnce({ ...stored, acceptsMemberRuntimeEnd: undefined });
+      redisMock.hmget.mockImplementationOnce(
+        hmgetFrom({ ...stored, acceptsMemberRuntimeEnd: undefined }),
+      );
       expect((await stateManager.getOperationMetadata('op-old'))?.acceptsMemberRuntimeEnd).toBe(
         undefined,
       );

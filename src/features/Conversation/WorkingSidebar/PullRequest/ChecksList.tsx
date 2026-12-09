@@ -46,7 +46,7 @@ const ChecksList = memo<ChecksListProps>(({ checks }) => {
                   <span>{t('workingPanel.pr.check.optional')}</span>
                 )}
                 {duration && <span {...stylex.props(styles.duration)}>{duration}</span>}
-                {detailsUrl && <Icon icon={ExternalLinkIcon} size={12} />}
+                {detailsUrl && <Icon icon={ExternalLinkIcon} />}
               </>
             }
             onClick={detailsUrl ? () => openTrustedExternalUrl(detailsUrl) : undefined}

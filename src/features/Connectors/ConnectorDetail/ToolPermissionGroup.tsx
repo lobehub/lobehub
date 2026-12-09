@@ -90,7 +90,7 @@ const ToolPermissionGroup = memo<ToolPermissionGroupProps>(
       <div>
         <div className={styles.groupHeader} onClick={() => setExpanded((e) => !e)}>
           <div className={styles.groupLabel}>
-            {expanded ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+            {expanded ? <ChevronDownIcon size="1em" /> : <ChevronRightIcon size="1em" />}
             {label}
             <span className={styles.badge}>{tools.length}</span>
           </div>
@@ -102,9 +102,9 @@ const ToolPermissionGroup = memo<ToolPermissionGroupProps>(
                 style={{ fontSize: 12, height: 26 }}
                 onClick={(e) => e.stopPropagation()}
               >
-                <MoreHorizontalIcon size={12} />
+                <MoreHorizontalIcon size="1em" />
                 {t('connector.permission.custom', 'Custom')}
-                <ChevronDownIcon size={12} />
+                <ChevronDownIcon size="1em" />
               </Button>
             </DropdownMenu>
           )}

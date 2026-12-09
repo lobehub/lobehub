@@ -11,6 +11,7 @@ import { CircleDollarSign, Hash, Zap } from 'lucide-react';
 import { Fragment, type KeyboardEvent, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import RequesterAvatar from '@/features/ChannelRunTopics/RequesterAvatar';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActivityTime } from '@/hooks/useActivityTime';
@@ -128,7 +129,11 @@ const ChannelRunTopicCard = memo<{ agentId: string; topic: ChannelRunTopic }>(
           </Text>
         )}
         <Flexbox horizontal align={'center'} gap={4} title={where}>
-          <Icon className={stylex.props(channelCardStyles.icon).className} icon={Hash} size={12} />
+          <Icon
+            className={stylex.props(channelCardStyles.icon).className}
+            icon={Hash}
+            size={ICON_SIZE.xs}
+          />
           <Text
             ellipsis
             className={stylex.props(channelCardStyles.where).className}
@@ -149,7 +154,7 @@ const ChannelRunTopicCard = memo<{ agentId: string; topic: ChannelRunTopic }>(
               style={NUMBER_STYLE}
               title={`${totalTokens} tokens`}
             >
-              <Icon icon={Zap} size={11} />
+              <Icon icon={Zap} />
               {formatTokenNumber(totalTokens)}
             </Flexbox>
           )}
@@ -161,7 +166,7 @@ const ChannelRunTopicCard = memo<{ agentId: string; topic: ChannelRunTopic }>(
               style={NUMBER_STYLE}
               title={`$${totalCost.toFixed(4)}`}
             >
-              <Icon icon={CircleDollarSign} size={11} />
+              <Icon icon={CircleDollarSign} />
               {formatPrice(totalCost, 2)}
             </Flexbox>
           )}

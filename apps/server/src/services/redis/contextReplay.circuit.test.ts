@@ -12,6 +12,11 @@ const { fakeRedis, tryInitializeRedisWithPrefix } = vi.hoisted(() => {
   const values = new Map<string, string>();
   const fakeRedis = {
     values,
+    eval: vi.fn(async (_script: string, numkeys: number, ...args: (string | number)[]) => {
+      const { runConditionalGetScript } =
+        await import('@/server/modules/Redis/conditionalGet.fake');
+      return runConditionalGetScript(values, numkeys, args);
+    }),
     expire: vi.fn(async () => 1),
     get: vi.fn(async (key: string) => values.get(key) ?? null),
     mget: vi.fn(async (...keys: string[]) => keys.map((key) => values.get(key) ?? null)),
@@ -107,13 +112,17 @@ describe('context replay store circuit', () => {
     await buildStep('a1', [u1]);
 
     // Redis stops answering: every command fails (the provider's command timeout).
+    fakeRedis.eval.mockRejectedValue(new Error('Command timed out'));
     fakeRedis.mget.mockRejectedValue(new Error('Command timed out'));
     fakeRedis.set.mockRejectedValue(new Error('Command timed out'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const first = await buildStep('a2', [u1, a1]);
     expect(first.storeFailed).toBe(true);
-    const commands = fakeRedis.mget.mock.calls.length + fakeRedis.set.mock.calls.length;
+    const commands =
+      fakeRedis.eval.mock.calls.length +
+      fakeRedis.mget.mock.calls.length +
+      fakeRedis.set.mock.calls.length;
     const clients = tryInitializeRedisWithPrefix.mock.calls.length;
 
     const startedAt = performance.now();
@@ -122,7 +131,11 @@ describe('context replay store circuit', () => {
 
     expect(second.storeFailed).toBe(true);
     expect(elapsed).toBeLessThan(50);
-    expect(fakeRedis.mget.mock.calls.length + fakeRedis.set.mock.calls.length).toBe(commands);
+    expect(
+      fakeRedis.eval.mock.calls.length +
+        fakeRedis.mget.mock.calls.length +
+        fakeRedis.set.mock.calls.length,
+    ).toBe(commands);
     expect(tryInitializeRedisWithPrefix.mock.calls.length).toBe(clients);
     warn.mockRestore();
   });

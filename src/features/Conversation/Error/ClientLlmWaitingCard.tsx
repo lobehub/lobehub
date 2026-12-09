@@ -4,6 +4,7 @@ import { MonitorSmartphone } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useProviderName } from '@/hooks/useProviderName';
 import { getLlmExecutorDeclarationFor } from '@/services/llmRelay';
 import { useChatStore } from '@/store/chat';
@@ -89,7 +90,7 @@ const ClientLlmWaitingCard = memo<ClientLlmWaitingCardProps>(({ expiresAt, id, p
 
   return (
     <BaseErrorForm
-      avatar={<Icon icon={MonitorSmartphone} size={24} />}
+      avatar={<Icon icon={MonitorSmartphone} size={ICON_SIZE.xxl} />}
       title={t('clientLlmWait.title', { provider: providerName })}
       action={
         canContinueHere ? (

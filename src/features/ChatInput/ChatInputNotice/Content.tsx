@@ -145,7 +145,7 @@ export const ChatInputNoticeContent = memo(({ notices }: { notices: ChatInputNot
       <Button
         aria-label={summary}
         className={stylex.props(styles.summary).className}
-        icon={<Icon icon={AlertTriangle} size={14} />}
+        icon={<Icon icon={AlertTriangle} />}
         size={'small'}
         variant={'ghost'}
       >

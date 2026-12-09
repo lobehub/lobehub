@@ -73,6 +73,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     display: flex;
     gap: ${cssVar.marginXXS};
     align-items: center;
+
+    font-size: 12px;
   `,
 }));
 
@@ -113,7 +115,7 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
         >
           <Flexbox gap={8}>
             <Flexbox horizontal align="center" gap={8}>
-              <AlertTriangle color={cssVar.colorWarning} size={16} />
+              <AlertTriangle color={cssVar.colorWarning} size="1em" />
               <Text as={'h5'} style={{ margin: 0 }}>
                 {t('mcpInstall.dependenciesRequired')}
               </Text>
@@ -152,14 +154,14 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
                     <div className={styles.statusIcon}>
                       {dep.meetRequirement ? (
                         <>
-                          <CheckCircle color={cssVar.colorSuccess} size={14} />
+                          <CheckCircle color={cssVar.colorSuccess} size="1em" />
                           <Text style={{ fontSize: 12 }} type="success">
                             {t('mcpInstall.dependencyStatus.installed')}
                           </Text>
                         </>
                       ) : (
                         <>
-                          <AlertTriangle color={cssVar.colorWarning} size={14} />
+                          <AlertTriangle color={cssVar.colorWarning} size="1em" />
                           <Text style={{ fontSize: 12 }} type="warning">
                             {t('mcpInstall.dependencyStatus.notInstalled')}
                           </Text>
@@ -173,7 +175,7 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
                       {dep.installInstructions.current && (
                         <Flexbox gap={4}>
                           <Text strong style={{ fontSize: 12 }}>
-                            <Terminal size={12} style={{ marginRight: 4 }} />
+                            <Terminal size="1em" style={{ marginRight: 4 }} />
                             {t('mcpInstall.installMethods.recommended')}
                           </Text>
                           <Snippet language={'bash'}>{dep.installInstructions.current}</Snippet>
@@ -183,7 +185,7 @@ const MCPDependenciesGuide = memo<MCPDependenciesGuideProps>(
                       {dep.installInstructions.manual && (
                         <Flexbox gap={4}>
                           <Text strong style={{ fontSize: 12 }}>
-                            <ExternalLink size={12} style={{ marginRight: 4 }} />
+                            <ExternalLink size="1em" style={{ marginRight: 4 }} />
                             {t('mcpInstall.installMethods.manual')}
                           </Text>
                           <Markdown style={{ fontSize: 12 }}>

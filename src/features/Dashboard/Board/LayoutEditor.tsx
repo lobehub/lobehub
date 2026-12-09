@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { DashboardBoardItem } from '@/services/dashboard';
 import { dashboardSelectors, useDashboardStore } from '@/store/dashboard';
 import { useUserStore } from '@/store/user';
@@ -116,7 +117,7 @@ const ResizeHandle = ({ layout, onResize }: ResizeHandleProps) => {
       onKeyDown={handleKeyDown}
       onPointerDown={handlePointerDown}
     >
-      <Icon icon={MoveDiagonal2Icon} size={14} />
+      <Icon icon={MoveDiagonal2Icon} size={ICON_SIZE.sm} />
     </button>
   );
 };
@@ -157,7 +158,7 @@ const EditableCell = memo<EditableCellProps>(({ entry, layout, onResize, editabl
             {...listeners}
             aria-label={t('layout.drag')}
           >
-            <Icon icon={GripVerticalIcon} size={14} />
+            <Icon icon={GripVerticalIcon} size={ICON_SIZE.sm} />
           </span>
         }
         title={

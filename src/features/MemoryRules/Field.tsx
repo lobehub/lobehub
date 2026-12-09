@@ -75,7 +75,7 @@ const Field = ({ editable, label, muted, onSave, placeholder, value }: FieldProp
               setEditing(true);
             }}
           >
-            <Icon icon={PencilIcon} size={12} />
+            <Icon icon={PencilIcon} />
             {t('rules.field.edit')}
           </span>
         )}

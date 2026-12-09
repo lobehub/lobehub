@@ -265,7 +265,7 @@ const NorthStarDetail = memo<{ goalId: string; metricKey: string }>(({ goalId, m
                       {row.tasks.slice(0, TASKS_PER_ROW).map((task) => (
                         <Button
                           className={styles.task}
-                          icon={<Icon icon={ListChecks} size={12} />}
+                          icon={<Icon icon={ListChecks} />}
                           key={task.id}
                           size={'small'}
                           title={task.title}

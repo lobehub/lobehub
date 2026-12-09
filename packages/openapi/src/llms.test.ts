@@ -275,15 +275,18 @@ describe('GET /api/v1/llms.txt and /api/v1/llms-full.txt', () => {
     process.env.KEY_VAULTS_SECRET ??= 'openapi-llms-test';
     process.env.CLOUD_DATABASE_URL ??= 'postgresql://mock:mock@localhost:5432/mock';
     process.env.QSTASH_TOKEN ??= 'mock-qstash-token';
+    process.env.APP_URL = 'https://app.example.com';
     ({ honoApp: app } = await import('./app'));
   }, 120_000);
 
   it('serves the index without authentication, built from the live routes', async () => {
-    const response = await app.request('http://app.example.com/api/v1/llms.txt');
+    // A standalone server behind a proxy sees its bind address; the links still use APP_URL.
+    const response = await app.request('http://0.0.0.0:3210/api/v1/llms.txt');
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/plain');
     const text = await response.text();
-    expect(text).toContain('http://app.example.com/api/v1/openapi.json');
+    expect(text).toContain('https://app.example.com/api/v1/openapi.json');
+    expect(text).not.toContain('0.0.0.0');
     expect(text).toContain('- `POST /api/v1/text/generations`: Generate text (`text.generate`;');
   });
 

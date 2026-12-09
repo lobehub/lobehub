@@ -1,9 +1,11 @@
-import { createHash } from 'node:crypto';
-
 import type { ContextReplaySnapshot } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RedisKeys } from '@/server/modules/Redis';
+import {
+  runConditionalGetScript,
+  scriptRejection,
+} from '@/server/modules/Redis/conditionalGet.fake';
 
 import { CONTEXT_REPLAY_TTL_SECONDS } from './contextReplay';
 import type { redisService as RedisService } from './index';
@@ -25,20 +27,9 @@ const createFakeRedis = () => {
     ttls,
     values,
     expire,
-    /** Runs the verified-renewal script: renew a key only while its SHA-1 matches. */
-    eval: vi.fn(async (_script: string, count: number, ...args: (string | number)[]) => {
-      const keys = args.slice(0, count) as string[];
-      const [seconds, ...hashes] = args.slice(count);
-      return Promise.all(
-        keys.map(async (key, index) => {
-          const value = values.get(key);
-          if (value === undefined) return 0;
-          if (createHash('sha1').update(value).digest('hex') !== hashes[index]) return -1;
-          await expire(key, Number(seconds));
-          return 1;
-        }),
-      );
-    }),
+    eval: vi.fn(async (_script: string, count: number, ...args: (string | number)[]) =>
+      runConditionalGetScript(values, count, args, expire),
+    ),
     get: vi.fn(async (key: string) => values.get(key) ?? null),
     mget: vi.fn(async (...keys: string[]) => keys.map((key) => values.get(key) ?? null)),
     pipeline: () => {
@@ -87,7 +78,16 @@ describe('redisService.contextReplay', () => {
       RedisKeys.contextReplay.snapshot(userId, value.invocationId),
       JSON.stringify({ ...value, createdBy: userId }),
     );
-  const mgetKeys = () => redis.mget.mock.calls.flat();
+  /** Keys each read sent to Redis without a known hash: the downloads. */
+  const downloadedKeys = () =>
+    redis.eval.mock.calls.flatMap(([, count, ...args]) =>
+      args.slice(0, count).filter((_key, index) => args[count + 1 + index] === ''),
+    );
+  /** Makes every Redis read fail: the script and its MGET fallback. */
+  const failReads = () => {
+    redis.eval.mockRejectedValue(new Error('down'));
+    redis.mget.mockRejectedValue(new Error('down'));
+  };
 
   afterEach(() => {
     vi.useRealTimers();
@@ -129,7 +129,7 @@ describe('redisService.contextReplay', () => {
     seed('user-1', snapshot('msg-1', 'earlier turn'));
     await redisService.contextReplay.getMany('user-1', ['msg-1', 'msg-2']);
     await redisService.contextReplay.commit('user-1', snapshot('msg-2', 'this step'));
-    redis.mget.mockClear();
+    redis.eval.mockClear();
 
     const { snapshots } = await redisService.contextReplay.getMany('user-1', [
       'msg-1',
@@ -137,7 +137,7 @@ describe('redisService.contextReplay', () => {
       'msg-3',
     ]);
 
-    expect(mgetKeys()).toEqual([RedisKeys.contextReplay.snapshot('user-1', 'msg-3')]);
+    expect(downloadedKeys()).toEqual([RedisKeys.contextReplay.snapshot('user-1', 'msg-3')]);
     expect(Object.keys(snapshots)).toEqual(['msg-1', 'msg-2']);
     expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('earlier turn');
   });
@@ -153,9 +153,9 @@ describe('redisService.contextReplay', () => {
     expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
   });
 
-  it('caches a download only after its renewal confirms the key', async () => {
+  it('caches a download only once Redis confirmed its renewal', async () => {
     seed('user-1', snapshot('msg-1', 'kept'));
-    redis.eval.mockRejectedValueOnce(new Error('x'));
+    redis.eval.mockRejectedValueOnce(scriptRejection());
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await redisService.contextReplay.getMany('user-1', ['msg-1']);
@@ -164,7 +164,7 @@ describe('redisService.contextReplay', () => {
     await redisService.contextReplay.getMany('user-1', ['msg-1']);
     await redisService.contextReplay.getMany('user-1', ['msg-1']);
 
-    expect(redis.mget).toHaveBeenCalledTimes(2);
+    expect(redis.eval).toHaveBeenCalledTimes(2);
   });
 
   it('stops serving a cached snapshot whose key Redis no longer holds', async () => {
@@ -191,7 +191,7 @@ describe('redisService.contextReplay', () => {
   it('returns a fallback commit when Redis is back but the read still fails', async () => {
     getRedisServiceClient.mockResolvedValueOnce(null);
     await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'local fallback'));
-    redis.mget.mockRejectedValue(new Error('down'));
+    failReads();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const read = await redisService.contextReplay.getMany('user-1', ['msg-1']);
@@ -205,9 +205,9 @@ describe('redisService.contextReplay', () => {
     vi.useFakeTimers();
     await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'kept'));
     vi.advanceTimersByTime(10 * 60 * 1000);
-    redis.mget.mockImplementationOnce(async (...keys: string[]) => {
+    redis.eval.mockImplementationOnce(async (_script, count, ...args) => {
       await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'retry'));
-      return keys.map(() => null);
+      return runConditionalGetScript(redis.values, count, args, redis.expire);
     });
 
     const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1', 'msg-2']);
@@ -241,18 +241,28 @@ describe('redisService.contextReplay', () => {
     expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
   });
 
-  it('stops serving a cached snapshot whose key Redis evicted and another worker recreated', async () => {
+  it('reads the replacement of a key Redis evicted and another worker recreated', async () => {
     vi.useFakeTimers();
     await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'evicted'));
     vi.advanceTimersByTime(10 * 60 * 1000);
     redis.values.clear();
     seed('user-1', snapshot('msg-1', 'replacement'));
 
-    const first = await redisService.contextReplay.getMany('user-1', ['msg-1']);
-    const second = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
 
-    expect(first.snapshots).toEqual({});
-    expect(second.snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('replacement');
+  });
+
+  it('confirms an unchanged cached snapshot without downloading it again', async () => {
+    vi.useFakeTimers();
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'kept'));
+    vi.advanceTimersByTime(10 * 60 * 1000);
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(downloadedKeys()).toEqual([]);
+    expect(await redis.eval.mock.results[0].value).toEqual([1]);
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('kept');
   });
 
   it('hands every read its own copy of a cached snapshot', async () => {
@@ -278,7 +288,7 @@ describe('redisService.contextReplay', () => {
     await redisService.contextReplay.getMany('user-1', ['msg-1']);
 
     expect(redis.expire).toHaveBeenCalledTimes(1);
-    expect(redis.mget).not.toHaveBeenCalled();
+    expect(redis.eval).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to process memory that expires when Redis is unavailable', async () => {
@@ -303,9 +313,12 @@ describe('redisService.contextReplay', () => {
   });
   it('retries a failed read once before falling back to process memory', async () => {
     seed('user-1', snapshot('msg-retry', 'committed'));
-    redis.mget.mockRejectedValueOnce(new Error('connection reset'));
+    redis.eval.mockRejectedValueOnce(new Error('connection reset'));
 
     const read = await redisService.contextReplay.getMany('user-1', ['msg-retry']);
+
+    // A transport failure is retried as a whole, not followed by an MGET on the same outage.
+    expect(redis.mget).not.toHaveBeenCalled();
 
     expect(read.storeFailed).toBe(false);
     expect(read.snapshots['msg-retry']).toEqual({
@@ -315,7 +328,7 @@ describe('redisService.contextReplay', () => {
   });
 
   it('reports a read that fell back to process memory', async () => {
-    redis.mget.mockRejectedValue(new Error('down'));
+    failReads();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const read = await redisService.contextReplay.getMany('user-1', ['msg-down']);
@@ -327,7 +340,7 @@ describe('redisService.contextReplay', () => {
 
   it('keeps cached snapshots but reports the failure when the rest cannot be downloaded', async () => {
     await redisService.contextReplay.commit('user-1', snapshot('msg-cached', 'cached'));
-    redis.mget.mockRejectedValue(new Error('down'));
+    failReads();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const read = await redisService.contextReplay.getMany('user-1', ['msg-cached', 'msg-new']);
@@ -344,6 +357,69 @@ describe('redisService.contextReplay', () => {
     const read = await redisService.contextReplay.getMany('user-1', ['msg-unreachable']);
 
     expect(read).toEqual({ snapshots: {}, storeFailed: true });
+  });
+
+  it('serves the snapshot Redis kept over an outage copy during a later outage', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redis.set.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'outage copy'));
+    // Redis is back and holds another instance's snapshot, which this process now confirms.
+    seed('user-1', snapshot('msg-1', 'kept'));
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    failReads();
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(snapshots['msg-1'].changes[0].messages[0].content).toBe('kept');
+    warn.mockRestore();
+  });
+
+  it('drops an outage copy once a commit finds the snapshot another worker kept', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redis.set.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'outage copy'));
+    seed('user-1', snapshot('msg-1', 'kept'));
+
+    const committed = await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'retry'));
+    failReads();
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(committed.changes[0].messages[0].content).toBe('kept');
+    expect(snapshots['msg-1']).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('drops an outage copy once a read finds the key in Redis', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redis.set.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'outage copy'));
+    seed('user-1', snapshot('msg-1', 'kept'));
+    await redisService.contextReplay.getMany('user-1', ['msg-1']);
+    // A larger snapshot evicts the confirmed copy from process memory; Redis then goes down.
+    seed('user-1', snapshot('msg-big', 'x'.repeat(33 * 1024 * 1024)));
+    await redisService.contextReplay.getMany('user-1', ['msg-big']);
+    failReads();
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(snapshots['msg-1']).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('drops an outage copy once a commit writes the key to Redis', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    redis.set.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'outage copy'));
+    await redisService.contextReplay.commit('user-1', snapshot('msg-1', 'written'));
+    // A larger snapshot evicts the written copy from process memory; Redis then goes down.
+    seed('user-1', snapshot('msg-big', 'x'.repeat(33 * 1024 * 1024)));
+    await redisService.contextReplay.getMany('user-1', ['msg-big']);
+    failReads();
+
+    const { snapshots } = await redisService.contextReplay.getMany('user-1', ['msg-1']);
+
+    expect(snapshots['msg-1']).toBeUndefined();
+    warn.mockRestore();
   });
 
   it('retries a failed commit once so other instances can read it', async () => {

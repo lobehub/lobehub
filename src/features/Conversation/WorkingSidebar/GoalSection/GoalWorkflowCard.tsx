@@ -117,6 +117,7 @@ const styles = stylex.create({
   row: {
     cursor: 'pointer',
     gap: sidebarRow.gap,
+    fontSize: sidebarRow.textFontSize,
     minHeight: sidebarRow.height,
     paddingInline: sidebarRow.paddingInline,
     borderRadius: sidebarRow.radius,
@@ -188,7 +189,6 @@ const WorkflowRow = memo<{ onOpen: () => void; row: GoalWorkflowRow }>(({ row, o
       <span {...stylex.props(styles.rowTitle)}>{row.title}</span>
       <Icon
         icon={visual.icon}
-        size={14}
         spin={'spin' in visual && visual.spin}
         style={{ color: visual.color, flexShrink: 0 }}
       />
@@ -300,7 +300,7 @@ const GoalWorkflowCard = memo<{
                 }}
               >
                 {t('workingPanel.goal.decision', { count: goal.pendingDecisions })}
-                <ArrowUpRight size={13} />
+                <ArrowUpRight size="1em" />
               </Flexbox>
             )}
 
@@ -324,7 +324,7 @@ const GoalWorkflowCard = memo<{
                   }}
                 >
                   {t('workingPanel.goal.more', { count: hiddenCount })}
-                  <ChevronDown size={13} />
+                  <ChevronDown size="1em" />
                 </Flexbox>
               ) : (
                 rowsExpanded &&

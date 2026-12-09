@@ -27,9 +27,10 @@ export const MAX_COMPRESSED_GROUP_MEMBERS = 300;
  * `extractActivatedToolIdsFromMessages` in `@lobechat/agent-runtime`): the
  * activation APIs of these identifiers only — their command / script /
  * resource calls carry no restored state and can be large. Literal copies —
- * the tool packages are not database dependencies.
+ * the tool packages are not database dependencies. The skills tool is listed
+ * under its current id and the `lobe-skills` it was persisted as before.
  */
-const STATE_BEARING_TOOL_IDENTIFIERS = new Set(['lobe-activator', 'lobe-skills']);
+const STATE_BEARING_TOOL_IDENTIFIERS = new Set(['lobe-activator', 'builtin-skills', 'lobe-skills']);
 const STATE_BEARING_API_NAMES = new Set(['activateSkill', 'activateTools']);
 
 interface ToolSelectionProjection extends Omit<CompressedToolSelection, 'selectedToolIds'> {

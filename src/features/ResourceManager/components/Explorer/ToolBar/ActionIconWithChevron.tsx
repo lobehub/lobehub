@@ -4,6 +4,8 @@ import { ChevronDownIcon } from 'lucide-react';
 import { type ComponentProps } from 'react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 interface ActionIconWithChevronProps extends ComponentProps<typeof Button> {
   icon: LucideIcon;
 }
@@ -20,8 +22,8 @@ const ActionIconWithChevron = memo<ActionIconWithChevronProps>(
         variant={'ghost'}
       >
         <Flexbox horizontal align={'center'} gap={4}>
-          <Icon color={cssVar.colorIcon} icon={icon} size={18} />
-          <Icon color={cssVar.colorIcon} icon={ChevronDownIcon} size={14} />
+          <Icon color={cssVar.colorIcon} icon={icon} size={ICON_SIZE.lg} />
+          <Icon color={cssVar.colorIcon} icon={ChevronDownIcon} size={ICON_SIZE.sm} />
         </Flexbox>
       </Button>
     );

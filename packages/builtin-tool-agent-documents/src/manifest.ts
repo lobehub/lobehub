@@ -28,7 +28,7 @@ export const AgentDocumentsManifest: BuiltinToolManifest = {
           hintIsSkill: {
             default: false,
             description:
-              'Set true only when the document captures reusable procedural knowledge or durable agent behavior.',
+              'Set true only when the document captures reusable procedural knowledge or durable agent behavior. When the user explicitly asks for a skill, use createSkill of the Skills tool instead of this document.',
             type: 'boolean',
           },
           parentId: {

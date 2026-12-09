@@ -67,7 +67,7 @@ const ScheduleChip = memo<ScheduleChipProps>(({ disabled, onChange, value }) => 
         title={`${summary} · ${timezoneName}`}
         variant={'borderless'}
       >
-        <Icon color={cssVar.colorTextDescription} icon={ClockIcon} size={14} />
+        <Icon color={cssVar.colorTextDescription} icon={ClockIcon} />
         <Text fontSize={12}>{summary}</Text>
       </Block>
     </Popover>

@@ -114,7 +114,6 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
     operationId: string,
     data: {
       acceptsMemberRuntimeEnd?: boolean;
-      agentConfig?: any;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
       streamOwnerUserId?: string;
@@ -124,7 +123,6 @@ export class InMemoryAgentStateManager implements IAgentStateManager {
   ): Promise<void> {
     const metadata: AgentOperationMetadata = {
       acceptsMemberRuntimeEnd: data.acceptsMemberRuntimeEnd,
-      agentConfig: data.agentConfig,
       createdAt: new Date().toISOString(),
       lastActiveAt: new Date().toISOString(),
       mirrorToOperationId: data.mirrorToOperationId,

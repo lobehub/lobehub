@@ -7,6 +7,7 @@ import { CheckIcon, ChevronDownIcon, FolderPlusIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
 import { formatLockedControlTooltip } from '@/features/ChatInput/utils/lockedControlTooltip';
 import { openAddWorkingDirModal } from '@/features/WorkingDirectory';
@@ -165,14 +166,16 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
                     </Flexbox>
                     <div className={styles.rowDesc}>{path}</div>
                   </Flexbox>
-                  {isActive && <Icon className={styles.check} icon={CheckIcon} size={14} />}
+                  {isActive && (
+                    <Icon className={styles.check} icon={CheckIcon} size={ICON_SIZE.xs} />
+                  )}
                 </TaskPickerOption>
               );
             })
           )}
         </div>
         <TaskPickerOption disabled={disabled} onSelect={() => handleAdd()}>
-          <Icon className={styles.icon} icon={FolderPlusIcon} size={16} />
+          <Icon className={styles.icon} icon={FolderPlusIcon} size={ICON_SIZE.xs} />
           <div className={styles.rowTitle}>{t('workingDirectory.addFolder', { ns: 'device' })}</div>
         </TaskPickerOption>
       </Flexbox>
@@ -199,7 +202,7 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
             width: 16,
           }}
         >
-          <DirIcon repoType={current?.repoType} size={14} />
+          <DirIcon repoType={current?.repoType} size={ICON_SIZE.sm} />
         </span>
         <Text ellipsis style={{ flex: 1, fontSize: 'inherit', minWidth: 0 }} weight={500}>
           {chipLabel}
@@ -207,11 +210,11 @@ const TaskWorkingDirectoryChip = memo<TaskWorkingDirectoryChipProps>(
       </Block>
     ) : (
       <div className={cx(styles.directoryTrigger, disabled && styles.triggerDisabled)}>
-        <DirIcon repoType={current?.repoType} size={14} />
+        <DirIcon repoType={current?.repoType} size={ICON_SIZE.xs} />
         <Text ellipsis className={styles.chipLabel} fontSize={12}>
           {chipLabel}
         </Text>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} size={ICON_SIZE.xs} />
       </div>
     );
 

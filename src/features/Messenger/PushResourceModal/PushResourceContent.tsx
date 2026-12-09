@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
 import InlineErrorText from '@/components/InlineErrorText';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { messengerActions, messengerSelectors, useMessengerStore } from '@/store/messenger';
 import { formatSize } from '@/utils/format';
 
@@ -197,7 +198,7 @@ export const PushResourceContent = memo<PushResourceModalProps>(
               which left nothing saying it applied to THIS file. */}
           <Block padding={0} variant="outlined">
             <Flexbox horizontal align="center" gap={12} padding={12}>
-              <FileIcon fileName={file.name} fileType={file.fileType} size={32} />
+              <FileIcon fileName={file.name} fileType={file.fileType} size={ICON_DISPLAY_SIZE.sm} />
               <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                 <Text ellipsis strong>
                   {file.name}

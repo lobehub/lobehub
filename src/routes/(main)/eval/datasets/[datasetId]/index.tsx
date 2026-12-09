@@ -16,6 +16,7 @@ import { useParams } from 'react-router';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DatasetConnections } from '@/features/AgentEval/ConnectorBindings/DatasetConnections';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
@@ -245,7 +246,7 @@ const DatasetDetail = memo(() => {
               className={styles.backLink}
               to={benchmarkId ? `/eval/bench/${benchmarkId}` : '/eval'}
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size="1em" />
               {benchmarkId ? t('dataset.detail.backToBenchmark') : t('dataset.detail.backToEval')}
             </WorkspaceLink>
 
@@ -253,7 +254,7 @@ const DatasetDetail = memo(() => {
             <Flexbox horizontal align="start" justify="space-between">
               <Flexbox horizontal align="start" gap={12}>
                 <div className={styles.header}>
-                  <Database size={20} style={{ color: cssVar.colorPrimary }} />
+                  <Database size={ICON_SIZE.xl} style={{ color: cssVar.colorPrimary }} />
                 </div>
                 <Flexbox gap={4}>
                   <Text as="h4" style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>

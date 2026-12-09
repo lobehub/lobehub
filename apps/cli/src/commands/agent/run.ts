@@ -79,6 +79,10 @@ export function registerAgentRunCommand(agent: Command) {
       collectId,
     )
     .option('--json', 'Output full JSON event stream')
+    .option(
+      '--jsonl',
+      'Stream events as JSON Lines while the run is live: one object per line, the first is `operation_started` with the operation and topic ids',
+    )
     .option('--detach', 'Start the operation and return its IDs without waiting for events')
     .option('-v, --verbose', 'Show detailed tool call info')
     .option('--replay <file>', 'Replay events from a saved JSON file (offline)')
@@ -105,6 +109,7 @@ Exit codes:
         headless?: boolean;
         permissionMode?: string;
         json?: boolean;
+        jsonl?: boolean;
         prompt?: string;
         replay?: string;
         skill?: string[];
@@ -115,6 +120,8 @@ Exit codes:
         verbose?: boolean;
       }) => {
         if (options.verbose) setVerbose(true);
+        // --jsonl is --json delivered live: same quiet stdout, events one per line.
+        if (options.jsonl) options.json = true;
 
         // Replay mode: render from saved JSON file, no network needed
         if (options.replay) {
@@ -276,7 +283,9 @@ Exit codes:
           else log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
           return;
         }
-        if (!options.json) {
+        if (options.jsonl) {
+          console.log(JSON.stringify({ operationId, topicId: r.topicId, type: 'operation_started' }));
+        } else if (!options.json) {
           log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
         }
 
@@ -285,6 +294,7 @@ Exit codes:
           try {
             return await followAgentRun(operationId, {
               json: options.json,
+              jsonl: options.jsonl,
               // A quiet stream is checked against the run status rather than
               // treated as finished or failed — a long tool call can be silent.
               onStall: () => probeRunOutcome(client, operationId, { json: options.json }),

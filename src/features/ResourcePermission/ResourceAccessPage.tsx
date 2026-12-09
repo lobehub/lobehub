@@ -119,7 +119,7 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
         {
           avatar: (
             <span className={styles.rowIcon}>
-              <Icon icon={UsersIcon} size={16} />
+              <Icon icon={UsersIcon} />
             </span>
           ),
           children: (
@@ -154,7 +154,7 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
           left={
             <Breadcrumb
               className={styles.breadcrumb}
-              separator={<Icon icon={ChevronRight} size={14} />}
+              separator={<Icon icon={ChevronRight} />}
               items={[
                 ...(resourceName
                   ? [

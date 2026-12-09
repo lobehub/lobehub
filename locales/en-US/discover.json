@@ -292,6 +292,7 @@
   "marketplaceAgents.featured": "Featured",
   "marketplaceAgents.installed": "Added {{name}} to your agents",
   "marketplaceAgents.noDescription": "No description",
+  "marketplaceAgents.platform.title": "From the platform",
   "marketplaceAgents.skillCount": "{{count}} skills",
   "marketplaceAgents.tabs.all": "All",
   "marketplaceAgents.tabs.public": "Public",

@@ -8,6 +8,8 @@ import { serverDBEnv } from '@/config/db';
 
 import * as schema from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { observePoolErrors } from './poolErrors';
+import { withTransactionRetry } from './transactionRetry';
 
 const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS = 30_000;
 
@@ -64,17 +66,10 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
 
   if (serverDBEnv.DATABASE_DRIVER === 'node') {
     const client = new NodePool({ connectionString, ...poolOptions });
-    // pg.Pool emits 'error' on idle clients when the backend connection drops.
-    // Without a listener Node escalates it to uncaughtException and exits the process.
-    // See: https://node-postgres.com/apis/pool#error
-    client.on('error', (err) => {
-      console.error('[NodePool] idle client error (swallowed to prevent process crash):', {
-        code: (err as NodeJS.ErrnoException).code,
-        message: err.message,
-        stack: err.stack,
-      });
-    });
-    return nodeDrizzle(client, { schema });
+    // Without an 'error' listener a dropped connection becomes an uncaughtException and exits
+    // the process; a checked-out connection that drops is also removed from the pool right away.
+    observePoolErrors(client, 'NodePool');
+    return withTransactionRetry(nodeDrizzle(client, { schema }), 'NodePool');
   }
 
   if (process.env.MIGRATION_DB === '1') {
@@ -83,17 +78,9 @@ If you don't have it, please run \`openssl rand -base64 32\` to create one.
   }
 
   const client = new NeonPool({ connectionString, ...poolOptions });
-  // NeonPool runs over WebSocket; transient drops surface as 'error' on the pool.
-  // Without a listener Node escalates it to uncaughtException — on Vercel this killed
-  // the entire Lambda 1800+ times in 5 minutes (see ).
-  client.on('error', (err: Error) => {
-    console.error('[NeonPool] idle client error (swallowed to prevent process crash):', {
-      code: (err as NodeJS.ErrnoException).code,
-      message: err.message,
-      stack: err.stack,
-    });
-  });
-  return neonDrizzle(client, { schema });
+  // NeonPool runs over WebSocket and ships the same pg-pool port, so the same handling applies.
+  observePoolErrors(client, 'NeonPool');
+  return withTransactionRetry(neonDrizzle(client, { schema }), 'NeonPool');
 };
 
 // Keep the request-time accessor importable without constructing the legacy serverDB singleton.

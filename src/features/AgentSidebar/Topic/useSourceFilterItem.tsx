@@ -14,6 +14,7 @@ import {
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { SIDEBAR_TOPIC_SOURCES, type SidebarTopicSource } from '@/const/topic';
 
 import { useAgentTopicSources } from './hooks/useAgentTopicSources';
@@ -50,8 +51,8 @@ export const useSourceFilterItem = (): (() => DropdownItem) => {
         return {
           // Keep at least one source, so the list never empties by accident.
           disabled: selected && sources.length === 1,
-          extra: selected ? <Icon icon={LucideCheck} size={14} /> : undefined,
-          icon: <Icon icon={SOURCE_ICON[source]} size={14} />,
+          extra: selected ? <Icon icon={LucideCheck} size={ICON_SIZE.sm} /> : undefined,
+          icon: <Icon icon={SOURCE_ICON[source]} size={ICON_SIZE.sm} />,
           key: `source-${source}`,
           label: labelOf(source),
           onClick: () => {

@@ -86,7 +86,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
           {
             id: 't2',
             type: 'function',
-            function: { name: 'lobe-skills____activateSkill', arguments: '{"a":1}' },
+            function: { name: 'builtin-skills____activateSkill', arguments: '{"a":1}' },
           },
         ],
       },
@@ -98,7 +98,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
       type: 'resolve_blocked_tools',
       payload: {
         blockedContent:
-          'Tool call rejected: no available tool is named activateTools, lobe-skills____activateSkill. Copy a name exactly as declared in the tools schema and call it again.',
+          'Tool call rejected: no available tool is named activateTools, builtin-skills____activateSkill. Copy a name exactly as declared in the tools schema and call it again.',
         blockedReason: 'tool_name_unresolved',
         parentMessageId: 'msg-1',
         unresolvedToolNames: true,
@@ -114,7 +114,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
             apiName: 'activateSkill',
             arguments: '{"a":1}',
             id: 't2',
-            identifier: 'lobe-skills',
+            identifier: 'builtin-skills',
             type: 'builtin',
           },
         ],
@@ -124,7 +124,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
 
   it('should keep retrying while the consecutive rounds are under the limit', async () => {
     const result = await createAgent().runner(
-      unresolvedContext('lobe-skills____executeCode'),
+      unresolvedContext('builtin-skills____executeCode'),
       createMockState({ unresolvedToolFeedbackRounds: 1 }),
     );
 
@@ -136,7 +136,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
   // that had already produced work.
   it('should finish as done, not throw, once consecutive rejections hit the limit', async () => {
     const result = await createAgent().runner(
-      unresolvedContext('lobe-skills____executeCode'),
+      unresolvedContext('builtin-skills____executeCode'),
       createMockState({ unresolvedToolFeedbackRounds: 2 }),
     );
 
@@ -145,7 +145,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
         type: 'resolve_blocked_tools',
         payload: {
           blockedContent:
-            'Tool call rejected: no available tool is named lobe-skills____executeCode. Copy a name exactly as declared in the tools schema and call it again.' +
+            'Tool call rejected: no available tool is named builtin-skills____executeCode. Copy a name exactly as declared in the tools schema and call it again.' +
             '\n\n' +
             'Stopped after 3 consecutive replies called tools that do not exist.',
           blockedReason: 'tool_name_unresolved',
@@ -157,7 +157,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
               apiName: 'executeCode',
               arguments: '{}',
               id: 't1',
-              identifier: 'lobe-skills',
+              identifier: 'builtin-skills',
               type: 'builtin',
             },
           ],
@@ -167,7 +167,7 @@ describe('GeneralChatAgent unresolvable tool names (llm_result phase)', () => {
         type: 'finish',
         reason: 'tool_name_unresolved',
         reasonDetail:
-          'LLM returned 1 unresolvable tool_calls after 2 consecutive rejected rounds: lobe-skills____executeCode',
+          'LLM returned 1 unresolvable tool_calls after 2 consecutive rejected rounds: builtin-skills____executeCode',
       },
     ]);
   });

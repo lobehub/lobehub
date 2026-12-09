@@ -206,7 +206,7 @@ const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
       />
       {finalized ? (
         <span {...stylex.props(styles.chip, styles.finalized)}>
-          <LockIcon size={13} strokeWidth={2} />
+          <LockIcon size="1em" strokeWidth={2} />
           {t('artboard.header.finalized')}
         </span>
       ) : (

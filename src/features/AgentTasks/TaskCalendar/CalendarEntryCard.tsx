@@ -57,6 +57,7 @@ const styles = stylex.create({
   head: {
     alignItems: 'center',
     display: 'flex',
+    fontSize: 12,
     gap: 4,
     minWidth: 0,
   },
@@ -199,7 +200,7 @@ export const CalendarEntryCard = memo<CalendarEntryCardProps>(({ cadence, entry,
         onClick={handleClick}
       >
         <span {...stylex.props(styles.head)}>
-          <Icon color={visual.color} icon={visual.icon} size={12} spin={status === 'running'} />
+          <Icon color={visual.color} icon={visual.icon} spin={status === 'running'} />
           <span {...stylex.props(styles.time)}>{time}</span>
           <span {...stylex.props(styles.name, notable && styles.nameNotable)}>{name}</span>
         </span>
@@ -246,7 +247,7 @@ export const CalendarGroupRow = memo<CalendarGroupRowProps>(({ row, routeScope }
         onClick={() => openTask(row.task)}
       >
         <span {...stylex.props(styles.head)}>
-          <Icon color={visual.color} icon={visual.icon} size={12} spin={row.status === 'running'} />
+          <Icon color={visual.color} icon={visual.icon} spin={row.status === 'running'} />
           <span {...stylex.props(styles.name, styles.nameFrequent)}>{name}</span>
           <span {...stylex.props(styles.count, row.failed > 0 && styles.countFailed)}>
             {row.failed > 0 ? `${row.failed}/${count}` : `×${count}`}

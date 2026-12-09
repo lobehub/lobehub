@@ -5,6 +5,7 @@ import { RefreshCwIcon, SquareTerminalIcon, TriangleAlertIcon } from 'lucide-rea
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { isDesktop } from '@/const/version';
 import {
   OverviewRow,
@@ -58,10 +59,10 @@ function ActivityRow({ activity, selected }: { activity: Activity; selected: boo
         iconNode={
           alert ? (
             <Tooltip title={t('backgroundActivity.highUsage')}>
-              <Icon {...stylex.props(tone)} icon={TriangleAlertIcon} size={16} />
+              <Icon {...stylex.props(tone)} icon={TriangleAlertIcon} size={ICON_SIZE.md} />
             </Tooltip>
           ) : (
-            <Icon {...stylex.props(rowStyles.icon)} icon={SquareTerminalIcon} size={16} />
+            <Icon {...stylex.props(rowStyles.icon)} icon={SquareTerminalIcon} size={ICON_SIZE.md} />
           )
         }
         trailing={
@@ -114,7 +115,7 @@ export function TopicBackgroundActivity({ topicId }: { topicId?: string }) {
           value={t('backgroundActivity.unavailable')}
           trailing={
             <Button
-              icon={<Icon icon={RefreshCwIcon} size={12} />}
+              icon={<Icon icon={RefreshCwIcon} />}
               size={'small'}
               onClick={() => void refreshActivities()}
             >

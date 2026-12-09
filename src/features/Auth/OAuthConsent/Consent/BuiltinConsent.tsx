@@ -6,6 +6,7 @@ import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import BrandLoading from '@/components/Loading/BrandTextLoading';
+import { ICON_SIZE } from '@/const/iconSize';
 import { isEmbeddedAuth } from '@/features/AuthShell/embedded';
 
 interface BuiltinConsentProps {
@@ -26,7 +27,7 @@ const BuiltinConsent = memo<BuiltinConsentProps>(({ uid }) => {
       <Flexbox align={'center'} gap={12}>
         {/* Lobot's sign-in window shows no LobeHub branding. */}
         {isEmbeddedAuth() ? (
-          <Icon spin icon={Loader2Icon} size={24} />
+          <Icon spin icon={Loader2Icon} size={ICON_SIZE.xxl} />
         ) : (
           <BrandLoading debugId={'ouidc'} />
         )}

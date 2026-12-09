@@ -150,7 +150,6 @@ const PermissionModeSelector = memo<PermissionModeSelectorProps>(({ agentId, top
       <Flexbox horizontal align={'center'} gap={6}>
         <Icon
           icon={warn ? TriangleAlert : MODE_ICONS[runningMode]}
-          size={14}
           {...(warn ? stylex.props(styles.warning) : {})}
         />
         <span {...stylex.props(styles.label)}>{title(runningMode)}</span>

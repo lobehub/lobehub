@@ -100,6 +100,20 @@ export interface StaleToolResultTrimConfig {
    */
   pageTextKeepChars?: number;
   /**
+   * Tool identifiers whose results and tool-call arguments are never trimmed
+   * (instructional/activation tools such as skills and tool activator).
+   * @default ['builtin-skills', 'lobe-skills', 'lobe-activator']
+   */
+  protectedToolIdentifiers?: string[];
+  /**
+   * Maximum chars kept for a single large string argument (e.g. `content`,
+   * `code`, `old_string`/`new_string`, `search`/`replace`) in historical
+   * `writeFile`, `editFile`, and `executeCode` tool calls before replacing it
+   * with a compact placeholder.
+   * @default 2000
+   */
+  toolCallArgMaxChars?: number;
+  /**
    * Warm-cache break-even: assumed number of remaining LLM steps the current
    * turn will run. The trim fires on a warm cache only when
    * `estimate × saved × readPrice > rewriteDelta × warmSafetyMargin`.
@@ -115,11 +129,21 @@ export interface StaleToolResultTrimConfig {
   warmSafetyMargin?: number;
 }
 
-interface TrimCandidate {
-  content: string;
-  index: number;
-  rule: string;
-}
+type TrimCandidate =
+  | {
+      content: string;
+      index: number;
+      kind: 'toolResult';
+      rule: string;
+    }
+  | {
+      index: number;
+      kind: 'toolCallArgs';
+      rule: string;
+      savedChars: number;
+      tool_calls?: any[];
+      tools?: any[];
+    };
 
 /** One turn's trim decision, made at its trigger and replayed by every later turn. */
 interface TurnPlan {
@@ -154,6 +178,16 @@ interface ReplayIndex {
 }
 
 const LOCAL_SYSTEM = 'lobe-local-system';
+const CLOUD_SANDBOX = 'lobe-cloud-sandbox';
+
+export const DEFAULT_PROTECTED_TOOL_IDENTIFIERS = [
+  'builtin-skills',
+  'lobe-skills',
+  'lobe-activator',
+] as const;
+
+const TOOL_CALL_ARG_IDENTIFIERS = new Set([LOCAL_SYSTEM, CLOUD_SANDBOX]);
+const EDIT_FILE_LARGE_FIELDS = ['old_string', 'new_string', 'search', 'replace'] as const;
 
 const imageCountOf = (message: Message) =>
   (message.pluginState as { images?: unknown[] } | undefined)?.images?.length ?? 0;
@@ -161,14 +195,8 @@ const imageCountOf = (message: Message) =>
 const charsOf = (value: unknown): number =>
   typeof value === 'string' ? value.length : value == null ? 0 : JSON.stringify(value).length;
 
-/**
- * Model-visible chars of a message for cache pricing: its content (text or
- * parts) plus the arguments of the tool calls it issued, which reach the
- * provider as `tool_calls[].function.arguments`. A large `writeFile` call is
- * mostly arguments, and leaving them out underprices the rewrite behind it.
- */
-const payloadCharsOf = (message: Message): number => {
-  let chars = charsOf(message.content);
+const toolCallArgsCharsOf = (message: Message): number => {
+  let chars = 0;
   for (const tool of (message.tools as { arguments?: unknown }[] | undefined) ?? []) {
     chars += charsOf(tool?.arguments);
   }
@@ -177,6 +205,28 @@ const payloadCharsOf = (message: Message): number => {
     chars += charsOf(call?.function?.arguments);
   }
   return chars;
+};
+
+/**
+ * Model-visible chars of a message for cache pricing: its content (text or
+ * parts) plus the arguments of the tool calls it issued, which reach the
+ * provider as `tool_calls[].function.arguments`. A large `writeFile` call is
+ * mostly arguments, and leaving them out underprices the rewrite behind it.
+ */
+const payloadCharsOf = (message: Message): number =>
+  charsOf(message.content) + toolCallArgsCharsOf(message);
+
+const parseToolCallName = (name: unknown): { apiName?: string; identifier?: string } => {
+  if (typeof name !== 'string' || name.length === 0) return {};
+  if (name.includes('____')) {
+    const [identifier, apiName] = name.split('____');
+    return { apiName, identifier };
+  }
+  const dotIndex = name.indexOf('.');
+  if (dotIndex > 0) {
+    return { apiName: name.slice(dotIndex + 1), identifier: name.slice(0, dotIndex) };
+  }
+  return {};
 };
 const BROWSER = 'lobe-browser';
 const WEB_BROWSING = 'lobe-web-browsing';
@@ -343,10 +393,14 @@ const toEpochMs = (value: unknown): number | undefined => {
 export class StaleToolResultTrimProcessor extends BaseProcessor {
   readonly name = 'StaleToolResultTrimProcessor';
 
-  private config: Required<Omit<StaleToolResultTrimConfig, 'economics' | 'enabled'>> & {
+  private config: Required<
+    Omit<StaleToolResultTrimConfig, 'economics' | 'enabled' | 'protectedToolIdentifiers'>
+  > & {
     economics: CacheEconomics;
     enabled: boolean;
   };
+
+  private protectedTools: Set<string>;
 
   constructor(config: StaleToolResultTrimConfig = {}, options: ProcessorOptions = {}) {
     super(options);
@@ -363,9 +417,13 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       keepRecentMessages: config.keepRecentMessages ?? 20,
       minTotalToolChars: config.minTotalToolChars ?? 100_000,
       pageTextKeepChars: config.pageTextKeepChars ?? 1000,
+      toolCallArgMaxChars: config.toolCallArgMaxChars ?? 2000,
       warmRemainingStepsEstimate: config.warmRemainingStepsEstimate ?? 20,
       warmSafetyMargin: config.warmSafetyMargin ?? 1.5,
     };
+    this.protectedTools = new Set(
+      config.protectedToolIdentifiers ?? DEFAULT_PROTECTED_TOOL_IDENTIFIERS,
+    );
   }
 
   protected async doProcess(context: PipelineContext): Promise<PipelineContext> {
@@ -460,6 +518,13 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
 
       savedChars += this.savedCharsOf(message, candidate);
       byRule[candidate.rule] = (byRule[candidate.rule] ?? 0) + 1;
+      if (candidate.kind === 'toolCallArgs') {
+        return {
+          ...message,
+          ...(candidate.tools ? { tools: candidate.tools } : undefined),
+          ...(candidate.tool_calls ? { tool_calls: candidate.tool_calls } : undefined),
+        };
+      }
       // A trimmed image read must not keep its attachments: MessageContentProcessor
       // (later in the pipeline) would still turn pluginState.images into
       // model-visible image_url parts, billing the stale image while the text
@@ -490,6 +555,7 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
   }
 
   private savedCharsOf(message: Message, candidate: TrimCandidate): number {
+    if (candidate.kind === 'toolCallArgs') return candidate.savedChars;
     return (
       (message.content as string).length -
       candidate.content.length +
@@ -497,10 +563,26 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     );
   }
 
-  /** Re-derive whether the closed-history tool row at `index` is a trim candidate now. */
+  /** Re-derive whether the closed-history row at `index` is a trim candidate now. */
   private refreshCandidate(messages: Message[], index: number, replay: ReplayIndex): void {
     replay.pending.delete(index);
     const message = messages[index];
+
+    if (message.role === 'assistant') {
+      const replacement = this.trimAssistantToolCalls(message);
+      if (replacement) {
+        replay.pending.set(index, {
+          index,
+          kind: 'toolCallArgs',
+          rule: 'staleToolCallArgs',
+          savedChars: replacement.savedChars,
+          tool_calls: replacement.tool_calls,
+          tools: replacement.tools,
+        });
+      }
+      return;
+    }
+
     if (typeof message.content !== 'string' || message.content.length === 0) return;
     // Error results are the most valuable debugging context — never trim.
     if (message.pluginError) return;
@@ -518,7 +600,12 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     const hasImages =
       ((message.pluginState as { images?: unknown[] } | undefined)?.images?.length ?? 0) > 0;
     if (!hasImages && replacement.content.length >= message.content.length) return;
-    replay.pending.set(index, { content: replacement.content, index, rule: replacement.rule });
+    replay.pending.set(index, {
+      content: replacement.content,
+      index,
+      kind: 'toolResult',
+      rule: replacement.rule,
+    });
   }
 
   /**
@@ -568,6 +655,10 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     const affected = new Set<number>();
     for (let index = firstNew; index < boundary; index++) {
       const m = messages[index];
+      if (m.role === 'assistant') {
+        replay.closedToolChars += toolCallArgsCharsOf(m);
+        continue;
+      }
       if (m.role !== 'tool') continue;
       if (typeof m.content === 'string') replay.closedToolChars += m.content.length;
       replay.closedToolChars += imageCountOf(m) * this.config.imageCharEquivalent;
@@ -624,7 +715,8 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
       if (index < firstNew) this.refreshCandidate(messages, index, replay);
     }
     for (let index = firstNew; index < boundary; index++) {
-      if (messages[index].role === 'tool') this.refreshCandidate(messages, index, replay);
+      const role = messages[index].role;
+      if (role === 'tool' || role === 'assistant') this.refreshCandidate(messages, index, replay);
     }
 
     if (replay.closedToolChars < this.config.minTotalToolChars) return none;
@@ -722,6 +814,128 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     return { accepted: candidates, cacheWarm, gapMs };
   }
 
+  /**
+   * Trims oversized string arguments (e.g. file bodies or code payloads) inside
+   * historical `writeFile`, `editFile`, and `executeCode` tool calls while
+   * keeping valid JSON structure.
+   */
+  private trimToolCallArguments(
+    identifier: string | undefined,
+    apiName: string | undefined,
+    rawArgs: unknown,
+  ): { arguments: unknown; savedChars: number } | undefined {
+    if (!identifier || !apiName) return undefined;
+    if (this.protectedTools.has(identifier)) return undefined;
+    if (!TOOL_CALL_ARG_IDENTIFIERS.has(identifier)) return undefined;
+
+    const parsed = parseArguments(rawArgs);
+    if (!parsed || Array.isArray(parsed)) return undefined;
+
+    const maxChars = this.config.toolCallArgMaxChars;
+    let changed = false;
+    const nextArgs: Record<string, unknown> = { ...parsed };
+
+    if (apiName === 'writeFile') {
+      const content = nextArgs.content;
+      if (typeof content === 'string' && content.length > maxChars) {
+        const path =
+          typeof nextArgs.path === 'string' && nextArgs.path.length > 0
+            ? nextArgs.path
+            : typeof nextArgs.file_path === 'string' && nextArgs.file_path.length > 0
+              ? nextArgs.file_path
+              : undefined;
+        nextArgs.content = path
+          ? `[omitted ${content.length} chars written to ${path}]`
+          : `[omitted ${content.length} chars written]`;
+        changed = true;
+      }
+    } else if (apiName === 'editFile') {
+      const path =
+        typeof nextArgs.file_path === 'string' && nextArgs.file_path.length > 0
+          ? nextArgs.file_path
+          : typeof nextArgs.path === 'string' && nextArgs.path.length > 0
+            ? nextArgs.path
+            : undefined;
+      for (const field of EDIT_FILE_LARGE_FIELDS) {
+        const value = nextArgs[field];
+        if (typeof value === 'string' && value.length > maxChars) {
+          nextArgs[field] = path
+            ? `[omitted ${value.length} chars for editFile on ${path}]`
+            : `[omitted ${value.length} chars for editFile]`;
+          changed = true;
+        }
+      }
+    } else if (apiName === 'executeCode') {
+      const code = nextArgs.code;
+      if (typeof code === 'string' && code.length > maxChars) {
+        const language =
+          typeof nextArgs.language === 'string' && nextArgs.language.length > 0
+            ? nextArgs.language
+            : 'script';
+        nextArgs.code = `[omitted ${code.length} chars of ${language} code]`;
+        changed = true;
+      }
+    }
+
+    if (!changed) return undefined;
+
+    const serialized = JSON.stringify(nextArgs);
+    const oldLen = charsOf(rawArgs);
+    if (serialized.length >= oldLen) return undefined;
+
+    return {
+      arguments: typeof rawArgs === 'string' ? serialized : nextArgs,
+      savedChars: oldLen - serialized.length,
+    };
+  }
+
+  private trimAssistantToolCalls(
+    message: Message,
+  ): { savedChars: number; tool_calls?: any[]; tools?: any[] } | undefined {
+    let totalSaved = 0;
+    let nextTools: any[] | undefined;
+    let nextToolCalls: any[] | undefined;
+
+    const tools = message.tools as
+      { apiName?: string; arguments?: unknown; identifier?: string }[] | undefined;
+    if (Array.isArray(tools) && tools.length > 0) {
+      let anyChanged = false;
+      const mapped = tools.map((tool) => {
+        const trimmed = this.trimToolCallArguments(
+          tool?.identifier,
+          tool?.apiName,
+          tool?.arguments,
+        );
+        if (!trimmed) return tool;
+        anyChanged = true;
+        totalSaved += trimmed.savedChars;
+        return { ...tool, arguments: trimmed.arguments };
+      });
+      if (anyChanged) nextTools = mapped;
+    }
+
+    const toolCalls = message.tool_calls as
+      { function?: { arguments?: unknown; name?: string } }[] | undefined;
+    if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+      let anyChanged = false;
+      const mapped = toolCalls.map((call) => {
+        const { identifier, apiName } = parseToolCallName(call?.function?.name);
+        const trimmed = this.trimToolCallArguments(identifier, apiName, call?.function?.arguments);
+        if (!trimmed) return call;
+        anyChanged = true;
+        totalSaved += trimmed.savedChars;
+        return {
+          ...call,
+          function: { ...call.function, arguments: trimmed.arguments },
+        };
+      });
+      if (anyChanged) nextToolCalls = mapped;
+    }
+
+    if (totalSaved <= 0) return undefined;
+    return { savedChars: totalSaved, tool_calls: nextToolCalls, tools: nextTools };
+  }
+
   /** Returns the replacement, or undefined when the message must stay untouched. */
   private trimMessage(
     message: Message,
@@ -731,6 +945,7 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
   ): { content: string; rule: string } | undefined {
     const plugin = getPlugin(message);
     const identifier = plugin?.identifier;
+    if (identifier && this.protectedTools.has(identifier)) return undefined;
     const apiName = plugin?.apiName ?? '';
     const content = message.content as string;
 

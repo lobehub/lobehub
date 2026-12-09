@@ -92,7 +92,7 @@ const RedirectUrisCard: FC<RedirectUrisCardProps> = ({ canEdit, detail, onSubmit
         saved.length > 0 && (
           <Button
             disabled={!canEdit}
-            icon={<PencilIcon size={14} />}
+            icon={<PencilIcon size="1em" />}
             size={'small'}
             onClick={startEditing}
           >
@@ -160,7 +160,7 @@ const RedirectUrisCard: FC<RedirectUrisCardProps> = ({ canEdit, detail, onSubmit
                   <Button
                     block
                     disabled={fields.length >= MAX_OAUTH_REDIRECT_URIS}
-                    icon={<PlusIcon size={14} />}
+                    icon={<PlusIcon size="1em" />}
                     onClick={() => add('')}
                   >
                     {t('oauthApp.redirectUris.add')}
@@ -201,7 +201,7 @@ const RedirectUrisCard: FC<RedirectUrisCardProps> = ({ canEdit, detail, onSubmit
           <Text type={'secondary'}>{t('oauthApp.redirectUris.empty')}</Text>
           <Button
             disabled={!canEdit}
-            icon={<PlusIcon size={14} />}
+            icon={<PlusIcon size="1em" />}
             style={{ flex: 'none' }}
             onClick={startEditing}
           >

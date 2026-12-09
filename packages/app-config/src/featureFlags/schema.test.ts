@@ -605,6 +605,25 @@ describe('mapFeatureFlagsEnvToState', () => {
       expect(mapFeatureFlagsEnvToState(config, 'user-2').enableSlimAgentState).toBe(false);
     });
   });
+
+  describe('agent_runtime_state_parts', () => {
+    it('is off by default', () => {
+      expect(DEFAULT_FEATURE_FLAGS.agent_runtime_state_parts).toBe(false);
+      expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableAgentStateParts).toBe(
+        false,
+      );
+    });
+
+    it('maps true and a user allowlist', () => {
+      expect(
+        mapFeatureFlagsEnvToState({ agent_runtime_state_parts: true }).enableAgentStateParts,
+      ).toBe(true);
+
+      const config = FeatureFlagsSchema.parse({ agent_runtime_state_parts: ['user-1'] });
+      expect(mapFeatureFlagsEnvToState(config, 'user-1').enableAgentStateParts).toBe(true);
+      expect(mapFeatureFlagsEnvToState(config, 'user-2').enableAgentStateParts).toBe(false);
+    });
+  });
 });
 
 describe('webhook flag', () => {

@@ -158,6 +158,7 @@ export default {
   'marketplaceAgents.add': 'Add',
   'marketplaceAgents.addFailed': "Couldn't add it. Please try again.",
   'marketplaceAgents.added': 'Added',
+  'marketplaceAgents.platform.title': 'From the platform',
   'marketplaceAgents.by': 'by {{name}}',
   'marketplaceAgents.community': 'Community',
   'marketplaceAgents.detail.add': 'Add agent',

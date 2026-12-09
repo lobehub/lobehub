@@ -20,6 +20,7 @@ import type { DecryptedConnector } from '@/database/models/connector';
 import type { PluginModel } from '@/database/models/plugin';
 import { ConnectorMcpConnectionType, ConnectorToolPermission } from '@/database/schemas';
 import { signMcpDeviceGrant } from '@/libs/trpc/utils/internalJwt';
+import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveMcpDeviceFeatures } from '@/server/services/deviceGateway/deviceChannels';
 import type { FileService } from '@/server/services/file';
@@ -411,7 +412,11 @@ export const callConnectorToolById = async (
     params.fromEntrypoint &&
     params.agentId &&
     getDisabledPluginIds(
-      (await ctx.agentModel.getAgentConfigById(params.agentId))?.plugins ?? undefined,
+      (
+        await ctx.agentModel
+          .getAgentConfigById(params.agentId)
+          .then((row) => row && applyPlatformAgentOverlay(row))
+      )?.plugins ?? undefined,
     ).includes(connector?.identifier ?? params.identifier)
   )
     throw new ConnectorToolCallError('FORBIDDEN', 'This app is disabled for the agent');

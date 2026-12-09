@@ -6,6 +6,7 @@ import { getIdFromIdentifier } from '@/utils/identifier';
 const ROUTE_ROOTS = new Set([
   'acceptance',
   'agent',
+  'artboards',
   'goal',
   'page',
   'resource',
@@ -183,11 +184,18 @@ const parseInternalLinkReference = (
     };
   }
 
-  // An artboard's own page (`/resource/artboards/:id`) is the link replies and
-  // the CLI hand out; the conversation opens it beside itself instead.
-  if (segments[0] === 'resource' && segments[1] === 'artboards' && segments[2] && !segments[3]) {
+  // An artboard's own page (`/artboards/:id`) is the link replies and the CLI
+  // hand out; older replies still carry `/resource/artboards/:id`, which
+  // redirects there. The conversation opens either beside itself instead.
+  const artboardId =
+    segments[0] === 'artboards' && segments[1] && !segments[2]
+      ? segments[1]
+      : segments[0] === 'resource' && segments[1] === 'artboards' && segments[2] && !segments[3]
+        ? segments[2]
+        : undefined;
+  if (artboardId) {
     return {
-      artboardId: segments[2],
+      artboardId,
       pathname,
       type: 'artboard',
       ...(workspaceSlug ? { workspaceSlug } : {}),

@@ -15,10 +15,12 @@ import type {
   AgentInstruction,
   AgentState,
   CallLLMPayload,
+  GeneralAgentCompressionRequiredPayload,
   InstructionExecutor,
 } from '../types';
 import { withLlmAttemptCount } from '../utils/llmCalls';
 import { getLLMRetryDelayMs, shouldRetryLLM } from '../utils/runtimeRetry';
+import { shouldCompressAfterContextBuild } from '../utils/tokenCounter';
 import { finalizeCallLlmTurn, persistInterruptedCallLlmResult } from './callLlmFinalizer';
 
 const CONVERSATION_PARENT_MISSING_ERROR_TYPE = 'ConversationParentMissing';
@@ -402,18 +404,6 @@ export const callLlm =
     const stepLabel = (instruction as { stepLabel?: string }).stepLabel;
     const steerParentSeed = buildSteerParentSeed(parentMessage);
 
-    await transports.stream.publishEvent({
-      data: {
-        assistantMessage: buildAssistantMessageSeed(assistantMessage, assistantMessageSeed),
-        model,
-        ...(steerParentSeed && { parentMessage: steerParentSeed }),
-        provider,
-        ...(stepLabel && { stepLabel }),
-      },
-      stepIndex: operation.stepIndex,
-      type: 'stream_start',
-    });
-
     const persistedSnapshot = assistantMessageSeed.metadata?.contextReplay as
       ContextReplaySnapshot | undefined;
     const contextReplay = {
@@ -436,6 +426,56 @@ export const callLlm =
         });
         throw error;
       });
+
+    // Evaluate context compression against the assembled request payload (after
+    // system/memory/document injections, tool resolution, and CE trimming) before
+    // emitting `stream_start` or committing context replay.
+    if (llmPayload.compressionBudget && context.contextAccounting) {
+      const compressionCheck = shouldCompressAfterContextBuild({
+        contextAccounting: context.contextAccounting,
+        messages: llmPayload.messages,
+        options: llmPayload.compressionBudget,
+        previewFileIds: llmPayload.attachmentPreviewFileIds,
+      });
+
+      if (compressionCheck.needsCompression) {
+        const newState = structuredClone(state);
+        // Retain the created/seeded assistant placeholder so the post-compression
+        // `call_llm` turn reuses it instead of orphaning an empty row.
+        newState.pendingAssistantMessageId = assistantMessage.id;
+
+        return {
+          events: [],
+          newState,
+          nextContext: {
+            payload: {
+              currentTokenCount: compressionCheck.currentTokenCount,
+              existingSummary: llmPayload.compressionBudget.existingSummary,
+              messages: llmPayload.messages,
+            } satisfies GeneralAgentCompressionRequiredPayload,
+            phase: 'compression_required',
+            session: {
+              messageCount: newState.messages.length,
+              sessionId: operation.operationId,
+              status: 'running',
+              stepCount: state.stepCount + 1,
+            },
+          },
+        };
+      }
+    }
+
+    await transports.stream.publishEvent({
+      data: {
+        assistantMessage: buildAssistantMessageSeed(assistantMessage, assistantMessageSeed),
+        model,
+        ...(steerParentSeed && { parentMessage: steerParentSeed }),
+        provider,
+        ...(stepLabel && { stepLabel }),
+      },
+      stepIndex: operation.stepIndex,
+      type: 'stream_start',
+    });
 
     try {
       if (context.contextReplaySnapshot) {

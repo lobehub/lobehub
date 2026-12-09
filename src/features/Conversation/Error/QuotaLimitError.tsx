@@ -3,6 +3,7 @@ import { AlertTriangle, RotateCw } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import BaseErrorForm from '@/features/Conversation/Error/BaseErrorForm';
 
 import { useRetryParentMessage } from './useRetryParentMessage';
@@ -23,7 +24,7 @@ const QuotaLimitError = memo<QuotaLimitErrorProps>(({ id, onRetry }) => {
 
   return (
     <BaseErrorForm
-      avatar={<Icon icon={AlertTriangle} size={24} />}
+      avatar={<Icon icon={AlertTriangle} size={ICON_SIZE.xxl} />}
       title={t('response.QuotaLimitReachedCloud')}
       action={
         <Button

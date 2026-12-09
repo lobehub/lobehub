@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 export const useCategory = () => {
@@ -17,7 +18,7 @@ export const useCategory = () => {
     () =>
       uniqBy(providers, (item) => item.id).map((item) => {
         return {
-          icon: <ProviderIcon provider={item.id} size={18} type={'mono'} />,
+          icon: <ProviderIcon provider={item.id} size={ICON_SIZE.sm} type={'mono'} />,
           key: item.id,
           label: item.name,
         };

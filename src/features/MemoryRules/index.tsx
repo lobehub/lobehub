@@ -462,7 +462,7 @@ const MemoryRules = () => {
                     >
                       {t('rules.columns.runs')}
                       {runsSort && (
-                        <Icon icon={runsSort === 'desc' ? ArrowDownIcon : ArrowUpIcon} size={12} />
+                        <Icon icon={runsSort === 'desc' ? ArrowDownIcon : ArrowUpIcon} />
                       )}
                     </button>
                     <span />

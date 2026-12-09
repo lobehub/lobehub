@@ -647,7 +647,7 @@ export class StreamingExecutorActionImpl {
       modelOverride: params.modelOverride,
       chatConfigOverride: params.chatConfigOverride,
     });
-    // A run with no skill to offer starts without the skill APIs of lobe-skills.
+    // A run with no skill to offer starts without the skill APIs of builtin-skills.
     const {
       state: initialAgentState,
       context: initialAgentContext,

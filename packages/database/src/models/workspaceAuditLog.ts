@@ -46,6 +46,8 @@ export type WorkspaceAuditAction =
   | 'budget.agent_deleted'
   | 'budget.model_policy_updated'
   | 'budget.model_policy_removed'
+  | 'device.renamed'
+  | 'device.removed'
   | 'team.created'
   | 'team.updated'
   | 'team.deleted'

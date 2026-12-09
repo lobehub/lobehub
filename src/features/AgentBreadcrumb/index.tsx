@@ -54,7 +54,7 @@ const AgentBreadcrumb = memo<AgentBreadcrumbProps>(({ agentId, extraItems, title
   return (
     <Breadcrumb
       className={styles.breadcrumb}
-      separator={<Icon icon={ChevronRight} size={14} />}
+      separator={<Icon icon={ChevronRight} />}
       items={[
         {
           title: (

@@ -740,7 +740,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         triggerQuotaLevel === 'low' && styles.triggerLow,
       )}
     >
-      <Icon icon={GaugeIcon} size={14} />
+      <Icon icon={GaugeIcon} />
       {compactItems.length > 0 && (
         <span {...stylex.props(styles.compactItems)}>
           {compactItems.map((item, index) => {
@@ -774,7 +774,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
           })}
         </span>
       )}
-      <Icon icon={ChevronDownIcon} size={12} />
+      <Icon icon={ChevronDownIcon} />
     </button>
   );
 

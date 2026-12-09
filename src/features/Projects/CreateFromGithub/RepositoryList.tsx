@@ -167,7 +167,7 @@ const RepositoryList = ({
                         ? 'createFromGithub.openIntegrations'
                         : 'createFromGithub.manageAccess',
                   )}
-              {guide.action !== 'retry' && <Icon icon={ArrowRightIcon} size={12} />}
+              {guide.action !== 'retry' && <Icon icon={ArrowRightIcon} />}
             </Button>
           )}
         </div>
@@ -216,7 +216,7 @@ const RepositoryList = ({
                     </Text>
                     {repo.private && (
                       <span {...stylex.props(styles.private)} title={t('createFromGithub.private')}>
-                        <Icon icon={LockIcon} size={12} />
+                        <Icon icon={LockIcon} />
                       </span>
                     )}
                   </Flexbox>

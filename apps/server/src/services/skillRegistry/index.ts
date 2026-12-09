@@ -357,6 +357,50 @@ export class SkillRegistryService {
     return result;
   };
 
+  /**
+   * Publishes an earlier version's package again as the next version of an
+   * agent's own skill (origin `{ kind: 'rollback', fromVersion }`), reusing the
+   * stored content, manifest, files and zip as they are. `baseVersion` is the
+   * version the caller expects to be latest — e.g. the one a refine published —
+   * so a write published since then is not silently overwritten (`STALE`).
+   */
+  rollbackAgentSkill = async (params: {
+    agentId: string;
+    baseVersion: number;
+    note?: string;
+    skillId: string;
+    toVersion: number;
+  }): Promise<RegistrySkill> => {
+    await this.resolveAgent(params.agentId, 'write');
+    const skill = await this.model.findOwned(params.agentId, { id: params.skillId });
+    if (!skill)
+      throw new SkillRegistryError('NOT_FOUND', `This agent has no skill ${params.skillId}.`);
+
+    const target = await this.model.findVersion(skill.id, params.toVersion);
+    if (!target)
+      throw new SkillRegistryError(
+        'NOT_FOUND',
+        `Skill "${skill.name}" has no version ${params.toVersion}.`,
+      );
+
+    const result = await this.model.publishVersion(skill.id, params.baseVersion, {
+      content: target.content,
+      description: target.manifest?.description ?? skill.description,
+      manifest: target.manifest,
+      note: params.note ?? `Rolled back to version ${params.toVersion}.`,
+      origin: { fromVersion: params.toVersion, kind: 'rollback' },
+      resources: target.resources ?? {},
+      zipFileHash: target.zipFileHash,
+    });
+    if (result === 'stale')
+      throw new SkillRegistryError(
+        'STALE',
+        `Skill "${skill.name}" changed after version ${params.baseVersion}; it was not rolled back.`,
+      );
+    if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skill.id}`);
+    return result;
+  };
+
   /** Moves an agent's own skill into the library; the agent keeps it through a binding. */
   promoteAgentSkill = async (
     agentId: string,

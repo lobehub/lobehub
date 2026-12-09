@@ -8,6 +8,7 @@ import { GitBranchIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useFetchGitBranch } from '@/store/device';
 
 import BranchSwitcher from './BranchSwitcher';
@@ -82,7 +83,7 @@ const StagedBranchStatus = memo<StagedBranchStatusProps>(({ agentId }) => {
       <div {...stylex.props(gitChipStyles.separator)} />
       <div {...stylex.props(styles.branchGroup)}>
         <span {...stylex.props(styles.branchIcon)}>
-          <Icon icon={GitBranchIcon} size={13} />
+          <Icon icon={GitBranchIcon} size={ICON_SIZE.xs} />
         </span>
         {state === 'confirming' ? (
           <Tooltip title={t('workingDirectory.branchConfirming')}>{trigger}</Tooltip>

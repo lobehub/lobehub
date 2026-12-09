@@ -9,12 +9,12 @@ import { resolveShareAllowedSkillIds } from '@lobechat/const';
 import type { BuiltinSkill } from '@lobechat/types';
 import debug from 'debug';
 
-import { businessConnectorSkills } from '@/business/server/connectorSkills';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { TaskModel } from '@/database/models/task';
 import type { LobeChatDatabase } from '@/database/type';
 import { filterBuiltinSkills } from '@/helpers/skillFilters';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import {
   canonicalUserSkillIdentifier,
@@ -56,7 +56,7 @@ export interface ResolvedSkillActivationResources {
 }
 
 /**
- * Shared skill-source resolution for both `lobe-skills` (`skills.ts`) and the
+ * Shared skill-source resolution for both `builtin-skills` (`skills.ts`) and the
  * `lobe-activator` skill fallback (`activator.ts`).
  *
  * Keeping one assembly path ensures agent-document bundles (`agent-skills:*`),
@@ -135,6 +135,16 @@ export const resolveSkillActivationResources = async (
    * `/workspace` while the conversation showed a persistent instance.
    */
   const workspaceId = await resolveContentWorkspaceId(context);
+
+  // Business connector skills are reachable only when this operation's pool
+  // offered them (`runSkillIds`), so without a pool there is nothing to load.
+  // A failed load leaves them unreachable rather than failing the tool call.
+  const businessConnectorSkills = context.runSkillIds?.length
+    ? await loadBusinessConnectorSkills().catch((error) => {
+        log('failed to load business connector skills: %O', error);
+        return [];
+      })
+    : [];
 
   let runWorkspaceIdPromise: Promise<string | undefined> | undefined;
   const resolveDeviceWorkspaceId = () => (runWorkspaceIdPromise ??= resolveRunWorkspaceId(context));
@@ -367,7 +377,7 @@ export const resolveSkillActivationResources = async (
 /**
  * Create a read-only `SkillsExecutionRuntime` for `lobe-activator`'s
  * `activateSkill` / `activateTools` skill fallback, wired to the exact same
- * sources and gates as `lobe-skills`.
+ * sources and gates as `builtin-skills`.
  */
 export const createSkillActivationRuntime = async (
   context: SkillActivationContext,

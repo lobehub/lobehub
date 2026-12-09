@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { DeviceExecutionTarget } from '../agent/agencyConfig';
 import type { AgentModelOverride } from '../agent/modelSelection';
+import type { FavoriteModel } from '../favoriteModel';
 import type { HeteroPermissionModeDir } from '../heteroPermissionMode';
 import type { Plans } from '../subscription';
 import type { TopicGroupMode, TopicSortBy } from '../topic';
@@ -356,6 +357,14 @@ export interface UserPreference {
    * @deprecated Use lab.enableInputMarkdown instead
    */
   disableInputMarkdownRender?: boolean;
+  /**
+   * Models starred in the model switch panel, newest first. One list per account, shared by the
+   * personal space and every workspace: starring is the user's habit, and the panel lists only the
+   * favorites the current space can use. Written only through `user.setFavoriteModel`;
+   * deliberately absent from {@link UserPreferenceSchema} for the same reason as
+   * `islandDismissals`.
+   */
+  favoriteModels?: FavoriteModel[];
   /**
    * CSS font-family value used as the global default UI font.
    * Empty or whitespace-only values fall back to the application font stack.

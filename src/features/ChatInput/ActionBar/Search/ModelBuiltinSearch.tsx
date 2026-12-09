@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -19,15 +20,15 @@ interface SearchEngineIconProps {
 const SearchEngineIcon = ({ icon }: SearchEngineIconProps) => {
   switch (icon) {
     case 'google': {
-      return <Google.Avatar size={20} />;
+      return <Google.Avatar size={ICON_SIZE.sm} />;
     }
 
     case 'exa': {
-      return <Exa.Avatar size={20} />;
+      return <Exa.Avatar size={ICON_SIZE.sm} />;
     }
 
     default: {
-      return <Icon icon={Search} size={14} />;
+      return <Icon icon={Search} size={ICON_SIZE.sm} />;
     }
   }
 };

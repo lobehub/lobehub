@@ -21,6 +21,7 @@ import { type HeatmapsProps } from '@lobehub/charts';
 import pMap from 'p-map';
 
 import { lambdaClient } from '@/libs/trpc/client';
+import { shareChatService } from '@/services/shareChat';
 import { workTypeOptIn } from '@/services/workTypeOptIn';
 
 import { abortableRequest } from '../utils/abortableRequest';
@@ -186,13 +187,7 @@ export class MessageService {
     if (params.agentShareId) {
       if (!params.topicId) return [];
 
-      const shared = await lambdaClient.shareChat.getMessages.query({
-        includeFileWorks: true,
-        shareId: params.agentShareId,
-        topicId: params.topicId,
-      });
-
-      return shared as unknown as UIChatMessage[];
+      return shareChatService.getMessages(params.agentShareId, params.topicId);
     }
 
     // Opt into `file` (and any future gated) work summaries in the message

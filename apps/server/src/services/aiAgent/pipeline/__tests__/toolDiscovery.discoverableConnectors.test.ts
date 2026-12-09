@@ -437,7 +437,7 @@ describe('discoverTools — custom MCP connector discovery', () => {
     const activated = result.toolsEngine!.generateToolsDetailed(explicitConnectorInput(YINGMI));
     expect(offeredToolNames(activated)).toContain(`${YINGMI}____BatchGetFundNavHistory____mcp`);
     expect(
-      result.toolsEngine!.generateToolsDetailed(explicitConnectorInput('lobe-skills'))
+      result.toolsEngine!.generateToolsDetailed(explicitConnectorInput('builtin-skills'))
         .enabledToolIds,
     ).toEqual([]);
   });

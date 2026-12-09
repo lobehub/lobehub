@@ -117,6 +117,30 @@ export type AgentInboxDeclineResult = {
     [key: string]: never;
 };
 
+export type AgentInboxWebhookResult = {
+    webhook: AgentInboxWebhook | null;
+};
+
+export type AgentInboxWebhook = {
+    /**
+     * When the endpoint was registered (ISO 8601).
+     */
+    createdAt: string;
+    /**
+     * Since when every delivery has failed (ISO 8601); absent while they succeed.
+     */
+    failedSince?: string;
+    /**
+     * The last delivery that succeeded (ISO 8601).
+     */
+    lastDeliveryAt?: string;
+    /**
+     * Why the last delivery failed: `http_<status>`, `timeout`, `connection_refused`.
+     */
+    lastError?: string | null;
+    url: string;
+};
+
 export type AgentLabelList = {
     items: Array<AgentLabel>;
     hasMore: PageHasMore;
@@ -3410,6 +3434,8 @@ export type AgentSignalReceipt = {
         rollbackStatus?: 'available' | 'conflict' | 'failed' | 'not_found' | 'rolled_back' | 'unsupported';
         scopeId?: string;
         scopeType?: string;
+        skillId?: string;
+        skillVersion?: number;
         selfIteration?: {
             ideas?: Array<{
                 evidenceRefs: Array<{
@@ -5301,6 +5327,167 @@ export type PostApiV1AgentInboxRunsByIdDeclineResponses = {
 };
 
 export type PostApiV1AgentInboxRunsByIdDeclineResponse = PostApiV1AgentInboxRunsByIdDeclineResponses[keyof PostApiV1AgentInboxRunsByIdDeclineResponses];
+
+export type DeleteApiV1AgentInboxWebhookData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/agent/inbox/webhook';
+};
+
+export type DeleteApiV1AgentInboxWebhookErrors = {
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type DeleteApiV1AgentInboxWebhookError = DeleteApiV1AgentInboxWebhookErrors[keyof DeleteApiV1AgentInboxWebhookErrors];
+
+export type DeleteApiV1AgentInboxWebhookResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentInboxWebhookResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type DeleteApiV1AgentInboxWebhookResponse = DeleteApiV1AgentInboxWebhookResponses[keyof DeleteApiV1AgentInboxWebhookResponses];
+
+export type GetApiV1AgentInboxWebhookData = {
+    body?: never;
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/agent/inbox/webhook';
+};
+
+export type GetApiV1AgentInboxWebhookErrors = {
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type GetApiV1AgentInboxWebhookError = GetApiV1AgentInboxWebhookErrors[keyof GetApiV1AgentInboxWebhookErrors];
+
+export type GetApiV1AgentInboxWebhookResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentInboxWebhookResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type GetApiV1AgentInboxWebhookResponse = GetApiV1AgentInboxWebhookResponses[keyof GetApiV1AgentInboxWebhookResponses];
+
+export type PutApiV1AgentInboxWebhookData = {
+    body: {
+        /**
+         * The receiver's webhook key. Every delivery carries it as `Authorization: Bearer <key>` and signs the body with it the Standard Webhooks way; a `whsec_<base64>` key is decoded as that spec says, any other key is used as is. It is stored encrypted and never returned.
+         */
+        secret: string;
+        /**
+         * A public https URL. Each queued run is POSTed here as JSON.
+         */
+        url: string;
+    };
+    headers?: {
+        /**
+         * Run the request inside a workspace instead of the caller's personal space. Omit it for personal data. A personal API key cannot send it (403 `workspace_mismatch`); a workspace API key is bound to its workspace, so the header may be omitted and, when sent, must name that same workspace (403 `workspace_mismatch` otherwise). An unknown workspace answers 404, and a caller who is not a member answers 403 `workspace_mismatch`. Workspace API key access also depends on the workspace's plan. Routes that change workspace-wide settings additionally require the admin or owner role.
+         */
+        'X-Workspace-Id'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/agent/inbox/webhook';
+};
+
+export type PutApiV1AgentInboxWebhookErrors = {
+    /**
+     * Invalid request
+     */
+    400: ApiError;
+    /**
+     * Authentication required
+     */
+    401: ApiError;
+    /**
+     * Insufficient permission
+     */
+    403: ApiError;
+    /**
+     * Unprocessable content
+     */
+    422: ApiError;
+    /**
+     * Rate limit exceeded
+     */
+    429: ApiError;
+    /**
+     * Internal server error
+     */
+    500: ApiError;
+};
+
+export type PutApiV1AgentInboxWebhookError = PutApiV1AgentInboxWebhookErrors[keyof PutApiV1AgentInboxWebhookErrors];
+
+export type PutApiV1AgentInboxWebhookResponses = {
+    /**
+     * Successful response
+     */
+    200: {
+        data: AgentInboxWebhookResult;
+        message?: string;
+        success: true;
+        timestamp: string;
+    };
+};
+
+export type PutApiV1AgentInboxWebhookResponse = PutApiV1AgentInboxWebhookResponses[keyof PutApiV1AgentInboxWebhookResponses];
 
 export type GetApiV1AgentLabelsData = {
     body?: never;

@@ -1068,12 +1068,24 @@ export default {
   'devices.managed.create.class.label': 'Size',
   'devices.managed.create.class.notIncluded': 'Not in your plan',
   'devices.managed.create.class.placeholder': 'Choose a size',
+  'devices.managed.create.custom.cpuLabel': 'CPU',
+  'devices.managed.create.custom.cpuValue': '{{cores}} vCPU',
+  'devices.managed.create.custom.estimatedRate': 'Estimated {{rate}}/hr',
+  'devices.managed.create.custom.memoryLabel': 'Memory',
+  'devices.managed.create.custom.memoryValue': '{{gib}} GiB',
   'devices.managed.create.desc':
     'LobeHub runs this cloud machine for you. It sleeps when idle and wakes when an agent needs it.',
   'devices.managed.create.failed': 'Could not create the cloud machine. Try again.',
   'devices.managed.create.forbidden':
     'Only workspace members who can add devices can create a cloud machine.',
   'devices.managed.create.loadFailed': 'Could not load cloud machine options. Try again.',
+  'devices.managed.create.mode.dedicatedDesc':
+    'Always-on cloud computer with dedicated resources for sustained workloads.',
+  'devices.managed.create.mode.dedicatedTitle': 'Dedicated',
+  'devices.managed.create.mode.elasticDesc':
+    'On-demand cloud computer that fits your dynamic workload.',
+  'devices.managed.create.mode.elasticTitle': 'Elastic',
+  'devices.managed.create.mode.label': 'Compute mode',
   'devices.managed.create.name.label': 'Name',
   'devices.managed.create.name.placeholder': 'My cloud machine',
   'devices.managed.create.noClass': 'Your plan includes no cloud machine size.',
@@ -1083,10 +1095,31 @@ export default {
     'You already have {{count}} of {{limit}} cloud machines. Upgrade your plan or remove one to create another.',
   'devices.managed.create.quotaRefused':
     'Your plan does not allow another cloud machine right now.',
+  'devices.managed.create.size.custom': 'Custom',
+  'devices.managed.create.size.customHint': 'CPU & RAM',
+  'devices.managed.create.size.label': 'Configuration',
+  'devices.managed.create.size.large': 'Large',
+  'devices.managed.create.size.medium': 'Medium',
+  'devices.managed.create.size.small': 'Small',
+  'devices.managed.create.size.spec': '{{cpu}} vCPU · {{memory}} GiB',
   'devices.managed.create.submit': 'Create',
   'devices.managed.create.success': 'Cloud machine created. It starts in about a minute.',
   'devices.managed.create.title': 'Create a cloud machine',
   'devices.managed.remove.confirmDesc': 'This deletes the cloud machine. You cannot undo this.',
+  'devices.managed.resize.button': 'Resize',
+  'devices.managed.resize.cancel': 'Cancel',
+  'devices.managed.resize.currentSpec':
+    'Current: {{cpu}} vCPU · {{memory}} GiB · {{storage}} GiB disk',
+  'devices.managed.resize.downgradeHint':
+    'Disk capacity ({{storage}} GiB) stays unchanged. CPU and memory update in place without restarting unless current memory usage exceeds the new limit.',
+  'devices.managed.resize.failed': 'Failed to resize cloud machine',
+  'devices.managed.resize.loadFailed': 'Failed to load resize options.',
+  'devices.managed.resize.quotaExceeded': 'This configuration exceeds your plan resource limits.',
+  'devices.managed.resize.rateChange': 'Estimated rate: {{from}}/hr → {{to}}/hr',
+  'devices.managed.resize.submit': 'Apply changes',
+  'devices.managed.resize.success': 'Configuration updated',
+  'devices.managed.resize.title': 'Resize {{name}}',
+  'devices.managed.resize.titleFallback': 'Resize cloud machine',
   'devices.managed.status.deleting': 'Deleting',
   'devices.managed.status.failed': 'Unavailable',
   'devices.managed.status.sleeping': 'Sleeping',
@@ -1363,6 +1396,7 @@ export default {
   'notification.item.credit_balance_low': 'Balance running low',
   'notification.item.image_generation_completed': 'Image generation completed',
   'notification.item.storage_overage_cap_reached': 'Storage pay-as-you-go cap reached',
+  'notification.item.subscription_cancelled': 'Subscription ended',
   'notification.item.subscription_one_time_expired': 'One-time plan ended',
   'notification.item.subscription_one_time_expiring': 'One-time plan ending soon',
   'notification.item.subscription_payment_failed': 'Subscription renewal payment failed',
@@ -1649,6 +1683,10 @@ export default {
   'settingAgent.instruction.title': 'Instruction',
   'settingAgent.instruction.description':
     'Define the agent’s identity, responsibilities, working methods, and response style. These instructions apply in every conversation.',
+  'settingAgent.instruction.platform.title': 'Maintained by the platform',
+  'settingAgent.instruction.platform.description':
+    'This agent’s instruction and tools are kept up to date by the platform and cannot be edited here. Duplicate it to customize your own copy, which will no longer receive platform updates.',
+  'settingAgent.instruction.platform.duplicate': 'Duplicate to customize',
   'settingAgent.knowledgePage.title': 'Knowledge base',
   'settingAgent.knowledgePage.desc': 'The knowledge bases and files it can search when it answers.',
   'settingAgent.knowledgePage.libraries.title': 'Knowledge bases',
@@ -3326,6 +3364,8 @@ When I am ___, I need ___
   'workspace.auditLog.actions.budget.pool_created': 'Dedicated budget created',
   'workspace.auditLog.actions.budget.pool_deleted': 'Dedicated budget deleted',
   'workspace.auditLog.actions.budget.pool_updated': 'Dedicated budget updated',
+  'workspace.auditLog.actions.device.removed': 'Device removed',
+  'workspace.auditLog.actions.device.renamed': 'Device renamed',
   'workspace.auditLog.actions.api_key.created': 'API key created',
   'workspace.auditLog.actions.api_key.renamed': 'API key renamed',
   'workspace.auditLog.actions.api_key.revoked': 'API key revoked',
@@ -3515,6 +3555,7 @@ When I am ___, I need ___
   'workspace.auditLog.resourceTypes.api_key': 'API key',
   'workspace.auditLog.resourceTypes.agent': 'Agent',
   'workspace.auditLog.resourceTypes.auto_top_up': 'Auto top-up',
+  'workspace.auditLog.resourceTypes.device': 'Device',
   'workspace.auditLog.resourceTypes.budget': 'Budget',
   'workspace.auditLog.resourceTypes.credential': 'Credential',
   'workspace.auditLog.resourceTypes.document': 'Document',
@@ -4593,6 +4634,8 @@ When I am ___, I need ___
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
     'Only the member who enrolled this device or a workspace owner can rename or remove it.',
+  'workspaceSetting.devices.readonlyHintManaged':
+    'Only the member who enrolled this device, a workspace owner or an admin can rename or remove it.',
   'workspaceSetting.devices.unknownEnroller': 'an unknown member',
   'workspaceSetting.group.admin': 'Admin',
   'workspaceSetting.group.agent': 'Agent',
@@ -4811,8 +4854,9 @@ When I am ___, I need ___
   'tools.builtins.lobe-skill-store.description':
     'Browse and install agent skills from the LobeHub marketplace. Use this when you need extended capabilities or want to install a specific skill.',
   'tools.builtins.lobe-skill-store.title': 'Skill store',
-  'tools.builtins.lobe-skills.description': 'Activate and use reusable skill packages',
-  'tools.builtins.lobe-skills.title': 'Skills',
+  'tools.builtins.builtin-skills.description':
+    "Activate and use reusable skill packages, and write this agent's own skills",
+  'tools.builtins.builtin-skills.title': 'Skills',
   'tools.builtins.builtin-dashboard.description':
     'Build live monitoring widgets from sandboxed scripts, preview them with real data and put them on dashboards',
   'tools.builtins.builtin-dashboard.title': 'Dashboards',

@@ -1,4 +1,4 @@
-import type { UIChatMessage } from '@lobechat/types';
+import type { MessageContextAccounting, UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,6 +6,7 @@ import {
   DEFAULT_THRESHOLD_RATIO,
   getCompressionThreshold,
   shouldCompress,
+  shouldCompressAfterContextBuild,
 } from './tokenCounter';
 
 // Test fixtures only set the fields shouldCompress / countContextTokens read.
@@ -292,6 +293,110 @@ describe('tokenCounter', () => {
         thresholdRatio: 0.5,
       });
       expect(result.needsCompression).toBe(true);
+    });
+  });
+
+  describe('shouldCompressAfterContextBuild', () => {
+    const mkAccounting = (overrides: {
+      system?: number;
+      tools?: number;
+      total: number;
+    }): MessageContextAccounting => ({
+      bySource: {
+        content: Math.max(0, overrides.total - (overrides.system ?? 0) - (overrides.tools ?? 0)),
+        fileContext: 0,
+        reasoning: 0,
+        thoughtSignature: 0,
+        toolCallId: 0,
+        toolCalls: 0,
+        toolDefinition: overrides.tools ?? 0,
+      },
+      estimator: 'tokenx',
+      media: { audio: 0, image: 0, video: 0 },
+      messageCount: 3,
+      system: overrides.system ?? 0,
+      total: overrides.total,
+    });
+
+    it('triggers compression when CE injections (system/docs/tools) push sub-threshold messages over threshold', () => {
+      // Raw messages are only ~70k (< 100k), but CE injects 35k of system + tools → 105k > 100k
+      const messages = [
+        mkMsg({ content: 'Start task', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 70_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompressAfterContextBuild({
+        contextAccounting: mkAccounting({ system: 20_000, tools: 15_000, total: 105_000 }),
+        messages,
+        options: { driftMultiplier: 1, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      });
+
+      expect(result.needsCompression).toBe(true);
+      expect(result.currentTokenCount).toBe(105_000);
+    });
+
+    it('skips compression when CE trimming/truncation brings oversized raw messages back under threshold', () => {
+      // Raw messages look like 110k (> 100k), but CE staleToolResultTrim / historyTruncate shrinks them to 60k
+      const messages = [
+        mkMsg({ content: 'Start task', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 110_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompressAfterContextBuild({
+        contextAccounting: mkAccounting({ system: 5_000, tools: 5_000, total: 60_000 }),
+        messages,
+        options: { driftMultiplier: 1, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      });
+
+      expect(result.needsCompression).toBe(false);
+      expect(result.currentTokenCount).toBe(60_000);
+    });
+
+    it('prevents repeated compression when oversized latest user message plus tiny tool delta exceeds threshold', () => {
+      const messages = [
+        mkMsg({ content: 'error log line '.repeat(40_000), id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 2_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompressAfterContextBuild({
+        contextAccounting: mkAccounting({ system: 3_000, tools: 2_000, total: 145_000 }),
+        messages,
+        options: { driftMultiplier: 1, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      });
+
+      expect(result.needsCompression).toBe(false);
+    });
+
+    it('prevents repeated compression when system and tool definitions alone dominate over threshold', () => {
+      // Total 105k > 100k, but system (30k) + tools (65k) = 95k leaves only 10k assembled conversation (< 15k floor)
+      const messages = [
+        mkMsg({ content: 'hi', id: 'u1', role: 'user' }),
+        mkMsg({
+          id: 'a1',
+          metadata: { usage: { totalOutputTokens: 30_000 } as any } as any,
+          role: 'assistant',
+        }),
+      ];
+
+      const result = shouldCompressAfterContextBuild({
+        contextAccounting: mkAccounting({ system: 30_000, tools: 65_000, total: 105_000 }),
+        messages,
+        options: { driftMultiplier: 1, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      });
+
+      expect(result.needsCompression).toBe(false);
     });
   });
 });
