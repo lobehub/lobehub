@@ -2,6 +2,8 @@ import { BrainCircuit, Scale } from 'lucide-react';
 import type { RouteObject } from 'react-router';
 
 import MemorySkeleton from '@/components/Skeleton/Memory';
+import MemoryListSkeleton, { MemoryIdentitiesSkeleton } from '@/components/Skeleton/MemoryList';
+import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { activityListLoader } from '@/spa/router/activityListLoader';
 import { memoryRulesLoader } from '@/spa/router/expertiseLoaders';
 import { identitiesListLoader } from '@/spa/router/identitiesListLoader';
@@ -37,7 +39,11 @@ export const memoryChildren: RouteObject[] = [
       'Desktop > Memory > Identities',
     ),
     handle: {
-      meta: routeMeta({ icon: BrainCircuit, titleKey: 'navigation.memoryIdentities' }),
+      meta: routeMeta({
+        icon: BrainCircuit,
+        Skeleton: MemoryIdentitiesSkeleton,
+        titleKey: 'navigation.memoryIdentities',
+      }),
     },
     // Seed the persisted identity list before the page paints, so a cold
     // start shows the local copy instead of a loading state.
@@ -50,7 +56,12 @@ export const memoryChildren: RouteObject[] = [
       'Desktop > Memory > Contexts',
     ),
     handle: {
-      meta: routeMeta({ icon: BrainCircuit, titleKey: 'navigation.memoryContexts' }),
+      meta: routeMeta({
+        icon: BrainCircuit,
+        // The one memory page without its own header.
+        Skeleton: createSurfaceSkeleton('list', false),
+        titleKey: 'navigation.memoryContexts',
+      }),
     },
     path: 'contexts',
   },
@@ -60,7 +71,11 @@ export const memoryChildren: RouteObject[] = [
       'Desktop > Memory > Preferences',
     ),
     handle: {
-      meta: routeMeta({ icon: BrainCircuit, titleKey: 'navigation.memoryPreferences' }),
+      meta: routeMeta({
+        icon: BrainCircuit,
+        Skeleton: MemoryListSkeleton,
+        titleKey: 'navigation.memoryPreferences',
+      }),
     },
     loader: preferenceListLoader,
     path: 'preferences',
@@ -83,7 +98,11 @@ export const memoryChildren: RouteObject[] = [
       'Desktop > Memory > Activities',
     ),
     handle: {
-      meta: routeMeta({ icon: BrainCircuit, titleKey: 'navigation.memory' }),
+      meta: routeMeta({
+        icon: BrainCircuit,
+        Skeleton: MemoryListSkeleton,
+        titleKey: 'navigation.memory',
+      }),
     },
     // Seed the persisted head page before the page paints (see `activityListLoader`).
     loader: activityListLoader,
