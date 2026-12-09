@@ -55,7 +55,7 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
       name="accessCode"
       placeholder={t('consent.accessCode.placeholder')}
       size={'large'}
-      style={offer ? { flex: 1 } : undefined}
+      style={offer ? { flex: 1, minWidth: 0 } : undefined}
       value={code}
       onChange={(event) => {
         setCode(event.target.value);
@@ -163,6 +163,7 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
         centered
         footer={footer}
         title={offer?.title ?? t('consent.accessCode.title')}
+        width={offer ? '100%' : undefined}
         subtitle={
           offer ? undefined : t('consent.accessCode.description', { clientName: clientDisplayName })
         }
