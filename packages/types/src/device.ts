@@ -93,7 +93,12 @@ export interface WorkspaceInitResult {
 }
 
 export * from './workingDir';
-export { deriveWorktreePath, type DeriveWorktreePathOptions } from './worktreePath';
+export {
+  capWorkingDirs,
+  deriveWorktreePath,
+  type DeriveWorktreePathOptions,
+  isCentralWorktreePath,
+} from './worktreePath';
 
 export interface WorkingDirEntry extends WorkingDirConfig {
   /**

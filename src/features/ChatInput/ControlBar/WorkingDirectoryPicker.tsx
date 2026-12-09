@@ -45,6 +45,7 @@ import DashedFolderIcon from './DashedFolderIcon';
 import DirIcon from './DirIcon';
 import { useCommitWorkingDirectory } from './useCommitWorkingDirectory';
 import { useMigrateDeviceRecents } from './useMigrateDeviceRecents';
+import { visibleRecentWorkingDirs } from './visibleRecentWorkingDirs';
 import { workingDirectoryChipStyles } from './workingDirectoryChipStyles';
 
 // Show the in-place search box only once the list is long enough that scanning
@@ -295,17 +296,24 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
   const removeDeviceWorkingDir = useDeviceStore((s) => s.removeDeviceWorkingDir);
   const updateDeviceCwd = useDeviceStore((s) => s.updateDeviceCwd);
 
+  // Per-topic / per-Thread worktrees stay in `recents` (they keep file access
+  // approved) but are not offered as places to pick.
+  const listedRecents = useMemo(
+    () => visibleRecentWorkingDirs(recents, selectedDir),
+    [recents, selectedDir],
+  );
+
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return recents;
-    return recents.filter(
+    if (!query) return listedRecents;
+    return listedRecents.filter(
       (entry) =>
         getWorkingDirectoryName(entry.path)?.toLowerCase().includes(query) ||
         entry.path.toLowerCase().includes(query),
     );
-  }, [recents, search]);
+  }, [listedRecents, search]);
 
-  const showSearch = recents.length > SEARCH_THRESHOLD;
+  const showSearch = listedRecents.length > SEARCH_THRESHOLD;
 
   // Reset the query each time the picker closes.
   useEffect(() => {
