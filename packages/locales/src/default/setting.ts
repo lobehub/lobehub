@@ -4534,6 +4534,16 @@ When I am ___, I need ___
   'workspace.onboarding.flow.invite.send_one': 'Invite {{count}} member',
   'workspace.onboarding.flow.invite.send_other': 'Invite {{count}} members',
   'workspace.onboarding.flow.invite.skip': 'Skip for now, invite later',
+  'workspace.onboarding.plan.title': 'Choose a plan for your team',
+  'workspace.onboarding.plan.desc':
+    'Free is enough to get started. Upgrade now, or any time in billing settings.',
+  'workspace.onboarding.plan.hint': 'You can change your plan later in Settings → Billing.',
+  'workspace.onboarding.plan.viewDetails': 'Plan details',
+  'workspace.onboarding.plan.continueFree': 'Continue with Free',
+  'workspace.onboarding.plan.processing.title': 'Confirming your payment…',
+  'workspace.onboarding.plan.processing.desc': 'This usually takes a few seconds.',
+  'workspace.onboarding.plan.success.title': 'Your team is upgraded',
+  'workspace.onboarding.plan.success.desc': 'The new plan is active. Let’s finish setting up.',
   'workspace.onboarding.flow.invite.invalidEmails': 'Invalid email address: {{emails}}',
   'workspace.onboarding.flow.starterTasks.title': "Your team's first tasks",
   'workspace.onboarding.flow.starterTasks.description':
