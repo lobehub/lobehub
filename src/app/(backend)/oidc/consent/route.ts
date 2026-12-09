@@ -3,6 +3,7 @@ import debug from 'debug';
 import { type NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
+import { authorizeOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
@@ -13,6 +14,11 @@ const log = debug('lobe-oidc:consent');
 const reviewTargetOf = async (resource: unknown) => {
   const { userId } = await getUserAuth();
   return describeReviewTarget(await getServerDB(), userId, resource);
+};
+
+const accessCodeOf = (formData: FormData) => {
+  const value = formData.get('accessCode');
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 };
 
 const WRONG_ORIGIN = {
@@ -89,6 +95,24 @@ export async function POST(request: NextRequest) {
           const { pathname, search, hash } = new URL(denied);
           return new NextResponse(null, {
             headers: { location: `${pathname}${search}${hash}` },
+            status: 303,
+          });
+        }
+
+        // A gated client: without access, send the user back to the consent page to enter an
+        // access code. The interaction stays open, so the client keeps waiting for the result.
+        const clientId = details.params.client_id as string;
+        const access = await authorizeOIDCClientAccess({
+          accessCode: accessCodeOf(formData),
+          clientId,
+          userId: userId!,
+        });
+        if (!access.allowed) {
+          log('Client access denied - client=%s, reason=%s', clientId, access.reason);
+          return new NextResponse(null, {
+            headers: {
+              location: `/oauth/consent/${encodeURIComponent(uid)}?accessError=${access.reason}`,
+            },
             status: 303,
           });
         }

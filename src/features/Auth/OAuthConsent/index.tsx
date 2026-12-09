@@ -75,6 +75,7 @@ const InteractionContent = memo(() => {
   return (
     <Consent
       acceptanceReview={data.acceptanceReview}
+      clientAccess={data.clientAccess}
       clientId={data.clientId}
       clientMetadata={data.clientMetadata}
       redirectUri={data.redirectUri}

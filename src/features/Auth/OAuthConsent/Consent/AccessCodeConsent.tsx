@@ -1,0 +1,145 @@
+'use client';
+
+import { Button, Flexbox, Input, Text } from '@lobehub/ui';
+import { memo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
+
+import AuthCard from '@/features/AuthCard';
+import type { OidcClientMetadata } from '@/types/oidc';
+
+import OAuthApplicationLogo from '../OAuthApplicationLogo';
+import SignedInAccount from '../SignedInAccount';
+import SwitchAccountForm from '../SwitchAccountForm';
+import { accessCodeErrorOf } from './accessCodeView';
+
+interface AccessCodeConsentProps {
+  clientId: string;
+  clientMetadata: OidcClientMetadata;
+  uid: string;
+}
+
+const ERROR_ID = 'oauth-access-code-error';
+
+/**
+ * Shown instead of the consent screen when the deployment gates the client and the user has no
+ * access yet. Submitting a code re-runs consent; a rejected code comes back with its reason.
+ * The signed-in account is shown, since an account that already has access needs no code.
+ */
+const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetadata, uid }) => {
+  const { t } = useTranslation('oauth');
+  const [searchParams] = useSearchParams();
+  const submittedError = accessCodeErrorOf(searchParams.get('accessError'));
+
+  const [code, setCode] = useState('');
+  // The error belongs to the rejected code; editing the field starts a new attempt.
+  const [edited, setEdited] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSwitching, setIsSwitching] = useState(false);
+  const consentInputRef = useRef<HTMLInputElement>(null);
+
+  const error = edited ? undefined : submittedError;
+  const isBusy = isLoading || isSwitching;
+  const clientDisplayName = clientMetadata?.clientName || clientId;
+
+  return (
+    <Flexbox gap={16} width={'min(100%,400px)'}>
+      <OAuthApplicationLogo
+        clientDisplayName={clientDisplayName}
+        isFirstParty={clientMetadata.isFirstParty}
+        logoUrl={clientMetadata.logo}
+      />
+      <AuthCard
+        centered
+        subtitle={t('consent.accessCode.description', { clientName: clientDisplayName })}
+        title={t('consent.accessCode.title')}
+        footer={
+          <Flexbox gap={8} width={'100%'}>
+            <form
+              action="/oidc/consent"
+              method="post"
+              style={{ width: '100%' }}
+              onSubmit={(event) => {
+                if (isBusy) {
+                  event.preventDefault();
+                  return;
+                }
+                if (consentInputRef.current?.value === 'accept' && !code.trim()) {
+                  event.preventDefault();
+                  return;
+                }
+                setIsLoading(true);
+              }}
+            >
+              <input name="uid" type="hidden" value={uid} />
+              <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
+              <Flexbox gap={12}>
+                <Input
+                  autoFocus
+                  aria-describedby={error ? ERROR_ID : undefined}
+                  aria-invalid={!!error}
+                  data-testid="oauth-access-code"
+                  name="accessCode"
+                  placeholder={t('consent.accessCode.placeholder')}
+                  size={'large'}
+                  value={code}
+                  onChange={(event) => {
+                    setCode(event.target.value);
+                    setEdited(true);
+                  }}
+                />
+                {error && (
+                  <Text id={ERROR_ID} type={'danger'}>
+                    {t(`consent.accessCode.error.${error}`)}
+                  </Text>
+                )}
+                <Button
+                  block
+                  data-testid="oauth-access-code-submit"
+                  disabled={!code.trim() || isSwitching}
+                  htmlType="submit"
+                  loading={isLoading}
+                  size={'large'}
+                  variant="primary"
+                  onClick={() => {
+                    if (consentInputRef.current) consentInputRef.current.value = 'accept';
+                  }}
+                >
+                  {t('consent.accessCode.submit')}
+                </Button>
+                <Button
+                  block
+                  data-testid="oauth-consent-deny"
+                  disabled={isBusy}
+                  htmlType="submit"
+                  size={'large'}
+                  onClick={() => {
+                    if (consentInputRef.current) consentInputRef.current.value = 'deny';
+                  }}
+                >
+                  {t('consent.buttons.deny')}
+                </Button>
+              </Flexbox>
+            </form>
+            <SwitchAccountForm
+              clientId={clientId}
+              disabled={isLoading}
+              loading={isSwitching}
+              uid={uid}
+              onSubmit={() => {
+                if (isBusy) return false;
+                setIsSwitching(true);
+              }}
+            />
+          </Flexbox>
+        }
+      >
+        <SignedInAccount />
+      </AuthCard>
+    </Flexbox>
+  );
+});
+
+AccessCodeConsent.displayName = 'AccessCodeConsent';
+
+export default AccessCodeConsent;
