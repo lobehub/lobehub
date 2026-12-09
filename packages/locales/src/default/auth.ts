@@ -93,6 +93,7 @@ export default {
   'apikey.status.disabled': 'Disabled',
   'apikey.status.expired': 'Expired',
   'apikey.validation.required': 'This field cannot be empty',
+  'appSignIn.signup.hasAccount': 'Already have a {{brand}} account?',
   'appSignIn.signup.submit': 'Continue',
   'appSignIn.start.signin': 'Sign in with {{brand}}',
   'appSignIn.start.signup': 'Create an account',
