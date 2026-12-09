@@ -33,3 +33,9 @@ export const pageRouteMeta = routeMeta({
   Skeleton: createSurfaceSkeleton('editor'),
   titleKey: 'navigation.page',
 });
+
+/** The page permission screen is a settings form, not the editor. */
+export const pagePermissionRouteMeta = {
+  ...pageRouteMeta,
+  Skeleton: createSurfaceSkeleton('form'),
+};
