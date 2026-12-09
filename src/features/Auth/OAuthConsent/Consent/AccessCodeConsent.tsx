@@ -5,6 +5,7 @@ import { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { useBusinessClientAccessOffer } from '@/business/client/hooks/useBusinessClientAccessOffer';
 import AuthCard from '@/features/AuthCard';
 import type { OidcClientMetadata } from '@/types/oidc';
 
@@ -24,7 +25,9 @@ const ERROR_ID = 'oauth-access-code-error';
 /**
  * Shown instead of the consent screen when the deployment gates the client and the user has no
  * access yet. Submitting a code re-runs consent; a rejected code comes back with its reason.
- * The signed-in account is shown, since an account that already has access needs no code.
+ * The signed-in account is shown, since an account that already has access needs no code. When the
+ * deployment offers another way in (such as a plan upgrade), the page leads with it and the code
+ * form becomes the alternative below.
  */
 const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetadata, uid }) => {
   const { t } = useTranslation('oauth');
@@ -41,6 +44,7 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
   const error = edited ? undefined : submittedError;
   const isBusy = isLoading || isSwitching;
   const clientDisplayName = clientMetadata?.clientName || clientId;
+  const offer = useBusinessClientAccessOffer(clientId);
 
   return (
     <Flexbox gap={16} width={'min(100%,400px)'}>
@@ -51,10 +55,17 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
       />
       <AuthCard
         centered
-        subtitle={t('consent.accessCode.description', { clientName: clientDisplayName })}
-        title={t('consent.accessCode.title')}
+        title={offer?.title ?? t('consent.accessCode.title')}
         footer={
           <Flexbox gap={8} width={'100%'}>
+            {offer && (
+              <>
+                {offer.action}
+                <Text align={'center'} as={'div'} type={'secondary'}>
+                  {t('consent.accessCode.or')}
+                </Text>
+              </>
+            )}
             <form
               action="/oidc/consent"
               method="post"
@@ -75,9 +86,9 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
               <input defaultValue="accept" name="consent" ref={consentInputRef} type="hidden" />
               <Flexbox gap={12}>
                 <Input
-                  autoFocus
                   aria-describedby={error ? ERROR_ID : undefined}
                   aria-invalid={!!error}
+                  autoFocus={!offer}
                   data-testid="oauth-access-code"
                   name="accessCode"
                   placeholder={t('consent.accessCode.placeholder')}
@@ -100,7 +111,7 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
                   htmlType="submit"
                   loading={isLoading}
                   size={'large'}
-                  variant="primary"
+                  variant={offer ? undefined : 'primary'}
                   onClick={() => {
                     if (consentInputRef.current) consentInputRef.current.value = 'accept';
                   }}
@@ -132,6 +143,10 @@ const AccessCodeConsent = memo<AccessCodeConsentProps>(({ clientId, clientMetada
               }}
             />
           </Flexbox>
+        }
+        subtitle={
+          offer?.description ??
+          t('consent.accessCode.description', { clientName: clientDisplayName })
         }
       >
         <SignedInAccount />

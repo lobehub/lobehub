@@ -20,6 +20,7 @@ export default {
     'This invite code has been used the maximum number of times.',
   'consent.accessCode.error.codeInvalid': 'This invite code is invalid. Check it and try again.',
   'consent.accessCode.error.codeOwn': "You can't use your own invite code.",
+  'consent.accessCode.or': 'Have an invite code?',
   'consent.accessCode.placeholder': 'Enter invite code',
   'consent.accessCode.submit': 'Continue',
   'consent.accessCode.title': 'Invite code required',
