@@ -111,6 +111,36 @@ describe('lh agent run', () => {
     expect(input.appContext).toEqual({ initialTopicMetadata: { heteroPermissionMode: 'default' } });
   });
 
+  it('--target-device starts the new topic acting on that device', async () => {
+    const input = await runAgent(
+      '--agent-id',
+      'agt-1',
+      '--prompt',
+      'Hello',
+      '--target-device',
+      'dev_mac',
+    );
+
+    expect(input.appContext).toEqual({ initialTopicMetadata: { targetDeviceId: 'dev_mac' } });
+  });
+
+  it('--target-device keeps a permission mode given in the same call', async () => {
+    const input = await runAgent(
+      '--agent-id',
+      'agt-1',
+      '--prompt',
+      'Hello',
+      '--permission-mode',
+      'default',
+      '--target-device',
+      'dev_mac',
+    );
+
+    expect(input.appContext).toEqual({
+      initialTopicMetadata: { heteroPermissionMode: 'default', targetDeviceId: 'dev_mac' },
+    });
+  });
+
   it('sends no appContext when --permission-mode is absent', async () => {
     const input = await runAgent('--agent-id', 'agt-1', '--prompt', 'Hello');
 

@@ -36,6 +36,11 @@ export const initialTopicMetadataSchema = z.object({
   heteroPlanMode: z.boolean().optional(),
   repos: z.array(z.string()).optional(),
   /**
+   * The device the user chose for this conversation to act on (its files and shell) while the
+   * agent keeps running where it is bound; see `ChatTopicMetadata.targetDeviceId`.
+   */
+  targetDeviceId: z.string().max(255).optional(),
+  /**
    * Cloud-sandbox placement the composer chose before any topic existed — an
    * instance, or a folder on the drive. The choice is made on a conversation
    * that has nothing to write to yet, so it travels with the first send

@@ -69,6 +69,10 @@ export function registerAgentRunCommand(agent: Command) {
       },
     )
     .option(
+      '--target-device <target>',
+      'New topic only: let the agent act on this device (its files and shell) while it keeps running where it is bound. Use "local" for the current connected device. Commands that need approval are not available through it yet',
+    )
+    .option(
       '--tool <id>',
       "Enable a tool for this run on top of the agent's own, like @-mentioning it in chat (repeatable)",
       collectId,
@@ -108,6 +112,7 @@ Exit codes:
         detach?: boolean;
         headless?: boolean;
         permissionMode?: string;
+        targetDevice?: string;
         json?: boolean;
         jsonl?: boolean;
         prompt?: string;
@@ -209,6 +214,27 @@ Exit codes:
           input.appContext = {
             ...input.appContext,
             initialTopicMetadata: { heteroPermissionMode: options.permissionMode },
+          };
+        }
+        if (options.targetDevice) {
+          if (options.topicId) {
+            log.error('--target-device only applies to a new topic; drop --topic-id.');
+            process.exit(1);
+          }
+          const target =
+            options.targetDevice === 'local' ? resolveLocalDeviceId() : options.targetDevice;
+          if (!target) {
+            log.error(
+              "No local device found. Run 'lh connect' first, then retry with --target-device local.",
+            );
+            process.exit(1);
+          }
+          input.appContext = {
+            ...input.appContext,
+            initialTopicMetadata: {
+              ...input.appContext?.initialTopicMetadata,
+              targetDeviceId: target,
+            },
           };
         }
         if (options.autoStart === false) input.autoStart = false;

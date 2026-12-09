@@ -14,6 +14,7 @@ describe('initialTopicMetadataSchema', () => {
       repos: ['lobehub/lobehub'],
       sandboxInstanceId: 'a2c1d0e4-0000-4000-8000-000000000000',
       sandboxWorkingDirectory: 'reports',
+      targetDeviceId: 'dev_mac',
       workingDirectory: 'projects/atlas',
     };
 
