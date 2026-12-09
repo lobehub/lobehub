@@ -184,6 +184,13 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
     emailVerification: {
       autoSignInAfterVerification: true,
       expiresIn: VERIFICATION_LINK_EXPIRES_IN,
+      /**
+       * A correct-password sign-in with an unverified email is rejected with
+       * EMAIL_NOT_VERIFIED, and the sign-in page then opens /verify-email, which tells the
+       * user a verification email was sent. Better Auth only sends that email on sign-in
+       * when this is enabled; without it the page claimed an email that never went out.
+       */
+      sendOnSignIn: true,
       sendVerificationEmail: async ({ user, url }, request) => {
         // Skip sending verification link email for mobile clients (Expo/React Native)
         // Mobile clients use OTP verification instead, triggered manually via emailOTP plugin
