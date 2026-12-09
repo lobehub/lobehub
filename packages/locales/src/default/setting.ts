@@ -610,6 +610,14 @@ export default {
   'permission.page.transferDesc':
     'Hand this agent to another workspace member. It moves to them once they accept.',
   'permission.page.transferLabel': 'Transfer ownership',
+  'permission.page.copyScopeDesc':
+    'Make a copy of this agent in another workspace or your personal account. The original stays here.',
+  'permission.page.copyScopeLabel': 'Copy to another space',
+  'permission.page.moveScopeDesc':
+    'Move this agent, with its topics, messages and files, to another workspace or your personal account.',
+  'permission.page.moveScopeLabel': 'Move to another space',
+  'permission.page.moveScopePublicOwnerOnlyDesc':
+    "Moving a workspace-shared agent takes every member's conversations with it, so only the workspace owner can do it. Make it private first to move it yourself.",
   'permission.page.usableWhenShared': 'Can use when shared',
   'permission.page.viewableWhenShared': 'Can view when shared',
   'permission.page.visibilityBuiltinDesc':
