@@ -353,6 +353,7 @@ export const discoverTools = async (
         resolvedAgentId,
         shareGate,
         shareGrantedExtensionIds,
+        sourceDeviceId: ctx.userMessageMetadata?.sourceDevice?.id,
         topicId: ctx.topicId,
       });
 
