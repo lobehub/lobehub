@@ -98,9 +98,10 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   imageAspectRatio2?: string;
   /**
-   * Image resolution for image generation models
+   * Image resolution for image generation models. The levels a model offers come from its
+   * card's `parameters.resolution` (1K / 2K / 4K when absent); 8K only where a card lists it.
    */
-  imageResolution?: '1K' | '2K' | '4K';
+  imageResolution?: '1K' | '2K' | '4K' | '8K';
   /**
    * Image resolution for image generation models (with 512 support)
    */
@@ -229,7 +230,7 @@ export const AgentChatConfigSchema = z
     historyCount: z.number().optional(),
     imageAspectRatio: z.string().optional(),
     imageAspectRatio2: z.string().optional(),
-    imageResolution: z.enum(['1K', '2K', '4K']).optional(),
+    imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
     preserveThinking: z.boolean().optional(),
