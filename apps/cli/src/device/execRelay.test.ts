@@ -1,9 +1,16 @@
 import http from 'node:http';
+import net from 'node:net';
 
+import { HttpConnectProxyAgent } from '@lobechat/device-gateway-client';
 import { describe, expect, it, vi } from 'vitest';
 import { type WebSocket, WebSocketServer } from 'ws';
 
-import { handleExecSessionOpen, runRemoteDeviceExec } from './execRelay';
+import {
+  buildExecRelayWebSocketOptions,
+  handleExecSessionOpen,
+  openDirectExecRelayConnection,
+  runRemoteDeviceExec,
+} from './execRelay';
 
 /**
  * In-process relay mirroring `device-gateway`'s `POST /api/exec/open` +
@@ -177,6 +184,82 @@ describe('execRelay end-to-end (client <-> relay <-> device)', () => {
       await expect(served).resolves.toBeUndefined();
     } finally {
       await relay.close();
+    }
+  });
+
+  it('attaches a proxy agent to exec relay WebSocket options when HTTPS_PROXY is set and omits it when unset', () => {
+    const withProxy = buildExecRelayWebSocketOptions(
+      'wss://device-gateway.lobehub.com/ws/exec/sess-1?role=client',
+      'client-tok',
+      15_000,
+      { HTTPS_PROXY: 'http://proxy.internal:3128' },
+    );
+    expect(withProxy.agent).toBeInstanceOf(HttpConnectProxyAgent);
+    expect(withProxy.headers).toEqual({ Authorization: 'Bearer client-tok' });
+
+    const withoutProxy = buildExecRelayWebSocketOptions(
+      'wss://device-gateway.lobehub.com/ws/exec/sess-1?role=client',
+      'client-tok',
+      15_000,
+      {},
+    );
+    expect(withoutProxy.agent).toBeUndefined();
+  });
+
+  it('dials a pre-issued relay WebSocket through HTTP_PROXY via openDirectExecRelayConnection', async () => {
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>((resolve) => wss.once('listening', resolve));
+    const targetPort = (wss.address() as net.AddressInfo).port;
+
+    let seenAuth: string | undefined;
+    wss.on('connection', (socket, req) => {
+      seenAuth = req.headers.authorization;
+      socket.on('message', (data) => socket.send(data, { binary: true }));
+    });
+
+    const proxiedTargets: string[] = [];
+    const proxyServer = http.createServer((_req, res) => res.writeHead(405).end());
+    proxyServer.on('connect', (req, clientSocket, head) => {
+      proxiedTargets.push(req.url ?? '');
+      const [host, portStr] = (req.url ?? '').split(':');
+      const upstream = net.connect(Number(portStr), host, () => {
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head.length > 0) upstream.write(head);
+        upstream.pipe(clientSocket);
+        clientSocket.pipe(upstream);
+      });
+      upstream.on('error', () => clientSocket.destroy());
+      clientSocket.on('error', () => upstream.destroy());
+    });
+    await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+    const proxyPort = (proxyServer.address() as net.AddressInfo).port;
+
+    const prevHttpProxy = process.env.HTTP_PROXY;
+    const prevNoProxy = process.env.NO_PROXY;
+    const prevNoProxyLower = process.env.no_proxy;
+    process.env.HTTP_PROXY = `http://127.0.0.1:${proxyPort}`;
+    delete process.env.NO_PROXY;
+    delete process.env.no_proxy;
+
+    try {
+      const { sessionToken, ws } = await openDirectExecRelayConnection({
+        clientToken: 'ephemeral-client-tok',
+        relayUrl: `http://127.0.0.1:${targetPort}/ws/exec/sess-direct?role=client`,
+        sessionToken: '0102030405060708090a0b0c0d0e0f10',
+      });
+      expect(sessionToken).toBe('0102030405060708090a0b0c0d0e0f10');
+      expect(seenAuth).toBe('Bearer ephemeral-client-tok');
+      expect(proxiedTargets).toEqual([`127.0.0.1:${targetPort}`]);
+      ws.close(1000);
+    } finally {
+      if (prevHttpProxy === undefined) delete process.env.HTTP_PROXY;
+      else process.env.HTTP_PROXY = prevHttpProxy;
+      if (prevNoProxy === undefined) delete process.env.NO_PROXY;
+      else process.env.NO_PROXY = prevNoProxy;
+      if (prevNoProxyLower === undefined) delete process.env.no_proxy;
+      else process.env.no_proxy = prevNoProxyLower;
+      await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
     }
   });
 });

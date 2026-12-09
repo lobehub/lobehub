@@ -6,7 +6,12 @@ import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { resolveToken } from '../auth/resolveToken';
-import { createExecSocketBridge } from '../device/execBridge';
+import {
+  createExecSocketBridge,
+  createExecTcpBridge,
+  type ExecBridgeRelaySource,
+  runExecStdioBridge,
+} from '../device/execBridge';
 import { handleExecSessionOpen } from '../device/execRelay';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import {
@@ -56,6 +61,37 @@ const readStdin = async (): Promise<string> => {
   }
   return Buffer.concat(chunks).toString('utf8');
 };
+
+/**
+ * Parses a `--listen <host:port>` value (e.g. `0.0.0.0:7788`, `:7788`, `[::]:7788`).
+ * Returns `null` when the syntax or port number is invalid.
+ */
+export function parseListenAddress(raw: string): { host: string; port: number } | null {
+  const value = raw.trim();
+  if (!value) return null;
+
+  let host: string;
+  let portStr: string;
+
+  if (value.startsWith('[')) {
+    const match = /^\[([^\]]+)\]:(\d+)$/.exec(value);
+    if (!match) return null;
+    host = match[1]!;
+    portStr = match[2]!;
+  } else {
+    const colonIdx = value.indexOf(':');
+    if (colonIdx === -1 || colonIdx !== value.lastIndexOf(':')) return null;
+    host = value.slice(0, colonIdx) || '0.0.0.0';
+    portStr = value.slice(colonIdx + 1);
+    if (!/^\d+$/.test(portStr)) return null;
+  }
+
+  if (/\s/.test(host)) return null;
+  const port = Number(portStr);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+
+  return { host, port };
+}
 
 export function registerDeviceCommand(program: Command) {
   const device = program.command('device').description('Manage connected devices');
@@ -354,47 +390,171 @@ export function registerDeviceCommand(program: Command) {
       process.exit(0);
     });
 
-  // ── bridge (hidden sidecar plumbing for Unix-socket RBEP clients) ──
+  // ── bridge (hidden sidecar plumbing for Unix-socket / TCP / stdio RBEP clients) ──
 
   device
-    .command('bridge <deviceId>', { hidden: true })
-    .description('Expose a connected device over a local Unix domain socket')
-    .requiredOption(
-      '--socket <path>',
-      'Unix domain socket path to listen on (e.g. /run/lh/lh.sock)',
+    .command('bridge [deviceId]', { hidden: true })
+    .description(
+      'Expose a connected device over a local Unix domain socket, TCP listener, or stdin/stdout',
     )
+    .option('--socket <path>', 'Unix domain socket path to listen on (e.g. /run/lh/lh.sock)')
+    .option('--listen <host:port>', 'TCP host:port to listen on (e.g. 0.0.0.0:7788 or :7788)')
+    .option('--stdio', 'Bridge a single RBEP session directly over stdin/stdout')
     .option('--gateway <url>', 'Device gateway URL override')
     .option('--workspace <id|slug>', 'Reach the device through this workspace context')
+    .option(
+      '--relay-url <url>',
+      'Pre-issued ExecRelayDO WebSocket or HTTPS URL (or LH_BRIDGE_RELAY_URL)',
+    )
+    .option(
+      '--client-token <token>',
+      'Pre-issued ExecRelayDO client bearer token (or LH_BRIDGE_CLIENT_TOKEN)',
+    )
+    .option(
+      '--session-token <token>',
+      'Pre-issued RBEP session token hex (or LH_BRIDGE_SESSION_TOKEN)',
+    )
     .action(
       async (
-        deviceId: string,
-        options: { gateway?: string; socket: string; workspace?: string },
+        deviceId: string | undefined,
+        options: {
+          clientToken?: string;
+          gateway?: string;
+          listen?: string;
+          relayUrl?: string;
+          sessionToken?: string;
+          socket?: string;
+          stdio?: boolean;
+          workspace?: string;
+        },
       ) => {
-        const auth = await resolveToken({});
-        const gw = await resolveCliDeviceGateway({
-          override: options.gateway,
-          serverUrl: auth.serverUrl,
-        });
-        if (!gw.ok) {
-          const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
-          log.error(failure.detail);
-          if (failure.fix) log.error(failure.fix);
-          process.exit(1);
+        const modes = [
+          options.socket ? '--socket' : null,
+          options.stdio ? '--stdio' : null,
+          options.listen ? '--listen' : null,
+        ].filter((m): m is string => Boolean(m));
+
+        if (modes.length === 0) {
+          log.error('Specify one of --socket <path>, --stdio, or --listen <host:port>.');
+          process.exit(2);
+          return;
+        }
+        if (modes.length > 1) {
+          log.error(
+            `${modes.join(' and ')} cannot be used together. Specify only one transport mode.`,
+          );
+          process.exit(2);
           return;
         }
 
-        const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
-        const bridge = await createExecSocketBridge({
-          deviceId,
-          gatewayUrl: gw.endpoint.url,
-          logger: {
-            error: (msg) => log.error(msg),
-            info: (msg) => log.info(msg),
-          },
-          socketPath: options.socket,
-          token: auth.token,
-          workspaceId,
-        });
+        let listenAddr: { host: string; port: number } | undefined;
+        if (options.listen) {
+          const parsed = parseListenAddress(options.listen);
+          if (!parsed) {
+            log.error(
+              `Invalid --listen address "${options.listen}". Expected <host:port> (e.g. 0.0.0.0:7788, :7788, or [::]:7788).`,
+            );
+            process.exit(2);
+            return;
+          }
+          listenAddr = parsed;
+        }
+
+        const relayUrl = options.relayUrl || process.env.LH_BRIDGE_RELAY_URL;
+        const clientToken = options.clientToken || process.env.LH_BRIDGE_CLIENT_TOKEN;
+        const sessionToken = options.sessionToken || process.env.LH_BRIDGE_SESSION_TOKEN;
+        const hasAnyDirect = Boolean(relayUrl || clientToken || sessionToken);
+        const hasAllDirect = Boolean(relayUrl && clientToken && sessionToken);
+
+        if (hasAnyDirect && !hasAllDirect) {
+          log.error(
+            'Pre-issued relay mode requires --relay-url (LH_BRIDGE_RELAY_URL), --client-token (LH_BRIDGE_CLIENT_TOKEN), and --session-token (LH_BRIDGE_SESSION_TOKEN).',
+          );
+          process.exit(2);
+          return;
+        }
+
+        let relaySource: ExecBridgeRelaySource;
+        if (hasAllDirect) {
+          relaySource = {
+            clientToken: clientToken!,
+            relayUrl: relayUrl!,
+            sessionToken: sessionToken!,
+          };
+        } else {
+          if (!deviceId) {
+            log.error(
+              'Missing <deviceId>. Provide <deviceId> or pre-issued relay credentials (--relay-url, --client-token, --session-token).',
+            );
+            process.exit(2);
+            return;
+          }
+
+          const auth = await resolveToken({});
+          const gw = await resolveCliDeviceGateway({
+            override: options.gateway,
+            serverUrl: auth.serverUrl,
+          });
+          if (!gw.ok) {
+            const failure = describeDeviceGatewayFailure(gw, auth.serverUrl);
+            log.error(failure.detail);
+            if (failure.fix) log.error(failure.fix);
+            process.exit(1);
+            return;
+          }
+
+          const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+          relaySource = {
+            deviceId,
+            gatewayUrl: gw.endpoint.url,
+            token: auth.token,
+            workspaceId,
+          };
+        }
+
+        if (options.stdio) {
+          // Keep stdout strictly for binary RBEP frames; route all logs to stderr.
+          const controller = new AbortController();
+          const shutdown = () => controller.abort();
+          process.on('SIGINT', shutdown);
+          process.on('SIGTERM', shutdown);
+          try {
+            await runExecStdioBridge({
+              ...relaySource,
+              logger: {
+                error: (msg) => log.error(msg),
+                info: (msg) => console.error(msg),
+              },
+              signal: controller.signal,
+            });
+          } catch (err) {
+            log.error((err as Error).message);
+            process.exit(1);
+          } finally {
+            process.off('SIGINT', shutdown);
+            process.off('SIGTERM', shutdown);
+          }
+          return;
+        }
+
+        const bridge = listenAddr
+          ? await createExecTcpBridge({
+              ...relaySource,
+              host: listenAddr.host,
+              logger: {
+                error: (msg) => log.error(msg),
+                info: (msg) => log.info(msg),
+              },
+              port: listenAddr.port,
+            })
+          : await createExecSocketBridge({
+              ...relaySource,
+              logger: {
+                error: (msg) => log.error(msg),
+                info: (msg) => log.info(msg),
+              },
+              socketPath: options.socket!,
+            });
 
         await new Promise<void>((resolve) => {
           const shutdown = () => {
