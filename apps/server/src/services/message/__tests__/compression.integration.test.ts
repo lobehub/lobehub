@@ -511,3 +511,68 @@ it('places the summary before the newer rows a compaction keeps verbatim', async
     'tail-a2',
   ]);
 });
+
+it('records the files the summarized tool calls used and merges them into the next summary', async () => {
+  const at = (second: number) => new Date(`2026-01-01T00:00:${String(second).padStart(2, '0')}Z`);
+  const row = (id: string, second: number, role: string, parentId?: string) => ({
+    content: id,
+    createdAt: at(second),
+    id,
+    parentId,
+    role,
+    topicId: 'resource-topic',
+    userId,
+  });
+  const plugin = (id: string, apiName: string, args: object, error?: object) => ({
+    apiName,
+    arguments: JSON.stringify(args),
+    error,
+    id,
+    identifier: 'lobe-local-system',
+    toolCallId: `call-${id}`,
+    type: 'builtin',
+    userId,
+  });
+  await db.insert(topics).values({ id: 'resource-topic', userId });
+  await db
+    .insert(messages)
+    .values([
+      row('res-u1', 1, 'user'),
+      row('res-a1', 2, 'assistant', 'res-u1'),
+      row('res-t1', 3, 'tool', 'res-a1'),
+      row('res-t2', 4, 'tool', 'res-a1'),
+      row('res-a2', 5, 'assistant', 'res-t2'),
+      row('res-t3', 6, 'tool', 'res-a2'),
+    ]);
+  await db
+    .insert(messagePlugins)
+    .values([
+      plugin('res-t1', 'readFile', { path: '/repo/a.ts' }),
+      plugin('res-t2', 'readFile', { path: '/repo/missing.ts' }, { message: 'ENOENT' }),
+      plugin('res-t3', 'editFile', { file_path: '/repo/b.ts' }),
+    ]);
+
+  const first = await service.createCompressionGroup(
+    'resource-topic',
+    ['res-u1', 'res-a1', 'res-t1', 'res-t2'],
+    {
+      topicId: 'resource-topic',
+    },
+  );
+  const firstNode = first.messages?.find((message) => message.id === first.messageGroupId);
+  // A failed read names nothing worth re-reading.
+  expect((firstNode as any)?.metadata?.resources).toEqual({ readFiles: ['/repo/a.ts'] });
+
+  const second = await service.createCompressionGroup('resource-topic', ['res-a2', 'res-t3'], {
+    sourceGroupIds: [first.messageGroupId],
+    topicId: 'resource-topic',
+  });
+  const [stored] = await db
+    .select({ metadata: messageGroups.metadata })
+    .from(messageGroups)
+    .where(eq(messageGroups.id, second.messageGroupId));
+  expect((stored.metadata as any)?.resources).toEqual({
+    modifiedFiles: ['/repo/b.ts'],
+    readFiles: ['/repo/a.ts'],
+  });
+});

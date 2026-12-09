@@ -1,4 +1,5 @@
 import {
+  collectCompressionResources,
   collectDocumentReads,
   contextReplayFileIds,
   type RevokedDocumentReads,
@@ -782,6 +783,14 @@ export class MessageService {
       rawMessagesToSummarize,
       revokedSelectedReads,
     );
+    // The files, URLs and skills the summarized tool calls used, after older summaries'
+    // own lists: the model is pointed at them to re-read, since their contents leave
+    // the context with these messages. Built from the withheld copy, so a revoked
+    // document never shows up.
+    const resources = collectCompressionResources(
+      messagesToSummarize,
+      sourceGroups.map((group) => group.metadata?.resources),
+    );
 
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
@@ -789,6 +798,7 @@ export class MessageService {
       messageIds: selectedIds,
       metadata: {
         originalMessageCount: selectedIds.length,
+        ...(resources && { resources }),
         ...(withheldDocumentReads.length > 0 && { withheldDocumentReads }),
       },
       sourceGroupIds,

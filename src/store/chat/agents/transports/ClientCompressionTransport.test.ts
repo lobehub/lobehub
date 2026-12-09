@@ -223,18 +223,20 @@ describe('ClientCompressionTransport', () => {
     expect(store.failOperation).not.toHaveBeenCalled();
   });
 
-  it('includes the existing summary in the compression prompt', async () => {
+  it('asks to update the existing summary and notes the kept recent history', async () => {
     const { store } = createStore();
     const transport = new ClientCompressionTransport(() => store, 'message-key', 'root-operation');
 
     const result = await transport.buildPrompt({
       existingSummary: 'Earlier decisions',
+      hasKeptRecentHistory: true,
       messages: [{ content: 'New question', id: 'user-message', role: 'user' }] as any,
     });
 
-    expect(result.messages[1].content).toContain('Existing conversation summary:');
-    expect(result.messages[1].content).toContain('Earlier decisions');
-    expect(result.messages[1].content).toContain('New conversation history:');
+    const content = result.messages[1].content as string;
+    expect(content).toContain('<existing_summary>\nEarlier decisions\n</existing_summary>');
+    expect(content).toContain('Write one updated snapshot');
+    expect(content).toContain('word for word right after the snapshot');
   });
   it('summarizes a cold cache with the Flash model, not the run model', async () => {
     const { store } = createStore();
