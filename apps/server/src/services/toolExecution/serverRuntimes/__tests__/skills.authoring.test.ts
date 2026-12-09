@@ -198,6 +198,8 @@ describe('skillsRuntime skill authoring', () => {
     mocks.getUserSettings.mockResolvedValue({});
     mocks.findAll.mockResolvedValue({ data: [], total: 0 });
     mocks.getAgentSkills.mockResolvedValue([]);
+    // The library-skill gate reads the run agent's config as a promise.
+    mocks.getAgentConfigById.mockResolvedValue(undefined);
   });
 
   it('creates through the registry for the run agent, with the agent origin', async () => {
