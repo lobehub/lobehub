@@ -74,10 +74,19 @@ export const issuesRefreshToken = (
 export const expiresWithSession = (source: { clientId?: string; scopes: Set<string> }) =>
   !source.scopes.has('offline_access') && !isAcceptanceExtensionClient(source.clientId);
 
-// Without this the provider reuses whatever account its own session cookie holds, which can be a
-// different person than the one signed in to the web app.
+/**
+ * Whether this authorization must pass the login interaction even though the provider already has
+ * a session. Without it the provider reuses whatever account its own session cookie holds, which
+ * can be a different person than the one signed in to the web app.
+ *
+ * An app with sign-in pages of its own needs it too: its interaction route finishes a sign-in made
+ * for this authorization on the server and shows everyone else the confirmation page with the
+ * signed-in account and "Use another account". A remembered provider session plus a reused grant
+ * would skip that interaction entirely, so signing in to the app a second time (say, after
+ * signing out of it) would land in the last account without asking.
+ */
 export const needsWebSessionLogin = (clientId: string | undefined, loggedIn: boolean) =>
-  isAcceptanceExtensionClient(clientId) && !loggedIn;
+  (isAcceptanceExtensionClient(clientId) || hasAppSignIn(clientId)) && !loggedIn;
 
 export const defaultResourceFor = (clientId: string | undefined, fallback: string) =>
   isAcceptanceExtensionClient(clientId) ? ACCEPTANCE_EXTENSION_RESOURCE : fallback;
