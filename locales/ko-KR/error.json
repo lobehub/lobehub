@@ -94,7 +94,6 @@
   "response.GoogleAIBlockReason.SAFETY": "내용이 안전상의 이유로 차단되었습니다. 조정 후 다시 시도해 주세요.",
   "response.GoogleAIBlockReason.SPII": "내용에 민감한 개인 정보(SPII)가 포함되어 있을 수 있습니다. 민감한 세부 정보를 제거하고 다시 시도해 주세요.",
   "response.GoogleAIBlockReason.default": "내용이 차단되었습니다 ({{blockReason}}). 조정 후 다시 시도해 주세요.",
-  "response.InsufficientBudgetForAgentRunFee": "에이전트 실행 요금을 지불할 크레딧이 부족합니다. 자체 CLI 계정에서 실행하는 경우를 포함해 각 에이전트 실행에는 소액의 요금이 부과됩니다. 충전하거나 요금제를 업그레이드한 후 다시 시도하세요.",
   "response.InsufficientBudgetForModel": "이 모델을 사용하기에 남은 잔액이 부족합니다. 충전하거나 요금제를 업그레이드하거나 더 저렴한 모델을 사용해 보세요.",
   "response.InvalidAccessCode": "액세스 암호가 비어 있거나 올바르지 않습니다. 올바른 암호를 다시 입력하거나 사용자 정의 API 키를 사용하세요",
   "response.LobeHubModelDeprecated": "모델 \"{{model}}\"은(는) 더 이상 사용할 수 없습니다. 모델 선택기에서 현재 사용 가능한 모델을 선택해 주세요.",
