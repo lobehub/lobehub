@@ -1180,15 +1180,13 @@ export default {
   'input.agentRunFeeUnfunded.free.descOwnKey':
     'Resets on {{date}}. Upgrade to {{plan}} for model usage and more agent runs, or choose {{basic}} ({{price}}/month) if you only use your own API key.',
   'input.agentRunFeeUnfunded.free.descOwnKeyNoReset':
-    'Your API key pays the model provider only. Each agent task also uses LobeHub’s cloud services, which cost {{fee}}. Choose {{basic}} ({{price}}/month) to cover this, or {{plan}} to also get LobeHub-hosted models.',
+    'Your API key covers model usage. Agent tasks also use LobeHub’s cloud services, at {{fee}} per task. {{basic}} ({{price}}/month) covers this, and {{plan}} also includes LobeHub-hosted models.',
   'input.agentRunFeeUnfunded.free.title': 'You’ve used your trial credits',
   'input.agentRunFeeUnfunded.free.upgrade': 'Upgrade plan',
   'input.agentRunFeeUnfunded.ownKey.desc':
-    'Your API key pays the model provider only. Each agent task also uses LobeHub’s cloud services, which cost {{fee}}. Top up or upgrade your plan, then send again.',
+    'Your API key covers model usage. Agent tasks also use LobeHub’s cloud services, at {{fee}} per task. Top up or upgrade your plan to continue.',
   'input.agentRunFeeUnfunded.ownKey.descTopUp':
-    'Your API key pays the model provider only. Each agent task also uses LobeHub’s cloud services, which cost {{fee}}. Top up, then send again.',
-  'input.agentRunFeeUnfunded.ownKey.title':
-    'Not enough credits: the agent run fee applies even with your own API key',
+    'Your API key covers model usage. Agent tasks also use LobeHub’s cloud services, at {{fee}} per task. Top up to continue.',
   'input.agentRunFeeUnfunded.title': 'Not enough credits for the agent run fee',
   'input.agentRunFeeUnfunded.titleSwitchToAuto':
     'Usage is used up. Switch to Auto model to continue',

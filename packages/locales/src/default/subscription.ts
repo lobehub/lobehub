@@ -957,7 +957,7 @@ export default {
     'LobeHub-hosted models are grouped by price. Plus models are more capable, higher-priced models, available on {{plus}} and above. Pro models are the flagship models at the top of the price range, available on {{pro}} and above; their usage counts toward your weekly limit and also has a weekly limit of its own. Tiers follow each provider’s pricing, so a model may change tier when its price changes. Models you call with your own API key are not tiered.',
   'qa.list.modelTier.q': 'What are Plus and Pro models?',
   'qa.list.runFee.a':
-    'Every agent task uses {{name}}’s cloud services, such as task scheduling, tool calls, sandboxes, files and memory, even when the agent runs on your own computer. The agent run fee pays for these per task, separately from model usage. Your own API key pays the model provider only, so the run fee still applies. Tasks that fail, or that you stop within 30 seconds, are free.',
+    'Every agent task uses {{name}}’s cloud services, such as task scheduling, tool calls, sandboxes, files and memory, even when the agent runs on your own computer. The agent run fee pays for these per task, separately from model usage, including models on your API key. Tasks that fail, or that you stop within 30 seconds, are free.',
   'qa.list.runFee.basic':
     'Only use your own API keys: subscribe to <basicLink>{{basic}}</basicLink>. It includes a monthly run fee allowance, without LobeHub-hosted model usage.',
   'qa.list.runFee.lead': 'When your credits can’t cover the run fee:',
