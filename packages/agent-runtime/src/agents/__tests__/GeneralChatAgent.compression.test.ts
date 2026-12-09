@@ -164,6 +164,7 @@ describe('Post-Context-Engine compression flow', () => {
     )) as AgentInstructionCallLLM;
     expect(callInstruction.type).toBe('call_llm');
     expect(callInstruction.payload.compressionBudget).toEqual({
+      keepRecentTokens: 8_000,
       maxWindowToken: 200_000,
       thresholdRatio: 0.5,
     });
@@ -187,6 +188,7 @@ describe('Post-Context-Engine compression flow', () => {
       payload: {
         currentTokenCount: 105_000,
         existingSummary: undefined,
+        keepRecentTokens: 8_000,
         messages: state.messages,
       },
       type: 'compress_context',
@@ -204,6 +206,56 @@ describe('Post-Context-Engine compression flow', () => {
     expect(postCompressCall.type).toBe('call_llm');
     expect((postCompressCall.payload as any).assistantMessageId).toBe('asst-created-1');
     expect(postCompressCall.payload.compressionBudget).toBeUndefined();
+  });
+
+  it('caps the kept tail at 15% of the threshold and passes the same budget to compress_context', async () => {
+    const agent = new GeneralChatAgent({
+      agentConfig: { maxSteps: 100 },
+      compressionConfig: { enabled: true, maxWindowToken: 32_000, thresholdRatio: 0.5 },
+      modelRuntimeConfig: { model: 'gpt-4o-mini', provider: 'openai' },
+      operationId: 'op-1',
+    });
+    const state = createMockState({
+      messages: [{ content: 'Analyze repo', id: 'u1', role: 'user' }] as any,
+    });
+
+    const callInstruction = (await agent.runner(
+      createMockContext('tool_result', { parentMessageId: 'u1' }),
+      state,
+    )) as AgentInstructionCallLLM;
+    const compressInstruction = (await agent.runner(
+      createMockContext('compression_required', {
+        currentTokenCount: 20_000,
+        messages: state.messages,
+      }),
+      state,
+    )) as any;
+
+    // 16k threshold → 2.4k tail, below the 8k default.
+    expect(callInstruction.payload.compressionBudget?.keepRecentTokens).toBe(2400);
+    expect(compressInstruction.payload.keepRecentTokens).toBe(2400);
+  });
+
+  it('omits the kept tail when keepRecentTokens is configured as 0', async () => {
+    const agent = new GeneralChatAgent({
+      agentConfig: { maxSteps: 100 },
+      compressionConfig: { enabled: true, keepRecentTokens: 0 },
+      modelRuntimeConfig: { model: 'gpt-4o-mini', provider: 'openai' },
+      operationId: 'op-1',
+    });
+    const state = createMockState({
+      messages: [{ content: 'Analyze repo', id: 'u1', role: 'user' }] as any,
+    });
+
+    const compressInstruction = (await agent.runner(
+      createMockContext('compression_required', {
+        currentTokenCount: 20_000,
+        messages: state.messages,
+      }),
+      state,
+    )) as any;
+
+    expect(compressInstruction.payload).not.toHaveProperty('keepRecentTokens');
   });
 
   it('dispatches directly to LLM without compressing when CE trimming brings oversized raw history under threshold', async () => {

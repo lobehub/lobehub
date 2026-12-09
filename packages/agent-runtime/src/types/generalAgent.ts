@@ -109,6 +109,12 @@ export interface GeneralAgentConfig {
   compressionConfig?: {
     /** Whether context compression is enabled (default: true) */
     enabled?: boolean;
+    /**
+     * Raw tokens of the most recent history kept verbatim after a compression
+     * instead of being summarized (default 8k, capped at 15% of the
+     * compression threshold). 0 keeps only the latest user message.
+     */
+    keepRecentTokens?: number;
     /** Model's max context window token count (default: 128k) */
     maxWindowToken?: number;
     /** Explicit threshold after a compression summary exists; default 0.65 reserves prompt headroom. */

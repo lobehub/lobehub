@@ -459,3 +459,55 @@ it('clears inherited withheldDocumentReads when a deleted document is restored, 
     }),
   ).rejects.toThrow(/source|access|revok/i);
 });
+
+it('places the summary before the newer rows a compaction keeps verbatim', async () => {
+  const at = (second: number) => new Date(`2026-01-01T00:00:${String(second).padStart(2, '0')}Z`);
+  await db.insert(topics).values({ id: 'kept-tail-topic', userId });
+  await db.insert(messages).values([
+    {
+      content: 'old',
+      createdAt: at(1),
+      id: 'tail-u1',
+      role: 'user',
+      topicId: 'kept-tail-topic',
+      userId,
+    },
+    {
+      content: 'old answer',
+      createdAt: at(2),
+      id: 'tail-a1',
+      parentId: 'tail-u1',
+      role: 'assistant',
+      topicId: 'kept-tail-topic',
+      userId,
+    },
+    {
+      content: 'current task',
+      createdAt: at(3),
+      id: 'tail-u2',
+      parentId: 'tail-a1',
+      role: 'user',
+      topicId: 'kept-tail-topic',
+      userId,
+    },
+    {
+      content: 'src/app.ts:42',
+      createdAt: at(4),
+      id: 'tail-a2',
+      parentId: 'tail-u2',
+      role: 'assistant',
+      topicId: 'kept-tail-topic',
+      userId,
+    },
+  ]);
+
+  const result = await service.createCompressionGroup('kept-tail-topic', ['tail-u1', 'tail-a1'], {
+    topicId: 'kept-tail-topic',
+  });
+
+  expect(result.messages?.map((message) => message.id)).toEqual([
+    result.messageGroupId,
+    'tail-u2',
+    'tail-a2',
+  ]);
+});
