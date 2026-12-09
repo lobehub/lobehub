@@ -399,12 +399,16 @@ export class MessagePageQueries extends MessageScope {
       },
     );
 
-    // 7. Merge regular messages with MessageGroup nodes and sort by createdAt
+    // 7. Merge regular messages with MessageGroup nodes and sort by createdAt.
+    // A compression group is dated at its newest summarized member, which can
+    // share a millisecond with the first row kept verbatim after it. The summary
+    // covers older history, so on a tie it sorts before that row.
     const allItems = [...transformedMessages, ...messageGroupNodes];
+    const isCompressedGroup = (item: UIChatMessage) => item.role === 'compressedGroup';
     allItems.sort((a, b) => {
       const aTime = new Date(a.createdAt).getTime();
       const bTime = new Date(b.createdAt).getTime();
-      return aTime - bTime;
+      return aTime - bTime || Number(isCompressedGroup(b)) - Number(isCompressedGroup(a));
     });
 
     logTiming(timing, 'db.message.queryWithWhere:done', {
