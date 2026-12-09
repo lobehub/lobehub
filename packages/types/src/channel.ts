@@ -862,6 +862,11 @@ export interface ChannelPublicJob {
   /** Category of a failure (a `ChatErrorType`), for a localized explanation. */
   errorType?: string | null;
   id: string;
+  /**
+   * The member's Agent works this request through its inbox (it runs on its own platform), so
+   * the request reads as unread, then read, until the reply lands. Absent from older servers.
+   */
+  inbox?: boolean;
   memberId: string;
   messageId: string;
   /** The acknowledgement the reply posted before its run, so its outcome can show under it. */

@@ -227,6 +227,8 @@
   "receipt.errorShareSpendLimit": "这个分享的 Agent 已达到创作者设置的每月用量上限，下个月会恢复。",
   "receipt.errorUnavailable": "未记录具体原因，请检查 Agent 的模型与设备设置后重新发送。",
   "receipt.failedHint": "再次 @ 它即可重试。",
+  "receipt.read": "已读",
+  "receipt.unread": "未读",
   "receipt.worktree": "在独立 worktree 中工作 · {{branch}}",
   "recipients.all": "全部 {{count}} 位 Agent 都会回复",
   "recipients.automatic": "将由决策模型选择回复的 Agent",

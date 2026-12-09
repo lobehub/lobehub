@@ -196,6 +196,8 @@ export default {
   'routing.receiving': 'Agents receiving your message…',
   'routing.unassigned': 'No agent picked this up. Mention one to get a reply.',
   'receipt.failedHint': 'Mention it again to retry.',
+  'receipt.read': 'Read',
+  'receipt.unread': 'Unread',
   'receipt.worktree': 'Working in its own worktree · {{branch}}',
   'recipients.all': 'All {{count}} agents will reply',
   'recipients.named': '{{names}} will reply',

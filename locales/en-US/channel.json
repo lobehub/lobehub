@@ -227,6 +227,8 @@
   "receipt.errorShareSpendLimit": "This shared agent reached the monthly usage limit its creator set. It will be available again next month.",
   "receipt.errorUnavailable": "No detailed reason was recorded. Check the agent’s model and device settings before sending again.",
   "receipt.failedHint": "Mention it again to retry.",
+  "receipt.read": "Read",
+  "receipt.unread": "Unread",
   "receipt.worktree": "Working in its own worktree · {{branch}}",
   "recipients.all": "All {{count}} agents will reply",
   "recipients.automatic": "The decision model will choose which agents reply",
