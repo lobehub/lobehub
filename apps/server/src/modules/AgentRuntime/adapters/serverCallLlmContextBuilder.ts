@@ -44,6 +44,7 @@ import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 
 import type { RuntimeExecutorContext } from '../context';
+import { resolveLlmImageUrls } from './resolveLlmImageUrls';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -413,7 +414,7 @@ export const buildServerCallLlmContext = async ({
     }),
   };
 
-  const { messages: processedMessages, metadata: ceMetadata } =
+  const { messages: engineMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
       CONTEXT_ENGINEERING_SPAN_NAME,
       {
@@ -461,6 +462,13 @@ export const buildServerCallLlmContext = async ({
         }
       },
     );
+
+  const processedMessages = await resolveLlmImageUrls(engineMessages, {
+    isShareVisitor: Boolean(ctx.agentShareVisitor),
+    serverDB: ctx.serverDB,
+    userId: ctx.userId,
+    workspaceId: ctx.workspaceId,
+  });
 
   const {
     messages: _inputMsgs,

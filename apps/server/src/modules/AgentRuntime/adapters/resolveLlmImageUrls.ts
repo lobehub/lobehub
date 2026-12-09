@@ -1,0 +1,126 @@
+import type { LobeChatDatabase } from '@lobechat/database';
+import debug from 'debug';
+
+import { appEnv } from '@/envs/app';
+import { resolveEnterpriseContentScopes } from '@/server/services/enterpriseKnowledge/contentAccess';
+import { FileService } from '@/server/services/file';
+
+const log = debug('lobe-server:agent-runtime:resolve-llm-image-urls');
+
+interface ImageUrlPart {
+  image_url?: {
+    detail?: string;
+    url?: string;
+  };
+  type?: string;
+}
+
+export interface ResolveLlmImageUrlsDeps {
+  isShareVisitor?: boolean;
+  serverDB?: LobeChatDatabase;
+  userId?: string;
+  workspaceId?: string;
+}
+
+const FILE_PROXY_PATH_PATTERN = /^\/f\/([^/]+)$/;
+
+/**
+ * Extract the file ID when `url` points at this deployment's `/f/:id` file proxy.
+ * External hosts, share links (`/f/share/:id`), query strings, and `data:` URIs are ignored.
+ */
+export const extractFileProxyId = (
+  url: string,
+  appUrl: string = appEnv.APP_URL,
+): string | undefined => {
+  if (!url || !appUrl) return undefined;
+
+  try {
+    const target = new URL(url);
+    const origin = new URL(appUrl).origin;
+    if (target.origin !== origin || target.search || target.hash) return undefined;
+
+    const match = FILE_PROXY_PATH_PATTERN.exec(target.pathname);
+    return match?.[1];
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Unwrap `/f/:id` proxy URLs inside outgoing multimodal `image_url` parts into direct
+ * storage URLs (`FileService.getFullFileUrl`, cached pre-signed URLs when storage is
+ * private).
+ *
+ * Why: `<files_info>` text stays on `/f/:id` so prompt prefixes remain byte-stable across
+ * steps (#24541), whereas `/f/:id` responds with a 302 redirect that strict upstream image
+ * fetchers reject with 400. Rewriting only `image_url` parts preserves compatibility with
+ * those providers without base64 payload inflation or proxying bytes through the app server.
+ */
+export const resolveLlmImageUrls = async <T extends { content?: unknown }>(
+  messages: T[],
+  deps: ResolveLlmImageUrlsDeps,
+): Promise<T[]> => {
+  if (!deps.serverDB || !deps.userId || messages.length === 0) return messages;
+
+  const proxyUrlToFileId = new Map<string, string>();
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content as ImageUrlPart[]) {
+      if (part?.type !== 'image_url' || typeof part.image_url?.url !== 'string') continue;
+      const fileId = extractFileProxyId(part.image_url.url);
+      if (fileId) proxyUrlToFileId.set(part.image_url.url, fileId);
+    }
+  }
+
+  if (proxyUrlToFileId.size === 0) return messages;
+
+  const { isShareVisitor, serverDB, userId, workspaceId } = deps;
+  const fileService = new FileService(serverDB, userId);
+  const resolvedUrls = new Map<string, string>();
+
+  await Promise.all(
+    [...proxyUrlToFileId.entries()].map(async ([proxyUrl, fileId]) => {
+      try {
+        // Check enterprise governance per file so one revoked file does not block other
+        // valid images in the turn, and never unwrap enterprise-governed files in
+        // workspace or share-visitor runs (mirrors `/f/[id]`'s managed-reader rules).
+        const scopes = await resolveEnterpriseContentScopes({ serverDB, userId }, [fileId]);
+        if (scopes.has(fileId) && (workspaceId || isShareVisitor)) {
+          log('skipping enterprise-managed file %s in workspace/share-visitor context', fileId);
+          return;
+        }
+
+        const directUrl = await fileService.getFullFileUrl(proxyUrl);
+        if (directUrl && directUrl !== proxyUrl) {
+          resolvedUrls.set(proxyUrl, directUrl);
+        }
+      } catch (error) {
+        log('failed to unwrap proxy image %s, keeping original URL: %O', fileId, error);
+      }
+    }),
+  );
+
+  if (resolvedUrls.size === 0) return messages;
+
+  return messages.map((message) => {
+    if (!Array.isArray(message.content)) return message;
+
+    let changed = false;
+    const nextContent = (message.content as ImageUrlPart[]).map((part) => {
+      if (part?.type !== 'image_url' || typeof part.image_url?.url !== 'string') return part;
+      const directUrl = resolvedUrls.get(part.image_url.url);
+      if (!directUrl) return part;
+
+      changed = true;
+      return {
+        ...part,
+        image_url: {
+          ...part.image_url,
+          url: directUrl,
+        },
+      };
+    });
+
+    return changed ? { ...message, content: nextContent } : message;
+  });
+};
