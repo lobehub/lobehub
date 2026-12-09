@@ -49,6 +49,7 @@ import {
   rememberGatewayOverride,
   resolveCliDeviceGateway,
 } from '../../device/gatewayEndpoint';
+import { disposeHeteroPrewarm, prewarmHeteroAgent } from '../../device/heteroPrewarm';
 import { createLoginReporters } from '../../device/loginReporters';
 import { MANAGED_GATEWAY_ENV } from '../../device/managed';
 import { createManagedCommandDeps } from '../../device/managedCredentialCommand';
@@ -617,6 +618,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
         ...params,
         env: { ...process.env, ...params.env },
       }),
+    // Someone is typing to a Claude Code agent: start one its next run can claim.
+    prewarmHeteroAgent,
     // A server that can't reach an MCP server itself lists its tools here
     listMcpTools: listDeviceMcpTools,
     // ...and reads the MCP Apps view of a result its call produced here
@@ -1121,6 +1124,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       closeBrowserSessions(browser),
       disposeDeviceMcp(),
     ]);
+    disposeHeteroPrewarm();
     cleanup();
     process.exit(exitCode);
   };

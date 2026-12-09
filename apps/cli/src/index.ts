@@ -1,8 +1,10 @@
 import { hydrateJwtFromFile } from './auth/envJwt';
+import { hydrateRunContextFromFile } from './auth/runContext';
 import { createBaseProgram } from './programBase';
 import { dropOwnCompileCacheEnv } from './utils/compileCache';
 
 hydrateJwtFromFile();
+hydrateRunContextFromFile();
 // Read at process start already; keep it from reaching the agent (see its docs).
 dropOwnCompileCacheEnv();
 

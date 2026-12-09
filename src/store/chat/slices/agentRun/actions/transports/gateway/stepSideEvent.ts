@@ -6,6 +6,10 @@ import type {
 import type { BackgroundTaskEventData } from '@lobechat/heterogeneous-agents';
 import { isPermissionModeReport } from '@lobechat/heterogeneous-agents/claudeCodePermission/shared';
 import { isCollaborationModeReport } from '@lobechat/heterogeneous-agents/codexPlanMode';
+import {
+  MCP_STARTUP_PHASE,
+  type McpStartupEventData,
+} from '@lobechat/heterogeneous-agents/mcpStartup';
 import type { ConversationContext } from '@lobechat/types';
 
 import { applyPermissionModeReport } from '@/store/chat/heteroPermissionMode';
@@ -127,6 +131,24 @@ export const resolveStepSideEvent = (
     return {
       apply: () =>
         void applyCollaborationModeReport(get, context.topicId, data, { persist: false }),
+    };
+  }
+
+  // A device run holds its first message for Claude Code's MCP servers: the
+  // loading row names the ones still connecting and offers to skip.
+  if (data?.phase === MCP_STARTUP_PHASE) {
+    const report = data as unknown as McpStartupEventData;
+    // The device can hold the message with nothing pending (claude.ai
+    // connectors not listed yet), so the row follows `state`, not the list.
+    const pending = (report.servers ?? []).filter((s) => s.status === 'pending').map((s) => s.name);
+    return {
+      apply: () =>
+        get().updateOperationMetadata?.(dispatchContext.operationId, {
+          mcpStartup:
+            report.state === 'waiting'
+              ? { pending, serverOperationId: event.operationId || undefined }
+              : undefined,
+        }),
     };
   }
 

@@ -228,6 +228,12 @@ export default class HeterogeneousAgentCtr extends ControllerModule {
     return (await this.getImplementation()).submitIntervention(...args);
   }
 
+  prewarmLhHeteroExec(...args: Parameters<Implementation['prewarmLhHeteroExec']>) {
+    return this.getImplementation().then((implementation) =>
+      implementation.prewarmLhHeteroExec(...args),
+    );
+  }
+
   spawnLhHeteroExec(...args: Parameters<Implementation['spawnLhHeteroExec']>) {
     return this.getImplementation().then((implementation) =>
       implementation.spawnLhHeteroExec(...args),

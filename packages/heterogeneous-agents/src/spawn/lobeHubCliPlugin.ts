@@ -173,11 +173,13 @@ export const omitLobeHubCliGuide = (prompt: AgentPromptInput): AgentPromptInput 
         (block) => block.type !== 'text' || block.context !== LOBEHUB_CLI_GUIDE_CONTEXT,
       );
 
-export interface ClaudeCodeLobeHubCliDelivery {
+export interface ClaudeCodeLobeHubCliDelivery<
+  P extends AgentPromptInput | Promise<AgentPromptInput> = AgentPromptInput,
+> {
   /** Spawn arguments loading the plugin; empty when the guide is in the prompt. */
   args: string[];
   /** The prompt to send: without the in-message guide exactly when `args` carries it. */
-  prompt: AgentPromptInput;
+  prompt: P;
 }
 
 /**
@@ -191,22 +193,37 @@ export interface ClaudeCodeLobeHubCliDelivery {
  * lost. An appended system prompt would not do: on `--resume` Claude Code keeps
  * the system prompt the session started with and ignores a new one.
  *
+ * The arguments never depend on the prompt, so a prewarmed spawn passes a
+ * prompt it does not have yet and gets the adjusted one back the same way.
+ *
  * @param args the spawn's own arguments; skills disabled there keep the guide in
  * the prompt.
  * @param options.version the Claude Code version the caller detected.
  * @param options.resumed whether this launch resumes a native session.
  */
-export const prepareClaudeCodeLobeHubCli = async (
-  prompt: AgentPromptInput,
+export const prepareClaudeCodeLobeHubCli = async <
+  P extends AgentPromptInput | Promise<AgentPromptInput>,
+>(
+  prompt: P,
   args: readonly string[] = [],
   options: { resumed?: boolean; rootDir?: string; version?: string } = {},
-): Promise<ClaudeCodeLobeHubCliDelivery> => {
+): Promise<ClaudeCodeLobeHubCliDelivery<P>> => {
+  const adjust = (transform: (input: AgentPromptInput) => AgentPromptInput): P =>
+    (prompt instanceof Promise
+      ? prompt.then(transform)
+      : transform(prompt as AgentPromptInput)) as P;
+
   if (hasCliFlag(args, CLAUDE_CODE_DISABLE_SKILLS_FLAG)) return { args: [], prompt };
   if (!claudeCodeLoadsPluginSkills(options.version)) return { args: [], prompt };
 
   const pluginDir = await resolveLobeHubCliPluginDir(options);
-  if (pluginDir) return { args: ['--plugin-dir', pluginDir], prompt: omitLobeHubCliGuide(prompt) };
+  if (pluginDir) return { args: ['--plugin-dir', pluginDir], prompt: adjust(omitLobeHubCliGuide) };
 
-  if (!options.resumed || carriesLobeHubCliGuide(prompt)) return { args: [], prompt };
-  return { args: [], prompt: [lobeHubCliGuideBlock, ...toBlocks(prompt)] };
+  if (!options.resumed) return { args: [], prompt };
+  return {
+    args: [],
+    prompt: adjust((input) =>
+      carriesLobeHubCliGuide(input) ? input : [lobeHubCliGuideBlock, ...toBlocks(input)],
+    ),
+  };
 };

@@ -79,6 +79,8 @@ Check all four launch surfaces when changing this contract or adding a launcher:
 | Desktop Agent dispatch  | `apps/desktop/src/main/controllers/HeterogeneousAgentImpl.ts` — `spawnLhHeteroExec`                                  |
 | Desktop OpenClaw/Hermes | `apps/desktop/src/main/controllers/GatewayConnectionCtr.ts` — `runHeteroTask`                                        |
 
+A prewarmed Claude Code spare (`apps/cli/src/device/heteroPrewarm.ts`, Desktop `spawnLhHeteroExecSpare`) starts before its run and receives identity at claim through `LOBEHUB_JWT_FILE` and `LOBEHUB_RUN_CONTEXT_FILE`. Only an `lh` that reads those files sees it, so a spare puts its host's own `lh` first on PATH; an older global `lh` falls back to the default server and `lh task comment` fails with UNAUTHORIZED. Verify a task comment from a claimed spare end to end.
+
 Regression coverage must include a clean environment, conflicting ancestor identity, and missing current Agent/optional context. Check both OpenClaw and Hermes on CLI and Desktop, plus task comments after JWT fallback. Mocked spawn assertions verify environment construction, not end-to-end propagation through an external runtime.
 
 ## Appended System Prompt (Claude Code)

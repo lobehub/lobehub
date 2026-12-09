@@ -107,6 +107,14 @@ export class BenchSession {
     this.mux.disconnect();
   }
 
+  /**
+   * Ask the agent's device to prewarm Claude Code for the next send, as the
+   * Web composer does when a topic opens or the user types.
+   */
+  async prewarm(params: { agentId: string; deviceId: string; topicId?: string }) {
+    return this.client.aiAgent.prewarmHeteroAgent.mutate(params);
+  }
+
   /** Assistant texts stored for a topic, oldest first: what a reload shows. */
   async storedAssistantTexts(agentId: string, topicId: string): Promise<string[]> {
     const rows = (await this.client.message.getMessages.query({ agentId, topicId } as any)) as {

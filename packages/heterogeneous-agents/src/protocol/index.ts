@@ -20,7 +20,23 @@ export {
   lobeHubCliSkillBody,
   lobeHubCliSkillDescription,
 } from './lobeHubCliGuide';
-export { INHERITED_RUN_IDENTITY_ENV_KEYS, stripInheritedRunIdentity } from './runIdentityEnv';
+export {
+  HETERO_PREWARM_CLAIM_READY_LINE,
+  HETERO_PREWARM_MAX_LIFETIME_MS,
+  HETERO_PREWARM_TTL_MS,
+  type HeteroPrewarmIdentity,
+  type HeteroPrewarmStdinMessage,
+  type PrewarmHeteroAgentParams,
+  type PrewarmHeteroAgentResult,
+  RUN_CONTEXT_ENV_KEYS,
+  RUN_CONTEXT_FILE_ENV,
+  runContextEnvFromIdentity,
+} from './prewarm';
+export {
+  INHERITED_RUN_IDENTITY_ENV_KEYS,
+  stripAllRunIdentity,
+  stripInheritedRunIdentity,
+} from './runIdentityEnv';
 export const HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV = 'LOBEHUB_HETERO_EXEC_INHERIT_PROCESS_GROUP';
 export {
   buildHeterogeneousPrompt,
