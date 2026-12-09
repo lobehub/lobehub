@@ -20,7 +20,7 @@ import {
 } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import isEqual from 'fast-deep-equal';
-import { MessageSquareDashed, TargetIcon, WebhookIcon } from 'lucide-react';
+import { HashIcon, MessageSquareDashed, TargetIcon, WebhookIcon } from 'lucide-react';
 import type { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -226,7 +226,7 @@ interface TopicItemProps {
    */
   suppressAgentAvatar?: boolean;
   title: string;
-  /** `topic.trigger` — a webhook-started topic marks the row's identity slot. */
+  /** `topic.trigger` — a webhook / Channel topic marks the row's identity slot. */
   trigger?: string | null;
   /** Creator of the topic; drives the workspace creator avatar. */
   userId?: string;
@@ -583,13 +583,14 @@ const TopicItemRow = memo<TopicItemRowProps>(
           return <ProviderIcon color={cssVar.colorTextDescription} size={ICON_SIZE.sm} />;
         }
       }
-      if (trigger === TopicTrigger.Webhook) {
-        const label = t('management.filters.trigger.webhook');
+      if (trigger === TopicTrigger.Webhook || trigger === TopicTrigger.Channel) {
+        const isChannel = trigger === TopicTrigger.Channel;
+        const label = t(`management.filters.trigger.${isChannel ? 'channel' : 'webhook'}`);
         return (
           <Tooltip title={label}>
             <span aria-label={label} className={styles.markerIcon}>
               <Icon
-                icon={WebhookIcon}
+                icon={isChannel ? HashIcon : WebhookIcon}
                 size={'small'}
                 style={{ color: cssVar.colorTextDescription }}
               />

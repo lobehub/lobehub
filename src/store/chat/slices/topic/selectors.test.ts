@@ -715,6 +715,21 @@ describe('topicSelectors', () => {
       expect(topicSelectors.currentActiveTopic(state)).toEqual(channelTopic);
     });
 
+    it('pins an open channel topic once the bucket filter picks the channel source', () => {
+      const channelTopic = { ...topicItems[0], id: 'channel1', trigger: 'channel' };
+      const key = topicMapKey({ agentId: 'test' });
+      const state = merge(initialStore, {
+        activeAgentId: 'test',
+        activeTopicId: channelTopic.id,
+        topicDataMap: {
+          [key]: { ...topicDataMap[key], excludeTriggers: ['cron', 'task'] },
+        },
+        topicDetailMap: { [channelTopic.id]: channelTopic },
+      });
+
+      expect(topicSelectors.displayTopicsForSidebar(20)(state)).toContainEqual(channelTopic);
+    });
+
     it('hides completed topics immediately when completed topics are excluded', () => {
       const now = Date.now();
       const state = merge(initialStore, {

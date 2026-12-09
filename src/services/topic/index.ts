@@ -50,6 +50,16 @@ export interface TopicListItem extends ChatTopic {
 
 export type TopicBatchDeleteScope = 'own' | 'workspace';
 
+/**
+ * Channel runs stay out of topic lists unless the caller opts in: by naming
+ * `channel` in `includeTriggers`, or by passing an exclude list that leaves it
+ * out (the agent sidebar's source filter lists every unpicked source there).
+ */
+const channelRunsExcluded = ({ excludeTriggers, includeTriggers }: QueryTopicParams) => {
+  if (includeTriggers?.length) return !includeTriggers.includes(TopicTrigger.Channel);
+  return !excludeTriggers || excludeTriggers.includes(TopicTrigger.Channel);
+};
+
 export class TopicService {
   cancelRateLimitContinuation = (id: string) =>
     lambdaClient.topic.cancelRateLimitContinuation.mutate({ id });
@@ -115,8 +125,10 @@ export class TopicService {
       editingAgentId: params.editingAgentId,
       editingGroupId: params.editingGroupId,
       excludeStatuses: params.excludeStatuses,
-      // Filter before pagination so internal Channel runs consume neither rows nor totals.
-      excludeTriggers: [...new Set([TopicTrigger.Channel, ...(params.excludeTriggers ?? [])])],
+      excludeTriggers: channelRunsExcluded(params)
+        ? // Filter before pagination so internal Channel runs consume neither rows nor totals.
+          [...new Set([TopicTrigger.Channel, ...(params.excludeTriggers ?? [])])]
+        : params.excludeTriggers,
       groupId: params.groupId,
       includeTriggers: params.includeTriggers,
       isInbox: params.isInbox,

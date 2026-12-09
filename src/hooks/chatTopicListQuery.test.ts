@@ -68,11 +68,11 @@ describe('deriveSidebarTopicListQuery', () => {
     ).toEqual({
       excludeStatuses: ['completed'],
       excludeTriggers: [
-        'channel',
         'cron',
         'document',
         'goal_supervision',
         'onboarding',
+        'channel',
         'webhook',
         'api',
         'task',
@@ -92,6 +92,27 @@ describe('deriveSidebarTopicListQuery', () => {
         topicGroupMode: 'byTime',
       }),
     ).toMatchObject({ includeTriggers: ['bot', 'webhook'] });
+  });
+
+  it('lists Channel runs once the channel source is picked', () => {
+    const withChat = deriveSidebarTopicListQuery({
+      includeCompleted: false,
+      isGroupSession: false,
+      onlyMine: false,
+      sources: ['chat', 'channel'],
+      topicGroupMode: 'byTime',
+    });
+    expect(withChat.excludeTriggers).not.toContain('channel');
+
+    expect(
+      deriveSidebarTopicListQuery({
+        includeCompleted: false,
+        isGroupSession: false,
+        onlyMine: false,
+        sources: ['channel'],
+        topicGroupMode: 'byTime',
+      }),
+    ).toMatchObject({ includeTriggers: ['channel'] });
   });
 
   it('keeps the system trigger filter for a group session whatever sources are picked', () => {

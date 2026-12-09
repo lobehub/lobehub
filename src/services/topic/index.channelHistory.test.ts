@@ -37,4 +37,28 @@ describe('TopicService channel history visibility', () => {
       expect.objectContaining({ excludeTriggers: ['channel', 'cron'] }),
     );
   });
+
+  it('passes channel topics through when the sidebar includes the channel source', async () => {
+    await new TopicService().getTopics({ agentId: 'agent', includeTriggers: ['bot', 'channel'] });
+
+    expect(lambdaClient.topic.getTopics.query).toHaveBeenCalledWith(
+      expect.objectContaining({ excludeTriggers: undefined, includeTriggers: ['bot', 'channel'] }),
+    );
+  });
+
+  it('keeps an exclude list that leaves channel out as is', async () => {
+    await new TopicService().getTopics({ agentId: 'agent', excludeTriggers: ['cron', 'eval'] });
+
+    expect(lambdaClient.topic.getTopics.query).toHaveBeenCalledWith(
+      expect.objectContaining({ excludeTriggers: ['cron', 'eval'] }),
+    );
+  });
+
+  it('still excludes channel when includeTriggers names other triggers only', async () => {
+    await new TopicService().getTopics({ agentId: 'agent', includeTriggers: ['bot'] });
+
+    expect(lambdaClient.topic.getTopics.query).toHaveBeenCalledWith(
+      expect.objectContaining({ excludeTriggers: ['channel'] }),
+    );
+  });
 });

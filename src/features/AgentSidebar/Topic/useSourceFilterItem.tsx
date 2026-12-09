@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Bot,
   Braces,
+  HashIcon,
   ListTodoIcon,
   LucideCheck,
   MessageCircle,
@@ -22,6 +23,7 @@ import { useAgentTopicSources } from './hooks/useAgentTopicSources';
 const SOURCE_ICON: Record<SidebarTopicSource, LucideIcon> = {
   api: Braces,
   bot: Bot,
+  channel: HashIcon,
   chat: MessageCircle,
   eval: TestTubeIcon,
   task: ListTodoIcon,
@@ -30,7 +32,7 @@ const SOURCE_ICON: Record<SidebarTopicSource, LucideIcon> = {
 
 /**
  * "Source" submenu for the agent topic filter menu: which triggers (chat, bot,
- * webhook, API, task, eval) the active agent's sidebar lists. Multi-select,
+ * channel, webhook, API, task, eval) the active agent's sidebar lists. Multi-select,
  * stored on the agent; at least one source stays picked.
  */
 export const useSourceFilterItem = (): (() => DropdownItem) => {

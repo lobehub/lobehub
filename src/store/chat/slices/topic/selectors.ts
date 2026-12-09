@@ -345,7 +345,15 @@ const sidebarActiveTopic = (
   includeCompleted: boolean,
 ): ChatTopic | undefined => {
   const topic = currentActiveTopic(s);
-  if (topic?.trigger === TopicTrigger.Channel) return undefined;
+  // A Channel run joins the list only while the sidebar's source filter picks it.
+  if (topic?.trigger === TopicTrigger.Channel) {
+    const data = currentTopicData(s);
+    const filter = {
+      excludeTriggers: data?.excludeTriggers,
+      includeTriggers: data?.includeTriggers,
+    };
+    if (!matchesTopicTriggerFilter(topic.trigger, filter)) return undefined;
+  }
   return !includeCompleted && topic && topic.id === s.justArchivedTopicId ? undefined : topic;
 };
 
