@@ -1687,6 +1687,13 @@
       "when": 1796704503542,
       "tag": "0240_trash_purge_fk_lookup_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1796704504542,
+      "tag": "0241_generation_type_visibility",
+      "breakpoints": true
     }
   ],
   "version": "6"
