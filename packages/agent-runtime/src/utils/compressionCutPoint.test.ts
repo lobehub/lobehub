@@ -82,6 +82,20 @@ describe('findCompressionCutIndex', () => {
     expect(rows[findCompressionCutIndex(rows, 2500)].id).toBe('a1');
   });
 
+  it('keeps a late result with its own call when a later call reuses its tool_call_id', () => {
+    const rows = [
+      user('u1'),
+      assistant('a1', 5000, ['c1']),
+      // The provider reuses `c1` on a later call before a1's result lands.
+      assistant('a2', 1000, ['c1']),
+      tool('t1', 'c1', 'a1'),
+      tool('t2', 'c1', 'a2'),
+    ];
+
+    // a2 and both results fit, but cutting at a2 would keep t1 without a1.
+    expect(findCompressionCutIndex(rows, 2500)).toBe(rows.length);
+  });
+
   it('can cut at a user turn boundary', () => {
     const rows = [user('u1'), assistant('a1', 30_000), user('u2'), assistant('a2', 1000)];
 

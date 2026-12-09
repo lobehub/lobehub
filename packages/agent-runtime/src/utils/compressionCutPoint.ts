@@ -8,19 +8,24 @@ import type { UIChatMessage } from '@lobechat/types';
  * start the kept tail with a `tool` result, nor separate an `assistant`
  * carrying `tools` from any of its results: the provider rejects a tool result
  * whose call was summarized away, and a call whose result was summarized away
- * leaves the model re-running it. Results are matched to their call by
- * `tool_call_id`, falling back to `parentId`.
+ * leaves the model re-running it. A provider can reuse a `tool_call_id` across
+ * turns, so a result is held to the earliest of its `parentId` row and the
+ * nearest earlier call with its id: blocking extra cuts is safe, splitting a
+ * call from its result is not.
  */
 const markBlockedCuts = (rows: UIChatMessage[]): boolean[] => {
   const blocked = Array.from({ length: rows.length }, () => false);
   const indexById = new Map<string, number>();
-  const callOwnerIndex = new Map<string, number>();
+  const callOwnerIndexes = new Map<string, number[]>();
 
   rows.forEach((row, index) => {
     if (row.id) indexById.set(row.id, index);
     if (row.role !== 'assistant' || !Array.isArray(row.tools)) return;
     for (const tool of row.tools) {
-      if (tool?.id) callOwnerIndex.set(tool.id, index);
+      if (!tool?.id) continue;
+      const owners = callOwnerIndexes.get(tool.id) ?? [];
+      owners.push(index);
+      callOwnerIndexes.set(tool.id, owners);
     }
   });
 
@@ -28,9 +33,15 @@ const markBlockedCuts = (rows: UIChatMessage[]): boolean[] => {
     if (row.role !== 'tool') return;
     blocked[index] = true;
 
-    const byCallId = row.tool_call_id ? callOwnerIndex.get(row.tool_call_id) : undefined;
-    const owner = byCallId ?? (row.parentId ? indexById.get(row.parentId) : undefined);
-    if (owner === undefined || owner >= index) return;
+    const byCallId = row.tool_call_id
+      ? callOwnerIndexes.get(row.tool_call_id)?.findLast((owner) => owner < index)
+      : undefined;
+    const byParent = row.parentId ? indexById.get(row.parentId) : undefined;
+    const candidates = [byCallId, byParent].filter(
+      (owner): owner is number => owner !== undefined && owner < index,
+    );
+    if (candidates.length === 0) return;
+    const owner = Math.min(...candidates);
 
     for (let cut = owner + 1; cut <= index; cut++) blocked[cut] = true;
   });
