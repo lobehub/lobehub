@@ -2,6 +2,7 @@ import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { Message, PipelineContext, ProcessorOptions } from '../types';
+import { toEpochMs } from '../utils/toEpochMs';
 
 declare module '../types' {
   interface PipelineContextMetadataOverrides {
@@ -348,21 +349,6 @@ const effectiveReadWindow = (
 };
 
 /**
- * `UIChatMessage.createdAt` is an epoch-milliseconds number on the canonical
- * path; DB dumps and tests carry ISO strings. `Date.parse(number)` coerces to
- * a garbage string and yields NaN, so normalize explicitly.
- */
-const toEpochMs = (value: unknown): number | undefined => {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === 'string') {
-    const t = Date.parse(value);
-    return Number.isFinite(t) ? t : undefined;
-  }
-  return undefined;
-};
-
-/**
  * Replaces the bodies of stale tool results with short placeholders at the
  * payload-assembly boundary.
  *
@@ -376,7 +362,8 @@ const toEpochMs = (value: unknown): number | undefined => {
  * the presence of LATER messages, so once trimmed a message trims identically
  * on every later request and the already-trimmed prefix stays byte-stable;
  * the trim never touches messages from the in-flight turn (after the last
- * user message), because every LLM step of a running operation re-runs this
+ * user message that starts a turn — a steer sent into the running operation
+ * continues it), because every LLM step of a running operation re-runs this
  * pipeline and rewriting the prefix mid-operation would cold the warm prompt
  * cache for every remaining step; and when the turn boundary itself has a
  * warm cache (user followed up within the provider's cache TTL), the trim is
@@ -446,8 +433,18 @@ export class StaleToolResultTrimProcessor extends BaseProcessor {
     // re-created at the end of the payload on every step and never persist, so
     // they are not turn triggers: counting one would move the boundary on every
     // step of a running operation.
+    //
+    // Steers (`metadata.steer`) are not turn triggers either: the user sent them
+    // into the running operation, which continues the same turn on a cache every
+    // earlier step kept warm. Counting one closed the in-flight history
+    // mid-operation and priced the warmth from the previous row's `createdAt` —
+    // for a flattened assistant-group row that is the group's start, so any
+    // steer more than a TTL into a long operation read as cold and trimmed
+    // results the previous step had just sent.
     const userIndexes = messages.flatMap((m, i) =>
-      m.role === 'user' && m.meta?.virtualLastUser !== true ? [i] : [],
+      m.role === 'user' && m.meta?.virtualLastUser !== true && m.metadata?.steer !== true
+        ? [i]
+        : [],
     );
     const turnTriggers = userIndexes.length > 0 ? userIndexes : [-1];
 
