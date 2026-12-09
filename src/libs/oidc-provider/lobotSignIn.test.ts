@@ -11,6 +11,8 @@ import {
   signedInDuringLobotAuthorization,
 } from './lobotSignIn';
 
+vi.mock('@/envs/auth', () => ({ authEnv: { AUTH_SECRET: 'test-auth-secret' } }));
+
 const STARTED_AT = Date.parse('2026-12-09T10:00:00Z');
 
 const cookieFor = (authorization: string) => {
@@ -86,6 +88,31 @@ describe('signedInDuringLobotAuthorization', () => {
     ).toBe(false);
     expect(
       signedInDuringLobotAuthorization({ cookie: '{bad', sessionCreatedAt: later, state: 's-1' }),
+    ).toBe(false);
+  });
+
+  it('rejects a record the server did not sign, such as one written from another subdomain', () => {
+    vi.useFakeTimers({ now: STARTED_AT + 2 * 60_000 });
+    const [payload, signature] = cookie!.split('.');
+    const forgedPayload = Buffer.from(JSON.stringify({ at: STARTED_AT, state: 's-2' })).toString(
+      'base64url',
+    );
+    for (const forged of [
+      JSON.stringify({ at: STARTED_AT, state: 's-1' }),
+      `${forgedPayload}.${signature}`,
+      `${payload}.${signature.slice(0, -2)}xx`,
+      payload,
+    ]) {
+      expect(
+        signedInDuringLobotAuthorization({ cookie: forged, sessionCreatedAt: later, state: 's-1' }),
+      ).toBe(false);
+    }
+    expect(
+      signedInDuringLobotAuthorization({
+        cookie: `${forgedPayload}.${signature}`,
+        sessionCreatedAt: later,
+        state: 's-2',
+      }),
     ).toBe(false);
   });
 });

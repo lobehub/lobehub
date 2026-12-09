@@ -15,6 +15,12 @@ vi.mock('@/auth', () => ({
   auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: 'user-1' } }) } },
 }));
 
+// The Lobot sign-in record is signed with AUTH_SECRET.
+vi.mock('@/envs/auth', async (importOriginal) => {
+  const { authEnv } = await importOriginal<{ authEnv: Record<string, unknown> }>();
+  return { authEnv: { ...authEnv, AUTH_SECRET: 'test-auth-secret' } };
+});
+
 const { middleware } = defineConfig();
 
 const run = async (url: string, userAgent?: string) => {

@@ -36,6 +36,9 @@ const finishFreshSignIn = async (request: NextRequest, uid: string) => {
     state: details.params.state,
   });
   if (!fresh) return;
+  // The provider session must belong to the same account, e.g. after switching accounts in another
+  // tab between the login and consent prompts; otherwise let the consent page sort it out.
+  if (details.session?.accountId && details.session.accountId !== accountId) return;
 
   let result;
   if (details.prompt.name === 'login') {
@@ -59,7 +62,7 @@ async function lobotSignIn(request: NextRequest, props: { params: Promise<{ uid:
   if (!authEnv.ENABLE_OIDC) return new NextResponse(null, { status: 404 });
 
   const { uid } = await props.params;
-  const consentPage = `/oauth/consent/${uid}${new URL(request.url).search}`;
+  const consentPage = `/oauth/consent/${encodeURIComponent(uid)}${new URL(request.url).search}`;
   try {
     return (await finishFreshSignIn(request, uid)) ?? seeOther(consentPage);
   } catch (error) {

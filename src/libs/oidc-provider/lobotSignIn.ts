@@ -1,5 +1,9 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
 import { LOBOT_OIDC_CLIENT_IDS } from '@lobechat/const/desktop';
 import type { NextResponse } from 'next/server';
+
+import { authEnv } from '@/envs/auth';
 
 /**
  * Interaction route for Lobot apps. Someone who signed in to LobeHub inside a Lobot sign-in did
@@ -10,8 +14,9 @@ import type { NextResponse } from 'next/server';
 export const LOBOT_SIGN_IN_PATH = '/oidc/lobot-sign-in';
 
 /**
- * Records that a signed-out browser started a Lobot authorization, and which one. Only the server
- * sets it, so a link crafted elsewhere cannot make an already signed-in browser skip confirmation.
+ * Records that a signed-out browser started a Lobot authorization, and which one. The value is
+ * signed with `AUTH_SECRET`, so neither a crafted link nor a cookie written from a sibling
+ * subdomain can make an already signed-in browser skip confirmation.
  */
 export const LOBOT_SIGN_IN_STARTED_COOKIE = 'lobot_sign_in_started';
 
@@ -27,6 +32,17 @@ interface LobotSignInStarted {
 
 export const isLobotClient = (clientId: string | undefined) =>
   !!clientId && LOBOT_OIDC_CLIENT_IDS.includes(clientId);
+
+const sign = (payload: string, secret: string) =>
+  createHmac('sha256', secret).update(payload).digest('base64url');
+
+/** `<base64url JSON>.<HMAC>`; `undefined` without a secret, which keeps the confirmation page. */
+const encodeStarted = (started: LobotSignInStarted) => {
+  const secret = authEnv.AUTH_SECRET;
+  if (!secret) return;
+  const payload = Buffer.from(JSON.stringify(started)).toString('base64url');
+  return `${payload}.${sign(payload, secret)}`;
+};
 
 const lobotAuthorizationState = (authorizationUrl: URL) => {
   if (authorizationUrl.pathname !== '/oidc/auth') return;
@@ -45,20 +61,18 @@ export const markLobotSignInStarted = (
 ) => {
   const state = lobotAuthorizationState(authorizationUrl);
   if (!state) return response;
+  const value = encodeStarted({ at: now, state });
+  if (!value) return response;
 
   // Through `response.cookies`: a raw Set-Cookie header would be dropped the next time anything
   // else on the way out sets a cookie with that API.
-  response.cookies.set(
-    LOBOT_SIGN_IN_STARTED_COOKIE,
-    JSON.stringify({ at: now, state } satisfies LobotSignInStarted),
-    {
-      httpOnly: true,
-      maxAge: STARTED_MAX_AGE_SECONDS,
-      path: '/',
-      sameSite: 'lax',
-      secure: authorizationUrl.protocol === 'https:',
-    },
-  );
+  response.cookies.set(LOBOT_SIGN_IN_STARTED_COOKIE, value, {
+    httpOnly: true,
+    maxAge: STARTED_MAX_AGE_SECONDS,
+    path: '/',
+    sameSite: 'lax',
+    secure: authorizationUrl.protocol === 'https:',
+  });
   return response;
 };
 
@@ -68,10 +82,20 @@ export const clearLobotSignInStarted = (response: NextResponse) => {
 };
 
 const parseStarted = (value: string | undefined): LobotSignInStarted | undefined => {
-  if (!value) return;
+  const secret = authEnv.AUTH_SECRET;
+  if (!value || !secret) return;
+  const [payload, signature, ...rest] = value.split('.');
+  if (!payload || !signature || rest.length > 0) return;
+
+  const expected = Buffer.from(sign(payload, secret));
+  const actual = Buffer.from(signature);
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return;
+
   try {
-    const parsed = JSON.parse(value);
-    if (typeof parsed?.at === 'number' && typeof parsed?.state === 'string') return parsed;
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    if (typeof parsed?.at === 'number' && typeof parsed?.state === 'string' && parsed.state) {
+      return parsed;
+    }
   } catch {
     // A malformed value just means no record.
   }

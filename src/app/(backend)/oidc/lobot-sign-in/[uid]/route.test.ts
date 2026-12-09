@@ -12,7 +12,7 @@ import {
 import { GET } from './route';
 
 const mocks = vi.hoisted(() => ({
-  authEnv: { ENABLE_OIDC: true },
+  authEnv: { AUTH_SECRET: 'test-auth-secret', ENABLE_OIDC: true },
   getInteractionDetails: vi.fn(),
   getInteractionResult: vi.fn(),
   getSession: vi.fn(),
@@ -52,9 +52,10 @@ const visit = (cookie?: string, search = '') =>
     { params: Promise.resolve({ uid: 'uid-1' }) },
   );
 
-const interaction = (prompt: string, clientId = 'lobot-desktop') => ({
+const interaction = (prompt: string, clientId = 'lobot-desktop', accountId?: string) => ({
   params: { client_id: clientId, state: 's-1' },
   prompt: { details: {}, name: prompt },
+  ...(accountId && { session: { accountId } }),
 });
 
 const sessionCreatedAt = (createdAt: number) => ({
@@ -116,6 +117,36 @@ describe('GET /oidc/lobot-sign-in/[uid]', () => {
 
     expect(mocks.getInteractionResult).not.toHaveBeenCalled();
     expect(response.headers.get('location')).toBe('/oauth/consent/uid-1');
+  });
+
+  it('asks for confirmation when the provider session belongs to another account', async () => {
+    mocks.getInteractionDetails.mockResolvedValue(
+      interaction('consent', 'lobot-desktop', 'user_2'),
+    );
+
+    const response = await visit(startedCookie('s-1'));
+
+    expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
+    expect(response.headers.get('location')).toBe('/oauth/consent/uid-1');
+  });
+
+  it('asks for confirmation without a web session or on any other prompt', async () => {
+    mocks.getSession.mockResolvedValueOnce(null);
+    expect((await visit(startedCookie('s-1'))).headers.get('location')).toBe(
+      '/oauth/consent/uid-1',
+    );
+
+    mocks.getInteractionDetails.mockResolvedValue(interaction('select_account'));
+    expect((await visit(startedCookie('s-1'))).headers.get('location')).toBe(
+      '/oauth/consent/uid-1',
+    );
+    expect(mocks.getInteractionResult).not.toHaveBeenCalled();
+  });
+
+  it('is not served when OIDC is off', async () => {
+    mocks.authEnv.ENABLE_OIDC = false;
+
+    expect((await visit(startedCookie('s-1'))).status).toBe(404);
   });
 
   it('falls back to the confirmation page when the interaction is gone', async () => {
