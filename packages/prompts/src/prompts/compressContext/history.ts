@@ -3,13 +3,24 @@ import type { UIChatMessage } from '@lobechat/types';
 import { sliceHead } from '../../textWindow';
 
 /**
- * Per-result cap for tool output in the summarization input.
+ * Per-result cap for older tool output in the summarization input.
  *
- * Tool results make up most of the compression input, and the summarizer only
- * needs their gist, so they are cut to the head, as Pi / OpenClaw (2000 chars)
- * and opencode do.
+ * Tool results make up most of the compression input. Older results have
+ * usually been digested by the assistant turns that followed them, so they are
+ * cut to the head, as Pi / OpenClaw (2000 chars) do.
  */
 export const COMPRESSION_TOOL_RESULT_MAX_CHARS = 2000;
+
+/**
+ * Newest tool output, counted backwards from the end of the history, that stays
+ * verbatim (the result crossing the budget is kept whole too).
+ *
+ * The latest results are often not yet restated by any assistant turn, and their
+ * findings can sit anywhere in a long output (a PR list, a query result), so a
+ * head cut loses facts the summary needs. opencode protects recent tool output
+ * the same way when pruning.
+ */
+export const COMPRESSION_RECENT_TOOL_RESULT_CHARS = 80_000;
 
 /**
  * Per-call cap for tool arguments. Most arguments are short; the long tail is
@@ -50,16 +61,33 @@ const serializeAssistant = (message: UIChatMessage) => {
   return parts.join('\n');
 };
 
-const serializeToolResult = (message: UIChatMessage) => {
-  const error = formatError(message.pluginError);
-  const content = message.content || error || '';
-  const name = message.plugin ? toolName(message.plugin) : 'unknown';
-  const status = error ? ' status="error"' : '';
+const toolResultContent = (message: UIChatMessage) =>
+  message.content || formatError(message.pluginError) || '';
 
-  return `<tool_result name="${name}"${status}>${truncateForSummary(
-    content,
-    COMPRESSION_TOOL_RESULT_MAX_CHARS,
-  )}</tool_result>`;
+const serializeToolResult = (message: UIChatMessage, keepWhole: boolean) => {
+  const content = toolResultContent(message);
+  const name = message.plugin ? toolName(message.plugin) : 'unknown';
+  const status = message.pluginError ? ' status="error"' : '';
+
+  return `<tool_result name="${name}"${status}>${
+    keepWhole ? content : truncateForSummary(content, COMPRESSION_TOOL_RESULT_MAX_CHARS)
+  }</tool_result>`;
+};
+
+/** Ids of the newest tool results that fit {@link COMPRESSION_RECENT_TOOL_RESULT_CHARS}. */
+const recentToolResultIds = (messages: UIChatMessage[]) => {
+  const ids = new Set<string>();
+  let budget = COMPRESSION_RECENT_TOOL_RESULT_CHARS;
+
+  for (let i = messages.length - 1; i >= 0 && budget > 0; i--) {
+    const message = messages[i];
+    if (message.role !== 'tool') continue;
+
+    ids.add(message.id);
+    budget -= toolResultContent(message).length;
+  }
+
+  return ids;
 };
 
 /**
@@ -67,11 +95,13 @@ const serializeToolResult = (message: UIChatMessage) => {
  *
  * Unlike `chatHistoryPrompts`, this keeps which tools the assistant called and
  * with which arguments (previously dropped, so the summary only saw results), and
- * truncates tool output and arguments to keep the request small. Reasoning is
- * omitted on purpose: it is large, and visible text plus tool calls already
- * record what happened.
+ * truncates older tool output and long arguments to keep the request small.
+ * Reasoning is omitted on purpose: it is large, and visible text plus tool calls
+ * already record what happened.
  */
 export const compressionHistoryPrompts = (messages: UIChatMessage[]) => {
+  const recentToolResults = recentToolResultIds(messages);
+
   const lines = messages
     .map((message) => {
       switch (message.role) {
@@ -79,7 +109,7 @@ export const compressionHistoryPrompts = (messages: UIChatMessage[]) => {
           return serializeAssistant(message);
         }
         case 'tool': {
-          return serializeToolResult(message);
+          return serializeToolResult(message, recentToolResults.has(message.id));
         }
         default: {
           return `<${message.role}>${message.content}</${message.role}>`;

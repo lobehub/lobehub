@@ -2,6 +2,7 @@ import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
+  COMPRESSION_RECENT_TOOL_RESULT_CHARS,
   COMPRESSION_TOOL_ARGUMENTS_MAX_CHARS,
   COMPRESSION_TOOL_RESULT_MAX_CHARS,
 } from '../../prompts';
@@ -9,6 +10,15 @@ import { chainCompressContext } from '../compressContext';
 
 const msg = (partial: Partial<UIChatMessage>) =>
   ({ createdAt: 0, id: 'm', meta: {}, updatedAt: 0, ...partial }) as UIChatMessage;
+
+/** A newer tool result that fills the whole verbatim budget, pushing earlier results out of it. */
+const newerOutput = (id = 'newer') =>
+  msg({
+    content: 'z'.repeat(COMPRESSION_RECENT_TOOL_RESULT_CHARS),
+    id,
+    plugin: { apiName: 'read', arguments: '{}', identifier: 'fs', type: 'default' },
+    role: 'tool',
+  });
 
 const userContent = (messages: UIChatMessage[], existingSummary?: string) =>
   chainCompressContext(messages, existingSummary).messages![1].content as string;
@@ -57,7 +67,7 @@ describe('chainCompressContext', () => {
     expect(content).not.toContain('secret chain of thought');
   });
 
-  it('truncates long tool results and arguments to their head', () => {
+  it('truncates older tool results and long arguments to their head', () => {
     const longResult = 'r'.repeat(COMPRESSION_TOOL_RESULT_MAX_CHARS + 500);
     const longArgs = 'a'.repeat(COMPRESSION_TOOL_ARGUMENTS_MAX_CHARS + 300);
     const content = userContent([
@@ -70,9 +80,11 @@ describe('chainCompressContext', () => {
       }),
       msg({
         content: longResult,
+        id: 'older',
         plugin: { apiName: 'write', arguments: longArgs, identifier: 'fs', type: 'default' },
         role: 'tool',
       }),
+      newerOutput(),
     ]);
 
     expect(content).toContain('<assistant>writing it</assistant>');
@@ -91,15 +103,42 @@ describe('chainCompressContext', () => {
     const content = userContent([
       msg({
         content: result,
+        id: 'older',
         plugin: { apiName: 'read', arguments: '{}', identifier: 'fs', type: 'default' },
         role: 'tool',
       }),
+      newerOutput(),
     ]);
 
     expect(content).toContain(
       `${'r'.repeat(COMPRESSION_TOOL_RESULT_MAX_CHARS - 1)}\n[... 6 more characters truncated]`,
     );
     expect(content).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
+
+  it('keeps the newest tool output verbatim up to the recent budget', () => {
+    // Facts in the middle of a recent long output (e.g. a PR list) must survive.
+    const recent = `${'h'.repeat(5000)}PR #18230${'t'.repeat(5000)}`;
+    const content = userContent([
+      msg({
+        content: 'o'.repeat(COMPRESSION_TOOL_RESULT_MAX_CHARS + 10),
+        id: 'oldest',
+        plugin: { apiName: 'read', arguments: '{}', identifier: 'fs', type: 'default' },
+        role: 'tool',
+      }),
+      // Crosses the budget, so it is the last result kept whole.
+      newerOutput('crossing'),
+      msg({
+        content: recent,
+        id: 'recent',
+        plugin: { apiName: 'list', arguments: '{}', identifier: 'gh', type: 'default' },
+        role: 'tool',
+      }),
+    ]);
+
+    expect(content).toContain(`<tool_result name="gh.list">${recent}</tool_result>`);
+    expect(content).toContain('z'.repeat(COMPRESSION_RECENT_TOOL_RESULT_CHARS));
+    expect(content).toContain('\n[... 10 more characters truncated]');
   });
 
   it('marks failed tool results and falls back to the error message', () => {
