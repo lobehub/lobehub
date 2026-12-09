@@ -107,6 +107,33 @@ describe('answerAgentFilesRequest', () => {
     }
   });
 
+  it('scans where the command runs when it names no path', async () => {
+    const empty = {
+      dirs: [],
+      durationMs: 1,
+      instructions: [],
+      outcome: 'not_found' as const,
+      skills: [],
+    };
+    const discover = vi.fn(async () => empty);
+    vi.spyOn(process, 'cwd').mockReturnValue('/home/me');
+
+    await answerAgentFilesRequest(
+      { argv: ['git', 'status'], type: 'agent_files_request' },
+      discover,
+    );
+    await answerAgentFilesRequest(
+      { argv: ['git', 'status'], cwd: 'proj', type: 'agent_files_request' },
+      discover,
+    );
+
+    expect(discover.mock.calls.map(([params]) => [params.path, params.cwd])).toEqual([
+      ['/home/me', '/home/me'],
+      ['/home/me/proj', '/home/me/proj'],
+    ]);
+    vi.restoreAllMocks();
+  });
+
   it('answers with what it found when a scan fails', async () => {
     const discover = vi.fn().mockRejectedValue(new Error('disk'));
     const response = await answerAgentFilesRequest(

@@ -117,8 +117,9 @@ const defaultDiscover: Discover = async (params) => {
 };
 
 /**
- * Device side: the agent files of the directories `request` works in — its
- * `--cwd`, then the paths its command `cd`s into, reads or writes. Each walks
+ * Device side: the agent files of the directories `request` works in — where
+ * it runs (`--cwd`, else the device process's directory), then the paths its
+ * command `cd`s into, reads or writes. Each walks
  * up to its repository root. Never throws: agent files are an addition, and a
  * failed scan answers with nothing found.
  */
@@ -126,7 +127,9 @@ export const answerAgentFilesRequest = async (
   request: AgentFilesRequest,
   discover: Discover = defaultDiscover,
 ): Promise<AgentFilesResponse> => {
-  const cwd = request.cwd || undefined;
+  // Where the command runs: `--cwd` resolves against the device process's own
+  // directory, as the spawned child's does, and without one the command runs there.
+  const cwd = path.resolve(process.cwd(), request.cwd || '.');
   let commandTargets: string[] = [];
   try {
     commandTargets = extractCommandFileTargets(commandScript(request.argv)).map(
@@ -135,7 +138,7 @@ export const answerAgentFilesRequest = async (
   } catch {
     // An unparsable command still gets its cwd scanned.
   }
-  const targets = [...(cwd ? [cwd] : []), ...commandTargets].slice(0, MAX_SCAN_TARGETS);
+  const targets = [cwd, ...commandTargets].slice(0, MAX_SCAN_TARGETS);
 
   const instructions = new Map<string, AgentFilesInstruction>();
   const skills = new Map<string, AgentFilesSkill>();
@@ -145,10 +148,8 @@ export const answerAgentFilesRequest = async (
   for (const [index, target] of targets.entries()) {
     if (index > 0 && Date.now() - startedAt >= SCAN_BUDGET_MS) break;
     try {
-      // Without `cwd` a relative target resolves where the exec ran: the
-      // device process's own directory.
       const result = await discover({
-        cwd: cwd ?? process.cwd(),
+        cwd,
         knownDirs: [...knownDirs],
         path: target,
       });
