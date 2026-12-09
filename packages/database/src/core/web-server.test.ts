@@ -4,14 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { enablePoolMetrics, getRegisteredPools, MAIN_DB_POOL_NAME } from './poolMetrics';
 import { buildPoolOptions, getDBInstance } from './web-server';
 
-const dbEnv = vi.hoisted(() => ({
-  DATABASE_DRIVER: 'node',
-  DATABASE_POOL_MAX: 3,
-  DATABASE_URL: 'postgres://user:pass@127.0.0.1:1/db',
-  KEY_VAULTS_SECRET: 'test-secret',
-}));
-vi.mock('@/config/db', () => ({ serverDBEnv: dbEnv }));
-
 afterEach(() => {
   vi.unstubAllEnvs();
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('lobehub.dbPoolMetrics')];
@@ -51,8 +43,12 @@ describe('buildPoolOptions', () => {
 describe('getDBInstance pool metrics', () => {
   const create = (driver: 'neon' | 'node') => {
     vi.stubEnv('NODE_ENV', 'production');
-    dbEnv.DATABASE_DRIVER = driver;
-    return getDBInstance() as unknown as { $client: { end: () => Promise<void> } };
+    return getDBInstance({
+      DATABASE_DRIVER: driver,
+      DATABASE_POOL_MAX: 3,
+      DATABASE_URL: 'postgres://user:pass@127.0.0.1:1/db',
+      KEY_VAULTS_SECRET: 'test-secret',
+    }) as unknown as { $client: { end: () => Promise<void> } };
   };
 
   it.each(['node', 'neon'] as const)(
