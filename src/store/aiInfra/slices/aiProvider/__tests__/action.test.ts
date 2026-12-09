@@ -333,7 +333,7 @@ describe('aiProvider action helpers', () => {
           }),
           createChatModel({
             displayName: 'Onboarding Alias',
-            id: 'lobehub-onboarding-v1',
+            id: 'hidden-chat-model',
             providerId: 'lobehub',
             visible: false,
           }),
