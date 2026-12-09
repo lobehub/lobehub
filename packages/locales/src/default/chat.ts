@@ -363,6 +363,7 @@ export default {
   'agentNotFound.viewAgents': 'View all agents',
   'agentOwnedSkill.action.details': 'View details',
   'agentOwnedSkill.action.more': 'More actions',
+  'agentOwnedSkill.action.preview': 'Preview',
   'agentOwnedSkill.action.promote': 'Add to library',
   'agentOwnedSkill.detail.backToContent': 'Back to content',
   'agentOwnedSkill.detail.notFound':

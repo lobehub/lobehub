@@ -405,6 +405,19 @@ describe('AgentDocumentsGroup', () => {
     expect(screen.getByText('User Skill')).toBeInTheDocument();
   });
 
+  it('opens the agent-owned skill preview from its row button', () => {
+    documentListMock.mockReturnValue(singleFileListState());
+    ownedSkills.list = [ownedSkill];
+    render(<AgentDocumentsGroup />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'agentOwnedSkill.action.preview' }));
+    expect(openOwnedSkillModalMock).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      skillId: 'owned-1',
+      title: 'weekly-report',
+    });
+  });
+
   it('inserts an agent-owned skill into the composer by its registry identifier', () => {
     documentListMock.mockReturnValue({ ...singleFileListState() });
     ownedSkills.list = [ownedSkill];

@@ -69,6 +69,7 @@
   "agentNotFound.viewAgents": "查看全部助理",
   "agentOwnedSkill.action.details": "查看详情",
   "agentOwnedSkill.action.more": "更多操作",
+  "agentOwnedSkill.action.preview": "预览",
   "agentOwnedSkill.action.promote": "加入技能库",
   "agentOwnedSkill.detail.backToContent": "返回内容",
   "agentOwnedSkill.detail.notFound": "这个技能已不属于此 Agent，可能已被删除或加入了技能库。",
