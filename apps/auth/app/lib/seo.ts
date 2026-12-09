@@ -4,6 +4,7 @@ import urlJoin from 'url-join';
 
 import { OFFICIAL_SITE } from '@/const/url';
 import { isCustomORG } from '@/const/version';
+import { LOBOT_APP_NAME, LOBOT_SIGNIN_PATH, LOBOT_SIGNUP_PATH } from '@/utils/lobotAuth';
 
 import { readAuthResources } from '../shell/authResources';
 
@@ -11,10 +12,15 @@ const OG_IMAGE_URL = 'https://lobehub.com/assets/cao-og.webp';
 const TWITTER_SITE = '@lobehub';
 const INDEXABLE_PATHS = new Set(['/signin', '/signup']);
 
-const interpolate = (text: string) => text.replaceAll('{{appName}}', BRANDING_NAME);
+const interpolate = (text: string, appName = BRANDING_NAME) =>
+  text.replaceAll('{{appName}}', appName);
 
-const lookup = (resources: Record<string, string>, key: string, fallback: string) =>
-  interpolate(resources[key] || fallback);
+const lookup = (
+  resources: Record<string, string>,
+  key: string,
+  fallback: string,
+  appName?: string,
+) => interpolate(resources[key] || fallback, appName);
 
 export const buildAuthMeta = (locale: string, pathname: string): MetaDescriptor[] => {
   const normalized =
@@ -38,6 +44,22 @@ export const buildAuthMeta = (locale: string, pathname: string): MetaDescriptor[
       title = lookup(auth, 'betterAuth.signup.title', 'Create Account');
       description = lookup(auth, 'betterAuth.signup.subtitle', descriptionFallback);
       canonical = urlJoin(OFFICIAL_SITE, '/signup');
+      break;
+    }
+    // Lobot's pages carry Lobot's name and are reached only from its apps: not indexed.
+    case LOBOT_SIGNIN_PATH: {
+      title = lookup(auth, 'lobot.start.title', 'Start using {{appName}}', LOBOT_APP_NAME);
+      description = title;
+      break;
+    }
+    case LOBOT_SIGNUP_PATH: {
+      title = lookup(
+        auth,
+        'betterAuth.signup.cardTitle',
+        'Create a {{appName}} account',
+        LOBOT_APP_NAME,
+      );
+      description = title;
       break;
     }
     default: {

@@ -15,6 +15,12 @@ vi.mock('@/auth', () => ({
   auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: 'user-1' } }) } },
 }));
 
+// The Lobot sign-in record is signed with AUTH_SECRET.
+vi.mock('@/envs/auth', async (importOriginal) => {
+  const { authEnv } = await importOriginal<{ authEnv: Record<string, unknown> }>();
+  return { authEnv: { ...authEnv, AUTH_SECRET: 'test-auth-secret' } };
+});
+
 const { middleware } = defineConfig();
 
 const run = async (url: string, userAgent?: string) => {
@@ -165,6 +171,35 @@ describe('OIDC protocol endpoints', () => {
     const { getSession } = await callMiddleware('/oidc/auth?client_id=lca_1&response_type=code');
 
     expect(getSession).toHaveBeenCalled();
+  });
+
+  it('sends a signed-out Lobot authorization to the Lobot entry page', async () => {
+    const { auth } = await import('@/auth');
+    vi.mocked(auth.api.getSession).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+    const lobot = await callMiddleware(
+      '/oidc/auth?client_id=lobot-desktop&response_type=code&state=s-1',
+    );
+    const lobotLocation = new URL(lobot.response!.headers.get('location')!);
+    // Marks the sign-in it starts, so that sign-in can skip the confirmation page.
+    expect(lobot.response!.headers.get('set-cookie')).toContain('lobot_sign_in_started=');
+    expect(lobotLocation.pathname).toBe('/signin/lobot');
+    expect(
+      new URL(lobotLocation.searchParams.get('callbackUrl')!).searchParams.get('client_id'),
+    ).toBe('lobot-desktop');
+
+    const other = await callMiddleware('/oidc/auth?client_id=lca_1&response_type=code');
+    expect(new URL(other.response!.headers.get('location')!).pathname).toBe('/signin');
+    expect(other.response!.headers.get('set-cookie')).toBeNull();
+  });
+
+  it.each(['/signin/lobot', '/signup/lobot'])('serves %s without a session', async (path) => {
+    const { getSession, response } = await callMiddleware(path);
+
+    expect(getSession).not.toHaveBeenCalled();
+    expect(response?.headers.get('x-middleware-rewrite')).toMatch(
+      new RegExp(`/spa-auth/[^/]+${path}$`),
+    );
   });
 });
 

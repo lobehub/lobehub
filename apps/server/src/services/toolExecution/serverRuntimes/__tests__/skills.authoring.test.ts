@@ -196,6 +196,8 @@ describe('skillsRuntime skill authoring', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getUserSettings.mockResolvedValue({});
+    // The skill gate chains on the agent config promise; the real model method is async.
+    mocks.getAgentConfigById.mockResolvedValue(undefined);
     mocks.findAll.mockResolvedValue({ data: [], total: 0 });
     mocks.getAgentSkills.mockResolvedValue([]);
     // The library-skill gate reads the run agent's config as a promise.

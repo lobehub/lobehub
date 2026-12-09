@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   getInteractionDetails: vi.fn(),
   getInteractionResult: vi.fn(),
   getUserAuth: vi.fn(),
-  findOrCreateGrants: vi.fn(),
+  grantConsentPrompt: vi.fn(),
   resolveReviewAccess: vi.fn(),
 }));
 
@@ -31,7 +31,7 @@ vi.mock('@lobechat/utils/server', () => ({ getUserAuth: mocks.getUserAuth }));
 vi.mock('@/server/services/oidc', () => ({
   OIDCService: {
     initialize: vi.fn(async () => ({
-      findOrCreateGrants: mocks.findOrCreateGrants,
+      grantConsentPrompt: mocks.grantConsentPrompt,
       getInteractionDetails: mocks.getInteractionDetails,
       getInteractionResult: mocks.getInteractionResult,
     })),
@@ -91,12 +91,7 @@ describe('POST /oidc/consent', () => {
           name: 'consent',
         },
       });
-      mocks.findOrCreateGrants.mockResolvedValue({
-        addOIDCClaims: vi.fn(),
-        addOIDCScope: vi.fn(),
-        addResourceScope: vi.fn(),
-        save: vi.fn(async () => 'grant-1'),
-      });
+      mocks.grantConsentPrompt.mockResolvedValue('grant-1');
     });
 
     it('denies the grant when the reviewer cannot read the acceptance', async () => {
@@ -108,7 +103,7 @@ describe('POST /oidc/consent', () => {
         error: 'access_denied',
         error_description: 'No access to this acceptance',
       });
-      expect(mocks.findOrCreateGrants).not.toHaveBeenCalled();
+      expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
     });
 
     it('tells the toolbar it was opened away from the preview origin', async () => {
@@ -130,7 +125,7 @@ describe('POST /oidc/consent', () => {
           error_description: 'Open this acceptance from its preview address',
         });
       }
-      expect(mocks.findOrCreateGrants).not.toHaveBeenCalled();
+      expect(mocks.grantConsentPrompt).not.toHaveBeenCalled();
     });
 
     it('grants a reviewer who can read the acceptance', async () => {

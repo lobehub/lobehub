@@ -6,6 +6,7 @@ import {
 } from '@lobechat/heterogeneous-agents';
 import { z } from 'zod';
 
+import { resolveDeviceClaudeCodeQuota } from '@/business/server/deviceClaudeCodeQuota';
 import { router } from '@/libs/trpc/lambda';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
@@ -142,6 +143,15 @@ export const agentsRouter = router({
       }),
     )
     .query(async ({ ctx, input }) => {
+      // A deployment whose device runs on a server-held credential answers itself.
+      const managed = await resolveDeviceClaudeCodeQuota({
+        deviceId: input.deviceId,
+        force: input.force,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      if (managed) return managed;
+
       const result = await deviceGateway.claudeCodeQuota({
         deviceId: input.deviceId,
         env: input.env,

@@ -66,7 +66,7 @@ const builtinClients: ClientMetadata[] = [
   }),
   desktopClient({
     client_id: LOBOT_DESKTOP_CLIENT_ID,
-    client_name: 'Lobot',
+    client_name: 'Lobot Desktop',
     logo_uri: 'https://hub-apac-1.lobeobjects.space/lobot-desktop-icon.png',
   }),
 

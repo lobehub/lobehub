@@ -94,7 +94,6 @@
   "response.GoogleAIBlockReason.SAFETY": "Nội dung đã bị chặn vì lý do an toàn. Vui lòng điều chỉnh và thử lại.",
   "response.GoogleAIBlockReason.SPII": "Nội dung có thể bao gồm thông tin cá nhân nhạy cảm (SPII). Vui lòng xóa các chi tiết nhạy cảm và thử lại.",
   "response.GoogleAIBlockReason.default": "Nội dung đã bị chặn ({{blockReason}}). Vui lòng điều chỉnh và thử lại.",
-  "response.InsufficientBudgetForAgentRunFee": "Không đủ tín dụng để trả phí chạy Agent. Mỗi lần chạy Agent đều có một khoản phí nhỏ, kể cả khi chạy trên tài khoản CLI của riêng bạn. Hãy nạp tiền hoặc nâng cấp gói, rồi thử lại.",
   "response.InsufficientBudgetForModel": "Số dư còn lại của bạn không đủ cho mô hình này. Vui lòng nạp tiền, nâng cấp gói hoặc thử một mô hình rẻ hơn.",
   "response.InvalidAccessCode": "Mã truy cập không hợp lệ hoặc để trống. Vui lòng nhập mã truy cập chính xác hoặc thêm API Key tùy chỉnh.",
   "response.LobeHubModelDeprecated": "Mô hình \"{{model}}\" không còn khả dụng. Vui lòng chọn một mô hình hiện tại từ bộ chọn mô hình.",
