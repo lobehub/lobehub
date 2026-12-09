@@ -29,7 +29,7 @@ import { diffAgentShareAuthorization } from '../../utils/agentShareAuthorization
 import { normalizeInboxAgentAvatar, normalizeInboxAgentTitle } from '../../utils/inboxAgent';
 import { notTrashed } from '../../utils/softDelete';
 import { isUuid } from '../../utils/uuid';
-import { AgentShareProfileModel } from '../agentShareProfile';
+import { assertFeaturedWorks, type FeaturedWorksValidator } from './featuredWorks';
 import {
   grantByRequest as grantByRequestImpl,
   grantDirect as grantDirectImpl,
@@ -103,6 +103,8 @@ interface AgentShareModelOptions {
   authorizeMutation?: (tx: LobeChatDatabase, agentId: string) => Promise<void>;
   /** Told about every authorization change this model's mutations make. */
   onAuthorizationChange?: AgentShareAuthorizationObserver;
+  /** See {@link FeaturedWorksValidator}. */
+  validateFeaturedWorks?: FeaturedWorksValidator;
 }
 
 /**
@@ -119,11 +121,14 @@ const getShareSlugRejection = (
   return null;
 };
 
+export type { FeaturedWorksValidator } from './featuredWorks';
+
 export class AgentShareModel {
   private authorizeMutation?: AgentShareModelOptions['authorizeMutation'];
   private db: LobeChatDatabase;
   private onAuthorizationChange?: AgentShareAuthorizationObserver;
   private userId: string;
+  private validateFeaturedWorks?: AgentShareModelOptions['validateFeaturedWorks'];
   private workspaceId?: string;
 
   constructor(
@@ -136,6 +141,7 @@ export class AgentShareModel {
     this.db = db;
     this.onAuthorizationChange = options.onAuthorizationChange;
     this.userId = userId;
+    this.validateFeaturedWorks = options.validateFeaturedWorks;
     this.workspaceId = workspaceId;
   }
 
@@ -489,12 +495,7 @@ export class AgentShareModel {
       agentId,
       async (tx) => {
         const { slug: _slug, ...patch } = config as AgentShareConfigPatch & { slug?: unknown };
-        if (patch.featuredWorkIds !== undefined) {
-          await new AgentShareProfileModel(tx, this.userId).validateFeaturedWorks(
-            agentId,
-            patch.featuredWorkIds,
-          );
-        }
+        await assertFeaturedWorks(this.validateFeaturedWorks, tx, agentId, patch.featuredWorkIds);
         const setEntries = Object.entries(patch).filter(([, v]) => v !== undefined);
 
         let configExpr = sql`COALESCE(${agentShares.shareConfig}, '{}'::jsonb)`;
