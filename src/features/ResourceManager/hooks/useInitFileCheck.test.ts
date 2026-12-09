@@ -43,6 +43,7 @@ describe('useInitFileCheck', () => {
     expect(mode).toBe('explorer');
     expect(currentViewItemId).toBe('file_1');
     expect(result.current.isItemMissing).toBe(false);
+    expect(result.current.isOpeningItem).toBe(true);
   });
 
   it('reports a file whose lookup settled without a row as missing', () => {
@@ -51,5 +52,18 @@ describe('useInitFileCheck', () => {
     const { result } = renderHook(() => useInitFileCheck('file_gone'), { wrapper });
 
     expect(result.current.isItemMissing).toBe(true);
+    expect(result.current.isOpeningItem).toBe(false);
+  });
+
+  it('stops holding once the viewer opened', () => {
+    const { result } = renderHook(() => useInitFileCheck('docs_1', true), { wrapper });
+
+    expect(result.current.isOpeningItem).toBe(false);
+  });
+
+  it('never holds without a path item', () => {
+    const { result } = renderHook(() => useInitFileCheck(null), { wrapper });
+
+    expect(result.current.isOpeningItem).toBe(false);
   });
 });

@@ -26,9 +26,11 @@ import { useResourceManagerStore } from '../store';
  */
 export const useInitFileCheck = (pathFileId?: string | null, pathIsPage = false) => {
   const [searchParams] = useSearchParams();
-  const [setMode, setCurrentViewItemId] = useResourceManagerStore((s) => [
+  const [setMode, setCurrentViewItemId, mode, currentViewItemId] = useResourceManagerStore((s) => [
     s.setMode,
     s.setCurrentViewItemId,
+    s.mode,
+    s.currentViewItemId,
   ]);
 
   const fileId = pathFileId ?? searchParams.get('file');
@@ -83,11 +85,17 @@ export const useInitFileCheck = (pathFileId?: string | null, pathIsPage = false)
     }
   }, [fileId, fileData, documentData, pathIsPage]);
 
-  /**
-   * The item's lookup settled without a row (deleted, or no access): no viewer
-   * will open, so the host must stop holding its skeleton.
-   */
+  /** The lookup settled without a row (deleted, or no access): no viewer will open. */
   const isItemMissing = !!fileId && !pathIsPage && !isLoading && !fileData && !documentData;
 
-  return { isItemMissing };
+  /**
+   * A path item is claimed but its viewer has not opened yet. The host renders
+   * the route skeleton instead of its base view (Docs home, library explorer),
+   * which would otherwise flash under the item URL. Going back clears the id,
+   * so the base view renders at once there; a missing item falls back to it.
+   */
+  const isOpeningItem =
+    !!pathFileId && mode === 'explorer' && currentViewItemId === pathFileId && !isItemMissing;
+
+  return { isItemMissing, isOpeningItem };
 };

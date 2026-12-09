@@ -17,6 +17,7 @@ import {
 import type { RouteObject } from 'react-router';
 
 import { BusinessResourceRoutes } from '@/business/client/BusinessDesktopRoutes';
+import FileViewerSkeleton from '@/components/Skeleton/FileViewer';
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import ResourceHomeSkeleton from '@/components/Skeleton/ResourceHome';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
@@ -178,7 +179,13 @@ export const resourceRoute: RouteObject = {
             'Desktop > Resource > Home > file/:id',
             { preloadId: 'resource' },
           ),
-          handle: { meta: createDocsItemRouteMeta(FilesIcon, 'navigation.resourceFiles') },
+          handle: {
+            meta: {
+              ...createDocsItemRouteMeta(FilesIcon, 'navigation.resourceFiles'),
+              Skeleton: FileViewerSkeleton,
+            },
+          },
+          loader: docsPageLoader,
           path: 'file/:id',
         },
         // Legacy category paths (/resource/documents, /resource/all, …)
@@ -229,18 +236,26 @@ export const resourceRoute: RouteObject = {
         },
         // A folder (`folder/<docs_id>`), page (`docs/<docs_id>`) or file
         // (`file/<file_id>`) opened inside the library, all addressed by id.
+        // Opened items get the viewer's skeleton instead of the inherited list,
+        // and seed the page agent that wraps both viewers.
         ...(
           [
             { icon: FolderIcon, path: 'folder/:folderId' },
-            { icon: FilePenIcon, path: 'docs/:itemId' },
-            { icon: FilesIcon, path: 'file/:itemId' },
+            { icon: FilePenIcon, path: 'docs/:itemId', Skeleton: PageEditorSkeleton },
+            { icon: FilesIcon, path: 'file/:itemId', Skeleton: FileViewerSkeleton },
           ] as const
-        ).map(({ icon, path }) => ({
+        ).map(({ icon, path, ...item }) => ({
           element: dynamicElement(
             () => import('@/routes/(main)/resource/library'),
             `Desktop > Resource > Library > ${path}`,
           ),
-          handle: { meta: createLibraryRouteMeta({ icon }) },
+          handle: {
+            meta: createLibraryRouteMeta({
+              icon,
+              ...('Skeleton' in item && { Skeleton: item.Skeleton }),
+            }),
+          },
+          ...('Skeleton' in item && { loader: docsPageLoader }),
           path,
         })),
         // Legacy folder links (`/resource/library/<id>/<folderSlug>`) redirect to `folder/<id>`.

@@ -12,18 +12,15 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { FilesTabs } from '@/types/files';
 
 import HomeDashboard from './Home';
-import { isOpeningItem } from './openingItem';
 import { resolveResourceRoute } from './paths';
 
 const ResourceHomePage = memo(() => {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useWorkspaceAwareNavigate();
-  const [setCategory, setLibraryId, mode, currentViewItemId] = useResourceManagerStore((s) => [
+  const [setCategory, setLibraryId] = useResourceManagerStore((s) => [
     s.setCategory,
     s.setLibraryId,
-    s.mode,
-    s.currentViewItemId,
   ]);
 
   const view = resolveResourceRoute(location.pathname, searchParams);
@@ -62,18 +59,18 @@ const ResourceHomePage = memo(() => {
 
   // Sync the open item from the URL: `/resource/{file,page}/:id` paths, or
   // the drive explorer's own `?file=` preview.
-  const { isItemMissing } = useInitFileCheck(
+  const { isOpeningItem } = useInitFileCheck(
     view.kind === 'file' || view.kind === 'page' ? view.id : null,
     view.kind === 'page',
   );
-
-  const opening = isOpeningItem(view, { currentViewItemId, isItemMissing, mode });
 
   if (view.kind === 'works') return <WorkGallery galleryKey={view.galleryKey} />;
 
   return (
     <ResourceManager
-      content={view.kind === 'drive' ? undefined : opening ? <RouteLoading /> : <HomeDashboard />}
+      content={
+        view.kind === 'drive' ? undefined : isOpeningItem ? <RouteLoading /> : <HomeDashboard />
+      }
     />
   );
 });
