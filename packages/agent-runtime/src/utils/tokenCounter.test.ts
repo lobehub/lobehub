@@ -437,13 +437,13 @@ describe('tokenCounter', () => {
   });
 
   describe('getKeepRecentTokens', () => {
-    it('defaults to 20k when the threshold leaves room for it', () => {
+    it('defaults to 8k when the threshold leaves room for it', () => {
       expect(getKeepRecentTokens(100_000)).toBe(DEFAULT_KEEP_RECENT_TOKENS);
     });
 
-    it('caps the kept tail at 30% of the compression threshold', () => {
-      expect(getKeepRecentTokens(16_000)).toBe(4800);
-      expect(getKeepRecentTokens(100_000, 50_000)).toBe(30_000);
+    it('caps the kept tail at 15% of the compression threshold', () => {
+      expect(getKeepRecentTokens(16_000)).toBe(2400);
+      expect(getKeepRecentTokens(100_000, 50_000)).toBe(15_000);
     });
 
     it('honors an explicit zero to keep only the latest user message', () => {

@@ -111,7 +111,7 @@ export interface GeneralAgentConfig {
     enabled?: boolean;
     /**
      * Raw tokens of the most recent history kept verbatim after a compression
-     * instead of being summarized (default 20k, capped at 30% of the
+     * instead of being summarized (default 8k, capped at 15% of the
      * compression threshold). 0 keeps only the latest user message.
      */
     keepRecentTokens?: number;

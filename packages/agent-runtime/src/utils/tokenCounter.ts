@@ -55,10 +55,10 @@ export const DEFAULT_MIN_COMPRESSIBLE_RATIO = 0.15;
 export const DEFAULT_MIN_COMPRESSIBLE_TOKENS = 8_000;
 
 /** Default raw-token budget of recent history kept verbatim across a compression. */
-export const DEFAULT_KEEP_RECENT_TOKENS = 20_000;
+export const DEFAULT_KEEP_RECENT_TOKENS = 8_000;
 
 /** The kept tail never exceeds this share of the compression threshold. */
-export const MAX_KEEP_RECENT_RATIO = 0.3;
+export const MAX_KEEP_RECENT_RATIO = 0.15;
 
 /**
  * Calculate the compression threshold based on max context window

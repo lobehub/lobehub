@@ -164,7 +164,7 @@ describe('Post-Context-Engine compression flow', () => {
     )) as AgentInstructionCallLLM;
     expect(callInstruction.type).toBe('call_llm');
     expect(callInstruction.payload.compressionBudget).toEqual({
-      keepRecentTokens: 20_000,
+      keepRecentTokens: 8_000,
       maxWindowToken: 200_000,
       thresholdRatio: 0.5,
     });
@@ -188,7 +188,7 @@ describe('Post-Context-Engine compression flow', () => {
       payload: {
         currentTokenCount: 105_000,
         existingSummary: undefined,
-        keepRecentTokens: 20_000,
+        keepRecentTokens: 8_000,
         messages: state.messages,
       },
       type: 'compress_context',
@@ -208,7 +208,7 @@ describe('Post-Context-Engine compression flow', () => {
     expect(postCompressCall.payload.compressionBudget).toBeUndefined();
   });
 
-  it('caps the kept tail at 30% of the threshold and passes the same budget to compress_context', async () => {
+  it('caps the kept tail at 15% of the threshold and passes the same budget to compress_context', async () => {
     const agent = new GeneralChatAgent({
       agentConfig: { maxSteps: 100 },
       compressionConfig: { enabled: true, maxWindowToken: 32_000, thresholdRatio: 0.5 },
@@ -231,9 +231,9 @@ describe('Post-Context-Engine compression flow', () => {
       state,
     )) as any;
 
-    // 16k threshold → 4.8k tail, below the 20k default.
-    expect(callInstruction.payload.compressionBudget?.keepRecentTokens).toBe(4800);
-    expect(compressInstruction.payload.keepRecentTokens).toBe(4800);
+    // 16k threshold → 2.4k tail, below the 8k default.
+    expect(callInstruction.payload.compressionBudget?.keepRecentTokens).toBe(2400);
+    expect(compressInstruction.payload.keepRecentTokens).toBe(2400);
   });
 
   it('omits the kept tail when keepRecentTokens is configured as 0', async () => {
