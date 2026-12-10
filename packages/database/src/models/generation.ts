@@ -11,6 +11,7 @@ import type {
 import { FileSource } from '@lobechat/types';
 import debug from 'debug';
 import { and, count, desc, eq, exists, inArray } from 'drizzle-orm';
+import pMap from 'p-map';
 
 import { FileService } from '@/server/services/file';
 
@@ -25,6 +26,9 @@ import { generationBatches, generations, generationTopics } from '../schemas/gen
 import type { LobeChatDatabase, Transaction } from '../type';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { FileModel } from './file';
+
+/** Layers whose URLs are resolved at once; a decomposition has at most seven. */
+const LAYER_URL_CONCURRENCY = 4;
 
 // Create debug logger
 const log = debug('lobe-image:generation-model');
@@ -368,12 +372,14 @@ export class GenerationModel {
       const [urls, layers] = await Promise.all([
         Promise.all(urlPromises),
         imageAsset.layers
-          ? Promise.all(
-              imageAsset.layers.map(async (layer) => ({
+          ? pMap(
+              imageAsset.layers,
+              async (layer) => ({
                 ...layer,
                 thumbnailUrl: await this.fileService.getFullFileUrl(layer.thumbnailUrl),
                 url: await this.fileService.getFullFileUrl(layer.url),
-              })),
+              }),
+              { concurrency: LAYER_URL_CONCURRENCY },
             )
           : undefined,
       ]);

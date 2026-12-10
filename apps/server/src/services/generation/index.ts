@@ -139,7 +139,7 @@ interface ImageForGeneration {
  * Image generation service
  * Handles conversion, upload and cover creation for AI-generated images
  */
-/** Layers decoded at once while splitting a generation into layers. */
+/** Layers decoded or uploaded at once while splitting a generation into layers. */
 const LAYER_TRANSFORM_CONCURRENCY = 2;
 
 export class GenerationService {
@@ -372,10 +372,10 @@ export class GenerationService {
       (url) => this.transformImageForGeneration(url, fetchHeaders),
       { concurrency: LAYER_TRANSFORM_CONCURRENCY },
     );
-    const uploaded = await Promise.all(
-      transformed.map(({ image, thumbnailImage }) =>
-        this.uploadImageForGeneration(image, thumbnailImage),
-      ),
+    const uploaded = await pMap(
+      transformed,
+      ({ image, thumbnailImage }) => this.uploadImageForGeneration(image, thumbnailImage),
+      { concurrency: LAYER_TRANSFORM_CONCURRENCY },
     );
 
     const layers: ImageGenerationLayer[] = transformed.map(({ image }, index) => ({
@@ -388,8 +388,9 @@ export class GenerationService {
     const [base, ...overlays] = transformed.map(({ image }) => image);
     // Layers are full-canvas by contract, but a one-pixel drift would make sharp reject the
     // overlay (it must not exceed the base), so stretch any mismatched layer onto the canvas.
-    const overlayInputs = await Promise.all(
-      overlays.map(async (layer) => ({
+    const overlayInputs = await pMap(
+      overlays,
+      async (layer) => ({
         input:
           layer.width === base.width && layer.height === base.height
             ? layer.buffer
@@ -397,7 +398,8 @@ export class GenerationService {
                 .resize(base.width, base.height, { fit: 'fill' })
                 .png()
                 .toBuffer(),
-      })),
+      }),
+      { concurrency: LAYER_TRANSFORM_CONCURRENCY },
     );
     const compositeBuffer = await sharp(base.buffer).composite(overlayInputs).png().toBuffer();
     log('Composited %d layers into %dx%d', transformed.length, base.width, base.height);
