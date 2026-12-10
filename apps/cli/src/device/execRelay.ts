@@ -13,7 +13,7 @@ import {
   SessionClosed,
   signalToExitCode,
   StatusCode,
-} from 'boxide-js';
+} from 'boxide';
 import WebSocket from 'ws';
 
 import { cliVersion } from '../pkg';

@@ -2,7 +2,7 @@ import { chmod, mkdir, unlink } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 
-import { encodeFrames, FrameDecoder, frameLimit } from 'boxide-js';
+import { encodeFrames, FrameDecoder, frameLimit } from 'boxide';
 import WebSocket from 'ws';
 
 import {
