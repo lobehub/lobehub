@@ -1,15 +1,29 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { agents, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { AgentModel } from '../agent';
+import type { AgentModel as AgentModelType } from '../agent';
 
 const { onAgentRenamed } = vi.hoisted(() => ({ onAgentRenamed: vi.fn() }));
 vi.mock('@/business/server/channel/onAgentRenamed', () => ({ onAgentRenamed }));
 
 const serverDB: LobeChatDatabase = await getTestDB();
+
+let AgentModel: typeof AgentModelType;
+
+// The server-db suite runs with `isolate: false`, so a file that loaded `../agent` earlier leaves
+// it bound to the real hook. Load a fresh copy bound to this file's mock, and drop it afterwards.
+beforeAll(async () => {
+  vi.resetModules();
+  ({ AgentModel } = await import('../agent'));
+});
+
+afterAll(() => {
+  vi.doUnmock('@/business/server/channel/onAgentRenamed');
+  vi.resetModules();
+});
 
 const userId = 'agent-profile-hook-user';
 const agentId = 'agent-profile-hook';
