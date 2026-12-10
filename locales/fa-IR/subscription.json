@@ -573,7 +573,7 @@
   "plans.payonce.ok": "تأیید انتخاب",
   "plans.payonce.popconfirm": "پس از پرداخت یک‌باره، باید تا پایان اشتراک صبر کنید تا بتوانید طرح را تغییر دهید یا چرخه پرداخت را عوض کنید. لطفاً انتخاب خود را تأیید کنید.",
   "plans.payonce.tooltip": "در پرداخت یک‌باره، تا پایان اشتراک نمی‌توان طرح یا چرخه پرداخت را تغییر داد",
-  "plans.payonce.upgradeCheckoutCredit": "شامل {{credit}} اعتبار از طرح فعلی شما (قیمت اصلی {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "شامل {{credit}} اعتبار از طرح فعلی شما (قیمت اصلی {{original}}).",
   "plans.payonce.upgradeHint.blocked": "ارزش طرح فعلی شما بیشتر از این است. مدت طولانی‌تری انتخاب کنید",
   "plans.payonce.upgradeHint.credit": "اعتبار {{amount}} از طرح فعلی شما اعمال شد",
   "plans.payonce.upgradeHint.error": "قیمت ارتقا بارگذاری نشد. مبلغ نهایی در پرداخت نمایش داده می‌شود",

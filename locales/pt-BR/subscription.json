@@ -573,7 +573,7 @@
   "plans.payonce.ok": "Confirmar Seleção",
   "plans.payonce.popconfirm": "Após o pagamento único, será necessário aguardar o vencimento da assinatura para trocar de plano ou alterar o ciclo de cobrança. Confirme sua escolha.",
   "plans.payonce.tooltip": "Pagamento único exige aguardar o vencimento da assinatura para trocar de plano ou ciclo de cobrança",
-  "plans.payonce.upgradeCheckoutCredit": "Inclui {{credit}} de crédito do seu plano atual (preço de tabela {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Inclui {{credit}} de crédito do seu plano atual (preço de tabela {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Seu plano atual vale mais do que este. Escolha uma duração maior",
   "plans.payonce.upgradeHint.credit": "Crédito de {{amount}} do seu plano atual aplicado",
   "plans.payonce.upgradeHint.error": "Não foi possível carregar o preço do seu upgrade. O checkout mostra o valor final",

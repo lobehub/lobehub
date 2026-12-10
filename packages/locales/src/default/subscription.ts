@@ -50,6 +50,13 @@ export default {
     'Pay the outstanding invoice or cancel this subscription before changing plans.',
   'billingRecovery.title': 'Renewal payment failed',
   'bonusCampaign.badge': '{{name}} · Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.checkoutDescription': '{{name}}: {{paid}} paid months + {{bonus}} free months',
+  'bonusCampaign.checkoutEnds':
+    '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan runs until {{date}}.',
+  'bonusCampaign.checkoutRenews':
+    '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan renews on {{date}}.',
+  'bonusCampaign.checkoutUpsell':
+    '{{name}}: switch to yearly billing to get {{bonus}} free months, {{total}} months of membership in total.',
   'bonusCampaign.claim': 'Claim {{months}} Free Months',
   'bonusCampaign.countdown.days': 'Days',
   'bonusCampaign.countdown.hours': 'Hrs',
@@ -848,7 +855,7 @@ export default {
   'plans.payonce.tooltip':
     'One-time payment only supports upgrading to a higher tier or longer duration',
   'plans.payonce.upgradeCheckoutCredit':
-    'Includes {{credit}} credit from your current plan (list price {{original}})',
+    'Includes {{credit}} credit from your current plan (list price {{original}}).',
   'plans.payonce.upgradeHint.blocked':
     'Your current plan is worth more than this. Choose a longer duration',
   'plans.payonce.upgradeHint.credit': '{{amount}} credit from your current plan applied',

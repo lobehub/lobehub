@@ -574,7 +574,7 @@
   "plans.payonce.ok": "Потвърди избора",
   "plans.payonce.popconfirm": "След еднократно плащане трябва да изчакаш изтичането на абонамента, за да смениш план или цикъл на плащане. Потвърди избора си.",
   "plans.payonce.tooltip": "При еднократно плащане трябва да изчакаш изтичането на абонамента, за да смениш план или цикъл на плащане",
-  "plans.payonce.upgradeCheckoutCredit": "Включва {{credit}} кредит от текущия ви план (каталожна цена {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Включва {{credit}} кредит от текущия ви план (каталожна цена {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Текущият ви план струва повече от този. Изберете по-дълга продължителност",
   "plans.payonce.upgradeHint.credit": "Приложен е {{amount}} кредит от текущия ви план",
   "plans.payonce.upgradeHint.error": "Цената за надграждане не можа да се зареди. При плащане ще видите крайната сума",

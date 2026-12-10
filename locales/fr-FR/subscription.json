@@ -594,7 +594,7 @@
   "plans.payonce.ok": "Confirmer la sélection",
   "plans.payonce.popconfirm": "Après un paiement unique, vous devrez attendre l’expiration de l’abonnement pour changer de plan ou de cycle de facturation. Veuillez confirmer votre choix.",
   "plans.payonce.tooltip": "Le paiement unique nécessite d’attendre l’expiration de l’abonnement pour changer de plan ou de cycle de facturation",
-  "plans.payonce.upgradeCheckoutCredit": "Inclut {{credit}} de crédit de votre forfait actuel (prix catalogue {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Inclut {{credit}} de crédit de votre forfait actuel (prix catalogue {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Votre forfait actuel vaut plus que cela. Choisissez une durée plus longue",
   "plans.payonce.upgradeHint.credit": "{{amount}} de crédit de votre forfait actuel appliqué",
   "plans.payonce.upgradeHint.error": "Impossible de charger le prix de votre mise à niveau. Le paiement affiche le montant final",

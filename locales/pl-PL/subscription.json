@@ -573,7 +573,7 @@
   "plans.payonce.ok": "Potwierdź wybór",
   "plans.payonce.popconfirm": "Po jednorazowej płatności musisz poczekać do wygaśnięcia subskrypcji, aby zmienić plan lub cykl rozliczeniowy. Proszę potwierdź wybór.",
   "plans.payonce.tooltip": "Jednorazowa płatność wymaga oczekiwania do końca subskrypcji na zmianę planu lub cyklu rozliczeniowego",
-  "plans.payonce.upgradeCheckoutCredit": "Zawiera {{credit}} środków z obecnego planu (cena katalogowa {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Zawiera {{credit}} środków z obecnego planu (cena katalogowa {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Twój obecny plan jest więcej wart. Wybierz dłuższy okres",
   "plans.payonce.upgradeHint.credit": "Zastosowano {{amount}} środków z obecnego planu",
   "plans.payonce.upgradeHint.error": "Nie udało się wczytać ceny zmiany planu. Ostateczną kwotę zobaczysz przy płatności",

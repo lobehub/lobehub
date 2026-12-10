@@ -591,7 +591,7 @@
   "plans.payonce.ok": "Bevestigen",
   "plans.payonce.popconfirm": "Na eenmalige betaling kun je pas van plan wisselen of factureringscyclus wijzigen na afloop van het abonnement. Bevestig je keuze.",
   "plans.payonce.tooltip": "Eenmalige betaling vereist wachten tot het abonnement afloopt om te wisselen van plan of factureringscyclus",
-  "plans.payonce.upgradeCheckoutCredit": "Inclusief {{credit}} tegoed van je huidige abonnement (lijstprijs {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Inclusief {{credit}} tegoed van je huidige abonnement (lijstprijs {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Je huidige abonnement is meer waard dan dit. Kies een langere looptijd",
   "plans.payonce.upgradeHint.credit": "{{amount}} tegoed van je huidige abonnement toegepast",
   "plans.payonce.upgradeHint.error": "Kan je upgradeprijs niet laden. Bij het afrekenen zie je het definitieve bedrag",
