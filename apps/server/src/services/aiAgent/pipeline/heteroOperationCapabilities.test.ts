@@ -97,11 +97,22 @@ describe('heteroOperationCapabilities for a share visitor', () => {
   it.each([
     ['a /goal prompt', '/goal ship the report', { userTurn: true }],
     ['a task', 'do the step', { taskId: 'task_1', userTurn: true }],
-    ['a channel', 'read the discussion', { channel: true }],
     ['a chat turn', 'send tj a message', { userTurn: true }],
   ])('grants only the run callbacks and its own Works for %s', (_, prompt, options) => {
     expect(heteroOperationCapabilities(prompt, { ...options, shareVisitor: true })).toEqual([
       'hetero:ingest',
+      'hetero:finish',
+      'hetero:intervention:read',
+      'work:write',
+    ]);
+  });
+
+  it('lets a Channel run reach only the Agent’s owner, without reading or messaging Channels', () => {
+    expect(
+      heteroOperationCapabilities('tell your owner', { channel: true, shareVisitor: true }),
+    ).toEqual([
+      'hetero:ingest',
+      'channel:owner',
       'hetero:finish',
       'hetero:intervention:read',
       'work:write',

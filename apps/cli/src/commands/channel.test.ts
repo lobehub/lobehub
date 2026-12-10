@@ -298,6 +298,12 @@ describe('Channel CLI', () => {
     expect(postMessage).not.toHaveBeenCalled();
   });
 
+  it('reaches the Agent’s owner with --user owner, resolved by the server', async () => {
+    postMessage.mockResolvedValue({ channelId: 'chn-owner', messageId: 'msg-3', threadId: null });
+    await run(['channel', 'post', '--user', 'owner', '-c', 'Arvin asked me to tell you']);
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ userId: 'owner' }));
+  });
+
   it('posts a progress update where it is answering, and one that needs action', async () => {
     postMessage.mockResolvedValue({ channelId: 'chn-1', messageId: 'msg-3', threadId: 'cht-1' });
     await run(['channel', 'post', '--progress', '-c', '20/63 done']);
