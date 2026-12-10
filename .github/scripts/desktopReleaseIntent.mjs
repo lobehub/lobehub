@@ -4,6 +4,7 @@ import {
   deliveredBaseline,
   normalizeVersion,
   sourcesHash,
+  validatePreflight,
 } from './desktopReleaseSources.mjs';
 
 const marker = /<!-- desktop-release-request ([\s\S]*?)-->/g;
@@ -30,9 +31,12 @@ function validateIntent(value) {
     intent.cloudSha = assertSha(value.cloudSha, 'Recovery Cloud');
     intent.recoveryBaseSha = assertSha(value.recoveryBaseSha, 'Recovery OSS base');
     intent.overrideReason = assertOverrideReason(value.overrideReason);
-  } else if (value.baseVersion || value.cloudSha) {
+  } else if (value.baseVersion || value.baseSourcesHash) {
     throw new Error('Ordinary initialization cannot carry a hotfix baseline');
   }
+  if (value.mode === 'initialize' && value.cloudSha !== undefined)
+    intent.cloudSha = assertSha(value.cloudSha, 'Selected Cloud');
+  if (value.preflight !== undefined) intent.preflight = validatePreflight(value.preflight);
   if (
     value.mergeSha !== undefined ||
     value.prNumber !== undefined ||
@@ -42,8 +46,10 @@ function validateIntent(value) {
     if (!Number.isSafeInteger(value.prNumber) || value.prNumber < 1)
       throw new Error('Release intent requires its PR number');
     intent.prNumber = value.prNumber;
-    if (value.mode === 'hotfix' || value.mode === 'recovery')
+    if (value.mode === 'hotfix' || value.mode === 'recovery' || intent.preflight)
       intent.prBaseSha = assertSha(value.prBaseSha, 'Release PR base');
+    if (intent.preflight && intent.preflight.baseSha !== intent.prBaseSha)
+      throw new Error('Preflight base differs from the bound release PR base');
     if (value.mode === 'recovery' && intent.recoveryBaseSha !== intent.prBaseSha)
       throw new Error('Recovery OSS base differs from the bound PR base');
   }
@@ -86,7 +92,7 @@ export function requestFromPr(pr) {
     );
   if (!candidate) return null;
   const intent = parseIntent(pr.body || '');
-  if (intent?.mergeSha)
+  if (intent?.mergeSha || intent?.preflight)
     throw new Error('PR metadata must not preassign the release merge identity');
   if (ordinary) return intent || { schemaVersion: 1, mode: 'initialize' };
   if (!intent || !['hotfix', 'recovery'].includes(intent.mode))

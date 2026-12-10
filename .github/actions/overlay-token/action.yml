@@ -43,3 +43,4 @@ runs:
         private-key: ${{ inputs.private-key }}
         owner: ${{ steps.repo.outputs.owner }}
         repositories: ${{ steps.repo.outputs.name }}
+        permission-contents: read

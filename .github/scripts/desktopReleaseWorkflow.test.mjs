@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { preflightFixture, preflightRunId } from './desktopReleasePreflight.testUtils.mjs';
 import {
   fixtureCloud,
   fixtureNextCloud,
@@ -44,6 +45,146 @@ function shippedStep(source, name) {
   return lines.join('\n').trimEnd();
 }
 
+test('release approval waits for type checking and every build platform', async () => {
+  const gate = shippedStep(requestWorkflow, 'Require all preflight stages');
+  const env = { ...process.env, TYPECHECK_RESULT: 'success', BUILD_RESULT: 'success' };
+  await exec('bash', ['-c', gate], { env });
+  for (const field of ['TYPECHECK_RESULT', 'BUILD_RESULT']) {
+    for (const result of ['failure', 'cancelled', 'skipped']) {
+      await assert.rejects(exec('bash', ['-c', gate], { env: { ...env, [field]: result } }));
+    }
+  }
+});
+
+test('the shipped preflight builds the selected version and packages it without publishing', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-preflight-build-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const bin = path.join(root, 'bin');
+  const log = path.join(root, 'commands.jsonl');
+  await mkdir(bin);
+  await mkdir(path.join(root, 'apps/desktop'), { recursive: true });
+  await writeFile(path.join(root, 'package.json'), JSON.stringify({ version: '2.3.7' }));
+  for (const command of ['npm', 'pnpm']) {
+    await writeFile(
+      path.join(bin, command),
+      `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(process.env.COMMAND_LOG, JSON.stringify({ command: '${command}', args: process.argv.slice(2), cwd: process.cwd() }) + '\\n');\n`,
+      { mode: 0o755 },
+    );
+  }
+  const build = shippedStep(requestWorkflow, 'Build selected Desktop sources');
+  const env = {
+    ...process.env,
+    PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+    COMMAND_LOG: log,
+    EXPECTED_PLATFORM: `${process.platform}-${process.arch}`,
+  };
+  await assert.rejects(
+    exec('bash', ['-c', build], {
+      cwd: root,
+      env: { ...env, EXPECTED_PLATFORM: 'wrong-architecture' },
+    }),
+  );
+  await assert.rejects(readFile(log), { code: 'ENOENT' });
+  await exec('bash', ['-c', build], { cwd: root, env });
+  const commands = (await readFile(log, 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    commands.map(({ command, args }) => [command, ...args]),
+    [
+      ['npm', 'run', 'workflow:set-desktop-version', '2.3.7', 'stable'],
+      ['npm', 'run', 'desktop:build:main'],
+      [
+        'pnpm',
+        'exec',
+        'electron-builder',
+        '--dir',
+        '--config',
+        'electron-builder.mjs',
+        '--publish',
+        'never',
+      ],
+    ],
+  );
+  assert.equal(commands[2].cwd, await realpath(path.join(root, 'apps/desktop')));
+});
+
+test('the final release PR gate rejects failed preflight and accepts a verified cached pair', async () => {
+  const gate = shippedStep(requestWorkflow, 'Require successful source validation');
+  for (const selectResult of ['failure', 'cancelled']) {
+    await assert.rejects(
+      exec('bash', ['-c', gate], {
+        env: {
+          ...process.env,
+          SELECT_RESULT: selectResult,
+          PREFLIGHT_REQUIRED: 'false',
+          PREFLIGHT_RESULT: 'skipped',
+        },
+      }),
+    );
+  }
+  for (const preflightResult of ['failure', 'cancelled', 'skipped']) {
+    await assert.rejects(
+      exec('bash', ['-c', gate], {
+        env: {
+          ...process.env,
+          SELECT_RESULT: 'success',
+          PREFLIGHT_REQUIRED: 'true',
+          PREFLIGHT_RESULT: preflightResult,
+        },
+      }),
+    );
+  }
+  await exec('bash', ['-c', gate], {
+    env: {
+      ...process.env,
+      SELECT_RESULT: 'success',
+      PREFLIGHT_REQUIRED: 'false',
+      PREFLIGHT_RESULT: 'skipped',
+    },
+  });
+});
+
+test('the shipped PR commands select a Cloud pair and lock the successful workflow job', async (t) => {
+  const { github, pr, job, store } = await preflightFixture(t);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-preflight-workflow-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const eventPath = path.join(root, 'event.json');
+  await writeFile(eventPath, JSON.stringify({ pull_request: pr }));
+  const env = {
+    ...process.env,
+    GITHUB_REPOSITORY: 'example/lobehub',
+    GITHUB_API_URL: github.apiUrl,
+    GH_TOKEN: 'oss-test-token',
+    CLOUD_REPOSITORY: 'example/cloud',
+    CLOUD_TOKEN: 'cloud-test-token',
+    GITHUB_EVENT_PATH: eventPath,
+    GITHUB_RUN_ID: preflightRunId,
+    GITHUB_OUTPUT: path.join(root, 'output'),
+  };
+  const selected = JSON.parse(
+    (
+      await exec('bash', ['-c', shippedStep(requestWorkflow, 'Select PR sources')], {
+        cwd: repository,
+        env,
+      })
+    ).stdout,
+  );
+  job.name = requestWorkflow.match(/^ {2}preflight:\n {4}name: (.+)$/m)?.[1];
+  await exec('bash', ['-c', shippedStep(requestWorkflow, 'Record PR preflight')], {
+    cwd: repository,
+    env: {
+      ...env,
+      CLOUD_REF: selected.cloud_sha,
+      PREFLIGHT_HEAD_SHA: selected.head_sha,
+      PREFLIGHT_BASE_SHA: selected.base_sha,
+      PREFLIGHT_TREE_SHA: selected.tree_sha,
+    },
+  });
+  assert.equal((await store.approvedPrSources(pr)).cloudSha, fixtureCloud);
+});
+
 test('PR validation loads trusted workflow tooling even when the product base predates it', async (t) => {
   const github = await startGithubFixture();
   t.after(github.close);
@@ -75,7 +216,7 @@ test('PR validation loads trusted workflow tooling even when the product base pr
   await writeFile(path.join(repo, 'README.md'), 'Old product source without release tooling');
   const productSha = await commit();
   await mkdir(path.join(repo, '.github/scripts'), { recursive: true });
-  for (const name of ['Cli', 'Github', 'Intent', 'Sources'])
+  for (const name of ['Cli', 'Github', 'Intent', 'Sources', 'Preflight'])
     await copyFile(
       path.join(repository, `.github/scripts/desktopRelease${name}.mjs`),
       path.join(repo, `.github/scripts/desktopRelease${name}.mjs`),
@@ -221,6 +362,7 @@ test('the shipped source checkout guard validates the product SHA before restori
     'desktopReleaseGithub.mjs',
     'desktopReleaseIntent.mjs',
     'desktopReleaseCli.mjs',
+    'desktopReleasePreflight.mjs',
   ])
     await copyFile(
       path.join(repository, '.github/scripts', name),
