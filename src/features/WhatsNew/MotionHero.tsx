@@ -3,7 +3,7 @@
 import { animate, useMotionValue, useReducedMotion } from 'motion/react';
 import { memo, useEffect } from 'react';
 
-import type { WhatsNewItem } from './types';
+import type { WhatsNewMotionComponent } from './types';
 
 const SPRING = { damping: 22, stiffness: 140, type: 'spring' } as const;
 const LOOP_DELAY = 600;
@@ -11,7 +11,7 @@ const LOOP_INTERVAL = 2600;
 
 interface MotionHeroProps {
   follow?: boolean;
-  Motion: WhatsNewItem['Motion'];
+  Motion: WhatsNewMotionComponent;
 }
 
 const MotionHero = memo<MotionHeroProps>(({ follow, Motion }) => {
