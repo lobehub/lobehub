@@ -42,7 +42,7 @@ They take on work by themselves and get better every week.
 [![](https://vercel.com/oss/program-badge.svg)](https://vercel.com/oss)
 
 <a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/>
-<sup>Model relay service provided by LobeBase, from the LobeHub team</sup>
+<sup>Model relay service provided by LobeBase</sup>
 
 </div>
 
