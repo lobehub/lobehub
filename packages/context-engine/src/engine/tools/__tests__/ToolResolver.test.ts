@@ -471,4 +471,111 @@ describe('ToolResolver', () => {
       expect(opSet.manifestMap['local-system']).toBeUndefined();
     });
   });
+
+  describe('unattended-only APIs', () => {
+    const credsManifest: LobeToolManifest = {
+      api: [
+        {
+          description: 'Show a secure form',
+          humanIntervention: 'always',
+          name: 'requestForm',
+          parameters: { properties: {}, type: 'object' },
+        },
+        {
+          description: 'Inject a saved credential',
+          name: 'inject',
+          parameters: { properties: {}, type: 'object' },
+        },
+        {
+          description: 'Send a secure form link',
+          name: 'requestFormLink',
+          parameters: { properties: {}, type: 'object' },
+          unattendedOnly: true,
+        },
+      ],
+      identifier: 'creds',
+      meta: { title: 'Creds' },
+      systemRole: 'creds instructions',
+      type: 'builtin',
+    };
+    const linkOnlyManifest: LobeToolManifest = {
+      api: [
+        {
+          description: 'Only for unattended runs',
+          name: 'linkOnly',
+          parameters: { properties: {}, type: 'object' },
+          unattendedOnly: true,
+        },
+      ],
+      identifier: 'link-only',
+      meta: { title: 'Link only' },
+      type: 'builtin',
+    };
+
+    it('leaves them out of an interactive run and keeps the systemRole', () => {
+      const opSet = makeOperationToolSet([credsManifest, mockSearchManifest]);
+      const result = resolver.resolve(opSet, emptyDelta);
+
+      expect(result.tools.map((tool) => tool.function.name)).toEqual([
+        'creds____requestForm',
+        'creds____inject',
+        'web-search____search',
+      ]);
+      expect(result.promptManifestMap.creds.api.map((api) => api.name)).toEqual([
+        'requestForm',
+        'inject',
+      ]);
+      expect(result.promptManifestMap.creds.systemRole).toBe('creds instructions');
+      // Kept whole so a call can still be resolved by name.
+      expect(result.manifestMap.creds.api).toHaveLength(3);
+    });
+
+    it('offers them, and drops the always-intervention APIs, when nobody can answer the run', () => {
+      const opSet = makeOperationToolSet([credsManifest]);
+      const result = resolver.resolve(opSet, emptyDelta, [], undefined, { unattended: true });
+
+      expect(result.tools.map((tool) => tool.function.name)).toEqual([
+        'creds____inject',
+        'creds____requestFormLink',
+      ]);
+      expect(result.promptManifestMap.creds.api.map((api) => api.name)).toEqual([
+        'inject',
+        'requestFormLink',
+      ]);
+      expect(result.promptManifestMap.creds.systemRole).toBe('creds instructions');
+    });
+
+    it('drops always-intervention APIs from tools activated mid-run in an unattended run', () => {
+      const opSet = makeOperationToolSet([mockSearchManifest]);
+      const result = resolver.resolve(
+        opSet,
+        { activatedTools: [{ id: 'creds', manifest: credsManifest, source: 'discovery' }] },
+        [],
+        undefined,
+        { unattended: true },
+      );
+
+      expect(result.tools.map((tool) => tool.function.name)).not.toContain('creds____requestForm');
+      expect(result.tools.map((tool) => tool.function.name)).toContain('creds____requestFormLink');
+    });
+
+    it('drops a tool left with no API from an interactive run', () => {
+      const opSet = makeOperationToolSet([linkOnlyManifest, mockSearchManifest]);
+      const result = resolver.resolve(opSet, emptyDelta);
+
+      expect(result.enabledToolIds).toEqual(['web-search']);
+      expect(result.promptManifestMap['link-only']).toBeUndefined();
+    });
+
+    it('hides them from tools activated mid-run too', () => {
+      const opSet = makeOperationToolSet([mockSearchManifest]);
+      const result = resolver.resolve(opSet, {
+        activatedTools: [{ id: 'creds', manifest: credsManifest, source: 'discovery' }],
+      });
+
+      expect(result.tools.map((tool) => tool.function.name)).not.toContain(
+        'creds____requestFormLink',
+      );
+    });
+  });
 });

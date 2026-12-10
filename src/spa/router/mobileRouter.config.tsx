@@ -530,6 +530,13 @@ export const mobileRoutes: RouteObject[] = [
     path: '/verify-im',
   },
 
+  // Secure credential form an agent links to from an IM chat (outside main layout)
+  {
+    element: dynamicElement(() => import('@/routes/creds-request'), 'Mobile > CredsRequest'),
+    errorElement: <ErrorBoundary />,
+    path: '/creds-request',
+  },
+
   {
     element: dynamicElement(
       () => import('@/routes/acceptance/[acceptanceId]'),

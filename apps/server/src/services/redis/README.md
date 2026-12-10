@@ -46,6 +46,9 @@ callers do not choose a provider, prefix, key, SET options or claim lifetime.
   is unavailable. A failed read is not remembered. Without Redis each read is live.
 - `connectorOAuth`: how each connector OAuth flow ended (account and outcome), for ten minutes,
   read back by the window that started the flow. `null` without Redis.
+- `credsInputRequest`: a pending credential request behind a secure-form link (key, name, type,
+  field names, owner and workspace; never values), for an hour under an unguessable token, marked
+  submitted once answered so the link reports it was used. Issuing throws without Redis.
 - `agentDocumentIndex`: the agent-document index snapshot and change notes one conversation
   (topic/thread/agent) renders from, for a day. `undefined` without Redis; the runtime then
   takes a fresh snapshot every run.

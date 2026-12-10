@@ -17,3 +17,25 @@ describe('CredsManifest approval policy', () => {
     expect(policyOf(CredsApiName.requestCredsInput)).toBe('always');
   });
 });
+
+describe('CredsManifest secure form link', () => {
+  const linkApi = CredsManifest.api.find(
+    (item) => item.name === CredsApiName.requestCredsInputLink,
+  );
+  const formApi = CredsManifest.api.find((item) => item.name === CredsApiName.requestCredsInput);
+
+  it('runs without a person, since it only hands out a link', () => {
+    // A static `always` API is refused, and not offered, in headless runs:
+    // the very runs this link exists for.
+    expect(linkApi?.humanIntervention).toBeUndefined();
+  });
+
+  it('is offered only to runs nobody can answer in-app', () => {
+    expect(linkApi?.unattendedOnly).toBe(true);
+    expect(formApi?.unattendedOnly).toBeUndefined();
+  });
+
+  it('asks for the same fields as the in-app form', () => {
+    expect(linkApi?.parameters).toBe(formApi?.parameters);
+  });
+});

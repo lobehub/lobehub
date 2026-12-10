@@ -11,6 +11,7 @@ import { botWake } from './botWake';
 import { channelWatch } from './channelWatch';
 import { connectorOAuth } from './connectorOAuth';
 import { contextReplay } from './contextReplay';
+import { credsInputRequest } from './credsInputRequest';
 import { deviceSystemInfo } from './deviceSystemInfo';
 import { edgeConfig } from './edgeConfig';
 import { ephemeralSandbox } from './ephemeralSandbox';
@@ -48,6 +49,7 @@ export const redisService = {
   channelWatch,
   connectorOAuth,
   contextReplay,
+  credsInputRequest,
   deviceSystemInfo,
   edgeConfig,
   ephemeralSandbox,

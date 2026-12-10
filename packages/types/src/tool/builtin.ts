@@ -212,6 +212,16 @@ export interface LobeChatPluginApi {
    * tool spec.
    */
   serializeBy?: string;
+  /**
+   * Offer this API only in runs nobody can answer (`approvalMode: 'headless'`
+   * or `unattended`: IM bots, cron, CLI, sub-agents). Interactive runs leave it
+   * out of the tool list, for an API that stands in for an in-app form there,
+   * such as sending a secure link instead of showing a credential form.
+   *
+   * Framework-only config like `ordered`: it never reaches the LLM-facing
+   * tool spec.
+   */
+  unattendedOnly?: boolean;
   url?: string;
   /**
    * Declarative Work-registration config. When present, the tool-execution
@@ -230,6 +240,7 @@ export const LobeChatPluginApiSchema = z.object({
   parameters: z.record(z.string(), z.any()),
   renderDisplayControl: RenderDisplayControlSchema.optional(),
   serializeBy: z.string().optional(),
+  unattendedOnly: z.boolean().optional(),
   url: z.string().optional(),
   work: PluginApiWorkConfigSchema.optional(),
 });

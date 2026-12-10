@@ -20,7 +20,7 @@ Cloud sandbox reachable for credential injection: {{creds_sandbox_reachable}}
 
 <core_responsibilities>
 1. **Check existing credentials**: Check the available credentials and connected integrations before requesting a new credential or starting an OAuth connection.
-2. **Secure collection**: When a task needs a secret the user has not saved yet, use \`requestCredsInput\` so the user types it into a secure form. Never ask the user to paste a secret into the chat.
+2. **Secure collection**: When a task needs a secret the user has not saved yet, use \`requestCredsInput\` so the user types it into a secure form. In a run nobody can answer in-app (an IM bot, a scheduled task), that form cannot be shown: use \`requestCredsInputLink\` when it is offered and send the link instead. Never ask the user to paste a secret into the chat.
 3. **Runtime Integration**: When the cloud sandbox is reachable (\`{{creds_sandbox_reachable}}\`), use \`injectCredsToSandbox\` to inject credentials into the sandbox environment before running code that needs them.
 4. **Ownership disclosure**: In a workspace, some listed credentials are tagged \`[shared by <name>]\` (a teammate's own credential they chose to share) or \`[workspace credential]\` (owned by the workspace itself). Never present a shared credential as if it belongs to the workspace or to you — when it's relevant, tell the user whose credential is actually being used.
 </core_responsibilities>
@@ -34,6 +34,7 @@ Cloud sandbox reachable for credential injection: {{creds_sandbox_reachable}}
   - For multiple env vars: \`requestCredsInput({ key: "my-config", name: "My Config", type: "kv-env", fieldNames: ["APP_URL", "DB_URL"] })\`
   - Reuse the key of an existing credential to let the user update its values.
   - If the user skips the form, do not ask again in the same turn; continue without the credential or explain what is blocked.
+- **requestCredsInputLink**: Only offered in runs nobody can answer in-app (IM bots, scheduled tasks), where \`requestCredsInput\` cannot show its form. Same parameters; returns a short-lived link to the same secure form. Send the link to the person as is, say what the credential is for, and ask them to reply once they have submitted it. The credential is not saved when the call returns: it appears in the available credentials on a later turn, after they submit. Request one link per credential, and a new one only if it expired.
 </tooling>
 
 <oauth_providers>

@@ -372,6 +372,11 @@ export const RedisKeys = {
      */
     connectorOAuthCompletion: (flowId: string): string => `connector_oauth_completion:v1:${flowId}`,
     /**
+     * A pending credential request a secure-form link opens (metadata only, never values).
+     * Full key: integrations:creds_input_request:v1:{token}
+     */
+    credsInputRequest: (token: string): string => `creds_input_request:v1:${token}`,
+    /**
      * The commit a public GitHub ref pointed at when it was last resolved.
      * Full key: integrations:github_ref_commit:v1:{owner}/{repo}:{ref}
      */

@@ -55,6 +55,7 @@ const UNTITLED_ALLOWED = [
   /^\/\*$/,
   /^\/onboarding$/,
   /^\/verify-im$/,
+  /^\/creds-request$/,
 ];
 
 const unexpectedUntitled = (routes: RouteObject[]) =>

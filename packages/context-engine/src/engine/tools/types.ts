@@ -23,6 +23,10 @@ export interface LobeChatPluginApi {
   humanIntervention?: ExtendedHumanInterventionConfig;
   name: string;
   parameters: Record<string, any>;
+  /**
+   * Offer this API only in runs nobody can answer; see `ToolResolveOptions`.
+   */
+  unattendedOnly?: boolean;
   url?: string;
 }
 

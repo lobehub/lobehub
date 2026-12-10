@@ -26,6 +26,13 @@ export const CredsApiName = {
    * The values go straight to the credential store and never reach the model.
    */
   requestCredsInput: 'requestCredsInput',
+
+  /**
+   * In a run nobody can answer (IM bot, cron…), create a short-lived link to
+   * the same secure form, for the agent to send to the person. Offered only
+   * there (`unattendedOnly`); interactive runs show the form itself.
+   */
+  requestCredsInputLink: 'requestCredsInputLink',
 } as const;
 
 export type CredsApiNameType = (typeof CredsApiName)[keyof typeof CredsApiName];
@@ -126,6 +133,34 @@ export interface RequestCredsInputParams {
  */
 export interface RequestCredsInputState {
   key: string;
+}
+
+/** Same request as the in-app form; the values are entered on the linked page. */
+export type RequestCredsInputLinkParams = RequestCredsInputParams;
+
+/**
+ * Plugin state of a `requestCredsInputLink` call: the link and when it
+ * expires. Never carries a value: the person enters them on the page.
+ */
+export interface RequestCredsInputLinkState {
+  /** Epoch ms after which the link no longer opens the form. */
+  expiresAt: number;
+  key: string;
+  url: string;
+}
+
+/** The pending credential request a secure-form link opens. */
+export interface CredsInputRequest extends RequestCredsInputParams {
+  /** Agent whose run asked for the credential, when known. */
+  agentId?: string;
+  createdAt: number;
+  expiresAt: number;
+  /** Set once the person saved the credential through the link. */
+  submittedAt?: number;
+  /** User the run belongs to. A personal request can only be answered by them. */
+  userId: string;
+  /** Workspace whose credentials the run reads; `null` for personal credentials. */
+  workspaceId: string | null;
 }
 
 // ==================== Composio Service Types ====================

@@ -6,6 +6,46 @@ import { CredsApiName, LOBEHUB_OAUTH_PROVIDER_IDS, LOBEHUB_OAUTH_PROVIDER_LIST }
 
 export const CredsIdentifier = 'lobe-creds';
 
+/** What the secure form asks for; shared by the in-app form and its link. */
+const credsInputParameters = {
+  additionalProperties: false,
+  properties: {
+    description: {
+      description: 'Optional description explaining what this credential is used for',
+      type: 'string',
+    },
+    fieldNames: {
+      description:
+        'Names of the values the user should fill in. For kv-env, the environment variable names (e.g., ["OPENAI_API_KEY"]); for kv-header, the header names (e.g., ["Authorization"]).',
+      items: {
+        pattern: '^[A-Za-z_][A-Za-z0-9_-]*$',
+        type: 'string',
+      },
+      maxItems: 10,
+      minItems: 1,
+      type: 'array',
+      uniqueItems: true,
+    },
+    key: {
+      description:
+        'Unique identifier key for the credential (e.g., "openai", "github-token"). Use lowercase with hyphens.',
+      pattern: '^[a-z][a-z0-9-]*$',
+      type: 'string',
+    },
+    name: {
+      description: 'Human-readable display name for the credential',
+      type: 'string',
+    },
+    type: {
+      description: 'The type of credential being saved',
+      enum: ['kv-env', 'kv-header'],
+      type: 'string',
+    },
+  },
+  required: ['key', 'name', 'type', 'fieldNames'],
+  type: 'object',
+} satisfies JSONSchema7;
+
 export const CredsManifest: BuiltinToolManifest = {
   api: [
     {
@@ -96,44 +136,14 @@ export const CredsManifest: BuiltinToolManifest = {
         'Ask the user to enter a credential in a secure form, then store it encrypted. You only name the credential and its fields; the user types the values into the form, which saves them directly. The values never appear in this conversation, so never ask the user to paste a secret into the chat. Reusing an existing key lets the user update that credential.',
       humanIntervention: 'always',
       name: CredsApiName.requestCredsInput,
-      parameters: {
-        additionalProperties: false,
-        properties: {
-          description: {
-            description: 'Optional description explaining what this credential is used for',
-            type: 'string',
-          },
-          fieldNames: {
-            description:
-              'Names of the values the user should fill in. For kv-env, the environment variable names (e.g., ["OPENAI_API_KEY"]); for kv-header, the header names (e.g., ["Authorization"]).',
-            items: {
-              pattern: '^[A-Za-z_][A-Za-z0-9_-]*$',
-              type: 'string',
-            },
-            maxItems: 10,
-            minItems: 1,
-            type: 'array',
-            uniqueItems: true,
-          },
-          key: {
-            description:
-              'Unique identifier key for the credential (e.g., "openai", "github-token"). Use lowercase with hyphens.',
-            pattern: '^[a-z][a-z0-9-]*$',
-            type: 'string',
-          },
-          name: {
-            description: 'Human-readable display name for the credential',
-            type: 'string',
-          },
-          type: {
-            description: 'The type of credential being saved',
-            enum: ['kv-env', 'kv-header'],
-            type: 'string',
-          },
-        },
-        required: ['key', 'name', 'type', 'fieldNames'],
-        type: 'object',
-      } satisfies JSONSchema7,
+      parameters: credsInputParameters,
+    },
+    {
+      description:
+        'Get a link to a secure LobeHub form for a credential, for a run nobody can answer in-app (an IM bot, a scheduled task). Send the link to the person: they open it, sign in to LobeHub, and type the values into an encrypted form that saves them directly. You never see the values, so never ask for a secret in the chat. The link expires after an hour. The credential can be used once they have submitted: ask them to reply when done, then check the available credentials.',
+      name: CredsApiName.requestCredsInputLink,
+      parameters: credsInputParameters,
+      unattendedOnly: true,
     },
   ],
   identifier: CredsIdentifier,

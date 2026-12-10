@@ -11,6 +11,58 @@ import type {
 } from './types';
 import { generateToolsFromManifest } from './utils';
 
+export interface ToolResolveOptions {
+  /**
+   * Whether nobody can answer this run (`approvalMode: 'headless'` or
+   * `unattended`). Such a run is not offered the APIs that always wait for a
+   * person (`humanIntervention: 'always'`), which it could only refuse with
+   * `human_intervention_unavailable`; APIs marked `unattendedOnly` (their
+   * stand-ins, e.g. a secure form link a bot can send) are offered only then.
+   */
+  unattended?: boolean;
+}
+
+type ApiPredicate = (api: LobeToolManifest['api'][number]) => boolean;
+
+/** Only the static policy: a dynamic resolver may still decide `never` for the actual arguments. */
+const alwaysWaitsForPerson: ApiPredicate = (api) => api.humanIntervention === 'always';
+const isUnattendedOnly: ApiPredicate = (api) => !!api.unattendedOnly;
+
+/**
+ * Leaves out the APIs `hidden` matches. The manifest keeps its `systemRole`:
+ * the tool's instructions describe both flows (in-app form, link for runs
+ * nobody can answer) and say which one each kind of run gets.
+ */
+const withoutApis = (
+  manifestMap: Record<string, LobeToolManifest>,
+  hidden: ApiPredicate,
+): Record<string, LobeToolManifest> => {
+  const result: Record<string, LobeToolManifest> = {};
+  for (const [identifier, manifest] of Object.entries(manifestMap)) {
+    if (!manifest.api.some(hidden)) {
+      result[identifier] = manifest;
+      continue;
+    }
+    const api = manifest.api.filter((item) => !hidden(item));
+    if (api.length > 0) result[identifier] = { ...manifest, api };
+  }
+  return result;
+};
+
+const collectToolNames = (
+  manifestMap: Record<string, LobeToolManifest>,
+  toolNameResolver: ToolNameResolver,
+  hidden: ApiPredicate,
+): Set<string> => {
+  const names = new Set<string>();
+  for (const [identifier, manifest] of Object.entries(manifestMap)) {
+    for (const api of manifest.api) {
+      if (hidden(api)) names.add(toolNameResolver.generate(identifier, api.name, manifest.type));
+    }
+  }
+  return names;
+};
+
 /**
  * Unified tool resolution engine.
  *
@@ -25,12 +77,15 @@ export class ToolResolver {
    * @param operationToolSet  Immutable tools determined at operation creation
    * @param stepDelta         Declarative tool changes for the current step
    * @param accumulatedActivations  Tools activated in previous steps (cumulative)
+   * @param allowedToolNames  When set, only these tool names are offered
+   * @param options  Run facts that decide which APIs are offered
    */
   resolve(
     operationToolSet: OperationToolSet,
     stepDelta: StepToolDelta,
     accumulatedActivations: ActivatedStepTool[] = [],
     allowedToolNames?: string[],
+    options: ToolResolveOptions = {},
   ): ResolvedToolSet {
     // Start from operation-level snapshot (shallow copies, with safe defaults)
     const tools: UniformTool[] = [...(operationToolSet.tools ?? [])];
@@ -96,6 +151,12 @@ export class ToolResolver {
       }
     }
 
+    // A run nobody can answer cannot wait for a person; an interactive one
+    // shows the in-app form the unattended-only APIs stand in for.
+    const hidden = options.unattended ? alwaysWaitsForPerson : isUnattendedOnly;
+    const hiddenToolNames = collectToolNames(manifestMap, toolNameResolver, hidden);
+    if (hiddenToolNames.size > 0) promptManifestMap = withoutApis(promptManifestMap, hidden);
+
     // Handle deactivation (e.g. forceFinish strips all tools)
     if (stepDelta.deactivatedToolIds?.includes('*')) {
       return {
@@ -115,6 +176,7 @@ export class ToolResolver {
       if (shouldFilterByToolNames && !allowedToolNameSet.has(tool.function.name)) {
         continue;
       }
+      if (hiddenToolNames.has(tool.function.name)) continue;
       if (!seen.has(tool.function.name)) {
         seen.add(tool.function.name);
         dedupedTools.push(tool);
@@ -123,7 +185,10 @@ export class ToolResolver {
 
     const resolvedEnabledToolIds = shouldFilterByToolNames
       ? enabledToolIds.filter((id) => !!promptManifestMap[id])
-      : enabledToolIds;
+      : enabledToolIds.filter(
+          // A tool left with no API once the hidden ones are left out.
+          (id) => !(hiddenToolNames.size > 0 && manifestMap[id] && !promptManifestMap[id]),
+        );
 
     return {
       enabledToolIds: [...new Set(resolvedEnabledToolIds)],

@@ -12,7 +12,6 @@ import {
   type ResolvedToolSet,
   SkillResolver,
   type ToolDiscoveryConfig,
-  ToolNameResolver,
   ToolResolver,
 } from '@lobechat/context-engine';
 
@@ -50,29 +49,12 @@ export interface ServerCallLlmTooling {
 }
 
 /**
- * Tool-call names of the APIs that always wait for a person
- * (`humanIntervention: 'always'`: asking the user, the secure credential form…).
- *
- * A run nobody can answer (headless: bots, cron, CLI, sub-agents; or one marked
- * `unattended`) turns every such call into a `human_intervention_unavailable`
- * refusal, so offering them only makes the model burn steps on calls that can
- * never succeed — a Feishu bot asked for the same credential form three times
- * in a row. Only the static policy is read: a dynamic resolver may still decide
- * `never` for the actual arguments, so those APIs stay.
+ * Whether nobody can answer this run (headless: bots, cron, CLI, sub-agents;
+ * or marked `unattended`). `ToolResolver` then leaves out the APIs that always
+ * wait for a person and offers the `unattendedOnly` stand-ins (e.g. a secure
+ * credential link for a bot) instead.
  */
-const collectAlwaysInterventionToolNames = (resolved: ResolvedToolSet): Set<string> => {
-  const nameResolver = new ToolNameResolver();
-  const names = new Set<string>();
-  for (const [identifier, manifest] of Object.entries(resolved.manifestMap)) {
-    for (const api of manifest.api ?? []) {
-      if (api.humanIntervention === 'always')
-        names.add(nameResolver.generate(identifier, api.name, manifest.type));
-    }
-  }
-  return names;
-};
-
-const cannotWaitForHuman = (state: AgentState): boolean => {
+const isUnattendedRun = (state: AgentState): boolean => {
   const intervention = selectUserInterventionConfig(state);
   return intervention?.approvalMode === 'headless' || !!intervention?.unattended;
 };
@@ -104,26 +86,15 @@ export const resolveServerCallLlmTooling = (
   });
 
   const toolResolver = new ToolResolver();
-  let resolved: ResolvedToolSet = toolResolver.resolve(
+  // Resolved per step (not once per operation) so tools the activator loads
+  // mid-run are covered too.
+  const resolved: ResolvedToolSet = toolResolver.resolve(
     operationToolSet,
     stepDelta,
     state.activatedStepTools ?? [],
     allowedToolNames,
+    { unattended: isUnattendedRun(state) },
   );
-
-  // Resolved per step (not once per operation) so tools the activator loads
-  // mid-run are covered too.
-  if (cannotWaitForHuman(state)) {
-    const humanOnly = collectAlwaysInterventionToolNames(resolved);
-    if (resolved.tools.some((tool) => humanOnly.has(tool.function.name))) {
-      resolved = toolResolver.resolve(
-        operationToolSet,
-        stepDelta,
-        state.activatedStepTools ?? [],
-        resolved.tools.map((tool) => tool.function.name).filter((name) => !humanOnly.has(name)),
-      );
-    }
-  }
 
   const tools = resolved.tools.length > 0 ? resolved.tools : undefined;
   // Keep <available_tools> anchored to the operation's starting enabledToolIds

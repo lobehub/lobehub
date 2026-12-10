@@ -1,10 +1,15 @@
 import type { SandboxMode } from '@lobechat/builtin-tool-cloud-sandbox';
-import { CredsIdentifier, type ICredsService } from '@lobechat/builtin-tool-creds';
+import {
+  CredsIdentifier,
+  type ICredsService,
+  type RequestCredsInputLinkParams,
+} from '@lobechat/builtin-tool-creds';
 import { CredsExecutionRuntime } from '@lobechat/builtin-tool-creds/executionRuntime';
 import debug from 'debug';
 
 import { UserModel } from '@/database/models/user';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
+import { CredsInputRequestService } from '@/server/services/credsInputRequest';
 import {
   authorizeDeviceCredential,
   checkDeviceCredential,
@@ -47,6 +52,7 @@ export class ServerCredsService implements ICredsService {
   private workspaceId?: string;
 
   private isShareVisitor: boolean;
+  private inputRequestOwner?: { agentId?: string; userId: string };
   private sandboxProvider?: Pick<SandboxProvider, 'callTool'>;
 
   private sandboxTarget: CredsSandboxTarget;
@@ -54,6 +60,11 @@ export class ServerCredsService implements ICredsService {
   constructor(
     marketService: MarketService,
     options: {
+      /**
+       * The run a secure-form link answers: the user it runs for and its
+       * agent. Requests land in this service's credential scope.
+       */
+      inputRequestOwner?: { agentId?: string; userId: string };
       /**
        * Belt-and-braces guard: true for an Agent Share visitor's run
        * (`context.agentShareVisitor` set). `lobe-creds` is already absent from
@@ -77,6 +88,7 @@ export class ServerCredsService implements ICredsService {
     this.marketService = marketService;
     this.workspaceId = options.workspaceId;
     this.isShareVisitor = options.isShareVisitor ?? false;
+    this.inputRequestOwner = options.inputRequestOwner;
     this.sandboxProvider = options.sandboxProvider;
     this.sandboxTarget = options.sandboxTarget ?? {};
   }
@@ -90,6 +102,25 @@ export class ServerCredsService implements ICredsService {
     return this.workspaceId
       ? this.marketService.market.organizations.creds({ workspaceId: this.workspaceId })
       : this.marketService.market.creds;
+  }
+
+  async createCredsInputRequest(
+    args: RequestCredsInputLinkParams,
+  ): Promise<{ expiresAt: number; token: string }> {
+    // A visitor's link would let them write into the creator's credentials.
+    if (this.isShareVisitor) {
+      throw new Error('Credential requests are unavailable in shared conversations.');
+    }
+    if (!this.inputRequestOwner) {
+      throw new Error('Credential requests need the user the run belongs to.');
+    }
+
+    log('createCredsInputRequest: key=%s, workspaceId=%s', args.key, this.workspaceId);
+
+    return CredsInputRequestService.issue(args, {
+      ...this.inputRequestOwner,
+      workspaceId: this.workspaceId ?? null,
+    });
   }
 
   async getByKey(
@@ -332,6 +363,7 @@ export const credsRuntime: ServerRuntimeRegistration = {
         : undefined;
 
     const credsService = new ServerCredsService(marketService, {
+      inputRequestOwner: { agentId: context.agentId, userId: context.userId },
       isShareVisitor: Boolean(context.agentShareVisitor),
       sandboxProvider,
       sandboxTarget: { instanceId: sandbox.environment, mode: sandbox.mode },

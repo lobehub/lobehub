@@ -65,6 +65,7 @@ import { comfyuiRouter } from './comfyui';
 import { composioRouter } from './composio';
 import { configRouter } from './config';
 import { connectorRouter } from './connector';
+import { credsInputRequestRouter } from './credsInputRequest';
 import { dashboardRouter } from './dashboard';
 import { deviceRouter } from './device';
 import { deviceMetricRouter } from './deviceMetric';
@@ -185,6 +186,7 @@ export const lambdaRouter = router({
   comfyui: comfyuiRouter,
   config: configRouter,
   connector: connectorRouter,
+  credsInputRequest: credsInputRequestRouter,
   dashboard: dashboardRouter,
   device: deviceRouter,
   deviceMetric: deviceMetricRouter,
