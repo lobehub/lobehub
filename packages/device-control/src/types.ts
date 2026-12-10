@@ -69,9 +69,10 @@ export interface DiscoverAgentFilesParams {
   path: string;
   /**
    * The run's working directory, where a walk below it stops. A target
-   * outside it is walked up to its own repository root instead.
+   * outside it, or every target when omitted (`lh device exec`, which has no
+   * run), is walked up to its own repository root instead.
    */
-  root: string;
+  root?: string;
 }
 
 /**

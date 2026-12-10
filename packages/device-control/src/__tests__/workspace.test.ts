@@ -390,6 +390,17 @@ describe('discoverAgentFiles', () => {
     ]);
   });
 
+  it('walks up to the repository root when no working directory is given', async () => {
+    await write(path.join(base, 'AGENTS.md'), 'base rules');
+    const pkg = path.join(repo, 'packages', 'web');
+    await write(path.join(pkg, 'AGENTS.md'), 'web rules');
+
+    const result = await discoverAgentFiles({ path: pkg });
+
+    expect(result.dirs).toEqual([pkg, path.join(repo, 'packages'), repo]);
+    expect(result.instructions.map((item) => item.content)).toEqual(['root rules', 'web rules']);
+  });
+
   it('scans only the touched directory outside the working directory and any repository', async () => {
     await write(path.join(base, 'AGENTS.md'), 'base rules');
     const loose = path.join(base, 'loose');
