@@ -93,6 +93,12 @@ export class TermSession extends EventEmitter {
     // The addon's types name the browser Terminal; it supports the headless one too.
     this.terminal.loadAddon(this.serializer as unknown as ITerminalAddon);
 
+    // Replies the emulator generates (cursor position, device attributes) go
+    // back to the program, as a real terminal's would. While a person is
+    // attached their terminal answers instead, so answering too would double it.
+    this.terminal.onData((data) => {
+      if (this.status === 'running' && this.attached === 0) this.pty.write(data);
+    });
     options.pty.onData((data) => this.handleData(data));
     options.pty.onExit(({ exitCode, signal }) => {
       this.status = 'exited';

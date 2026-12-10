@@ -102,9 +102,12 @@ export const acquireHostLock = async (
 
     let holder: number;
     let age: number;
+    let inode: number;
     try {
       holder = Number(fs.readFileSync(lockPath, 'utf8').trim());
-      age = Date.now() - fs.statSync(lockPath).mtimeMs;
+      const stat = fs.statSync(lockPath);
+      age = Date.now() - stat.mtimeMs;
+      inode = stat.ino;
     } catch {
       continue; // Released between our open and read; try again.
     }
@@ -114,6 +117,13 @@ export const acquireHostLock = async (
       !isProcessAlive(holder) ||
       (age > LOCK_STALE_AFTER_MS && !(await isHolderReachable()));
     if (!stale) return false;
+    // Another starter may have reclaimed it and taken a fresh lock while we
+    // awaited the reachability check; never delete that one.
+    try {
+      if (fs.statSync(lockPath).ino !== inode) continue;
+    } catch {
+      continue;
+    }
     fs.rmSync(lockPath, { force: true });
   }
   return false;

@@ -41,6 +41,13 @@ describe('joinCommandLine', () => {
     expect(joinCommandLine(['echo', "it's", 'a b'], 'linux')).toBe(`echo 'it'\\''s' 'a b'`);
     expect(joinCommandLine(['echo', "it's"], 'win32')).toBe(`echo 'it''s'`);
   });
+
+  it('invokes a quoted Windows program with the call operator', () => {
+    // PowerShell would print a bare quoted path instead of running it.
+    expect(joinCommandLine(['C:\\Program Files\\nodejs\\node.exe', '-i'], 'win32')).toBe(
+      `& 'C:\\Program Files\\nodejs\\node.exe' -i`,
+    );
+  });
 });
 
 describe('resolveShellLaunch', () => {

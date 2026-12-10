@@ -121,8 +121,10 @@ export const joinCommandLine = (
   platform: NodeJS.Platform = process.platform,
 ): string => {
   if (argv.length === 1) return argv[0];
-  const quote = platform === 'win32' ? quotePowerShell : quotePosix;
-  return argv.map(quote).join(' ');
+  if (platform !== 'win32') return argv.map(quotePosix).join(' ');
+  const [program, ...args] = argv.map(quotePowerShell);
+  // PowerShell prints a quoted string instead of running it; `&` invokes it.
+  return [program.startsWith("'") ? `& ${program}` : program, ...args].join(' ');
 };
 
 /**

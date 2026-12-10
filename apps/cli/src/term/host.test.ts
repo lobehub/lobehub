@@ -283,6 +283,26 @@ describeUnix('TermHost', () => {
     expect((await waiting).reason).toBe('match');
   });
 
+  it('answers terminal queries for an unattended program, not for an attached one', async () => {
+    await newSession('s');
+    // A raw-mode program asking for the cursor position stalls without a reply.
+    ptys[0].output('\u001B[6n');
+    await request({ mode: 'screen', name: 's', op: 'read' }, client);
+    expect(ptys[0].input).toMatch(new RegExp(String.raw`^\u001B\[\d+;\d+R$`));
+
+    ptys[0].input = '';
+    const { socket } = await openRequest({ name: 's', op: 'attach' }, client);
+    await vi.waitFor(async () => {
+      const { sessions } = await request<{ sessions: TermSessionInfo[] }>({ op: 'list' }, client);
+      expect(sessions[0].attached).toBe(1);
+    });
+    ptys[0].output('\u001B[6n');
+    await request({ mode: 'screen', name: 's', op: 'read' }, client);
+    // The attached person's terminal answers; the host must not answer twice.
+    expect(ptys[0].input).toBe('');
+    socket.destroy();
+  });
+
   it('keeps a new session that reuses the name of a killed one', async () => {
     await host.stop();
     await startHost({ retentionMs: 20 });
