@@ -39,7 +39,8 @@ const withoutApis = (
 ): Record<string, LobeToolManifest> => {
   const result: Record<string, LobeToolManifest> = {};
   for (const [identifier, manifest] of Object.entries(manifestMap)) {
-    if (!manifest.api.some(hidden)) {
+    // A manifest may arrive without `api` (partial client manifests); nothing to hide then.
+    if (!manifest.api?.some(hidden)) {
       result[identifier] = manifest;
       continue;
     }
@@ -56,7 +57,7 @@ const collectToolNames = (
 ): Set<string> => {
   const names = new Set<string>();
   for (const [identifier, manifest] of Object.entries(manifestMap)) {
-    for (const api of manifest.api) {
+    for (const api of manifest.api ?? []) {
       if (hidden(api)) names.add(toolNameResolver.generate(identifier, api.name, manifest.type));
     }
   }

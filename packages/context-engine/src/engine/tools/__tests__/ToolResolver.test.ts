@@ -577,5 +577,13 @@ describe('ToolResolver', () => {
         'creds____requestFormLink',
       );
     });
+
+    it('tolerates a manifest without api', () => {
+      const opSet = makeOperationToolSet([{ identifier: 'bare', meta: {} } as any]);
+      expect(() => resolver.resolve(opSet, emptyDelta)).not.toThrow();
+      expect(() =>
+        resolver.resolve(opSet, emptyDelta, [], undefined, { unattended: true }),
+      ).not.toThrow();
+    });
   });
 });
