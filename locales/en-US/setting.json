@@ -4489,6 +4489,8 @@
   "workspace.onboarding.flow.learnYourTeam.progress.explore": "Writing the team profile and first task ideas",
   "workspace.onboarding.flow.learnYourTeam.progress.review": "Reading team data from connected apps",
   "workspace.onboarding.flow.learnYourTeam.title": "Get to know your team",
+  "workspace.onboarding.flow.plan.highlight": "and I can get to work with room to grow.",
+  "workspace.onboarding.flow.plan.quote": "Pick a plan that fits the team,",
   "workspace.onboarding.flow.starterTasks.addFailed": "Couldn't add the tasks. Please try again.",
   "workspace.onboarding.flow.starterTasks.description": "Hand these tasks to the team assistant and watch it work through them in the workspace.",
   "workspace.onboarding.flow.starterTasks.empty": "No suggested tasks yet. You can finish setup now.",

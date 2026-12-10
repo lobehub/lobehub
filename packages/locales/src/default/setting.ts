@@ -4531,6 +4531,8 @@ When I am ___, I need ___
     '💡 This assistant is shared by the whole team. Members can @ it in chats and group chats.',
   'workspace.onboarding.flow.invite.quote': 'Bring your teammates in,',
   'workspace.onboarding.flow.invite.highlight': 'and I can start helping everyone.',
+  'workspace.onboarding.flow.plan.quote': 'Pick a plan that fits the team,',
+  'workspace.onboarding.flow.plan.highlight': 'and I can get to work with room to grow.',
   'workspace.onboarding.flow.invite.send_one': 'Invite {{count}} member',
   'workspace.onboarding.flow.invite.send_other': 'Invite {{count}} members',
   'workspace.onboarding.flow.invite.skip': 'Skip for now, invite later',
