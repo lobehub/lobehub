@@ -35,7 +35,7 @@ const SOURCE_ICON: Record<SidebarTopicSource, LucideIcon> = {
  * "Source" submenu for the agent topic filter menu: which triggers (chat,
  * channel, bot, webhook, API, task, eval) the active agent's sidebar lists.
  * Multi-select, stored on the agent. At least one topic-list source stays
- * picked; `channel` only adds the Channel conversations section, so it never
+ * picked; `channel` only appends Channel groups after the list, so it never
  * counts as that last one. `channel` is offered only where channels are on.
  */
 export const useSourceFilterItem = (): (() => DropdownItem) => {
