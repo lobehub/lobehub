@@ -34,6 +34,16 @@ export const GOAL_SWEEP_BACKOFF_BASE_MS = 15 * 60 * 1000;
 export const GOAL_SWEEP_BACKOFF_MAX_MS = 6 * 60 * 60 * 1000;
 
 /**
+ * A numeric field of `config.sweepBackoff`, or 0. Read only when the stored
+ * value is a JSON number: `config` is JSON a client could once write freely,
+ * and the sweep scans every goal, so a cast that can throw on one malformed row
+ * would fail the whole sweep. A JSON number always converts to `numeric`.
+ */
+const sweepBackoffNumber = (key: 'misses' | 'until') =>
+  sql`(CASE WHEN jsonb_typeof(${goals.config}->'sweepBackoff'->${key}) = 'number'
+    THEN (${goals.config}->'sweepBackoff'->>${key})::numeric ELSE 0 END)`;
+
+/**
  * Owns the `goals` table: one row per goal — an independent target entity with
  * its own definition (title / requirement), budget and lifecycle state.
  *
@@ -74,9 +84,12 @@ export class GoalModel {
   };
 
   create = async (params: Omit<NewGoal, 'userId' | 'workspaceId'>): Promise<GoalItem> => {
+    // The sweep backoff is coordinator-owned; a client must never seed it.
+    const { sweepBackoff: _sweepBackoff, ...config } = params.config ?? {};
+    const values = params.config ? { ...params, config } : params;
     const [row] = await this.db
       .insert(goals)
-      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, params))
+      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, values))
       .returning();
     return row;
   };
@@ -616,14 +629,14 @@ export class GoalModel {
    * bookkeeping, not a change to the goal.
    */
   recordIdleSweep = async (id: string, now: Date = new Date()): Promise<void> => {
-    const misses = sql`(COALESCE((${goals.config} #>> '{sweepBackoff,misses}')::integer, 0) + 1)`;
+    const misses = sql`(LEAST(${sweepBackoffNumber('misses')}, 1000)::integer + 1)`;
     const waitMs = sql`LEAST(${GOAL_SWEEP_BACKOFF_BASE_MS}::bigint * power(2, LEAST(${misses} - 1, 20))::bigint, ${GOAL_SWEEP_BACKOFF_MAX_MS}::bigint)`;
     await this.db
       .update(goals)
       .set({
         config: sql`jsonb_set(COALESCE(${goals.config}, '{}'::jsonb), '{sweepBackoff}', jsonb_build_object(
           'misses', ${misses},
-          'until', to_jsonb(${now.toISOString()}::timestamptz + ${waitMs} * interval '1 millisecond')
+          'until', ${now.getTime()}::bigint + ${waitMs}
         ))`,
         updatedAt: sql`${goals.updatedAt}`,
       })
@@ -679,7 +692,7 @@ export class GoalModel {
             OR (${goals.config} #>> '{managerState,wait,until}')::timestamptz <= NOW())`,
           // A goal the sweep keeps finding with nothing to do waits out its
           // backoff (see `recordIdleSweep`); any real event clears it.
-          sql`COALESCE((${goals.config} #>> '{sweepBackoff,until}')::timestamptz, '-infinity'::timestamptz) <= ${now.toISOString()}::timestamptz`,
+          sql`${sweepBackoffNumber('until')} <= ${now.getTime()}::numeric`,
           sql`NOT EXISTS (
             SELECT 1 FROM ${goalNodes}
             WHERE ${goalNodes.goalId} = ${goals.id}

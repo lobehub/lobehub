@@ -403,7 +403,7 @@ describe('GoalModel', () => {
 
         const backoff = (await goalModel.findById(goal.id))?.config?.sweepBackoff;
         expect(backoff?.misses).toBe(40);
-        expect(new Date(backoff!.until).getTime()).toBe(t0.getTime() + GOAL_SWEEP_BACKOFF_MAX_MS);
+        expect(backoff?.until).toBe(t0.getTime() + GOAL_SWEEP_BACKOFF_MAX_MS);
       });
 
       it('keeps other config and updatedAt, and clears on demand', async () => {
@@ -431,6 +431,29 @@ describe('GoalModel', () => {
         await goalModel.update(goal.id, { config: { maxConcurrentTasks: 2 } });
 
         expect((await goalModel.findById(goal.id))?.config?.sweepBackoff).toBeUndefined();
+      });
+
+      it('ignores a malformed backoff instead of failing the whole scan', async () => {
+        const goal = await stalledGoal();
+        // Rows written before the key was reserved may hold anything.
+        await serverDB
+          .update(goals)
+          .set({ config: { sweepBackoff: { misses: 'x', until: 'not a date' } } as any })
+          .where(eq(goals.id, goal.id));
+
+        expect(await listedAt(goal.id, new Date())).toBe(true);
+        await goalModel.recordIdleSweep(goal.id);
+        expect((await goalModel.findById(goal.id))?.config?.sweepBackoff?.misses).toBe(1);
+      });
+
+      it('never lets a client seed the backoff at creation', async () => {
+        const goal = await goalModel.create({
+          config: { maxConcurrentTasks: 2, sweepBackoff: { misses: 9, until: Date.now() + 1e9 } },
+          subjectType: 'standalone',
+          title: 'Seeded',
+        });
+
+        expect(goal.config).toEqual({ maxConcurrentTasks: 2 });
       });
 
       it('cannot back off another user goal', async () => {
