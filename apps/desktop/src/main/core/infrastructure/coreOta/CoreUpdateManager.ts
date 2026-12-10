@@ -1,11 +1,9 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { UpdateChannel } from '@lobechat/electron-client-ipc';
-import { readBlobWithLimit } from '@lobechat/utils/imageToBase64';
 import { app as electronApp, BrowserWindow, net } from 'electron';
 
 import {
@@ -14,23 +12,16 @@ import {
   type StartupUpdateOutcome,
   type StartupUpdateProgress,
 } from '@/const/shell';
-import {
-  BUILD_CHANNEL,
-  coerceStoredUpdateChannel,
-  UPDATE_CHANNEL,
-  UPDATE_SERVER_URL,
-} from '@/modules/updater/configs';
+import { coerceStoredUpdateChannel, UPDATE_CHANNEL } from '@/modules/updater/configs';
 import { createLogger } from '@/utils/logger';
 
 import type { App } from '../../App';
+import { FEED_BASE_URL, fetchSignedManifest, otaChannelOf, SkipCheck } from '../ota/feed';
+import { emptyPointer, type OtaPointer, readPointer, writePointer } from '../ota/pointer';
+import { isInRollout } from '../ota/rollout';
+import { OtaCheckScheduler } from '../ota/scheduler';
 import { type ApplyMode, computeApplyMode } from './applyMode';
-import {
-  type CoreManifest,
-  coreManifestSchema,
-  readBuiltinManifest,
-  verifyManifestSignature,
-} from './manifest';
-import { type CorePointer, emptyPointer, readPointer, writePointer } from './pointer';
+import { type CoreManifest, coreManifestSchema, readBuiltinManifest } from './manifest';
 import { type RendererSource, treeRendererSource } from './rendererSource';
 import { cleanupLegacy, CoreStore } from './store';
 
@@ -43,18 +34,13 @@ const DOWNLOAD_TIMEOUT = 15 * 60 * 1000;
 const LOAD_PING_TIMEOUT = 3000;
 const MAX_BOOT_CRASHES = 2;
 const CHECK_INTERVAL = 60 * 60 * 1000;
-const NETWORK_POLL_INTERVAL = 15_000;
 const FIRST_CHECK_DELAY = Number(process.env['RENDERER_OTA_CHECK_DELAY']) || 0;
 const IDLE_APPLY_DELAY = 5 * 60 * 1000;
-const FEED_BASE_URL =
-  UPDATE_SERVER_URL?.replace(/\/(stable|nightly|canary|beta)\/?$/, '').replace(/\/$/, '') || '';
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 type CoreChannel = CoreManifest['channel'];
 type Staged = { applyMode: ApplyMode; version: string };
 type Options = { fetchImpl?: FetchImpl; shell?: ShellGlobal };
-
-class SkipCheck extends Error {}
 
 export class CoreUpdateManager {
   private readonly app: App;
@@ -65,7 +51,7 @@ export class CoreUpdateManager {
   private readonly builtinManifest: CoreManifest | null;
   private readonly baseDisabledReasons: string[];
   private activeChannel: CoreChannel;
-  private pointer: CorePointer;
+  private pointer: OtaPointer;
   private staged: Staged | null = null;
   private busy = false;
   private checkGeneration = 0;
@@ -73,7 +59,7 @@ export class CoreUpdateManager {
   private lastError: string | null = null;
   private needsFullRelease = false;
   private unloadPrevented = false;
-  private rollbackPointer: CorePointer | null = null;
+  private rollbackPointer: OtaPointer | null = null;
   private rollbackRenderer: RendererSource | null = null;
   private rendererVersion: string | null = null;
   private rollbackRendererVersion: string | null = null;
@@ -87,9 +73,10 @@ export class CoreUpdateManager {
   private bootCrashCount = 0;
   private bootCheckTimer: NodeJS.Timeout | null = null;
   private loadPingTimer: NodeJS.Timeout | null = null;
-  private checkTimer: NodeJS.Timeout | null = null;
-  private checkInterval: NodeJS.Timeout | null = null;
-  private networkInterval: NodeJS.Timeout | null = null;
+  private readonly scheduler = new OtaCheckScheduler(() => this.checkForUpdates(), {
+    firstDelay: FIRST_CHECK_DELAY,
+    interval: CHECK_INTERVAL,
+  });
   private scheduledChecksStarted = false;
   private appliedVersion: string | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
@@ -107,7 +94,7 @@ export class CoreUpdateManager {
       this.fetchImpl(url, { ...init, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT) }),
     );
     this.builtinManifest = this.shell ? readBuiltinManifest(this.shell) : null;
-    this.activeChannel = this.coreChannel(
+    this.activeChannel = otaChannelOf(
       coerceStoredUpdateChannel(this.app.storeManager.get('updateChannel') ?? UPDATE_CHANNEL),
     );
     this.pointer = emptyPointer(this.shell?.abi ?? '');
@@ -165,7 +152,7 @@ export class CoreUpdateManager {
     this.gc();
   };
 
-  private reconcilePointer(pointer: CorePointer): CorePointer {
+  private reconcilePointer(pointer: OtaPointer): OtaPointer {
     const running = this.runningVersion;
     if (!running && pointer.current) {
       const rejected = existsSync(path.join(this.coreDirOf(pointer.current), 'manifest.json'));
@@ -202,11 +189,11 @@ export class CoreUpdateManager {
     if (this.runningVersion && !this.mountedSeen && this.isFirstBootOfRunningCore()) {
       this.armBootCheck({ cold: true });
     }
-    this.scheduleChecks();
+    this.scheduler.start();
   };
 
   switchChannel = (channel: UpdateChannel) => {
-    const next = this.coreChannel(channel);
+    const next = otaChannelOf(channel);
     if (next === this.activeChannel) return;
     logger.info('Core OTA channel changed', { from: this.activeChannel, to: next });
     this.activeChannel = next;
@@ -223,12 +210,9 @@ export class CoreUpdateManager {
     });
     this.staged = null;
     this.gc();
-    if (this.checkTimer) clearTimeout(this.checkTimer);
-    if (this.checkInterval) clearInterval(this.checkInterval);
-    this.checkTimer = null;
-    this.checkInterval = null;
+    this.scheduler.stop();
     this.clearIdleTimer();
-    if (this.scheduledChecksStarted && this.enabled) this.scheduleChecks();
+    if (this.scheduledChecksStarted && this.enabled) this.scheduler.start();
   };
 
   handleBootPing = (stage?: 'loaded' | 'mounted', senderId?: number) => {
@@ -437,7 +421,8 @@ export class CoreUpdateManager {
       if (version === this.staged?.version) throw new SkipCheck('already-staged');
       if (version === this.pointer.current) throw new SkipCheck('already-current');
       if (this.pointer.blacklist.includes(version)) throw new SkipCheck('blacklisted');
-      if (!this.inRollout(version, remote.rollout)) throw new SkipCheck('rollout-excluded');
+      if (!isInRollout(electronApp.getPath('userData'), version, remote.rollout))
+        throw new SkipCheck('rollout-excluded');
 
       startupProgress?.({ phase: 'downloading' });
       await this.gcTask;
@@ -515,35 +500,18 @@ export class CoreUpdateManager {
   }
 
   private async fetchRemote(feedUrl: string, generation: number): Promise<CoreManifest | null> {
-    const res = await this.fetchImpl(`${feedUrl}/latest.json`, { cache: 'no-store' });
-    if (res.status === 404) throw new SkipCheck('feed-not-found');
-    if (!res.ok) throw new Error(`Manifest fetch failed: ${res.status}`);
-    const parsed = coreManifestSchema.safeParse(
-      JSON.parse(await (await readBlobWithLimit(res, 16 * 1024 ** 2)).text()),
-    );
-    if (!parsed.success) throw new Error('Manifest shape invalid');
-    const remote = parsed.data;
+    const remote = await fetchSignedManifest({
+      fetchImpl: this.fetchImpl,
+      publicKey: this.shell!.publicKey,
+      schema: coreManifestSchema,
+      url: `${feedUrl}/latest.json`,
+    });
     if (this.shell?.coreProtocol === 4 && remote.schemaVersion !== 4)
       throw new Error('Expected v4 manifest');
-    if (!verifyManifestSignature(remote, this.shell!.publicKey)) {
-      throw new Error('Manifest signature invalid');
-    }
     if (generation !== this.checkGeneration) throw new SkipCheck('superseded');
     if (remote.channel !== this.activeChannel) throw new Error('Manifest channel mismatch');
     if (remote.platform !== process.platform) throw new Error('Manifest platform mismatch');
     return remote;
-  }
-
-  private inRollout(version: string, rollout: number) {
-    if (rollout >= 1) return true;
-    const digest = createHash('sha256')
-      .update(electronApp.getPath('userData') + version)
-      .digest();
-    return digest.readUInt32BE(0) / 2 ** 32 < rollout;
-  }
-
-  private coreChannel(channel: UpdateChannel): CoreChannel {
-    return BUILD_CHANNEL === 'beta' && channel === 'canary' ? 'beta' : channel;
   }
 
   private feedUrl() {
@@ -575,27 +543,9 @@ export class CoreUpdateManager {
     }
   }
 
-  private savePointer(patch: Partial<CorePointer>) {
+  private savePointer(patch: Partial<OtaPointer>) {
     this.pointer = { ...this.pointer, ...patch };
     writePointer(this.otaRoot, this.pointer);
-  }
-
-  private scheduleChecks() {
-    if (this.checkTimer) clearTimeout(this.checkTimer);
-    if (this.checkInterval) clearInterval(this.checkInterval);
-    this.checkTimer = setTimeout(() => this.checkForUpdates(), FIRST_CHECK_DELAY);
-    this.checkInterval = setInterval(() => this.checkForUpdates(), CHECK_INTERVAL);
-    this.checkTimer.unref?.();
-    this.checkInterval.unref?.();
-    if (this.networkInterval) clearInterval(this.networkInterval);
-    let online = net.isOnline();
-    // ponytail: main process has no online event; polling is cheap and catches offline launches.
-    this.networkInterval = setInterval(() => {
-      const next = net.isOnline();
-      if (next && !online) this.checkForUpdates();
-      online = next;
-    }, NETWORK_POLL_INTERVAL);
-    this.networkInterval.unref?.();
   }
 
   private relaunchIntoCore() {

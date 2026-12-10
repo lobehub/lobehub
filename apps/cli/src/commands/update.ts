@@ -10,6 +10,11 @@ import { CLI_DISPLAY_NAME } from '../constants/identity';
 // bundled entry's depth) rather than a local `require('../../package.json')`,
 // which would point outside the package once bundled into dist/index.js.
 import { cliPackageName, cliVersion } from '../pkg';
+import {
+  desktopCliOtaRoot,
+  readDesktopCliCheck,
+  requestDesktopCliCheck,
+} from '../utils/desktopCliOta';
 import { log } from '../utils/logger';
 import { printConnectStatus } from './connectStatus';
 
@@ -154,6 +159,55 @@ export async function reportInstalledConnectStatus(installedVersion: string, ver
   await printConnectStatus({ installedVersion, verbose });
 }
 
+/**
+ * The CLI the desktop app embeds is installed and updated by the app, so `lh update` asks the
+ * running app to check now instead of installing from npm over it.
+ */
+async function updateEmbeddedCli(otaRoot: string, options: UpdateOptions) {
+  log.info(`Current version: ${pc.bold(cliVersion)} ${pc.dim('(bundled with LobeHub Desktop)')}`);
+  if (options.check) {
+    const last = readDesktopCliCheck(otaRoot);
+    log.info(
+      last
+        ? `LobeHub Desktop last checked ${new Date(last.at).toLocaleString()}: ${last.outcome}${last.remoteVersion ? ` (${last.remoteVersion})` : ''}.`
+        : 'LobeHub Desktop has not checked for a CLI update yet.',
+    );
+    log.info(`The app keeps this CLI up to date. Run ${pc.cyan('lh update')} to check now.`);
+    return;
+  }
+
+  log.info('Asking LobeHub Desktop to check for a CLI update…');
+  const check = await requestDesktopCliCheck(otaRoot);
+  if (!check) {
+    log.error(
+      'LobeHub Desktop did not answer. Open the app: it checks for CLI updates while it runs.',
+    );
+    process.exit(1);
+    return;
+  }
+  if (check.outcome === 'failed') {
+    log.error(`Update failed: ${check.error ?? 'unknown error'}`);
+    process.exit(1);
+    return;
+  }
+  if (check.outcome === 'updated' && check.active) {
+    log.info(pc.green(`CLI updated: ${cliVersion} → ${check.active}. New lh calls use it.`));
+    log.info(
+      'Running connectors were not restarted. Their version and connection are shown below; the update takes effect for each connector after it restarts.',
+    );
+    await reportInstalledConnectStatus(check.active, options.verbose);
+    return;
+  }
+  if (check.active && isNewerVersion(check.active, cliVersion)) {
+    log.info(pc.green(`New lh calls already use ${check.active}.`));
+  } else if (check.outcome === 'up-to-date') {
+    log.info(pc.green('Installed CLI is already on the latest version.'));
+  } else {
+    log.info(`No update applied (${check.outcome}).`);
+  }
+  await printConnectStatus({ verbose: options.verbose });
+}
+
 export function registerUpdateCommand(program: Command) {
   program
     .command('update')
@@ -171,6 +225,12 @@ export function registerUpdateCommand(program: Command) {
           `Unsupported package manager "${options.packageManager}". Use one of: ${PACKAGE_MANAGERS.join(', ')}.`,
         );
         process.exit(1);
+        return;
+      }
+
+      const embeddedRoot = desktopCliOtaRoot();
+      if (embeddedRoot) {
+        await updateEmbeddedCli(embeddedRoot, options);
         return;
       }
 
