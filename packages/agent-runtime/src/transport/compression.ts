@@ -61,19 +61,6 @@ export interface CompressionModelConfig {
   provider: string;
 }
 
-/**
- * Text token prices of a model, in one currency per the same token count (e.g.
- * USD per 1M tokens). Only ratios between them matter.
- */
-export interface CompressionModelRates {
-  /** Cached-read price; absent when the model has no cache-read price. */
-  cacheRead?: number;
-  /** Cache-write price; absent when the model bills uncached input at `input`. */
-  cacheWrite?: number;
-  input: number;
-  output: number;
-}
-
 export interface CompressionGroupFinalizeInput {
   agentId?: string;
   content: string;
@@ -127,17 +114,17 @@ export interface CompressionTransport {
   createGroup: (input: CompressionGroupCreateInput) => Promise<CompressionGroupCreateResult>;
   finalizeGroup: (input: CompressionGroupFinalizeInput) => Promise<CompressionGroupFinalizeResult>;
   /**
+   * Text input price of `model` in USD per 1M tokens, used to decide whether to
+   * compress early on a cold prompt cache. Optional: without it, or when it
+   * returns `undefined`, compression waits for the ordinary threshold.
+   */
+  resolveInputRate?: (model: CompressionModelConfig) => Promise<number | undefined>;
+  /**
    * The cheaper model that rewrites history when the prompt cache is cold.
    * `undefined` keeps the run's own model. An explicit
    * `modelRuntimeConfig.compressionModel` on the run takes precedence.
    */
   resolveModel?: () => Promise<CompressionModelConfig | undefined>;
-  /**
-   * Token prices of `model`, used to decide whether compressing early on a
-   * cold prompt cache pays off. Optional: without it, or when it returns
-   * `undefined`, compression waits for the ordinary threshold.
-   */
-  resolveRates?: (model: CompressionModelConfig) => Promise<CompressionModelRates | undefined>;
   rollbackGroup?: (input: CompressionGroupRollbackInput) => Promise<CompressionGroupRollbackResult>;
   updateGroup?: (input: CompressionGroupUpdateInput) => void;
 }

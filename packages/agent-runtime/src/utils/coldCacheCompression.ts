@@ -1,75 +1,28 @@
-import type {
-  CompressionModelConfig,
-  CompressionModelRates,
-  CompressionTransport,
-} from '../transport';
+import type { CompressionModelConfig, CompressionTransport } from '../transport';
 import type { CompressionCacheSignal } from '../types';
 import { hasEnoughCompressibleHistory, type TokenCountOptions } from './tokenCounter';
 
 /**
- * Estimated output tokens of a compression summary. The hand-off snapshot prompt
- * sets no length limit; overestimating it only makes the cold-cache check more
- * reluctant to compress.
+ * Smallest raw history beyond the kept tail that compresses early. Compression is
+ * lossy, so a short conversation keeps its full history. Counting excludes an
+ * existing summary, so a compressed conversation must grow this much again before
+ * the next early compression.
  */
-export const DEFAULT_COLD_SUMMARY_TOKENS = 4000;
+export const COLD_CACHE_MIN_COMPRESSIBLE_TOKENS = 80_000;
 
 /**
- * Requests after the next one that read the shortened prefix from cache before
- * it goes cold again. 1 assumes only one more step, which is conservative: every
- * further step or quick follow-up adds savings.
+ * Shortest idle gap that compresses early, unless the cache lives longer. The
+ * summary runs before the user's request and delays its reply, so a reading
+ * pause never triggers it; only a return after a real break does.
  */
-export const DEFAULT_COLD_EXPECTED_CACHE_READS = 1;
-
-export interface ColdCacheCompressionInput {
-  /** History tokens the compression would summarize away (beyond the kept tail). */
-  compressibleTokens: number;
-  /** See {@link DEFAULT_COLD_EXPECTED_CACHE_READS}. */
-  expectedCacheReads?: number;
-  /** Prices of the run's own model. */
-  mainRates: CompressionModelRates;
-  /** Prices of the model that writes the summary on a cold cache. */
-  summarizerRates: CompressionModelRates;
-  /** See {@link DEFAULT_COLD_SUMMARY_TOKENS}. */
-  summaryTokens?: number;
-}
-
-export interface ColdCacheCompressionEstimate {
-  /** Cost of the summarization call. */
-  cost: number;
-  /** Cost the shorter prompt saves on the next request and its expected cache reads. */
-  savings: number;
-  worthIt: boolean;
-}
+export const COLD_CACHE_MIN_IDLE_MS = 3_600_000;
 
 /**
- * Whether compressing now beats sending the history as is, once the provider
- * prompt cache has expired.
- *
- * A cold cache makes the next request pay for its whole prompt again (at the
- * cache-write price under explicit caching, plain input otherwise), so every
- * token removed first is saved at that price, then at the cache-read price on
- * each later request that reuses the prefix. Summarizing costs the summarizer
- * reading the compressible history and writing the summary.
- *
- * Prices come from the first tier of tiered pricing, so a long context that
- * bills at a higher tier only understates the savings.
+ * Lowest input price, in USD per 1M tokens, of a model whose history compresses
+ * early. Resending a cheap model's history costs little, so it keeps the
+ * ordinary threshold.
  */
-export const estimateColdCacheCompression = ({
-  compressibleTokens,
-  expectedCacheReads = DEFAULT_COLD_EXPECTED_CACHE_READS,
-  mainRates,
-  summarizerRates,
-  summaryTokens = DEFAULT_COLD_SUMMARY_TOKENS,
-}: ColdCacheCompressionInput): ColdCacheCompressionEstimate => {
-  const removedTokens = Math.max(0, compressibleTokens - summaryTokens);
-  const rewritePrice = mainRates.cacheWrite ?? mainRates.input;
-  const readPrice = mainRates.cacheRead ?? mainRates.input;
-
-  const savings = removedTokens * (rewritePrice + readPrice * expectedCacheReads);
-  const cost = compressibleTokens * summarizerRates.input + summaryTokens * summarizerRates.output;
-
-  return { cost, savings, worthIt: savings > cost };
-};
+export const COLD_CACHE_MIN_MAIN_INPUT_RATE = 2;
 
 const isSameModel = (a: CompressionModelConfig, b: CompressionModelConfig) =>
   a.model === b.model && a.provider === b.provider;
@@ -86,9 +39,8 @@ export interface ColdCacheCompressionCheckInput {
   compressionTransport?: CompressionTransport;
   /**
    * Gap since the latest known request, erring toward warm (see
-   * `resolveLatestRequestGapMs`). It must exceed the cache TTL as well: `cache`
-   * errs toward cold, which is safe for picking a summarizer but would price a
-   * cache write the next request does not pay.
+   * `resolveLatestRequestGapMs`). `cache` errs toward cold, which is safe for
+   * picking a summarizer but not for compressing early.
    */
   latestRequestGapMs: number | undefined;
   mainModel?: Partial<CompressionModelConfig>;
@@ -98,13 +50,16 @@ export interface ColdCacheCompressionCheckInput {
 }
 
 /**
- * Whether to compress below the ordinary threshold because the prompt cache has
- * expired and summarizing first is cheaper than resending the history.
+ * Whether to compress below the ordinary threshold because the user returns to
+ * a long conversation of an expensive model after its prompt cache expired, so
+ * the next request would resend the whole history at full price.
  *
- * Applies only to a cache measured cold by both the signal and the newest known
- * request time, a history above the minimum compressible floor, and known prices
- * for both the run's model and the cold-path summarizer, picked the way
- * `compress_context` picks it. Anything unknown keeps the ordinary threshold.
+ * Requires all of: a cold cache and an idle gap of at least
+ * {@link COLD_CACHE_MIN_IDLE_MS}; {@link COLD_CACHE_MIN_COMPRESSIBLE_TOKENS} of
+ * history; a main model priced at least {@link COLD_CACHE_MIN_MAIN_INPUT_RATE};
+ * and a cheaper summarizer, picked the way `compress_context` picks it. The
+ * compression then never falls back to the main model. Anything unknown keeps
+ * the ordinary threshold.
  */
 export const shouldCompressOnColdCache = async ({
   cache,
@@ -117,31 +72,36 @@ export const shouldCompressOnColdCache = async ({
   thresholdOptions,
 }: ColdCacheCompressionCheckInput): Promise<boolean> => {
   if (cache.warm || cache.gapMs === undefined || cache.gapMs < 0) return false;
-  if (latestRequestGapMs === undefined || latestRequestGapMs <= cache.ttlMs) return false;
+  if (
+    latestRequestGapMs === undefined ||
+    latestRequestGapMs < Math.max(cache.ttlMs, COLD_CACHE_MIN_IDLE_MS)
+  )
+    return false;
 
-  if (!compressionTransport?.resolveRates || !mainModel?.model || !mainModel.provider) return false;
+  if (!compressionTransport?.resolveInputRate || !mainModel?.model || !mainModel.provider)
+    return false;
   const compressible = compressibleTokens();
-  if (!hasEnoughCompressibleHistory(compressible, threshold, thresholdOptions)) return false;
+  if (
+    compressible < COLD_CACHE_MIN_COMPRESSIBLE_TOKENS ||
+    !hasEnoughCompressibleHistory(compressible, threshold, thresholdOptions)
+  )
+    return false;
 
   const main = { model: mainModel.model, provider: mainModel.provider };
   // Called on the transport: a server adapter is a class that reads `this`.
-  const resolveRates = (model: CompressionModelConfig) => compressionTransport.resolveRates!(model);
+  const resolveInputRate = (model: CompressionModelConfig) =>
+    compressionTransport.resolveInputRate!(model);
   try {
-    const summarizer = compressionModel ?? (await compressionTransport.resolveModel?.()) ?? main;
-    const [mainRates, summarizerRates] = await Promise.all([
-      resolveRates(main),
-      isSameModel(summarizer, main) ? undefined : resolveRates(summarizer),
+    const summarizer = compressionModel ?? (await compressionTransport.resolveModel?.());
+    if (!summarizer || isSameModel(summarizer, main)) return false;
+
+    const [mainRate, summarizerRate] = await Promise.all([
+      resolveInputRate(main),
+      resolveInputRate(summarizer),
     ]);
-    if (!mainRates) return false;
+    if (mainRate === undefined || summarizerRate === undefined) return false;
 
-    const resolvedSummarizerRates = isSameModel(summarizer, main) ? mainRates : summarizerRates;
-    if (!resolvedSummarizerRates) return false;
-
-    return estimateColdCacheCompression({
-      compressibleTokens: compressible,
-      mainRates,
-      summarizerRates: resolvedSummarizerRates,
-    }).worthIt;
+    return mainRate >= COLD_CACHE_MIN_MAIN_INPUT_RATE && summarizerRate < mainRate;
   } catch (error) {
     console.warn('[call_llm] Failed to price a cold-cache compression:', error);
     return false;

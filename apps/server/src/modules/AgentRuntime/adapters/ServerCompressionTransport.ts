@@ -6,7 +6,6 @@ import type {
   CompressionGroupRollbackInput,
   CompressionGroupRollbackResult,
   CompressionModelConfig,
-  CompressionModelRates,
   CompressionPrefixInstructionInput,
   CompressionPromptInput,
   CompressionPromptResult,
@@ -16,12 +15,7 @@ import { resolveContextCompressionModel, USD_TO_CNY } from '@lobechat/const';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { chainCompressContext, compressContextPrefixInstruction } from '@lobechat/prompts';
 import type { UserSettings } from '@lobechat/types';
-import {
-  getCachedTextInputUnitRate,
-  getTextInputUnitRate,
-  getTextOutputUnitRate,
-  getWriteCacheInputUnitRate,
-} from '@lobechat/utils';
+import { getTextInputUnitRate } from '@lobechat/utils';
 import type { Pricing } from 'model-bank';
 
 import { UserModel } from '@/database/models/user';
@@ -69,33 +63,18 @@ export class ServerCompressionTransport implements CompressionTransport {
   }
 
   /**
-   * Text prices from the model card, the same source usage billing reads,
-   * normalized to USD so a CNY-priced model compares with a USD-priced one.
-   * `undefined` without an input and output price, e.g. a user-configured model.
+   * Text input price from the model card, the same source usage billing reads,
+   * in USD so a CNY-priced model compares with a USD-priced one. `undefined`
+   * without one, e.g. a user-configured model.
    */
-  async resolveRates({
-    model,
-    provider,
-  }: CompressionModelConfig): Promise<CompressionModelRates | undefined> {
+  async resolveInputRate({ model, provider }: CompressionModelConfig): Promise<number | undefined> {
     const pricing = await getModelPropertyWithFallback<Pricing | undefined>(
       model,
       'pricing',
       provider,
     );
-    const toUsd = (rate: number | undefined) =>
-      rate !== undefined && pricing?.currency === 'CNY' ? rate / USD_TO_CNY : rate;
-    const input = toUsd(getTextInputUnitRate(pricing));
-    const output = toUsd(getTextOutputUnitRate(pricing));
-    if (input === undefined || output === undefined) return undefined;
-
-    const cacheRead = toUsd(getCachedTextInputUnitRate(pricing));
-    const cacheWrite = toUsd(getWriteCacheInputUnitRate(pricing));
-    return {
-      ...(cacheRead !== undefined && { cacheRead }),
-      ...(cacheWrite !== undefined && { cacheWrite }),
-      input,
-      output,
-    };
+    const rate = getTextInputUnitRate(pricing);
+    return rate !== undefined && pricing?.currency === 'CNY' ? rate / USD_TO_CNY : rate;
   }
 
   async createGroup(input: CompressionGroupCreateInput): Promise<CompressionGroupCreateResult> {

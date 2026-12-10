@@ -3,11 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AgentRuntime } from '../../core/runtime';
 import { callLlm } from '../../executors/callLlm';
-import type {
-  AgentRuntimeHost,
-  CompressionModelRates,
-  CompressionTransport,
-} from '../../transport';
+import type { AgentRuntimeHost, CompressionTransport } from '../../transport';
 import type { AgentInstructionCallLLM, AgentRuntimeContext, AgentState } from '../../types';
 import { GeneralChatAgent } from '../GeneralChatAgent';
 
@@ -489,20 +485,18 @@ describe('Post-Context-Engine compression flow', () => {
 
   describe('cold prompt cache below the threshold', () => {
     const MINUTE = 60_000;
-    /** USD per 1M tokens. */
-    const rates: Record<string, CompressionModelRates> = {
-      'claude-sonnet': { cacheRead: 0.3, cacheWrite: 3.75, input: 3, output: 15 },
-      'gemini-flash': { cacheRead: 0.03, input: 0.3, output: 2.5 },
-    };
+    /** USD per 1M input tokens. */
+    const rates: Record<string, number> = { 'claude-sonnet': 3, 'gemini-flash': 0.3 };
     const compression = {
+      resolveInputRate: vi.fn(async ({ model }: { model: string }) => rates[model]),
       resolveModel: vi.fn().mockResolvedValue({ model: 'gemini-flash', provider: 'lobehub' }),
-      resolveRates: vi.fn(async ({ model }: { model: string }) => rates[model]),
     } as unknown as CompressionTransport;
 
     const run = async (lastReplyAgoMs: number, transport = compression) => {
       const agent = new GeneralChatAgent({
         agentConfig: { maxSteps: 100 },
-        compressionConfig: { enabled: true, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+        // A 1M window compresses at 500k, far above this 150k conversation.
+        compressionConfig: { enabled: true, maxWindowToken: 1_000_000, thresholdRatio: 0.5 },
         modelRuntimeConfig: { model: 'claude-sonnet', provider: 'lobehub' },
         operationId: 'op-1',
       });
@@ -513,7 +507,7 @@ describe('Post-Context-Engine compression flow', () => {
             content: 'Findings',
             createdAt: Date.now() - lastReplyAgoMs,
             id: 'a1',
-            metadata: { usage: { totalOutputTokens: 55_000 } },
+            metadata: { usage: { totalOutputTokens: 140_000 } },
             model: 'claude-sonnet',
             provider: 'lobehub',
             role: 'assistant',
@@ -525,29 +519,31 @@ describe('Post-Context-Engine compression flow', () => {
         createMockContext('user_input', { model: 'claude-sonnet', provider: 'lobehub' }),
         state,
       )) as AgentInstructionCallLLM;
-      // 60k is well under the 100k threshold of the 200k window.
-      const { host, runAttempt } = createMockHost(createAccounting(60_000), transport);
+      const { host, runAttempt } = createMockHost(createAccounting(150_000), transport);
       const execResult = await callLlm(host)(callInstruction, state);
       return { execResult, runAttempt };
     };
 
-    it('compresses first when the cache expired and a cheap summarizer pays off', async () => {
-      const { execResult, runAttempt } = await run(10 * MINUTE);
+    it('compresses first, with the cheaper model only, after an hour away', async () => {
+      const { execResult, runAttempt } = await run(90 * MINUTE);
 
       expect(runAttempt).not.toHaveBeenCalled();
       expect(execResult.nextContext?.phase).toBe('compression_required');
-      expect((execResult.nextContext?.payload as any).cache).toMatchObject({ warm: false });
+      expect(execResult.nextContext?.payload).toMatchObject({
+        cache: { warm: false },
+        cheapModelOnly: true,
+      });
     });
 
-    it('sends the history as is while the cache is warm', async () => {
-      const { execResult, runAttempt } = await run(MINUTE);
+    it('sends the history as is after a pause shorter than an hour', async () => {
+      const { execResult, runAttempt } = await run(10 * MINUTE);
 
       expect(runAttempt).toHaveBeenCalledTimes(1);
       expect(execResult.nextContext?.phase).not.toBe('compression_required');
     });
 
     it('sends the history as is when the host cannot price models', async () => {
-      const { runAttempt } = await run(10 * MINUTE, {
+      const { runAttempt } = await run(90 * MINUTE, {
         resolveModel: compression.resolveModel,
       } as unknown as CompressionTransport);
 

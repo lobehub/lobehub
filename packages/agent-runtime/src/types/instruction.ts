@@ -465,6 +465,12 @@ export interface AgentInstructionCompressContext extends AgentInstructionBase {
   payload: {
     /** Prompt-cache warmth when the compression was triggered; picks the summarization path. */
     cache?: CompressionCacheSignal;
+    /**
+     * Set for an early compression on a cold prompt cache (`shouldCompressOnColdCache`).
+     * It is optional, so only the cheaper model summarizes: on failure the request
+     * goes out uncompressed instead of paying the run model to summarize.
+     */
+    cheapModelOnly?: boolean;
     /** Current token count before compression */
     currentTokenCount: number;
     /** Existing summary to incorporate (for incremental compression) */

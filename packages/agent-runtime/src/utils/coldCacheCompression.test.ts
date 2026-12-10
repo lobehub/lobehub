@@ -1,88 +1,46 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { CompressionModelRates, CompressionTransport } from '../transport';
-import { estimateColdCacheCompression, shouldCompressOnColdCache } from './coldCacheCompression';
+import type { CompressionTransport } from '../transport';
+import { shouldCompressOnColdCache } from './coldCacheCompression';
 
-/** USD per 1M tokens. */
-const SONNET: CompressionModelRates = { cacheRead: 0.3, cacheWrite: 3.75, input: 3, output: 15 };
-const FLASH: CompressionModelRates = { cacheRead: 0.03, input: 0.3, output: 2.5 };
-const DEEPSEEK: CompressionModelRates = { cacheRead: 0.028, input: 0.28, output: 0.42 };
+/** USD per 1M input tokens. */
+const RATES: Record<string, number> = {
+  'claude-sonnet': 3,
+  'deepseek': 0.28,
+  'gemini-flash': 0.3,
+  'gemini-pro': 1.25,
+};
 
 const main = { model: 'claude-sonnet', provider: 'lobehub' };
 const flash = { model: 'gemini-flash', provider: 'lobehub' };
 
-const coldCache = { gapMs: 600_000, ttlMs: 300_000, warm: false };
+const HOUR = 3_600_000;
+const coldCache = { gapMs: 2 * HOUR, ttlMs: 300_000, warm: false };
 
-const createTransport = (
-  rates: Record<string, CompressionModelRates | undefined>,
-  summarizer: typeof flash | null = flash,
-) =>
+const createTransport = (summarizer: typeof flash | null = flash, rates = RATES) =>
   ({
+    resolveInputRate: vi.fn(async ({ model }: { model: string }) => rates[model]),
     resolveModel: vi.fn().mockResolvedValue(summarizer ?? undefined),
-    resolveRates: vi.fn(async ({ model }: { model: string }) => rates[model]),
   }) as unknown as CompressionTransport;
-
-describe('estimateColdCacheCompression', () => {
-  it('pays off when a cheap model summarizes for a cache-write-priced model', () => {
-    // Saves 56k × (3.75 + 0.3); costs 60k × 0.3 + 4k × 2.5.
-    expect(
-      estimateColdCacheCompression({
-        compressibleTokens: 60_000,
-        mainRates: SONNET,
-        summarizerRates: FLASH,
-      }),
-    ).toEqual({ cost: 28_000, savings: 226_800, worthIt: true });
-  });
-
-  it('does not pay off when the main model has to summarize itself', () => {
-    expect(
-      estimateColdCacheCompression({
-        compressibleTokens: 60_000,
-        mainRates: SONNET,
-        summarizerRates: SONNET,
-      }).worthIt,
-    ).toBe(false);
-  });
-
-  it('does not pay off for a model whose input is already cheaper than the summarizer', () => {
-    expect(
-      estimateColdCacheCompression({
-        compressibleTokens: 60_000,
-        mainRates: DEEPSEEK,
-        summarizerRates: FLASH,
-      }).worthIt,
-    ).toBe(false);
-  });
-
-  it('prices a model without cache prices at its plain input', () => {
-    const { savings } = estimateColdCacheCompression({
-      compressibleTokens: 14_000,
-      mainRates: { input: 1, output: 1 },
-      summarizerRates: FLASH,
-    });
-    // 10k removed × (1 rewrite + 1 read)
-    expect(savings).toBe(20_000);
-  });
-});
 
 describe('shouldCompressOnColdCache', () => {
   const check = (overrides: Partial<Parameters<typeof shouldCompressOnColdCache>[0]> = {}) =>
     shouldCompressOnColdCache({
       cache: coldCache,
-      compressibleTokens: () => 60_000,
-      compressionTransport: createTransport({ [flash.model]: FLASH, [main.model]: SONNET }),
-      latestRequestGapMs: 600_000,
+      compressibleTokens: () => 120_000,
+      compressionTransport: createTransport(),
+      latestRequestGapMs: 2 * HOUR,
       mainModel: main,
-      threshold: 100_000,
+      threshold: 500_000,
       ...overrides,
     });
 
-  it('compresses a cold cache when the cheap summarizer pays off', async () => {
+  it('compresses a long, expensive conversation after an hour away with a cheaper summarizer', async () => {
     await expect(check()).resolves.toBe(true);
   });
 
   it('keeps the threshold while the cache is warm or its age is unknown', async () => {
-    const compressibleTokens = vi.fn(() => 60_000);
+    const compressibleTokens = vi.fn(() => 120_000);
     await expect(check({ cache: { ...coldCache, warm: true }, compressibleTokens })).resolves.toBe(
       false,
     );
@@ -91,56 +49,66 @@ describe('shouldCompressOnColdCache', () => {
     await expect(check({ cache: { ttlMs: 300_000, warm: false } })).resolves.toBe(false);
   });
 
-  it('keeps the threshold when the newest known request is still within the TTL', async () => {
-    // The signal reads a stale group promptCache as cold; a later step refreshed the cache.
-    await expect(check({ latestRequestGapMs: 60_000 })).resolves.toBe(false);
+  it('keeps the threshold for a pause under an hour, even past a 5-minute TTL', async () => {
+    await expect(check({ latestRequestGapMs: 10 * 60_000 })).resolves.toBe(false);
     await expect(check({ latestRequestGapMs: undefined })).resolves.toBe(false);
   });
 
-  it('skips history below the minimum compressible floor', async () => {
-    // Floor is 15k (15% of the 100k threshold), compared after the 1.25 drift.
-    await expect(check({ compressibleTokens: () => 11_000 })).resolves.toBe(false);
+  it('waits for the cache TTL when it is longer than an hour', async () => {
+    await expect(
+      check({ cache: { ...coldCache, ttlMs: 2 * HOUR }, latestRequestGapMs: 90 * 60_000 }),
+    ).resolves.toBe(false);
   });
 
-  it('skips when either price is unknown or the transport cannot price', async () => {
+  it('keeps a history under 80K verbatim', async () => {
+    await expect(check({ compressibleTokens: () => 60_000 })).resolves.toBe(false);
+  });
+
+  it('leaves a cheap main model to the ordinary threshold', async () => {
+    await expect(check({ mainModel: { model: 'gemini-pro', provider: 'google' } })).resolves.toBe(
+      false,
+    );
+    await expect(check({ mainModel: { model: 'deepseek', provider: 'deepseek' } })).resolves.toBe(
+      false,
+    );
+  });
+
+  it('needs a summarizer cheaper than the main model, never the main model itself', async () => {
+    await expect(check({ compressionTransport: createTransport(null) })).resolves.toBe(false);
+    await expect(check({ compressionTransport: createTransport(main) })).resolves.toBe(false);
     await expect(
-      check({ compressionTransport: createTransport({ [main.model]: SONNET }) }),
+      check({
+        compressionTransport: createTransport(
+          { model: 'claude-opus', provider: 'lobehub' },
+          {
+            ...RATES,
+            'claude-opus': 5,
+          },
+        ),
+      }),
     ).resolves.toBe(false);
+  });
+
+  it('prefers the run explicit compression model over the transport pick', async () => {
+    const compressionTransport = createTransport(null);
+    await expect(check({ compressionModel: flash, compressionTransport })).resolves.toBe(true);
+    expect(compressionTransport.resolveModel).not.toHaveBeenCalled();
+  });
+
+  it('keeps the threshold when a price is unknown or pricing fails', async () => {
     await expect(
-      check({ compressionTransport: createTransport({ [flash.model]: FLASH }) }),
+      check({ compressionTransport: createTransport(flash, { 'gemini-flash': 0.3 }) }),
     ).resolves.toBe(false);
     await expect(
       check({ compressionTransport: { resolveModel: vi.fn() } as unknown as CompressionTransport }),
     ).resolves.toBe(false);
-  });
 
-  it('prices the run model as the summarizer when no cheaper one is configured', async () => {
-    const compressionTransport = createTransport({ [main.model]: SONNET }, null);
-    await expect(check({ compressionTransport })).resolves.toBe(false);
-    expect(compressionTransport.resolveRates).toHaveBeenCalledTimes(1);
-  });
-
-  it('prefers the run explicit compression model over the transport pick', async () => {
-    const compressionTransport = createTransport({
-      [main.model]: SONNET,
-      'explicit-cheap': FLASH,
-    });
-    await expect(
-      check({
-        compressionModel: { model: 'explicit-cheap', provider: 'lobehub' },
-        compressionTransport,
-      }),
-    ).resolves.toBe(true);
-    expect(compressionTransport.resolveModel).not.toHaveBeenCalled();
-  });
-
-  it('keeps the threshold when pricing fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const compressionTransport = {
+    const failing = {
+      resolveInputRate: vi.fn(),
       resolveModel: vi.fn().mockRejectedValue(new Error('db down')),
-      resolveRates: vi.fn(),
     } as unknown as CompressionTransport;
-    await expect(check({ compressionTransport })).resolves.toBe(false);
+    await expect(check({ compressionTransport: failing })).resolves.toBe(false);
     warn.mockRestore();
   });
 });

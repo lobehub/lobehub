@@ -452,8 +452,8 @@ export const callLlm =
         pendingAssistantId: assistantMessage.id,
         provider,
       });
-      // Below the threshold, an expired cache makes this request pay for its whole
-      // prompt again; compress first when summarizing costs less than that.
+      // Below the threshold, an expired cache makes this request resend its whole
+      // history at full price; for a long, expensive conversation compress first.
       const compressOnColdCache =
         !compressionCheck.needsCompression &&
         (await shouldCompressOnColdCache({
@@ -486,6 +486,7 @@ export const callLlm =
           nextContext: {
             payload: {
               cache,
+              ...(compressOnColdCache && { cheapModelOnly: true }),
               currentTokenCount: compressionCheck.currentTokenCount,
               existingSummary: llmPayload.compressionBudget.existingSummary,
               messages: llmPayload.messages,

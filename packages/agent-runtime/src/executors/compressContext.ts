@@ -66,7 +66,7 @@ const throwIfAborted = (signal?: AbortSignal) => {
  *    way, so a cheaper model rewrites it from scratch: the run's explicit
  *    `compressionModel`, else the host's choice (`CompressionTransport.resolveModel`).
  * 3. `cold_main_model` — the run's own model rewrites it, when nothing cheaper
- *    is configured or the cheaper model failed.
+ *    is configured or the cheaper model failed. Skipped for `cheapModelOnly`.
  */
 async function* summaryAttempts({
   explicitCompressionModel,
@@ -156,9 +156,10 @@ async function* summaryAttempts({
       console.warn('[compress_context] Failed to resolve the compression model:', error);
     }
   }
-  coldModel ??= mainModel;
+  // An optional early compression never pays the run model to summarize.
+  if (!payload.cheapModelOnly) coldModel ??= mainModel;
 
-  if (coldModel) {
+  if (coldModel && !(payload.cheapModelOnly && isSameModel(coldModel, mainModel))) {
     const target = coldModel;
     yield {
       ...target,
@@ -167,7 +168,7 @@ async function* summaryAttempts({
     };
   }
 
-  if (mainModel && !isSameModel(coldModel, mainModel)) {
+  if (!payload.cheapModelOnly && mainModel && !isSameModel(coldModel, mainModel)) {
     const target = mainModel;
     yield {
       ...target,

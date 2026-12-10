@@ -274,6 +274,32 @@ describe('compressContext summary strategy', () => {
     });
   });
 
+  it('sends the request uncompressed when an early cold-cache compression fails on the cheaper model', async () => {
+    llmStream.mockRejectedValueOnce(new Error('model not enabled'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const instruction = coldInstruction();
+    instruction.payload.cheapModelOnly = true;
+    const result = await compressContext(host)(instruction, createState());
+    warn.mockRestore();
+
+    expect(llmStream).toHaveBeenCalledTimes(1);
+    expect(llmStream.mock.calls[0][0]).toMatchObject({ model: 'gemini-flash' });
+    expect(result.nextContext?.payload).toMatchObject({ skipped: true });
+    expect(host.transports.compression!.rollbackGroup).toHaveBeenCalled();
+  });
+
+  it('never summarizes with the run model for an early cold-cache compression', async () => {
+    resolveModel.mockResolvedValue(undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const instruction = coldInstruction();
+    instruction.payload.cheapModelOnly = true;
+    const result = await compressContext(host)(instruction, createState());
+    warn.mockRestore();
+
+    expect(llmStream).not.toHaveBeenCalled();
+    expect(result.nextContext?.payload).toMatchObject({ skipped: true });
+  });
+
   it('keeps the run model when the host resolves no cheaper one', async () => {
     resolveModel.mockResolvedValue(undefined);
     const result = await compressContext(host)(coldInstruction(), createState());
