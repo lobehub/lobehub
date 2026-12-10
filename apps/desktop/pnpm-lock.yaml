@@ -954,8 +954,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       boxide:
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.1.9
+        version: 0.1.9
       commander:
         specifier: ^13.1.0
         version: 13.1.0
@@ -1324,48 +1324,48 @@ packages:
   '@borewit/text-codec@0.2.2':
     resolution: {integrity: sha512-DDaRehssg1aNrH4+2hnj1B7vnUGEjU6OIlyRdkMd0aUdIUvKXrJfXsy8LVtXAy7DRvYVluWbMspsRhz2lcW0mQ==}
 
-  '@boxide/protocol-rbep@0.1.6':
-    resolution: {integrity: sha512-fudbiPiPR9uO+gxTXSxX1XYVBL7MuC2uFvD8pPrt2X8UK5tIC+oOSMGHSoKl0lq6UrgikaFZchwspvW8OmmWeg==}
+  '@boxide/protocol-rbep@0.1.9':
+    resolution: {integrity: sha512-799sNdED5fQS2hr8p/24oq7ETkfXZVbbs2Kj9C0CHa01D4yLSBQLwIJ/Djq9jxljZy6Ee4xbbwYqIU8YkxXIOA==}
     engines: {node: '>= 18'}
 
-  '@boxide/remote-exec@0.1.6':
-    resolution: {integrity: sha512-Xi/fzYIY6uB3UagBK+hgJtBjytkJKxmcgX7mEMXPS2kkN06qUD73RmtaKuYkvEuMBxCegFkuiEVm6nJKDsLRBA==}
+  '@boxide/remote-exec@0.1.9':
+    resolution: {integrity: sha512-z71KU9tKpm5Kzph6u86ihJrwdbX303E+K2YHLGlnEaqe3bB53tvJ22XPEnyFBe5y7mvKGrmEC86pSDwosWj5vA==}
     engines: {node: '>= 18'}
 
-  '@boxide/remote-fs-darwin-arm64@0.1.6':
-    resolution: {integrity: sha512-wkBcRwEAiTlM3BT83meesx0XLfzfKNT/LQ1E2/dnHVNmXs84ukgCWLBd5gANlOM186uxddcEIAjMj9xMDpAfdg==}
+  '@boxide/remote-fs-darwin-arm64@0.1.9':
+    resolution: {integrity: sha512-pOPZ38gsc0Hm64bH6PgciR+9KdKNXUcG47fbR8afNbjuayPuL5y7oOsUq8o+rF/tkoztkLceOgvV7UJhuU989Q==}
     engines: {node: '>= 18'}
     cpu: [arm64]
     os: [darwin]
 
-  '@boxide/remote-fs-darwin-x64@0.1.6':
-    resolution: {integrity: sha512-Mh845F3NptquJhU37DWDjkVT66zIRwyRF5hGbtipuL9dGrj6F04WxvGPhpyMb5vl/CPZx4m7qouuuH8Sg/o6cw==}
+  '@boxide/remote-fs-darwin-x64@0.1.9':
+    resolution: {integrity: sha512-qs7gIQh6kjkM4C2/FQYgMArbgbEtO8i+QhIdgHbHCMmJ9Zl87jQRlYkpE0TwEkSRQVj3akg2QYOM7lHjedJ5yg==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [darwin]
 
-  '@boxide/remote-fs-linux-arm64-gnu@0.1.6':
-    resolution: {integrity: sha512-oi5l/tYBX5FxRGrZ1AgHJ1I9iHxDf0b2hT1Sy7Jkc4I6EGQqCBdnVRnqWTCOjusIeos9uAtGdeAyN7VDVAs+WQ==}
+  '@boxide/remote-fs-linux-arm64-gnu@0.1.9':
+    resolution: {integrity: sha512-9odbWnpKo+jXbD9dqWfzfWCvR/LNHHVOhuyN1QIEkUTLWZOD1ryXfIchOLPP7NCZrAPT1sgoFPL0z591pucDcQ==}
     engines: {node: '>= 18'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@boxide/remote-fs-linux-x64-gnu@0.1.6':
-    resolution: {integrity: sha512-3uJv1QuFvLC7D0JKvCzVJczG2lQIyiQhyZpU73oQK4pJFdCacpQurd3DgUy25qgo4BBeUZwKuNWjRECMbECC+g==}
+  '@boxide/remote-fs-linux-x64-gnu@0.1.9':
+    resolution: {integrity: sha512-D5d/RUEvXv/0+cdDCxH8sWKq8J+UtffQizeTg0II82vxrxh9L1QCQ99C/NBsxpOqbNVopns3Skz8+PMHeAtozg==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@boxide/remote-fs-win32-x64-msvc@0.1.6':
-    resolution: {integrity: sha512-FTUu9572HGwNhjlo34VOGHO4r24oXd7dZQqoSZGnCy27XGcQH9v7EmS31voz3si1GxapdxN7Nod+ylG8TTgkGw==}
+  '@boxide/remote-fs-win32-x64-msvc@0.1.9':
+    resolution: {integrity: sha512-8OI1kzl7XqM/X2/1ZE9bYK2m4Q06+ebUUDLSh3XsbOvaK7h2TcWkxfj7/fZicSLSlMXSccrEnkDDBUiwLWEmNg==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [win32]
 
-  '@boxide/remote-fs@0.1.6':
-    resolution: {integrity: sha512-0hIvljpBD62zymXAy+79bnMSmws+f3VTbfWpshvZ8jU3Z60D0NEoXwJagzJfiJV7EZlCcvA9OHkWowj9NXIMGA==}
+  '@boxide/remote-fs@0.1.9':
+    resolution: {integrity: sha512-/eI6YsWoxyDL0ohv165mFjgsrMQvlLqJHqR/KC53Bp/hfcZ+70dJ4ytNK+I2OEkZRZHXYMAZl3l6nLzaCgXPxw==}
     engines: {node: '>= 18'}
 
   '@bufbuild/protobuf@2.13.0':
@@ -4322,8 +4322,8 @@ packages:
     resolution: {integrity: sha512-F3PH5k5juxom4xktynS7MoFY+NUWH5LC4CnH11YB8NPew+HLpmBLCybSAEyb2F+4pRXhuhWqFesoQd6DAyc2hw==}
     engines: {node: '>=18'}
 
-  boxide@0.1.6:
-    resolution: {integrity: sha512-q+n74cTE6q72lS9XbLzXvb7tTgzVqMfqMW3ru1V3iwryu5s1IE4ZdVWoUP9fuxvaA5vF1+yEn40OY2TVu/j6EQ==}
+  boxide@0.1.9:
+    resolution: {integrity: sha512-6iFAj1zy3PTvmIhlY6FpY4d7QrKHOxBwvbAUWcnxiXUN/1BhXu5X46YSYGCjRvIraha5mGFY5hKQyQUlgEFN6A==}
     engines: {node: '>= 18'}
 
   brace-expansion@1.1.21:
@@ -5184,6 +5184,9 @@ packages:
 
   es-toolkit@1.52.0:
     resolution: {integrity: sha512-XTNEJQh1tY1ZJVcf6ayP/2n4ZPyaHlW2FWs7xvw5ddPuhUVjLD3olQVQS7kf58JbAB48iL0uL/jerTrjtV3lDA==}
+
+  es-toolkit@1.53.2:
+    resolution: {integrity: sha512-iUqZ+NlwH4jUgRmXZUxFBsV/9762TQEa1O4IXLFBmDEjVHScBytKuseX23I0+v9ShZ5MYxEx6WKNzm6IPnex8g==}
 
   es6-error@4.1.1:
     resolution: {integrity: sha512-Um/+FxMr9CISWh0bi5Zv0iOD+4cFh5qLeks1qhAopKVAJw3drgKbKySikp7wGhDL0HPeaja0P5ULZrxLkniUVg==}
@@ -9225,40 +9228,47 @@ snapshots:
 
   '@borewit/text-codec@0.2.2': {}
 
-  '@boxide/protocol-rbep@0.1.6':
+  '@boxide/protocol-rbep@0.1.9':
     dependencies:
       '@bufbuild/protobuf': 2.13.0
+      '@moeru/std': 0.1.0-beta.20
+      es-toolkit: 1.53.2
 
-  '@boxide/remote-exec@0.1.6':
+  '@boxide/remote-exec@0.1.9':
     dependencies:
-      '@boxide/protocol-rbep': 0.1.6
+      '@boxide/protocol-rbep': 0.1.9
       '@bufbuild/protobuf': 2.13.0
+      '@moeru/std': 0.1.0-beta.20
+      std-env: 4.3.0
 
-  '@boxide/remote-fs-darwin-arm64@0.1.6':
+  '@boxide/remote-fs-darwin-arm64@0.1.9':
     optional: true
 
-  '@boxide/remote-fs-darwin-x64@0.1.6':
+  '@boxide/remote-fs-darwin-x64@0.1.9':
     optional: true
 
-  '@boxide/remote-fs-linux-arm64-gnu@0.1.6':
+  '@boxide/remote-fs-linux-arm64-gnu@0.1.9':
     optional: true
 
-  '@boxide/remote-fs-linux-x64-gnu@0.1.6':
+  '@boxide/remote-fs-linux-x64-gnu@0.1.9':
     optional: true
 
-  '@boxide/remote-fs-win32-x64-msvc@0.1.6':
+  '@boxide/remote-fs-win32-x64-msvc@0.1.9':
     optional: true
 
-  '@boxide/remote-fs@0.1.6':
+  '@boxide/remote-fs@0.1.9':
     dependencies:
-      '@boxide/protocol-rbep': 0.1.6
+      '@boxide/protocol-rbep': 0.1.9
       '@bufbuild/protobuf': 2.13.0
+      '@moeru/std': 0.1.0-beta.20
+      es-toolkit: 1.53.2
+      std-env: 4.3.0
     optionalDependencies:
-      '@boxide/remote-fs-darwin-arm64': 0.1.6
-      '@boxide/remote-fs-darwin-x64': 0.1.6
-      '@boxide/remote-fs-linux-arm64-gnu': 0.1.6
-      '@boxide/remote-fs-linux-x64-gnu': 0.1.6
-      '@boxide/remote-fs-win32-x64-msvc': 0.1.6
+      '@boxide/remote-fs-darwin-arm64': 0.1.9
+      '@boxide/remote-fs-darwin-x64': 0.1.9
+      '@boxide/remote-fs-linux-arm64-gnu': 0.1.9
+      '@boxide/remote-fs-linux-x64-gnu': 0.1.9
+      '@boxide/remote-fs-win32-x64-msvc': 0.1.9
 
   '@bufbuild/protobuf@2.13.0': {}
 
@@ -11987,11 +11997,14 @@ snapshots:
       widest-line: 5.0.0
       wrap-ansi: 9.0.2
 
-  boxide@0.1.6:
+  boxide@0.1.9:
     dependencies:
-      '@boxide/protocol-rbep': 0.1.6
-      '@boxide/remote-exec': 0.1.6
-      '@boxide/remote-fs': 0.1.6
+      '@boxide/protocol-rbep': 0.1.9
+      '@boxide/remote-exec': 0.1.9
+      '@boxide/remote-fs': 0.1.9
+      es-toolkit: 1.53.2
+      pathe: 2.0.3
+      std-env: 4.3.0
 
   brace-expansion@1.1.21:
     dependencies:
@@ -12745,6 +12758,8 @@ snapshots:
       hasown: 2.0.4
 
   es-toolkit@1.52.0: {}
+
+  es-toolkit@1.53.2: {}
 
   es6-error@4.1.1:
     optional: true
