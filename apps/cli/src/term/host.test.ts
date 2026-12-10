@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { attachSession, DETACH_KEY, TERMINAL_RESTORE_SEQUENCE } from './attach';
 import { buildSessionEnv, openRequest, request, TermClientError } from './client';
 import type { SpawnPty } from './host';
 import { MAX_SESSIONS, TermHost } from './host';
@@ -301,6 +302,41 @@ describeUnix('TermHost', () => {
     // The attached person's terminal answers; the host must not answer twice.
     expect(ptys[0].input).toBe('');
     socket.destroy();
+  });
+
+  it('restores the caller terminal display modes on detach', async () => {
+    await newSession('s');
+    // A TUI switched to the alternate screen and hid the cursor.
+    ptys[0].output('\u001B[?1049h\u001B[?25l');
+
+    const stdin = Object.assign(new EventEmitter(), {
+      isTTY: true,
+      pause: vi.fn(),
+      resume: vi.fn(),
+      setRawMode: vi.fn(),
+    });
+    let written = '';
+    const stdout = Object.assign(new EventEmitter(), {
+      columns: 80,
+      isTTY: true,
+      rows: 24,
+      write: (chunk: string) => ((written += chunk), true),
+    });
+    const stderr = { write: () => true };
+
+    const done = attachSession('s', client, {
+      stderr: stderr as unknown as NodeJS.WriteStream,
+      stdin: stdin as unknown as NodeJS.ReadStream,
+      stdout: stdout as unknown as NodeJS.WriteStream,
+    });
+    await vi.waitFor(() => expect(stdin.setRawMode).toHaveBeenCalledWith(true));
+    stdin.emit('data', Buffer.from(DETACH_KEY));
+
+    expect(await done).toBe(0);
+    expect(written.endsWith(TERMINAL_RESTORE_SEQUENCE)).toBe(true);
+    // The session keeps running.
+    const { sessions } = await request<{ sessions: TermSessionInfo[] }>({ op: 'list' }, client);
+    expect(sessions[0].status).toBe('running');
   });
 
   it('keeps a new session that reuses the name of a killed one', async () => {

@@ -4,6 +4,15 @@ import type { AttachFrame, TermSessionInfo } from './protocol';
 /** Ctrl-], the telnet escape: detaches and leaves the session running. */
 export const DETACH_KEY = '\u001D';
 
+/**
+ * Undo display modes a full-screen program may have left on: the program keeps
+ * running on detach and never sends its own teardown to this terminal. Leaves
+ * the alternate screen, shows the cursor, resets colors, and turns off mouse
+ * tracking, bracketed paste and application cursor keys.
+ */
+export const TERMINAL_RESTORE_SEQUENCE =
+  '\u001B[?1049l\u001B[?25h\u001B[0m\u001B[?1000l\u001B[?1002l\u001B[?1003l\u001B[?1006l\u001B[?2004l\u001B[?1l';
+
 export interface AttachIo {
   stderr: NodeJS.WriteStream;
   stdin: NodeJS.ReadStream;
@@ -87,6 +96,8 @@ export const attachSession = async (
       io.stdout.off('resize', onResize);
       io.stdin.setRawMode(false);
       io.stdin.pause();
+      // An exited program has already torn its modes down itself.
+      if (exitCode === undefined) io.stdout.write(TERMINAL_RESTORE_SEQUENCE);
       if (detached) io.stderr.write(`\r\n[detached from ${session.name}; it keeps running]\r\n`);
       else if (exitCode !== undefined)
         io.stderr.write(`\r\n[${session.name} exited with code ${exitCode}]\r\n`);
