@@ -99,7 +99,7 @@ const translations: Record<string, string> = {
   'lobehub.config-locale-model.description': 'English fallback locale copy.',
 };
 
-const mockLanguage = 'zh-CN';
+let mockLanguage = 'zh-CN';
 
 /** Keys the active language (`mockLanguage`) defines itself, not through fallback. */
 const languageKeys = new Set([
@@ -260,6 +260,27 @@ describe('ModelDetailPanel pricing', () => {
     );
 
     expect(container.querySelector('.description')).toHaveTextContent('配置里的中文描述');
+  });
+
+  it('matches config translations when the browser reports a raw tag such as zh-Hans-CN', () => {
+    mockLanguage = 'zh-Hans-CN';
+    try {
+      const { container } = render(
+        <ModelDetailPanel
+          model="config-locale-model"
+          provider="lobehub"
+          enabledList={createEnabledList('lobehub', textPricing, {
+            description: 'Fallback model description.',
+            descriptionLocales: { 'zh-CN': '配置里的中文描述' },
+            id: 'config-locale-model',
+          })}
+        />,
+      );
+
+      expect(container.querySelector('.description')).toHaveTextContent('配置里的中文描述');
+    } finally {
+      mockLanguage = 'zh-CN';
+    }
   });
 
   it('keeps the locale key over the config translation when the language has its own key', () => {

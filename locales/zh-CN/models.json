@@ -875,7 +875,7 @@
   "lobehub.deepseek-v4-1-flash-1017-uncensored.description": "无审查版 DeepSeek V4.1 Flash（1017），通过 Venice 提供，支持 1M 上下文、原生视觉和推理。",
   "lobehub.deepseek-v4-flash-vision-exp.description": "DeepSeek V4 Flash Vision Exp 是一款实验性多模态模型，文本能力与 V4 Flash 相当，并增加图像理解能力，适用于视觉智能代理工作流。",
   "lobehub.deepseek-v4-flash.description": "DeepSeek V4 Flash 在快速响应与强推理之间实现平衡，适用于低延迟工作流。",
-  "lobehub.deepseek-v4-pro.description": "DeepSeek V4 Pro 是目前最实惠的模型，同时在日常智能代理任务中表现良好。",
+  "lobehub.deepseek-v4-pro.description": "DeepSeek V4 Pro 是 V4 系列的旗舰模型，专为高强度推理和智能体工作流打造，支持 1M 上下文窗口。",
   "lobehub.dola-seedream-5-0-pro-260628.description": "字节跳动 BytePlus 的 Seedream 5.0 Pro 是一款高精度图像生成模型，能够精确控制元素定位，支持 2K 分辨率的文本生成图像和单图编辑。",
   "lobehub.drama-3.description": "Fish Audio 表现力最强的模型：用自然语言指导每一句的演绎，支持音效、停顿和逐词标签。",
   "lobehub.dreamina-seedance-2-0-260128.description": "字节跳动推出的 Seedance 2.0 是最强大的视频生成模型，支持多模态参考视频生成、视频编辑、视频扩展、文本生成视频以及图像生成视频，并同步生成音频。",

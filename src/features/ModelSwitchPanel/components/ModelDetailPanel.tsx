@@ -17,6 +17,7 @@ import type { FC } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { matchLocale } from '@/locales/resources';
 import { densityVars } from '@/styles/densityVars';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 import { getModelDescriptionI18nKey, resolveModelDescription } from '@/utils/modelDescriptionI18n';
@@ -197,7 +198,9 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
       hasLanguageKey: !!i18n.getResource(i18n.language, 'models', descriptionKey, {
         keySeparator: false,
       }),
-      language: i18n.language,
+      // `auto` language passes the raw browser tag (e.g. `zh-Hans-CN`) to i18next, while config
+      // translations are keyed by app locale (`zh-CN`).
+      language: matchLocale(i18n.language),
       model,
       translate: () =>
         String(
