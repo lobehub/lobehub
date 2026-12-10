@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { TRPCError } from '@trpc/server';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -404,15 +405,41 @@ describe('AgentShareModel', () => {
       expect((await agentShareModel.getByAgentId(agentId))?.shareConfig.demoCases).toEqual([]);
     });
 
-    it('rejects unknown selected Works without partially saving the patch', async () => {
-      await agentShareModel.create(agentId);
+    it('rejects selected Works the validator refuses without partially saving the patch', async () => {
+      const validateFeaturedWorks = vi.fn(async () => {
+        throw new TRPCError({ code: 'BAD_REQUEST' });
+      });
+      const model = new AgentShareModel(serverDB, userId, undefined, { validateFeaturedWorks });
+      await model.create(agentId);
       await expect(
-        agentShareModel.updateConfig(agentId, {
+        model.updateConfig(agentId, {
           demoCases: [{ prompt: 'Do not save', description: '' }],
           featuredWorkIds: ['missing-work'],
         }),
       ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-      expect((await agentShareModel.getByAgentId(agentId))?.shareConfig.demoCases).toEqual([]);
+      expect(validateFeaturedWorks).toHaveBeenCalledWith(expect.anything(), agentId, [
+        'missing-work',
+      ]);
+      expect((await model.getByAgentId(agentId))?.shareConfig.demoCases).toEqual([]);
+    });
+
+    it('rejects a featured selection when no validator is configured, but allows clearing it', async () => {
+      await agentShareModel.create(agentId);
+      await expect(
+        agentShareModel.updateConfig(agentId, { featuredWorkIds: ['work'] }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      await expect(
+        agentShareModel.updateConfig(agentId, { featuredWorkIds: [] }),
+      ).resolves.toMatchObject({ shareConfig: { featuredWorkIds: [] } });
+    });
+
+    it('saves a selection the validator accepts', async () => {
+      const validateFeaturedWorks = vi.fn(async () => {});
+      const model = new AgentShareModel(serverDB, userId, undefined, { validateFeaturedWorks });
+      await model.create(agentId);
+      await expect(
+        model.updateConfig(agentId, { featuredWorkIds: ['work'] }),
+      ).resolves.toMatchObject({ shareConfig: { featuredWorkIds: ['work'] } });
     });
 
     it('normalizes a legacy null config to conservative defaults', async () => {
