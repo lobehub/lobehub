@@ -616,8 +616,10 @@ export default {
   'permission.page.moveScopeDesc':
     'Move this agent, with its topics, messages and files, to another workspace or your personal account.',
   'permission.page.moveScopeLabel': 'Move to another space',
-  'permission.page.moveScopePublicOwnerOnlyDesc':
-    "Moving a workspace-shared agent takes every member's conversations with it, so only the workspace owner can do it. Make it private first to move it yourself.",
+  'permission.page.moveSharedConfirmContent':
+    "This agent is shared with the workspace. After moving, it leaves this workspace and other members can no longer use it. If it holds other members' conversations, only the workspace owner can move it.",
+  'permission.page.moveSharedConfirmOk': 'Continue',
+  'permission.page.moveSharedConfirmTitle': 'Move a shared agent?',
   'permission.page.usableWhenShared': 'Can use when shared',
   'permission.page.viewableWhenShared': 'Can view when shared',
   'permission.page.visibilityBuiltinDesc':
