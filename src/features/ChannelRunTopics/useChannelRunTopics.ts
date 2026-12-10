@@ -1,6 +1,4 @@
 import { CHANNEL_IDLE_REFRESH_MS } from '@lobechat/const';
-import type { ChannelRunTopic } from '@lobechat/types';
-import { useMemo } from 'react';
 
 import {
   fetchChannelRunTopic,
@@ -9,30 +7,15 @@ import {
 import { useClientDataSWR } from '@/libs/swr';
 
 /**
- * The Agent's Channel run topics the caller may read, read only while `enabled`. Members keep
- * asking the Agent in its Channels without notifying this page, so the list refreshes like the
- * idle Channel list while `poll` holds. `poll` may be judged from the latest topics, so a caller
- * showing collapsed groups can stop refreshing until one of them is opened.
+ * The Agent's Channel run topics the caller may read, read only while the 「Channel」 source is
+ * picked. Members keep asking the Agent in its Channels without notifying this page, so the list
+ * refreshes like the idle Channel list.
  */
-export const useChannelRunTopics = (
-  agentId: string | undefined,
-  enabled: boolean,
-  { poll = true }: { poll?: boolean | ((topics: ChannelRunTopic[]) => boolean) } = {},
-) => {
-  // Memoized on `poll`: SWR restarts its refresh timer whenever this option changes identity.
-  const refreshInterval = useMemo(
-    () =>
-      typeof poll === 'function'
-        ? (latest?: ChannelRunTopic[]) => (poll(latest ?? []) ? CHANNEL_IDLE_REFRESH_MS : 0)
-        : poll
-          ? CHANNEL_IDLE_REFRESH_MS
-          : 0,
-    [poll],
-  );
+export const useChannelRunTopics = (agentId: string | undefined, enabled: boolean) => {
   const { data, error, isLoading, mutate } = useClientDataSWR(
     enabled && agentId ? ['agentTopicManager', 'channelRunTopics', agentId] : null,
     () => fetchChannelRunTopics(agentId!),
-    { refreshInterval },
+    { refreshInterval: CHANNEL_IDLE_REFRESH_MS },
   );
   return {
     error: enabled && !data ? error : undefined,

@@ -18,8 +18,6 @@ const topic = (id: string, channelId: string, updatedAt: string) => ({
   updatedAt,
 });
 
-const pollOf = () => mocks.useChannelRunTopics.mock.lastCall![2].poll as (t: any[]) => boolean;
-
 describe('useChannelRunTopicListGroups', () => {
   beforeEach(() => {
     mocks.topics = [
@@ -39,16 +37,15 @@ describe('useChannelRunTopicListGroups', () => {
   });
 
   /** @example An owner who picks 「Channel」 sees `# refunds 1`, not every run spilled open. */
-  it('starts every Channel group collapsed and does not poll', () => {
+  it('starts every Channel group collapsed', () => {
     const { result } = renderHook(() => useChannelRunTopicListGroups('agent-1'));
 
     expect(result.current.groups.map((group) => group.channel.id)).toEqual(['refunds', 'billing']);
     expect(result.current.expandedKeys).toEqual([]);
-    expect(pollOf()(mocks.topics)).toBe(false);
   });
 
   /** @example Opening #refunds, reading a run, then coming back keeps #refunds open. */
-  it('remembers an opened group and polls while it is open', () => {
+  it('remembers an opened group', () => {
     const { result } = renderHook(() => useChannelRunTopicListGroups('agent-1'));
 
     act(() => result.current.setExpandedKeys(['refunds']));
@@ -58,16 +55,24 @@ describe('useChannelRunTopicListGroups', () => {
       refunds: true,
     });
     expect(result.current.expandedKeys).toEqual(['refunds']);
-    expect(pollOf()(mocks.topics)).toBe(true);
   });
 
-  it('closes a group again, which stops polling', () => {
+  it('closes a group again', () => {
     const { result } = renderHook(() => useChannelRunTopicListGroups('agent-1'));
 
     act(() => result.current.setExpandedKeys(['refunds']));
     act(() => result.current.setExpandedKeys([]));
 
     expect(result.current.expandedKeys).toEqual([]);
-    expect(pollOf()(mocks.topics)).toBe(false);
+  });
+
+  /** @example The Agent has no Channel runs yet; one started later must still appear unprompted. */
+  it('keeps the list refreshing while it shows no group or only collapsed ones', () => {
+    mocks.topics = [];
+
+    renderHook(() => useChannelRunTopicListGroups('agent-1'));
+
+    // No poll override: the hook keeps its Channel-list refresh interval.
+    expect(mocks.useChannelRunTopics).toHaveBeenLastCalledWith('agent-1', true);
   });
 });
