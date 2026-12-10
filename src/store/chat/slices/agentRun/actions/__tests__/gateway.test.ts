@@ -385,6 +385,71 @@ describe('GatewayActionImpl', () => {
       });
     });
 
+    // A session that ends without this op's terminal frame (a terminal resume
+    // status after a reconnect, a raw session_complete) never reached the path
+    // that applies the run's final messages. A hetero run whose text snapshots
+    // were missed while the socket was away kept showing a truncated answer next
+    // to the finished run until a reload. The run is over: re-read the DB first.
+    it('re-reads the DB before completing a session that ended without its terminal frame', () => {
+      const { action, mockClient } = createTestAction();
+      const calls: string[] = [];
+      const onEvent = vi.fn((event: AgentStreamEvent) => calls.push(event.type));
+      const onComplete = vi.fn(() => calls.push('session_complete'));
+
+      action.connectToGateway({
+        gatewayUrl: 'https://gateway.test.com',
+        onEvent,
+        onSessionComplete: onComplete,
+        operationId: 'op-1',
+        token: 'test-token',
+        topicId: TEST_TOPIC_ID,
+      });
+
+      mockClient.emitEvent('agent_event', {
+        data: { chunkType: 'text', content: 'partial answer' },
+        operationId: 'op-1',
+        stepIndex: 0,
+        timestamp: Date.now(),
+        type: 'stream_chunk',
+      });
+      mockClient.emitEvent('session_complete', { source: 'resume_status', status: 'completed' });
+
+      expect(onEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { reason: 'session_complete' },
+          operationId: 'op-1',
+          type: 'notify_update',
+        }),
+      );
+      expect(calls).toEqual(['stream_chunk', 'notify_update', 'session_complete']);
+      expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ terminalReceived: false }));
+    });
+
+    it('does not re-read the DB when the terminal frame already settled the run', () => {
+      const { action, mockClient } = createTestAction();
+      const onEvent = vi.fn();
+
+      action.connectToGateway({
+        gatewayUrl: 'https://gateway.test.com',
+        onEvent,
+        onSessionComplete: vi.fn(),
+        operationId: 'op-1',
+        token: 'test-token',
+        topicId: TEST_TOPIC_ID,
+      });
+
+      mockClient.emitEvent('agent_event', {
+        data: { reason: 'success' },
+        operationId: 'op-1',
+        stepIndex: 1,
+        timestamp: Date.now(),
+        type: 'agent_runtime_end',
+      });
+      mockClient.emitEvent('session_complete', { source: 'raw_session_complete' });
+
+      expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'notify_update' }));
+    });
+
     it('should cleanup on disconnected', () => {
       const { action, mockClient, state } = createTestAction();
 
