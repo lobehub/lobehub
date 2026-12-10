@@ -161,8 +161,13 @@ export const buildSelectorView = ({
   /** Whether a topic is active, so picks write to it instead of the Agent. */
   topicScoped?: boolean;
 }): SelectorView => {
+  // Under API auth the model is the bound one (`apiConfig.model`), not a CLI
+  // selection; dependent options such as reasoning levels follow it even when
+  // the model itself is not offered here.
   const configuredModel =
-    capability.model?.resolve(provider) ?? HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
+    (provider.authMode === 'api' ? provider.apiConfig?.model : undefined) ??
+    capability.model?.resolve(provider) ??
+    HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
   const variant =
     provider.type === 'antigravity' ? findAntigravityVariant(models, configuredModel) : undefined;
   const model = variant?.model.id ?? configuredModel;

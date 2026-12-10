@@ -490,3 +490,21 @@ describe('selector for a member of a shared Workspace Agent', () => {
     expect(view.dimensions.some((dimension) => dimension.key === 'reasoning')).toBe(true);
   });
 });
+
+describe('selector under API auth', () => {
+  it('offers the reasoning levels of the bound API model', () => {
+    const { model: _model, ...withoutModel } = selectorCapabilityOf('codex');
+    const view = buildSelectorView({
+      capability: withoutModel,
+      provider: {
+        apiConfig: { model: 'gpt-5.6-sol', providerId: 'openai' },
+        authMode: 'api',
+        type: 'codex',
+      },
+      t,
+    });
+    const reasoning = view.dimensions.find((dimension) => dimension.key === 'reasoning');
+
+    expect(reasoning?.options.map((option) => option.value)).toContain('ultra');
+  });
+});
