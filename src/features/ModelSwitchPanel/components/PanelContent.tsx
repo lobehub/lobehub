@@ -9,9 +9,10 @@ import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 import { filterHiddenModels } from '@/utils/filterHiddenModels';
 
-import { ENABLE_RESIZING, MAX_WIDTH } from '../const';
+import { ENABLE_RESIZING, MAX_WIDTH, SLOT_FOOTER_HEIGHT } from '../const';
 import { usePanelSize } from '../hooks/usePanelSize';
 import { usePanelWidthConstraints } from '../hooks/usePanelWidthConstraints';
+import { styles } from '../styles';
 import { resolvePanelHiddenPredicate } from '../utils';
 import { List } from './List';
 import type { PricingMode } from './ModelDetailPanel';
@@ -20,6 +21,8 @@ interface PanelContentProps {
   /** Muted text shown after the active model's name, e.g. its reasoning effort */
   activeSecondaryText?: string;
   enabledList?: EnabledProviderWithModels[];
+  /** Pinned below the list across the full panel width; see `ModelSwitchPanelProps.footer`. */
+  footer?: ReactNode;
   model?: string;
   ModelItemComponent?: ComponentType<any>;
   notice?: ReactNode;
@@ -33,6 +36,7 @@ export const PanelContent: FC<PanelContentProps> = ({
   ModelItemComponent,
   activeSecondaryText,
   enabledList: enabledListProp,
+  footer,
   model: modelProp,
   notice,
   onModelChange: onModelChangeProp,
@@ -58,7 +62,14 @@ export const PanelContent: FC<PanelContentProps> = ({
       ).length,
     [ModelItemComponent, enabledList, getModelDisabledReason, isModelHidden],
   );
-  const { panelHeight, panelWidth, handlePanelWidthChange } = usePanelSize(listedProviderCount);
+  const {
+    panelHeight: listPanelHeight,
+    panelWidth,
+    handlePanelWidthChange,
+  } = usePanelSize(listedProviderCount);
+  // The footer gets its own room instead of eating into the list. When it wraps to a
+  // second row on a narrow panel, the list flex-shrinks and scrolls.
+  const panelHeight = footer ? listPanelHeight + SLOT_FOOTER_HEIGHT : listPanelHeight;
   const {
     constrainedWidth,
     maxWidth: constrainedMaxWidth,
@@ -85,6 +96,7 @@ export const PanelContent: FC<PanelContentProps> = ({
         onModelChange={onModelChangeProp}
         onOpenChange={onOpenChange}
       />
+      {footer && <div className={styles.footer}>{footer}</div>}
     </>
   );
 
