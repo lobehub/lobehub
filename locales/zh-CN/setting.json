@@ -4489,6 +4489,8 @@
   "workspace.onboarding.flow.learnYourTeam.progress.explore": "生成团队画像和第一批任务建议",
   "workspace.onboarding.flow.learnYourTeam.progress.review": "读取已连接应用里的团队数据",
   "workspace.onboarding.flow.learnYourTeam.title": "了解你的团队",
+  "workspace.onboarding.flow.plan.highlight": "我就能放开手脚帮大家干活。",
+  "workspace.onboarding.flow.plan.quote": "选个适合团队的套餐，",
   "workspace.onboarding.flow.starterTasks.addFailed": "添加任务失败，请重试",
   "workspace.onboarding.flow.starterTasks.description": "把这些任务交给团队助手，在 Workspace 里就能看到它逐项推进。",
   "workspace.onboarding.flow.starterTasks.empty": "暂时没有推荐的任务，可以直接完成设置。",
