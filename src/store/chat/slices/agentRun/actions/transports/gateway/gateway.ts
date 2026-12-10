@@ -75,6 +75,7 @@ import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMe
 import { isCompletedRuntimeEnd } from './runtimeEndReason';
 import { handoffCreatedTopic } from './seedNewTopicMessages';
 import * as serverSteerQueue from './serverSteerQueue';
+import { createSessionEndResync } from './sessionEndResync';
 import { isRunOverByMarker } from './silentEndMarker';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
 
@@ -576,9 +577,8 @@ export class GatewayActionImpl {
     let receivedTerminalEvent = false;
     let terminalSucceeded = false;
     let sessionCompleted = false;
-    // A DB resync is queued and no agent event has arrived since (`queueDbResync`).
-    let dbResyncQueued = false;
     const eventBuffer = createGatewayEventBuffer((event) => onEvent?.(event));
+    const resync = createSessionEndResync(operationId, (event) => eventBuffer.push(event));
     const fireSessionComplete = (opts?: {
       authFailed?: boolean;
       completion?: AgentStreamSessionCompletion;
@@ -620,48 +620,21 @@ export class GatewayActionImpl {
       ) {
         terminalSucceeded = true;
       }
-      dbResyncQueued = false;
+      resync.observeEvent();
       eventBuffer.push(event);
     });
 
-    // Ask the handler to re-read the conversation from the DB. Rides the
-    // `notify_update` path instead of a second refetch routine: the synthetic
-    // event goes through the same buffer → router → handler chain, so it lands
-    // in the handler's sequential queue after the events already delivered and
-    // under its snapshot-generation guard. A resync already queued with no
-    // event since covers the next one.
-    const queueDbResync = (reason: string): void => {
-      if (dbResyncQueued) return;
-      dbResyncQueued = true;
-      eventBuffer.push({
-        data: { reason },
-        operationId,
-        stepIndex: 0,
-        timestamp: Date.now(),
-        type: 'notify_update',
-      });
-    };
-
-    // Mux resume with a gap: the hub could not replay every missed event
-    // (its per-op buffer was trimmed), so the DB is the only complete record.
+    // Mux resume with a gap: the DB is the only complete record.
     muxClient?.on('resume_complete', ({ gap }) => {
       if (superseded || !gap) return;
-      queueDbResync('resume_gap');
+      resync.queue('resume_gap');
     });
 
     // Handle session completion
     client.on('session_complete', (completion) => {
       if (superseded) return;
-      // The session ended without this op's terminal frame: a terminal resume
-      // status after a reconnect, a raw `session_complete`, or a terminal hub
-      // `status_change`. The terminal frame is what makes the handler apply the
-      // run's final messages (its snapshot or a refetch), and the terminal-missing
-      // completion only closes the op and settles the topic. Text snapshots
-      // missed while the socket was away (a hetero run streams them as `splice`s
-      // that are dropped on a gap) then stayed on screen as a truncated answer
-      // next to the finished run until a reload. The run is over, so the DB is
-      // its complete record: re-read it, as the silent-end retire does.
-      if (!receivedTerminalEvent && !sessionCompleted) queueDbResync('session_complete');
+      // Without this op's terminal frame the final messages were never applied.
+      resync.onSessionComplete({ sessionCompleted, terminalReceived: receivedTerminalEvent });
       this.internal_cleanupGatewayConnection(operationId);
       fireSessionComplete({ completion });
     });
@@ -720,10 +693,8 @@ export class GatewayActionImpl {
           // terminal-missing completion only closes the op and settles the topic.
           // Retiring without it leaves the last text/tool state stale or absent,
           // and tearing the transport down cancels the reconnect that could have
-          // replayed it. Ride the `notify_update` path the gapped resume already
-          // uses: the DB is the complete record, and the synthetic event lands in
-          // the handler's sequential queue under its snapshot-generation guard.
-          queueDbResync('silent_end');
+          // replayed it. The DB is the complete record (see `sessionEndResync`).
+          resync.queue('silent_end');
           fireSessionComplete();
           client.disconnect();
           cleanupOwnConnection();
