@@ -306,4 +306,60 @@ describe('resolveServerCallLlmTooling', () => {
       'builtin-skills____activateSkill',
     ]);
   });
+
+  describe('runs that cannot wait for a person', () => {
+    const credsActivated = (userIntervention?: AgentState['userInterventionConfig']) =>
+      ({
+        activatedStepTools: [
+          { activatedAtStep: 0, id: CredsIdentifier, manifest: CredsManifest, source: 'discovery' },
+        ],
+        operationToolSet: {
+          enabledToolIds: [LobeActivatorManifest.identifier],
+          manifestMap: {
+            [LobeActivatorManifest.identifier]: LobeActivatorManifest,
+            [CredsIdentifier]: CredsManifest,
+          },
+          sourceMap: {},
+          tools: [],
+        },
+        ...(userIntervention && { principal: { policy: { userIntervention } } }),
+      }) as unknown as AgentState;
+
+    const alwaysApis = CredsManifest.api
+      .filter((api) => api.humanIntervention === 'always')
+      .map((api) => api.name);
+    const toolNames = (result: ReturnType<typeof resolveServerCallLlmTooling>) =>
+      (result.tools ?? []).map((tool) => tool.function.name);
+
+    it('has a creds API that always needs a person', () => {
+      expect(alwaysApis).toContain('requestCredsInput');
+    });
+
+    it.each([
+      { approvalMode: 'headless' as const },
+      { approvalMode: 'manual' as const, unattended: true },
+    ])('drops always-intervention APIs, including ones activated mid-run (%o)', (config) => {
+      const result = resolveServerCallLlmTooling(
+        { operationId: 'op-1', stepIndex: 1 },
+        credsActivated(config),
+      );
+      const names = toolNames(result);
+      for (const api of alwaysApis)
+        expect(names.some((name) => name.endsWith(`____${api}`))).toBe(false);
+      expect(names.some((name) => name.endsWith('____injectCredsToSandbox'))).toBe(true);
+      const creds = result.resolved.promptManifestMap[CredsIdentifier];
+      expect(creds.api.map((api) => api.name)).not.toContain('requestCredsInput');
+      expect(creds.systemRole).toBeUndefined();
+    });
+
+    it('keeps them when a person can answer', () => {
+      const names = toolNames(
+        resolveServerCallLlmTooling(
+          { operationId: 'op-1', stepIndex: 1 },
+          credsActivated({ approvalMode: 'manual' }),
+        ),
+      );
+      expect(names.some((name) => name.endsWith('____requestCredsInput'))).toBe(true);
+    });
+  });
 });
