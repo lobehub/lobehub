@@ -5,6 +5,7 @@ import { Block, Button, Flexbox, Text } from '@lobehub/ui';
 import React, { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import BusinessClientAccessPage from '@/business/client/BusinessClientAccessPage';
 import AuthCard from '@/features/AuthCard';
 import type { OidcClientMetadata, OidcInteractionDetailsResponse } from '@/types/oidc';
 
@@ -52,7 +53,10 @@ const ConsentClient = memo<ClientProps>(
 
     // Checked before the built-in auto-submit: a gated client must not authorize on mount.
     if (clientAccess?.allowed === false) {
-      return <AccessCodeConsent clientId={clientId} clientMetadata={clientMetadata} uid={uid} />;
+      const pageProps = { clientId, clientMetadata, uid };
+      return (
+        <BusinessClientAccessPage {...pageProps} fallback={<AccessCodeConsent {...pageProps} />} />
+      );
     }
 
     if (BUILTIN_CLIENTS.has(clientId)) {
