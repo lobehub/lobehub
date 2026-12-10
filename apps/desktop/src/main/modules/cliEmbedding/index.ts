@@ -6,4 +6,10 @@ export {
   LOBEHUB_COMPUTER_USE_ENV,
   withEmbeddedCliEnv,
 } from './embeddedCliEnv';
-export { generateCliWrapper, getCliWrapperDir, resolveCliScript } from './generateCliWrapper';
+export {
+  generateCliWrapper,
+  getCliWrapperDir,
+  NODE_PTY_PATH_ENV,
+  resolveAppPtyModule,
+  resolveCliScript,
+} from './generateCliWrapper';
