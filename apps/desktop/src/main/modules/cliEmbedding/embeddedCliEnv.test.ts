@@ -68,13 +68,13 @@ describe('Computer Use binary', () => {
   it('names the bundled auv so an external agent can run Computer Use', () => {
     const env = withEmbeddedCliEnv({ PATH: '/usr/bin' }, '/lh/bin', 'darwin', '/App/bin/auv');
 
-    expect(env.LOBEHUB_AUV).toBe('/App/bin/auv');
+    expect(env.LOBEHUB_COMPUTER_USE).toBe('/App/bin/auv');
   });
 
-  it('leaves LOBEHUB_AUV unset when this build ships no auv', () => {
+  it('leaves LOBEHUB_COMPUTER_USE unset when this build ships no auv', () => {
     const env = withEmbeddedCliEnv({ PATH: '/usr/bin' }, '/lh/bin', 'darwin', undefined);
 
-    expect(env).not.toHaveProperty('LOBEHUB_AUV');
+    expect(env).not.toHaveProperty('LOBEHUB_COMPUTER_USE');
   });
 
   it('finds auv under the app resources only when it exists', () => {

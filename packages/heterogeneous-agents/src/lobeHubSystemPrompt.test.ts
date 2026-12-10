@@ -39,12 +39,16 @@ describe('buildHeterogeneousSystemPrompt', () => {
     expect(remoteViewerFilePrompt).toContain('![short description](url)');
   });
 
-  it('tells every run that computer use is the AUV CLI, not missing MCP tools', () => {
+  it('tells every run that computer use is a CLI in its shell, not missing MCP tools', () => {
     expect(buildHeterogeneousSystemPrompt('claude-code')).toContain(computerUsePrompt);
     // Claude Code's own instructions tie computer use to these tools; without them it
     // concluded it could not use the computer although `auv` was on the machine.
     expect(computerUsePrompt).toContain('mcp__computer-use__*');
-    expect(computerUsePrompt).toContain('LOBEHUB_AUV');
+    expect(computerUsePrompt).toContain('LOBEHUB_COMPUTER_USE');
+    // The implementation's name means nothing to the user; the prompt neither uses it as
+    // the feature's name nor lets the agent repeat it.
+    expect(computerUsePrompt).not.toMatch(/\bAUV\b/);
+    expect(computerUsePrompt).toContain('never name the executable');
     expect(computerUsePrompt).toContain('invoke --help');
     // Captures are files; the agent must open the image rather than guess from metadata.
     expect(computerUsePrompt).toContain('open that file');

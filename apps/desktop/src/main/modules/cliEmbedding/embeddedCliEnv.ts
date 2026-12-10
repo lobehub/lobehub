@@ -16,7 +16,7 @@ export const LOBEHUB_CLI_ENV = 'LOBEHUB_CLI';
  * runs for Computer Use (`computerUsePrompt` in `@lobechat/heterogeneous-agents`).
  * It is not on PATH, so without this the agent only finds a user-installed one.
  */
-export const LOBEHUB_AUV_ENV = 'LOBEHUB_AUV';
+export const LOBEHUB_COMPUTER_USE_ENV = 'LOBEHUB_COMPUTER_USE';
 
 /** The packaged `auv`, or `undefined` in development or a build without it. */
 export const getBundledAuvPath = (
@@ -47,7 +47,7 @@ const findPathKey = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string 
 /**
  * Spawn env for an external agent: the bundled CLI's wrapper dir goes to the
  * front of PATH (the app only appends it, so a stale global `lh` wins),
- * `LOBEHUB_CLI` names the wrapper itself, and `LOBEHUB_AUV` names the bundled
+ * `LOBEHUB_CLI` names the wrapper itself, and `LOBEHUB_COMPUTER_USE` names the bundled
  * `auv` when this build ships one.
  */
 export const withEmbeddedCliEnv = (
@@ -62,7 +62,7 @@ export const withEmbeddedCliEnv = (
   const next: NodeJS.ProcessEnv = {
     ...env,
     [LOBEHUB_CLI_ENV]: getEmbeddedCliPath(wrapperDir),
-    ...(auvPath && { [LOBEHUB_AUV_ENV]: auvPath }),
+    ...(auvPath && { [LOBEHUB_COMPUTER_USE_ENV]: auvPath }),
   };
   // Drop other spellings so the child cannot pick a stale duplicate over the prefixed one.
   if (platform === 'win32') {
