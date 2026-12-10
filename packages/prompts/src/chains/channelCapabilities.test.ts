@@ -81,6 +81,15 @@ describe('channel capabilities', () => {
       expect(visitorGuide).not.toContain("ask Agents in your requester's other Channels");
     });
 
+    it('says nothing about cards when the run cannot draw them', () => {
+      expect(visitorGuide).toContain('lobe-a2ui renderUI');
+      const noCards = buildChannelToolGuide('native', {
+        allowedNativeApis: visitorApis,
+        canDrawCards: false,
+      });
+      for (const word of ['renderUI', 'surfaceIds', 'card']) expect(noCards).not.toContain(word);
+    });
+
     it('leaves the full guide unchanged', () => {
       expect(buildChannelToolGuide('native', { allowedNativeApis: undefined })).toBe(nativeGuide);
       expect(nativeGuide).toContain("ask Agents in your requester's other Channels");

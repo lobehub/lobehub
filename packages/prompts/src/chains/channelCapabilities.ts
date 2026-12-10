@@ -12,6 +12,8 @@ type ChannelCapabilityGroup = 'conversation' | 'elsewhere' | 'threads';
 
 /** What a guide is written against: the runtime, and how it names another capability. */
 interface GuideContext {
+  /** Whether the run can draw cards (`lobe-a2ui`), which a native post may carry. */
+  cards: boolean;
   /** Whether this guide lists the capability, for a sentence that only holds when it is callable. */
   has: (id: ChannelCapabilityId) => boolean;
   /** Picks the runtime's own wording for a detail that differs. */
@@ -232,8 +234,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     cli: '`lh channel post -c "<self-contained message>"`: `--channel <channelId>` for another Channel, `--thread <threadId>` for a Thread (of this Channel, or of that one), `--user <userId>` for a person (`--user owner` for your owner); none of them for this Channel’s main timeline',
     cliCommands: ['channel post'],
     group: 'elsewhere',
-    guide: ({ pick, ref }) =>
-      `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). To reach your owner (the person who made you), pass \`owner\` as the userId: no lookup is needed, and it works even when you answer someone through your owner's share. A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one. A scheduled or routine run that finds nothing new or nothing anyone needs to act on posts nothing: silence is the right report then.${pick({ native: ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.' })} When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there; a progress update there goes through ${ref('reportProgress')}.`,
+    guide: ({ cards, pick, ref }) =>
+      `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). To reach your owner (the person who made you), pass \`owner\` as the userId: no lookup is needed, and it works even when you answer someone through your owner's share. A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one. A scheduled or routine run that finds nothing new or nothing anyone needs to act on posts nothing: silence is the right report then.${cards ? pick({ native: ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.' }) : ''} When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there; a progress update there goes through ${ref('reportProgress')}.`,
     native: ['postMessage'],
     title: 'Post elsewhere as yourself',
   },
@@ -252,6 +254,11 @@ export interface ChannelToolGuideOptions {
    * sentences of the rest that send the model to one of them. Absent means every API.
    */
   allowedNativeApis?: readonly string[];
+  /**
+   * Whether the run can draw cards with `lobe-a2ui`; when it cannot, the guide does not explain how
+   * a post carries them. Default true.
+   */
+  canDrawCards?: boolean;
 }
 
 const availableIn = (
@@ -305,12 +312,13 @@ const GROUP_FOOTERS: Partial<
  */
 export const buildChannelToolGuide = (
   runtime: ChannelRuntime,
-  { allowedNativeApis }: ChannelToolGuideOptions = {},
+  { allowedNativeApis, canDrawCards = true }: ChannelToolGuideOptions = {},
 ): string => {
   const allowed =
     runtime === 'native' && allowedNativeApis ? new Set(allowedNativeApis) : undefined;
   const listed = (capability: ChannelCapability) => availableIn(capability, runtime, allowed);
   const context: GuideContext = {
+    cards: canDrawCards,
     has: (id) => listed(capabilities[id]),
     pick: (text) => text[runtime] ?? '',
     ref: (id) => {
