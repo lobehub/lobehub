@@ -1,7 +1,7 @@
 import { isAgentShareVisitorHeteroType, isHeterogeneousAgentModelId } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { LobeAgentAgencyConfig, RequestTrigger } from '@lobechat/types';
-import { ChatErrorType } from '@lobechat/types';
+import type { DeviceClient, LobeAgentAgencyConfig, RequestTrigger } from '@lobechat/types';
+import { ChatErrorType, DENY_TOOL_PERMISSIONS_RUNTIME } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { resolveExecutionPlan } from '@/helpers/executionTarget';
@@ -9,6 +9,7 @@ import { findWakeableManagedDevices } from '@/server/services/deviceGateway/mana
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 
 import type { AgentShareGate } from '../shareGate';
+import { type AgentRunSystemInfoRead, probeAgentRunRuntimes } from './codexDeviceRuntime';
 
 export interface AssertShareHeteroAllowedParams {
   agencyConfig?: LobeAgentAgencyConfig;
@@ -92,4 +93,35 @@ export const assertShareHeteroAllowed = async ({
     });
 
   return plan.deviceId;
+};
+
+/** Whether a run that must deny tool permissions may go to the device, and on which client. */
+export type DenyToolPermissionsSupport =
+  /** Pin the dispatch to this client: it advertised the capability. */
+  | { clientKinds: DeviceClient[]; kind: 'supported' }
+  /** No client answered: the device is offline, or its connection did not reply. */
+  | { kind: 'unreachable' }
+  /** The client the run would reach is too old to deny permission requests. */
+  | { kind: 'outdated' };
+
+/**
+ * Checks that the connection a share visitor's Claude Code run reaches honors
+ * `denyToolPermissions`. An older `lh` ignores the flag and raises permission
+ * cards the visitor could approve, on the owner's machine, so such a run must
+ * not go out.
+ *
+ * Call stack:
+ *
+ * dispatchToCliDevice
+ *   -> {@link checkDenyToolPermissionsSupport}
+ *     -> probeAgentRunRuntimes
+ */
+export const checkDenyToolPermissionsSupport = async (
+  read: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>,
+): Promise<DenyToolPermissionsSupport> => {
+  const { clientKinds, runtimes } = await probeAgentRunRuntimes(read);
+  if (!clientKinds) return { kind: 'unreachable' };
+  return runtimes?.includes(DENY_TOOL_PERMISSIONS_RUNTIME)
+    ? { clientKinds, kind: 'supported' }
+    : { kind: 'outdated' };
 };

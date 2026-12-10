@@ -10,6 +10,9 @@ import {
 import { resolveClaudeCodePermissionMode } from './args';
 import {
   buildClaudeCodePermissionIntervention,
+  CLAUDE_CODE_PERMISSION_NOTE_KEY,
+  CLAUDE_CODE_PERMISSION_OPTION,
+  type ClaudeCodePermissionInterventionArgs,
   type ClaudeCodePermissionRequest,
   type ClaudeCodePermissionResult,
   claudeCodePermissionToolCallId,
@@ -32,6 +35,69 @@ export const askThroughBridge =
   (bridge: AskUserBridge): ClaudeCodePermissionAsk =>
   (intervention) =>
     bridge.pending(intervention, { timeoutMs: Number.POSITIVE_INFINITY });
+
+/**
+ * The reason a run nobody may approve for gives Claude Code with each denial.
+ * Claude Code reads a denial that carries a note as "carry on another way"
+ * (see `resolveClaudeCodePermissionDecision`), where a bare one stops the turn.
+ */
+export const UNATTENDED_PERMISSION_DENIAL_NOTE =
+  'this run serves a visitor of a shared agent, and nobody can approve actions on this machine for them. Do it another way that needs no approval, or tell the visitor what you could not do.';
+
+/** Plan approvals that would widen what Claude Code may do without asking. */
+const WIDENING_PLAN_APPROVALS = new Set<string>([
+  CLAUDE_CODE_PERMISSION_OPTION.approveAcceptEdits,
+  CLAUDE_CODE_PERMISSION_OPTION.approveBypass,
+]);
+
+/**
+ * Deny every tool permission request with {@link UNATTENDED_PERMISSION_DENIAL_NOTE}
+ * instead of raising a card. A share visitor's run executes on the agent
+ * owner's machine, so a visitor must not approve actions there, and the owner
+ * is not watching: a card would hold the run until someone stopped it.
+ *
+ * Plan mode switches still go to `ask`: they act on nothing outside the
+ * session. A plan approval, though, may switch the session's permission mode,
+ * so the card offers only "ask before each edit" (whose asks are then denied
+ * here), and any wider answer is read as that one.
+ */
+export const denyToolPermissions =
+  (ask: ClaudeCodePermissionAsk): ClaudeCodePermissionAsk =>
+  async (intervention) => {
+    const args = intervention.arguments as ClaudeCodePermissionInterventionArgs | undefined;
+    const permission = args?.claudeCodePermission;
+    if (permission?.kind === 'tool') {
+      return {
+        result: {
+          decision: CLAUDE_CODE_PERMISSION_OPTION.deny,
+          [CLAUDE_CODE_PERMISSION_NOTE_KEY]: UNATTENDED_PERMISSION_DENIAL_NOTE,
+        },
+      };
+    }
+    if (!args || permission?.kind !== 'exitPlan') return ask(intervention);
+
+    const narrow = <T>(ids: T[], id: (item: T) => string) =>
+      ids.filter((item) => !WIDENING_PLAN_APPROVALS.has(id(item)));
+    const answer = await ask({
+      ...intervention,
+      arguments: {
+        ...args,
+        claudeCodePermission: { ...permission, options: narrow(permission.options, (o) => o) },
+        questions: args.questions.map((q) => ({ ...q, options: narrow(q.options, (o) => o.id) })),
+      },
+    });
+    if (answer.cancelled || typeof answer.result !== 'object' || !answer.result) return answer;
+    const keepAsking = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(keepAsking)
+        : typeof value === 'string' && WIDENING_PLAN_APPROVALS.has(value)
+          ? CLAUDE_CODE_PERMISSION_OPTION.approveDefault
+          : value;
+    const result = Object.fromEntries(
+      Object.entries(answer.result).map(([key, value]) => [key, keepAsking(value)]),
+    );
+    return { ...answer, result };
+  };
 
 /**
  * Answer one permission request: raise its card, wait, and turn the answer into

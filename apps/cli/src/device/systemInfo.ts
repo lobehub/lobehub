@@ -8,7 +8,11 @@ import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolv
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { CodexAppServerClient } from '@lobechat/heterogeneous-agents/spawn';
 import { getShellInfo } from '@lobechat/local-file-shell';
-import { CODEX_ACCOUNT_ROUTING_RUNTIME, CODEX_COLLABORATION_MODE_RUNTIME } from '@lobechat/types';
+import {
+  CODEX_ACCOUNT_ROUTING_RUNTIME,
+  CODEX_COLLABORATION_MODE_RUNTIME,
+  DENY_TOOL_PERMISSIONS_RUNTIME,
+} from '@lobechat/types';
 
 import { resolveCliDirName } from '../constants/identity';
 import { cliVersion } from '../pkg';
@@ -77,11 +81,14 @@ async function supportsNativeCodex(): Promise<boolean> {
  * `codex-collaboration-mode-v1` says this `lh` also takes the Codex Plan switch.
  * `codex-account-routing-v1` does not depend on the binary: this `lh` checks a
  * Codex run's routed account against its login, so an account pool may use it.
+ * `deny-tool-permissions-v1` does not either: this `lh` honors a run's
+ * `denyToolPermissions`, so a share visitor's Claude Code run may go here.
  */
 export async function probeNativeRuntimes(): Promise<string[]> {
+  const always = [CODEX_ACCOUNT_ROUTING_RUNTIME, DENY_TOOL_PERMISSIONS_RUNTIME];
   return (await supportsNativeCodex())
-    ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME, CODEX_ACCOUNT_ROUTING_RUNTIME]
-    : [CODEX_ACCOUNT_ROUTING_RUNTIME];
+    ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME, ...always]
+    : always;
 }
 
 /**

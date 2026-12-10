@@ -137,4 +137,10 @@ describe('buildHeteroExecStdinPayload', () => {
       systemPrompt: 'Answer in Chinese.',
     });
   });
+
+  it('carries the permission denial switch in the envelope', () => {
+    expect(
+      JSON.parse(buildHeteroExecStdinPayload({ denyToolPermissions: true, prompt: 'hello' })),
+    ).toEqual({ content: [{ text: 'hello', type: 'text' }], denyToolPermissions: true });
+  });
 });
