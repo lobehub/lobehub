@@ -88,4 +88,15 @@ describe('MessageModel.query with stableHeadChunkSize', () => {
 
     expect(page.map((message) => message.id)).toEqual(ids);
   });
+
+  it('rejects a chunk size that is not smaller than the page size', async () => {
+    const topicId = 't-stable-head-invalid';
+    await seedCursorRounds(serverDB, userId, topicId, 1, 2);
+
+    // A chunk equal to (or larger than) the page would never drop a row, so the
+    // window could not stay stable — the caller is misconfigured, not the topic.
+    await expect(
+      messageModel.query({ pageSize: 6, stableHeadChunkSize: 6, topicId }),
+    ).rejects.toThrow(RangeError);
+  });
 });
