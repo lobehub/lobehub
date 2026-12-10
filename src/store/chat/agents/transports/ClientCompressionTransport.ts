@@ -6,15 +6,19 @@ import type {
   CompressionGroupRollbackInput,
   CompressionGroupRollbackResult,
   CompressionGroupUpdateInput,
+  CompressionModelConfig,
   CompressionPromptInput,
   CompressionPromptResult,
   CompressionTransport,
 } from '@lobechat/agent-runtime';
+import { resolveFlashTierModel } from '@lobechat/const';
 import { chainCompressContext } from '@lobechat/prompts';
 
 import { messageService } from '@/services/message';
 import type { ChatStore } from '@/store/chat/store';
 import { withPendingCompressedGroup } from '@/store/chat/utils/compression';
+import { settingsSelectors } from '@/store/user/selectors';
+import { getUserStoreState } from '@/store/user/store';
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : String(error);
@@ -44,6 +48,18 @@ export class ClientCompressionTransport implements CompressionTransport {
   async buildPrompt(input: CompressionPromptInput): Promise<CompressionPromptResult> {
     const payload = chainCompressContext(input.messages, input.existingSummary);
     return { messages: payload.messages! };
+  }
+
+  /**
+   * Same choice as the server runtime: a cold-cache compression rewrites the
+   * whole history as fresh input, so it runs on the user's Flash tier.
+   */
+  async resolveModel(): Promise<CompressionModelConfig> {
+    const { model, provider } = resolveFlashTierModel(
+      settingsSelectors.currentSettings(getUserStoreState()).systemAgent,
+    );
+
+    return { model, provider };
   }
 
   async createGroup(input: CompressionGroupCreateInput): Promise<CompressionGroupCreateResult> {

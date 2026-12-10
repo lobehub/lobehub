@@ -18,6 +18,7 @@ import type {
   GeneralAgentCompressionRequiredPayload,
   InstructionExecutor,
 } from '../types';
+import { resolveCompressionCacheSignal } from '../utils/compressionCache';
 import { withLlmAttemptCount } from '../utils/llmCalls';
 import { getLLMRetryDelayMs, shouldRetryLLM } from '../utils/runtimeRetry';
 import { shouldCompressAfterContextBuild } from '../utils/tokenCounter';
@@ -443,15 +444,34 @@ export const callLlm =
         // Retain the created/seeded assistant placeholder so the post-compression
         // `call_llm` turn reuses it instead of orphaning an empty row.
         newState.pendingAssistantMessageId = assistantMessage.id;
+        const cache = resolveCompressionCacheSignal({
+          messages: llmPayload.messages,
+          model,
+          pendingAssistantId: assistantMessage.id,
+          provider,
+        });
+        // A warm compression rebuilds this exact request and summarizes on top of
+        // it, so it needs the payload. A cold one never does — skip carrying the
+        // tool list through the serialized step context.
+        const { messages: _messages, ...prefixPayload } = llmPayload;
 
         return {
           events: [],
           newState,
           nextContext: {
             payload: {
+              cache,
               currentTokenCount: compressionCheck.currentTokenCount,
               existingSummary: llmPayload.compressionBudget.existingSummary,
               messages: llmPayload.messages,
+              ...(cache.warm && {
+                prefix: {
+                  assistantMessageId: assistantMessage.id,
+                  model,
+                  payload: prefixPayload,
+                  provider,
+                },
+              }),
             } satisfies GeneralAgentCompressionRequiredPayload,
             phase: 'compression_required',
             session: {

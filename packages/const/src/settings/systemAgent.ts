@@ -11,6 +11,7 @@ import {
 import type {
   PromptRewriteSystemAgent,
   ServiceModelTier,
+  ServiceModelTierConfig,
   SystemAgentItem,
   UserServiceModelConfig,
   UserServiceModelConfigKey,
@@ -138,4 +139,21 @@ export const SERVICE_MODEL_TIER_SLOTS: Record<ServiceModelTier, UserServiceModel
   main: ['agentMeta', 'expertise', 'goal', 'topicAutoSummary'],
   // Must stay vision-capable: the picker for this tier lists only vision models.
   verify: ['verify'],
+};
+
+/**
+ * The model behind the user's Flash tier, else the deployment's mini model.
+ * Cold-cache context compression runs on it, on both the server and the
+ * client runtime.
+ */
+export const resolveFlashTierModel = (
+  systemAgent?: { tiers?: ServiceModelTierConfig } | null,
+): SystemAgentItem => {
+  const flash = systemAgent?.tiers?.flash;
+  if (flash?.model && flash.provider) return { model: flash.model, provider: flash.provider };
+
+  return {
+    model: DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
+    provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
+  };
 };

@@ -5,12 +5,17 @@ import type {
   CompressionGroupFinalizeResult,
   CompressionGroupRollbackInput,
   CompressionGroupRollbackResult,
+  CompressionModelConfig,
+  CompressionPrefixInstructionInput,
   CompressionPromptInput,
   CompressionPromptResult,
   CompressionTransport,
 } from '@lobechat/agent-runtime';
-import { chainCompressContext } from '@lobechat/prompts';
+import { resolveFlashTierModel } from '@lobechat/const';
+import { chainCompressContext, compressContextPrefixInstruction } from '@lobechat/prompts';
+import type { UserSettings } from '@lobechat/types';
 
+import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
 import { MessageService } from '@/server/services/message';
 
@@ -28,6 +33,24 @@ export class ServerCompressionTransport implements CompressionTransport {
   async buildPrompt(input: CompressionPromptInput): Promise<CompressionPromptResult> {
     const payload = chainCompressContext(input.messages, input.existingSummary);
     return { messages: payload.messages! };
+  }
+
+  buildPrefixInstruction(input: CompressionPrefixInstructionInput): string {
+    return compressContextPrefixInstruction(input);
+  }
+
+  /**
+   * A cold-cache compression rewrites the whole history as fresh input, so it
+   * runs on the user's Flash service-model tier (the deployment's mini model
+   * when they never picked one) instead of the run's own, usually pricier, model.
+   */
+  async resolveModel(): Promise<CompressionModelConfig | undefined> {
+    const settings = await new UserModel(this.serverDB, this.userId).getUserSettings();
+    const { model, provider } = resolveFlashTierModel(
+      settings?.systemAgent as UserSettings['systemAgent'] | undefined,
+    );
+
+    return { model, provider };
   }
 
   async createGroup(input: CompressionGroupCreateInput): Promise<CompressionGroupCreateResult> {
