@@ -57,6 +57,8 @@ export const createHarness = (params: {
   topicAgentId?: string | null;
   topicId: string;
   threadId?: string;
+  userId?: string;
+  workspaceId?: string;
 }) => {
   let nextMsgIdSeq = 0;
   const messages = new Map<string, FakeMessage>();
@@ -228,6 +230,8 @@ export const createHarness = (params: {
     messageModel: messageModel as any,
     threadModel: threadModel as any,
     topicModel: topicModel as any,
+    userId: params.userId,
+    workspaceId: params.workspaceId,
   });
 
   return { handler, messageModel, messages, threadModel, threads, topicModel };
