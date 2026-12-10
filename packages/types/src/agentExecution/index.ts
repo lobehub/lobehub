@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { LobeAgentChatConfig } from '../agent/chatConfig';
+import type { RequestClient } from '../agentRuntime';
 import type { CreateThreadWithMessageParams } from '../aiChat';
 import type { DeviceUnavailableErrorData } from '../device';
 import { workingDirConfigSchema } from '../device';
@@ -340,6 +341,14 @@ export interface ExecAgentParams {
   appContext?: ExecAgentAppContext;
   /** Whether to auto-start execution after creating operation (default: true) */
   autoStart?: boolean;
+  /**
+   * The product the run entered through (Lobot or LobeHub), mapped server-side
+   * from the OIDC `client_id` of the originating request, or inherited from the
+   * run, Channel message or Task that started it. Lands on
+   * `state.principal.audit.client` and the LLM-call metadata, where model
+   * routing may use it. Never client-passable input.
+   */
+  client?: RequestClient;
   /** Client-minted ids for the rows this run creates (fresh sends only). */
   clientIds?: ExecAgentClientIds;
   /**

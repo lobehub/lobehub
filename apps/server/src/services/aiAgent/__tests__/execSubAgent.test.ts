@@ -322,6 +322,40 @@ describe('AiAgentService.execSubAgent', () => {
       );
     });
 
+    it('runs a sub-agent with the source app of its parent run', async () => {
+      mockOperationFindById.mockResolvedValue({ metadata: { client: 'lobot' }, trigger: 'chat' });
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue({ operationId: 'op-child', success: true } as any);
+
+      await service.execVirtualSubAgent({
+        agentId: 'agent-1',
+        instruction: 'research',
+        parentMessageId: 'tool-msg-1',
+        parentOperationId: 'parent-op-1',
+        topicId: 'topic-1',
+      } as any);
+
+      expect(execAgentSpy).toHaveBeenCalledWith(expect.objectContaining({ client: 'lobot' }));
+    });
+
+    it('leaves the source unset when the parent run recorded none', async () => {
+      mockOperationFindById.mockResolvedValue({ metadata: { client: 'bogus' }, trigger: 'chat' });
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue({ operationId: 'op-child', success: true } as any);
+
+      await service.execVirtualSubAgent({
+        agentId: 'agent-1',
+        instruction: 'research',
+        parentMessageId: 'tool-msg-1',
+        parentOperationId: 'parent-op-1',
+        topicId: 'topic-1',
+      } as any);
+
+      expect(execAgentSpy).toHaveBeenCalledWith(expect.objectContaining({ client: undefined }));
+    });
+
     it('keeps a callSubAgent child inside its eval attempt', async () => {
       const execAgentSpy = vi
         .spyOn(service, 'execAgent')

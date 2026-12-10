@@ -151,6 +151,9 @@ export async function createOperation(
         ...(durableHooks.length > 0 && { _hooks: durableHooks }),
         ...(appContext?.apiKeyId ? { apiKeyId: appContext.apiKeyId } : {}),
         ...(appContext?.oauthClientId ? { clientId: appContext.oauthClientId } : {}),
+        // Durable copy of the run's source: a sub-agent reads it off this row to
+        // inherit it, as it does the trigger.
+        ...(appContext?.client ? { client: appContext.client } : {}),
         ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
         ...(interventionResolution
           ? { agentInterventionContinuation: interventionResolution }

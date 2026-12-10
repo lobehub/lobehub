@@ -1,4 +1,8 @@
-import type { ScheduleAgentRunParams, ScheduleAgentRunResult } from '@lobechat/types';
+import type {
+  RequestClient,
+  ScheduleAgentRunParams,
+  ScheduleAgentRunResult,
+} from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -32,6 +36,8 @@ export interface ScheduleAgentRunDeps extends PrecreatedTopicDeps {
 export const scheduleAgentRun = async (
   deps: ScheduleAgentRunDeps,
   params: ScheduleAgentRunParams,
+  /** The app the run was scheduled from, kept on the payload for the run. */
+  { client }: { client?: RequestClient } = {},
 ): Promise<ScheduleAgentRunResult> => {
   const { agentId, slug, prompt, runAt, fileIds, groupId, model, provider } = params;
 
@@ -84,6 +90,7 @@ export const scheduleAgentRun = async (
 
   const now = new Date().toISOString();
   await deps.topicModel.armScheduledRun(topic.id, {
+    ...(client && { client }),
     createdAt: now,
     kind: 'delayed_start',
     model,

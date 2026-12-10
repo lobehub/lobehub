@@ -1,3 +1,4 @@
+import type { RequestClient } from '../agentRuntime';
 import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
 import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
@@ -352,6 +353,14 @@ export interface TaskContext {
      * never interrupts the run that made it. */
     requestedByOperationId?: string;
   };
+  /**
+   * The product a person created the task from (Lobot or LobeHub), recorded by
+   * the server at creation. The task's runs carry it, so model routing treats
+   * them as if the creator had started them there. A task an Agent's tool
+   * created has none: its runs take the source of `origin.operationId`.
+   * Unset everywhere counts as LobeHub.
+   */
+  client?: RequestClient;
   completion?: {
     /** The running operation that asked to complete its own task. The lifecycle
      * finalizes the task only after that operation has finished cleanly. */

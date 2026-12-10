@@ -1,3 +1,4 @@
+import { resolveRequestClient } from '@lobechat/const';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -146,7 +147,11 @@ export const agentSteerQueueRouter = router({
     return queueFollowUp(
       { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
       {
-        audit: { clientIp: ctx.clientIp ?? undefined, userAgent: ctx.userAgent ?? undefined },
+        audit: {
+          client: resolveRequestClient(ctx.oidcClientId),
+          clientIp: ctx.clientIp ?? undefined,
+          userAgent: ctx.userAgent ?? undefined,
+        },
         composer: storedComposer(input.composer),
         followUpMode: input.followUpMode,
         id: input.id,

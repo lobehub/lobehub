@@ -29,6 +29,7 @@ import type {
   FrozenModelFacts,
   LobeAgentChatConfig,
   LobeAgentConfig,
+  RequestClient,
   RuntimeAdditionalContextFragment,
   SecurityBlacklistConfig,
   SerializedAgentHook,
@@ -157,6 +158,12 @@ export interface AgentRunPrincipal {
   };
   /** Request provenance kept for auditing and spend attribution. */
   audit?: {
+    /**
+     * The product the run entered through (Lobot or LobeHub), mapped from the
+     * OIDC client of the request that started it or inherited from the run,
+     * Channel message or Task that did. Unset counts as 'lobehub'.
+     */
+    client?: RequestClient;
     clientIp?: string;
     userAgent?: string;
   };

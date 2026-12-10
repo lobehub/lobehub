@@ -1,7 +1,13 @@
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import type { ChatTopicMetadata, ExecAgentResult, TaskItem, TaskRunTrigger } from '@lobechat/types';
+import type {
+  ChatTopicMetadata,
+  ExecAgentResult,
+  TaskContext,
+  TaskItem,
+  TaskRunTrigger,
+} from '@lobechat/types';
 import {
   getHeterogeneousTaskModelProvider,
   readTaskExecutionConfig,
@@ -19,6 +25,7 @@ import { TaskTopicModel } from '@/database/models/taskTopic';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { readTaskClient } from '@/server/services/aiAgent/requestClient';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 import { taskChannelDeliveryRun } from '@/server/services/task/channelDelivery';
 import { resolveMissingTaskModelConfig } from '@/server/services/task/modelSnapshot';
@@ -432,6 +439,11 @@ export class TaskRunnerService {
         },
         ...(isSlug ? { slug: agentRef } : { agentId: agentRef }),
         additionalPluginIds: pluginIds,
+        // The app the task was created from, so the run routes as if started there.
+        client: await readTaskClient(
+          new AgentOperationModel(this.db, this.userId, this.workspaceId),
+          task.context as TaskContext | null,
+        ),
         ...(typeof taskConfig.model === 'string' && { model: taskConfig.model }),
         ...(typeof taskConfig.provider === 'string' && { provider: taskConfig.provider }),
         hooks: createTaskRunHooks({

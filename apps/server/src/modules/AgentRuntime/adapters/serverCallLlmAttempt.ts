@@ -29,6 +29,7 @@ import type {
   ModelPerformance,
   ModelReasoning,
   ModelUsage,
+  RequestClient,
 } from '@lobechat/types';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 
@@ -92,6 +93,8 @@ interface CreateServerCallLlmAttemptInput {
   billingAgentId?: string;
   blobStore?: BlobStore;
   chatPayload: ChatStreamPayload;
+  /** Product the run entered through (`state.principal.audit.client`); model routing may use it. */
+  client?: RequestClient;
   /** Client IP of the originating request, forwarded into the LLM-call metadata for auditing and spend attribution. */
   clientIp?: string;
   ctx: RuntimeExecutorContext;
@@ -164,6 +167,7 @@ export class ServerCallLlmAttempt {
     blobStore,
     chatPayload,
     getToolActivationContext,
+    client,
     clientIp,
     ctx,
     enforceInvocationDeadline,
@@ -196,6 +200,7 @@ export class ServerCallLlmAttempt {
     this.runtimeMetadata = {
       agentShare: agentShareVisitorIds,
       billingAgentId,
+      client,
       clientIp,
       operationId: ctx.operationId,
       topicId,

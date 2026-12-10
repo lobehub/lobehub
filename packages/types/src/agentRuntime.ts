@@ -6,6 +6,24 @@ export interface ModelPricingContext {
   scope: 'personal';
 }
 
+/**
+ * The products a request can enter through. Lobot and LobeHub share one backend,
+ * one database and one set of users, so the source cannot be told from the user
+ * or the workspace — only from the OIDC client whose token made the request.
+ *
+ * - `lobot`: the Lobot desktop or mobile app.
+ * - `lobehub`: the LobeHub web app (cookie session), desktop or mobile app; also
+ *   the default when nothing identifies the source.
+ * - `other`: any other OAuth client, such as the CLI or a third-party app.
+ *
+ * Derived on the server only (`resolveRequestClient` in `@lobechat/const`);
+ * never read from a request body.
+ */
+export const REQUEST_CLIENTS = ['lobehub', 'lobot', 'other'] as const;
+
+/** See {@link REQUEST_CLIENTS}. */
+export type RequestClient = (typeof REQUEST_CLIENTS)[number];
+
 /** Request-scoped data available to dynamic model router resolution. */
 export interface RouterRuntimeRequestContext {
   /**

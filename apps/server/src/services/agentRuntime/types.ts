@@ -22,6 +22,7 @@ import type {
   EvalToolForwardingConfig,
   ExpertiseContextSnapshot,
   FrozenCredentialFacts,
+  RequestClient,
   RuntimeAdditionalContextFragment,
   UIChatMessage,
   UserInterventionConfig,
@@ -536,6 +537,12 @@ export interface OperationCreationParams {
     oauthClientId?: string;
     /** Assistant row the run streams into, stored on `state.origin.assistantMessageId`. */
     assistantMessageId?: string;
+    /**
+     * The product the run entered through; lands on `state.principal.audit.client`
+     * and the operation row (`metadata.client`), which sub-agents inherit.
+     * Server-derived, never client input.
+     */
+    client?: RequestClient;
     /**
      * Client IP of the originating request. Spread onto `state.principal.audit.clientIp`
      * so downstream LLM-call metadata can carry it for auditing and spend
