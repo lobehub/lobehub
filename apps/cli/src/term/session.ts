@@ -68,7 +68,8 @@ export class TermSession extends EventEmitter {
   lastOutputAt = Date.now();
   attached = 0;
 
-  private skipEchoLine = false;
+  /** The typed line whose echo is expected, while it may still arrive. */
+  private pendingEcho?: string;
 
   private buffer = '';
   private bufferStart = 0;
@@ -107,8 +108,11 @@ export class TermSession extends EventEmitter {
    * `wait` holds off matching meanwhile, or it would match the typed text.
    */
   get echoPendingFor(): number {
-    if (!this.skipEchoLine) return 0;
-    return Math.max(0, ECHO_WINDOW_MS - (Date.now() - this.lastInputAt));
+    if (this.pendingEcho === undefined) return 0;
+    const left = ECHO_WINDOW_MS - (Date.now() - this.lastInputAt);
+    // No echo in time: the program turned it off (a password prompt).
+    if (left <= 0) this.pendingEcho = undefined;
+    return Math.max(0, left);
   }
 
   get cursor() {
@@ -116,11 +120,14 @@ export class TermSession extends EventEmitter {
   }
 
   private handleData(data: string) {
-    if (this.skipEchoLine) {
+    if (this.pendingEcho !== undefined) {
       const newline = data.indexOf('\n');
       if (newline !== -1) {
-        this.waitStart = this.cursor + newline + 1;
-        this.skipEchoLine = false;
+        // Skip the first line only when it really echoes what was typed; with
+        // echo off it is already the program's answer.
+        const line = toPlainText(this.since(this.lastInputCursor).output + data.slice(0, newline));
+        if (line.includes(this.pendingEcho)) this.waitStart = this.cursor + newline + 1;
+        this.pendingEcho = undefined;
       }
     }
     this.buffer += data;
@@ -139,7 +146,9 @@ export class TermSession extends EventEmitter {
     this.lastInputCursor = this.cursor;
     this.waitStart = this.cursor;
     this.lastInputAt = Date.now();
-    this.skipEchoLine = /[\n\r]$/.test(data);
+    // The last typed line, when the input ends with Enter and typed anything.
+    const typed = /[\n\r]$/.test(data) ? toPlainText(data).trim().split('\n').at(-1)?.trim() : '';
+    this.pendingEcho = typed || undefined;
     this.pty.write(data);
     return true;
   }

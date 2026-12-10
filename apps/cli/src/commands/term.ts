@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
@@ -103,7 +105,8 @@ From another machine, a person attaches with:
           const session = await requestWithHost<TermSessionInfo>({
             cols: options.cols,
             command: command.length > 0 ? joinCommandLine(command) : undefined,
-            cwd: options.cwd ?? process.cwd(),
+            // The host runs elsewhere; a relative path must mean this caller's directory.
+            cwd: path.resolve(options.cwd ?? process.cwd()),
             env: buildSessionEnv(process.env),
             name: options.name,
             op: 'new',

@@ -100,8 +100,8 @@ export const acquireHostLock = async (
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
 
-    let holder = Number.NaN;
-    let age = 0;
+    let holder: number;
+    let age: number;
     try {
       holder = Number(fs.readFileSync(lockPath, 'utf8').trim());
       age = Date.now() - fs.statSync(lockPath).mtimeMs;

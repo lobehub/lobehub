@@ -257,6 +257,32 @@ describeUnix('TermHost', () => {
     expect(result.output).toBe('ran 3 tests\n');
   });
 
+  it('does not skip the first answer line when the program turned echo off', async () => {
+    await newSession('s');
+    // `stty -echo; read answer; printf 'READY\n'`: nothing echoes the answer.
+    await request({ enter: true, name: 's', op: 'send', text: 'my answer' }, client);
+    const waiting = request<TermWaitResult>(
+      { name: 's', op: 'wait', pattern: '^READY', timeoutMs: 5000 },
+      client,
+    );
+    setTimeout(() => ptys[0].output('READY\r\n'), 20);
+    const result = await waiting;
+    expect(result.reason).toBe('match');
+    expect(result.output).toBe('READY\n');
+  });
+
+  it('stops expecting an echo that never comes', async () => {
+    await newSession('s');
+    await request({ enter: true, name: 's', op: 'send', text: 'secret' }, client);
+    // Output without any newline long after the input: still searchable.
+    const waiting = request<TermWaitResult>(
+      { name: 's', op: 'wait', pattern: 'Continue\\?', timeoutMs: 5000 },
+      client,
+    );
+    setTimeout(() => ptys[0].output('Continue? '), 600);
+    expect((await waiting).reason).toBe('match');
+  });
+
   it('keeps a new session that reuses the name of a killed one', async () => {
     await host.stop();
     await startHost({ retentionMs: 20 });
