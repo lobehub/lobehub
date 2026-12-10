@@ -27,8 +27,11 @@ const runGit = (cwd) => (args) =>
  * checked-in file reports a version far behind npm (`0.0.78` while npm is on
  * `0.0.4xx`). Every release reserves a `cli-release/v<version>` tag on its source
  * commit, so the highest such tag this checkout contains is the newest release
- * whose code the bundle includes. Shallow CI checkouts have no tags, so they ask
- * the remote instead. Without git or network it falls back to the baseline.
+ * whose code the bundle includes. Shallow CI checkouts have neither the tags nor
+ * the history to tell which tags are ancestors of HEAD, so they first fetch the
+ * commit graph and tags (treeless, a few seconds); a remote tag is never trusted
+ * on name alone, since a newer release may not be in this source. Without git or
+ * network it falls back to the baseline.
  */
 export function resolveCliBuildVersion({ cwd, pkgVersion, git = runGit(cwd) }) {
   const read = (args) => {
@@ -38,15 +41,16 @@ export function resolveCliBuildVersion({ cwd, pkgVersion, git = runGit(cwd) }) {
       return '';
     }
   };
-  const local = read(['tag', '--merged', 'HEAD', '--list', `${TAG_PREFIX}*`])
-    .split('\n')
-    .map((line) => line.trim().slice(TAG_PREFIX.length));
-  let tagged = highest(local);
-  if (!tagged) {
-    const remote = read(['ls-remote', '--tags', 'origin', `refs/tags/${TAG_PREFIX}*`])
-      .split('\n')
-      .map((line) => line.split('refs/tags/')[1]?.trim().slice(TAG_PREFIX.length) ?? '');
-    tagged = highest(remote);
+  const merged = () =>
+    highest(
+      read(['tag', '--merged', 'HEAD', '--list', `${TAG_PREFIX}*`])
+        .split('\n')
+        .map((line) => line.trim().slice(TAG_PREFIX.length)),
+    );
+  let tagged = merged();
+  if (!tagged && read(['rev-parse', '--is-shallow-repository']).trim() === 'true') {
+    read(['fetch', '--quiet', '--filter=tree:0', '--unshallow', '--tags', 'origin']);
+    tagged = merged();
   }
   if (!tagged || !STABLE.test(pkgVersion)) return pkgVersion;
   return compare(tagged, pkgVersion) > 0 ? tagged : pkgVersion;
