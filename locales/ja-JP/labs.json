@@ -28,8 +28,6 @@
   "features.imessage.title": "iMessageチャンネル",
   "features.inAppBrowser.desc": "会話サイドパネルにブラウザータブを表示します: 検索結果をその場で開き、エージェントが目に見える形でブラウズできる埋め込みブラウザー。",
   "features.inAppBrowser.title": "インアプリブラウザー",
-  "features.messageTextSelectionActions.desc": "チャットメッセージ内のテキストを選択すると、次の会話コンテキストに選択したテキストを追加できるクイックアクションを表示します。",
-  "features.messageTextSelectionActions.title": "メッセージテキスト選択アクション",
   "features.oauthApps.desc": "個人およびワークスペース設定でOAuthアプリ管理を表示します。この機能はデフォルトでは非表示です。",
   "features.oauthApps.title": "OAuthアプリ",
   "features.pageCollab.desc": "ワークスペースのページをリアルタイムで共同編集し、同じページにいる他のメンバーを確認できます。オフの場合でもページは通常どおり保存され、再読み込み後にチームメイトの変更が表示されます。",
