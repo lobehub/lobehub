@@ -1,9 +1,14 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { isSafeVersion } from './store';
+import { isSafeVersion } from './version';
 
-export interface CorePointer {
+/**
+ * The per-component pointer.json: which installed version is current, the one to roll back to,
+ * a version staged for a later apply, and versions that failed and must not be retried. `abi`
+ * keys the pointer to the host it was written for; a pointer written for another host is ignored.
+ */
+export interface OtaPointer {
   abi: string;
   blacklist: string[];
   channel: string | null;
@@ -15,7 +20,7 @@ export interface CorePointer {
 const versionOrNull = (value: unknown): string | null =>
   typeof value === 'string' && isSafeVersion(value) ? value : null;
 
-export const emptyPointer = (abi: string): CorePointer => ({
+export const emptyPointer = (abi: string): OtaPointer => ({
   abi,
   blacklist: [],
   channel: null,
@@ -32,7 +37,7 @@ const readRaw = (otaRoot: string) => {
   }
 };
 
-export const readPointer = (otaRoot: string, abi: string): CorePointer => {
+export const readPointer = (otaRoot: string, abi: string): OtaPointer => {
   const raw = readRaw(otaRoot);
   if (raw?.abi === abi) {
     return {
@@ -47,7 +52,7 @@ export const readPointer = (otaRoot: string, abi: string): CorePointer => {
   return emptyPointer(abi);
 };
 
-export const writePointer = (otaRoot: string, pointer: CorePointer): void => {
+export const writePointer = (otaRoot: string, pointer: OtaPointer): void => {
   mkdirSync(otaRoot, { mode: 0o700, recursive: true });
   const target = path.join(otaRoot, 'pointer.json');
   writeFileSync(`${target}.tmp`, JSON.stringify(pointer, null, 2));

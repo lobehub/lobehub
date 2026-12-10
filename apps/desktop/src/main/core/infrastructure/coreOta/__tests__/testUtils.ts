@@ -9,9 +9,9 @@ import { expect, vi } from 'vitest';
 
 import type { ShellGlobal } from '@/const/shell';
 
+import type { readPointer } from '../../ota/pointer';
+import { writePointer } from '../../ota/pointer';
 import { canonicalJson, type CoreManifestV3 as CoreManifest, sha256File } from '../manifest';
-import type { readPointer } from '../pointer';
-import { writePointer } from '../pointer';
 import type { RendererSource } from '../rendererSource';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');

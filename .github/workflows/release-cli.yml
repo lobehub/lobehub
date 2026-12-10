@@ -139,3 +139,68 @@ jobs:
       - name: Verify npm publication
         if: steps.release.outputs.publish == 'true'
         run: node .github/scripts/cliRelease.mjs verify
+
+      # LobeHub Desktop installs this same bundle over the air (the `cli` OTA component), so
+      # its embedded `lh` follows npm instead of waiting for the next app release.
+      - name: Build desktop CLI OTA release
+        if: steps.release.outputs.publish == 'true'
+        id: cli_ota
+        env:
+          RENDERER_OTA_PRIVATE_KEY: ${{ secrets.RENDERER_OTA_PRIVATE_KEY }}
+          UPDATE_SERVER_URL: ${{ secrets.UPDATE_SERVER_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$UPDATE_SERVER_URL" ] || [ -z "$RENDERER_OTA_PRIVATE_KEY" ]; then
+            echo "::warning::update server or OTA key not configured; skipping desktop CLI OTA"
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE="${UPDATE_SERVER_URL%/}"
+          case "$BASE" in
+            */stable|*/nightly|*/canary|*/beta) BASE="${BASE%/*}" ;;
+          esac
+          node apps/desktop/scripts/buildCliOta.mjs \
+            --cli-dir=apps/cli \
+            --objects-base-url="$BASE/cli/objects" \
+            --out="$RUNNER_TEMP/cli-ota"
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+
+      - name: Publish desktop CLI OTA release
+        if: steps.release.outputs.publish == 'true' && steps.cli_ota.outputs.skipped == 'false'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.UPDATE_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.UPDATE_AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.UPDATE_S3_REGION || 'us-east-1' }}
+          S3_BUCKET: ${{ secrets.UPDATE_S3_BUCKET }}
+          S3_ENDPOINT: ${{ secrets.UPDATE_S3_ENDPOINT }}
+          RELEASE_DIR: ${{ runner.temp }}/cli-ota
+        run: |
+          set -euo pipefail
+          [ -n "$S3_BUCKET" ] || { echo "::warning::S3 bucket not configured; skipping"; exit 0; }
+          ENDPOINT_ARGS=()
+          [ -z "$S3_ENDPOINT" ] || ENDPOINT_ARGS=(--endpoint-url "$S3_ENDPOINT")
+          # Objects first, so a client that sees the new latest.json can always fetch them.
+          aws s3 sync "$RELEASE_DIR/cli/objects" "s3://$S3_BUCKET/cli/objects" --size-only \
+            --content-type application/zstd \
+            --cache-control "public,max-age=31536000,immutable" "${ENDPOINT_ARGS[@]}"
+          for feed in "$RELEASE_DIR"/*/cli/latest.json; do
+            channel=$(basename "$(dirname "$(dirname "$feed")")")
+            [ "$channel" != cli ] || continue
+            version=$(jq -r '.version' "$feed")
+            key="$channel/cli/latest.json"
+            # Never move a channel back: a re-run of an older release must not replace a newer one.
+            if remote=$(aws s3 cp "s3://$S3_BUCKET/$key" - "${ENDPOINT_ARGS[@]}" 2>/dev/null); then
+              remote_version=$(jq -r '.version' <<<"$remote")
+              newest=$(printf '%s\n%s\n' "$remote_version" "$version" | sort -V | tail -1)
+              if [ "$remote_version" != "$version" ] && [ "$newest" = "$remote_version" ]; then
+                echo "::notice::$key already at $remote_version; not publishing $version"
+                continue
+              fi
+            fi
+            aws s3 cp "$RELEASE_DIR/$channel/cli/versions/$version.json" \
+              "s3://$S3_BUCKET/$channel/cli/versions/$version.json" \
+              --content-type application/json --cache-control no-store "${ENDPOINT_ARGS[@]}"
+            aws s3 cp "$feed" "s3://$S3_BUCKET/$key" \
+              --content-type application/json --cache-control no-store "${ENDPOINT_ARGS[@]}"
+            echo "🚀 $channel: desktop CLI $version"
+          done

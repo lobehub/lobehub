@@ -1,9 +1,12 @@
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, rename, symlink, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { app } from 'electron';
 
 import { createLogger } from '@/utils/logger';
+
+import { CLI_ENTRY_FILE, writeCliEntry } from './cliEntry';
 
 const logger = createLogger('modules:cliEmbedding');
 
@@ -20,9 +23,10 @@ function resolveElectronBinary(): string {
 }
 
 /**
- * Resolve the CLI script path inside packaged resources.
+ * The CLI bundled with the running core, inside packaged resources. It is the fallback
+ * whenever no newer CLI was installed over the air.
  */
-export function resolveCliScript(): string {
+export function resolveBuiltinCliScript(): string {
   if (app.isPackaged) {
     return path.join(
       (globalThis.__SHELL__?.coreDir ?? path.join(process.resourcesPath, 'core.asar')).replace(
@@ -38,6 +42,29 @@ export function resolveCliScript(): string {
   return path.join(app.getAppPath(), '..', 'cli', 'dist', 'index.js');
 }
 
+/** Root of the cli OTA component: pointer.json, versions/, and the generated entry. */
+export function getCliOtaRoot(): string {
+  return path.join(app.getPath('userData'), 'ota', 'cli');
+}
+
+/**
+ * (Re)write the entry every embedded CLI call runs. Synchronous and cheap, so it runs at
+ * startup before anything spawns the CLI, keeping the builtin fallback path current.
+ */
+export function prepareCliEntry(): string {
+  return writeCliEntry(getCliOtaRoot(), resolveBuiltinCliScript());
+}
+
+/**
+ * Script to run for an embedded CLI call: the generated entry, which picks the CLI version
+ * installed over the air and falls back to the bundled one; the bundled CLI itself before
+ * the entry exists.
+ */
+export function resolveCliScript(): string {
+  const entry = path.join(getCliOtaRoot(), CLI_ENTRY_FILE);
+  return existsSync(entry) ? entry : resolveBuiltinCliScript();
+}
+
 /**
  * Get the user-writable bin directory for CLI wrapper.
  */
@@ -49,11 +76,13 @@ export function getCliWrapperDir(): string {
  * Generate shell wrapper scripts that invoke the embedded CLI
  * using Electron's Node.js runtime via ELECTRON_RUN_AS_NODE=1.
  *
- * Called on every app launch to keep paths up-to-date after auto-updates.
+ * The wrapper always runs the generated entry, which resolves the CLI version per call, so
+ * an over-the-air CLI update never rewrites it. Called on every app launch to keep the
+ * Electron binary path up to date after app updates.
  */
 export async function generateCliWrapper(): Promise<void> {
   const electronBin = resolveElectronBinary();
-  const cliScript = resolveCliScript();
+  const cliScript = prepareCliEntry();
   const wrapperDir = getCliWrapperDir();
 
   await mkdir(wrapperDir, { recursive: true });
