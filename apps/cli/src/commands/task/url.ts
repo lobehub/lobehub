@@ -2,7 +2,7 @@ import { taskTitleSlug } from '@lobechat/utils/taskSlug';
 
 import type { TrpcClient } from '../../api/client';
 import { resolveWorkspaceId } from '../../api/workspace';
-import { resolveServerUrl } from '../../settings';
+import { resolveWebUrl } from '../../settings/webUrl';
 
 interface AppUrlOptions {
   pathname: string;
@@ -42,7 +42,7 @@ export const resolveAppUrlBuilder = async (client: TrpcClient) => {
   const workspace = resolveWorkspaceId() ? await client.workspace.getById.query() : null;
 
   return (pathname: string) =>
-    buildAppUrl({ pathname, serverUrl: resolveServerUrl(), workspaceSlug: workspace?.slug });
+    buildAppUrl({ pathname, serverUrl: resolveWebUrl(), workspaceSlug: workspace?.slug });
 };
 
 export const resolveAppUrl = async (client: TrpcClient, pathname: string) =>
