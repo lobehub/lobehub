@@ -20,6 +20,15 @@ const log = debug('lobe-server:workflows:goal:sweep');
  */
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
 
+/**
+ * Window, in seconds, over which one sweep's advances are spread. Published
+ * without a delay they all landed within the same couple of seconds, several
+ * per server, and their synchronous trajectory writes stacked into one long
+ * event-loop stall. A stalled goal has already waited out the 15-minute stale
+ * window, so two more minutes cost nothing.
+ */
+export const SWEEP_SPREAD_SECONDS = 120;
+
 export interface GoalSweepPayload {
   /** Only report what would be advanced. */
   dryRun?: boolean;
@@ -111,5 +120,13 @@ const publishAll = async (goals: StalledGoal[]) => {
   }
   const url = `${process.env.APP_URL.replace(/\/$/, '')}${GOAL_ADVANCE_PATH}`;
 
-  return Promise.allSettled(goals.map((body) => qstashClient.publishJSON({ body, url })));
+  return Promise.allSettled(
+    goals.map((body) =>
+      qstashClient.publishJSON({
+        body,
+        delay: Math.floor(Math.random() * SWEEP_SPREAD_SECONDS),
+        url,
+      }),
+    ),
+  );
 };

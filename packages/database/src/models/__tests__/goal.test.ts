@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../core/getTestDB';
 import { agents, goalEdges, goalNodeDecisions, goalNodes, goals, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { GoalModel } from '../goal';
+import { GOAL_SWEEP_BACKOFF_BASE_MS, GOAL_SWEEP_BACKOFF_MAX_MS, GoalModel } from '../goal';
 import { GoalGraphModel } from '../goalGraph';
 import { TaskModel } from '../task';
 
@@ -360,6 +360,85 @@ describe('GoalModel', () => {
 
       const stalled = await GoalModel.listStalled(serverDB, { staleBefore: staleBefore() });
       expect(stalled.map(({ id }) => id)).not.toContain(goal.id);
+    });
+
+    describe('sweep backoff', () => {
+      const stalledGoal = async () => {
+        const goal = await goalModel.create({ subjectType: 'standalone', title: 'Stuck' });
+        await goalModel.updateStatus(goal.id, 'running');
+        await graphModel.createNode(goal.id, { kind: 'task', title: 'W1' });
+        return goal;
+      };
+      const listedAt = async (id: string, now: Date) =>
+        (await GoalModel.listStalled(serverDB, { now, staleBefore: staleBefore() })).some(
+          (goal) => goal.id === id,
+        );
+
+      it('skips an idle goal until its backoff runs out, doubling each time', async () => {
+        const goal = await stalledGoal();
+        const t0 = new Date('2026-12-10T00:00:00Z');
+
+        await goalModel.recordIdleSweep(goal.id, t0);
+        expect((await goalModel.findById(goal.id))?.config?.sweepBackoff?.misses).toBe(1);
+        expect(
+          await listedAt(goal.id, new Date(t0.getTime() + GOAL_SWEEP_BACKOFF_BASE_MS - 1000)),
+        ).toBe(false);
+        expect(await listedAt(goal.id, new Date(t0.getTime() + GOAL_SWEEP_BACKOFF_BASE_MS))).toBe(
+          true,
+        );
+
+        await goalModel.recordIdleSweep(goal.id, t0);
+        expect(
+          await listedAt(goal.id, new Date(t0.getTime() + 2 * GOAL_SWEEP_BACKOFF_BASE_MS - 1000)),
+        ).toBe(false);
+        expect(
+          await listedAt(goal.id, new Date(t0.getTime() + 2 * GOAL_SWEEP_BACKOFF_BASE_MS)),
+        ).toBe(true);
+      });
+
+      it('caps the wait so a stuck goal is still looked at a few times a day', async () => {
+        const goal = await stalledGoal();
+        const t0 = new Date('2026-12-10T00:00:00Z');
+        for (let i = 0; i < 40; i++) await goalModel.recordIdleSweep(goal.id, t0);
+
+        const backoff = (await goalModel.findById(goal.id))?.config?.sweepBackoff;
+        expect(backoff?.misses).toBe(40);
+        expect(new Date(backoff!.until).getTime()).toBe(t0.getTime() + GOAL_SWEEP_BACKOFF_MAX_MS);
+      });
+
+      it('keeps other config and updatedAt, and clears on demand', async () => {
+        const goal = await stalledGoal();
+        await goalModel.updatePauseReason(goal.id, 'user');
+        const before = await goalModel.findById(goal.id);
+
+        await goalModel.recordIdleSweep(goal.id);
+        const backedOff = await goalModel.findById(goal.id);
+        expect(backedOff?.config).toMatchObject({ pausedBy: 'user', sweepBackoff: { misses: 1 } });
+        expect(backedOff?.updatedAt).toEqual(before?.updatedAt);
+        expect(await listedAt(goal.id, new Date())).toBe(false);
+
+        await goalModel.clearSweepBackoff(goal.id);
+        const cleared = await goalModel.findById(goal.id);
+        expect(cleared?.config?.sweepBackoff).toBeUndefined();
+        expect(cleared?.config?.pausedBy).toBe('user');
+        expect(await listedAt(goal.id, new Date())).toBe(true);
+      });
+
+      it('drops the backoff when the owner edits the goal config', async () => {
+        const goal = await stalledGoal();
+        await goalModel.recordIdleSweep(goal.id);
+
+        await goalModel.update(goal.id, { config: { maxConcurrentTasks: 2 } });
+
+        expect((await goalModel.findById(goal.id))?.config?.sweepBackoff).toBeUndefined();
+      });
+
+      it('cannot back off another user goal', async () => {
+        const goal = await stalledGoal();
+        await new GoalModel(serverDB, otherUserId).recordIdleSweep(goal.id);
+
+        expect((await goalModel.findById(goal.id))?.config?.sweepBackoff).toBeUndefined();
+      });
     });
 
     it.each(['achieved', 'failed', 'canceled', 'paused'] as const)(
