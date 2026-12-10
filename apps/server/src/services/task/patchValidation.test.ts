@@ -362,3 +362,31 @@ describe('resolveTaskPatchInvariants project', () => {
     expect(taskModel.hasDependencyOutsideProject).toHaveBeenCalledWith('task-1', 'project-2');
   });
 });
+
+describe('resolveTaskPatchInvariants source app', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('keeps the stored source whatever the patched context sends', async () => {
+    const { context } = buildContext({ 'task-1': { context: { client: 'lobehub' } } });
+
+    const { data } = await resolveTaskPatchInvariants(context, {
+      data: { context: { client: 'lobot', note: 'kept' } },
+      id: 'task-1',
+    });
+
+    expect(data.context).toEqual({ client: 'lobehub', note: 'kept' });
+  });
+
+  it('drops a sent source when the task has none', async () => {
+    const { context } = buildContext();
+
+    const { data } = await resolveTaskPatchInvariants(context, {
+      data: { context: { client: 'lobot' } },
+      id: 'task-1',
+    });
+
+    expect(data.context).toEqual({});
+  });
+});

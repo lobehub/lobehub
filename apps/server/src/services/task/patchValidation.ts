@@ -213,6 +213,11 @@ export async function resolveTaskPatchInvariants<Data extends TaskPatchFields>(
       data.context?.origin,
     );
     if (origin !== undefined) data = { ...data, context: { ...data.context, origin } };
+    // The source app is server-recorded at creation and never taken from a request:
+    // keep the stored one whatever the patch sends.
+    const { client: _sentClient, ...sentContext } = data.context ?? {};
+    const storedClient = (resolved.context as TaskContext | null)?.client;
+    data = { ...data, context: { ...sentContext, ...(storedClient && { client: storedClient }) } };
   }
 
   // Collaborative edit lock: reject writes to a workspace task another member
