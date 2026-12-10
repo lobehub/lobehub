@@ -15,6 +15,7 @@ import {
   StatusCode,
 } from 'boxide';
 import WebSocket from 'ws';
+import { z } from 'zod';
 
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
@@ -331,11 +332,13 @@ export async function openExecRelayConnection(
     );
   }
 
-  const { clientToken, relayPath, sessionToken } = (await openRes.json()) as {
-    clientToken: string;
-    relayPath: string;
-    sessionToken: string;
-  };
+  const { clientToken, relayPath, sessionToken } = z
+    .object({
+      clientToken: z.string().min(1),
+      relayPath: z.string().min(1),
+      sessionToken: z.string().min(1),
+    })
+    .parse(await openRes.json());
 
   const wsUrl = toWebSocketRelayUrl(options.gatewayUrl, relayPath, 'client');
   const ws = await openWebSocket(wsUrl, clientToken, RELAY_CONNECT_TIMEOUT_MS);

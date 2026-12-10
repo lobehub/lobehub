@@ -1,6 +1,9 @@
+import net from 'node:net';
+
 import type { ExecSessionOpenMessage } from '@lobechat/device-gateway-client';
 import type { Command } from 'commander';
 import pc from 'picocolors';
+import { z } from 'zod';
 
 import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
@@ -23,6 +26,7 @@ import {
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
+import { runWithSignalAbort } from '../utils/signals';
 import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
@@ -62,35 +66,47 @@ const readStdin = async (): Promise<string> => {
   return Buffer.concat(chunks).toString('utf8');
 };
 
+const listenAddressSchema = z.object({
+  host: z
+    .string()
+    .min(1)
+    .refine((h) => net.isIP(h) !== 0 || /^[a-z0-9.-]+$/i.test(h)),
+  port: z.coerce.number().int().min(1).max(65535),
+});
+
 /**
- * Parses a `--listen <host:port>` value (e.g. `0.0.0.0:7788`, `:7788`, `[::]:7788`).
- * Returns `null` when the syntax or port number is invalid.
+ * Parses a `--listen <host:port>` value (e.g. `0.0.0.0:7788`, `:7788`, `[::]:7788`, `localhost:7788`).
+ * Returns `null` when the syntax, host, or port number is invalid.
  */
 export function parseListenAddress(raw: string): { host: string; port: number } | null {
-  const value = raw.trim();
-  if (!value) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
 
-  let host: string;
-  let portStr: string;
+  const authority = trimmed.startsWith(':') ? `0.0.0.0${trimmed}` : trimmed;
+  if (/[/\\?#@]/.test(authority)) return null;
 
-  if (value.startsWith('[')) {
-    const match = /^\[([^\]]+)\]:(\d+)$/.exec(value);
-    if (!match) return null;
-    host = match[1]!;
-    portStr = match[2]!;
-  } else {
-    const colonIdx = value.indexOf(':');
-    if (colonIdx === -1 || colonIdx !== value.lastIndexOf(':')) return null;
-    host = value.slice(0, colonIdx) || '0.0.0.0';
-    portStr = value.slice(colonIdx + 1);
-    if (!/^\d+$/.test(portStr)) return null;
+  let url: URL;
+  try {
+    url = new URL(`http://${authority}`);
+  } catch {
+    return null;
   }
 
-  if (/\s/.test(host)) return null;
-  const port = Number(portStr);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    return null;
+  }
 
-  return { host, port };
+  // `http:` elides default port 80 in `url.port`, so recover explicit `:80`.
+  const portStr = url.port || (authority.endsWith(':80') ? '80' : '');
+  if (!portStr) return null;
+
+  const host =
+    url.hostname.startsWith('[') && url.hostname.endsWith(']')
+      ? url.hostname.slice(1, -1)
+      : url.hostname;
+
+  const parsed = listenAddressSchema.safeParse({ host, port: portStr });
+  return parsed.success ? parsed.data : null;
 }
 
 export function registerDeviceCommand(program: Command) {
@@ -512,58 +528,53 @@ export function registerDeviceCommand(program: Command) {
           };
         }
 
-        if (options.stdio) {
-          // Keep stdout strictly for binary RBEP frames; route all logs to stderr.
-          const controller = new AbortController();
-          const shutdown = () => controller.abort();
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
-          try {
-            await runExecStdioBridge({
-              ...relaySource,
-              logger: {
-                error: (msg) => log.error(msg),
-                info: (msg) => console.error(msg),
-              },
-              signal: controller.signal,
-            });
-          } catch (err) {
-            log.error((err as Error).message);
-            process.exit(1);
-          } finally {
-            process.off('SIGINT', shutdown);
-            process.off('SIGTERM', shutdown);
+        await runWithSignalAbort(async (signal) => {
+          if (options.stdio) {
+            // Keep stdout strictly for binary RBEP frames; route all logs to stderr.
+            try {
+              await runExecStdioBridge({
+                ...relaySource,
+                logger: {
+                  error: (msg) => log.error(msg),
+                  info: (msg) => console.error(msg),
+                },
+                signal,
+              });
+            } catch (err) {
+              log.error((err as Error).message);
+              process.exit(1);
+            }
+            return;
           }
-          return;
-        }
 
-        const bridge = listenAddr
-          ? await createExecTcpBridge({
-              ...relaySource,
-              host: listenAddr.host,
-              logger: {
-                error: (msg) => log.error(msg),
-                info: (msg) => log.info(msg),
-              },
-              port: listenAddr.port,
-            })
-          : await createExecSocketBridge({
-              ...relaySource,
-              logger: {
-                error: (msg) => log.error(msg),
-                info: (msg) => log.info(msg),
-              },
-              socketPath: options.socket!,
-            });
+          const bridge = listenAddr
+            ? await createExecTcpBridge({
+                ...relaySource,
+                host: listenAddr.host,
+                logger: {
+                  error: (msg) => log.error(msg),
+                  info: (msg) => log.info(msg),
+                },
+                port: listenAddr.port,
+              })
+            : await createExecSocketBridge({
+                ...relaySource,
+                logger: {
+                  error: (msg) => log.error(msg),
+                  info: (msg) => log.info(msg),
+                },
+                socketPath: options.socket!,
+              });
 
-        await new Promise<void>((resolve) => {
-          const shutdown = () => {
-            process.off('SIGINT', shutdown);
-            process.off('SIGTERM', shutdown);
-            void bridge.close().finally(resolve);
-          };
-          process.on('SIGINT', shutdown);
-          process.on('SIGTERM', shutdown);
+          try {
+            if (!signal.aborted) {
+              await new Promise<void>((resolve) => {
+                signal.addEventListener('abort', () => resolve(), { once: true });
+              });
+            }
+          } finally {
+            await bridge.close();
+          }
         });
       },
     );

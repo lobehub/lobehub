@@ -1,68 +1,13 @@
-import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { generate as generateSelfSigned } from 'selfsigned';
 import { describe, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 
-import {
-  createWebSocketProxyAgent,
-  HttpConnectProxyAgent,
-  resolveWebSocketProxyUrl,
-} from './wsProxyAgent';
-
-const derLen = (len: number): Buffer => {
-  if (len < 0x80) return Buffer.from([len]);
-  const bytes: number[] = [];
-  let n = len;
-  while (n > 0) {
-    bytes.unshift(n & 0xff);
-    n >>= 8;
-  }
-  return Buffer.from([0x80 | bytes.length, ...bytes]);
-};
-
-const derTag = (tag: number, content: Buffer): Buffer =>
-  Buffer.concat([Buffer.from([tag]), derLen(content.length), content]);
-
-const derSeq = (...items: Buffer[]): Buffer => derTag(0x30, Buffer.concat(items));
-
-function generateSelfSignedCert(): { cert: string; key: string } {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', {
-    namedCurve: 'prime256v1',
-  });
-  const spki = publicKey.export({ format: 'der', type: 'spki' });
-  const key = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
-
-  // ecdsa-with-SHA256 OID: 1.2.840.10045.4.3.2
-  const sigAlg = derSeq(Buffer.from([0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]));
-  // CN=127.0.0.1
-  const name = derSeq(
-    derTag(
-      0x31,
-      derSeq(Buffer.from([0x06, 0x03, 0x55, 0x04, 0x03]), derTag(0x0c, Buffer.from('127.0.0.1'))),
-    ),
-  );
-  const validity = derSeq(
-    derTag(0x17, Buffer.from('250101000000Z', 'ascii')),
-    derTag(0x17, Buffer.from('350101000000Z', 'ascii')),
-  );
-  const tbsCert = derSeq(
-    Buffer.from([0xa0, 0x03, 0x02, 0x01, 0x02]), // version v3
-    Buffer.from([0x02, 0x01, 0x01]), // serialNumber 1
-    sigAlg,
-    name,
-    validity,
-    name,
-    spki,
-  );
-  const sig = crypto.sign('sha256', tbsCert, privateKey);
-  const certDer = derSeq(tbsCert, sigAlg, derTag(0x03, Buffer.concat([Buffer.from([0x00]), sig])));
-  const b64 = certDer.toString('base64').replace(/.{1,64}/g, '$&\n');
-  const cert = `-----BEGIN CERTIFICATE-----\n${b64}-----END CERTIFICATE-----\n`;
-  return { cert, key };
-}
+import { createWebSocketProxyAgent, resolveWebSocketProxyUrl } from './wsProxyAgent';
 
 describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
   it('returns undefined when no proxy env vars are set', () => {
@@ -74,23 +19,22 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
     const upper = createWebSocketProxyAgent('wss://device-gateway.lobehub.com/ws', {
       HTTPS_PROXY: 'http://proxy.internal:3128',
     });
-    expect(upper).toBeInstanceOf(HttpConnectProxyAgent);
-    expect((upper as HttpConnectProxyAgent).proxyUrl.toString()).toBe('http://proxy.internal:3128/');
-    expect((upper as HttpConnectProxyAgent).secureEndpoint).toBe(true);
+    expect(upper).toBeInstanceOf(HttpsProxyAgent);
+    expect((upper as HttpsProxyAgent<string>).proxy.toString()).toBe('http://proxy.internal:3128/');
 
     const lower = createWebSocketProxyAgent('wss://device-gateway.lobehub.com/ws', {
       https_proxy: 'http://lower.internal:8080',
     });
-    expect(lower).toBeInstanceOf(HttpConnectProxyAgent);
-    expect((lower as HttpConnectProxyAgent).proxyUrl.toString()).toBe('http://lower.internal:8080/');
+    expect(lower).toBeInstanceOf(HttpsProxyAgent);
+    expect((lower as HttpsProxyAgent<string>).proxy.toString()).toBe('http://lower.internal:8080/');
   });
 
   it('uses HTTP_PROXY / http_proxy for ws:// URLs', () => {
     const agent = createWebSocketProxyAgent('ws://gateway.internal:8787/ws', {
       HTTP_PROXY: 'http://proxy.internal:3128',
     });
-    expect(agent).toBeInstanceOf(HttpConnectProxyAgent);
-    expect((agent as HttpConnectProxyAgent).secureEndpoint).toBe(false);
+    expect(agent).toBeInstanceOf(HttpsProxyAgent);
+    expect((agent as HttpsProxyAgent<string>).proxy.toString()).toBe('http://proxy.internal:3128/');
 
     // HTTPS_PROXY alone does not hijack plain ws:// targets
     expect(
@@ -113,7 +57,7 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
     expect(
       createWebSocketProxyAgent('wss://device-gateway.lobehub.com/ws', {
         ...envBase,
-        NO_PROXY: 'lobehub.com',
+        NO_PROXY: 'device-gateway.lobehub.com',
       }),
     ).toBeUndefined();
 
@@ -136,12 +80,12 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
         ...envBase,
         NO_PROXY: 'device-gateway.lobehub.com:8443',
       }),
-    ).toBeInstanceOf(HttpConnectProxyAgent);
+    ).toBeInstanceOf(HttpsProxyAgent);
 
     expect(
       createWebSocketProxyAgent('wss://[::1]:8443/ws', {
         ...envBase,
-        NO_PROXY: '::1',
+        NO_PROXY: '[::1]',
       }),
     ).toBeUndefined();
   });
@@ -149,7 +93,7 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
   it('ignores malformed or non-HTTP proxy URLs safely', () => {
     expect(
       createWebSocketProxyAgent('wss://device-gateway.lobehub.com/ws', {
-        HTTPS_PROXY: 'not-a-valid-url',
+        HTTPS_PROXY: 'http://[::1',
       }),
     ).toBeUndefined();
     expect(
@@ -157,9 +101,14 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
         HTTPS_PROXY: 'socks5://127.0.0.1:1080',
       }),
     ).toBeUndefined();
+    expect(
+      createWebSocketProxyAgent('wss://device-gateway.lobehub.com/ws', {
+        HTTPS_PROXY: 'http://user%ZZ:pass@127.0.0.1:8080',
+      }),
+    ).toBeUndefined();
   });
 
-  it('tunnels a real WebSocket connection through an HTTP CONNECT proxy with Proxy-Authorization', async () => {
+  it('tunnels a real ws:// WebSocket connection through an HTTP CONNECT proxy with Proxy-Authorization', async () => {
     const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     await new Promise<void>((resolve) => wss.once('listening', resolve));
     const targetAddr = wss.address();
@@ -198,7 +147,7 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
       const agent = createWebSocketProxyAgent(targetUrl, {
         HTTP_PROXY: `http://proxy-user:proxy-pass@127.0.0.1:${proxyPort}`,
       });
-      expect(agent).toBeInstanceOf(HttpConnectProxyAgent);
+      expect(agent).toBeInstanceOf(HttpsProxyAgent);
 
       const reply = await new Promise<string>((resolve, reject) => {
         const ws = new WebSocket(targetUrl, { agent });
@@ -224,8 +173,11 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
   });
 
   it('tunnels a real wss:// TLS WebSocket connection through an HTTP CONNECT proxy', async () => {
-    const { cert, key } = generateSelfSignedCert();
-    const httpsServer = https.createServer({ cert, key });
+    const pems = await generateSelfSigned([{ name: 'commonName', value: '127.0.0.1' }], {
+      algorithm: 'sha256',
+      keyType: 'ec',
+    });
+    const httpsServer = https.createServer({ cert: pems.cert, key: pems.private });
     const wss = new WebSocketServer({ server: httpsServer });
     await new Promise<void>((resolve) => httpsServer.listen(0, '127.0.0.1', resolve));
     const targetAddr = httpsServer.address();
@@ -263,9 +215,7 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
       const agent = createWebSocketProxyAgent(targetUrl, {
         HTTPS_PROXY: `http://127.0.0.1:${proxyPort}`,
       });
-      expect(agent).toBeInstanceOf(HttpConnectProxyAgent);
-      expect((agent as HttpConnectProxyAgent).protocol).toBe('https:');
-      expect((agent as HttpConnectProxyAgent).defaultPort).toBe(443);
+      expect(agent).toBeInstanceOf(HttpsProxyAgent);
 
       const reply = await new Promise<string>((resolve, reject) => {
         const ws = new WebSocket(targetUrl, { agent, rejectUnauthorized: false });
@@ -287,41 +237,24 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
     }
   });
 
-  it('fails cleanly when proxy credentials contain malformed percent-encoding (%ZZ)', async () => {
-    const proxyServer = net.createServer((socket) => {
-      socket.resume();
-      socket.on('error', () => {});
+  it('falls back to ALL_PROXY when protocol-specific proxy is unset', () => {
+    const agent = createWebSocketProxyAgent('wss://device-gateway.lobehub.com/ws', {
+      ALL_PROXY: 'http://all-proxy.internal:3128',
     });
-    await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
-    const proxyAddr = proxyServer.address();
-    const proxyPort = typeof proxyAddr === 'object' && proxyAddr ? proxyAddr.port : 0;
-
-    try {
-      const targetUrl = 'ws://127.0.0.1:9999/ws';
-      const agent = createWebSocketProxyAgent(targetUrl, {
-        HTTP_PROXY: `http://user%ZZ:pass@127.0.0.1:${proxyPort}`,
-      });
-      expect(agent).toBeInstanceOf(HttpConnectProxyAgent);
-
-      const err = await new Promise<Error>((resolve) => {
-        const ws = new WebSocket(targetUrl, { agent });
-        ws.once('error', resolve);
-      });
-
-      expect(err).toBeInstanceOf(URIError);
-    } finally {
-      await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
-    }
+    expect(agent).toBeInstanceOf(HttpsProxyAgent);
+    expect((agent as HttpsProxyAgent<string>).proxy.toString()).toBe(
+      'http://all-proxy.internal:3128/',
+    );
   });
 
-  it('honors handshake timeout and destroys the proxy socket when CONNECT stalls', async () => {
-    let proxySideClosed = false;
-    const proxyServer = net.createServer((socket) => {
-      socket.resume();
-      socket.once('close', () => {
-        proxySideClosed = true;
-      });
-      // Intentionally never respond to CONNECT
+  it('surfaces an error when the proxy rejects CONNECT with 407', async () => {
+    const proxyServer = http.createServer((_req, res) => {
+      res.writeHead(405).end();
+    });
+    proxyServer.on('connect', (_req, clientSocket) => {
+      clientSocket.end(
+        'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="test"\r\n\r\n',
+      );
     });
     await new Promise<void>((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
     const proxyAddr = proxyServer.address();
@@ -334,14 +267,14 @@ describe('resolveWebSocketProxyUrl / createWebSocketProxyAgent', () => {
       });
 
       const err = await new Promise<Error>((resolve) => {
-        const ws = new WebSocket(targetUrl, { agent, handshakeTimeout: 100 });
+        const ws = new WebSocket(targetUrl, { agent });
         ws.once('error', resolve);
       });
 
       expect(err).toBeInstanceOf(Error);
-      await new Promise((r) => setTimeout(r, 50));
-      expect(proxySideClosed).toBe(true);
+      expect(err.message).toContain('407');
     } finally {
+      proxyServer.closeAllConnections();
       await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
     }
   });

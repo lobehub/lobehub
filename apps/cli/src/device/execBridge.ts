@@ -377,7 +377,7 @@ export async function createExecTcpBridge(options: ExecTcpBridgeOptions): Promis
   const addr = server.address();
   const boundHost = typeof addr === 'object' && addr ? addr.address : host;
   const boundPort = typeof addr === 'object' && addr ? addr.port : port;
-  const formattedHost = boundHost.includes(':') ? `[${boundHost}]` : boundHost;
+  const formattedHost = net.isIPv6(boundHost) ? `[${boundHost}]` : boundHost;
   const targetLabel = isDirectExecRelay(options) ? 'direct-relay' : `device=${options.deviceId}`;
   logger?.info(`Exec bridge listening on ${formattedHost}:${boundPort} -> ${targetLabel}`);
 

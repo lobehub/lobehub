@@ -32,10 +32,6 @@ export { GatewayHttpClient } from './http';
 export type { DeviceTunnelHostOptions } from './tunnel';
 export { DeviceTunnelHost } from './tunnel';
 export * from './types';
-export {
-  createWebSocketProxyAgent,
-  HttpConnectProxyAgent,
-  resolveWebSocketProxyUrl,
-} from './wsProxyAgent';
+export { createWebSocketProxyAgent, resolveWebSocketProxyUrl } from './wsProxyAgent';
 export type { TunnelUpstreamFactory, TunnelUpstreamSocket } from './wsTunnel';
 export type { DeviceMetricSample } from '@lobechat/types';

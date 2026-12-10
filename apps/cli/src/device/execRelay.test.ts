@@ -1,7 +1,6 @@
 import http from 'node:http';
 import net from 'node:net';
 
-import { HttpConnectProxyAgent } from '@lobechat/device-gateway-client';
 import { describe, expect, it, vi } from 'vitest';
 import { type WebSocket, WebSocketServer } from 'ws';
 
@@ -194,7 +193,7 @@ describe('execRelay end-to-end (client <-> relay <-> device)', () => {
       15_000,
       { HTTPS_PROXY: 'http://proxy.internal:3128' },
     );
-    expect(withProxy.agent).toBeInstanceOf(HttpConnectProxyAgent);
+    expect(withProxy.agent).toBeInstanceOf(http.Agent);
     expect(withProxy.headers).toEqual({ Authorization: 'Bearer client-tok' });
 
     const withoutProxy = buildExecRelayWebSocketOptions(

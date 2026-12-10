@@ -582,20 +582,70 @@ describe('device command', () => {
     it('parseListenAddress parses valid addresses and rejects invalid ones', () => {
       expect(parseListenAddress('0.0.0.0:7788')).toEqual({ host: '0.0.0.0', port: 7788 });
       expect(parseListenAddress(':7788')).toEqual({ host: '0.0.0.0', port: 7788 });
+      expect(parseListenAddress(':80')).toEqual({ host: '0.0.0.0', port: 80 });
       expect(parseListenAddress('[::]:7788')).toEqual({ host: '::', port: 7788 });
       expect(parseListenAddress('[::1]:8080')).toEqual({ host: '::1', port: 8080 });
+      expect(parseListenAddress('[::1]:80')).toEqual({ host: '::1', port: 80 });
+      expect(parseListenAddress('localhost:7788')).toEqual({ host: 'localhost', port: 7788 });
+      expect(parseListenAddress('localhost:80')).toEqual({ host: 'localhost', port: 80 });
       expect(parseListenAddress('127.0.0.1:1')).toEqual({ host: '127.0.0.1', port: 1 });
+      expect(parseListenAddress('127.0.0.1:80')).toEqual({ host: '127.0.0.1', port: 80 });
       expect(parseListenAddress('127.0.0.1:65535')).toEqual({ host: '127.0.0.1', port: 65535 });
 
       expect(parseListenAddress('')).toBeNull();
+      expect(parseListenAddress('   ')).toBeNull();
       expect(parseListenAddress('7788')).toBeNull();
+      expect(parseListenAddress('localhost')).toBeNull();
+      expect(parseListenAddress('127.0.0.1')).toBeNull();
+      expect(parseListenAddress('0.0.0.0:')).toBeNull();
       expect(parseListenAddress('0.0.0.0:0')).toBeNull();
       expect(parseListenAddress('0.0.0.0:65536')).toBeNull();
       expect(parseListenAddress('0.0.0.0:-1')).toBeNull();
       expect(parseListenAddress('0.0.0.0:abc')).toBeNull();
       expect(parseListenAddress(':::7788')).toBeNull();
       expect(parseListenAddress('[]:7788')).toBeNull();
+      expect(parseListenAddress('[::1]')).toBeNull();
       expect(parseListenAddress('bad host:7788')).toBeNull();
+      expect(parseListenAddress('127.0.0.1\n:7788')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:\t7788')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:7788/path')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:7788/')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:7788?foo=1')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:7788#frag')).toBeNull();
+      expect(parseListenAddress('user:pass@127.0.0.1:7788')).toBeNull();
+      expect(parseListenAddress('@127.0.0.1:7788')).toBeNull();
+      expect(parseListenAddress('http://127.0.0.1:7788')).toBeNull();
+    });
+
+    it('closes --socket bridge on SIGTERM and removes signal listeners', async () => {
+      process.env.LH_BRIDGE_RELAY_URL = 'wss://gateway.example.com/ws/exec/sess-sock?role=client';
+      process.env.LH_BRIDGE_CLIENT_TOKEN = 'client-tok-sock';
+      process.env.LH_BRIDGE_SESSION_TOKEN = '0102030405060708090a0b0c0d0e0f10';
+
+      const beforeInt = process.listenerCount('SIGINT');
+      const beforeTerm = process.listenerCount('SIGTERM');
+      const closeFn = vi.fn().mockResolvedValue(undefined);
+      mockCreateExecSocketBridge.mockImplementation(async (opts: { socketPath: string }) => {
+        setImmediate(() => process.emit('SIGTERM'));
+        return { close: closeFn, socketPath: opts.socketPath };
+      });
+
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'device',
+        'bridge',
+        '--socket',
+        '/tmp/lh-bridge.sock',
+      ]);
+
+      expect(mockCreateExecSocketBridge).toHaveBeenCalledWith(
+        expect.objectContaining({ socketPath: '/tmp/lh-bridge.sock' }),
+      );
+      expect(closeFn).toHaveBeenCalledTimes(1);
+      expect(process.listenerCount('SIGINT')).toBe(beforeInt);
+      expect(process.listenerCount('SIGTERM')).toBe(beforeTerm);
     });
 
     it('rejects partial pre-issued relay credentials', async () => {

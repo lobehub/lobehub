@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayClient } from './client';
-import { HttpConnectProxyAgent } from './wsProxyAgent';
+import { HttpsProxyAgent } from 'https-proxy-agent';
 
 // Flag to control mock WS behavior
 let mockWsShouldThrow = false;
@@ -1127,12 +1127,12 @@ describe('GatewayClient', () => {
       }
     });
 
-    it('attaches an HttpConnectProxyAgent when HTTPS_PROXY is set', () => {
+    it('attaches an HttpsProxyAgent when HTTPS_PROXY is set', () => {
       process.env.HTTPS_PROXY = 'http://proxy.internal:3128';
       client.connect();
 
       const opts = mockWsInstances.at(-1)?.options as { agent?: unknown } | undefined;
-      expect(opts?.agent).toBeInstanceOf(HttpConnectProxyAgent);
+      expect(opts?.agent).toBeInstanceOf(HttpsProxyAgent);
     });
 
     it('omits agent when HTTPS_PROXY is unset', () => {
