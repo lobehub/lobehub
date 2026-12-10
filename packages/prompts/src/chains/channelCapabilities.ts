@@ -44,6 +44,7 @@ export type ChannelCapabilityId =
   | 'requestConnector'
   | 'requestCredential'
   | 'askUser'
+  | 'reportProgress'
   | 'card'
   | 'fileUpload'
   | 'listThreads'
@@ -133,6 +134,14 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['askUser'],
     title: 'Ask your requester to choose',
   },
+  reportProgress: {
+    cli: '`lh channel post --progress -c "<one line>"` (add `--needs-action` when the person must act)',
+    group: 'conversation',
+    guide: ({ pick }) =>
+      `Your final answer is posted only when you finish, so on work that takes more than a few minutes keep the person able to follow it with short updates where you are answering: they appear right away, wake no one and answer nothing. Before a long run, say in one line what you will do and roughly how long it takes. The moment you need the person (a login, an approval, a 2FA prompt, a browser page to click), post it as needing action (${pick({ cli: '`--needs-action`', native: 'progress "action"; other updates are progress "update"' })}), which notifies them: what to do, the link, and when it expires, read from the tool's output, never guessed; do not wait in silence. Once they have acted, confirm in one line that you got it and are going on. When something they granted (an auth window, a token, a "skip 2FA for 5 minutes") will lapse before the work is done, say so before it does and ask them to renew, instead of failing halfway. At milestones (a phase done, every few of many items, about every five minutes on long runs) give one line: done of total, the current step, anything that failed. Say at once when you are blocked or the plan changes. One line each; skip them on short work, and do not repeat them in your final answer, which still carries the full result.`,
+    nativeLabel: 'postMessage with progress',
+    title: 'Report progress on long work',
+  },
   card: {
     cli: '`lh card guide` once for the component index (`--components Chart,Table` prints the full schemas), write the renderUI operations to card.json, then `lh card render --file card.json`',
     group: 'conversation',
@@ -213,7 +222,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     cliCommands: ['channel post'],
     group: 'elsewhere',
     guide: ({ pick, ref }) =>
-      `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one.${pick({ native: ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.' })} When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there.`,
+      `Post as yourself where you are not answering: the main timeline or another Thread of this Channel, or another Channel you are a member of. Use it when the person asks you to publish something elsewhere (a Thread run asked to post its summary on the main timeline, a report that belongs in a team Channel), or to say something to someone: find them with ${ref('listChannels')} by their name, then post in a Channel you share with them, or pass their userId to post in their direct conversation with you (opened for them when needed; they reply to you there). A message the requester asks you to send to a person goes to that person this way, not into a public Channel with an @-mention. When your owner asks, it reaches anyone they can message one-on-one, even someone who cannot use you yet: their reply then waits for your owner's approval (awaitingApproval in the result), so say so in your answer. \`@\` and a member's name in a Channel post mentions that member there, as in your answer: a person is notified and an Agent is woken to answer in that Channel, so this is how you hand work to an Agent in another Channel (a project's group Channel, say) where everyone sees it. Without an @mention it wakes no one.${pick({ native: ' A card you draw (lobe-a2ui renderUI) goes out with your answer, where you are answering; to put a card somewhere else, draw it first, then post: postMessage carries the cards you drew in this run and have not posted yet, and content may then be empty. A card it posted is not posted again, neither by a later postMessage nor with your final answer; name it in surfaceIds to post it again.' })} When your answer tells where you posted, write the result's \`reference\` (\`<#…>\`) there, e.g. "已同步到 <#chn_…>": it shows as a chip that opens that conversation, so use it instead of the url, a Markdown link or the bare title. Never use it for where you are answering: your final answer is posted there; a progress update there goes through ${ref('reportProgress')}.`,
     native: ['postMessage'],
     title: 'Post elsewhere as yourself',
   },

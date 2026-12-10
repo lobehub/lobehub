@@ -523,6 +523,16 @@ describe('channel instructions per runtime', () => {
     expect(CHANNEL_CLI_INSTRUCTIONS).not.toContain('postMessage');
   });
 
+  it('lets an external runtime post progress where it is answering on long work', () => {
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('lh channel post --progress');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('--needs-action');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('when it expires');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain(
+      'a progress update there goes through `lh channel post --progress',
+    );
+    expect(CHANNEL_CLI_INSTRUCTIONS).not.toContain('Only your final answer is published');
+  });
+
   it('leaves the CLI and builtin tool lists out of a native run, whose tools describe themselves', () => {
     expect(CHANNEL_INSTRUCTIONS).not.toContain('lh channel');
     expect(CHANNEL_INSTRUCTIONS).not.toContain('lobe-channel.');
