@@ -21,6 +21,7 @@ import {
   getVerificationEmailTemplate,
   getVerificationOTPEmailTemplate,
 } from '@/libs/better-auth/email-templates';
+import { createExistingUserSignUpNotifier } from '@/libs/better-auth/existing-user-sign-up';
 import { changeEmailUniqueness } from '@/libs/better-auth/plugins/change-email-uniqueness';
 import { deferredSessionRefresh } from '@/libs/better-auth/plugins/deferred-session-refresh';
 import { emailWhitelist } from '@/libs/better-auth/plugins/email-whitelist';
@@ -133,6 +134,8 @@ interface CustomBetterAuthOptions {
 export function defineConfig(customOptions: CustomBetterAuthOptions) {
   const cookieDomain = resolveCookieDomain(customOptions.cookieDomain);
 
+  const secondaryStorage = createSecondaryStorage();
+
   const options = {
     account: {
       accountLinking: {
@@ -153,6 +156,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       maxPasswordLength: 64,
       minPasswordLength: 8,
       requireEmailVerification: authEnv.AUTH_EMAIL_VERIFICATION,
+      onExistingUserSignUp: createExistingUserSignUpNotifier(secondaryStorage),
       revokeSessionsOnPasswordReset: true,
 
       // Compatible with bcrypt password hashes migrated from Clerk; after login, you can re-hash in the backend using BetterAuth's default scrypt.
@@ -231,7 +235,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       // Joined account/session queries need the complete relation schema.
       schema,
     }),
-    secondaryStorage: createSecondaryStorage(),
+    secondaryStorage,
     /**
      * Run user bootstrap for every newly created account (email, magic link, OAuth/social, etc.).
      * Using Better Auth database hooks ensures we catch social flows that bypass /sign-up/* routes.
