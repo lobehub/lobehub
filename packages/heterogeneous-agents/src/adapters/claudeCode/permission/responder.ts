@@ -47,6 +47,7 @@ export const UNATTENDED_PERMISSION_DENIAL_NOTE =
 /** Plan approvals that would widen what Claude Code may do without asking. */
 const WIDENING_PLAN_APPROVALS = new Set<string>([
   CLAUDE_CODE_PERMISSION_OPTION.approveAcceptEdits,
+  CLAUDE_CODE_PERMISSION_OPTION.approveAuto,
   CLAUDE_CODE_PERMISSION_OPTION.approveBypass,
 ]);
 

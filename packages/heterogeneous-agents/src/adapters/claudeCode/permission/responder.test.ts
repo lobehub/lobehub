@@ -161,6 +161,24 @@ describe('denyToolPermissions', () => {
       updatedPermissions: [{ destination: 'session', mode: 'default', type: 'setMode' }],
     });
   });
+
+  it('reads an "auto mode" answer as "ask before each edit" too', async () => {
+    const { bridge, live, written } = setup({ unattended: true });
+    live.observe(
+      line({
+        ...canUseTool,
+        request: { ...canUseTool.request, input: { plan: 'Clean up' }, tool_name: 'ExitPlanMode' },
+      }),
+    );
+    await flush();
+
+    bridge.resolve('cc-permission-req-7', { result: { q: 'approve_auto' } });
+    await flush();
+    expect(written.at(-1).response.response).toMatchObject({
+      behavior: 'allow',
+      updatedPermissions: [{ destination: 'session', mode: 'default', type: 'setMode' }],
+    });
+  });
 });
 
 describe('buildSetPermissionModeRequest', () => {

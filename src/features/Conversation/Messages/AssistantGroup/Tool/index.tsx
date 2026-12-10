@@ -63,7 +63,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   // output shape varies by target refine it — CC `Read` expands once the result
   // turns out to be an image, and stays collapsed for source text.
   const renderDisplayControl = useToolStore(
-    toolSelectors.getRenderDisplayControl(identifier, apiName, result?.state),
+    toolSelectors.getRenderDisplayControl(identifier, apiName, result?.state, requestArgs),
   );
   // MCP Apps results open by default so their interactive view is visible
   const isMcpApp = useServerConfigStore(
