@@ -151,6 +151,13 @@ export const createAuthRrConfig = ({ appRoot, repoRoot, resolvePlugins }: AuthRr
     environments: {
       client: { build: sharedRendererClientBuild, define },
       ssr: {
+        // Bundling every dependency (below) also bundles the tRPC client's lazy
+        // imports, down to Node-only packages (file-type, @google/genai,
+        // @smithy) whose named `node:stream` imports viteNodeModuleStub cannot
+        // satisfy. They never run while rendering a sign-in page, so a missing
+        // export becomes `undefined` instead of failing the build — which is
+        // what the cloud overlay build (lobehub-cloud's Deploy Auth) hits.
+        build: { rolldownOptions: { shimMissingExports: true } },
         define: prerenderDefine,
         // The prerender pass runs the built server bundle through plain Node,
         // which rejects the extensionless directory imports some published `es/`
