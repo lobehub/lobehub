@@ -42,4 +42,16 @@ describe('decideWhatsNew', () => {
       }),
     ).toEqual({ markSeen: ['a', 'b'], show: [] });
   });
+
+  it('shows items marked includeNewUsers to newcomers while silently acknowledging others', () => {
+    expect(
+      decideWhatsNew({
+        hasConversation: false,
+        includeNewUsers: { b: true, c: true },
+        ready: true,
+        relevant: { a: true, b: true, c: false },
+        seen: [],
+      }),
+    ).toEqual({ markSeen: ['a', 'c'], show: ['b'] });
+  });
 });
