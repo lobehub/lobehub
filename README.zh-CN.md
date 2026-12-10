@@ -40,7 +40,7 @@
 [![][github-hello-shield]][github-hello-url]
 
 <a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/>
-<sup>模型中转服务由 LobeBase 提供</sup>
+<sup>模型能力由 LobeBase 驱动</sup>
 
 </div>
 
