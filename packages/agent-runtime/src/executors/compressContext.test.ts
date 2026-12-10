@@ -750,9 +750,12 @@ describe('compressContext executor', () => {
 
       // a2..t3 (~12k) fit in 15k; a1 would exceed it. The latest user stays out.
       expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 't1']);
+<<<<<<< HEAD
       expect(compressionBuildPrompt).toHaveBeenCalledWith(
         expect.objectContaining({ hasKeptRecentHistory: true }),
       );
+=======
+>>>>>>> origin/main
       expect(output.newState.messages.map((message: any) => message.id)).toEqual([
         'u1',
         'group-123',

@@ -4,10 +4,16 @@ import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import DensityMotion from './motions/DensityMotion';
+<<<<<<< HEAD
 import type { WhatsNewSlug } from './slugs';
 import type { WhatsNewItem } from './types';
 
 const compactDensityDefault: WhatsNewItem<WhatsNewSlug> = {
+=======
+import type { WhatsNewItem } from './types';
+
+const compactDensityDefault: WhatsNewItem = {
+>>>>>>> origin/main
   isRelevant: (state) => state.settings.general?.interfaceDensity === undefined,
   Motion: DensityMotion,
   slug: 'compact-density-default',
@@ -31,4 +37,8 @@ const compactDensityDefault: WhatsNewItem<WhatsNewSlug> = {
   },
 };
 
+<<<<<<< HEAD
 export const WHATS_NEW_ITEMS: WhatsNewItem<WhatsNewSlug>[] = [compactDensityDefault];
+=======
+export const WHATS_NEW_ITEMS: WhatsNewItem[] = [compactDensityDefault];
+>>>>>>> origin/main

@@ -444,6 +444,7 @@ export const callLlm =
         // Retain the created/seeded assistant placeholder so the post-compression
         // `call_llm` turn reuses it instead of orphaning an empty row.
         newState.pendingAssistantMessageId = assistantMessage.id;
+<<<<<<< HEAD
         const cache = resolveCompressionCacheSignal({
           messages: llmPayload.messages,
           model,
@@ -454,12 +455,15 @@ export const callLlm =
         // it, so it needs the payload. A cold one never does — skip carrying the
         // tool list through the serialized step context.
         const { messages: _messages, ...prefixPayload } = llmPayload;
+=======
+>>>>>>> origin/main
 
         return {
           events: [],
           newState,
           nextContext: {
             payload: {
+<<<<<<< HEAD
               cache,
               currentTokenCount: compressionCheck.currentTokenCount,
               existingSummary: llmPayload.compressionBudget.existingSummary,
@@ -472,6 +476,11 @@ export const callLlm =
                   provider,
                 },
               }),
+=======
+              currentTokenCount: compressionCheck.currentTokenCount,
+              existingSummary: llmPayload.compressionBudget.existingSummary,
+              messages: llmPayload.messages,
+>>>>>>> origin/main
             } satisfies GeneralAgentCompressionRequiredPayload,
             phase: 'compression_required',
             session: {

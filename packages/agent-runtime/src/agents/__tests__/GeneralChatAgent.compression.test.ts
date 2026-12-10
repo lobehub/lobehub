@@ -184,11 +184,16 @@ describe('Post-Context-Engine compression flow', () => {
 
     // 3. Agent converts compression_required into compress_context
     const compressInstruction = await agent.runner(execResult.nextContext!, execResult.newState);
+<<<<<<< HEAD
     // The fixture's assistant turn carries no timestamp, so the cache counts as
     // cold and the interrupted request is not carried along.
     expect(compressInstruction).toEqual({
       payload: {
         cache: { ttlMs: 300_000, warm: false },
+=======
+    expect(compressInstruction).toEqual({
+      payload: {
+>>>>>>> origin/main
         currentTokenCount: 105_000,
         existingSummary: undefined,
         keepRecentTokens: 8_000,
@@ -261,6 +266,7 @@ describe('Post-Context-Engine compression flow', () => {
     expect(compressInstruction.payload).not.toHaveProperty('keepRecentTokens');
   });
 
+<<<<<<< HEAD
   it('carries the interrupted request to compress_context while the prompt cache is warm', async () => {
     const agent = new GeneralChatAgent({
       agentConfig: { maxSteps: 100 },
@@ -347,6 +353,8 @@ describe('Post-Context-Engine compression flow', () => {
     expect(compressInstruction.payload.prefix).toBeUndefined();
   });
 
+=======
+>>>>>>> origin/main
   it('dispatches directly to LLM without compressing when CE trimming brings oversized raw history under threshold', async () => {
     const agent = new GeneralChatAgent({
       agentConfig: { maxSteps: 100 },

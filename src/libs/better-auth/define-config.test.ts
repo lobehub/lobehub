@@ -197,6 +197,7 @@ describe('defineConfig', () => {
     );
   });
 
+<<<<<<< HEAD
   it('should notify the owner when someone signs up with their email', async () => {
     const { defineConfig } = await import('./define-config');
 
@@ -207,6 +208,8 @@ describe('defineConfig', () => {
     expect(options.emailAndPassword.onExistingUserSignUp).toEqual(expect.any(Function));
   });
 
+=======
+>>>>>>> origin/main
   it('should send the verification email when an unverified user signs in', async () => {
     const { defineConfig } = await import('./define-config');
 

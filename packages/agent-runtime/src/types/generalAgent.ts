@@ -6,11 +6,15 @@ import {
   type RuntimeAdditionalContextFragment,
 } from '@lobechat/types';
 
+<<<<<<< HEAD
 import type {
   CompressionBudget,
   CompressionCacheSignal,
   CompressionPrefixSource,
 } from './instruction';
+=======
+import type { CompressionBudget } from './instruction';
+>>>>>>> origin/main
 import type { AgentState } from './state';
 
 export interface GeneralAgentCallLLMInstructionPayload {
@@ -149,6 +153,7 @@ export interface GeneralAgentConfig {
  * assembled context-engine payload exceeds the compression threshold.
  */
 export interface GeneralAgentCompressionRequiredPayload {
+<<<<<<< HEAD
   /** Prompt-cache warmth when the compression was triggered; picks the summarization path. */
   cache?: CompressionCacheSignal;
   currentTokenCount: number;
@@ -156,6 +161,11 @@ export interface GeneralAgentCompressionRequiredPayload {
   messages: any[];
   /** The interrupted request, present only while the cache is warm. */
   prefix?: CompressionPrefixSource;
+=======
+  currentTokenCount: number;
+  existingSummary?: string;
+  messages: any[];
+>>>>>>> origin/main
 }
 
 /**

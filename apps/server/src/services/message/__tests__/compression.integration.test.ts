@@ -511,6 +511,7 @@ it('places the summary before the newer rows a compaction keeps verbatim', async
     'tail-a2',
   ]);
 });
+<<<<<<< HEAD
 
 it('records the files the summarized tool calls used and merges them into the next summary', async () => {
   const at = (second: number) => new Date(`2026-01-01T00:00:${String(second).padStart(2, '0')}Z`);
@@ -576,3 +577,5 @@ it('records the files the summarized tool calls used and merges them into the ne
     readFiles: ['/repo/a.ts'],
   });
 });
+=======
+>>>>>>> origin/main

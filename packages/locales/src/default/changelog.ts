@@ -20,6 +20,9 @@ export default {
   'whatsNew.eyebrow': "What's new",
   'whatsNew.eyebrowStep': "What's new · {{current}} / {{total}}",
   'whatsNew.next': 'Next',
+<<<<<<< HEAD
   'whatsNew.prev': 'Back',
+=======
+>>>>>>> origin/main
   'whatsNew.skip': 'Skip',
 };

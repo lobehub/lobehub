@@ -4,7 +4,10 @@ import {
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
   lobeHubIdentityPrompt,
+<<<<<<< HEAD
   persistentTerminalPrompt,
+=======
+>>>>>>> origin/main
   remoteViewerFilePrompt,
   shareVisitorContextPrompt,
 } from './lobeHubSystemPrompt';
@@ -14,12 +17,20 @@ describe('buildHeterogeneousSystemPrompt', () => {
     expect(
       buildHeterogeneousSystemPrompt('claude-code', { systemRole: '  Answer in Chinese.\n' }),
     ).toBe(
+<<<<<<< HEAD
       `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}\n\nAnswer in Chinese.`,
+=======
+      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\nAnswer in Chinese.`,
+>>>>>>> origin/main
     );
   });
 
   it('keeps the identity line and file rule for an agent without a core instruction', () => {
+<<<<<<< HEAD
     const base = `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}`;
+=======
+    const base = `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}`;
+>>>>>>> origin/main
     expect(buildHeterogeneousSystemPrompt('claude-code')).toBe(base);
     expect(buildHeterogeneousSystemPrompt('claude-code', { systemRole: '   ' })).toBe(base);
   });
@@ -44,6 +55,7 @@ describe('buildHeterogeneousSystemPrompt', () => {
     expect(computerUsePrompt).toContain('open that file');
   });
 
+<<<<<<< HEAD
   it('tells every run to drive interactive and long-running programs through lh term', () => {
     expect(buildHeterogeneousSystemPrompt('claude-code')).toContain(persistentTerminalPrompt);
     for (const command of [
@@ -62,6 +74,8 @@ describe('buildHeterogeneousSystemPrompt', () => {
     expect(persistentTerminalPrompt).toContain('never ask them to paste a secret into the chat');
   });
 
+=======
+>>>>>>> origin/main
   it('sends nothing to an agent that runs on its own system prompt alone', () => {
     expect(buildHeterogeneousSystemPrompt('codex', { systemRole: 'Answer.' })).toBeUndefined();
   });

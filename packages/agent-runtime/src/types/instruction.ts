@@ -130,6 +130,7 @@ export interface CompressionBudget {
   thresholdRatio?: number;
 }
 
+<<<<<<< HEAD
 /**
  * Whether the provider still caches the conversation prefix when a compression
  * is triggered (see `resolveCompressionCacheSignal`).
@@ -166,6 +167,8 @@ export interface CompressionPrefixSource {
  */
 export type CompressionStrategy = 'cold_cheap_model' | 'cold_main_model' | 'warm_prefix';
 
+=======
+>>>>>>> origin/main
 export interface CallLLMPayload {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   allowedToolNames?: string[];

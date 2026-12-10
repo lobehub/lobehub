@@ -19,6 +19,7 @@ import type {
   InstructionExecutor,
 } from '../types';
 import { findCompressionCutIndex } from '../utils/compressionCutPoint';
+<<<<<<< HEAD
 
 type CompressContextPayload = Extract<AgentInstruction, { type: 'compress_context' }>['payload'];
 
@@ -26,6 +27,8 @@ interface SummaryAttempt extends CompressionModelConfig {
   run: (handlers: LLMStreamHandlers) => Promise<LLMStreamResult>;
   strategy: CompressionStrategy;
 }
+=======
+>>>>>>> origin/main
 
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error && error.message) return error.message;
@@ -320,7 +323,10 @@ export const compressContext =
       );
       const cutIndex = findCompressionCutIndex(rows, keepRecentTokens);
       const keptTailIds = new Set(rows.slice(cutIndex).map((message) => message.id));
+<<<<<<< HEAD
       const keptTailStart = rows[cutIndex];
+=======
+>>>>>>> origin/main
       const messageIds = rows
         .slice(0, cutIndex)
         .filter((message) => !preservedMessageIds.has(message.id))

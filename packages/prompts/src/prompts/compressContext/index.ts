@@ -77,7 +77,14 @@ const updateInstruction = `The earlier history was already compressed into the s
 - Remove decisions, plans and facts the new history reverses or makes obsolete, instead of keeping both versions.
 - Shorten old Done items that no longer affect the remaining work, but keep their outcomes.`;
 
+<<<<<<< HEAD
 const keptRecentHistoryInstruction = `The most recent messages of the conversation are not included above; they stay word for word right after the snapshot. Write the snapshot up to where the history above ends, so that it leads into them; do not guess at what they contain.`;
+=======
+- The summary will be injected into a new conversation as context
+- Recipient should be able to continue the conversation seamlessly
+- Prioritize information that affects future responses
+- \`<tool_call>\` records a tool the assistant invoked and its arguments; \`<tool_result>\` is that tool's output. Long arguments and results are truncated, so summarize what was done and found without inventing the omitted parts`;
+>>>>>>> origin/main
 
 /**
  * The instruction that follows the history in the user message. Kept separate
@@ -95,6 +102,7 @@ export const buildCompressContextUserPrompt = ({
     .filter(Boolean)
     .join('\n\n');
 
+<<<<<<< HEAD
 export * from './history';
 
 /**
@@ -175,3 +183,8 @@ The latest user message will be repeated verbatim after your snapshot, so record
     : ''
 }${keptTailNote({ keptRecentMessageCount, keptTailStart })}
 Output only the snapshot, in the format and language the instructions specify.`;
+=======
+Output ONLY the structured summary following the format specified. No additional commentary or meta-discussion.`;
+
+export * from './history';
+>>>>>>> origin/main

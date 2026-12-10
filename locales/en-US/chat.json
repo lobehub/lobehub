@@ -2163,6 +2163,10 @@
   "minimap.previousMessage": "Previous message",
   "minimap.senderAssistant": "Agent",
   "minimap.senderUser": "You",
+<<<<<<< HEAD
+=======
+  "modelSelector.model": "Model",
+>>>>>>> origin/main
   "newAgent": "Create agent",
   "newAmpAgent": "Add Amp",
   "newAntigravityAgent": "Add Antigravity",

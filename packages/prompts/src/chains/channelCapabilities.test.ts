@@ -60,6 +60,7 @@ describe('channel capabilities', () => {
     }
   });
 
+<<<<<<< HEAD
   describe('restricted to some APIs', () => {
     const visitorApis = ['listChannels', 'postMessage', 'readMessage', 'readMessages'];
     const visitorGuide = buildChannelToolGuide('native', { allowedNativeApis: visitorApis });
@@ -97,6 +98,8 @@ describe('channel capabilities', () => {
     });
   });
 
+=======
+>>>>>>> origin/main
   it('names other capabilities the way each runtime calls them', () => {
     expect(nativeGuide).toContain('find them with listChannels by their name');
     expect(cliGuide).toContain('find them with `lh channel list` by their name');

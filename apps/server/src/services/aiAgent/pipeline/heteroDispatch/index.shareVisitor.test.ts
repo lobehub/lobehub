@@ -1,7 +1,10 @@
 import {
   computerUsePrompt,
   lobeHubIdentityPrompt,
+<<<<<<< HEAD
   persistentTerminalPrompt,
+=======
+>>>>>>> origin/main
   remoteViewerFilePrompt,
   shareVisitorContextPrompt,
 } from '@lobechat/heterogeneous-agents';
@@ -211,7 +214,11 @@ describe('dispatchHeteroAgent — share visitor run', () => {
     const [visitorRun] = mocks.dispatchAgentRun.mock.calls.at(-1)!;
     expect(visitorRun.systemContext.startsWith(shareVisitorContextPrompt)).toBe(true);
     expect(visitorRun.systemPrompt).toBe(
+<<<<<<< HEAD
       `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}`,
+=======
+      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}`,
+>>>>>>> origin/main
     );
     // Nobody may approve actions on the owner's machine for the visitor.
     expect(visitorRun.denyToolPermissions).toBe(true);

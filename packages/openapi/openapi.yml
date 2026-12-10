@@ -3705,6 +3705,7 @@ components:
           additionalProperties: {}
           description: Supervisor topic and incident ledger; read it typed from `GET
             /goals/{id}/supervision`.
+<<<<<<< HEAD
         sweepBackoff:
           type: object
           propertyNames:
@@ -3712,6 +3713,8 @@ components:
           additionalProperties: {}
           description: "Coordinator-owned: how long the stalled-goal sweep leaves an idle
             goal alone."
+=======
+>>>>>>> origin/main
         taskAgentId:
           type: string
         taskModel:

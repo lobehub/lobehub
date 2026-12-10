@@ -1268,12 +1268,15 @@ export type GoalConfig = {
     supervisorState?: {
         [key: string]: unknown;
     };
+<<<<<<< HEAD
     /**
      * Coordinator-owned: how long the stalled-goal sweep leaves an idle goal alone.
      */
     sweepBackoff?: {
         [key: string]: unknown;
     };
+=======
+>>>>>>> origin/main
     taskAgentId?: string;
     taskModel?: string;
     taskProvider?: string;

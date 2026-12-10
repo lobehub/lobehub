@@ -1047,7 +1047,11 @@ export class GeneralChatAgent implements Agent {
 
         return {
           payload: {
+<<<<<<< HEAD
             ...compressionRequiredPayload,
+=======
+            currentTokenCount: compressionRequiredPayload.currentTokenCount,
+>>>>>>> origin/main
             existingSummary:
               compressionRequiredPayload.existingSummary ??
               findExistingSummary(compressionRequiredPayload.messages),

@@ -42,6 +42,7 @@ describe('decideWhatsNew', () => {
       }),
     ).toEqual({ markSeen: ['a', 'b'], show: [] });
   });
+<<<<<<< HEAD
 
   it('shows items marked includeNewUsers to newcomers while silently acknowledging others', () => {
     expect(
@@ -54,4 +55,6 @@ describe('decideWhatsNew', () => {
       }),
     ).toEqual({ markSeen: ['a', 'c'], show: ['b'] });
   });
+=======
+>>>>>>> origin/main
 });

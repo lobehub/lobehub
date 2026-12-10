@@ -51,8 +51,13 @@ export const MAIN_SIDEBAR_EXCLUDE_TRIGGERS: string[] = [
  *
  * `channel` is the exception: Channel run topics are not rows of the agent's
  * topic list (they may be other members' runs, read through their own query),
+<<<<<<< HEAD
  * so picking it appends `# channel` groups after the list instead of widening
  * the list's own query.
+=======
+ * so picking it adds a separate "Channel conversations" section instead of
+ * widening the list.
+>>>>>>> origin/main
  */
 export type SidebarTopicSource = 'chat' | 'channel' | 'bot' | 'webhook' | 'api' | 'task' | 'eval';
 

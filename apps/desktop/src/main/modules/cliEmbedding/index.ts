@@ -6,6 +6,7 @@ export {
   LOBEHUB_COMPUTER_USE_ENV,
   withEmbeddedCliEnv,
 } from './embeddedCliEnv';
+<<<<<<< HEAD
 export {
   generateCliWrapper,
   getCliWrapperDir,
@@ -13,3 +14,6 @@ export {
   resolveAppPtyModule,
   resolveCliScript,
 } from './generateCliWrapper';
+=======
+export { generateCliWrapper, getCliWrapperDir, resolveCliScript } from './generateCliWrapper';
+>>>>>>> origin/main

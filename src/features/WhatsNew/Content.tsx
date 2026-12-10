@@ -12,6 +12,7 @@ import MotionHero from './MotionHero';
 import type { WhatsNewItem, WhatsNewToggle } from './types';
 
 const styles = stylex.create({
+<<<<<<< HEAD
   action: {
     marginBlockStart: densityTokens['--lobe-density-space-xl'],
     marginInline: densityTokens['--lobe-density-space2xl'],
@@ -20,6 +21,8 @@ const styles = stylex.create({
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
   },
+=======
+>>>>>>> origin/main
   body: {
     display: 'flex',
     flexDirection: 'column',
@@ -34,6 +37,7 @@ const styles = stylex.create({
     color: cssVar.colorTextSecondary,
   },
   dot: {
+<<<<<<< HEAD
     cursor: 'pointer',
     appearance: 'none',
     inlineSize: '6px',
@@ -42,6 +46,10 @@ const styles = stylex.create({
     borderWidth: 0,
     borderStyle: 'none',
     borderColor: 'transparent',
+=======
+    inlineSize: '6px',
+    blockSize: '6px',
+>>>>>>> origin/main
     borderRadius: '3px',
     backgroundColor: cssVar.colorFillSecondary,
     transitionProperty: 'inline-size',
@@ -102,12 +110,19 @@ interface StepLayoutProps {
 
 const StepLayout = memo<StepLayoutProps>(({ eyebrow, follow, item, toggle }) => {
   const copy = item.useCopy();
+<<<<<<< HEAD
   const { Action, Hero, Motion } = item;
+=======
+>>>>>>> origin/main
 
   return (
     <>
       <div {...stylex.props(styles.hero)}>
+<<<<<<< HEAD
         {Hero ? <Hero /> : Motion ? <MotionHero Motion={Motion} follow={follow} /> : null}
+=======
+        <MotionHero Motion={item.Motion} follow={follow} />
+>>>>>>> origin/main
       </div>
       <div {...stylex.props(styles.body)}>
         <Text fontSize={12} type={'secondary'}>
@@ -116,11 +131,14 @@ const StepLayout = memo<StepLayoutProps>(({ eyebrow, follow, item, toggle }) => 
         <h2 {...stylex.props(styles.title)}>{copy.title}</h2>
         <p {...stylex.props(styles.description)}>{copy.description}</p>
       </div>
+<<<<<<< HEAD
       {Action && (
         <div {...stylex.props(styles.action)}>
           <Action />
         </div>
       )}
+=======
+>>>>>>> origin/main
       {toggle && (
         <label {...stylex.props(styles.setting)}>
           <div {...stylex.props(styles.settingText)}>
@@ -187,6 +205,7 @@ const WhatsNewContent = memo<{ items: WhatsNewItem[] }>(({ items }) => {
         <Flexbox horizontal gap={6}>
           {multiple &&
             items.map(({ slug }, dotIndex) => (
+<<<<<<< HEAD
               <button
                 {...stylex.props(styles.dot, dotIndex === index && styles.dotActive)}
                 key={slug}
@@ -196,15 +215,24 @@ const WhatsNewContent = memo<{ items: WhatsNewItem[] }>(({ items }) => {
                   total: items.length,
                 })}
                 onClick={() => setIndex(dotIndex)}
+=======
+              <span
+                {...stylex.props(styles.dot, dotIndex === index && styles.dotActive)}
+                key={slug}
+>>>>>>> origin/main
               />
             ))}
         </Flexbox>
         <Flexbox horizontal gap={8}>
+<<<<<<< HEAD
           {index > 0 ? (
             <Button onClick={() => setIndex(index - 1)}>{t('whatsNew.prev')}</Button>
           ) : (
             !last && <Button onClick={() => close()}>{t('whatsNew.skip')}</Button>
           )}
+=======
+          {!last && <Button onClick={() => close()}>{t('whatsNew.skip')}</Button>}
+>>>>>>> origin/main
           <Button variant={'primary'} onClick={() => (last ? close() : setIndex(index + 1))}>
             {last ? t('whatsNew.done') : t('whatsNew.next')}
           </Button>

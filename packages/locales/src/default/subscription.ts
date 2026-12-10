@@ -50,6 +50,7 @@ export default {
     'Pay the outstanding invoice or cancel this subscription before changing plans.',
   'billingRecovery.title': 'Renewal payment failed',
   'bonusCampaign.badge': '{{name}} · Buy {{paid}} Get {{bonus}} Free',
+<<<<<<< HEAD
   'bonusCampaign.checkoutDescription': '{{name}}: {{paid}} paid months + {{bonus}} free months',
   'bonusCampaign.checkoutEnds':
     '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan runs until {{date}}.',
@@ -57,6 +58,8 @@ export default {
     '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan renews on {{date}}.',
   'bonusCampaign.checkoutUpsell':
     '{{name}}: switch to yearly billing to get {{bonus}} free months, {{total}} months of membership in total.',
+=======
+>>>>>>> origin/main
   'bonusCampaign.claim': 'Claim {{months}} Free Months',
   'bonusCampaign.countdown.days': 'Days',
   'bonusCampaign.countdown.hours': 'Hrs',

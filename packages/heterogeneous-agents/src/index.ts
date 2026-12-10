@@ -111,7 +111,10 @@ export {
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
   lobeHubIdentityPrompt,
+<<<<<<< HEAD
   persistentTerminalPrompt,
+=======
+>>>>>>> origin/main
   remoteViewerFilePrompt,
   shareVisitorContextPrompt,
 } from './lobeHubSystemPrompt';
