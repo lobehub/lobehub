@@ -55,6 +55,8 @@ export default {
     '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan runs until {{date}}.',
   'bonusCampaign.checkoutRenews':
     '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan renews on {{date}}.',
+  'bonusCampaign.checkoutUpsell':
+    '{{name}}: switch to yearly billing to get {{bonus}} free months, {{total}} months of membership in total. A promotion code cancels the bonus.',
   'bonusCampaign.claim': 'Claim {{months}} Free Months',
   'bonusCampaign.countdown.days': 'Days',
   'bonusCampaign.countdown.hours': 'Hrs',
