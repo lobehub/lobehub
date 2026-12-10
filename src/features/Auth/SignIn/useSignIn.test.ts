@@ -27,6 +27,25 @@ const mockLocalStorage = vi.hoisted(() => {
   };
 });
 
+// Resolve `authError:` keys against the real English copy so tests can tell a translated
+// error code apart from the raw server message; other keys pass through as in tests/setup.ts.
+vi.mock('react-i18next', async (importOriginal) => {
+  const { default: authError } = await import('@/locales/default/authError');
+  return {
+    ...(await importOriginal<object>()),
+    useTranslation: () => ({
+      i18n: { changeLanguage: vi.fn(), language: 'en-US' },
+      t: (key: string, options?: { defaultValue?: string }) => {
+        if (key.startsWith('authError:')) {
+          const copy = (authError as Record<string, string>)[key.slice('authError:'.length)];
+          return copy ?? options?.defaultValue ?? key;
+        }
+        return typeof options?.defaultValue === 'string' ? options.defaultValue : key;
+      },
+    }),
+  };
+});
+
 vi.mock('react-router', () => ({
   useNavigate: () => mockNavigate,
   useSearchParams: () => [{ get: mockSearchParamsGet }],
@@ -293,9 +312,13 @@ describe('useSignIn', () => {
       },
     );
 
-    it('should surface sign in failure as an inline password error', async () => {
+    it('should translate a wrong password by error code instead of the English server message', async () => {
       mockSignInEmail.mockResolvedValue({
-        error: { message: 'Invalid credentials', status: 401 },
+        error: {
+          code: 'INVALID_EMAIL_OR_PASSWORD',
+          message: 'Invalid email or password',
+          status: 401,
+        },
       });
 
       mockFetch.mockResolvedValueOnce({
@@ -314,8 +337,32 @@ describe('useSignIn', () => {
       });
 
       // Error is pinned inline on the password field, not shown as a toast
-      expect(mockForm.setErrors).toHaveBeenCalledWith({ password: 'Invalid credentials' });
+      const { password } = mockForm.setErrors.mock.calls[0][0];
+      expect(password).toBe('Incorrect email or password');
       expect(mockMessageError).not.toHaveBeenCalled();
+    });
+
+    it('should fall back to generic copy when the error code has no translation', async () => {
+      mockSignInEmail.mockResolvedValue({
+        error: { code: 'SOME_NEW_CODE', message: 'Some English server message', status: 400 },
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ exists: true, hasPassword: true }),
+        ok: true,
+      });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'user@example.com' });
+      });
+
+      await act(async () => {
+        await result.current.handleSignIn({ password: 'wrong' });
+      });
+
+      expect(mockForm.setErrors).toHaveBeenCalledWith({ password: 'betterAuth.signin.error' });
     });
 
     it('should redirect to verify-email when the email is not verified', async () => {
@@ -369,7 +416,10 @@ describe('useSignIn', () => {
       });
 
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(mockForm.setErrors).toHaveBeenCalledWith({ password: 'You have been banned' });
+      const { password } = mockForm.setErrors.mock.calls[0][0];
+      expect(password).toBe(
+        'This account has been banned. Contact support if you think this is a mistake',
+      );
     });
   });
 
