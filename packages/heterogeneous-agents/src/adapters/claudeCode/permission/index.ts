@@ -1,5 +1,6 @@
 export {
   buildClaudeCodePermissionArgs,
+  CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS,
   isRunningAsRoot,
   resolveClaudeCodePermissionMode,
 } from './args';
