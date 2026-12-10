@@ -5,8 +5,8 @@ import {
   CLAUDE_CODE_ENTRYPOINT,
   CLAUDE_CODE_ENTRYPOINT_ENV,
   HETEROGENEOUS_TYPE_LABELS,
+  isExternalAgentType,
   isHeterogeneousProviderBindingSupported,
-  isRemoteHeterogeneousType,
   isServerDefaultHeterogeneousAgentType,
   resolveClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import AgentSubscriptionAccounts, {
   ManagePoolsButton,
 } from '@/features/AgentAccountPool/AgentSubscriptionAccounts';
+import { useAccountPoolFeatures } from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
@@ -35,13 +36,14 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 
 import CloudHeterogeneousConfig from '../ProfileEditor/CloudHeterogeneousConfig';
+import ExternalAgentConfigCard from '../ProfileEditor/ExternalAgentConfigCard';
 import HeterogeneousAgentStatusCard from '../ProfileEditor/HeterogeneousAgentStatusCard';
-import RemoteAgentConfigCard from '../ProfileEditor/RemoteAgentConfigCard';
 import WorkspaceAgentDevicePolicy from '../ProfileEditor/WorkspaceAgentDevicePolicy';
 import { WorkspaceAgentPolicyCard } from '../ProfileEditor/WorkspaceAgentPolicyCard';
 
 const EnvironmentEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
+  const { enabled: poolsEnabled } = useAccountPoolFeatures();
   const { allowed: canEdit } = usePermission('edit_own_content');
   const agentId = useAgentStore((s) => s.activeAgentId || '');
   const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
@@ -116,9 +118,7 @@ const EnvironmentEditor = memo(() => {
   };
 
   const isRemoteHetero =
-    isHeterogeneous &&
-    !!heterogeneousProvider &&
-    isRemoteHeterogeneousType(heterogeneousProvider.type);
+    isHeterogeneous && !!heterogeneousProvider && isExternalAgentType(heterogeneousProvider.type);
   const localDesktopAvailable =
     isDesktop && !!heterogeneousProvider && executionTarget.target === 'local';
   // Workspace agents are excluded even when the author could spawn them
@@ -273,7 +273,7 @@ const EnvironmentEditor = memo(() => {
         {isRemoteHetero && heterogeneousProvider ? (
           // Remote platform agents (openclaw / hermes): show device config panel
           <>
-            <RemoteAgentConfigCard
+            <ExternalAgentConfigCard
               provider={heterogeneousProvider}
               onBoundDeviceChange={updateBoundDeviceId}
             />
@@ -291,7 +291,7 @@ const EnvironmentEditor = memo(() => {
               target={executionTarget.target}
             />
             {/* Agents of a type a pool can run: which pool, and the accounts behind it. */}
-            {accountPoolProviderOf(heterogeneousProvider.type) && (
+            {poolsEnabled && accountPoolProviderOf(heterogeneousProvider.type) && (
               <WorkspaceAgentPolicyCard
                 fullWidth
                 action={<ManagePoolsButton />}

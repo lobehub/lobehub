@@ -19,7 +19,6 @@ import AuthIcons from '@/components/AuthIcons';
 import InlineErrorText from '@/components/InlineErrorText';
 import AuthCard from '@/features/AuthCard';
 import AuthAgreement from '@/features/AuthShell/AuthAgreement';
-import { isEmbeddedAuth } from '@/features/AuthShell/embedded';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   inlineLink: css`
@@ -42,8 +41,19 @@ const PROVIDER_ICON_STYLE: CSSProperties = {
 };
 
 // Turn a provider id into a display name, e.g. "google" -> "Google".
-const getProviderName = (provider: string) =>
+export const getProviderName = (provider: string) =>
   provider.toLowerCase().replaceAll(/(^|[_-])([a-z])/g, (_, __, c) => c.toUpperCase());
+
+/** "Continue with Google", localized when the provider has a translated label. */
+export const getProviderLabel = (
+  provider: string,
+  t: (key: string, options: { defaultValue: string }) => string,
+) => {
+  const normalized = getProviderName(provider);
+  const normalizedKey = normalized.replaceAll(/[^\da-z]/gi, '');
+  const key = `betterAuth.signin.continueWith${normalizedKey}`;
+  return t(key, { defaultValue: `Continue with ${normalized}` });
+};
 
 export interface SignInEmailStepProps {
   agreementChecked: boolean;
@@ -103,26 +113,12 @@ export const SignInEmailStep = ({
     </Divider>
   );
 
-  const getProviderLabel = (provider: string) => {
-    const normalized = getProviderName(provider);
-    const normalizedKey = normalized.replaceAll(/[^\da-z]/gi, '');
-    const key = `betterAuth.signin.continueWith${normalizedKey}`;
-    return t(key, { defaultValue: `Continue with ${normalized}` });
-  };
-
   // Config is injected synchronously via window.__SERVER_CONFIG__, so the email
   // form is the primary path unless the account is social-only.
   const showEmailForm = !disableEmailPassword && !isSocialOnly;
 
   return (
-    <AuthCard
-      title={
-        // Lobot's window carries no brand: the page reads as Lobot's own sign-in step.
-        isEmbeddedAuth()
-          ? t('signin.embeddedTitle')
-          : t('signin.subtitle', { appName: BRANDING_NAME })
-      }
-    >
+    <AuthCard title={t('signin.subtitle', { appName: BRANDING_NAME })}>
       {sessionExpired && (
         <Alert
           showIcon
@@ -139,7 +135,7 @@ export const SignInEmailStep = ({
               <Button
                 block
                 htmlType="button"
-                icon={<Icon icon={AuthIcons(provider, 18)} />}
+                icon={<Icon icon={AuthIcons(provider, '1em')} />}
                 key={provider}
                 loading={socialLoading === provider}
                 size="large"
@@ -151,7 +147,7 @@ export const SignInEmailStep = ({
                   })
                 }
               >
-                {getProviderLabel(provider)}
+                {getProviderLabel(provider, t)}
               </Button>
             );
             const showLastUsed =

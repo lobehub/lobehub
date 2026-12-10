@@ -71,6 +71,14 @@ export const getTestDatabaseUrl = (): Promise<string> => {
   return testDatabaseUrl;
 };
 
+/**
+ * The server-DB instance this worker has already opened, or `null` when no test in the worker
+ * has called `getTestDB()` yet. Lets per-file cleanup skip a database nothing has written to,
+ * instead of creating and migrating one just to empty it.
+ */
+export const getOpenedTestServerDB = (): LobeChatDatabase | null =>
+  testServerDB as unknown as LobeChatDatabase | null;
+
 export const getTestDB = async (): Promise<LobeChatDatabase> => {
   // Server DB mode (node-postgres)
   if (isServerDBMode) {

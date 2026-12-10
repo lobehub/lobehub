@@ -1,5 +1,9 @@
 import type { DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
-import { hasCallableMcpEndpoint, isMarketplaceInstallRunnable } from '@lobechat/const';
+import {
+  hasCallableMcpEndpoint,
+  isMarketplaceInstallRunnable,
+  isOptInMcpConnector,
+} from '@lobechat/const';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import { FILE_PREVIEW_CHARS, isOversizedFileContent } from '@lobechat/prompts';
 import type { FrozenCredentialFacts } from '@lobechat/types';
@@ -26,7 +30,10 @@ import {
   refreshExpiredLinkTokens,
 } from '@/server/services/connector/tokens';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import {
+  getRunSelectableDevices,
+  getScopedOnlineDevices,
+} from '@/server/services/deviceGateway/scopedDevices';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
@@ -70,6 +77,11 @@ export interface ToolReadsContext {
    * scoped connections, and shared agents use their grants.
    */
   optedInExtensionIds?: Set<string>;
+  /**
+   * Every identifier the agent turned on. Default discovery (no allowlist
+   * above) reads a user-defined MCP only when it is listed here.
+   */
+  optedInIds?: Set<string>;
   /** Project the run belongs to (`appContext.projectId`). */
   projectId?: string;
   requestedDeviceId?: string;
@@ -81,6 +93,8 @@ export interface ToolReadsContext {
    * its credentials decrypted or its provider called. `undefined` = no gate.
    */
   shareGrantedExtensionIds?: Set<string>;
+  /** The device the user sent this turn from (`metadata.sourceDevice.id`). */
+  sourceDeviceId?: string;
   topicId: string;
 }
 
@@ -301,6 +315,11 @@ const readDiscoverableConnectors = async (
       (c) =>
         !candidates.has(c.identifier) &&
         !ctx.disabledPluginIds?.includes(c.identifier) &&
+        // Default discovery covers the catalog's connections; a user-defined
+        // MCP is off until the agent turns it on, except for legacy agent + MCP pairs.
+        (!!discoverableIds ||
+          !isOptInMcpConnector(c, ctx.agentConfig.createdAt) ||
+          !!ctx.optedInIds?.has(c.identifier)) &&
         c.isEnabled &&
         c.status === 'connected' &&
         hasCallableMcpEndpoint(c),
@@ -368,6 +387,13 @@ export interface DevicePool {
   /** Live devices: the online set routing (`onlineDeviceIds`) reads. */
   online: DeviceAttachment[];
   /**
+   * The caller's own personal devices a WORKSPACE run may additionally offer
+   * the model (`getRunSelectableDevices`). Listed in the device tool's prompt
+   * only: routing keeps reading `online`, so an agent's default device and the
+   * "sole online device" rules do not change for workspace runs.
+   */
+  selectablePersonal?: DeviceAttachment[];
+  /**
    * Managed cloud devices of this run's pool with no live connection. They are
    * always online for the model (the device tool's prompt lists them), but not
    * for routing, which wakes a bound one on its own.
@@ -421,12 +447,16 @@ const readDevicePool = async (
     //   it, an agent whose stored target is `local` but which has no
     //   override is told the user's online desktop is offline. A `fixed`
     //   selection policy ignores it, as the resolver does.
+    // - `sourceDeviceId`: the machine the user sent from, which an `auto`
+    //   run routes to; only for `auto`, where the plan reads it.
     const isFixedSelection = agentConfig.agencyConfig?.executionTargetSelectionPolicy === 'fixed';
+    const isAutoTarget = agentConfig.agencyConfig?.executionTarget === 'auto';
     const personalCandidateIds = [
       ...new Set(
         [
           agentConfig.agencyConfig?.boundDeviceId,
           isFixedSelection ? undefined : requestedDeviceId,
+          isAutoTarget ? ctx.sourceDeviceId : undefined,
         ].filter((id): id is string => !!id && !devices.some((d) => d.deviceId === id)),
       ),
     ];
@@ -450,7 +480,21 @@ const readDevicePool = async (
       devices.length,
       sleepingCloud.length,
     );
-    return { online: devices, sleepingCloud, soleOwnDeviceId };
+    // Never for a share visitor: the run acts on someone else's agent.
+    let selectablePersonal: DeviceAttachment[] | undefined;
+    if (deps.workspaceId && !ctx.shareGate) {
+      const selectable = await getRunSelectableDevices(
+        deps.db,
+        deps.userId,
+        deps.workspaceId,
+        scopedDevices,
+      ).catch(() => scopedDevices);
+      const listedIds = new Set(devices.map((d) => d.deviceId));
+      selectablePersonal = selectable.filter(
+        (d) => d.scope === 'personal' && d.online && !listedIds.has(d.deviceId),
+      );
+    }
+    return { online: devices, selectablePersonal, sleepingCloud, soleOwnDeviceId };
   } catch (error) {
     log('execAgent: failed to query device list: %O', error);
     return { online: [], sleepingCloud: [] };

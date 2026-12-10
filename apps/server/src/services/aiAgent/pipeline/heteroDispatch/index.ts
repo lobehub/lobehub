@@ -1,6 +1,6 @@
 import {
   HETEROGENEOUS_PROVIDER_BINDING_LOCAL_ONLY_ERROR,
-  isRemoteHeterogeneousType,
+  isExternalAgentType,
 } from '@lobechat/heterogeneous-agents';
 import type { ExecAgentResult } from '@lobechat/types';
 import { ChatErrorType, resolveHeterogeneousRuntimeConfig } from '@lobechat/types';
@@ -20,6 +20,7 @@ import { traceHeteroStage } from '../sendTracing';
 import { isDeferredHeteroDispatchEnabled, shouldDeferHeteroDispatch } from './deferDispatchGate';
 import { deferCliDeviceDispatch, dispatchToCliDevice, dispatchToWakingCliDevice } from './device';
 import { recordHeteroDeviceRoute } from './deviceRoute';
+import { queueToExternalInbox } from './inbox';
 import { prepareHeteroRun } from './prepare';
 import { dispatchToPlatformDevice } from './remote';
 import { resolveHeteroRouting } from './routing';
@@ -33,7 +34,7 @@ const log = debug('lobe-server:ai-agent-service');
 
 /**
  * Stage 3.5 of {@link AiAgentService.execAgent}: heterogeneous-agent early
- * exit. Local CLI and remote platform agents bypass the server-side LLM
+ * exit. Local CLI and external agents bypass the server-side LLM
  * pipeline — after topic + message creation we hand off to the device gateway
  * (desktop) or cloud sandbox, which will push events back via `heteroIngest` /
  * `heteroFinish` (amp / claude-code / codebuddy / codex / cursor / droid /
@@ -73,7 +74,7 @@ const dispatchHeteroAgentImpl = async (
     topicStartOwnerOperationId,
   } = input;
 
-  const isRemoteHetero = isRemoteHeterogeneousType(heteroType);
+  const isRemoteHetero = isExternalAgentType(heteroType);
   const { shareGate } = ctx;
   // A share visitor's run executes as the creator but streams only to the
   // visitor: the gateway registers the op under this id, the token it returns
@@ -367,11 +368,25 @@ const dispatchHeteroAgentImpl = async (
     );
   }
 
-  if (isRemoteHetero) {
+  if (isRemoteHetero && agentConfig.agencyConfig?.heterogeneousProvider?.delivery === 'inbox') {
+    const failure = await traceHeteroStage('platform_dispatch', () =>
+      queueToExternalInbox(deps, run, {
+        channel: ctx.trigger === 'channel' && input.reservedOperationId === run.operationId,
+        heteroType,
+        persistOperationMetadata: async () => {
+          await persistOperationMetadata();
+        },
+        prompt,
+        topicStartOwnerOperationId,
+      }),
+    );
+    if (failure) return failure;
+  } else if (isRemoteHetero) {
     const failure = await traceHeteroStage('platform_dispatch', () =>
       dispatchToPlatformDevice(deps, run, {
         agentConfig,
         canUseDevice,
+        channel: ctx.trigger === 'channel' && input.reservedOperationId === run.operationId,
         deviceAccessReason,
         heteroType,
         persistOperationMetadata: async () => {

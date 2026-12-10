@@ -1,14 +1,15 @@
 import type { GitHubSkillCheck } from '@lobechat/types';
 import { ActionIcon, Avatar, Button, DropdownMenu, Icon, Text } from '@lobehub/ui';
 import { GithubIcon } from '@lobehub/ui/icons';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ExternalLinkIcon, MoreHorizontalIcon, StarIcon, Trash2Icon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AgentSkillListItem } from '@/store/tool/slices/agentSkills/projection';
+import { useDensityTokens } from '@/styles/density';
 
+import { catalogRowStyles } from '../../Catalog/rowStyles';
 import IconTile from '../IconTile';
 import SkillIcon from '../SkillIcon';
 import { useUninstallLibrarySkill } from '../useUninstallLibrarySkill';
@@ -23,26 +24,6 @@ const styles = stylex.create({
     alignItems: 'center',
     gap: 4,
   },
-  row: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    minWidth: 0,
-    paddingBlock: 8,
-    paddingInline: 8,
-    borderRadius: cssVar.borderRadiusLG,
-    cursor: 'pointer',
-    backgroundColor: {
-      'default': 'transparent',
-      ':hover': cssVar.colorFillQuaternary,
-    },
-  },
-  text: {
-    display: 'flex',
-    flex: '1',
-    flexDirection: 'column',
-    minWidth: 0,
-  },
 });
 
 /** The cell every GitHub row shares with the Market's skill rows: icon, two lines, an action. */
@@ -54,26 +35,30 @@ export const Row = ({
   title,
 }: {
   action?: ReactNode;
-  icon: ReactNode;
+  icon: (size: number) => ReactNode;
   onOpen: () => void;
   subtitle: ReactNode;
   title: ReactNode;
-}) => (
-  <div {...stylex.props(styles.row)} onClick={onOpen}>
-    {icon}
-    <span {...stylex.props(styles.text)}>
-      <Text ellipsis weight={500}>
-        {title}
-      </Text>
-      {subtitle}
-    </span>
-    {action && (
-      <span {...stylex.props(styles.action)} onClick={(event) => event.stopPropagation()}>
-        {action}
+}) => {
+  const { fontSize, listIconSize } = useDensityTokens();
+
+  return (
+    <div {...stylex.props(catalogRowStyles.row)} onClick={onOpen}>
+      {icon(listIconSize)}
+      <span {...stylex.props(catalogRowStyles.text)}>
+        <Text ellipsis fontSize={fontSize} weight={500}>
+          {title}
+        </Text>
+        {subtitle}
       </span>
-    )}
-  </div>
-);
+      {action && (
+        <span {...stylex.props(styles.action)} onClick={(event) => event.stopPropagation()}>
+          {action}
+        </span>
+      )}
+    </div>
+  );
+};
 
 const GithubTile = memo<{ avatar?: string; size: number }>(({ avatar, size }) => (
   <IconTile size={size}>
@@ -92,7 +77,7 @@ export const GithubAddressRow = memo<{ onOpen: () => void; repo: string }>(({ on
   const { t } = useTranslation('setting');
   return (
     <Row
-      icon={<GithubTile size={40} />}
+      icon={(size) => <GithubTile size={size} />}
       title={repo}
       subtitle={
         <Text ellipsis fontSize={12} type={'secondary'}>
@@ -109,11 +94,11 @@ GithubAddressRow.displayName = 'MarketGithubAddressRow';
 /** A public repository from GitHub search; opening it scans it for skills. */
 export const GithubRepoRow = memo<{ hit: GithubRepoHit; onOpen: () => void }>(({ hit, onOpen }) => (
   <Row
-    icon={<GithubTile avatar={hit.avatar} size={40} />}
+    icon={(size) => <GithubTile avatar={hit.avatar} size={size} />}
     title={hit.fullName}
     action={
       <Text fontSize={12} type={'secondary'}>
-        <Icon icon={StarIcon} size={12} /> {hit.stars.toLocaleString()}
+        <Icon icon={StarIcon} /> {hit.stars.toLocaleString()}
       </Text>
     }
     subtitle={
@@ -147,7 +132,7 @@ export const GithubSkillRow = memo<{
 
   return (
     <Row
-      icon={<SkillIcon size={40} />}
+      icon={(size) => <SkillIcon size={size} />}
       title={skill.name}
       action={
         <>

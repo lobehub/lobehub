@@ -12,6 +12,7 @@ import type {
   SkillResourceContent,
   SkillResourceTreeNode,
   SkillSource,
+  SkillVisibility,
   UpdateSkillInput,
 } from '@lobechat/types';
 
@@ -111,6 +112,23 @@ class AgentSkillService {
     return lambdaClient.agentSkills.readResource.query({ id, path });
   }
 
+  // ===== Agent-owned skills =====
+
+  /** The skills one agent owns (outside the library), metadata only. */
+  listAgentOwned(agentId: string) {
+    return lambdaClient.agentSkills.listAgentOwned.query({ agentId });
+  }
+
+  /** One of an agent's own skills, with its `SKILL.md`, files and versions. */
+  getAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.getAgentOwned.query(params);
+  }
+
+  /** Moves an agent's own skill into the library; the agent stays bound to it. */
+  promoteAgentOwned(params: { agentId: string; id: string; visibility: SkillVisibility }) {
+    return lambdaClient.agentSkills.promoteAgentOwned.mutate(params);
+  }
+
   // ===== Update =====
 
   async updateSkill(params: UpdateSkillInput): Promise<SkillItem> {
@@ -132,5 +150,11 @@ class AgentSkillService {
 export type EnsureMarketSkillResult = Awaited<
   ReturnType<AgentSkillService['ensureFromMarket']>
 >[number];
+
+export type AgentOwnedSkillListItem = Awaited<
+  ReturnType<AgentSkillService['listAgentOwned']>
+>[number];
+
+export type AgentOwnedSkillDetail = Awaited<ReturnType<AgentSkillService['getAgentOwned']>>;
 
 export const agentSkillService = new AgentSkillService();

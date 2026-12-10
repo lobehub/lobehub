@@ -929,7 +929,6 @@
   "webhook.actions.usage": "如何呼叫",
   "webhook.autoApproveTag": "自動核准",
   "webhook.cancel": "取消",
-  "webhook.channel.readOnly": "結果會發佈到此頻道。其執行內容需透過 lh CLI 或請代理變更；在此您可以重新命名或刪除。",
   "webhook.create": "建立 Webhook",
   "webhook.created.done": "完成",
   "webhook.created.title": "Webhook 已建立",

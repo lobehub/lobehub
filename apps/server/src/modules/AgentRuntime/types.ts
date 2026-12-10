@@ -4,7 +4,7 @@ import type {
   ToolExecuteData,
 } from '@lobechat/agent-gateway-client';
 import { type AgentState } from '@lobechat/agent-runtime';
-import { type UIChatMessage } from '@lobechat/types';
+import { type FollowUpBehavior, type UIChatMessage } from '@lobechat/types';
 
 import { type AgentOperationMetadata, type StepResult } from './AgentStateManager';
 import {
@@ -52,7 +52,6 @@ export interface IAgentStateManager {
     data: {
       /** See {@link AgentOperationMetadata.acceptsMemberRuntimeEnd}. */
       acceptsMemberRuntimeEnd?: boolean;
-      agentConfig?: any;
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
       /**
@@ -91,6 +90,12 @@ export interface IAgentStateManager {
    * Get operation metadata
    */
   getOperationMetadata: (operationId: string) => Promise<AgentOperationMetadata | null>;
+
+  /**
+   * The Follow-up behavior the client flagged its queued messages with, or
+   * `undefined` when it named none (an older client: the setting decides).
+   */
+  getQueuedMessagesMode: (operationId: string) => Promise<FollowUpBehavior | undefined>;
 
   /**
    * Get statistics
@@ -172,7 +177,11 @@ export interface IAgentStateManager {
    * back early, so the follow-up runs as the next turn instead of waiting for
    * the whole run to finish.
    */
-  setQueuedMessages: (operationId: string, pending: boolean) => Promise<void>;
+  setQueuedMessages: (
+    operationId: string,
+    pending: boolean,
+    followUpMode?: FollowUpBehavior,
+  ) => Promise<void>;
 
   /**
    * Atomically try to claim a step for execution (distributed lock).

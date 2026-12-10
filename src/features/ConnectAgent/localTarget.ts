@@ -43,7 +43,7 @@ export const persistWorkspaceDeviceOverrides = async (
     agentId,
     {
       boundDeviceId: deviceId,
-      executionTarget: provider.kind === 'platform' ? ('device' as const) : ('local' as const),
+      executionTarget: provider.kind === 'external' ? ('device' as const) : ('local' as const),
     },
   ]);
 

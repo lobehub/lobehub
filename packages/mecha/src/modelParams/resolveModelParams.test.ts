@@ -203,6 +203,47 @@ describe('resolveModelParams', () => {
     });
   });
 
+  describe('image resolution levels', () => {
+    const NB3_LEVELS = ['1K', '2K', '4K', '8K'];
+    const nb3 = (providerId: string, card: Partial<ModelCardFacts> = {}): ModelCardFacts => ({
+      id: 'gemini-nano-banana-3',
+      providerId,
+      ...card,
+    });
+    const run = (provider: string, nbCards: ModelCardFacts[]) =>
+      resolveModelParams(
+        request({
+          agent: { chatConfig: { imageResolution: '8K' }, id: 'agt_1' },
+          model: 'gemini-nano-banana-3',
+          provider,
+        }),
+        providers({ listModelCards: () => nbCards }),
+      );
+
+    it('sends 8K for a card that lists it', async () => {
+      const facts = await run('google', [
+        nb3('google', { extendParams: ['imageResolution'], imageResolutions: NB3_LEVELS }),
+      ]);
+      expect(facts.resolvedExtendParams?.imageResolution).toBe('8K');
+    });
+
+    it('keeps a provider card without a list on the defaults instead of the canonical 8K', async () => {
+      const facts = await run('openrouter', [
+        nb3('google', { extendParams: ['imageResolution'], imageResolutions: NB3_LEVELS }),
+        nb3('openrouter', { extendParams: ['imageResolution'] }),
+      ]);
+      expect(facts.resolvedExtendParams).not.toHaveProperty('imageResolution');
+    });
+
+    it('takes the list with the extend params when those come from the canonical card', async () => {
+      const facts = await run('lobehub', [
+        nb3('google', { extendParams: ['imageResolution'], imageResolutions: NB3_LEVELS }),
+        nb3('lobehub'),
+      ]);
+      expect(facts.resolvedExtendParams?.imageResolution).toBe('8K');
+    });
+  });
+
   describe('reasoning config precedence', () => {
     it('lets the topic pin win over the model-instance config', async () => {
       const facts = await resolveModelParams(

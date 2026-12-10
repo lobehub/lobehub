@@ -9,6 +9,7 @@ import type {
   GeneralAgentCompressionResultPayload,
   InstructionExecutor,
 } from '../types';
+import { findCompressionCutIndex } from '../utils/compressionCutPoint';
 
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error && error.message) return error.message;
@@ -44,7 +45,7 @@ export const compressContext =
   (host: AgentRuntimeHost): InstructionExecutor =>
   async (instruction, state) => {
     const { payload } = instruction as Extract<AgentInstruction, { type: 'compress_context' }>;
-    const { messages, currentTokenCount } = payload;
+    const { messages, currentTokenCount, keepRecentTokens = 0 } = payload;
     const { operation, transports } = host;
     const { operationId, stepIndex, userId } = operation;
     const events: AgentEvent[] = [];
@@ -155,13 +156,17 @@ export const compressContext =
         .map((message) => message.id)
         .filter((id): id is string => Boolean(id));
 
-      const messageIds = dbMessages
-        .filter(
-          (message) =>
-            message.role !== 'compressedGroup' &&
-            Boolean(message.id) &&
-            !preservedMessageIds.has(message.id),
-        )
+      // Summarize only the history before the cut; the recent steps after it stay
+      // verbatim so a long run keeps the exact paths, lines and tool results it is
+      // acting on (see `findCompressionCutIndex`).
+      const rows = dbMessages.filter(
+        (message) => message.role !== 'compressedGroup' && Boolean(message.id),
+      );
+      const cutIndex = findCompressionCutIndex(rows, keepRecentTokens);
+      const keptTailIds = new Set(rows.slice(cutIndex).map((message) => message.id));
+      const messageIds = rows
+        .slice(0, cutIndex)
+        .filter((message) => !preservedMessageIds.has(message.id))
         .map((message) => message.id);
 
       if (
@@ -253,7 +258,15 @@ export const compressContext =
         compressionResult.messagesToSummarize;
       const compressedMessages = [...compressedMessagesBase];
 
-      for (const preservedMessage of preservedMessages) {
+      // Re-inject anything kept verbatim that the returned list lacks, oldest first:
+      // the latest user message (unless the tail already holds it), then the tail.
+      const retainedMessages = [
+        ...preservedMessages.filter((message) => !keptTailIds.has(message.id)),
+        ...rows
+          .slice(cutIndex)
+          .map((row) => preservedMessages.find((message) => message.id === row.id) ?? row),
+      ];
+      for (const preservedMessage of retainedMessages) {
         if (
           !compressedMessages.some(
             (message) =>
@@ -265,6 +278,18 @@ export const compressContext =
         ) {
           compressedMessages.push(preservedMessage);
         }
+      }
+
+      // The summary covers history older than the kept tail, so it must precede
+      // the tail. The group is dated at its newest member, but a member and the
+      // first kept row can share a millisecond, so do not rely on the sort alone.
+      const summaryIndex = compressedMessages.findIndex(
+        (message) => message.id === compressionResult.messageGroupId,
+      );
+      const firstTailIndex = compressedMessages.findIndex((message) => keptTailIds.has(message.id));
+      if (summaryIndex > firstTailIndex && firstTailIndex !== -1) {
+        const [summary] = compressedMessages.splice(summaryIndex, 1);
+        compressedMessages.splice(firstTailIndex, 0, summary);
       }
 
       newState.messages = compressedMessages;
@@ -298,6 +323,7 @@ export const compressContext =
         'afterCompact',
         {
           groupId: compressionResult.messageGroupId,
+          keptRecentMessages: keptTailIds.size,
           messagesAfter: compressedMessages.length,
           messagesBefore: messagesToCompress.length,
           operationId,

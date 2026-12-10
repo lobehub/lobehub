@@ -21,11 +21,16 @@ export * from './brief';
 export * from './channel';
 export * from './channelAsk';
 export * from './channelCli';
+export * from './channelCredential';
+export * from './channelDigest';
 export * from './channelMember';
 export * from './channelMessage';
 export * from './channelMessageCard';
 export * from './channelReaction';
 export * from './channelReport';
+export * from './channelRun';
+export * from './channelRunTopic';
+export * from './channelVoice';
 export * from './chunk';
 export * from './contact';
 export * from './conversation';
@@ -49,6 +54,7 @@ export * from './eval';
 export * from './expertise';
 export * from './export';
 export * from './favorite';
+export * from './favoriteModel';
 export * from './fetch';
 export * from './files';
 export * from './fileShare';
@@ -126,6 +132,12 @@ export * from './ownedWorktree';
 export * from './subscription';
 export * from './trace';
 export * from './understanding';
+export type {
+  AgentUsageBilling,
+  AgentUsageSourceStats,
+  AgentUsageStats,
+  ServerDefaultRelayUsage,
+} from './usage/usageRecord';
 export * from './userMemory';
 export * from './util';
 export * from './worktreeMode';

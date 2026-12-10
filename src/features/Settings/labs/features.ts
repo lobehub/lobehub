@@ -24,7 +24,6 @@ type LabFeatureI18nKey =
   | 'evalCapture'
   | 'heteroSessionImport'
   | 'imessage'
-  | 'messageTextSelectionActions'
   | 'oauthApps'
   | 'pageCollab'
   | 'projects'
@@ -69,12 +68,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     flag: 'enableAgentIdentity',
     i18nKey: 'agentIdentity',
     searchKeywords: ['agent identity', 'agent mail', 'inbox', 'address'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableMessageTextSelectionActions',
-    i18nKey: 'messageTextSelectionActions',
-    searchKeywords: ['text selection', 'quote'],
     stage: 'alpha',
   },
   {

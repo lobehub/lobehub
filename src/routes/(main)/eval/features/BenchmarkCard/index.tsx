@@ -23,7 +23,9 @@ import {
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 
 import Sparkline from '../Sparkline';
@@ -126,8 +128,8 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: center;
     justify-content: center;
 
-    width: 40px;
-    height: 40px;
+    width: ${densityVars.listIconSize};
+    height: ${densityVars.listIconSize};
     border-radius: ${cssVar.borderRadius};
   `,
   name: css`
@@ -213,10 +215,16 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
 
     const bestRate = trend.length > 0 ? Math.max(...trend) : undefined;
     const latestRun = recentRuns?.[0];
+    const { tokens } = useDensity();
 
     return (
-      <Flexbox className={styles.card} gap={16} justify={'space-between'} padding={20}>
-        <Flexbox gap={16}>
+      <Flexbox
+        className={styles.card}
+        gap={tokens.sectionGap}
+        justify={'space-between'}
+        padding={tokens.space2xl}
+      >
+        <Flexbox gap={tokens.sectionGap}>
           {/* Identity */}
           <Flexbox horizontal align={'flex-start'} gap={12} justify={'space-between'}>
             <Flexbox horizontal align={'center'} gap={12} style={{ minWidth: 0 }}>
@@ -226,7 +234,7 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
               >
                 <Icon
                   icon={isUser ? User : systemIcon}
-                  size={22}
+                  size={tokens.largeIconSize}
                   style={{ color: isUser ? cssVar.colorSuccess : cssVar.colorPrimary }}
                 />
               </div>
@@ -242,14 +250,18 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
               </Flexbox>
             </Flexbox>
             <WorkspaceLink className={styles.detailLink} to={`/eval/bench/${id}`}>
-              <Icon icon={ArrowRight} size={16} />
+              <Icon icon={ArrowRight} size={ICON_SIZE.md} />
             </WorkspaceLink>
           </Flexbox>
 
           {/* Hero metric band — headline pass rate + trend, or a focused CTA */}
           {!hasDatasets ? (
             <Flexbox align={'center'} className={styles.ctaBand} gap={8}>
-              <Icon icon={Database} size={24} style={{ color: cssVar.colorTextQuaternary }} />
+              <Icon
+                icon={Database}
+                size={ICON_SIZE.xxl}
+                style={{ color: cssVar.colorTextQuaternary }}
+              />
               <Flexbox align={'center'} gap={2}>
                 <Text color={cssVar.colorTextTertiary}>{t('benchmark.card.noDataset')}</Text>
                 <Text color={cssVar.colorTextQuaternary} fontSize={12}>
@@ -282,7 +294,11 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
             </Flexbox>
           ) : (
             <Flexbox align={'center'} className={styles.ctaBand} gap={8}>
-              <Icon icon={FlaskConical} size={24} style={{ color: cssVar.colorTextQuaternary }} />
+              <Icon
+                icon={FlaskConical}
+                size={ICON_SIZE.xxl}
+                style={{ color: cssVar.colorTextQuaternary }}
+              />
               <Flexbox align={'center'} gap={2}>
                 <Text color={cssVar.colorTextTertiary}>{t('benchmark.card.empty')}</Text>
                 <Text color={cssVar.colorTextQuaternary} fontSize={12}>
@@ -299,8 +315,8 @@ const BenchmarkCard = memo<BenchmarkCardProps>(
         </Flexbox>
 
         {/* Stat strip + tags (pinned) */}
-        <Flexbox gap={16}>
-          <Flexbox horizontal align={'center'} gap={20}>
+        <Flexbox gap={tokens.sectionGap}>
+          <Flexbox horizontal align={'center'} gap={tokens.space2xl}>
             <Stat label={t('sidebar.datasets')} value={datasetCount} />
             <span className={styles.statDivider} />
             <Stat label={t('benchmark.card.casesLabel')} value={testCaseCount || 0} />

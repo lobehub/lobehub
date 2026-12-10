@@ -7,12 +7,14 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
+  agentChannelRunTopicRouteMeta,
   agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
   agentEngineRouteMeta,
   agentEnvironmentRouteMeta,
   agentGoalsRouteMeta,
   agentGraphRouteMeta,
+  agentInboxRouteMeta,
   agentInstructionRouteMeta,
   agentKnowledgeRouteMeta,
   agentMailRouteMeta,
@@ -140,6 +142,11 @@ export const agentPageChildren: RouteObject[] = [
     path: 'skills',
   },
   {
+    element: dynamicElement(() => import('@/routes/(main)/agent/inbox'), 'Desktop > Chat > Inbox'),
+    handle: { meta: agentInboxRouteMeta },
+    path: 'inbox',
+  },
+  {
     element: dynamicElement(() => import('@/routes/(main)/agent/mail'), 'Desktop > Chat > Mail'),
     handle: { meta: agentMailRouteMeta },
     path: 'mail/:messageId?',
@@ -218,6 +225,14 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentShareVisitorTopicRouteMeta },
     path: 'visitor/:topicId',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/channel-topic/[topicId]'),
+      'Desktop > Chat > Channel Run Topic',
+    ),
+    handle: { meta: agentChannelRunTopicRouteMeta },
+    path: 'channel-topic/:topicId',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/agent/share'), 'Desktop > Chat > Share'),

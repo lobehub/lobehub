@@ -67,6 +67,17 @@ export interface QueryMessageParams {
    * initial page load and the terminal agent_runtime_end refetch instead.
    */
   skipWorks?: boolean;
+  /**
+   * Drop the oldest rows of an over-`pageSize` topic in multiples of this many
+   * rows instead of keeping exactly the newest `pageSize`. The loaded window
+   * then holds between `pageSize - stableHeadChunkSize + 1` and `pageSize` rows,
+   * and its oldest row stays the same while the topic grows by fewer than
+   * `stableHeadChunkSize` rows. For readers that send the window to a model on
+   * every step, such as the agent runtime: a head that moves with every new
+   * round invalidates the provider's prompt cache for the whole history. Must be
+   * below `pageSize`; ignored for `before`/`current` paging.
+   */
+  stableHeadChunkSize?: number;
   threadId?: string | null;
   topicId?: string | null;
   /**

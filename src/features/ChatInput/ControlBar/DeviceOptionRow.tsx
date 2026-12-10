@@ -8,6 +8,7 @@ import { RefreshCwIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import UserAvatar from '@/components/UserAvatar';
 import { ExecutionTargetDeviceStatus, ExecutionTargetIcon } from '@/features/ExecutionTargetPicker';
 import { isDevicePresenceUnknown } from '@/store/device';
 
@@ -34,6 +35,11 @@ interface DeviceOptionRowProps {
   onReconnect: () => void;
   onSelect: () => void;
   reconnecting: boolean;
+  /**
+   * Show who enrolled the machine at the row's end. For a shared workspace
+   * pool, where the machines belong to different members.
+   */
+  showEnroller?: boolean;
   tags: ReactNode[];
 }
 
@@ -49,15 +55,18 @@ const DeviceOptionRow = ({
   onReconnect,
   onSelect,
   reconnecting,
+  showEnroller,
   tags,
 }: DeviceOptionRowProps) => {
-  const { t } = useTranslation('chat');
+  const { t } = useTranslation(['chat', 'setting']);
   // A row restored from the persisted list is neither online nor offline yet.
   const presenceUnknown = isDevicePresenceUnknown(device);
   const { offlineLabelKey, reconnectLabelKey, selectable, showReconnect } = getDeviceOptionState(
     device,
     { blocked: !!blockedReason, presenceUnknown },
   );
+  const enroller = showEnroller ? device.enroller : null;
+  const enrollerName = enroller?.fullName || enroller?.username;
 
   return (
     <DeviceDetailPopover device={device}>
@@ -85,7 +94,7 @@ const DeviceOptionRow = ({
                 {showReconnect ? (
                   <Button
                     className={stylex.props(styles.reconnectButton).className}
-                    icon={<Icon icon={RefreshCwIcon} size={10} />}
+                    icon={<Icon icon={RefreshCwIcon} />}
                     loading={reconnecting}
                     size={'small'}
                     variant={'ghost'}
@@ -111,6 +120,21 @@ const DeviceOptionRow = ({
             isCodingPlanDevice(device)
               ? [t('heteroAgent.executionTarget.codingPlanTag'), ...tags]
               : tags
+          }
+          trailing={
+            enroller ? (
+              <UserAvatar
+                avatar={enroller.avatar}
+                name={enrollerName}
+                size={20}
+                title={t('workspaceSetting.devices.enrolledBy', {
+                  name:
+                    enrollerName ||
+                    t('workspaceSetting.devices.unknownEnroller', { ns: 'setting' }),
+                  ns: 'setting',
+                })}
+              />
+            ) : undefined
           }
           onClick={onSelect}
         />

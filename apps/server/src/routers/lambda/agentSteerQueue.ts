@@ -71,6 +71,11 @@ const AppendSchema = z.object({
       filesPreview: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
     })
     .optional(),
+  /**
+   * The Follow-up behavior it was sent with, when not the user's setting
+   * (Cmd/Ctrl+Enter sends with the opposite one).
+   */
+  followUpMode: z.enum(['queue', 'steer']).optional(),
   request: QueuedRequestSchema,
 });
 
@@ -143,6 +148,7 @@ export const agentSteerQueueRouter = router({
       {
         audit: { clientIp: ctx.clientIp ?? undefined, userAgent: ctx.userAgent ?? undefined },
         composer: storedComposer(input.composer),
+        followUpMode: input.followUpMode,
         id: input.id,
         request: {
           // A client from before `userMessage` sends the top-level selection fields.

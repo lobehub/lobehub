@@ -247,11 +247,11 @@ describe('resolveServerCallLlmTooling', () => {
     expect(result.activeDeviceId).toBeUndefined();
   });
 
-  it('keeps the shell of a deferred lobe-skills and restores its skill APIs once activated', () => {
+  it('keeps the shell of a deferred builtin-skills and restores its skill APIs once activated', () => {
     const api = (name: string) => ({ description: name, name, parameters: {} });
     const shellManifest = {
       api: [api('runCommand'), api('exportFile')],
-      identifier: 'lobe-skills',
+      identifier: 'builtin-skills',
       meta: { title: 'Skills' },
       systemRole: 'shell only',
       type: 'builtin' as const,
@@ -264,27 +264,27 @@ describe('resolveServerCallLlmTooling', () => {
     const ctx = { operationId: 'op-1', stepIndex: 0 };
     const state = buildState({
       operationToolSet: {
-        deferredManifestMap: { 'lobe-skills': fullManifest },
-        enabledToolIds: [LobeActivatorManifest.identifier, 'lobe-skills'],
+        deferredManifestMap: { 'builtin-skills': fullManifest },
+        enabledToolIds: [LobeActivatorManifest.identifier, 'builtin-skills'],
         manifestMap: {
           [LobeActivatorManifest.identifier]: LobeActivatorManifest,
           [CredsIdentifier]: CredsManifest,
-          'lobe-skills': shellManifest,
+          'builtin-skills': shellManifest,
         },
-        sourceMap: { 'lobe-skills': 'builtin' },
+        sourceMap: { 'builtin-skills': 'builtin' },
         tools: [
-          { function: { name: 'lobe-skills____runCommand' }, type: 'function' },
-          { function: { name: 'lobe-skills____exportFile' }, type: 'function' },
+          { function: { name: 'builtin-skills____runCommand' }, type: 'function' },
+          { function: { name: 'builtin-skills____exportFile' }, type: 'function' },
         ] as unknown as NonNullable<AgentState['tools']>,
       },
     });
 
     const before = resolveServerCallLlmTooling(ctx, state);
     expect(before.tools?.map((tool) => tool.function.name)).toEqual([
-      'lobe-skills____runCommand',
-      'lobe-skills____exportFile',
+      'builtin-skills____runCommand',
+      'builtin-skills____exportFile',
     ]);
-    expect(before.resolved.promptManifestMap['lobe-skills']).toEqual(shellManifest);
+    expect(before.resolved.promptManifestMap['builtin-skills']).toEqual(shellManifest);
     // A deferred tool is promoted by the runtime, never offered for activation.
     expect(before.toolDiscoveryConfig?.availableTools.map((tool) => tool.identifier)).toEqual([
       CredsIdentifier,
@@ -295,15 +295,71 @@ describe('resolveServerCallLlmTooling', () => {
       {
         ...state,
         activatedStepTools: [
-          { activatedAtStep: 0, id: 'lobe-skills', manifest: fullManifest, source: 'discovery' },
+          { activatedAtStep: 0, id: 'builtin-skills', manifest: fullManifest, source: 'discovery' },
         ],
       },
     );
-    expect(after.resolved.promptManifestMap['lobe-skills']).toEqual(fullManifest);
+    expect(after.resolved.promptManifestMap['builtin-skills']).toEqual(fullManifest);
     expect(after.tools?.map((tool) => tool.function.name)).toEqual([
-      'lobe-skills____runCommand',
-      'lobe-skills____exportFile',
-      'lobe-skills____activateSkill',
+      'builtin-skills____runCommand',
+      'builtin-skills____exportFile',
+      'builtin-skills____activateSkill',
     ]);
+  });
+
+  describe('runs that cannot wait for a person', () => {
+    const credsActivated = (userIntervention?: AgentState['userInterventionConfig']) =>
+      ({
+        activatedStepTools: [
+          { activatedAtStep: 0, id: CredsIdentifier, manifest: CredsManifest, source: 'discovery' },
+        ],
+        operationToolSet: {
+          enabledToolIds: [LobeActivatorManifest.identifier],
+          manifestMap: {
+            [LobeActivatorManifest.identifier]: LobeActivatorManifest,
+            [CredsIdentifier]: CredsManifest,
+          },
+          sourceMap: {},
+          tools: [],
+        },
+        ...(userIntervention && { principal: { policy: { userIntervention } } }),
+      }) as unknown as AgentState;
+
+    const alwaysApis = CredsManifest.api
+      .filter((api) => api.humanIntervention === 'always')
+      .map((api) => api.name);
+    const toolNames = (result: ReturnType<typeof resolveServerCallLlmTooling>) =>
+      (result.tools ?? []).map((tool) => tool.function.name);
+
+    it('has a creds API that always needs a person', () => {
+      expect(alwaysApis).toContain('requestCredsInput');
+    });
+
+    it.each([
+      { approvalMode: 'headless' as const },
+      { approvalMode: 'manual' as const, unattended: true },
+    ])('drops always-intervention APIs, including ones activated mid-run (%o)', (config) => {
+      const result = resolveServerCallLlmTooling(
+        { operationId: 'op-1', stepIndex: 1 },
+        credsActivated(config),
+      );
+      const names = toolNames(result);
+      for (const api of alwaysApis)
+        expect(names.some((name) => name.endsWith(`____${api}`))).toBe(false);
+      expect(names.some((name) => name.endsWith('____injectCredsToSandbox'))).toBe(true);
+      const creds = result.resolved.promptManifestMap[CredsIdentifier];
+      expect(creds.api.map((api) => api.name)).not.toContain('requestCredsInput');
+      expect(creds.systemRole).toBeUndefined();
+    });
+
+    it('keeps them when a person can answer', () => {
+      const names = toolNames(
+        resolveServerCallLlmTooling(
+          { operationId: 'op-1', stepIndex: 1 },
+          credsActivated({ approvalMode: 'manual' }),
+        ),
+      );
+      expect(names.some((name) => name.endsWith('____requestCredsInput'))).toBe(true);
+    });
   });
 });

@@ -8,6 +8,8 @@ import { logger } from 'hono/logger';
 import { prettyJSON } from 'hono/pretty-json';
 import { z } from 'zod';
 
+import { appEnv } from '@/envs/app';
+
 import { errorInitFromException, getRequestId, renderApiError } from './common/errors';
 import { routeDoc } from './common/openapi';
 import { SCALAR_CUSTOM_CSS } from './docs-theme';
@@ -16,6 +18,7 @@ import { renderLlmsFull, renderLlmsIndex } from './llms';
 import { userAuthMiddleware } from './middleware/auth';
 import { authChallenge, WWW_AUTHENTICATE_HEADER } from './middleware/auth-challenge';
 import { idempotencyMiddleware, IDEMPOTENT_REPLAYED_HEADER } from './middleware/idempotency';
+import { noStoreMiddleware } from './middleware/no-store';
 import { openResponsesErrors } from './middleware/open-responses-errors';
 import { RATE_LIMIT_HEADERS, rateLimit } from './middleware/rate-limit';
 import { REQUEST_ID_HEADER, requestIdMiddleware } from './middleware/request-id';
@@ -30,6 +33,7 @@ const app = new Hono().basePath('/api/v1');
 
 // Global middleware
 app.use('*', requestIdMiddleware);
+app.use('*', noStoreMiddleware);
 app.use(
   '*',
   cors({
@@ -101,17 +105,20 @@ let specCache: Awaited<ReturnType<typeof buildSpecDocument>> | null = null;
 const loadSpec = async () => (specCache ??= await buildSpecDocument(app));
 app.get('/openapi.json', async (c) => c.json(await loadSpec()));
 
-// Rendered once against a placeholder origin, so a spoofed Host header cannot grow the cache.
-const LLMS_ORIGIN_PLACEHOLDER = 'https://llms-origin.invalid';
+// Rendered once per kind. Links use APP_URL, not the request: behind a reverse proxy a self-hosted
+// standalone server sees its bind address (`0.0.0.0:<PORT>`) in `request.url`.
 const llmsCache = new Map<'full' | 'index', string>();
 const serveLlms = (kind: 'full' | 'index') => async (c: Context) => {
   let text = llmsCache.get(kind);
   if (!text) {
     const spec = await loadSpec();
-    text = (kind === 'full' ? renderLlmsFull : renderLlmsIndex)(spec, LLMS_ORIGIN_PLACEHOLDER);
+    text = (kind === 'full' ? renderLlmsFull : renderLlmsIndex)(
+      spec,
+      new URL(appEnv.APP_URL!).origin,
+    );
     llmsCache.set(kind, text);
   }
-  return c.text(text.replaceAll(LLMS_ORIGIN_PLACEHOLDER, new URL(c.req.url).origin));
+  return c.text(text);
 };
 app.get('/llms.txt', serveLlms('index'));
 app.get('/llms-full.txt', serveLlms('full'));

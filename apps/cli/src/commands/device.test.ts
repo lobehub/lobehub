@@ -1,9 +1,11 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as SessionDevice from '../device/sessionDevice';
 import type * as FormatUtils from '../utils/format';
 import { log } from '../utils/logger';
-import { registerDeviceCommand } from './device';
+import { deviceOwner, registerDeviceCommand } from './device';
+import type * as RemoteExec from './remoteExec';
 
 const { mockTrpcClient } = vi.hoisted(() => ({
   mockTrpcClient: {
@@ -26,7 +28,31 @@ const { mockConfirm } = vi.hoisted(() => ({
   mockConfirm: vi.fn(),
 }));
 
+const { mockExecuteRemote, mockSessionStore } = vi.hoisted(() => ({
+  mockExecuteRemote: vi.fn(),
+  mockSessionStore: { current: undefined as string | undefined },
+}));
+
 vi.mock('../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
+vi.mock('./remoteExec', async (importOriginal) => {
+  const actual = await importOriginal<typeof RemoteExec>();
+  return { ...actual, executeRemoteDeviceCommand: mockExecuteRemote };
+});
+vi.mock('../device/sessionDevice', async (importOriginal) => {
+  const actual = await importOriginal<typeof SessionDevice>();
+  return {
+    ...actual,
+    clearSessionDevice: vi.fn(() => {
+      mockSessionStore.current = undefined;
+    }),
+    readSessionDevice: vi.fn(() =>
+      mockSessionStore.current ? { deviceId: mockSessionStore.current, updatedAt: '' } : undefined,
+    ),
+    writeSessionDevice: vi.fn((id: string) => {
+      mockSessionStore.current = id;
+    }),
+  };
+});
 vi.mock('../utils/format', async (importOriginal) => {
   const actual = await importOriginal<typeof FormatUtils>();
   return { ...actual, confirm: mockConfirm };
@@ -114,6 +140,107 @@ describe('device command', () => {
 
       const printed = JSON.parse(consoleSpy.mock.calls.at(-1)![0]);
       expect(printed.map((d: any) => d.deviceId)).toEqual(['p1', 'ws1']);
+    });
+
+    it('should show whose machine each device is when workspace rows are listed', async () => {
+      mockTrpcClient.device.listDevices.query.mockResolvedValue([
+        { deviceId: 'p1', hostname: 'my-mbp', ownedByCaller: true, scope: 'personal' },
+        {
+          deviceId: 'ws1',
+          enroller: { fullName: 'TJ', username: 'tj' },
+          hostname: 'tj-m5',
+          ownedByCaller: false,
+          scope: 'workspace',
+        },
+      ]);
+
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'list']);
+
+      const output = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+      expect(output).toContain('OWNER');
+      expect(output).toMatch(/p1.*my-mbp.*personal.*you/);
+      expect(output).toMatch(/ws1.*tj-m5.*workspace.*member: TJ/);
+    });
+  });
+
+  describe('exec', () => {
+    beforeEach(() => {
+      mockExecuteRemote.mockReset();
+      mockSessionStore.current = undefined;
+    });
+
+    it('runs on the named device and remembers it once the device answers', async () => {
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'exec', 'dev-1', '--', 'ls', '-la']);
+
+      const call = mockExecuteRemote.mock.calls[0]![0];
+      expect(call).toMatchObject({ argv: ['ls', '-la'], deviceId: 'dev-1' });
+      expect(mockSessionStore.current).toBeUndefined();
+      call.onConnected();
+      expect(mockSessionStore.current).toBe('dev-1');
+    });
+
+    it('uses the remembered device when the command starts at `--`', async () => {
+      mockSessionStore.current = 'dev-9';
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'device',
+        'exec',
+        '--cwd',
+        '/srv',
+        '--',
+        'git',
+        'status',
+      ]);
+
+      expect(mockExecuteRemote).toHaveBeenCalledWith(
+        expect.objectContaining({
+          argv: ['git', 'status'],
+          cwd: '/srv',
+          deviceId: 'dev-9',
+          onConnected: undefined,
+        }),
+      );
+    });
+
+    it('refuses to guess when no device is remembered', async () => {
+      const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'exec', '--', 'ls']);
+
+      expect(mockExecuteRemote).not.toHaveBeenCalled();
+      expect(exitSpy).toHaveBeenCalledWith(2);
+      expect(errorSpy.mock.calls[0]![0]).toContain('lh device use');
+      errorSpy.mockRestore();
+    });
+
+    it('sets, shows and clears the device with `use`', async () => {
+      await createProgram().parseAsync(['node', 'test', 'device', 'use', 'dev-3', '--json']);
+      expect(JSON.parse(consoleSpy.mock.calls.at(-1)![0])).toEqual({ deviceId: 'dev-3' });
+
+      await createProgram().parseAsync(['node', 'test', 'device', 'use', '--clear', '--json']);
+      expect(mockSessionStore.current).toBeUndefined();
+    });
+  });
+
+  describe('deviceOwner', () => {
+    it('labels own devices `you` and others by the enroller', () => {
+      expect(deviceOwner({ ownedByCaller: true, scope: 'workspace' })).toBe('you');
+      expect(
+        deviceOwner({ enroller: { fullName: null, username: 'tj' }, ownedByCaller: false }),
+      ).toBe('member: tj');
+      expect(deviceOwner({ enroller: { fullName: 'you' }, ownedByCaller: false })).toBe(
+        'member: you',
+      );
+      expect(deviceOwner({ enroller: null, ownedByCaller: false })).toBe('member');
+    });
+
+    it('falls back to scope against an older server without ownedByCaller', () => {
+      expect(deviceOwner({ scope: 'personal' })).toBe('you');
+      expect(deviceOwner({ enroller: { fullName: 'TJ' }, scope: 'workspace' })).toBe('member: TJ');
     });
   });
 

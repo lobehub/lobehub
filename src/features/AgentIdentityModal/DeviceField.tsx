@@ -9,7 +9,10 @@ import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { BusinessCreateAgentCloudHost } from '@/business/client/hooks/useBusinessCreateAgentCloudHost';
+import { ICON_SIZE } from '@/const/iconSize';
 import { ExecutionTargetIcon } from '@/features/ExecutionTargetPicker';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import {
   type CreateAgentDevice,
@@ -21,7 +24,7 @@ const styles = stylex.create({
   group: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 8,
+    gap: densityTokens['--lobe-density-space-sm'],
   },
   icon: {
     alignItems: 'center',
@@ -47,11 +50,11 @@ const styles = stylex.create({
     borderRadius: cssVar.borderRadiusLG,
     borderStyle: 'solid',
     borderWidth: 1,
-    columnGap: 12,
+    columnGap: densityTokens['--lobe-density-space-base'],
     cursor: 'pointer',
     display: 'flex',
-    paddingBlock: 10,
-    paddingInline: 12,
+    paddingBlock: densityTokens['--lobe-density-space-md'],
+    paddingInline: densityTokens['--lobe-density-space-base'],
     textAlign: 'start',
     width: '100%',
   },
@@ -81,6 +84,7 @@ interface DeviceFieldProps {
  */
 const DeviceField = ({ cloudHost, onChange, value }: DeviceFieldProps) => {
   const { t } = useTranslation('setting');
+  const tokens = useDensityTokens();
   const options = resolveCreateAgentDeviceOptions(isDesktop, cloudHost.state);
   const locked = cloudHost.state === 'locked' ? 'cloudHost' : undefined;
 
@@ -119,20 +123,25 @@ const DeviceField = ({ cloudHost, onChange, value }: DeviceFieldProps) => {
       >
         <span {...stylex.props(styles.icon, isLocked && styles.iconLocked)}>
           {option === 'cloudHost' ? (
-            <Icon icon={ServerIcon} size={16} />
+            <Icon icon={ServerIcon} size={ICON_SIZE.md} />
           ) : (
-            <ExecutionTargetIcon size={16} target={option} />
+            <ExecutionTargetIcon size={ICON_SIZE.md} target={option} />
           )}
         </span>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} gap={8}>
-            <Text type={isLocked ? 'secondary' : undefined} weight={500}>
+            <Text
+              fontSize={tokens.fontSize}
+              lineHeight={`${tokens.lineHeight}px`}
+              type={isLocked ? 'secondary' : undefined}
+              weight={500}
+            >
               {t(`settingAgent.device.${option}.title`)}
             </Text>
             {isLocked && (
               <Tag size={'small'} style={{ flex: 'none' }}>
                 <Flexbox horizontal align={'center'} gap={4}>
-                  <Icon icon={LockIcon} size={11} />
+                  <Icon icon={LockIcon} />
                   {t('settingAgent.device.cloudHost.locked')}
                 </Flexbox>
               </Tag>
@@ -152,8 +161,10 @@ const DeviceField = ({ cloudHost, onChange, value }: DeviceFieldProps) => {
   };
 
   return (
-    <Flexbox gap={6}>
-      <Text type={'secondary'}>{t('settingAgent.device.label')}</Text>
+    <Flexbox gap={tokens.spaceXs}>
+      <Text fontSize={tokens.fontSize} lineHeight={`${tokens.lineHeight}px`} type={'secondary'}>
+        {t('settingAgent.device.label')}
+      </Text>
       <div
         aria-label={t('settingAgent.device.label')}
         role={'radiogroup'}

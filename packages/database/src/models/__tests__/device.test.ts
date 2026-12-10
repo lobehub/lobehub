@@ -827,4 +827,52 @@ describe('DeviceModel', () => {
       expect(await storedDirs()).toEqual([{ path: '/a' }]);
     });
   });
+
+  describe('mutatePersonalDeviceWorkingDirs', () => {
+    const mutateWsId = 'device-model-ws-personal-dirs';
+
+    afterEach(async () => {
+      await serverDB.delete(devices).where(eq(devices.workspaceId, mutateWsId));
+      await serverDB.delete(devices).where(eq(devices.userId, otherUserId));
+      await serverDB.delete(workspaces).where(eq(workspaces.id, mutateWsId));
+    });
+
+    it('edits the stored personal list and keeps concurrent additions', async () => {
+      await deviceModel.register({ deviceId: 'dev-dirs', identitySource: 'machine-id' });
+      await deviceModel.update('dev-dirs', { workingDirs: [{ path: '/a' }] });
+      const add = (path: string) =>
+        deviceModel.mutatePersonalDeviceWorkingDirs('dev-dirs', (dirs) => [{ path }, ...dirs]);
+
+      await Promise.all([add('/x'), add('/y')]);
+
+      const row = await deviceModel.findPersonalByDeviceId('dev-dirs');
+      expect(row?.workingDirs?.map((d) => d.path).sort()).toEqual(['/a', '/x', '/y']);
+    });
+
+    it("leaves the user's workspace row and other users' rows alone", async () => {
+      await serverDB
+        .insert(workspaces)
+        .values({ id: mutateWsId, name: 'WS', primaryOwnerId: userId, slug: mutateWsId });
+      await serverDB.insert(devices).values({
+        deviceId: 'shared',
+        identitySource: 'machine-id',
+        userId,
+        workingDirs: [{ path: '/ws' }],
+        workspaceId: mutateWsId,
+      });
+      const other = new DeviceModel(serverDB, otherUserId);
+      await other.register({ deviceId: 'shared', identitySource: 'machine-id' });
+
+      expect(
+        await deviceModel.mutatePersonalDeviceWorkingDirs('shared', () => [{ path: '/p' }]),
+      ).toBeUndefined();
+
+      const [wsRow] = await serverDB
+        .select()
+        .from(devices)
+        .where(eq(devices.workspaceId, mutateWsId));
+      expect(wsRow.workingDirs).toEqual([{ path: '/ws' }]);
+      expect((await other.findPersonalByDeviceId('shared'))?.workingDirs ?? []).toEqual([]);
+    });
+  });
 });

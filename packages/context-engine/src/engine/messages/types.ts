@@ -360,6 +360,7 @@ export interface MessagesEngineParams {
   agentBuilderContext?: AgentBuilderContext;
   /** Bot platform context for injecting platform capabilities (e.g. markdown support) */
   botPlatformContext?: BotPlatformContext;
+  inlineVisuals?: boolean;
   /**
    * Where the conversation lives (app origin + workspace slug), so the model
    * writes in-app links that resolve to the right scope.

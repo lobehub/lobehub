@@ -252,7 +252,14 @@ export const readFileForExport = async (
   }
 };
 
+/** The caller's byte limit, never above the publish ceiling. */
+export const externalAssetByteLimit = (maxBytes?: number): number =>
+  typeof maxBytes === 'number' && Number.isFinite(maxBytes) && maxBytes >= 0
+    ? Math.min(maxBytes, EXTERNAL_PUBLISH_ASSET_MAX_BYTES)
+    : EXTERNAL_PUBLISH_ASSET_MAX_BYTES;
+
 export const defaultReadExternalAssetForPublish = async ({
+  maxBytes,
   path: filePath,
   workingDirectory,
 }: ExternalAssetForPublishParams): Promise<ExternalAssetForPublishResult> => {
@@ -267,11 +274,14 @@ export const defaultReadExternalAssetForPublish = async ({
     if (!stats.isFile()) return { error: 'Path is not a file', success: false };
     // Reject by size before reading: the renderer's limit check only runs after
     // the whole file has been read and base64-encoded into a gateway response.
-    if (stats.size > EXTERNAL_PUBLISH_ASSET_MAX_BYTES) {
+    const limit = externalAssetByteLimit(maxBytes);
+    if (stats.size > limit) {
       return { error: 'File is too large to publish', success: false };
     }
 
     const buffer = await readFile(realFile);
+    // The file can grow between the stat and the read: judge what was read.
+    if (buffer.length > limit) return { error: 'File is too large to publish', success: false };
     return {
       base64: buffer.toString('base64'),
       contentType: await resolveMimeType(realFile, buffer),

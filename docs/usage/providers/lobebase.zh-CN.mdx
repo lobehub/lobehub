@@ -1,0 +1,50 @@
+---
+title: 在 LobeHub 中使用 LobeBase
+description: 用一个 LobeBase API Key，在 LobeHub 中使用 Claude、GPT、Gemini、Grok、Qwen、GLM、Kimi、DeepSeek、MiniMax 和 MiMo 模型。
+tags:
+  - LobeBase
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 LobeBase
+
+<Image alt={'在 LobeHub 中使用 LobeBase'} borderless cover src={'/docs-images/usage/providers/lobebase-cover.webp'} />
+
+[LobeBase](https://lobebase.com) 是 LobeHub 团队推出的大模型 API 网关。一个 API Key 即可调用 Anthropic、OpenAI、Google、xAI、阿里通义千问、智谱、月之暗面、DeepSeek、MiniMax 和小米 MiMo 的模型。每个模型都按厂商自己的 API 格式提供，因此 Claude 的扩展思考与提示缓存、Gemini 原生 API、OpenAI Responses API 等能力与直连厂商一致。用量按厂商官方价格计费，详见 [模型与价格](https://lobebase.com/prices)。
+
+在自部署的 LobeHub 中，LobeBase 默认启用，并排在 **设置 → AI 服务商** 列表的第一位。
+
+<Steps>
+  ### 创建 LobeBase API Key
+
+  - 在 [lobebase.com](https://lobebase.com/login) 用邮箱登录，验证码会发送到该邮箱。
+  - 为账户充值，然后在 [API Keys 页面](https://lobebase.com/api-keys) 创建 Key。
+
+  <Image alt={'在 LobeBase 控制台创建 API 密钥'} inStep src={'/docs-images/usage/providers/lobebase-api-keys.zh-CN.png'} />
+
+  ### 在 LobeHub 中配置 LobeBase
+
+  - 打开 **设置 → AI 服务商**，选择 **LobeBase**。
+  - 粘贴 API Key，点击 **检查** 验证连通性。
+  - **API 代理地址** 留空即使用 `https://api.lobebase.com`。
+
+  <Image alt={'在 LobeHub 中配置 LobeBase'} inStep src={'/docs-images/usage/providers/lobebase-provider-settings.png'} />
+
+  ### 选择模型
+
+  - 列表中已预置常用模型。点击 **获取模型列表** 可加载该 Key 能调用的全部模型，包括 LobeBase 之后新增的模型。
+  - 在对话的模型选择器中选择 LobeBase 模型即可开始对话。
+
+  <Image alt={'在模型选择器中选择 LobeBase 模型'} inStep src={'/docs-images/usage/providers/lobebase-model-picker.png'} />
+</Steps>
+
+## 服务端配置
+
+管理员可以通过 `LOBEBASE_API_KEY` 为部署内所有用户提供同一个 Key，或通过 `ENABLED_LOBEBASE=0` 关闭该服务商。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#lobebase)。
+
+## 常见问题
+
+- **401 Unauthorized**：Key 错误或已被删除，请在 API Keys 页面重新创建。
+- **402 或余额不足**：请在 LobeBase 控制台充值。
+- **模型不存在**：该 Key 可能限制了可用模型，重新获取模型列表即可看到它能调用的模型。

@@ -4,6 +4,11 @@ import {
   LegacyDashboardIdentifier,
 } from '@lobechat/builtin-tool-dashboard';
 import { LobeAgentApiName, LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
+import {
+  LegacySkillsIdentifier,
+  SkillsApiName,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -49,6 +54,20 @@ describe('builtin executor registry', () => {
       await expect(hasExecutor(identifier, DashboardApiName.updateDashboard)).resolves.toBe(true);
     }
     // First test to load every builtin executor; the cold import alone can pass 5s on CI.
+  }, 30_000);
+
+  it('runs skills calls, authoring included, under the current and the pre-rename identifier', async () => {
+    await registerBuiltinToolExecutors();
+
+    for (const identifier of [SkillsIdentifier, LegacySkillsIdentifier]) {
+      for (const apiName of [
+        SkillsApiName.activateSkill,
+        SkillsApiName.runCommand,
+        SkillsApiName.createSkill,
+        SkillsApiName.updateSkill,
+      ])
+        await expect(hasExecutor(identifier, apiName)).resolves.toBe(true);
+    }
   }, 30_000);
 
   it('registers multimodal understanding executor APIs', async () => {

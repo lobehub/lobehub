@@ -94,7 +94,6 @@
   "response.GoogleAIBlockReason.SAFETY": "內容因安全原因被屏蔽。請進行調整後再試一次。",
   "response.GoogleAIBlockReason.SPII": "內容可能包含敏感的個人信息（SPII）。請移除敏感細節後再試一次。",
   "response.GoogleAIBlockReason.default": "內容被屏蔽（{{blockReason}}）。請進行調整後再試一次。",
-  "response.InsufficientBudgetForAgentRunFee": "額度不足以支付 Agent 執行費用。每次 Agent 執行都會收取小額費用，包括使用您自有 CLI 帳號的執行。請儲值或升級方案後再試。",
   "response.InsufficientBudgetForModel": "您剩餘的餘額不足以使用此模型。請儲值、升級方案，或嘗試較便宜的模型。",
   "response.InvalidAccessCode": "密碼不正確或為空，請輸入正確的訪問密碼，或添加自定義 API 金鑰",
   "response.LobeHubModelDeprecated": "模型 \"{{model}}\" 已不再可用。請從模型選擇器中選擇一個當前的模型。",

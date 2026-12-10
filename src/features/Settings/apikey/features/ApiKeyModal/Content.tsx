@@ -117,11 +117,7 @@ const ApiKeyModalContent: FC<ApiKeyModalContentProps> = ({ onSubmit }) => {
     return (
       <Flexbox gap={16}>
         <Flexbox horizontal align={'center'} gap={8}>
-          <Icon
-            className={stylex.props(styles.successIcon).className}
-            icon={CheckCircle2}
-            size={18}
-          />
+          <Icon className={stylex.props(styles.successIcon).className} icon={CheckCircle2} />
           <Text style={{ fontWeight: 500 }}>{t('apikey.created.title')}</Text>
         </Flexbox>
         <Flexbox

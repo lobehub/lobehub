@@ -142,7 +142,7 @@ const TaskStatusCascadeModalContent = ({
                 gap={10}
                 key={task.identifier}
               >
-                <Icon color={meta.color} icon={meta.icon} size={16} />
+                <Icon color={meta.color} icon={meta.icon} />
                 <Flexbox flex={1}>
                   <Text ellipsis>{task.name || task.identifier}</Text>
                 </Flexbox>

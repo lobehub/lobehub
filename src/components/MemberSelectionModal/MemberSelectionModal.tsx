@@ -109,7 +109,7 @@ const styles = stylex.create({
   },
   description: {
     fontSize: '11px',
-    lineHeight: 1.2,
+    lineHeight: 1.3,
     color: cssVar.colorTextSecondary,
   },
   hostCard: {

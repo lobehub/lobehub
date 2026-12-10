@@ -43,9 +43,10 @@ import {
 import { createdAtIso, messageStrictlyBefore } from './cursorWindow';
 import {
   buildMessageGroupNode,
-  compressedBranchMarkerColumns,
   compressedStateMarkerColumns,
+  compressedToolSelectionColumn,
   filterGroupsByMemberScope,
+  loadCompressedSelectionUserIds,
   loadCompressedStateRows,
   MAX_COMPRESSED_GROUP_MEMBERS,
   planMessageGroupHydration,
@@ -470,6 +471,9 @@ export class MessageByIdsQueries extends MessageScope {
     if (groups.length === 0) return [];
 
     const groupIds = groups.map((g) => g.id);
+    // The caller has already classified visitor topics when this read opts in.
+    const memberOwnership = includeVisitor ? this.workspaceScope() : this.ownership();
+    if (!memberOwnership) return [];
 
     // 2. Get all message IDs that belong to these groups (using messageGroupId relation)
     const groupMessageRecords = await runTimedStage(
@@ -485,23 +489,15 @@ export class MessageByIdsQueries extends MessageScope {
             ...(options.memberScope && {
               inScope: sql<boolean>`coalesce((${options.memberScope}), false)`,
             }),
-            ...(options.skipCompressedMembers && compressedBranchMarkerColumns),
+            parentId: messages.parentId,
             role: messages.role,
             threadId: messages.threadId,
+            // Operation preparation reads selections. Runtime step reads only need tool state.
+            ...(!options.skipCompressedMembers && { toolSelection: compressedToolSelectionColumn }),
           })
           .from(messages)
           .leftJoin(messagePlugins, eq(messagePlugins.id, messages.id))
-          .where(
-            and(
-              // The parent topic has already been classified by the caller
-              // (via `resolveTopicVisitorScope`) or the model was constructed
-              // as a share-runtime instance — either way, the per-row NOT
-              // EXISTS predicate baked into `ownership()` is redundant for
-              // messages that belong to a group inside a verified topic.
-              includeVisitor ? this.workspaceScope() : this.ownership(),
-              inArray(messages.messageGroupId, groupIds),
-            ),
-          )
+          .where(and(memberOwnership, inArray(messages.messageGroupId, groupIds)))
           // `id` breaks `createdAt` ties so `compressedOmittedIds` and
           // `queryCompressedGroupMembers` page through the same order.
           .orderBy(asc(messages.createdAt), asc(messages.id)),
@@ -530,7 +526,7 @@ export class MessageByIdsQueries extends MessageScope {
 
     // 3. Query full message data using queryByIds (reuses all transformation logic),
     // and only the plugin state of omitted members that carry runtime state
-    const [fullMessages, stateRows] = await Promise.all([
+    const [fullMessages, stateRows, activeSelectionUserIds] = await Promise.all([
       runTimedStage(
         timing,
         'db.message.messageGroups.queryByIds',
@@ -544,11 +540,20 @@ export class MessageByIdsQueries extends MessageScope {
         { messageCount: plan.idsToHydrate.length, totalMemberCount: groupMessageRecords.length },
       ),
       loadCompressedStateRows(this.db, plan.stateIds),
+      loadCompressedSelectionUserIds(this.db, plan.selectionBranchGroupIds, memberOwnership),
     ]);
 
     // 4. Build MessageGroup nodes
     const messageMap = new Map(fullMessages.map((m) => [m.id, m]));
-    return scopedGroups.map((group) => buildMessageGroupNode(group, plan, messageMap, stateRows));
+    return scopedGroups.map((group) =>
+      buildMessageGroupNode(
+        group,
+        plan,
+        messageMap,
+        stateRows,
+        activeSelectionUserIds.get(group.id),
+      ),
+    );
   };
 
   /**

@@ -197,6 +197,34 @@ describe('webhook command', () => {
       expect(text).toContain(`lh webhook rotate-key ${ID}`);
     });
 
+    it('shows the single destination as the fallback when screened routes are active', async () => {
+      mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
+        generic({
+          source: {
+            autoApprove: true,
+            delivery: { channelId: 'chn_log' },
+            kind: 'generic',
+            topicMode: 'new',
+          },
+          routes: [
+            {
+              id: 'rt_alerts',
+              channelId: 'chn_alerts',
+              channelTitle: 'Alerts',
+              enabled: true,
+              instructions: 'Failures only',
+              projectId: null,
+              threadId: null,
+              threadTitle: null,
+            },
+          ],
+        }),
+      );
+      await run('view', ID);
+      expect(output()).toMatch(/Fallback\s+Channel chn_log/);
+      expect(output()).toContain('Alerts: Failures only');
+    });
+
     it('shows the fixed identifier next to the name, and the identifier when unnamed', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(generic());
       await run('view', ID);
@@ -305,14 +333,24 @@ describe('webhook command', () => {
       expect(JSON.parse(consoleSpy.mock.calls[0][0])).toEqual({ id: ID, secret: SECRET });
     });
 
-    it('fails before calling the server when --channel lacks --auto-approve', async () => {
-      await expect(run('create', '--agent', 'agt_1', '--channel', 'chn_1')).rejects.toThrow(
-        'exit:1',
-      );
-
-      expect(errors()).toContain('needs --auto-approve');
-      expect(mockTrpcClient.inboundWebhook.create.mutate).not.toHaveBeenCalled();
-    });
+    it.each([
+      { flag: [], input: {} },
+      { flag: ['--no-channel'], input: { delivery: null } },
+      { flag: ['--channel', 'chn_1'], input: { delivery: { channelId: 'chn_1' } } },
+    ])(
+      'passes the requested delivery with $flag independently of approval',
+      async ({ flag, input }) => {
+        mockTrpcClient.inboundWebhook.create.mutate.mockResolvedValue({
+          item: generic(),
+          secret: SECRET,
+        });
+        await run('create', '--agent', 'agt_1', ...flag);
+        expect(mockTrpcClient.inboundWebhook.create.mutate).toHaveBeenCalledWith({
+          agentId: 'agt_1',
+          ...input,
+        });
+      },
+    );
 
     it('rejects --thread without --channel and a Thread id passed as --channel', async () => {
       await expect(run('create', '--agent', 'agt_1', '--thread', 'cht_1')).rejects.toThrow(
@@ -420,7 +458,7 @@ describe('webhook command', () => {
       });
     });
 
-    it('refuses to drop auto-approval while the webhook still posts to a Channel', async () => {
+    it('can drop auto-approval while the webhook still posts to a Channel', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(
         generic({
           source: {
@@ -432,19 +470,25 @@ describe('webhook command', () => {
         }),
       );
 
-      await expect(run('edit', ID, '--no-auto-approve')).rejects.toThrow('exit:1');
+      mockTrpcClient.inboundWebhook.update.mutate.mockResolvedValue(generic());
+      await run('edit', ID, '--no-auto-approve');
 
-      expect(errors()).toContain('--no-channel');
-      expect(mockTrpcClient.inboundWebhook.update.mutate).not.toHaveBeenCalled();
+      expect(mockTrpcClient.inboundWebhook.update.mutate).toHaveBeenCalledWith({
+        autoApprove: false,
+        id: ID,
+      });
     });
 
-    it('requires auto-approval from the current row when adding a Channel', async () => {
+    it('can add a Channel with auto-approval off', async () => {
       mockTrpcClient.inboundWebhook.get.query.mockResolvedValue(generic());
 
-      await expect(run('edit', ID, '--channel', 'chn_1')).rejects.toThrow('exit:1');
+      mockTrpcClient.inboundWebhook.update.mutate.mockResolvedValue(generic());
+      await run('edit', ID, '--channel', 'chn_1');
 
-      expect(errors()).toContain('needs --auto-approve');
-      expect(mockTrpcClient.inboundWebhook.update.mutate).not.toHaveBeenCalled();
+      expect(mockTrpcClient.inboundWebhook.update.mutate).toHaveBeenCalledWith({
+        delivery: { channelId: 'chn_1' },
+        id: ID,
+      });
     });
 
     it('needs at least one change', async () => {

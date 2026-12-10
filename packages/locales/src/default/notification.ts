@@ -109,7 +109,7 @@ export default {
   'email.footer.preference':
     'You received this email because of your notification settings on LobeHub.',
   'email.footer.system': 'This is an important account notification from LobeHub.',
-  'email.viewDetails': 'View Details',
+  'email.viewDetails': 'View details',
   'group_transfer_reassigned':
     'A workspace owner transferred your group "{{agentTitle}}" to {{recipientLabel}}.',
   'group_transfer_reassigned_title': 'Group reassigned',
@@ -174,14 +174,32 @@ export default {
   'document_comment_activity_thread_title': 'New reply in your comment thread',
   'document_comment_mentioned': '{{actorLabel}} mentioned you in a comment on "{{documentTitle}}".',
   'document_comment_mentioned_title': 'You were mentioned in a document comment',
+  'channel_agent_message_title': 'Agent message',
   'channel_direct_message': '{{actorLabel}} sent you a message.',
   'channel_direct_message_title': 'New message',
   'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',
   'channel_mentioned_title': 'You were mentioned in a channel',
+  'channel_opening_budget_exhausted_agent':
+    'The agent\'s budget is used up, so agents in "{{channelTitle}}" can\'t acknowledge your requests or open threads for them. They still answer where you asked. Ask a workspace admin to raise it.',
+  'channel_opening_budget_exhausted_member':
+    'Your member budget is used up, so agents in "{{channelTitle}}" can\'t acknowledge your requests or open threads for them. They still answer where you asked. Ask a workspace admin to raise it.',
+  'channel_opening_budget_exhausted_personal':
+    'Your account is out of usage, so agents in "{{channelTitle}}" can\'t acknowledge your requests or open threads for them. They still answer where you asked. Top up or upgrade your plan to restore it.',
+  'channel_opening_budget_exhausted_title': "Agents can't acknowledge your requests",
+  'channel_opening_budget_exhausted_workspace':
+    'The workspace is out of balance, so agents in "{{channelTitle}}" can\'t acknowledge your requests or open threads for them. They still answer where you asked. Top up the workspace to restore it.',
   'document_mentioned': '{{actorLabel}} mentioned you in "{{documentTitle}}".',
   'document_mentioned_title': 'You were mentioned in a document',
   'document_liked': '{{actorLabel}} liked your document "{{documentTitle}}".',
   'document_liked_title': 'Someone liked your document',
+  'subscription_cancelled':
+    'Your {{plan}} subscription has ended and your account is now on the Free plan. You can subscribe again anytime from the plans page.',
+  'subscription_cancelled_action': 'View plans',
+  'subscription_cancelled_payment_failed':
+    "We couldn't charge your payment method for your {{plan}} renewal, so the subscription was cancelled and your account is now on the Free plan. Subscribe again with another payment method to get your benefits back.",
+  'subscription_cancelled_payment_failed_action': 'View plans',
+  'subscription_cancelled_payment_failed_title': 'Your {{plan}} subscription was cancelled',
+  'subscription_cancelled_title': 'Your {{plan}} subscription has ended',
   'subscription_one_time_expired_action': 'Renew {{plan}}',
   'subscription_one_time_expired_detail':
     'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} to get your benefits back, including its monthly cloud machine runtime.',
@@ -235,9 +253,9 @@ export default {
   'topic_comment_mentioned': '{{actorLabel}} mentioned you in a comment.',
   'topic_comment_mentioned_title': 'You were mentioned in a comment',
   'topic_comment_removed_by_workspace_owner':
-    'Your comment was removed by a Workspace Owner. Open the discussion to view its place in the thread.',
+    'Your comment was removed by a workspace owner. Open the discussion to view its place in the thread.',
   'topic_comment_removed_by_workspace_owner_title': 'Comment removed',
-  'topic_comment_restored_by_workspace_owner': 'A Workspace Owner restored your comment.',
+  'topic_comment_restored_by_workspace_owner': 'A workspace owner restored your comment.',
   'topic_comment_restored_by_workspace_owner_title': 'Comment restored',
   'video_generation_completed': 'Your video "{{prompt}}" is ready.',
   'video_generation_completed_title': 'Video generation completed',
@@ -254,14 +272,14 @@ export default {
   'workspace_member_invited_title': 'Invitation to join {{workspaceName}}',
   'workspace_member_joined': '{{memberLabel}} joined workspace "{{workspaceName}}" as a {{role}}.',
   'workspace_member_joined_member':
-    '{{memberLabel}} joined workspace "{{workspaceName}}" as a Member.',
+    '{{memberLabel}} joined workspace "{{workspaceName}}" as a member.',
   'workspace_member_joined_member_title': 'New member joined {{workspaceName}}',
   'workspace_member_joined_owner':
-    '{{memberLabel}} joined workspace "{{workspaceName}}" as an Owner.',
+    '{{memberLabel}} joined workspace "{{workspaceName}}" as an owner.',
   'workspace_member_joined_owner_title': 'New member joined {{workspaceName}}',
   'workspace_member_joined_title': 'New member joined {{workspaceName}}',
   'workspace_member_joined_viewer':
-    '{{memberLabel}} joined workspace "{{workspaceName}}" as a Viewer.',
+    '{{memberLabel}} joined workspace "{{workspaceName}}" as a viewer.',
   'workspace_member_joined_viewer_title': 'New member joined {{workspaceName}}',
   'workspace_member_removed':
     'You have been removed from workspace "{{workspaceName}}" by the workspace owner.',
@@ -276,12 +294,12 @@ export default {
     'A payment method was removed from workspace "{{workspaceName}}". Add a card before the next renewal, otherwise the subscription will fail to renew.',
   'workspace_payment_method_removed_title': 'Payment method removed from {{workspaceName}}',
   'workspace_primary_ownership_transferred':
-    'You are now the Owner of workspace "{{workspaceName}}". Billing responsibility and full Owner privileges have been transferred to you.',
-  'workspace_primary_ownership_transferred_title': 'You are now the Owner of {{workspaceName}}',
+    'You are now the owner of workspace "{{workspaceName}}". Billing responsibility and full owner privileges have been transferred to you.',
+  'workspace_primary_ownership_transferred_title': 'You are now the owner of {{workspaceName}}',
   'workspace_subscription_expired':
     'The subscription for workspace "{{workspaceName}}" has ended. Renew within {{days}} days to restore full access before the workspace is downgraded.',
   'workspace_subscription_expired_title': 'Subscription ended for {{workspaceName}}',
   'workspace_waitlist_approved':
-    'Your Workspace beta access is ready. Head to LobeHub to create your first workspace and invite your team.',
+    'Your workspace beta access is ready. Head to LobeHub to create your first workspace and invite your team.',
   'workspace_waitlist_approved_title': 'Workspace beta access approved',
 };

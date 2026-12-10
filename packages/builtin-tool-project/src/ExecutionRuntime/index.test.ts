@@ -10,6 +10,7 @@ const service = (overrides: Partial<ProjectToolService> = {}): ProjectToolServic
   removeRunner: vi.fn(),
   reorderRunners: vi.fn(),
   switchRunner: vi.fn(),
+  switchToPersonalDevice: vi.fn(),
   updateEnvironment: vi.fn(),
   ...overrides,
 });
@@ -43,6 +44,41 @@ describe('ProjectExecutionRuntime', () => {
     expect(result.content).toContain('1. dir-1 · Laptop · online · /work/app ← this conversation');
     expect(result.content).toContain('2. sandbox · cloud sandbox');
     expect(result.content).toContain('- dev-2 · Studio (darwin) · offline');
+  });
+
+  it("says which addable devices are the user's own and which belong to colleagues", async () => {
+    const runtime = new ProjectExecutionRuntime(
+      service({
+        listRunners: vi.fn().mockResolvedValue({
+          devices: [
+            {
+              deviceId: 'mine',
+              name: 'MBP 14',
+              online: true,
+              ownedByCaller: true,
+              platform: 'darwin',
+            },
+            {
+              deviceId: 'tj',
+              name: 'M5 Max',
+              online: true,
+              ownedByCaller: false,
+              ownerName: 'you',
+              platform: 'darwin',
+            },
+          ],
+          runners: [],
+        }),
+      }),
+    );
+
+    const result = await runtime.listRunners();
+
+    expect(result.content).toContain("- mine · MBP 14 (darwin) · online · the user's own device");
+    // A member whose display name is "you" still reads as someone else's device.
+    expect(result.content).toContain(
+      "- tj · M5 Max (darwin) · online · another member's device (owner: you)",
+    );
   });
 
   it('refuses to remove the cloud sandbox without calling the service', async () => {
@@ -119,6 +155,80 @@ describe('ProjectExecutionRuntime.switchRunner', () => {
 
     expect(result.success).toBe(false);
     expect(switchRunner).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectExecutionRuntime personal devices', () => {
+  it('marks a personal device as a switch target only, and where this conversation runs', async () => {
+    const runtime = new ProjectExecutionRuntime(
+      service({
+        listRunners: vi.fn().mockResolvedValue({
+          devices: [
+            {
+              deviceId: 'mbp',
+              name: 'MBP 14',
+              online: true,
+              ownedByCaller: true,
+              personal: true,
+              platform: 'darwin',
+            },
+          ],
+          personalDevice: {
+            current: true,
+            deviceId: 'mbp',
+            deviceName: 'MBP 14',
+            online: true,
+            path: '/Users/me/work',
+          },
+          runners: [{ id: 'sandbox', kind: 'sandbox' }],
+        }),
+      }),
+    );
+
+    const result = await runtime.listRunners();
+
+    expect(result.content).toContain(
+      "- mbp · MBP 14 (darwin) · online · the user's own personal device, not shared into this workspace: switchToPersonalDevice only, not addRunner",
+    );
+    expect(result.content).toContain(
+      'Personal device (this conversation only, not a project runner): MBP 14 · online · /Users/me/work ← this conversation runs here',
+    );
+  });
+
+  it('says only this conversation moves, from its next turn', async () => {
+    const switchToPersonalDevice = vi.fn().mockResolvedValue({
+      deviceId: 'mbp',
+      deviceName: 'MBP 14',
+      path: '/Users/me/work',
+      pending: true,
+    });
+    const runtime = new ProjectExecutionRuntime(service({ switchToPersonalDevice }));
+
+    const result = await runtime.switchToPersonalDevice({
+      deviceId: 'mbp',
+      path: '/Users/me/work',
+    });
+
+    expect(switchToPersonalDevice).toHaveBeenCalledWith({
+      deviceId: 'mbp',
+      path: '/Users/me/work',
+    });
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('moves to MBP 14 (/Users/me/work) when its next turn starts');
+    expect(result.content).toContain("the project's runners are unchanged");
+  });
+
+  it('turns a refusal into a failed result', async () => {
+    const runtime = new ProjectExecutionRuntime(
+      service({
+        switchToPersonalDevice: vi.fn().mockRejectedValue(new Error('That device is offline')),
+      }),
+    );
+
+    const result = await runtime.switchToPersonalDevice({ deviceId: 'mbp', path: '/x' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toBe('That device is offline');
   });
 });
 

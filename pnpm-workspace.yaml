@@ -80,7 +80,7 @@ allowBuilds:
 overrides:
   # The matching tools/list pagination patch rejects an unterminated catalog before it can be persisted.
   '@modelcontextprotocol/client@~2.4.0': 2.4.0
-  '@lobehub/ui': ^6.27.0
+  '@lobehub/ui': ^6.29.2
   '@lobehub/icons': ^6.0.0
   # Exact: an editor release can move its lexical version, and the root pins
   # lexical; lift both together.

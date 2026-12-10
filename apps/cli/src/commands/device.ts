@@ -1,3 +1,4 @@
+import type { ExecSessionOpenMessage } from '@lobechat/device-gateway-client';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
@@ -6,15 +7,55 @@ import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { resolveToken } from '../auth/resolveToken';
 import { createExecSocketBridge } from '../device/execBridge';
+import { handleExecSessionOpen } from '../device/execRelay';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import {
+  clearSessionDevice,
+  isDeviceIdOmitted,
+  readSessionDevice,
+  writeSessionDevice,
+} from '../device/sessionDevice';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
+import { setPtyModulePath } from '../utils/pty';
 import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
   parseEnvEntries,
   type RemoteExecCliOptions,
 } from './remoteExec';
+
+/**
+ * Whose machine a listed device is: `you` for the caller's own (every personal
+ * row, and workspace rows they enrolled or shared), otherwise `member: <name>` for
+ * the enrolling member. Workspace pools include colleagues' public devices, so without this
+ * an agent reading the table cannot tell "my computer" from someone else's.
+ */
+export const deviceOwner = (d: {
+  enroller?: { fullName?: string | null; username?: string | null } | null;
+  ownedByCaller?: boolean;
+  scope?: string;
+}): string => {
+  if (d.ownedByCaller ?? d.scope !== 'workspace') return 'you';
+  // Prefixed so a member whose display name is "you" never reads as the caller.
+  const name = d.enroller?.fullName || d.enroller?.username;
+  return name ? `member: ${name}` : 'member';
+};
+
+/** The argv the program was parsed from (Commander keeps it, untyped, on the root). */
+const rawArgsOf = (cmd: Command): string[] => {
+  let root = cmd;
+  while (root.parent) root = root.parent;
+  return (root as Command & { rawArgs?: string[] }).rawArgs ?? process.argv;
+};
+
+const readStdin = async (): Promise<string> => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+};
 
 export function registerDeviceCommand(program: Command) {
   const device = program.command('device').description('Manage connected devices');
@@ -53,7 +94,9 @@ export function registerDeviceCommand(program: Command) {
         d.deviceId || '',
         d.hostname || '',
         d.platform || '',
-        ...(hasWorkspaceRows ? [d.scope === 'workspace' ? 'workspace' : 'personal'] : []),
+        ...(hasWorkspaceRows
+          ? [d.scope === 'workspace' ? 'workspace' : 'personal', deviceOwner(d)]
+          : []),
         d.online ? pc.green('online') : pc.dim('offline'),
         d.lastSeen ? timeAgo(d.lastSeen) : '',
       ]);
@@ -62,7 +105,7 @@ export function registerDeviceCommand(program: Command) {
         'DEVICE ID',
         'HOSTNAME',
         'PLATFORM',
-        ...(hasWorkspaceRows ? ['SCOPE'] : []),
+        ...(hasWorkspaceRows ? ['SCOPE', 'OWNER'] : []),
         'STATUS',
         'CONNECTED',
       ]);
@@ -193,25 +236,123 @@ export function registerDeviceCommand(program: Command) {
 
   addRemoteExecOptions(
     device
-      .command('exec <deviceId> [command...]')
-      .description('Run a command on a connected device'),
+      .command('exec [deviceId] [command...]')
+      .description(
+        'Run a command on a connected device. The device is remembered for this conversation, so later calls can drop the id: `lh device exec -- <command>`',
+      ),
     'Reach the device through this workspace context',
-  ).action(async (deviceId: string, command: string[], options: RemoteExecCliOptions) => {
-    const env = parseEnvEntries(options.env);
-    if (!env) return;
+  ).action(
+    async (
+      deviceIdArg: string | undefined,
+      commandArg: string[],
+      options: RemoteExecCliOptions,
+      cmd: Command,
+    ) => {
+      const env = parseEnvEntries(options.env);
+      if (!env) return;
 
-    const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+      // `lh device exec -- ls`: Commander reads `ls` as the device id, so tell
+      // the two shapes apart from the raw argv.
+      const omitted = isDeviceIdOmitted(rawArgsOf(cmd));
+      const command = omitted && deviceIdArg ? [deviceIdArg, ...commandArg] : commandArg;
+      const deviceId = omitted ? readSessionDevice()?.deviceId : deviceIdArg;
+      if (!deviceId) {
+        log.error(
+          'No device for this conversation yet. Name one once: `lh device exec <deviceId> -- <command>` (ids from `lh device list`), or set it with `lh device use <deviceId>`.',
+        );
+        process.exit(2);
+        return;
+      }
 
-    await executeRemoteDeviceCommand({
-      argv: command,
-      cwd: options.cwd,
-      deviceId,
-      env,
-      gateway: options.gateway,
-      tty: options.tty,
-      workspaceId,
+      const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+
+      await executeRemoteDeviceCommand({
+        argv: command,
+        cwd: options.cwd,
+        deviceId,
+        env,
+        gateway: options.gateway,
+        // Remember only a device that answered, so a mistyped id never sticks.
+        onConnected: omitted ? undefined : () => writeSessionDevice(deviceId),
+        tty: options.tty,
+        workspaceId,
+      });
+    },
+  );
+
+  // ── use ───────────────────────────────────────────────
+
+  device
+    .command('use [deviceId]')
+    .description(
+      'Set the device `lh device exec` uses when no id is given, for this conversation (no id: show it)',
+    )
+    .option('--clear', 'Forget the device for this conversation')
+    .option('--json', 'Output JSON')
+    .action((deviceId: string | undefined, options: { clear?: boolean; json?: boolean }) => {
+      if (options.clear) {
+        clearSessionDevice();
+        if (options.json) outputJson({ deviceId: null });
+        else log.info('Cleared the device for this conversation.');
+        return;
+      }
+
+      if (deviceId) writeSessionDevice(deviceId);
+      const current = readSessionDevice();
+      if (options.json) {
+        outputJson({ deviceId: current?.deviceId ?? null });
+        return;
+      }
+      if (!current) {
+        console.log(pc.dim('No device set for this conversation.'));
+        return;
+      }
+      console.log(current.deviceId);
     });
-  });
+
+  // ── exec-serve (hidden: the desktop app hands it one exec session) ──
+
+  device
+    .command('exec-serve', { hidden: true })
+    .description(
+      'Serve one relayed exec session for the desktop app: reads `{ gatewayUrl, request }` (an `exec_session_open` frame) as JSON on stdin',
+    )
+    .action(async () => {
+      // The desktop app runs this through its own binary in Node mode; the
+      // commands served here must not inherit that, or an Electron app they
+      // launch would start as plain Node.
+      delete process.env.ELECTRON_RUN_AS_NODE;
+
+      let input: {
+        gatewayUrl?: unknown;
+        ptyModulePath?: unknown;
+        request?: ExecSessionOpenMessage;
+      };
+      try {
+        input = JSON.parse(await readStdin());
+      } catch (error) {
+        log.error(`exec-serve: invalid JSON on stdin: ${(error as Error).message}`);
+        process.exit(2);
+        return;
+      }
+
+      const { gatewayUrl, request } = input;
+      if (typeof gatewayUrl !== 'string' || request?.type !== 'exec_session_open') {
+        log.error(
+          'exec-serve: expected `{ gatewayUrl, request: { type: "exec_session_open", … } }`',
+        );
+        process.exit(2);
+        return;
+      }
+
+      if (typeof input.ptyModulePath === 'string') setPtyModulePath(input.ptyModulePath);
+
+      await handleExecSessionOpen(gatewayUrl, request, {
+        error: (msg) => log.error(msg),
+        info: (msg) => log.info(msg),
+      });
+      process.exit(0);
+    });
 
   // ── bridge (hidden sidecar plumbing for Unix-socket RBEP clients) ──
 

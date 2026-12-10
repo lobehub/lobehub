@@ -32,6 +32,7 @@ export { GoalContextSyntheticInjector } from './GoalContextSyntheticInjector';
 export { GroupAgentBuilderContextInjector } from './GroupAgentBuilderContextInjector';
 export { GroupContextInjector } from './GroupContextInjector';
 export { HistorySummaryProvider } from './HistorySummary';
+export { A2UI_TOOL_ID, InlineVisualsProvider } from './InlineVisualsProvider';
 export { KnowledgeInjector } from './KnowledgeInjector';
 export { LocalSystemToolSnapshotInjector } from './LocalSystemToolSnapshotInjector';
 export { ModelInfoProvider } from './ModelInfoProvider';
@@ -68,6 +69,7 @@ export {
   skillsFromSnapshot,
   takeSkillIndexSnapshot,
 } from './SkillIndexSnapshot';
+export { SourceDeviceInjector } from './SourceDeviceInjector';
 export { SystemDateProvider } from './SystemDateProvider';
 export { SystemRoleInjector } from './SystemRoleInjector';
 export { TaskManagerContextInjector } from './TaskManagerContextInjector';
@@ -139,6 +141,7 @@ export type {
   GroupMemberInfo as GroupContextMemberInfo,
 } from './GroupContextInjector';
 export type { HistorySummaryConfig } from './HistorySummary';
+export type { InlineVisualsProviderConfig } from './InlineVisualsProvider';
 export type { KnowledgeInjectorConfig } from './KnowledgeInjector';
 export type { LocalSystemToolSnapshotInjectorConfig } from './LocalSystemToolSnapshotInjector';
 export type { ModelInfoProviderConfig } from './ModelInfoProvider';
@@ -168,6 +171,7 @@ export type {
   SkillIndexRow,
   SkillIndexSnapshot,
 } from './SkillIndexSnapshot';
+export type { SourceDeviceInjectorConfig } from './SourceDeviceInjector';
 export type { SystemDateProviderConfig } from './SystemDateProvider';
 export type { SystemRoleInjectorConfig } from './SystemRoleInjector';
 export type { TaskManagerContextInjectorConfig } from './TaskManagerContextInjector';

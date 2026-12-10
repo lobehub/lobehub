@@ -3,7 +3,17 @@ import { OFFICIAL_SITE, OFFICIAL_URL } from '@lobechat/const';
 
 import { getIdFromIdentifier } from '@/utils/identifier';
 
-const ROUTE_ROOTS = new Set(['acceptance', 'agent', 'goal', 'page', 'task', 'tasks', 'verify']);
+const ROUTE_ROOTS = new Set([
+  'acceptance',
+  'agent',
+  'artboards',
+  'goal',
+  'page',
+  'resource',
+  'task',
+  'tasks',
+  'verify',
+]);
 const BUILTIN_AGENT_SLUG_SET = new Set<string>(Object.values(BUILTIN_AGENT_SLUGS));
 const NON_SPA_ROUTE_ROOTS = new Set(['_next', 'api', 'f', 'oidc', 'trpc', 'webapi']);
 const SPA_ROUTE_ROOTS = new Set([
@@ -29,6 +39,7 @@ const SPA_ROUTE_ROOTS = new Set([
 export type InternalLinkReference =
   | { acceptanceId: string; pathname: string; type: 'acceptance'; workspaceSlug?: string }
   | { agentId: string; pathname: string; type: 'agent'; workspaceSlug?: string }
+  | { artboardId: string; pathname: string; type: 'artboard'; workspaceSlug?: string }
   | {
       agentId?: string;
       documentId: string;
@@ -169,6 +180,24 @@ const parseInternalLinkReference = (
       acceptanceId: segments[1],
       pathname,
       type: 'acceptance',
+      ...(workspaceSlug ? { workspaceSlug } : {}),
+    };
+  }
+
+  // An artboard's own page (`/artboards/:id`) is the link replies and the CLI
+  // hand out; older replies still carry `/resource/artboards/:id`, which
+  // redirects there. The conversation opens either beside itself instead.
+  const artboardId =
+    segments[0] === 'artboards' && segments[1] && !segments[2]
+      ? segments[1]
+      : segments[0] === 'resource' && segments[1] === 'artboards' && segments[2] && !segments[3]
+        ? segments[2]
+        : undefined;
+  if (artboardId) {
+    return {
+      artboardId,
+      pathname,
+      type: 'artboard',
       ...(workspaceSlug ? { workspaceSlug } : {}),
     };
   }

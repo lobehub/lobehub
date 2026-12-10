@@ -13,6 +13,36 @@ tags:
 
 When deploying LobeHub, a rich set of environment variables related to model service providers is provided, allowing you to easily define the model service providers to be enabled in LobeHub.
 
+## LobeBase
+
+### `ENABLED_LOBEBASE`
+
+- Type: Optional
+- Description: LobeBase is enabled as a model provider by default, and users can enter their own API key in Settings. Set to `0` to turn it off
+- Default: `1`
+- Example: `0`
+
+### `LOBEBASE_API_KEY`
+
+- Type: Optional
+- Description: A LobeBase API key shared by every user of the deployment. Create one on the [LobeBase API keys page](https://lobebase.com/api-keys); without it, each user enters their own key in Settings
+- Default: -
+- Example: `sk-xxxxxx...xxxxxx`
+
+### `LOBEBASE_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the LobeBase API base URL
+- Default: `https://api.lobebase.com`
+- Example: `https://your-lobebase-endpoint.com`
+
+### `LOBEBASE_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the LobeBase model list. Use `+` to add a model, `-` to hide a model, and `model_name=display_name` to customize the display name of a model. Separate multiple entries with commas. The definition syntax follows the same rules as other providers' model lists.
+- Default: `-`
+- Example: `-all,+claude-sonnet-5-5,+gpt-6.2-sol`
+
 ## OpenAI
 
 ### `ENABLED_OPENAI`

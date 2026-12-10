@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}} محددة",
   "management.bulk.unarchive": "إلغاء الأرشفة",
   "management.card.noPreview": "لا توجد معاينة متاحة",
-  "management.channels.desc": "القنوات التي ينتمي إليها هذا الوكيل. افتح إحداها لقراءة المحادثة كاملة.",
   "management.channels.title": "القنوات",
   "management.columns.project": "المشروع",
   "management.columns.status": "الحالة",

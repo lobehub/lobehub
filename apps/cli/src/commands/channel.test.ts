@@ -16,6 +16,8 @@ const historyMessage = {
 
 const {
   archiveThread,
+  postMessage,
+  startThread,
   detail,
   hasOperationToken,
   list,
@@ -29,6 +31,8 @@ const {
   output,
 } = vi.hoisted(() => ({
   archiveThread: vi.fn(),
+  postMessage: vi.fn(),
+  startThread: vi.fn(),
   detail: vi.fn(),
   hasOperationToken: vi.fn(),
   list: vi.fn(),
@@ -46,6 +50,8 @@ vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     channel: {
       archiveThread: { mutate: archiveThread },
+      postMessage: { mutate: postMessage },
+      startThread: { mutate: startThread },
       detail: { query: detail },
       list: { query: list },
       unarchiveThread: { mutate: unarchiveThread },
@@ -152,6 +158,25 @@ describe('Channel CLI', () => {
       threadId: 'cht_example',
     });
   });
+  it('reads a conversation with another Agent by --exchange, within the run', async () => {
+    readMessages.mockResolvedValue({ cutoffSequence: 9, messages: [], nextBeforeSequence: null });
+    await run(['channel', 'history', '--exchange', 'chn_pair', '--json']);
+    expect(readMessages).toHaveBeenCalledWith({
+      beforeSequence: undefined,
+      channelId: 'chn_pair',
+      limit: undefined,
+      threadId: undefined,
+    });
+
+    readMessage.mockResolvedValue({ message: historyMessage, nextOffset: null, offset: 0 });
+    await run(['channel', 'message', 'message-id', '--exchange', 'chn_pair', '--json']);
+    expect(readMessage).toHaveBeenCalledWith({
+      channelId: 'chn_pair',
+      messageId: 'message-id',
+      offset: undefined,
+      threadId: undefined,
+    });
+  });
   it('surfaces denied reads without retrying under another credential', async () => {
     readMessages.mockRejectedValue(new Error('Operation has already ended'));
     await expect(run(['channel', 'history'])).rejects.toThrow('Operation has already ended');
@@ -188,8 +213,136 @@ describe('Channel CLI', () => {
     expect(sendMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
   });
 
+  it('opens a Thread for one piece of work, answered by the run’s Agent unless --agent names another', async () => {
+    const created = { messageId: 'msg-1', threadId: 'cht-1', title: 'Coding plan regions' };
+    startThread.mockResolvedValue(created);
+    await run([
+      'channel',
+      'create-thread',
+      '--title',
+      'Coding plan regions',
+      '-c',
+      'Show each device’s region on the coding plan pages',
+      '--request-key',
+      'retry-1',
+    ]);
+    expect(startThread).toHaveBeenCalledWith({
+      agentId: undefined,
+      content: 'Show each device’s region on the coding plan pages',
+      requestKey: 'retry-1',
+      title: 'Coding plan regions',
+    });
+    expect(output).toHaveBeenCalledWith(created);
+
+    await run([
+      'channel',
+      'create-thread',
+      '--title',
+      'Review',
+      '-c',
+      'Review it',
+      '--agent',
+      'agt-2',
+    ]);
+    expect(startThread.mock.calls[1][0]).toMatchObject({ agentId: 'agt-2' });
+    expect(startThread.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
+  });
+
+  it('posts in an existing Thread, or on the main timeline without --thread', async () => {
+    const posted = { channelId: 'chn-1', messageId: 'msg-1', threadId: 'cht-1' };
+    postMessage.mockResolvedValue(posted);
+    await run([
+      'channel',
+      'post',
+      '--thread',
+      'cht-1',
+      '-c',
+      '@Cook continue here',
+      '--request-key',
+      'retry-1',
+    ]);
+    expect(postMessage).toHaveBeenCalledWith({
+      channelId: undefined,
+      content: '@Cook continue here',
+      requestKey: 'retry-1',
+      threadId: 'cht-1',
+    });
+    expect(output).toHaveBeenCalledWith(posted);
+
+    await run(['channel', 'post', '--channel', 'chn-2', '-c', 'Done']);
+    expect(postMessage.mock.calls[1][0]).toMatchObject({
+      channelId: 'chn-2',
+      threadId: undefined,
+    });
+    expect(postMessage.mock.calls[1][0].requestKey).toMatch(/^[\da-f-]{36}$/);
+  });
+
+  it('posts to a person directly with --user, never together with --channel or --thread', async () => {
+    const posted = { channelId: 'chn-dm', messageId: 'msg-2', person: 'tj', threadId: null };
+    postMessage.mockResolvedValue(posted);
+    await run(['channel', 'post', '--user', 'user-tj', '-c', 'Arvin is looking for you']);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channelId: undefined,
+        content: 'Arvin is looking for you',
+        threadId: undefined,
+        userId: 'user-tj',
+      }),
+    );
+    expect(output).toHaveBeenCalledWith(posted);
+
+    postMessage.mockClear();
+    await expect(
+      run(['channel', 'post', '--user', 'user-tj', '--thread', 'cht-1', '-c', 'Hi']),
+    ).rejects.toThrow('Give either --user');
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it('reaches the Agent’s owner with --user owner, resolved by the server', async () => {
+    postMessage.mockResolvedValue({ channelId: 'chn-owner', messageId: 'msg-3', threadId: null });
+    await run(['channel', 'post', '--user', 'owner', '-c', 'Arvin asked me to tell you']);
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ userId: 'owner' }));
+  });
+
+  it('posts a progress update where it is answering, and one that needs action', async () => {
+    postMessage.mockResolvedValue({ channelId: 'chn-1', messageId: 'msg-3', threadId: 'cht-1' });
+    await run(['channel', 'post', '--progress', '-c', '20/63 done']);
+    expect(postMessage.mock.calls[0][0]).toMatchObject({
+      channelId: undefined,
+      content: '20/63 done',
+      progress: 'update',
+      threadId: undefined,
+    });
+
+    await run(['channel', 'post', '--progress', '--needs-action', '-c', 'Approve the npm login']);
+    expect(postMessage.mock.calls[1][0]).toMatchObject({ progress: 'action' });
+
+    postMessage.mockClear();
+    await expect(
+      run(['channel', 'post', '--progress', '--thread', 'cht-2', '-c', 'Hi']),
+    ).rejects.toThrow('where you are answering');
+    await expect(run(['channel', 'post', '--needs-action', '-c', 'Hi'])).rejects.toThrow(
+      '--needs-action goes with --progress',
+    );
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
   describe('with your own login', () => {
     beforeEach(() => hasOperationToken.mockReturnValue(false));
+
+    it('posts nothing outside an Agent run', async () => {
+      await expect(run(['channel', 'post', '-c', 'Hi'])).rejects.toThrow(
+        'running Agent conversation',
+      );
+      expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it('opens no Thread outside an Agent run', async () => {
+      await expect(
+        run(['channel', 'create-thread', '--title', 'Work', '-c', 'Do it']),
+      ).rejects.toThrow('running Agent conversation');
+      expect(startThread).not.toHaveBeenCalled();
+    });
 
     const channelView = {
       attachments: [

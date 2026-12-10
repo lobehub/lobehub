@@ -1,4 +1,12 @@
 export default {
+  'modal.created.connectSsh': 'SSH & SDK connect',
+  'modal.created.createNewAgent': 'Create new cloud agent',
+  'modal.created.desc':
+    'Your cloud machine is starting in the background and sleeps automatically when idle. Bind an agent now to start running tasks on it.',
+  'modal.created.done': 'Set up later',
+  'modal.created.openTerminal': 'Open terminal',
+  'modal.created.otherActions': 'Or start another way',
+  'modal.created.title': '{{name}} is created',
   'modal.topUpCredits': 'Manage credits',
   'modal.upgradePlan': 'Upgrade plan',
   'modal.workspaceCap':
@@ -16,17 +24,32 @@ export default {
   'showcase.banner.workspace.title': 'Add a cloud machine for your workspace',
   'showcase.card.ctaCreate': 'Create cloud machine',
   'showcase.card.ctaTopUp': 'Manage credits',
+  'showcase.card.ctaUnlock': 'Upgrade to cloud machine',
   'showcase.card.ctaUpgrade': 'Upgrade plan',
   'showcase.card.ctaUpgradeMore': 'Upgrade for more',
   'showcase.card.descCreate':
     'Isolate environments across projects with persistent files. Sleeps automatically when idle.',
+  'showcase.card.descFirst':
+    'Run tasks with persistent files even when your computer is off. Sleeps after 5 minutes idle without using runtime.',
   'showcase.card.descFunds':
     'Check your available balance and spending settings before starting another machine.',
+  'showcase.card.descLockedPersonal':
+    'Keep tasks running when your laptop is closed. Persistent files, wakes on demand, and sleeps after 5 minutes idle at no cost.',
+  'showcase.card.descLockedWorkspace':
+    'Shared persistent cloud environment for your team. Wakes on demand and sleeps after 5 minutes idle at no cost.',
   'showcase.card.descQuota':
     'You have reached your plan limit. Upgrade to add more cloud machines, larger sizes, and more monthly runtime.',
+  'showcase.card.hintPaid': 'Monthly runtime included',
+  'showcase.card.loadError': 'Could not load cloud machine specs',
+  'showcase.card.pillarReady': '24/7 on demand',
+  'showcase.card.pillarSleep': '5 min idle',
   'showcase.card.quota': '{{count}} / {{limit}} used',
+  'showcase.card.retry': 'Retry',
   'showcase.card.titleCreate': 'Add another cloud machine',
+  'showcase.card.titleFirst': 'Create your first cloud machine',
   'showcase.card.titleFunds': 'Cloud machine runtime used up',
+  'showcase.card.titleLockedPersonal': 'Cloud machine',
+  'showcase.card.titleLockedWorkspace': 'Workspace cloud machine',
   'showcase.card.titleQuota': 'Unlock more cloud machines',
   'showcase.card.upsellHint':
     'Upgrade for larger sizes, more machines, and higher monthly runtime.',
@@ -62,6 +85,7 @@ export default {
     'Files stay persistent, idle machines sleep after 5 minutes, and SSH or SDK access is built in.',
   'showcase.hero.workspace.pillars.sleep.title': 'Auto-sleep & SSH access',
   'showcase.hero.workspace.title': 'Run workspace agents on a cloud machine',
+  'showcase.menu.ctaUpgrade': 'Upgrade',
   'showcase.toolbar.ctaCreate': 'Create cloud machine',
   'showcase.toolbar.ctaUpgrade': 'Get cloud machine',
   'picker.offlineGroup': 'Offline ({{count}})',
@@ -104,8 +128,8 @@ export default {
     'Enter an absolute path on the target device, e.g. /Users/name/projects',
   'workingDirectory.addFolderTitle': 'Add working directory',
   'workingDirectory.agentDescription':
-    'Default working directory for all conversations with this Agent',
-  'workingDirectory.agentLevel': 'Agent Working Directory',
+    'Default working directory for all conversations with this agent',
+  'workingDirectory.agentLevel': 'Agent working directory',
   'workingDirectory.branchConfirming': 'Confirming the current branch…',
   'workingDirectory.branchInWorktree': 'In worktree {{name}}',
   'workingDirectory.branchSearchPlaceholder': 'Search branches',
@@ -184,10 +208,10 @@ export default {
     'The directory recorded for this conversation no longer exists — showing the Git snapshot saved on the topic.',
   'workingDirectory.staleWorktreeSnapshot':
     'The worktree “{{name}}” recorded for this conversation no longer exists — showing the Git snapshot saved on the topic.',
-  'workingDirectory.title': 'Working Directory',
+  'workingDirectory.title': 'Working directory',
   'workingDirectory.unselected': 'Not selected',
   'workingDirectory.undo': 'Undo',
-  'workingDirectory.topicDescription': 'Override Agent default for this conversation only',
+  'workingDirectory.topicDescription': 'Override agent default for this conversation only',
   'workingDirectory.topicLevel': 'Conversation override',
   'workingDirectory.topicOverride': 'Override for this conversation',
   'workingDirectory.uncommittedChanges_one': 'Uncommitted changes: {{count}} file',

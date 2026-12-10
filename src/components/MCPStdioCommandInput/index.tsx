@@ -14,7 +14,7 @@ import { parseCommandInput } from './parseCommandInput';
 const STDIO_COMMAND_OPTIONS: {
   // Assuming icon is a React function component
   color?: string;
-  icon?: FC<{ color?: string; size?: number }>;
+  icon?: FC<{ color?: string; size?: number | string }>;
   value: string;
 }[] = [
   { color: '#CB3837', icon: SiNpm, value: 'npx' },
@@ -49,7 +49,7 @@ const MCPStdioCommandInput = memo<MCPStdioCommandInputProps>(({ onParsedArgs, ..
         options={STDIO_COMMAND_OPTIONS.map(({ value, icon: Icon, color }) => ({
           label: (
             <Flexbox horizontal align={'center'} gap={8}>
-              {Icon && <Icon color={color} size={16} />}
+              {Icon && <Icon color={color} size="1em" />}
               {value}
             </Flexbox>
           ),

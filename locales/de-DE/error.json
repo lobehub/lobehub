@@ -94,7 +94,6 @@
   "response.GoogleAIBlockReason.SAFETY": "Der Inhalt wurde aus Sicherheitsgründen blockiert. Bitte passen Sie ihn an und versuchen Sie es erneut.",
   "response.GoogleAIBlockReason.SPII": "Der Inhalt könnte sensible persönliche Informationen (SPII) enthalten. Bitte entfernen Sie sensible Details und versuchen Sie es erneut.",
   "response.GoogleAIBlockReason.default": "Der Inhalt wurde blockiert ({{blockReason}}). Bitte passen Sie ihn an und versuchen Sie es erneut.",
-  "response.InsufficientBudgetForAgentRunFee": "Nicht genügend Guthaben, um die Agent-Ausführungsgebühr zu bezahlen. Für jede Agent-Ausführung fällt eine kleine Gebühr an, auch bei Ausführungen über Ihr eigenes CLI-Konto. Laden Sie Guthaben auf oder upgraden Sie Ihren Tarif, und versuchen Sie es dann erneut.",
   "response.InsufficientBudgetForModel": "Ihr verbleibendes Guthaben reicht für dieses Modell nicht aus. Bitte laden Sie Guthaben auf, upgraden Sie Ihren Tarif oder verwenden Sie ein günstigeres Modell.",
   "response.InvalidAccessCode": "Ungültiger oder leerer Zugangscode. Bitte geben Sie den richtigen Code ein.",
   "response.LobeHubModelDeprecated": "Das Modell \"{{model}}\" ist nicht mehr verfügbar. Bitte wählen Sie ein aktuelles Modell aus dem Modellwähler aus.",

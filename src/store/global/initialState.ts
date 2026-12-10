@@ -103,6 +103,7 @@ export enum SettingsTabs {
   Labels = 'labels',
   Labs = 'labs',
   LLM = 'llm',
+  Mcp = 'mcp',
   Memory = 'memory',
   Notification = 'notification',
   OAuthApps = 'oauth-apps',
@@ -411,6 +412,11 @@ export interface SystemStatus {
    */
   modelDetailPanelCollapsedKeys?: ModelDetailPanelExpandedKey[];
   /**
+   * Rail tab the user last picked in the ModelSwitchPanel, a provider id or its Favorites tab;
+   * the panel opens on it while the tab still lists models.
+   */
+  modelSwitchPanelTab?: string;
+  /**
    * ModelSwitchPanel width
    */
   modelSwitchPanelWidth?: number;
@@ -476,6 +482,11 @@ export interface SystemStatus {
    */
   showAgentBuilderPanel?: boolean;
   showCommandMenu?: boolean;
+  /**
+   * Visibility of the device gateway status icon in the desktop title bar.
+   * Off by default; the icon still appears while the connection is failing.
+   */
+  showDeviceGatewayIndicator?: boolean;
   showFilePanel?: boolean;
   showHomePortrait?: boolean;
   /**
@@ -757,6 +768,7 @@ export const INITIAL_STATUS = {
   readNotificationSlugs: [],
   resourceManagerColumnWidths: DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS,
   showCommandMenu: false,
+  showDeviceGatewayIndicator: false,
   showFilePanel: true,
   showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
   showHotkeyHelper: false,

@@ -94,6 +94,82 @@ export const prepareContextReplay = async (
     ...(replay.revokedSourceIds ?? []),
     ...(replay.validateSources ? await replay.validateSources(remoteSources) : []),
   ];
+  // A withheld read is replaced in its own tool result, in the scope of the agent the replay
+  // check ran for (or a member whose own revocation set the host supplied). Anything else still
+  // resets the history: a read that also survives inside an unsanitized compressed group (its
+  // summary may restate the content), or one issued by another group member whose own access
+  // this check did not judge.
+  const memberScopes = new Set(
+    (params.revokedDocumentReads ?? []).flatMap((reads) => (reads.agentId ? [reads.agentId] : [])),
+  );
+  const scopeOf = (agentId?: string) =>
+    agentId && memberScopes.has(agentId) ? agentId : undefined;
+  const actorScope = scopeOf(replay.actorId);
+  const revokedReadsByScope = new Map<string | undefined, Set<string>>();
+  for (const reads of params.revokedDocumentReads ?? []) {
+    revokedReadsByScope.set(
+      reads.agentId,
+      new Set([
+        ...reads.documentIds,
+        ...(reads.agentDocumentReadIds ?? []),
+        ...(reads.unverifiedIds ?? []),
+      ]),
+    );
+  }
+  const isReadWithheldByParams = (read: { agentId?: string; documentId: string }) =>
+    revokedReadsByScope.get(scopeOf(read.agentId))?.has(read.documentId) ?? false;
+  const actorWithheldDocs = revokedReadsByScope.get(actorScope) ?? new Set<string>();
+
+  const compressedGroups = visibleMessages.filter((message) => message.role === 'compressedGroup');
+  const compressedReads = new Set<string>();
+  const unsanitizedCompressedMemberReads: { agentId?: string; documentId: string }[] = [];
+  for (const group of compressedGroups) {
+    const { compressedMessages, metadata, pinnedMessages } = group as {
+      compressedMessages?: unknown[];
+      metadata?: { withheldDocumentReads?: unknown };
+      pinnedMessages?: unknown[];
+    };
+    const alreadyWithheld = new Set(
+      Array.isArray(metadata?.withheldDocumentReads)
+        ? metadata.withheldDocumentReads.filter((id): id is string => typeof id === 'string')
+        : [],
+    );
+    const memberReads = collectDocumentReads([
+      ...(compressedMessages ?? []),
+      ...(pinnedMessages ?? []),
+    ]);
+    for (const read of memberReads) {
+      if (!alreadyWithheld.has(read.documentId)) {
+        compressedReads.add(`document-read:${read.documentId}`);
+        unsanitizedCompressedMemberReads.push(read);
+      }
+    }
+    for (const source of contextReplaySnapshots([group]).flatMap(
+      (snapshot) => snapshot.sourceIds,
+    )) {
+      if (
+        !source.startsWith('document-read:') ||
+        !alreadyWithheld.has(source.slice('document-read:'.length))
+      ) {
+        compressedReads.add(source);
+      }
+    }
+  }
+  const visibleReads = collectDocumentReads(visibleMessages);
+  const deniedParamReads = [
+    ...visibleReads
+      .filter(isReadWithheldByParams)
+      .map((read) => `document-read:${read.documentId}`),
+    ...unsanitizedCompressedMemberReads
+      .filter(isReadWithheldByParams)
+      .map((read) => `document-read:${read.documentId}`),
+    ...[...actorWithheldDocs]
+      .filter(
+        (id) =>
+          !visibleReads.some((read) => read.documentId === id && !isReadWithheldByParams(read)),
+      )
+      .map((id) => `document-read:${id}`),
+  ];
   const denied = new Set([
     ...checkedRevoked,
     ...sourceIds.filter(
@@ -104,49 +180,25 @@ export const prepareContextReplay = async (
     ...sourceIds.filter(
       (source) => localTypes.has(source.split(':')[0]) && !localSources.has(source),
     ),
-    ...(params.revokedDocumentReads ?? []).flatMap((read) =>
-      [
-        ...read.documentIds,
-        ...(read.agentDocumentReadIds ?? []),
-        ...(read.unverifiedIds ?? []),
-      ].flatMap((id) => [`document:${id}`, `document-read:${id}`]),
-    ),
+    // Only the historical read: RevokedDocumentResultFilter replaces that tool result.
+    // Denying it as a `document:` source too made every agent that once read a
+    // since-deleted document reset its history on every later turn, because
+    // `document:` is not withholdable. A bound document still in use is checked
+    // through its own `document:` source by `validateSources`.
+    ...deniedParamReads,
   ]);
-  // A withheld read is replaced in its own tool result, in the scope of the agent the replay
-  // check ran for. Anything else still resets the history: a read that also survives inside a
-  // compressed group (its summary may restate the content), or one issued by another group
-  // member, whose own access this check did not judge.
-  const memberScopes = new Set(
-    (params.revokedDocumentReads ?? []).flatMap((reads) => (reads.agentId ? [reads.agentId] : [])),
-  );
-  const scopeOf = (agentId?: string) =>
-    agentId && memberScopes.has(agentId) ? agentId : undefined;
-  const actorScope = scopeOf(replay.actorId);
-  const compressedGroups = visibleMessages.filter((message) => message.role === 'compressedGroup');
-  const compressedReads = new Set([
-    ...collectDocumentReads(
-      compressedGroups.flatMap((group) => {
-        const { compressedMessages, pinnedMessages } = group as {
-          compressedMessages?: unknown[];
-          pinnedMessages?: unknown[];
-        };
-        return [...(compressedMessages ?? []), ...(pinnedMessages ?? [])];
-      }),
-    ).map((read) => `document-read:${read.documentId}`),
-    ...contextReplaySnapshots(compressedGroups).flatMap((snapshot) => snapshot.sourceIds),
-  ]);
-  const visibleReads = collectDocumentReads(visibleMessages);
   const replaceable = (source: string) => {
     if (compressedReads.has(source)) return false;
     const reads = visibleReads.filter((read) => `document-read:${read.documentId}` === source);
-    // Match the recorded reader, not its filter scope: without member sets every reader
+    // A read no longer visible (before the history boundary, or inside a compressed group that
+    // already withheld it before summarizing) has nothing left to replace, so withholding it is
+    // enough. Match the recorded reader, not its filter scope: without member sets every reader
     // shares the fallback scope, which would hide another member's read as the actor's.
-    return (
-      reads.length > 0 &&
-      reads.every(
-        (read) =>
-          (!!replay.actorId && read.agentId === replay.actorId) || (!actorScope && !read.agentId),
-      )
+    return reads.every(
+      (read) =>
+        isReadWithheldByParams(read) ||
+        (!!replay.actorId && read.agentId === replay.actorId) ||
+        (!actorScope && !read.agentId),
     );
   };
   const revoked = new Set(
@@ -228,6 +280,9 @@ export const prepareContextReplay = async (
       }
     }
   const allowed = (source: string) => !denied.has(source);
+  const allowedProviderSource = (source: string) =>
+    allowed(source) &&
+    !(source.startsWith('document:') && actorWithheldDocs.has(source.slice('document:'.length)));
   // Shared answers retain their provenance even when the next actor has its own private baseline.
   sources.InheritedInputSources = reset
     ? []
@@ -264,10 +319,10 @@ export const prepareContextReplay = async (
       projectInstructions: undefined,
     }),
     agentDocuments: params.agentDocuments?.filter(
-      (doc) => !doc.id || allowed(`document:${doc.id}`),
+      (doc) => !doc.id || allowedProviderSource(`document:${doc.id}`),
     ),
     documentReferences: params.documentReferences?.filter((ref) =>
-      allowed(`document:${ref.documentId}`),
+      allowedProviderSource(`document:${ref.documentId}`),
     ),
     topicReferences: params.topicReferences?.filter((ref) => allowed(`topic:${ref.topicId}`)),
     knowledge: {
@@ -286,7 +341,7 @@ export const prepareContextReplay = async (
       ...(sources.TaskManagerContextInjector?.some((id) => !allowed(id)) && {
         taskManager: undefined,
       }),
-      ...(sources.ActiveTopicDocumentContextInjector.some((id) => !allowed(id)) && {
+      ...(sources.ActiveTopicDocumentContextInjector.some((id) => !allowedProviderSource(id)) && {
         activeTopicDocument: undefined,
       }),
       ...(sources.GoalContextSyntheticInjector.some((id) => !allowed(id)) && {
@@ -298,7 +353,7 @@ export const prepareContextReplay = async (
       historyStartId: reset ? latestUser?.id : boundary,
       withheldSourceIds: [...denied].filter(isWithholdableContextSource),
       sourceIdsByProvider: Object.fromEntries(
-        Object.entries(sources).map(([key, ids]) => [key, ids.filter(allowed)]),
+        Object.entries(sources).map(([key, ids]) => [key, ids.filter(allowedProviderSource)]),
       ),
     },
   };

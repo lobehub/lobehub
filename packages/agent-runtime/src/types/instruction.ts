@@ -44,6 +44,7 @@ export interface AgentRuntimeContext {
     | 'human_response'
     | 'human_approved_tool'
     | 'human_abort'
+    | 'compression_required'
     | 'compression_result'
     | 'error';
 
@@ -119,6 +120,16 @@ export interface Agent {
 
 // ── Payloads ──────────────────────────────────────────────
 
+export interface CompressionBudget {
+  driftMultiplier?: number;
+  existingSummary?: string;
+  /** Resolved kept-tail budget; see `TokenCountOptions.keepRecentTokens`. */
+  keepRecentTokens?: number;
+  maxWindowToken?: number;
+  minCompressibleTokens?: number;
+  thresholdRatio?: number;
+}
+
 export interface CallLLMPayload {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   allowedToolNames?: string[];
@@ -127,6 +138,12 @@ export interface CallLLMPayload {
    * `shouldCompress` so attachment text fits under the compression threshold.
    */
   attachmentPreviewFileIds?: string[];
+  /**
+   * Compression budget evaluated inside `call_llm` after `contextBuilder.build()`
+   * assembles the final request payload. Omitted when compression is disabled or
+   * immediately following a completed compression turn.
+   */
+  compressionBudget?: CompressionBudget;
   isFirstMessage?: boolean;
   messages: any[];
   model: string;
@@ -414,6 +431,12 @@ export interface AgentInstructionCompressContext extends AgentInstructionBase {
     currentTokenCount: number;
     /** Existing summary to incorporate (for incremental compression) */
     existingSummary?: string;
+    /**
+     * Raw-token budget of recent history kept verbatim after the summary (see
+     * `findCompressionCutIndex`). Omitted or 0 compresses everything except
+     * the latest user message.
+     */
+    keepRecentTokens?: number;
     /** Messages to compress */
     messages: any[];
   };

@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import type { DeliverableItem } from './deliverableList';
 import type { GoalArtifactView } from './goalGraphViewModel';
 
@@ -66,7 +68,7 @@ export const CitationMark = ({ item }: { item: DeliverableItem }) => {
         <Icon
           color={cited ? cssVar.colorSuccess : cssVar.colorTextQuaternary}
           icon={cited ? CircleCheck : CircleDashed}
-          size={16}
+          size={ICON_SIZE.md}
         />
       </span>
     </Tooltip>

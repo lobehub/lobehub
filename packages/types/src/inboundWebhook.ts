@@ -60,9 +60,62 @@ export interface InboundWebhookChannelDelivery {
   threadId?: string;
 }
 
+/** Maximum Layer 2 Channel routes per webhook (keeps prompt context bounded). */
+export const MAX_INBOUND_WEBHOOK_ROUTES = 20;
+/** Maximum length of a single route's screening / formatting instructions. */
+export const WEBHOOK_ROUTE_INSTRUCTIONS_MAX = 4000;
+
+/**
+ * Layer 2 Channel delivery route on a webhook source. One webhook (Layer 1: URL, key, ingress)
+ * may hold many routes targeting different Channels or Threads, each with its own screening and
+ * formatting instructions. When an event arrives, the Agent wakes once, evaluates every active
+ * route, and delivers only to matching routes via the whitelisted delivery tool.
+ */
+export interface InboundWebhookChannelRoute {
+  channelId: string;
+  /** Active by default (`undefined` or `true`); `false` pauses this route alone. */
+  enabled?: boolean;
+  /** Stable route id (`rt_…`), unique within the webhook; used as the delivery whitelist key. */
+  id: string;
+  /** Screening criteria and formatting instructions for this Channel. */
+  instructions: string;
+  threadId?: string;
+}
+
+/** Input when adding or updating a Layer 2 route on a webhook. */
+export interface InboundWebhookChannelRouteInput {
+  channelId: string;
+  enabled?: boolean;
+  /** Existing route id to update; omitted upserts by `(channelId, threadId)`. */
+  id?: string;
+  instructions: string;
+  threadId?: string;
+}
+
+/**
+ * Projected Layer 2 route returned by list/get APIs. Channel/Thread titles are populated only
+ * when the caller is a member of that Channel, keeping private Channel names hidden.
+ */
+export interface InboundWebhookRouteItem {
+  channelId: string;
+  channelTitle: string | null;
+  enabled: boolean;
+  id: string;
+  instructions: string;
+  projectId: string | null;
+  threadId: string | null;
+  threadTitle: string | null;
+}
+
+/** Active Layer 2 routes on a webhook config (enabled !== false). */
+export const activeWebhookRoutes = (config: {
+  routes?: readonly InboundWebhookChannelRoute[];
+}): InboundWebhookChannelRoute[] =>
+  (config.routes ?? []).filter((route) => route.enabled !== false);
+
 export interface McpEventsWebhookConfig {
   arguments: Record<string, unknown>;
-  /** Set when the subscription was made in a Channel: where each event's result is posted. */
+  /** The Channel or Thread where each event’s result is posted. */
   delivery?: InboundWebhookChannelDelivery;
   eventName: string;
   /**
@@ -142,13 +195,9 @@ export const genericWebhookIdentifierOf = (row: {
 export const GENERIC_WEBHOOK_THREAD_KEY_MAX = 200;
 
 export interface GenericWebhookConfig {
-  /** Runs this webhook starts approve tools as auto-run; tools marked `always` still wait. */
+  /** Approve required tools as in auto-run. Tools marked `always` still require intervention. */
   autoApprove: boolean;
-  /**
-   * Post each run's answer to this Channel or Thread. Nobody can approve a tool there, so such
-   * runs never wait for approval (`headless`), and setting it requires `autoApprove`.
-   * Configured from the CLI and agent tools; the Web shows it read-only.
-   */
+  /** Post the run's answer here when there are no active routes. */
   delivery?: InboundWebhookChannelDelivery;
   /**
    * How the Agent knows this webhook (`<webhookEvent identifier=…>`), made from the name when it
@@ -157,6 +206,12 @@ export interface GenericWebhookConfig {
    * before it existed: see `genericWebhookIdentifierOf`.
    */
   identifier?: string;
+  /**
+   * Layer 2 Channel delivery routes: fan out one webhook source to multiple Channels or Threads,
+   * each with its own screening and formatting instructions. Active routes take precedence
+   * over the single delivery target.
+   */
+  routes?: InboundWebhookChannelRoute[];
   /**
    * `reuse` only: an existing Topic of the agent, picked by the creator, that every call without a
    * thread continues. Absent: a Topic of the webhook's own, made on the first call. Kept in the
@@ -183,7 +238,7 @@ export interface McpEventsWebhookSource {
   eventName: string;
   kind: 'mcp_events';
 }
-export interface GenericWebhookSource extends GenericWebhookConfig {
+export interface GenericWebhookSource extends Omit<GenericWebhookConfig, 'routes'> {
   kind: 'generic';
 }
 export type InboundWebhookSource = McpEventsWebhookSource | GenericWebhookSource;
@@ -192,6 +247,20 @@ export type InboundWebhookSource = McpEventsWebhookSource | GenericWebhookSource
  * A generic webhook with its key, as `create` and `rotateToken` return it: the only time the key
  * is shown. It is stored encrypted and no other call returns it.
  */
+/** An explicit choice of the default direct Channel, an exact target, or Topic only. */
+export type InboundWebhookDeliverySelection = 'direct' | InboundWebhookChannelDelivery | null;
+
+export interface InboundWebhookDeliveryTargets {
+  available: boolean;
+  channels: Array<{
+    channelId: string;
+    threads: Array<{ threadId: string; title: string | null }>;
+    title: string;
+  }>;
+  /** Missing when unavailable; a null id represents a direct Channel that can be opened on save. */
+  directChannel: { channelId: string | null; title: string | null } | null;
+}
+
 export interface InboundWebhookItemWithSecret {
   item: InboundWebhookItem;
   secret: string;
@@ -217,7 +286,7 @@ export interface InboundWebhookItem {
   /**
    * The Channel (and Thread) run results are posted to, for a row with `delivery`. Null when the
    * row has none, or the caller cannot see that Channel (then only `source.delivery` says one is
-   * set). Such rows are read-only on the Web; the CLI and agent tools change them.
+   * set).
    */
   channel: {
     id: string;
@@ -252,6 +321,11 @@ export interface InboundWebhookItem {
   lastDeliveryAt: string | null;
   lastError: InboundWebhookError | null;
   name: string | null;
+  /**
+   * Routes are visible with the agent and destination Channel. The creator can also manage
+   * routes whose Channel is no longer visible, without receiving its title or thread content.
+   */
+  routes?: InboundWebhookRouteItem[];
   source: InboundWebhookSource;
   /** 列表不返回 pending 与 deleting 的行 */
   status: 'active' | 'error' | 'terminated' | 'paused';
@@ -261,6 +335,26 @@ export interface InboundWebhookItem {
 export const InboundWebhookChannelDeliverySchema = z
   .object({
     channelId: z.string().min(1),
+    threadId: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const InboundWebhookChannelRouteSchema = z
+  .object({
+    channelId: z.string().min(1),
+    enabled: z.boolean().optional(),
+    id: z.string().min(1).max(64),
+    instructions: z.string().min(1).max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX),
+    threadId: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const InboundWebhookChannelRouteInputSchema = z
+  .object({
+    channelId: z.string().min(1),
+    enabled: z.boolean().optional(),
+    id: z.string().min(1).max(64).optional(),
+    instructions: z.string().trim().min(1).max(WEBHOOK_ROUTE_INSTRUCTIONS_MAX),
     threadId: z.string().min(1).optional(),
   })
   .strict();
@@ -305,6 +399,7 @@ export const GenericWebhookConfigSchema = z
     autoApprove: z.boolean(),
     delivery: InboundWebhookChannelDeliverySchema.optional(),
     identifier: z.string().regex(GENERIC_WEBHOOK_IDENTIFIER_PATTERN).optional(),
+    routes: z.array(InboundWebhookChannelRouteSchema).max(MAX_INBOUND_WEBHOOK_ROUTES).optional(),
     topicMode: z.enum(GENERIC_WEBHOOK_TOPIC_MODES),
     topicId: z.string().min(1).optional(),
   })

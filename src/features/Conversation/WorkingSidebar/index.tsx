@@ -88,7 +88,14 @@ import {
 import FilesPane from './Files/FilesPane';
 import { useFilesPaneLocation } from './Files/useFilesPaneLocation';
 import { sidebarWidthBudget } from './fitsBesidePortal';
-import { CANVAS_MIN_WIDTH, MAX_PANEL_WIDTH, MIN_PANEL_WIDTH, OVERVIEW_PANEL_WIDTH } from './layout';
+import {
+  CANVAS_MIN_WIDTH,
+  isResourceTab,
+  MAX_PANEL_WIDTH,
+  MIN_PANEL_WIDTH,
+  OVERVIEW_PANEL_WIDTH,
+  RESOURCE_MIN_WIDTH,
+} from './layout';
 import Overview from './Overview';
 import { getStatusDeviceId } from './Overview/overviewData';
 import OverviewSlot from './OverviewSlot';
@@ -809,7 +816,9 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     ? TWO_PANE_MIN_WIDTH
     : isWorkTab(activeTab)
       ? CANVAS_MIN_WIDTH
-      : 0;
+      : isResourceTab(activeTab)
+        ? RESOURCE_MIN_WIDTH
+        : 0;
   const displayWidth = Math.max(storedWidth, preferredMinWidth);
   // Yield the row to conversation + portal when the three no longer fit. A
   // stored width that merely outgrew the current row (the user dragged the

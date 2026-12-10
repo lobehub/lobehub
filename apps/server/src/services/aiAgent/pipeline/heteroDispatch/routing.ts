@@ -1,4 +1,4 @@
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import pMap from 'p-map';
 
 import {
@@ -11,7 +11,7 @@ import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDe
 
 import { supportsCloudHeterogeneousSandbox } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
-import { scheduleAccountPoolRun } from './accountPool';
+import { scheduleAccountPoolRun, withoutClosedAccountPool } from './accountPool';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 
 /**
@@ -84,7 +84,10 @@ export const resolveHeteroRouting = async (
     | 'requestedDeviceId'
   >,
 ) => {
-  const { agentConfig, canUseDevice, deviceAccessReason, shareGate, topicId } = ctx;
+  const { canUseDevice, deviceAccessReason, shareGate, topicId } = ctx;
+  // Pools are a gated feature: where it is closed the persisted binding is ignored from the
+  // first routing step on, so the run takes the same path as an agent that never had a pool.
+  const agentConfig = await withoutClosedAccountPool(deps, ctx.agentConfig);
   const {
     canManageAgent,
     effectiveRequestedDeviceId,
@@ -95,7 +98,7 @@ export const resolveHeteroRouting = async (
     requestTrigger,
     requestedDeviceId,
   } = input;
-  const isRemoteHetero = isRemoteHeterogeneousType(heteroType);
+  const isRemoteHetero = isExternalAgentType(heteroType);
 
   const soleOnlineDeviceId = await resolveSoleOnlineUnboundDevice(deps, {
     agencyConfig: agentConfig.agencyConfig,
@@ -192,7 +195,7 @@ export const resolveHeteroRouting = async (
 
   // Resolve CLI-device routing before persisting the marker. Cancellation
   // must address the same device even though local CLI agents use a different
-  // dispatch transport from notify-based platform agents.
+  // dispatch transport from notify-based external agents.
   // A bound managed cloud device that is offline resolves to
   // `device-wakeable`: it is woken and the dispatch waits for it.
   const wakeableCliDevices =

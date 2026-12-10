@@ -13,6 +13,7 @@ import { WorkspaceModel } from '@/database/models/workspace';
 import { WorkspaceAuditLogModel } from '@/database/models/workspaceAuditLog';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { AGENT_INBOX_KEY_MAX_DAYS, createAgentInboxKey } from '@/server/services/agentInbox/key';
 
 const apiKeyScopesSchema = z
   .array(z.string().refine(isValidApiKeyScope, { message: 'Unknown API key scope' }))
@@ -71,6 +72,34 @@ const recordApiKeyAudit = async (
 };
 
 export const apiKeyRouter = router({
+  /**
+   * Mint the inbox key of a hosted External Agent the caller owns: it lets that agent take its
+   * queued runs and post their replies (`/api/v1/agent/inbox`) and nothing else. The plaintext is
+   * returned once; the key is listed and revoked with the caller's other keys.
+   */
+  createAgentInboxKey: apiKeyProcedure
+    .use(withScopedPermission('api_key:create'))
+    .input(
+      z.object({
+        agentId: z.string().min(1),
+        expiresInDays: z.number().int().min(1).max(AGENT_INBOX_KEY_MAX_DAYS).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const result = await createAgentInboxKey(ctx.serverDB, {
+        ...input,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      await recordApiKeyAudit(ctx, {
+        action: 'api_key.created',
+        metadata: { agentId: input.agentId, expiresAt: result.expiresAt, name: result.name },
+        resourceId: result.id,
+      });
+
+      return result;
+    }),
+
   createApiKey: apiKeyProcedure
     .use(withScopedPermission('api_key:create'))
     .input(

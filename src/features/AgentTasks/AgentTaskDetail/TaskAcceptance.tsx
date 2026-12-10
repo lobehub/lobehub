@@ -74,6 +74,7 @@ const styles = createStaticStyles(({ css }) => ({
     cursor: pointer;
     padding-block: 8px;
     padding-inline: ${densityVars.contentGap};
+    font-size: 12px;
   `,
 }));
 
@@ -110,7 +111,7 @@ const CompactCheckRow = memo<CompactCheckRowProps>(({ check, onOpen }) => {
   return (
     <CriterionRow
       data-task-acceptance-check={check.id}
-      icon={<Icon color={meta.color} icon={meta.icon} size={16} style={{ flex: 'none' }} />}
+      icon={<Icon color={meta.color} icon={meta.icon} style={{ flex: 'none' }} />}
       seq={check.seq}
       title={checkDisplayTitle(check.title, t('acceptance.checks.holisticTitle'))}
       onOpen={onOpen}
@@ -268,8 +269,14 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
           time: acceptedAt ? dayjs(acceptedAt).format('YYYY-MM-DD HH:mm') : '',
         })}
       >
-        <Flexbox data-task-acceptance-accepted horizontal align={'center'} gap={4}>
-          <Icon color={cssVar.colorSuccess} icon={BadgeCheck} size={14} />
+        <Flexbox
+          data-task-acceptance-accepted
+          horizontal
+          align={'center'}
+          gap={4}
+          style={{ fontSize: 12 }}
+        >
+          <Icon color={cssVar.colorSuccess} icon={BadgeCheck} />
           <Text fontSize={12} style={{ color: cssVar.colorSuccess, whiteSpace: 'nowrap' }}>
             {t('taskDetail.acceptanceState.accepted')}
           </Text>
@@ -317,7 +324,7 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
     <Flexbox gap={8}>
       {header}
       <Collapsible open={sectionExpanded}>
-        <Flexbox gap={16}>
+        <Flexbox gap={12}>
           {bundleLoading && <Spin size="middle" />}
           {bundleError ? <AcceptanceError onRetry={() => void mutateBundle()} /> : null}
           {bundle && (
@@ -384,14 +391,13 @@ const TaskAcceptance = memo<TaskAcceptanceProps>(({ variant = 'default' }) => {
                               }
                             >
                               <Text fontSize={12}>{group.label}</Text>
-                              <Text fontSize={11} type={'secondary'}>
+                              <Text fontSize={12} type={'secondary'}>
                                 {group.checks.length}
                               </Text>
                               <Flexbox flex={1} />
                               <Icon
                                 color={cssVar.colorTextDescription}
                                 icon={ChevronRight}
-                                size={13}
                                 style={{
                                   transform: collapsed ? 'none' : 'rotate(90deg)',
                                   transition: 'transform 0.2s',

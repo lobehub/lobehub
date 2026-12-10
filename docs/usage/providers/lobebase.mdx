@@ -1,0 +1,52 @@
+---
+title: Using LobeBase in LobeHub
+description: >-
+  Use Claude, GPT, Gemini, Grok, Qwen, GLM, Kimi, DeepSeek, MiniMax and MiMo models in LobeHub with
+  one LobeBase API key.
+tags:
+  - LobeBase
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using LobeBase in LobeHub
+
+<Image alt={'Using LobeBase in LobeHub'} borderless cover src={'/docs-images/usage/providers/lobebase-cover.webp'} />
+
+[LobeBase](https://lobebase.com) is an LLM API gateway from the LobeHub team. One API key reaches models from Anthropic, OpenAI, Google, xAI, Alibaba Qwen, Zhipu, Moonshot, DeepSeek, MiniMax and Xiaomi MiMo. Each model is served through its vendor's own API format, so features such as Claude's extended thinking and prompt caching, Gemini's native API and OpenAI's Responses API work as they do with the vendor. Usage is billed at the vendors' official prices; see [Models and prices](https://lobebase.com/prices).
+
+LobeBase is enabled by default and appears first in **Settings → Provider** of a self-hosted LobeHub.
+
+<Steps>
+  ### Create a LobeBase API key
+
+  - Sign in at [lobebase.com](https://lobebase.com/login) with your email; a verification code is sent to it.
+  - Add credit to your account, then create a key on the [API keys page](https://lobebase.com/api-keys).
+
+  <Image alt={'Create a LobeBase API key'} inStep src={'/docs-images/usage/providers/lobebase-api-keys.png'} />
+
+  ### Configure LobeBase in LobeHub
+
+  - Open **Settings → Provider** and select **LobeBase**.
+  - Paste the API key and click **Check** to verify the connection.
+  - Leave **API Proxy URL** empty to use `https://api.lobebase.com`.
+
+  <Image alt={'Configure LobeBase in LobeHub'} inStep src={'/docs-images/usage/providers/lobebase-provider-settings.png'} />
+
+  ### Choose a model
+
+  - Common models are listed already. Click **Fetch models** to load every model your key can call, including ones added to LobeBase later.
+  - Pick a LobeBase model in the chat model selector and start chatting.
+
+  <Image alt={'Select a LobeBase model in LobeHub'} inStep src={'/docs-images/usage/providers/lobebase-model-picker.png'} />
+</Steps>
+
+## Server-side configuration
+
+An administrator can supply one key for every user of the deployment with `LOBEBASE_API_KEY`, or turn the provider off with `ENABLED_LOBEBASE=0`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#lobebase).
+
+## Troubleshooting
+
+- **401 Unauthorized**: the key is wrong or has been deleted. Create a new key on the API keys page.
+- **402 or insufficient balance**: add credit in the LobeBase console.
+- **Model not found**: the key may be limited to some models. Fetch the model list again to see the models it can call.

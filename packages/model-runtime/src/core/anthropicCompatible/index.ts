@@ -77,6 +77,17 @@ export interface AnthropicCompatibleFactoryOptions<T extends Record<string, any>
   baseURL?: string;
   chatCompletion?: {
     /**
+     * Whether requests declare tools activated mid-conversation inside the activating tool
+     * result instead of the top-level `tools` list. Only for upstreams that accept calls to
+     * a function declared that way. A channel's `toolResultAnchoring` option takes precedence
+     * over this default.
+     */
+    anchorToolsInToolResults?: (context: {
+      baseURL?: string;
+      model: string;
+      options: ConstructorOptions<T>;
+    }) => boolean;
+    /**
      * Build an Anthropic Messages API payload from ChatStreamPayload.
      * This is required because Anthropic-compatible providers have different
      * parameter constraints than OpenAI-compatible ones.

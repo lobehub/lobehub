@@ -128,15 +128,21 @@ export const lifecycleRouter = router({
     .input(
       z.object({
         config: CreateAgentSchema.optional(),
+        /**
+         * @deprecated Ignored: a new agent defaults to `auto`
+         * (`AgentService.createAgent`). Accepted so older clients still validate.
+         */
+        defaultToSandbox: z.boolean().optional(),
         groupId: z.string().optional(),
         visibility: z.enum(['private', 'public']).optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const result = await ctx.agentService.createAgent(input);
+      const { defaultToSandbox: _deprecated, ...params } = input;
+      const result = await ctx.agentService.createAgent(params);
       // A hidden (virtual) copy, such as a Market agent run from an @ mention, is
       // never a conversation of its own, so it gets no direct Channel.
-      if (input.config?.virtual) return result;
+      if (params.config?.virtual) return result;
       await createAgentDirectChannel({
         agentId: result.agentId,
         db: ctx.serverDB,
@@ -205,7 +211,8 @@ export const lifecycleRouter = router({
     .mutation(async ({ input, ctx }) => {
       // Forking creates a caller-owned Agent and is governed by `agent:fork`,
       // independently of the source Agent's collaborative-edit permission.
-      const result = await ctx.agentModel.duplicate(input.agentId, input.newTitle);
+      // A platform agent's copy is detached: an ordinary agent from its resolved config.
+      const result = await ctx.agentService.duplicateAgent(input.agentId, input.newTitle);
       if (ctx.workspaceId && result) {
         await new ResourcePermissionModel(ctx.serverDB, ctx.workspaceId).setAccessLevel(
           'agent',
@@ -216,6 +223,29 @@ export const lifecycleRouter = router({
       }
       return result;
     }),
+  /**
+   * Add a platform agent (see `@/business/server/platformAgents`) to the current
+   * scope. Idempotent: returns the existing agent when it was already added.
+   */
+  addPlatformAgent: agentProcedure
+    .use(withScopedPermission('agent:create'))
+    .input(z.object({ id: z.string().min(1).max(64) }))
+    .mutation(async ({ input, ctx }) => {
+      const result = await ctx.agentService.addPlatformAgent(input.id);
+      if (result.created) {
+        await createAgentDirectChannel({
+          agentId: result.agentId,
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
+      }
+      return result;
+    }),
+  /** The platform agents this deployment offers; empty in the open-source build. */
+  listPlatformAgents: agentProcedure.query(async ({ ctx }) =>
+    ctx.agentService.listPlatformAgents(),
+  ),
   /**
    * Get an agent by forkedFromIdentifier stored in params
    * @returns agent id if exists, null otherwise

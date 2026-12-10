@@ -16,6 +16,7 @@ import { channelJobs, channelMembers } from '@/database/schemas';
 import { loadAgentDeviceBindings } from '@/server/routers/lambda/deviceBoundAgents';
 import { AgentQuotaService } from '@/server/services/agentQuota';
 import { AgentAccountPoolService } from '@/server/services/agentQuota/accountPool';
+import { getAccountPoolFeatures } from '@/server/services/agentQuota/poolFeatures';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { redisService } from '@/server/services/redis';
@@ -96,9 +97,19 @@ export class AgentAvailabilityService {
 
     // A pool-bound agent runs wherever its pool places the run, so its own
     // (possibly stale) device binding says nothing about it: judge the pool.
+    // Where pools are closed, a persisted binding counts for nothing.
+    const poolsOpen = visible.some((agent) => agent.agencyConfig?.accountPoolId)
+      ? (
+          await getAccountPoolFeatures(this.userId, this.workspaceId).catch((error) => {
+            // A failed read is not a closed flag: leave a trace before the fallback device path.
+            log('account pool feature gate read failed; judging by device binding: %O', error);
+            return null;
+          })
+        )?.enabled
+      : false;
     const poolByAgent = new Map(
       visible
-        .filter((agent) => isAccountPoolRouted(agent.agencyConfig))
+        .filter((agent) => poolsOpen && isAccountPoolRouted(agent.agencyConfig))
         .map((agent) => [agent.id, agent.agencyConfig!.accountPoolId!]),
     );
     const deviceByAgent = await loadAgentDeviceBindings({

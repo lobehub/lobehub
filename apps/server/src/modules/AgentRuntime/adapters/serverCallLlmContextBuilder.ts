@@ -44,6 +44,7 @@ import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 
 import type { RuntimeExecutorContext } from '../context';
+import { resolveLlmImageUrls } from './resolveLlmImageUrls';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -90,6 +91,8 @@ export interface ServerCallLlmContextBuildResult {
   /** An explicit operation-level `stream` wins; otherwise the agent's chat config. */
   stream?: boolean;
 }
+
+const channelReplyTriggers = new Set<string | undefined>(['channel', RequestTrigger.AgentShare]);
 
 /**
  * What this LLM call carries besides the conversation: the caller's run context
@@ -336,6 +339,9 @@ export const buildServerCallLlmContext = async ({
     userTimezone: state.world?.userTimezone,
     capabilities,
     botPlatformContext: state.world?.channel?.botPlatform,
+    // A Channel reply is published to members whose clients (Lobot included) draw only the cards
+    // the run drew with lobe-a2ui; an inline fence would reach them, and every preview, as raw JSON.
+    inlineVisuals: !channelReplyTriggers.has(state.origin?.trigger),
     ...(facts.step.workspaceContext && { workspaceContext: facts.step.workspaceContext }),
     discordContext: state.world?.channel?.discord,
     enableExpertise: selectEnableExpertise(state),
@@ -408,7 +414,7 @@ export const buildServerCallLlmContext = async ({
     }),
   };
 
-  const { messages: processedMessages, metadata: ceMetadata } =
+  const { messages: engineMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
       CONTEXT_ENGINEERING_SPAN_NAME,
       {
@@ -456,6 +462,11 @@ export const buildServerCallLlmContext = async ({
         }
       },
     );
+
+  const processedMessages = await resolveLlmImageUrls(engineMessages, {
+    serverDB: ctx.serverDB,
+    userId: ctx.userId,
+  });
 
   const {
     messages: _inputMsgs,

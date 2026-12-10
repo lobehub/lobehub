@@ -9,13 +9,15 @@ import { useTranslation } from 'react-i18next';
 import { useMusicStore } from '@/store/music';
 import { musicGenerationConfigSelectors } from '@/store/music/selectors';
 import { useMusicGenerationConfigParam } from '@/store/music/slices/generationConfig/hooks';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import ReferenceAudio from './ReferenceAudio';
 
 const styles = stylex.create({
   container: {
-    marginBlockStart: '8px',
-    paddingBlockStart: '8px',
+    marginBlockStart: densityTokens['--lobe-density-space-sm'],
+    paddingBlockStart: densityTokens['--lobe-density-space-sm'],
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'dashed',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -127,6 +129,7 @@ interface MusicParamsProps {
  */
 const MusicParams = memo<MusicParamsProps>(({ disabled }) => {
   const { t } = useTranslation('music');
+  const { spaceMd, spaceXl } = useDensityTokens();
   const supportsTitle = useMusicStore(isSupported('title'));
   const supportsStyle = useMusicStore(isSupported('style'));
   const supportsNegativeStyle = useMusicStore(isSupported('negativeStyle'));
@@ -141,7 +144,7 @@ const MusicParams = memo<MusicParamsProps>(({ disabled }) => {
   if (!hasTextRow && !supportsLyrics && !hasSwitches && !supportsReferenceAudio) return null;
 
   return (
-    <Flexbox className={stylex.props(styles.container).className} gap={10}>
+    <Flexbox className={stylex.props(styles.container).className} gap={spaceMd}>
       {supportsReferenceAudio && <ReferenceAudio disabled={disabled} />}
       {hasTextRow && (
         <Flexbox horizontal gap={8} wrap={'wrap'}>
@@ -173,7 +176,7 @@ const MusicParams = memo<MusicParamsProps>(({ disabled }) => {
       )}
       {supportsLyrics && <LyricsParam disabled={disabled} />}
       {hasSwitches && (
-        <Flexbox horizontal align={'center'} gap={16} wrap={'wrap'}>
+        <Flexbox horizontal align={'center'} gap={spaceXl} wrap={'wrap'}>
           {supportsInstrumental && (
             <SwitchParam
               disabled={disabled}

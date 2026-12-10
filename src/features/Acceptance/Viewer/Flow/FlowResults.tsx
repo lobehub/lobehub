@@ -260,7 +260,7 @@ export function FlowResults({
           <h2 {...stylex.props(styles.title)}>{node.title}</h2>
           <Flexbox horizontal align="center" gap={8} wrap="wrap">
             <span {...sx(styles.status, { color: flowStateColor(attempt?.verdict) })}>
-              <Icon icon={flowStateIcon(attempt?.verdict)} size={14} />
+              <Icon icon={flowStateIcon(attempt?.verdict)} />
               {t('acceptance.focus.judgeLabel')} ·{' '}
               {t(`flow.state.${attempt?.verdict ?? 'pending'}`)}
             </span>
@@ -272,8 +272,8 @@ export function FlowResults({
                   attempt.review === 'rejected' && styles.statusRejected,
                 )}
               >
-                {attempt.review === 'accepted' && <Icon icon={BadgeCheck} size={14} />}
-                {attempt.review === 'rejected' && <Icon icon={RotateCcw} size={14} />}
+                {attempt.review === 'accepted' && <Icon icon={BadgeCheck} />}
+                {attempt.review === 'rejected' && <Icon icon={RotateCcw} />}
                 {t(REVIEW_LABEL_KEY[attempt.review ?? 'pending'])}
               </span>
             )}

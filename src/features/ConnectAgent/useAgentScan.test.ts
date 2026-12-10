@@ -10,7 +10,7 @@ import { deviceService } from '@/services/device';
 
 import {
   buildConnectAgentConfig,
-  buildPlatformAgencyConfig,
+  buildExternalAgencyConfig,
   getConnectableProvider,
 } from './providers';
 import { scanLocal, useAgentScan } from './useAgentScan';
@@ -101,20 +101,30 @@ describe('scanLocal', () => {
   });
 });
 
-describe('buildPlatformAgencyConfig', () => {
+describe('buildExternalAgencyConfig', () => {
   it('uses the default local target without binding a device for this computer', () => {
-    expect(buildPlatformAgencyConfig('openclaw', { kind: 'local' })).toEqual({
+    expect(buildExternalAgencyConfig('openclaw', { kind: 'local' })).toEqual({
       heterogeneousProvider: { type: 'openclaw' },
     });
   });
 
   it('binds a selected remote device explicitly', () => {
     expect(
-      buildPlatformAgencyConfig('hermes', { deviceId: 'remote-device', kind: 'device' }),
+      buildExternalAgencyConfig('hermes', { deviceId: 'remote-device', kind: 'device' }),
     ).toEqual({
       boundDeviceId: 'remote-device',
       executionTarget: 'device',
       heterogeneousProvider: { type: 'hermes' },
+    });
+  });
+
+  it('names a registered external agent by its registry id, never by a command', () => {
+    expect(
+      buildExternalAgencyConfig('external', { deviceId: 'remote-device', kind: 'device' }, 'dot'),
+    ).toEqual({
+      boundDeviceId: 'remote-device',
+      executionTarget: 'device',
+      heterogeneousProvider: { externalAgentId: 'dot', type: 'external' },
     });
   });
 });

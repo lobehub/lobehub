@@ -3,7 +3,7 @@
 import { Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useParams } from 'react-router';
 
 import { sx } from '@/styles/sx';
@@ -12,10 +12,13 @@ import { extractUuid } from '../utils';
 import { AcceptanceOverview } from './AcceptanceOverview';
 import { AcceptanceBundleGate, AcceptanceScope } from './AcceptanceScope';
 import CollaboratorConversationRail from './Conversation/CollaboratorConversationRail';
+import DeferredFallback from './DeferredFallback';
 import { FlowPanelHostContext } from './Flow/FlowPanelHost';
-import AcceptanceFocusWorkspace from './Focus/AcceptanceFocusWorkspace';
 import AcceptanceLedgerRail from './History/AcceptanceLedgerRail';
 import { RunsPanelContext } from './History/runsPanel';
+
+// Focus mode is a per-check deep dive; the overview never needs its code.
+const AcceptanceFocusWorkspace = lazy(() => import('./Focus/AcceptanceFocusWorkspace'));
 
 const phone = '@media (width <= 767px)';
 
@@ -79,7 +82,11 @@ const AcceptancePage = ({
                     gap={16}
                     style={{ minHeight: focused ? 0 : undefined, width: '100%' }}
                   >
-                    {focused ? <AcceptanceFocusWorkspace /> : null}
+                    {focused ? (
+                      <Suspense fallback={<DeferredFallback />}>
+                        <AcceptanceFocusWorkspace />
+                      </Suspense>
+                    ) : null}
                   </Flexbox>
                   {!focused && <AcceptanceOverview onDraftToComposer={onDraftToComposer} />}
                 </Flexbox>

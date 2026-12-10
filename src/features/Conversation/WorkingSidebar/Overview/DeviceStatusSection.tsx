@@ -69,12 +69,12 @@ const styles = stylex.create({
     display: 'grid',
     flexShrink: 0,
     placeItems: 'center',
-    width: '28px',
-    height: '28px',
+    width: sidebarRow.iconBox,
+    height: sidebarRow.iconBox,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
-    borderRadius: '8px',
+    borderRadius: sidebarRow.radius,
     color: cssVar.colorTextSecondary,
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
@@ -135,7 +135,7 @@ interface DeviceStatusContentProps {
 const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) => {
   const { t } = useTranslation('setting');
   const activityText = useDeviceActivityText(device);
-  const { gap } = useDensityTokens();
+  const tokens = useDensityTokens();
   const online = (device.channels ?? []).length > 0;
   const isManaged = isManagedCloudDevice(device);
   const managedStatus = getManagedDeviceStatus(device);
@@ -145,10 +145,14 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
 
   return (
     <Flexbox {...sectionProps()} data-testid={'overview-device-status'}>
-      <Flexbox className={stylex.props(styles.body).className} gap={12}>
-        <Flexbox horizontal align={'center'} gap={gap}>
+      <Flexbox className={stylex.props(styles.body).className} gap={tokens.contentGap}>
+        <Flexbox horizontal align={'center'} gap={tokens.gap}>
           <span {...stylex.props(styles.tile)}>
-            {isManaged ? <Icon icon={CloudIcon} size={16} /> : getDeviceIcon(device.platform, 16)}
+            {isManaged ? (
+              <Icon icon={CloudIcon} size={tokens.smallIconSize} />
+            ) : (
+              getDeviceIcon(device.platform, tokens.smallIconSize)
+            )}
           </span>
           <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
@@ -183,7 +187,10 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
             <Text fontSize={12} type={'secondary'}>
               {t('devices.card.runningTopics')}
             </Text>
-            <DeviceRunningSummaryValue deviceId={device.deviceId} />
+            <DeviceRunningSummaryValue
+              deviceId={device.deviceId}
+              online={online || Boolean(device.onlineUnknown)}
+            />
           </Flexbox>
         </div>
 

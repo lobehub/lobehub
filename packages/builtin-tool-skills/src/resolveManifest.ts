@@ -110,7 +110,7 @@ const resolveUnroutedTexts = (
 };
 
 /**
- * Context-aware manifest for the lobe-skills tool: prefixes the exec-class API
+ * Context-aware manifest for the builtin-skills tool: prefixes the exec-class API
  * descriptions with where they actually run, derived from the resolved
  * execution plan (see `BuiltinToolResolveContext.executionEnv`). The remote
  * device exports through the gateway, not through a sandbox or a CLI login.
@@ -160,7 +160,7 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
           return {
             ...api,
             description:
-              'Upload a finished file (up to 20 MiB) inside the selected device working directory. Returns a chat download URL; no device-side login is needed.',
+              "Upload a finished file (up to 20 MiB) from the selected device. Returns a chat download URL; no device-side login is needed. With a working directory, the file must be inside it: copy a file a skill script wrote in its own directory into the working directory first. Without a working directory, pass the file's absolute path.",
             humanIntervention: 'required' as const,
           };
         if (!EXEC_API_NAMES.has(api.name)) return api;

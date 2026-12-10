@@ -2,7 +2,6 @@
 
 import {
   HETEROGENEOUS_TYPE_LABELS,
-  isRemoteHeterogeneousType,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
 import { Alert, Button, Flexbox, Text } from '@lobehub/ui';
@@ -15,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
 import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
@@ -49,10 +49,6 @@ const EngineEditor = memo(() => {
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
-  const isRemoteHetero =
-    isHeterogeneous &&
-    !!heterogeneousProvider &&
-    isRemoteHeterogeneousType(heterogeneousProvider.type);
   const driverName = heterogeneousProvider
     ? HETEROGENEOUS_TYPE_LABELS[heterogeneousProvider.type]
     : t('settingAgent.driver.harness');
@@ -75,10 +71,7 @@ const EngineEditor = memo(() => {
           )}
         </Text>
       </Flexbox>
-      <AgentDriverSelect
-        agentId={agentId}
-        canEdit={canEdit && !isRemoteHetero && !isWorkspaceAgent}
-      />
+      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
     </Flexbox>
   );
 
@@ -125,9 +118,9 @@ const EngineEditor = memo(() => {
                       }}
                     >
                       <Button disabled={!canEdit}>
-                        <ModelIcon model={config?.model} size={20} />
+                        <ModelIcon model={config?.model} size={ICON_SIZE.xl} />
                         {selectedModel?.displayName || config?.model}
-                        <ChevronDown size={14} />
+                        <ChevronDown size="1em" />
                       </Button>
                     </ModelSwitchPanel>
                   ),
@@ -169,7 +162,7 @@ const EngineEditor = memo(() => {
         </Text>
         <Text type={'secondary'}>{t('settingAgent.engine.desc')}</Text>
       </Flexbox>
-      {!isWorkspaceAgent ? driverForm : null}
+      {driverForm}
       {isHeterogeneous ? null : isWorkspaceAgent ? (
         <>
           {configHeading}

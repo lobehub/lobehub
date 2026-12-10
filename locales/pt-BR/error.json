@@ -94,7 +94,6 @@
   "response.GoogleAIBlockReason.SAFETY": "O conteúdo foi bloqueado por razões de segurança. Por favor, ajuste e tente novamente.",
   "response.GoogleAIBlockReason.SPII": "O conteúdo pode incluir informações pessoais sensíveis (SPII). Por favor, remova os detalhes sensíveis e tente novamente.",
   "response.GoogleAIBlockReason.default": "O conteúdo foi bloqueado ({{blockReason}}). Por favor, ajuste e tente novamente.",
-  "response.InsufficientBudgetForAgentRunFee": "Créditos insuficientes para pagar a taxa de execução do agente. Cada execução do agente tem uma pequena taxa, inclusive as executadas na sua própria conta de CLI. Adicione saldo ou faça upgrade do plano e tente novamente.",
   "response.InsufficientBudgetForModel": "Seu saldo restante é insuficiente para este modelo. Adicione saldo, faça upgrade do plano ou tente um modelo mais barato.",
   "response.InvalidAccessCode": "Código de acesso inválido ou vazio. Insira o código correto ou adicione uma API Key personalizada.",
   "response.LobeHubModelDeprecated": "O modelo \"{{model}}\" não está mais disponível. Por favor, escolha um modelo atual no seletor de modelos.",

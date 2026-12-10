@@ -16,7 +16,7 @@ interface ClientRun {
 }
 
 /**
- * Start a client-side run without the skill APIs of `lobe-skills` when it has
+ * Start a client-side run without the skill APIs of `builtin-skills` when it has
  * no skill to offer, as the server does (`deferUnusedSkillsTool`).
  *
  * The sandbox shell and `exportFile` stay enabled. The full manifest moves to

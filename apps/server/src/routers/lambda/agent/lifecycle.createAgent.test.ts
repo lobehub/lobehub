@@ -6,6 +6,7 @@ import { lifecycleRouter } from './lifecycle';
 const mocks = vi.hoisted(() => ({
   createAgent: vi.fn(),
   createAgentDirectChannel: vi.fn(),
+  isSandboxAvailableForUser: vi.fn(),
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(() => ({})) }));
@@ -22,6 +23,9 @@ vi.mock('@/server/services/agent', () => ({
   AgentService: vi.fn(function () {
     return { createAgent: mocks.createAgent };
   }),
+}));
+vi.mock('@/server/services/sandbox', () => ({
+  isSandboxAvailableForUser: mocks.isSandboxAvailableForUser,
 }));
 vi.mock('@/business/server/channel/lifecycle', () => ({
   createAgentDirectChannel: mocks.createAgentDirectChannel,
@@ -70,5 +74,20 @@ describe('agent.createAgent direct Channel', () => {
 
     await expect(caller('ws-1').createAgent({})).rejects.toThrow();
     expect(mocks.createAgentDirectChannel).not.toHaveBeenCalled();
+  });
+});
+
+describe('agent.createAgent execution target', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.createAgent.mockResolvedValue({ agentId: 'agt_new' });
+  });
+
+  it('no longer pins the cloud sandbox for the deprecated web flag', async () => {
+    // The default (`auto`) is applied by AgentService.createAgent.
+    await caller().createAgent({ config: { title: 'New Agent' }, defaultToSandbox: true });
+
+    expect(mocks.createAgent).toHaveBeenCalledWith({ config: { title: 'New Agent' } });
+    expect(mocks.isSandboxAvailableForUser).not.toHaveBeenCalled();
   });
 });

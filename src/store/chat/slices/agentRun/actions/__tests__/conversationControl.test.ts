@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lambdaClient } from '@/libs/trpc/client';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 import { messageService } from '@/services/message';
+import { shareChatService } from '@/services/shareChat';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useUserStore } from '@/store/user';
 
@@ -31,16 +32,14 @@ vi.mock('@/libs/trpc/client', () => ({
       stopPendingApproval: { mutate: vi.fn().mockResolvedValue({ success: true }) },
       submitHeteroIntervention: { mutate: vi.fn().mockResolvedValue({ success: true }) },
     },
-    shareChat: {
-      resolveInterventionBySource: {
-        mutate: vi.fn().mockResolvedValue({
-          contractVersion: 2,
-          status: 'unavailable',
-          success: false,
-        }),
-      },
-      stopPendingApproval: { mutate: vi.fn().mockResolvedValue({ success: true }) },
-    },
+  },
+}));
+
+// The share visitor's mirror of the owner endpoints, a business slot this build leaves empty.
+vi.mock('@/services/shareChat', () => ({
+  shareChatService: {
+    resolveInterventionBySource: vi.fn(),
+    stopPendingApproval: vi.fn(),
   },
 }));
 
@@ -71,16 +70,12 @@ beforeEach(() => {
       status: 'unavailable',
       success: false,
     });
-  vi.mocked(lambdaClient.shareChat.resolveInterventionBySource.mutate)
+  vi.mocked(shareChatService.resolveInterventionBySource)
     .mockReset()
-    .mockResolvedValue({
-      contractVersion: 2,
-      status: 'unavailable',
-      success: false,
-    });
-  vi.mocked(lambdaClient.shareChat.stopPendingApproval.mutate)
+    .mockResolvedValue({ handled: false });
+  vi.mocked(shareChatService.stopPendingApproval)
     .mockReset()
-    .mockResolvedValue({ operationId: 'operation-share', success: true } as any);
+    .mockResolvedValue({ operationId: 'operation-share', success: true });
   useChatStore.setState({
     updateTopicStatus: vi.fn().mockResolvedValue(undefined),
     questionSubmissions: {},
@@ -1074,7 +1069,7 @@ describe('ConversationControl actions', () => {
           plugin: {
             apiName: 'execScript',
             arguments: '{"command":"echo hi"}',
-            identifier: 'lobe-skills',
+            identifier: 'builtin-skills',
             type: 'builtin',
           },
           role: 'tool',
@@ -1670,12 +1665,12 @@ describe('ConversationControl actions', () => {
         await result.current.approveToolCalling('tool-msg-share', '', context);
       });
 
-      expect(lambdaClient.shareChat.resolveInterventionBySource.mutate).toHaveBeenCalledWith(
+      expect(shareChatService.resolveInterventionBySource).toHaveBeenCalledWith(
+        'share-1',
+        topicId,
         expect.objectContaining({
           action: { scope: 'once', type: 'approve_tool' },
-          shareId: 'share-1',
           targets: [{ toolCallId: 'call-share', toolMessageId: 'tool-msg-share' }],
-          topicId,
         }),
       );
       expect(lambdaClient.aiAgent.resolveAgentInterventionBySource.mutate).not.toHaveBeenCalled();
@@ -1691,14 +1686,14 @@ describe('ConversationControl actions', () => {
     });
 
     it.each([
-      ['durable store', { contractVersion: 2, state: 'claimed', success: true }],
-      ['legacy resume', { contractVersion: 2, status: 'unavailable', success: false }],
+      ['durable store', { handled: true, state: 'claimed' }],
+      ['legacy resume', { handled: false }],
     ])(
       'keeps a visitor\'s "don\'t ask again" in their own allow list (%s)',
       async (_label, resolution) => {
         const { result } = renderHook(() => useChatStore());
         seedShareCard();
-        vi.mocked(lambdaClient.shareChat.resolveInterventionBySource.mutate).mockResolvedValue(
+        vi.mocked(shareChatService.resolveInterventionBySource).mockResolvedValue(
           resolution as any,
         );
         vi.spyOn(result.current, 'executeGatewayAgent').mockResolvedValue({} as any);
@@ -1712,7 +1707,9 @@ describe('ConversationControl actions', () => {
         });
 
         // A server-side `remember` would write the creator's allow list.
-        expect(lambdaClient.shareChat.resolveInterventionBySource.mutate).toHaveBeenCalledWith(
+        expect(shareChatService.resolveInterventionBySource).toHaveBeenCalledWith(
+          'share-1',
+          topicId,
           expect.objectContaining({ action: { scope: 'once', type: 'approve_tool' } }),
         );
         expect(addToolToAllowList).toHaveBeenCalledWith('lobe-cloud-sandbox/runCommand');
@@ -1727,10 +1724,9 @@ describe('ConversationControl actions', () => {
         await result.current.stopPendingApproval(['tool-msg-share'], context);
       });
 
-      expect(lambdaClient.shareChat.stopPendingApproval.mutate).toHaveBeenCalledWith({
+      expect(shareChatService.stopPendingApproval).toHaveBeenCalledWith('share-1', {
         batchId: 'batch-share',
         operationId: 'operation-share',
-        shareId: 'share-1',
         toolMessageIds: ['tool-msg-share'],
         topicId,
       });

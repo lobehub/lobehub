@@ -249,3 +249,23 @@ Within each theme, show the same brand colors for an app in its sidebar link, ca
 ## LOBE-UX-035 — Start Marketplace connections at the appropriate step
 
 A chat channel opens its setup page from the catalog. A tool-only app starts its connector authorization from the catalog’s plus button. Use the capabilities available on the current deployment to choose the action, including for apps such as Slack that support both.
+
+## LOBE-UX-036 — Do not repeat a source picker after a menu already chose the source
+
+When a header menu splits creation by source (such as the Marketplace Skills import menu), each item opens the surface owned by that source directly: multi-step repository scanning opens its dedicated sub-page, while single-item link or archive imports open a focused modal titled after that source without a second source-switcher bar or a duplicate tab for the sub-page source.
+
+Enforcement: `src/features/Marketplace/Skills/skillImportMenu.test.ts` covers routing GitHub to the sub-page and opening source-specific modals via `openSingleSkillImportModal` without the multi-source switcher.
+
+Source: user correction on the Marketplace Skills import flow (2026-12-06).
+
+## LOBE-UX-037 — An icon beside a label is never larger than the label
+
+When an icon sits in the same row as text (chips, banners, status lines, list titles, links, hand-built buttons, a disclosure chevron), its size must not exceed the label's font-size. Omit `size` so lobe-ui `Icon` inherits the label's font-size (1em; a lucide component used directly takes `size="1em"`), and set the font-size on the container the icon shares with the label rather than only on the label. Standalone icons (icon-only buttons, avatars, empty states) take `ICON_SIZE` / `ICON_DISPLAY_SIZE` from `@lobechat/const/iconSize`.
+
+Enforcement: `icon-size/no-literal-size` (scripts/iconSizeToken) rejects numeric `size` literals on lobe-ui `Icon` and lucide components. Source: user correction on the home messenger banner, an 18px icon beside 13px text (2026-12-03).
+
+## LOBE-UX-038 — Who owns a skill is a scope switch, not a separate block
+
+Where an agent's skills are listed (the conversation sidebar's Skills tab, the agent's Skills page), the agent's own skills (its registry skills and its document skills) share one list and one row style with the rest; ownership is chosen with a `Segmented` switch — All / This agent / Others (全部 / 本 Agent / 其他) — never a separate block or an "Agent only" tag on each row. "All" puts the agent's own first and adds no empty block for an agent without any; each other scope has its own empty state. The switch remembers the last choice per surface for the app session (`useSkillScope`).
+
+Enforcement: `AgentDocumentsGroup.test.tsx` (scope switch) and `SkillsEditor/index.test.tsx` cover each scope, its empty state and the remembered choice. Source: product owner correction on PR #24616, which first listed agent-owned skills as their own tagged block (2026-12-08).

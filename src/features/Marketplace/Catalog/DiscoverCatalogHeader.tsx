@@ -15,6 +15,7 @@ import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useConnectorManageable } from '@/hooks/useConnectorManagePolicy';
 import { usePermission } from '@/hooks/usePermission';
 import { SCROLL_PARENT_ID } from '@/routes/(main)/community/features/const';
+import { densityTokens } from '@/styles/density.stylex';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
 import type { CatalogKind } from '../CatalogViewTabs';
@@ -31,14 +32,14 @@ const styles = stylex.create({
   header: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 24,
-    paddingBlockStart: 24,
+    gap: densityTokens['--lobe-density-space3xl'],
+    paddingBlockStart: densityTokens['--lobe-density-space3xl'],
   },
   headerMobile: { paddingBlockStart: 4 },
   search: { flexGrow: '1', flexShrink: '1', flexBasis: '160px', minWidth: 0 },
   title: {
     color: cssVar.colorText,
-    fontSize: cssVar.fontSizeHeading3,
+    fontSize: densityTokens['--lobe-density-heading-font-size'],
     fontWeight: 600,
     lineHeight: 1.3,
     marginBlock: 0,
@@ -157,7 +158,7 @@ const DiscoverCatalogHeader = ({
       <Flexbox gap={4}>
         {group && (
           <WorkspaceLink replace to={group.backTo} {...stylex.props(styles.back)}>
-            <ChevronLeft aria-hidden size={16} />
+            <ChevronLeft aria-hidden size="1em" />
             {title}
           </WorkspaceLink>
         )}

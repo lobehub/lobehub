@@ -3,6 +3,7 @@ import type {
   InboundWebhookDeliveryPage,
   InboundWebhookItem,
   InboundWebhookItemWithSecret,
+  InboundWebhookRouteItem,
 } from '@lobechat/types';
 import type { Command } from 'commander';
 import pc from 'picocolors';
@@ -13,6 +14,7 @@ import { confirm, outputJson } from '../utils/format';
 import {
   curlUsage,
   printDeliveryTable,
+  printRouteTable,
   printWebhookDetails,
   printWebhookTable,
   titleOf,
@@ -53,11 +55,8 @@ function addSettingsOptions(command: Command) {
       'new: each run starts a new topic; reuse: every call continues one shared topic',
     )
     .option('--topic <topicId>', 'The shared topic to continue (one of yours; implies reuse)')
-    .option('--auto-approve', 'Run tools without waiting for approval')
-    .option(
-      '--channel <channelId>',
-      "Post each run's answer to this Channel (chn_...); needs --auto-approve",
-    )
+    .option('--auto-approve', 'Automatically approve tools that normally require approval')
+    .option('--channel <channelId>', "Post each run's answer to this Channel (chn_...)")
     .option('--thread <threadId>', 'Post to this Thread (cht_...) of the Channel instead');
 }
 
@@ -117,6 +116,7 @@ export function registerWebhookCommand(program: Command) {
       .description('Create a custom webhook for an agent and print its key (shown once)')
       .requiredOption('--agent <agentId>', 'Agent the webhook wakes'),
   )
+    .option('--no-channel', 'Keep results in the run topic')
     .option('--json [fields]', 'Output JSON (includes the key as "secret")')
     .action(
       guarded(async (options: WebhookSettingsOptions & JsonOption & { agent: string }) => {
@@ -155,7 +155,7 @@ export function registerWebhookCommand(program: Command) {
     .option('--no-name', 'Clear the name (the webhook then shows its identifier)')
     .option('--no-instructions', 'Clear the instructions')
     .option('--no-topic', 'Forget the picked shared topic (the webhook uses its own)')
-    .option('--no-auto-approve', 'Wait for approval as your tool settings say')
+    .option('--no-auto-approve', 'Use your tool approval settings')
     .option('--no-channel', 'Stop posting to a Channel')
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
@@ -331,5 +331,110 @@ export function registerWebhookCommand(program: Command) {
         await client.inboundWebhook.delete.mutate({ id });
         console.log(`${pc.green('✓')} Deleted webhook ${pc.bold(titleOf(current))}`);
       }),
+    );
+
+  // ── route (Layer 2 Channel delivery routes) ───────────
+
+  const route = webhook
+    .command('route')
+    .alias('routes')
+    .description(
+      'Manage Layer 2 Channel delivery routes on a custom webhook (fan out one webhook to multiple Channels)',
+    );
+
+  route
+    .command('list <webhookId>')
+    .description('List Layer 2 Channel routes configured on a custom webhook')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(
+      guarded(async (webhookId: string, options: JsonOption) => {
+        const { item } = await getWebhook(await getTrpcClient(), webhookId, 'view');
+        const routes = item.routes ?? [];
+        if (options.json !== undefined) return outputJson(routes, jsonFields(options));
+        if (routes.length === 0) {
+          console.log('No Channel routes configured on this webhook.');
+          return;
+        }
+        printRouteTable(routes);
+      }),
+    );
+
+  route
+    .command('set <webhookId>')
+    .description(
+      'Add or update a Layer 2 Channel delivery route on a custom webhook (upserts by Channel/Thread unless --route is given)',
+    )
+    .requiredOption('--channel <channelId>', 'Target Channel (chn_...)')
+    .option('--thread <threadId>', 'Optional target Thread (cht_...) inside the Channel')
+    .requiredOption('--instructions <text>', 'Screening criteria and formatting instructions')
+    .option('--route <routeId>', 'Update an existing route by id (rt_...)')
+    .option('--disabled', 'Save the route in paused state')
+    .option('--auto-approve', 'Enable auto-approve on the webhook if not already enabled')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(
+      guarded(
+        async (
+          webhookId: string,
+          options: JsonOption & {
+            autoApprove?: boolean;
+            channel: string;
+            disabled?: boolean;
+            instructions: string;
+            route?: string;
+            thread?: string;
+          },
+        ) => {
+          const client = await getTrpcClient();
+          await getWebhook(client, webhookId, 'edit');
+          const result: { item: InboundWebhookItem; route: InboundWebhookRouteItem } =
+            await client.inboundWebhook.upsertRoute.mutate({
+              ...(options.autoApprove && { autoApprove: true }),
+              id: webhookId,
+              route: {
+                channelId: options.channel,
+                ...(options.disabled && { enabled: false }),
+                ...(options.route && { id: options.route }),
+                instructions: options.instructions,
+                ...(options.thread && { threadId: options.thread }),
+              },
+            });
+          if (options.json !== undefined) return outputJson(result.route, jsonFields(options));
+          const target = result.route.threadId
+            ? `${result.route.channelTitle || result.route.channelId} · ${result.route.threadTitle || result.route.threadId}`
+            : result.route.channelTitle || result.route.channelId;
+          console.log(
+            `${pc.green('✓')} Saved route ${pc.bold(result.route.id)} on ${pc.bold(titleOf(result.item))} → ${target}`,
+          );
+        },
+      ),
+    );
+
+  route
+    .command('remove <webhookId>')
+    .description('Remove a Layer 2 Channel delivery route from a custom webhook')
+    .option('--route <routeId>', 'Route id (rt_...) to remove')
+    .option('--channel <channelId>', 'Remove the route targeting this Channel (chn_...)')
+    .option('--thread <threadId>', 'With --channel: remove the route targeting this Thread')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(
+      guarded(
+        async (
+          webhookId: string,
+          options: JsonOption & { channel?: string; route?: string; thread?: string },
+        ) => {
+          if (!options.route && !options.channel)
+            throw new Error('Pass --route <rt_...> or --channel <chn_...>.');
+          const client = await getTrpcClient();
+          await getWebhook(client, webhookId, 'edit');
+          const item: InboundWebhookItem = await client.inboundWebhook.removeRoute.mutate({
+            ...(options.channel && { channelId: options.channel }),
+            id: webhookId,
+            ...(options.route && { routeId: options.route }),
+            ...(options.thread && { threadId: options.thread }),
+          });
+          if (options.json !== undefined) return outputJson(item, jsonFields(options));
+          console.log(`${pc.green('✓')} Removed route from ${pc.bold(titleOf(item))}`);
+        },
+      ),
     );
 }

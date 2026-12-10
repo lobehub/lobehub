@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Flexbox, Segmented, Tooltip } from '@lobehub/ui';
+import { ActionIcon, Button, Flexbox, Segmented } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -114,7 +114,6 @@ const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
     },
   }[exit];
   const pendingLeft = board.blockers.length;
-  const hasTask = !!board.artboard.taskId;
   const { data: threads = [] } = useArtboardComments(board.artboard.id);
   const waiting = waitingQuestions(threads).length;
   const { gallery, mode, outlineOpen, tool, verifyOpen, verifyView } = useArtboardStore((s) => ({
@@ -207,25 +206,23 @@ const Header = ({ narrow, onClose, onExitFullscreen }: HeaderProps) => {
       />
       {finalized ? (
         <span {...stylex.props(styles.chip, styles.finalized)}>
-          <LockIcon size={13} strokeWidth={2} />
+          <LockIcon size="1em" strokeWidth={2} />
           {t('artboard.header.finalized')}
         </span>
       ) : (
-        <Tooltip title={hasTask ? undefined : t('artboard.header.noTask')}>
-          <Button
-            disabled={!hasTask}
-            icon={StampIcon}
-            variant={'primary'}
-            {...stylex.props(styles.finalize)}
-            onClick={() => createFinalizeModal(board.artboard.id)}
-          >
-            {narrow
-              ? t('artboard.header.finalizeShort')
-              : pendingLeft
-                ? t('artboard.header.finalizePending', { count: pendingLeft })
-                : t('artboard.header.finalize')}
-          </Button>
-        </Tooltip>
+        // A board without a task finalizes too: the task to accept against is made then.
+        <Button
+          icon={StampIcon}
+          variant={'primary'}
+          {...stylex.props(styles.finalize)}
+          onClick={() => createFinalizeModal(board.artboard.id)}
+        >
+          {narrow
+            ? t('artboard.header.finalizeShort')
+            : pendingLeft
+              ? t('artboard.header.finalizePending', { count: pendingLeft })
+              : t('artboard.header.finalize')}
+        </Button>
       )}
     </Flexbox>
   );

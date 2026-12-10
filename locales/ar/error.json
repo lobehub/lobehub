@@ -94,7 +94,6 @@
   "response.GoogleAIBlockReason.SAFETY": "تم حظر المحتوى لأسباب تتعلق بالسلامة. يرجى تعديله والمحاولة مرة أخرى.",
   "response.GoogleAIBlockReason.SPII": "قد يتضمن المحتوى معلومات شخصية حساسة (SPII). يرجى إزالة التفاصيل الحساسة والمحاولة مرة أخرى.",
   "response.GoogleAIBlockReason.default": "تم حظر المحتوى ({{blockReason}}). يرجى تعديله والمحاولة مرة أخرى.",
-  "response.InsufficientBudgetForAgentRunFee": "لا توجد أرصدة كافية لدفع رسوم تشغيل الوكيل. يترتب على كل تشغيل للوكيل رسم صغير، بما في ذلك التشغيلات على حساب CLI الخاص بك. أعد تعبئة الرصيد أو رقّي خطتك، ثم حاول مجددًا.",
   "response.InsufficientBudgetForModel": "رصيدك المتبقي غير كافٍ لهذا النموذج. يرجى إعادة التعبئة أو ترقية خطتك أو تجربة نموذج أقل تكلفة.",
   "response.InvalidAccessCode": "رمز الوصول غير صالح أو فارغ. يرجى إدخال رمز الوصول الصحيح أو إضافة مفتاح API مخصص.",
   "response.LobeHubModelDeprecated": "النموذج \"{{model}}\" لم يعد متاحًا. يرجى اختيار نموذج حالي من محدد النماذج.",

@@ -17,6 +17,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderItemRender } from '@/components/ModelSelect';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { PricingMode } from '@/features/ModelSwitchPanel/components/ModelDetailPanel';
 import ModelDetailPanel from '@/features/ModelSwitchPanel/components/ModelDetailPanel';
 import { styles as modelSwitchPanelStyles } from '@/features/ModelSwitchPanel/styles';
@@ -101,7 +102,7 @@ const GenerationMultipleProvidersItem = memo<GenerationMultipleProvidersItemProp
                           provider={p.id}
                           source={p.source}
                         />
-                        {isProviderActive ? <Check size={16} /> : null}
+                        {isProviderActive ? <Check size={ICON_SIZE.md} /> : null}
                       </Flexbox>
                     );
                   })}

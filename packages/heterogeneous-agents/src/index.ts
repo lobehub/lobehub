@@ -20,6 +20,12 @@ export {
   type HeteroAttachedFileRef,
 } from './attachedFiles';
 export type {
+  ExternalAgentDescriptor,
+  ExternalAgentInvocation,
+  ExternalAgentListing,
+  ExternalAgentPresetType,
+  ExternalAgentRegistration,
+  ExternalAgentType,
   HeterogeneousAgentCliError,
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
@@ -46,13 +52,18 @@ export {
   COPILOT_CLI_INSTALL_DOCS_URL,
   CURSOR_CLI_INSTALL_COMMANDS,
   CURSOR_CLI_INSTALL_DOCS_URL,
+  CUSTOM_EXTERNAL_AGENT_TYPE,
   DROID_CLI_INSTALL_COMMANDS,
   DROID_CLI_INSTALL_DOCS_URL,
+  EXTERNAL_AGENT_CONFIGS,
+  EXTERNAL_AGENT_TYPES,
+  getExternalAgentPreset,
   getHeterogeneousAgentConfig,
   getHeterogeneousAgentConfigOrThrow,
   GROK_BUILD_CLI_INSTALL_COMMANDS,
   GROK_BUILD_CLI_INSTALL_DOCS_URL,
   HETEROGENEOUS_AGENT_CONFIGS,
+  isExternalAgentType,
   isHeterogeneousAgentAuthRequired,
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
@@ -86,12 +97,22 @@ export {
   HETERO_ERROR_SPECS,
   isUserSideHeteroError,
 } from './errors';
+export {
+  buildExternalAgentCommandLine,
+  captureExternalAgentSessionId,
+  type ExternalAgentCommandLine,
+  type ExternalAgentTurn,
+  invocationFromRegistration,
+  readExternalAgentReply,
+} from './externalAgentInvocation';
 export { heteroAgentSupportsImageInput } from './imageInput';
 export { getHeterogeneousTypeLabel, HETEROGENEOUS_TYPE_LABELS } from './labels';
 export {
   buildHeterogeneousSystemPrompt,
+  computerUsePrompt,
   lobeHubIdentityPrompt,
-  shareVisitorWorkPrompt,
+  remoteViewerFilePrompt,
+  shareVisitorContextPrompt,
 } from './lobeHubSystemPrompt';
 export type {
   CreateAssistantIntent,

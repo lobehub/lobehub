@@ -55,7 +55,7 @@ export const CreateDocumentStreaming = memo<BuiltinStreamingProps<CreateDocument
           className={stylex.props(styles.header).className}
           gap={8}
         >
-          <FileTextIcon className={stylex.props(styles.icon).className} size={16} />
+          <FileTextIcon className={stylex.props(styles.icon).className} size="1em" />
           <Flexbox flex={1}>
             <div {...stylex.props(styles.title)}>{title}</div>
           </Flexbox>

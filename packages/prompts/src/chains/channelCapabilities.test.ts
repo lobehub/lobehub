@@ -1,0 +1,67 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
+
+const cliGuide = buildChannelToolGuide('cli');
+const nativeGuide = buildChannelToolGuide('native');
+
+/** `lh channel <name>` subcommands the CLI registers, read from its source. */
+const registeredChannelCommands = () => {
+  const source = readFileSync(
+    resolve(__dirname, '../../../../apps/cli/src/commands/channel.ts'),
+    'utf8',
+  );
+  const names = [...source.matchAll(/\.command\('([\w-]+)/g)].map((match) => match[1]);
+  // `archive-thread` / `unarchive-thread` are registered in a loop over their names.
+  const looped = [...source.matchAll(/\['([\w-]+-thread)', (?:true|false)\]/g)].map(
+    (match) => match[1],
+  );
+  return [...names, ...looped].filter((name) => name !== 'channel');
+};
+
+describe('channel capabilities', () => {
+  it('lists every `lh channel` subcommand the CLI registers', () => {
+    const covered = new Set(
+      Object.values(CHANNEL_CAPABILITIES).flatMap((capability) => capability.cliCommands ?? []),
+    );
+    const registered = registeredChannelCommands();
+    expect(registered.length).toBeGreaterThan(5);
+    for (const name of registered) {
+      expect(covered, `lh channel ${name}`).toContain(`channel ${name}`);
+      expect(cliGuide).toContain(`lh channel ${name}`);
+    }
+  });
+
+  it('names every builtin tool in the native guide and none of the CLI', () => {
+    for (const capability of Object.values(CHANNEL_CAPABILITIES))
+      for (const api of capability.native ?? []) expect(nativeGuide).toContain(api);
+    expect(nativeGuide).not.toContain('lh ');
+    expect(nativeGuide).toContain('**@mentions in your answer**');
+    expect(nativeGuide).toContain('**readMessages with threadId**');
+  });
+
+  it('leaves tools out of the guide of a runtime that does not have them', () => {
+    // Builtin only: the CLI has no askUser, stopThread, steerThread or watchThreads.
+    for (const api of ['askUser', 'stopThread', 'steerThread', 'watchThreads', 'surfaceIds'])
+      expect(cliGuide).not.toContain(api);
+    // CLI only: a native run draws cards and shares files with its own tools.
+    expect(nativeGuide).not.toContain('Answer with a card');
+    expect(nativeGuide).not.toContain('Show a file');
+  });
+
+  it('writes a shared rule once, so both runtimes carry it', () => {
+    for (const guide of [cliGuide, nativeGuide]) {
+      expect(guide).toContain('awaitingApproval');
+      expect(guide).toContain('<#chn_…>');
+      expect(guide).toContain('one Agent per call');
+    }
+  });
+
+  it('names other capabilities the way each runtime calls them', () => {
+    expect(nativeGuide).toContain('find them with listChannels by their name');
+    expect(cliGuide).toContain('find them with `lh channel list` by their name');
+  });
+});

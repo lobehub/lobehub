@@ -10,6 +10,7 @@ import { PlusIcon, SmilePlus } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
 import { sx } from '@/styles/sx';
@@ -151,7 +152,7 @@ const CommentReactions = memo<CommentReactionsProps>(({ onReact, reactions }) =>
         </div>
       ))}
       <div {...stylex.props(styles.moreButton)} onClick={() => setFull(true)}>
-        <Icon icon={PlusIcon} size={15} />
+        <Icon icon={PlusIcon} size={ICON_SIZE.sm} />
       </div>
     </Flexbox>
   );
@@ -179,7 +180,7 @@ const CommentReactions = memo<CommentReactionsProps>(({ onReact, reactions }) =>
             title={t('acceptance.comments.addReaction')}
             {...(open ? { 'data-open': '' } : {})}
           >
-            <Icon icon={SmilePlus} size={13} />
+            <Icon icon={SmilePlus} size={ICON_SIZE.xs} />
           </span>
         </Popover>
       )}

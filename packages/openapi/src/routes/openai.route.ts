@@ -45,6 +45,7 @@ app.post('/v1/responses', requireHeteroModelInvocation('openai-responses'), asyn
     const { response } = await invokeServerDefaultModel({
       agentType,
       model: claims.model,
+      operationId: claims.operation_id,
       payload: normalizeResponsesRequest(request, SERVER_DEFAULT_MODEL_ALIAS),
       signal: c.req.raw.signal,
       userId: String(context.get('userId')),

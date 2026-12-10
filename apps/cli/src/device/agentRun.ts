@@ -40,6 +40,7 @@ import {
   notifyUnsettledAgentRunExit,
   registerAgentRun,
 } from './agentRunRegistry';
+import { runCredentialSpawnEnv } from './runCredentials';
 
 export interface SpawnHeteroAgentRunParams {
   agentId?: string;
@@ -54,7 +55,11 @@ export interface SpawnHeteroAgentRunParams {
   codexAccountRouting?: SubscriptionAccountRouting;
   /** Codex Plan switch, forwarded in the input envelope. */
   collaborationMode?: CodexCollaborationMode;
+  /** Credentials the run's requester allowed; in the child's env only, and masked in its output. */
+  credentials?: Record<string, string>;
   cwd?: string;
+  /** See `AgentRunRequestMessage.denyToolPermissions`. */
+  denyToolPermissions?: boolean;
   /** Image attachments (signed URLs) appended as image content blocks. */
   imageList?: HeteroExecImageRef[];
   jwt: string;
@@ -228,6 +233,7 @@ function startHeteroAgentRun(
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
     collaborationMode: params.collaborationMode,
+    denyToolPermissions: params.denyToolPermissions,
     imageList,
     isNewSession: !resumeSessionId,
     permissionMode: params.permissionMode,
@@ -260,6 +266,7 @@ function startHeteroAgentRun(
         // NODE_COMPILE_CACHE in the device's env wins.
         NODE_COMPILE_CACHE: resolveCompileCacheDir(),
         ...childEnv,
+        ...runCredentialSpawnEnv(agentType, params.credentials, childEnv),
         ...(params.agentId ? { LOBEHUB_AGENT_ID: params.agentId } : {}),
         ...(assistantMessageId ? { LOBEHUB_ASSISTANT_MESSAGE_ID: assistantMessageId } : {}),
         [HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV]: '1',

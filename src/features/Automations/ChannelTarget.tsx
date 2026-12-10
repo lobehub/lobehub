@@ -32,11 +32,8 @@ export const channelTargetOf = (item: InboundWebhookItem) => {
  * The Channel (or Thread) a webhook or subscription posts its results to, linked when the viewer
  * is a member; a Channel they are not in is named only as such.
  */
-const ChannelTarget = memo<{ item: InboundWebhookItem }>(({ item }) => {
+export const ChannelTargetLink = ({ visible }: { visible: InboundWebhookItem['channel'] }) => {
   const { t } = useTranslation('setting');
-  const target = channelTargetOf(item);
-  if (!target) return null;
-  const { visible } = target;
   if (!visible)
     return <span {...stylex.props(styles.muted)}>{t('automations.target.channelHidden')}</span>;
 
@@ -57,6 +54,11 @@ const ChannelTarget = memo<{ item: InboundWebhookItem }>(({ item }) => {
       {label}
     </WorkspaceLink>
   );
+};
+
+const ChannelTarget = memo<{ item: InboundWebhookItem }>(({ item }) => {
+  const target = channelTargetOf(item);
+  return target ? <ChannelTargetLink visible={target.visible} /> : null;
 });
 
 ChannelTarget.displayName = 'AutomationChannelTarget';

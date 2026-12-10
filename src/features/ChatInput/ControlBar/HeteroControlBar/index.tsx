@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import ChatInputCredits from '@/business/client/features/ChatInputCredits';
 import { SkeletonBar } from '@/components/Skeleton';
 import DeviceSwitcher from '@/features/ChatInput/ControlBar/DeviceSwitcher';
+import DeviceWakeHint from '@/features/ChatInput/ControlBar/DeviceWakeHint';
 import WorkspaceControls from '@/features/ChatInput/ControlBar/WorkspaceControls';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
@@ -152,7 +153,12 @@ const HeteroControlBarSkeleton = ({ showRight }: { showRight?: boolean }) => (
   </Flexbox>
 );
 
-const HeteroControlBar = memo(() => {
+interface HeteroControlBarProps {
+  /** The selected cloud machine is waking up; says so next to the device chip. */
+  deviceWaking?: boolean;
+}
+
+const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
   const { t: tChat } = useTranslation('chat');
   const agentId = useAgentId();
   const topicId = useTopicId();
@@ -230,7 +236,15 @@ const HeteroControlBar = memo(() => {
         className={stylex.props(styles.bar).className}
         justify={'space-between'}
       >
-        <DeviceSwitcher agentId={agentId} />
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={stylex.props(styles.leftGroup).className}
+          gap={4}
+        >
+          <DeviceSwitcher agentId={agentId} />
+          {deviceWaking && <DeviceWakeHint />}
+        </Flexbox>
         <Flexbox horizontal align={'center'} gap={4}>
           {permissionModeChip}
           {planModeSwitch}
@@ -260,7 +274,7 @@ const HeteroControlBar = memo(() => {
           className={stylex.props(styles.leftGroup).className}
           gap={4}
         >
-          <WorkspaceControls alwaysShowWorkspace agentId={agentId} />
+          <WorkspaceControls alwaysShowWorkspace agentId={agentId} deviceWaking={deviceWaking} />
         </Flexbox>
         {(permissionModeChip ||
           planModeSwitch ||
@@ -308,7 +322,7 @@ const HeteroControlBar = memo(() => {
 
   const fullAccessBadge = (
     <div {...stylex.props(styles.fullAccess)}>
-      <Icon icon={CircleAlertIcon} size={14} />
+      <Icon icon={CircleAlertIcon} />
       <span {...stylex.props(styles.fullAccessLabel)}>{tChat('heteroAgent.fullAccess.label')}</span>
     </div>
   );
@@ -343,7 +357,7 @@ const HeteroControlBar = memo(() => {
       })}
     >
       <div {...stylex.props(styles.sdkRuntime, sdkRuntimeClassName)}>
-        <Icon icon={sdkRuntimeIcon} size={14} />
+        <Icon icon={sdkRuntimeIcon} />
         <span {...stylex.props(styles.fullAccessLabel)}>
           {tChat(`heteroAgent.claudeSdkRuntime.state.${runtimeStatus.state}`)}
         </span>
@@ -364,7 +378,7 @@ const HeteroControlBar = memo(() => {
         className={stylex.props(styles.leftGroup).className}
         gap={4}
       >
-        <WorkspaceControls alwaysShowWorkspace agentId={agentId} />
+        <WorkspaceControls alwaysShowWorkspace agentId={agentId} deviceWaking={deviceWaking} />
       </Flexbox>
       <Flexbox
         horizontal

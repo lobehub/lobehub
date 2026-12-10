@@ -1,0 +1,380 @@
+import type {
+  SkillBindingVersionPolicy,
+  SkillManifest,
+  SkillResourceMeta,
+  SkillVersionOrigin,
+  SkillVisibility,
+} from '@lobechat/types';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+
+import {
+  agents,
+  type AgentSkillBindingItem,
+  agentSkillBindings,
+  agentSkills,
+  type AgentSkillVersionItem,
+  agentSkillVersions,
+} from '../schemas';
+import type { LobeChatDatabase, Transaction } from '../type';
+import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+
+/** One published package: what a version snapshots and the skill row mirrors. */
+export interface SkillPackage {
+  /** `SKILL.md` body, without frontmatter. */
+  content: string;
+  description: string;
+  manifest: SkillManifest;
+  /** Files beside `SKILL.md`: Record<VirtualPath, SkillResourceMeta>. */
+  resources: Record<string, SkillResourceMeta>;
+  /** The zipped package (CAS, `global_files`). */
+  zipFileHash?: string | null;
+}
+
+export interface PublishVersionInput extends SkillPackage {
+  note?: string;
+  origin?: SkillVersionOrigin;
+}
+
+export interface CreateOwnedSkillInput extends PublishVersionInput {
+  agentId: string;
+  identifier: string;
+  name: string;
+  visibility: SkillVisibility;
+}
+
+const skillColumns = {
+  content: agentSkills.content,
+  createdAt: agentSkills.createdAt,
+  description: agentSkills.description,
+  id: agentSkills.id,
+  identifier: agentSkills.identifier,
+  latestVersion: agentSkills.latestVersion,
+  manifest: agentSkills.manifest,
+  name: agentSkills.name,
+  ownerAgentId: agentSkills.ownerAgentId,
+  resources: agentSkills.resources,
+  source: agentSkills.source,
+  updatedAt: agentSkills.updatedAt,
+  userId: agentSkills.userId,
+  visibility: agentSkills.visibility,
+  zipFileHash: agentSkills.zipFileHash,
+};
+
+export type RegistrySkill = {
+  [K in keyof typeof skillColumns]: (typeof agentSkills.$inferSelect)[K];
+};
+
+/** Version metadata without the package, for history lists. */
+export type SkillVersionSummary = Pick<
+  AgentSkillVersionItem,
+  'createdAt' | 'id' | 'note' | 'origin' | 'skillId' | 'version' | 'zipFileHash'
+>;
+
+/**
+ * Writes of the skill registry that `AgentSkillModel` (the library reader)
+ * does not cover: an agent's own skills, published versions and bindings.
+ *
+ * Every write that changes a skill's package publishes a version in the same
+ * transaction, and keeps the skill row's current-content columns (`content`,
+ * `resources`, `zip_file_hash`, `manifest`) equal to the latest version, so the
+ * readers that predate versions — activation, references, script execution —
+ * keep reading the row.
+ */
+export class AgentSkillRegistryModel {
+  private db: LobeChatDatabase;
+  private userId: string;
+  private workspaceId?: string;
+
+  constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
+    this.db = db;
+    this.userId = userId;
+    this.workspaceId = workspaceId;
+  }
+
+  private ctx = () => ({ userId: this.userId, workspaceId: this.workspaceId });
+
+  private skillScope = () => buildWorkspaceWhere(this.ctx(), agentSkills);
+
+  private ownedWhere = (agentId: string) =>
+    and(this.skillScope(), eq(agentSkills.ownerAgentId, agentId));
+
+  // ========== Agent-owned skills ==========
+
+  /** The agent's own skills, by name. */
+  listOwned = async (agentId: string): Promise<RegistrySkill[]> =>
+    this.db
+      .select(skillColumns)
+      .from(agentSkills)
+      .where(this.ownedWhere(agentId))
+      .orderBy(asc(agentSkills.name));
+
+  /** One of the agent's own skills, by id or by (case-insensitive) name. */
+  findOwned = async (
+    agentId: string,
+    target: { id?: string; name?: string },
+  ): Promise<RegistrySkill | undefined> => {
+    if (!target.id && !target.name) return undefined;
+    const [row] = await this.db
+      .select(skillColumns)
+      .from(agentSkills)
+      .where(
+        and(
+          this.ownedWhere(agentId),
+          target.id
+            ? eq(agentSkills.id, target.id)
+            : sql`lower(${agentSkills.name}) = ${target.name!.toLowerCase()}`,
+        ),
+      )
+      .limit(1);
+    return row;
+  };
+
+  /** Creates an agent's own skill at version 1. */
+  createOwned = async (input: CreateOwnedSkillInput): Promise<RegistrySkill> =>
+    this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(agentSkills)
+        .values(
+          buildWorkspacePayload(this.ctx(), {
+            content: input.content,
+            description: input.description,
+            identifier: input.identifier,
+            latestVersion: 1,
+            manifest: input.manifest,
+            name: input.name,
+            ownerAgentId: input.agentId,
+            resources: input.resources,
+            source: 'user' as const,
+            visibility: input.visibility,
+            zipFileHash: input.zipFileHash ?? null,
+          }),
+        )
+        .returning(skillColumns);
+      await this.insertVersion(tx, row.id, 1, input);
+      return row;
+    });
+
+  /**
+   * Publishes the next version of a skill the caller can write, built from
+   * `baseVersion`. Returns `'stale'` when another write published since
+   * `baseVersion`, and undefined when the skill is not in the caller's scope.
+   * A skill written before versions existed has no version: its base is 0.
+   */
+  publishVersion = async (
+    skillId: string,
+    baseVersion: number,
+    input: PublishVersionInput,
+  ): Promise<RegistrySkill | 'stale' | undefined> =>
+    this.db.transaction(async (tx) => {
+      const where = and(eq(agentSkills.id, skillId), this.skillScope());
+      const [current] = await tx
+        .select({ latestVersion: agentSkills.latestVersion })
+        .from(agentSkills)
+        .where(where)
+        .for('update');
+      if (!current) return undefined;
+      if ((current.latestVersion ?? 0) !== baseVersion) return 'stale';
+
+      const version = baseVersion + 1;
+      const [row] = await tx
+        .update(agentSkills)
+        .set({
+          content: input.content,
+          description: input.description,
+          latestVersion: version,
+          manifest: input.manifest,
+          resources: input.resources,
+          updatedAt: new Date(),
+          zipFileHash: input.zipFileHash ?? null,
+        })
+        .where(where)
+        .returning(skillColumns);
+      await this.insertVersion(tx, skillId, version, input);
+      return row;
+    });
+
+  private insertVersion = async (
+    tx: Transaction,
+    skillId: string,
+    version: number,
+    input: PublishVersionInput,
+  ) => {
+    await tx.insert(agentSkillVersions).values(
+      buildWorkspacePayload(this.ctx(), {
+        content: input.content,
+        manifest: input.manifest,
+        note: input.note ?? null,
+        origin: input.origin ?? null,
+        resources: input.resources,
+        skillId,
+        version,
+        zipFileHash: input.zipFileHash ?? null,
+      }),
+    );
+  };
+
+  /**
+   * Moves an agent's own skill into the library with `visibility`, and binds it
+   * back to that agent (following `latest`), so the agent keeps using it.
+   */
+  promoteToLibrary = async (
+    agentId: string,
+    skillId: string,
+    visibility: SkillVisibility,
+  ): Promise<RegistrySkill | undefined> =>
+    this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(agentSkills)
+        .set({ ownerAgentId: null, updatedAt: new Date(), visibility })
+        .where(and(eq(agentSkills.id, skillId), this.ownedWhere(agentId)))
+        .returning(skillColumns);
+      if (!row) return undefined;
+      await tx
+        .insert(agentSkillBindings)
+        .values(buildWorkspacePayload(this.ctx(), { agentId, skillId }))
+        .onConflictDoNothing();
+      return row;
+    });
+
+  /** Keeps an agent's own skills at the agent's visibility. */
+  /**
+   * Keeps an agent's own skills at the agent's visibility. Every owned skill
+   * of the agent follows, whoever wrote it and whatever its current
+   * visibility, so the scope here is ownership alone — not the read scope,
+   * which would hide another member's skill once it turned private. The
+   * caller must already be allowed to manage the agent.
+   */
+  syncOwnedVisibility = async (agentId: string, visibility: SkillVisibility) => {
+    await this.db
+      .update(agentSkills)
+      .set({ visibility })
+      .where(and(eq(agentSkills.ownerAgentId, agentId), this.ownershipScope(agentSkills)));
+  };
+
+  /** The caller's library or workspace, ignoring row visibility and trash. */
+  private ownershipScope = (table: typeof agentSkills | typeof agentSkillBindings) =>
+    this.workspaceId
+      ? eq(table.workspaceId, this.workspaceId)
+      : and(eq(table.userId, this.userId), isNull(table.workspaceId));
+
+  // ========== Versions ==========
+
+  /** Every version of a skill in scope, newest first. */
+  listVersions = async (skillId: string): Promise<SkillVersionSummary[]> =>
+    this.db
+      .select({
+        createdAt: agentSkillVersions.createdAt,
+        id: agentSkillVersions.id,
+        note: agentSkillVersions.note,
+        origin: agentSkillVersions.origin,
+        skillId: agentSkillVersions.skillId,
+        version: agentSkillVersions.version,
+        zipFileHash: agentSkillVersions.zipFileHash,
+      })
+      .from(agentSkillVersions)
+      .innerJoin(agentSkills, eq(agentSkills.id, agentSkillVersions.skillId))
+      .where(and(eq(agentSkillVersions.skillId, skillId), this.skillScope()))
+      .orderBy(desc(agentSkillVersions.version));
+
+  /** One version's full package. */
+  findVersion = async (
+    skillId: string,
+    version: number,
+  ): Promise<AgentSkillVersionItem | undefined> => {
+    const [row] = await this.db
+      .select({ version: agentSkillVersions })
+      .from(agentSkillVersions)
+      .innerJoin(agentSkills, eq(agentSkills.id, agentSkillVersions.skillId))
+      .where(
+        and(
+          eq(agentSkillVersions.skillId, skillId),
+          eq(agentSkillVersions.version, version),
+          this.skillScope(),
+        ),
+      )
+      .limit(1);
+    return row?.version;
+  };
+
+  // ========== Bindings ==========
+
+  /** Binds a library skill to an agent, or updates the binding's version policy. */
+  bind = async (params: {
+    agentId: string;
+    pinnedVersion?: number | null;
+    skillId: string;
+    versionPolicy?: SkillBindingVersionPolicy;
+  }): Promise<AgentSkillBindingItem> => {
+    const versionPolicy = params.versionPolicy ?? 'latest';
+    const pinnedVersion = versionPolicy === 'pinned' ? (params.pinnedVersion ?? null) : null;
+    if (versionPolicy === 'pinned' && pinnedVersion === null)
+      throw new Error('A pinned binding needs a version');
+
+    // Both ends must be in the caller's scope: the agent, and a library skill
+    // the caller can read. The unique key is (agent, skill) alone, so an
+    // unchecked id pair could otherwise reach another scope's binding.
+    const [agent] = await this.db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, params.agentId), buildWorkspaceWhere(this.ctx(), agents)))
+      .limit(1);
+    const [skill] = await this.db
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.id, params.skillId),
+          isNull(agentSkills.ownerAgentId),
+          this.skillScope(),
+        ),
+      )
+      .limit(1);
+    if (!agent || !skill) throw new Error('Agent or skill not found');
+
+    const [row] = await this.db
+      .insert(agentSkillBindings)
+      .values(
+        buildWorkspacePayload(this.ctx(), {
+          agentId: params.agentId,
+          pinnedVersion,
+          skillId: params.skillId,
+          versionPolicy,
+        }),
+      )
+      .onConflictDoUpdate({
+        set: { pinnedVersion, updatedAt: new Date(), versionPolicy },
+        target: [agentSkillBindings.agentId, agentSkillBindings.skillId],
+        // Only a binding in the caller's own scope is updated in place.
+        where: this.ownershipScope(agentSkillBindings),
+      })
+      .returning();
+    if (!row) throw new Error('Agent or skill not found');
+    return row;
+  };
+
+  unbind = async (agentId: string, skillId: string): Promise<boolean> => {
+    const removed = await this.db
+      .delete(agentSkillBindings)
+      .where(
+        and(
+          eq(agentSkillBindings.agentId, agentId),
+          eq(agentSkillBindings.skillId, skillId),
+          buildWorkspaceWhere(this.ctx(), agentSkillBindings),
+        ),
+      )
+      .returning({ id: agentSkillBindings.id });
+    return removed.length > 0;
+  };
+
+  /** The agent's bindings. */
+  listBindings = async (agentId: string): Promise<AgentSkillBindingItem[]> =>
+    this.db
+      .select()
+      .from(agentSkillBindings)
+      .where(
+        and(
+          eq(agentSkillBindings.agentId, agentId),
+          buildWorkspaceWhere(this.ctx(), agentSkillBindings),
+        ),
+      );
+}

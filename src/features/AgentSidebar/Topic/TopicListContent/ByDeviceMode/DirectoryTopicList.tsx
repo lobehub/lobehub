@@ -4,6 +4,7 @@ import { FolderClosedIcon, FolderXIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
 import { canStageDraftOn } from '@/features/Projects/WorkingDirectories/startProjectTopicDraft';
 import { useAgentFixedDeviceId } from '@/features/Projects/WorkingDirectories/useAgentFixedDeviceId';
@@ -86,7 +87,7 @@ const DirectoryTopicList = memo<DirectoryTopicListProps>(({ topics }) => {
                 <Icon
                   color={cssVar.colorTextTertiary}
                   icon={section.id === NO_DIRECTORY_SECTION_ID ? FolderXIcon : FolderClosedIcon}
-                  size={{ size: 12 }}
+                  size={{ size: ICON_SIZE.xs }}
                 />
               )
             }

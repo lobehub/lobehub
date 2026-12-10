@@ -41,6 +41,7 @@ export const toContextSnapshot = ({
   historyCount,
   historySummary,
   initialContext,
+  inlineVisuals,
   inputTemplate,
   knowledge,
   messages = [],
@@ -128,6 +129,7 @@ export const toContextSnapshot = ({
     discordContext,
     evalContext,
     group: agentGroup,
+    inlineVisuals,
     projectInstructions,
     runtimePrompt,
     userMemory: userMemory?.memories

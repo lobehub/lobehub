@@ -32,6 +32,8 @@ export interface TopicData extends ReplicaPagedData<ChatTopic, number> {
   excludeStatuses?: string[];
   excludeTriggers?: string[];
   hasMore: boolean;
+  /** Only these triggers (sidebar source filter without `chat`; part of the query identity). */
+  includeTriggers?: string[];
   isExpandingPageSize?: boolean;
   isInbox?: boolean;
   isLoadingMore?: boolean;

@@ -1,16 +1,17 @@
 'use client';
 
-import { type UserCredSummary } from '@lobechat/types';
-import { Empty, Flexbox, Icon, toast, Tooltip } from '@lobehub/ui';
+import type { UserCredSummary } from '@lobechat/types';
+import { Empty, Icon, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { EyeOffIcon, GlobeIcon, LockIcon, UsersIcon } from 'lucide-react';
-import { type FC } from 'react';
+import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import Avatar from '@/components/Avatar';
 import { CredsListSkeleton } from '@/components/Skeleton/Settings/tabs/Creds';
 import { matchesVisibilityFilter, type VisibilityFilterValue } from '@/components/VisibilityFilter';
+import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { usePermission } from '@/hooks/usePermission';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
@@ -22,6 +23,7 @@ import { confirmCredModal } from './confirmCredModal';
 import { isOwnCredRow, isWriteOnlyCredRow, workspaceCredRowAccess } from './credAccess';
 import { credErrorKey } from './credError';
 import { type CredFilter, filterCreds } from './credFilter';
+import { CredGroupedList } from './CredGroupedList';
 import CredItem from './CredItem';
 import { createEditCredModal } from './EditCredModal';
 import { type CredsApi } from './useCredsApi';
@@ -148,14 +150,9 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
       loading={<CredsListSkeleton />}
       onRetry={() => refetch()}
     >
-      <Flexbox gap={0}>
-        {visibleCredentials.length === 0 && (
-          <Empty
-            description={t('visibilityFilter.empty', { ns: 'common' })}
-            style={{ paddingBlock: 48 }}
-          />
-        )}
-        {visibleCredentials.map((cred) => {
+      <CredGroupedList
+        creds={visibleCredentials}
+        renderItem={(cred) => {
           const access = workspaceCredRowAccess(cred, { isAdmin, myAccountId });
           const writeOnly = isWriteOnlyCredRow(cred);
           const author = authorOf(cred);
@@ -225,7 +222,10 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
                       flex: 'none',
                     }}
                   >
-                    <Icon icon={cred.visibility === 'private' ? LockIcon : UsersIcon} size={14} />
+                    <Icon
+                      icon={cred.visibility === 'private' ? LockIcon : UsersIcon}
+                      size={ICON_SIZE.sm}
+                    />
                   </span>
                 </Tooltip>
               }
@@ -269,8 +269,8 @@ const WorkspaceCredsList: FC<WorkspaceCredsListProps> = ({
               }
             />
           );
-        })}
-      </Flexbox>
+        }}
+      />
     </AsyncBoundary>
   );
 };

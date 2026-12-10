@@ -199,7 +199,28 @@ const taskKanbanHiddenColumns = (s: GlobalState): string[] =>
 const taskKanbanHiddenPanelCollapsed = (s: GlobalState): boolean =>
   s.status.taskKanbanHiddenPanelCollapsed ?? false;
 
-export const DEFAULT_HIDDEN_SECTIONS: string[] = [];
+export const CHANNELS_SECTION_KEY = 'channels';
+
+/**
+ * Stored alongside the hidden sections once Channels have been hidden by default. Without it a
+ * list saved before that default could not tell "the user showed Channels" from "the list predates
+ * the default", so a list lacking it gets Channels hidden once; showing Channels later only drops
+ * `channels` and keeps this marker. It names no section, so nothing renders for it.
+ */
+export const CHANNELS_HIDDEN_BY_DEFAULT = 'channels:hidden-by-default';
+
+/** Channels start hidden; the user turns them on from the sidebar customizer. */
+export const DEFAULT_HIDDEN_SECTIONS: string[] = [CHANNELS_SECTION_KEY, CHANNELS_HIDDEN_BY_DEFAULT];
+
+/** Hide Channels in a stored list that predates their hidden-by-default rule. */
+export const applyChannelsHiddenByDefault = (hidden: string[]): string[] =>
+  hidden.includes(CHANNELS_HIDDEN_BY_DEFAULT)
+    ? hidden
+    : [
+        ...hidden.filter((key) => key !== CHANNELS_SECTION_KEY),
+        CHANNELS_SECTION_KEY,
+        CHANNELS_HIDDEN_BY_DEFAULT,
+      ];
 
 /** Sections hidden by default in workspace mode until the user customizes
  * sidebar visibility. `recents` lives in personal mode where the catch-all
@@ -211,7 +232,9 @@ export const WORKSPACE_DEFAULT_HIDDEN_SECTIONS: string[] = ['recents'];
  * "Reset to default" path uses this so resetting in a workspace restores
  * the workspace defaults, not the empty personal-mode defaults. */
 export const getDefaultHiddenSections = (isWorkspaceMode: boolean): string[] =>
-  isWorkspaceMode ? [...WORKSPACE_DEFAULT_HIDDEN_SECTIONS] : DEFAULT_HIDDEN_SECTIONS;
+  isWorkspaceMode
+    ? [...DEFAULT_HIDDEN_SECTIONS, ...WORKSPACE_DEFAULT_HIDDEN_SECTIONS]
+    : [...DEFAULT_HIDDEN_SECTIONS];
 
 /** Tasks and Goals share one sidebar entry, so one control hides both. */
 export const setSidebarSectionHidden = (hidden: string[], key: string, hide: boolean): string[] => {
@@ -234,18 +257,22 @@ const hiddenSidebarSections =
       // Once the user touches sidebar visibility in this workspace the overlay
       // owns the list — including an explicit empty array meaning "show all".
       if (overlay !== undefined)
-        return keepCombinedTasksEntry(normalizeLegacyHiddenSections(overlay));
+        return keepCombinedTasksEntry(
+          applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(overlay)),
+        );
       // Untouched workspace: inherit any personal-mode hides and layer the
       // workspace defaults on top so `recents` starts collapsed.
       const personal = s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS;
-      const merged = [...normalizeLegacyHiddenSections(personal)];
+      const merged = [...applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(personal))];
       for (const k of WORKSPACE_DEFAULT_HIDDEN_SECTIONS) {
         if (!merged.includes(k)) merged.push(k);
       }
       return keepCombinedTasksEntry(merged);
     }
     return keepCombinedTasksEntry(
-      normalizeLegacyHiddenSections(s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS),
+      applyChannelsHiddenByDefault(
+        normalizeLegacyHiddenSections(s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS),
+      ),
     );
   };
 
@@ -410,7 +437,6 @@ const liftProjectOutOfAccordion = (order: string[]): string[] => {
 // flush with the spacer.
 // Channels used to render right below Agents outside the saved order; a saved
 // order without them keeps them in that spot instead of the top of the block.
-const CHANNELS_SECTION_KEY = 'channels';
 const withChannelsAfterAgent = (order: string[]): string[] => {
   if (order.includes(CHANNELS_SECTION_KEY)) return order;
   const agentIndex = order.indexOf(AGENT_SECTION_KEY);
@@ -569,6 +595,7 @@ const showLeftPanel = (s: GlobalState) => s.status.showLeftPanel;
 const showPageAgentPanel = (s: GlobalState) => s.status.showPageAgentPanel;
 const showTaskAgentPanel = (s: GlobalState) => s.status.showTaskAgentPanel;
 const showTerminalPanel = (s: GlobalState) => s.status.showTerminalPanel;
+const showDeviceGatewayIndicator = (s: GlobalState) => s.status.showDeviceGatewayIndicator ?? false;
 const terminalPanelHeight = (s: GlobalState) => s.status.terminalPanelHeight || 320;
 const showFilePanel = (s: GlobalState) => s.status.showFilePanel;
 const showVerifyReportPanel = (s: GlobalState) => s.status.showVerifyReportPanel ?? true;
@@ -582,6 +609,7 @@ const modelDetailPanelExpandedKeys = (s: GlobalState): ModelDetailPanelExpandedK
 
   return MODEL_DETAIL_PANEL_EXPANDABLE_KEYS.filter((key) => !collapsedKeys.includes(key));
 };
+const modelSwitchPanelTab = (s: GlobalState) => s.status.modelSwitchPanelTab;
 const modelSwitchPanelWidth = (s: GlobalState) => s.status.modelSwitchPanelWidth || 460;
 const pageAgentPanelWidth = (s: GlobalState) => s.status.pageAgentPanelWidth || 360;
 const workingSidebarWidth = (s: GlobalState) => s.status.workingSidebarWidth || 360;
@@ -607,7 +635,7 @@ const channelListSort = (s: GlobalState): ChannelListSort =>
 const projectListSortBy = (s: GlobalState): ProjectListSortBy =>
   s.status.projectListSortBy ?? 'manual';
 const projectListViewMode = (s: GlobalState): ProjectListViewMode =>
-  s.status.projectListViewMode ?? 'folder';
+  s.status.projectListViewMode ?? 'list';
 const agentDocumentSort = (s: GlobalState): AgentDocumentSort =>
   s.status.agentDocumentSort ?? DEFAULT_AGENT_DOCUMENT_SORT;
 const agentListViewOptions = (s: GlobalState) => s.status.agentListViewOptions;
@@ -708,6 +736,7 @@ export const systemStatusSelectors = {
   mobileShowPortal,
   mobileShowTopic,
   modelDetailPanelExpandedKeys,
+  modelSwitchPanelTab,
   modelSwitchPanelWidth,
   pageAgentPanelWidth,
   pagePageSize,
@@ -733,6 +762,7 @@ export const systemStatusSelectors = {
   sidebarItems,
   sessionGroupKeys,
   showAgentBuilderPanel,
+  showDeviceGatewayIndicator,
   showFilePanel,
   showHomePortrait,
   showHomeRail,

@@ -36,6 +36,7 @@ import { parseSSOProviders } from '@/libs/better-auth/utils/server';
 import { clearMismatchedOIDCSession } from '@/libs/oidc-provider/session-cleanup';
 import { EmailService } from '@/server/services/email';
 import { UserService } from '@/server/services/user';
+import { findAppSignInForEmailLink } from '@/utils/oidcAppSignIn';
 
 const LOCAL_NO_PROXY_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
@@ -183,6 +184,13 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
     emailVerification: {
       autoSignInAfterVerification: true,
       expiresIn: VERIFICATION_LINK_EXPIRES_IN,
+      /**
+       * A correct-password sign-in with an unverified email is rejected with
+       * EMAIL_NOT_VERIFIED, and the sign-in page then opens /verify-email, which tells the
+       * user a verification email was sent. Better Auth only sends that email on sign-in
+       * when this is enabled; without it the page claimed an email that never went out.
+       */
+      sendOnSignIn: true,
       sendVerificationEmail: async ({ user, url }, request) => {
         // Skip sending verification link email for mobile clients (Expo/React Native)
         // Mobile clients use OTP verification instead, triggered manually via emailOTP plugin
@@ -192,6 +200,8 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
 
         // Use different template for change-email vs signup verification
         const isChangeEmail = request?.url?.includes('/change-email');
+        // A sign-up started on an app's own sign-in pages is branded as that app.
+        const app = findAppSignInForEmailLink(url);
         const template = isChangeEmail
           ? getChangeEmailVerificationTemplate({
               expiresInSeconds: VERIFICATION_LINK_EXPIRES_IN,
@@ -199,6 +209,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
               userName: user.name,
             })
           : getVerificationEmailTemplate({
+              app: app?.logoUrl ? { logoUrl: app.logoUrl, name: app.appName } : undefined,
               expiresInSeconds: VERIFICATION_LINK_EXPIRES_IN,
               url,
               userName: user.name,

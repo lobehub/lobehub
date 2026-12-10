@@ -75,6 +75,7 @@ export interface ShareAutoGrantAgent {
   /** `auto` plugin entries, captured before the pinned-id collapse. */
   autoSkillIds: string[];
   chatConfig?: ShareAgentToolSource['chatConfig'];
+  createdAt?: Date | string;
   /** `disabled` plugin entries, captured before the pinned-id collapse. */
   disabledPluginIds: string[];
   /** The resolved config's `plugins`, already collapsed to pinned ids. */
@@ -113,7 +114,7 @@ export const resolveShareAutoAgentGrants = async (
   const plugins = toPluginEntries(agent);
   const [skills, connectedExtensionIds] = await Promise.all([
     listShareGrantableSkills({
-      agentConfig: { chatConfig: agent.chatConfig, plugins },
+      agentConfig: { chatConfig: agent.chatConfig, createdAt: agent.createdAt, plugins },
       agentId: gate.agentId,
       canExecuteOnDevice: gate.canUseDevice,
       db,
@@ -121,6 +122,7 @@ export const resolveShareAutoAgentGrants = async (
       workspaceId,
     }),
     listShareActivatableExtensionIds({
+      agentCreatedAt: agent.createdAt,
       agentId: gate.agentId,
       db,
       listLobehubSkillProviderIds,

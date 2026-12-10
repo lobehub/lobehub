@@ -5,8 +5,10 @@ import type { Configuration, KoaContextWithOIDC } from 'oidc-provider';
 import Provider, { errors } from 'oidc-provider';
 import urlJoin from 'url-join';
 
+import { businessClientIdMetadataDocument } from '@/business/server/oidcResources';
 import { UserModel } from '@/database/models/user';
 import { appEnv } from '@/envs/app';
+import { reusableGrantId } from '@/libs/oidc-provider/grantReuse';
 import { getJWKS } from '@/libs/oidc-provider/jwt';
 import { OIDC_ISSUER_PATH, OIDC_ROUTES } from '@/libs/oidc-provider/routes';
 import { normalizeLocale } from '@/locales/resources';
@@ -25,6 +27,7 @@ import {
 } from './acceptanceReview';
 import { isOIDCUserBanned } from './access-control';
 import { DrizzleAdapter } from './adapter';
+import { businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
@@ -32,6 +35,26 @@ import { createInteractionPolicy } from './interaction-policy';
 import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
+
+/** CIMD, configured by the deployment; off in the open-source build. */
+type ClientIdMetadataDocumentFeature = NonNullable<
+  NonNullable<Configuration['features']>['clientIdMetadataDocument']
+>;
+
+const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
+  const cimd = businessClientIdMetadataDocument();
+  if (!cimd) return { enabled: false };
+  return {
+    ack: 'draft-03',
+    allowClient: (_ctx, client) =>
+      cimd.allowClient({
+        clientId: client.clientId,
+        redirectUris: [...(client.redirectUris ?? [])],
+      }),
+    allowFetch: (_ctx, clientId) => cimd.allowFetch(clientId),
+    enabled: true,
+  };
+};
 
 export const API_AUDIENCE = 'urn:lobehub:chat';
 
@@ -132,6 +155,8 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // 5. Features configuration
     features: {
       backchannelLogout: { enabled: true },
+      // Off unless the deployment allows specific documents (`@/business/server/oidcResources`).
+      clientIdMetadataDocument: clientIdMetadataDocumentFeature(),
       clientCredentials: { enabled: false },
       devInteractions: { enabled: false },
       deviceFlow: {
@@ -183,6 +208,17 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
             throw new errors.InvalidTarget('site is not registered for this origin');
           }
           if (review) return review;
+
+          // A deployment's own resource (e.g. its MCP endpoint), for any client that asks for it.
+          const business = businessResourceFor(resourceIndicator);
+          if (business) {
+            return {
+              accessTokenFormat: 'jwt',
+              audience: business.audience,
+              scope: business.scope,
+              ...(business.accessTokenTTL && { accessTokenTTL: business.accessTokenTTL }),
+            };
+          }
 
           if (resourceIndicator === API_AUDIENCE) {
             logProvider('Indicator matches API_AUDIENCE, returning JWT config.'); // <-- Add this log line
@@ -328,7 +364,14 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
 
     loadExistingGrant: async (ctx) => {
       const { client, provider, result, session } = ctx.oidc;
-      const grantId = result?.consent?.grantId || session!.grantIdFor(client!.clientId);
+      const consentedGrantId = result?.consent?.grantId;
+      if (consentedGrantId) return provider.Grant.find(consentedGrantId);
+
+      const grantId = await reusableGrantId({
+        accountId: session?.accountId,
+        clientId: client!.clientId,
+        grantId: session!.grantIdFor(client!.clientId),
+      });
       if (grantId) return provider.Grant.find(grantId);
 
       const scopes = extensionGrantScopes(client?.clientId);

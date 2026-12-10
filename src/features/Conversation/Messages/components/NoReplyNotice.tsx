@@ -48,7 +48,7 @@ export const NoReplyNotice = ({ reason }: { reason: BotNoReplyClaimedReason }) =
       gap={6}
       {...stylex.props(styles.root)}
     >
-      <Icon icon={MessageCircleOffIcon} size={14} />
+      <Icon icon={MessageCircleOffIcon} />
       <span>
         {t('noReply.title')}
         {reason !== 'unspecified' && ` · ${t(`noReply.reason.${reason}`)}`}

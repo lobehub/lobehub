@@ -12,6 +12,7 @@ import type {
   DeviceClient,
 } from '@lobechat/types';
 import { CODEX_ACCOUNT_ROUTING_RUNTIME } from '@lobechat/types';
+import { baseDeviceName, labelDevices } from '@lobechat/utils/deviceLabel';
 import debug from 'debug';
 import pMap from 'p-map';
 
@@ -88,8 +89,8 @@ const CAPABILITY_PROBE_CONCURRENCY = 8;
 
 /**
  * Whether a device can take a pool run, as far as its client is concerned:
- * `unknown` when it did not answer, which reads as offline rather than as a
- * client to update.
+ * `unknown` when it did not answer, which reads as offline; `outdated` when it
+ * answered without the capability (including clients that predate the field).
  */
 type DeviceRouting =
   { clientKinds?: DeviceClient[]; kind: 'eligible' } | { kind: 'outdated' } | { kind: 'unknown' };
@@ -345,7 +346,7 @@ export class AgentAccountPoolService {
           return [
             {
               deviceId: device.deviceId,
-              name: device.friendlyName || device.hostname || device.deviceId,
+              name: baseDeviceName(device),
               online: online.has(device.deviceId),
             },
           ];
@@ -355,6 +356,15 @@ export class AgentAccountPoolService {
         ...devices.filter((d) => d.online),
         ...devices.filter((d) => !d.online),
       ]);
+    }
+    // Connections on one host share a hostname: tell them apart across the pool.
+    const labels = labelDevices(
+      [...deviceByRowId.values()].filter((row) =>
+        [...result.values()].some((list) => list.some((d) => d.deviceId === row.deviceId)),
+      ),
+    );
+    for (const list of result.values()) {
+      for (const device of list) device.name = labels.get(device.deviceId) ?? device.name;
     }
     return result;
   };
@@ -384,7 +394,9 @@ export class AgentAccountPoolService {
             clientKinds,
           }),
         ).then(({ clientKinds, runtimes }): DeviceRouting => {
-          if (!runtimes) return { kind: 'unknown' };
+          // A read that succeeded without `supportedAgentRuntimes` is an older client
+          // (it answered, `clientKinds` is set); only a missing answer is unknown.
+          if (!runtimes) return clientKinds ? { kind: 'outdated' } : { kind: 'unknown' };
           return runtimes.includes(runtime)
             ? { clientKinds, kind: 'eligible' }
             : { kind: 'outdated' };

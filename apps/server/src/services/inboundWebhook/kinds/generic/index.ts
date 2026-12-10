@@ -101,7 +101,7 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
                 webhookThread: { threadKey, webhookId: row.id },
               }),
             }),
-        // Never `headless`: it would skip tools that must always be confirmed.
+        // Auto-approval only applies to tools with a required policy.
         userInterventionConfig: row.config.autoApprove
           ? { allowList: preferences.allowList, approvalMode: 'auto-run' }
           : preferences,
@@ -109,7 +109,7 @@ export const genericKind: InboundWebhookKindHandler<'generic'> = {
     };
   },
   signalSource: 'webhook',
-  source: (row) => ({ ...row.config, kind: 'generic' }),
+  source: ({ config: { routes: _routes, ...source } }) => ({ ...source, kind: 'generic' }),
   /** The agent itself is checked by the waker; a generic webhook needs nothing else. */
   targetExists: async () => true,
   trigger: RequestTrigger.Webhook,

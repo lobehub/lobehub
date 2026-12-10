@@ -53,7 +53,19 @@ const providerSchema = z.enum(['claude-code', 'codex', 'kimi-code']);
  */
 const poolAdminProcedure = quotaProcedure
   .use(cloudWorkspaceAuth)
-  .use(requireWorkspaceRoleWhenScoped('admin'));
+  .use(requireWorkspaceRoleWhenScoped('admin'))
+  .use(async ({ ctx, next }) => {
+    await requirePoolsEnabled(ctx);
+    return next();
+  });
+
+/** Pools are a gated feature: a scope without it gets no pool data and cannot change any. */
+const requirePoolsEnabled = async (ctx: { userId: string; workspaceId?: string | null }) => {
+  const features = await getAccountPoolFeatures(ctx.userId, ctx.workspaceId);
+  if (!features.enabled)
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Account pools are not enabled' });
+  return features;
+};
 
 const poolNameSchema = z.string().trim().min(1).max(255);
 
@@ -498,6 +510,8 @@ export const agentQuotaRouter = router({
 
   /** The scope's pools, each with its members and the agents bound to it. */
   listPools: quotaProcedure.query(async ({ ctx }): Promise<AccountPoolListItem[]> => {
+    // A scope without pools sees none, so a stale client has nothing to show.
+    if (!(await getAccountPoolFeatures(ctx.userId, ctx.workspaceId)).enabled) return [];
     const model = poolModelOf(ctx);
     const pools = await model.list();
     const bindings = await model.listBindings(pools.map((pool) => pool.id));
@@ -515,15 +529,16 @@ export const agentQuotaRouter = router({
 
   getPoolStatus: quotaProcedure
     .input(z.object({ modelScope: z.string().optional(), poolId: z.string().uuid() }))
-    .query(async ({ ctx, input }): Promise<AccountPoolStatus> =>
-      requirePool(
+    .query(async ({ ctx, input }): Promise<AccountPoolStatus> => {
+      await requirePoolsEnabled(ctx);
+      return requirePool(
         await new AgentAccountPoolService(
           ctx.serverDB,
           ctx.userId,
           ctx.workspaceId ?? undefined,
         ).getStatus(input.poolId, { modelScope: input.modelScope }),
-      ),
-    ),
+      );
+    }),
 
   createPool: poolAdminProcedure
     .input(
@@ -583,7 +598,7 @@ export const agentQuotaRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { reorder } = await getAccountPoolFeatures(ctx.userId, ctx.workspaceId);
+      const { reorder } = await requirePoolsEnabled(ctx);
       if (!reorder)
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Pool reordering is not enabled' });
       return requirePool(await poolModelOf(ctx).reorderMembers(input.poolId, input.accountIds));

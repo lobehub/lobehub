@@ -990,6 +990,48 @@ describe('ErrorMessageExtra', () => {
     expect(details).not.toContain('"message"');
   });
 
+  it('shows the reason a device refused a run on the card itself', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.DeviceRejected' }}
+        data={{
+          error: {
+            body: { detail: 'DEVICE_REJECTED: Signed in to a@x.com, not b@x.com' },
+            message: 'Signed in to a@x.com, not b@x.com',
+            type: ChatErrorType.DeviceRejected,
+          } as any,
+          id: 'msg-device-rejected',
+        }}
+      />,
+    );
+
+    // The card is a dynamic import (mocked here): it gets the device's reason, not the generic copy.
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'Signed in to a@x.com, not b@x.com' }),
+    );
+    expect(screen.queryByText('response.DeviceRejected')).not.toBeInTheDocument();
+  });
+
+  it('treats a bare DEVICE_REJECTED code as no reason', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.DeviceRejected' }}
+        data={{
+          error: {
+            body: { detail: 'DEVICE_REJECTED' },
+            message: 'DEVICE_REJECTED',
+            type: ChatErrorType.DeviceRejected,
+          } as any,
+          id: 'msg-device-rejected-bare',
+        }}
+      />,
+    );
+
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: undefined }),
+    );
+  });
+
   it('keeps a truncated JSON gateway detail as the raw string', () => {
     render(
       <ErrorMessageExtra

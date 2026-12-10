@@ -108,6 +108,8 @@ export interface SandboxServiceOptions extends SandboxSessionContext {
 
 export interface SandboxProviderCapabilities {
   backgroundCommands: boolean;
+  // A status check must not consume output the agent has not read yet.
+  commandOutputPeek?: boolean;
   exportFile: boolean;
   files: boolean;
   languages: string[];

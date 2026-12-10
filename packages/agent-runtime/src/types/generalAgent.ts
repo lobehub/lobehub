@@ -6,6 +6,7 @@ import {
   type RuntimeAdditionalContextFragment,
 } from '@lobechat/types';
 
+import type { CompressionBudget } from './instruction';
 import type { AgentState } from './state';
 
 export interface GeneralAgentCallLLMInstructionPayload {
@@ -22,6 +23,11 @@ export interface GeneralAgentCallLLMInstructionPayload {
    * `shouldCompress` so attachment text fits under the compression threshold.
    */
   attachmentPreviewFileIds?: string[];
+  /**
+   * Compression budget evaluated inside `call_llm` after context engineering
+   * produces the final request payload.
+   */
+  compressionBudget?: CompressionBudget;
   /** Force create a new assistant message (e.g., after compression) */
   createAssistantMessage?: boolean;
   isFirstMessage?: boolean;
@@ -103,6 +109,12 @@ export interface GeneralAgentConfig {
   compressionConfig?: {
     /** Whether context compression is enabled (default: true) */
     enabled?: boolean;
+    /**
+     * Raw tokens of the most recent history kept verbatim after a compression
+     * instead of being summarized (default 8k, capped at 15% of the
+     * compression threshold). 0 keeps only the latest user message.
+     */
+    keepRecentTokens?: number;
     /** Model's max context window token count (default: 128k) */
     maxWindowToken?: number;
     /** Explicit threshold after a compression summary exists; default 0.65 reserves prompt headroom. */
@@ -126,6 +138,16 @@ export interface GeneralAgentConfig {
   /** Phase-level tools exposed to this agent run. Falls back to AgentState.tools. */
   tools?: any[];
   userId?: string;
+}
+
+/**
+ * Payload for compression_required phase — emitted by `call_llm` when the
+ * assembled context-engine payload exceeds the compression threshold.
+ */
+export interface GeneralAgentCompressionRequiredPayload {
+  currentTokenCount: number;
+  existingSummary?: string;
+  messages: any[];
 }
 
 /**

@@ -13,6 +13,7 @@ import { FileBoxIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { isChunkingSupported } from '@/libs/document-loaders/loaderType';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
@@ -237,7 +238,7 @@ const ImageFileItem = memo<ImageFileItemProps>(
               <Icon
                 className={styles.placeholderIcon}
                 icon={readPlaceholderIcon(status)}
-                size={28}
+                size={ICON_DISPLAY_SIZE.xs}
               />
               {status === 'error' && (
                 <>

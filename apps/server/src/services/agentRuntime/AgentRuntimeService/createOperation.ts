@@ -1,4 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { resolveRunRootAgentId } from '@lobechat/agent-runtime';
+import { WebhookDeliveryApiName, WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
+import { ToolNameResolver } from '@lobechat/context-engine';
+import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -6,6 +11,7 @@ import {
   matchesAgentInterventionContinuationProvenance,
 } from '@/business/server/agent-run/agentInterventionIdentity';
 import { traceStartStage } from '@/server/services/aiAgent/pipeline/sendTracing';
+import { WEBHOOK_ROUTE_TOOL_UNAVAILABLE } from '@/server/services/inboundWebhook/routeGrant';
 
 import { isAbortError, throwIfAborted } from '../abort';
 import { hookDispatcher, parseSerializedHooks } from '../hooks';
@@ -71,7 +77,33 @@ export async function createOperation(
     reservedOperation,
     signal,
     initialStepCount = 0,
+    webhookRouteGrant,
   } = params;
+
+  if (webhookRouteGrant) {
+    if (
+      appContext.trigger !== RequestTrigger.Webhook ||
+      agentShareVisitor ||
+      webhookRouteGrant.agentId !== appContext.agentId ||
+      webhookRouteGrant.userId !== userId ||
+      webhookRouteGrant.workspaceId !== (deps.workspaceId ?? null)
+    )
+      throw new Error('Webhook route grant does not match this operation');
+
+    // Check the assembled operation, not the plugin IDs requested before model,
+    // mode, opt-out, and tool-discovery rules ran. A discoverable manifest alone is not callable.
+    const id = WebhookDeliveryIdentifier;
+    const api = WebhookDeliveryApiName.deliverToRoute;
+    const name = new ToolNameResolver().generate(id, api);
+    if (
+      !toolSet.enabledToolIds?.includes(id) ||
+      !toolSet.manifestMap[id]?.api.some((entry) => entry.name === api) ||
+      !toolSet.tools?.some((tool) => tool.function?.name === name) ||
+      (toolSet.sourceMap?.[id] ?? 'builtin') !== 'builtin' ||
+      toolSet.executorMap?.[id] === 'client'
+    )
+      throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+  }
 
   // Persist initial agent_operations row. CompletionLifecycle owns both
   // ends of the persistence lifecycle (start row here, terminal update
@@ -94,6 +126,7 @@ export async function createOperation(
   const requiresDurableResultControl = durableHooks.some(
     (hook) => hook.type === 'afterToolCall' && hook.webhook?.responseHandling === 'toolCall',
   );
+  const operationGrant = webhookRouteGrant && { ...webhookRouteGrant, operationId };
   const operationStartPersisted = await traceStartStage('record_start', () =>
     deps.completionLifecycle.recordStart({
       requireReservation: reservedOperation,
@@ -123,6 +156,7 @@ export async function createOperation(
           ? { agentInterventionContinuation: interventionResolution }
           : {}),
         ...(groupMemberBridge ? { groupMemberBridge } : {}),
+        ...(operationGrant && { webhookRouteGrant: operationGrant }),
       },
       model: modelRuntimeConfig?.model,
       modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
@@ -135,6 +169,17 @@ export async function createOperation(
       trigger: appContext?.trigger,
     }),
   );
+  if (operationGrant) {
+    // recordStart may preserve an existing operation on conflict without throwing.
+    // No queue handoff unless this exact grant is on the running row.
+    const row = operationStartPersisted && (await deps.agentOperationModel.findById(operationId));
+    if (
+      !row ||
+      row.status !== 'running' ||
+      !isDeepStrictEqual(row.metadata?.webhookRouteGrant, operationGrant)
+    )
+      throw new Error('Failed to persist webhook route grant before dispatch');
+  }
   if (requiresDurableResultControl && !operationStartPersisted) {
     throw new Error('Failed to durably persist afterToolCall control policy before dispatch');
   }
@@ -264,7 +309,6 @@ export async function createOperation(
         operationId,
         {
           acceptsMemberRuntimeEnd,
-          agentConfig,
           mirrorToOperationId,
           modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
           // Share-visitor runs execute as the creator (`userId`) but stream only

@@ -10,6 +10,8 @@ import {
   MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
 } from '../initialState';
 import {
+  applyChannelsHiddenByDefault,
+  CHANNELS_HIDDEN_BY_DEFAULT,
   DEFAULT_SIDEBAR_ITEMS,
   readOverridableField,
   reorderSidebarItems,
@@ -806,6 +808,8 @@ describe('systemStatusSelectors', () => {
       it('hiddenSidebarSections prefers overlay in workspace mode', () => {
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(stateWithOverlay)).toEqual([
           'recents',
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
         ]);
       });
 
@@ -826,14 +830,21 @@ describe('systemStatusSelectors', () => {
         const s: GlobalState = merge(initialState, {
           status: { hiddenSidebarSections: undefined, workspace: undefined },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual(['recents']);
+        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          'recents',
+        ]);
       });
 
-      it('keeps `recents` visible in personal mode by default', () => {
+      it('keeps `recents` visible in personal mode by default, with Channels hidden', () => {
         const s: GlobalState = merge(initialState, {
           status: { hiddenSidebarSections: undefined, workspace: undefined },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([]);
+        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
+        ]);
       });
 
       it('layers workspace defaults on top of personal-mode hides when overlay is untouched', () => {
@@ -842,15 +853,46 @@ describe('systemStatusSelectors', () => {
         });
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
           'pages',
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
           'recents',
         ]);
       });
 
       it('respects an explicit empty overlay as "show everything in this workspace"', () => {
         const s: GlobalState = merge(initialState, {
-          status: { hiddenSidebarSections: ['recents'], workspace: { hiddenSidebarSections: [] } },
+          status: {
+            hiddenSidebarSections: ['recents'],
+            workspace: { hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT] },
+          },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([]);
+        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
+          CHANNELS_HIDDEN_BY_DEFAULT,
+        ]);
+      });
+    });
+
+    // Channels start hidden; a list saved before that rule hides them once, and the marker
+    // keeps a later "show Channels" from being undone.
+    describe('applyChannelsHiddenByDefault', () => {
+      it('hides Channels in a list saved before the rule, including an empty one', () => {
+        expect(applyChannelsHiddenByDefault([])).toEqual(['channels', CHANNELS_HIDDEN_BY_DEFAULT]);
+        expect(applyChannelsHiddenByDefault(['recents', 'channels'])).toEqual([
+          'recents',
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
+        ]);
+      });
+
+      it('keeps Channels shown once the user turned them on', () => {
+        const shown = ['recents', CHANNELS_HIDDEN_BY_DEFAULT];
+        expect(applyChannelsHiddenByDefault(shown)).toBe(shown);
+      });
+
+      it('survives showing Channels through the sidebar toggle', () => {
+        const hidden = applyChannelsHiddenByDefault([]);
+        const shown = setSidebarSectionHidden(hidden, 'channels', false);
+        expect(applyChannelsHiddenByDefault(shown)).toEqual([CHANNELS_HIDDEN_BY_DEFAULT]);
       });
     });
 
@@ -922,6 +964,19 @@ describe('systemStatusSelectors', () => {
       });
 
       expect(systemStatusSelectors.teamBoardAttentionCollapsed(s)).toBe(true);
+    });
+  });
+
+  describe('showDeviceGatewayIndicator', () => {
+    it('hides the title bar device gateway icon by default', () => {
+      expect(systemStatusSelectors.showDeviceGatewayIndicator(initialState)).toBe(false);
+      const legacy = merge(initialState, { status: { showDeviceGatewayIndicator: undefined } });
+      expect(systemStatusSelectors.showDeviceGatewayIndicator(legacy)).toBe(false);
+    });
+
+    it('shows it once the user turns it on', () => {
+      const s: GlobalState = merge(initialState, { status: { showDeviceGatewayIndicator: true } });
+      expect(systemStatusSelectors.showDeviceGatewayIndicator(s)).toBe(true);
     });
   });
 

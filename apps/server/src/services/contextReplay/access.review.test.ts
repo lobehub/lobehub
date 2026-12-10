@@ -74,10 +74,22 @@ it('checks every bound document of an agent in one query', async () => {
     { id: 'b2', documentId: 'docs_2', accessSelf: 31, deletedAt: new Date() },
   ]);
   expect(await revokedContextSources(ctx, ['document:b1', 'document:b2', 'document:gone'])).toEqual(
-    ['document:b2', 'document:gone'],
+    ['document:gone'],
   );
   expect(mocks.bindings).toHaveBeenCalledTimes(1);
   expect(mocks.bindings).toHaveBeenCalledWith('agent', ['b1', 'b2', 'gone']);
+});
+it('keeps a document the agent removed itself, so the history is not reset', async () => {
+  mocks.bindings.mockResolvedValue([
+    { id: 'bootstrap', documentId: 'docs_bootstrap', accessSelf: 31, deletedAt: new Date() },
+  ]);
+  expect(await revokedContextSources(ctx, ['document:bootstrap'])).toEqual([]);
+});
+it('still revokes a removed document whose READ access was taken away', async () => {
+  mocks.bindings.mockResolvedValue([
+    { id: 'doc', documentId: 'docs_doc', accessSelf: 0, deletedAt: new Date() },
+  ]);
+  expect(await revokedContextSources(ctx, ['document:doc'])).toEqual(['document:doc']);
 });
 it('keeps a workspace knowledge base a member may use but not browse', async () => {
   mocks.resourceMeta.mockResolvedValue({

@@ -20,7 +20,7 @@ describe('CONNECTABLE_AGENT_DESCRIPTORS', () => {
     });
     expect(getConnectableAgentDescriptor('deepseek-harness')?.kind).toBe('runtime');
     expect(getConnectableAgentDescriptor('openclaw')).toEqual({
-      kind: 'platform',
+      kind: 'external',
       title: expect.any(String),
       type: 'openclaw',
     });

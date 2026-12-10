@@ -206,7 +206,7 @@ const applyShareGateToCloudSandbox = (toolSet: ShareGateToolSet): void => {
  * A kept activator gets the share-visitor `systemRole`: the default one sends
  * the model to activate `lobe-skill-store` / `lobe-creds` first, which are
  * never in a visitor's set, and its `activateSkill` lines stay only while
- * `lobe-skills` itself survived the gate (a share with `skillGrants`).
+ * `builtin-skills` itself survived the gate (a share with `skillGrants`).
  */
 export const applyShareGateToActivator = (toolSet: ShareGateToolSet): void => {
   const manifest = toolSet.manifestMap[LobeActivatorIdentifier];

@@ -1645,6 +1645,55 @@
       "when": 1796039260419,
       "tag": "0234_agent_account_pools",
       "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1796276552388,
+      "tag": "0235_channel_section_sort_and_pair_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1796289852817,
+      "tag": "0236_channel_avatar",
+      "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1796380002788,
+      "tag": "0237_push_tokens_app",
+      "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1796466050708,
+      "tag": "0238_channel_sync_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1796664934408,
+      "tag": "0239_agent_skill_registry",
+      "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1796704503542,
+      "tag": "0240_trash_purge_fk_lookup_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1796807984619,
+      "tag": "0241_channel_member_names_message_favorites",
+      "breakpoints": true
     }
   ],
   "version": "6"

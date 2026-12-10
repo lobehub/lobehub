@@ -39,10 +39,9 @@ interface HomeCustomization {
 
 export const useHomeMinimalLayout = (): boolean => {
   const hiddenWidgets = useGlobalStore(systemStatusSelectors.hiddenHomeWidgets);
-  const showPortrait = useGlobalStore(systemStatusSelectors.showHomePortrait);
   const usageActive = useHomeUsageWidgetActive();
 
-  return isHomeMinimalLayout({ hiddenWidgets, showPortrait }, usageActive);
+  return isHomeMinimalLayout(hiddenWidgets, usageActive);
 };
 
 export const useHomeCustomization = (): HomeCustomization => {

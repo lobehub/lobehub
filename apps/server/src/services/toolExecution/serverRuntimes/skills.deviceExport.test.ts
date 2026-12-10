@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { resolveSkillsManifest, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import { readFileForExport } from '@lobechat/device-control/file-preview';
+import { type DeviceControlDeps, executeDeviceRpc } from '@lobechat/device-control';
 import type { GatewayHttpClient } from '@lobechat/device-gateway-client';
 import { filesPrompts } from '@lobechat/prompts';
 import type { DeviceFileExportParams } from '@lobechat/types';
@@ -15,7 +15,10 @@ import ExcelJS from 'exceljs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isPathWithinRoot } from '@/server/services/deviceGateway/paths';
-import { readFileForExport as gatewayRead } from '@/server/services/deviceGateway/projectFiles';
+import {
+  readExternalAssetForPublish as gatewayReadExternal,
+  readFileForExport as gatewayRead,
+} from '@/server/services/deviceGateway/projectFiles';
 
 import type { ToolExecutionContext } from '../types';
 import { skillsRuntime } from './skills';
@@ -38,6 +41,11 @@ vi.mock('@/database/models/device', () => ({
 vi.mock('@/server/services/deviceGateway', () => ({
   isPathWithinRoot,
   deviceGateway: {
+    readExternalAssetForPublish: (params: Parameters<typeof gatewayReadExternal>[1]) =>
+      gatewayReadExternal(
+        () => ({ invokeRpc: mocks.invokeRpc }) as unknown as GatewayHttpClient,
+        params,
+      ),
     readFileForExport: (params: Parameters<typeof gatewayRead>[1]) =>
       gatewayRead(() => ({ invokeRpc: mocks.invokeRpc }) as unknown as GatewayHttpClient, params),
   },
@@ -59,6 +67,8 @@ vi.mock('@/server/services/sandbox', () => ({ resolveSandboxSessionConfig: async
 vi.mock('./sandboxMarket', () => ({ createSandboxMarketService: () => ({}) }));
 
 let root: string;
+/** Holds the device's agent credential store and files outside any working directory. */
+let home: string;
 const runtime = (overrides: Partial<ToolExecutionContext> = {}) =>
   skillsRuntime.factory({
     activeDeviceId: 'selected-device',
@@ -77,10 +87,22 @@ describe('file delivery from the selected device', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     root = await mkdtemp(path.join(tmpdir(), 'device-export-'));
+    home = await mkdtemp(path.join(tmpdir(), 'device-home-'));
+    // The device's own dispatcher, as `lh connect` runs it, credential guard included.
     mocks.invokeRpc.mockImplementation(
       async (_address, rpc: { method: string; params: DeviceFileExportParams }) => {
-        if (rpc.method !== 'readFileForExport') throw new Error('Unexpected device RPC');
-        return { data: await readFileForExport(rpc.params), success: true };
+        if (!['readExternalAssetForPublish', 'readFileForExport'].includes(rpc.method))
+          throw new Error('Unexpected device RPC');
+        try {
+          // Only file RPCs run here; they need no host handlers.
+          const deps = {
+            agentCredentialRootDir: path.join(home, '.lobehub', 'agent-credentials'),
+          } as DeviceControlDeps;
+          const data = await executeDeviceRpc(rpc.method, rpc.params, deps);
+          return { data, success: true };
+        } catch (error) {
+          return { error: (error as Error).message, success: false };
+        }
       },
     );
     mocks.findDevice.mockResolvedValue({ defaultCwd: root });
@@ -92,6 +114,7 @@ describe('file delivery from the selected device', () => {
   });
   afterEach(async () => {
     await rm(root, { force: true, recursive: true });
+    await rm(home, { force: true, recursive: true });
   });
 
   it('processes the original attachment and reopens the unchanged export bytes from the reply URL', async () => {
@@ -192,6 +215,86 @@ describe('file delivery from the selected device', () => {
     expect(result.success).toBe(false);
     expect(mocks.invokeRpc).not.toHaveBeenCalled();
     expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  describe('a run without a working directory', () => {
+    const noWorkingDirectory = () => runtime({ workingDirectory: undefined });
+
+    it('exports the absolute path the user approved', async () => {
+      const file = path.join(home, 'Ragdoll-Rampage.zip');
+      await writeFile(file, 'zip bytes');
+      const result = await (
+        await noWorkingDirectory()
+      ).exportFile({ filename: 'Ragdoll-Rampage.zip', path: file });
+
+      expect(result.success).toBe(true);
+      expect(mocks.invokeRpc).toHaveBeenCalledWith(
+        { deviceId: 'selected-device', timeout: 30_000, userId: 'user', workspaceId: 'ws' },
+        {
+          method: 'readExternalAssetForPublish',
+          params: { maxBytes: 20 * 1024 * 1024, path: file, workingDirectory: home },
+        },
+      );
+      expect(mocks.upload.mock.calls[0][0]).toEqual(Buffer.from('zip bytes'));
+      expect(result.content).toContain('Download URL: https://chat.example/f/file_report');
+    });
+
+    it('asks for an absolute path instead of guessing what a relative one meant', async () => {
+      const result = await (
+        await noWorkingDirectory()
+      ).exportFile({ filename: 'out.zip', path: './out.zip' });
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('Pass the absolute path');
+      expect(mocks.invokeRpc).not.toHaveBeenCalled();
+    });
+
+    it('still refuses the agent credential store', async () => {
+      const store = path.join(home, '.lobehub', 'agent-credentials', 'claude');
+      await mkdir(store, { recursive: true });
+      await writeFile(path.join(store, 'credentials.json'), '{"token":"secret"}');
+      const result = await (
+        await noWorkingDirectory()
+      ).exportFile({ filename: 'credentials.json', path: path.join(store, 'credentials.json') });
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('agent credential');
+      expect(mocks.upload).not.toHaveBeenCalled();
+    });
+
+    it('refuses a file over 20 MiB', async () => {
+      const file = path.join(home, 'big.bin');
+      await writeFile(file, Buffer.alloc(21 * 1024 * 1024));
+      const result = await (
+        await noWorkingDirectory()
+      ).exportFile({ filename: 'big.bin', path: file });
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('20 MiB');
+      // The device refused it before reading: no bytes crossed the gateway.
+      const reply = await mocks.invokeRpc.mock.results[0].value;
+      expect(reply.data).toEqual({ error: 'File is too large to publish', success: false });
+      expect(mocks.upload).not.toHaveBeenCalled();
+    });
+
+    it('refuses a device the run cannot see before reading it', async () => {
+      mocks.findDevice.mockResolvedValue(undefined);
+      const result = await (
+        await noWorkingDirectory()
+      ).exportFile({ filename: 'out.zip', path: path.join(home, 'out.zip') });
+
+      expect(result.success).toBe(false);
+      expect(mocks.invokeRpc).not.toHaveBeenCalled();
+    });
+  });
+
+  it('names the working directory a file outside it must be copied into', async () => {
+    const result = await (
+      await runtime()
+    ).exportFile({ filename: 'out.jpg', path: '/home/agent/.lobehub/skills/extracted/x/out.jpg' });
+    expect(result.success).toBe(false);
+    expect(result.content).toContain(`outside the working directory (${root})`);
+    expect(mocks.invokeRpc).not.toHaveBeenCalled();
   });
 
   it('does not upload a symlink outside the selected root', async () => {

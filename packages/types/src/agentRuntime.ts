@@ -331,7 +331,10 @@ export const AgentRuntimeErrorType = {
   UpstreamHttpError: 'UpstreamHttpError',
   /** User-side misconfiguration (wrong base URL, missing env var, virtual-key allowlist, etc.). */
   UserConfigError: 'UserConfigError',
-  /** Gateway watchdog killed an idle agent operation — harness-side. */
+  /**
+   * The platform abandoned an operation that stopped making progress (gateway inactivity
+   * watchdog, stale lease, lost running state) — harness-side. Message: `Operation abandoned: <reason>`.
+   */
   OperationInactivityTimeout: 'OperationInactivityTimeout',
   /**
    * A server-side LLM call was still streaming when its step invocation was
@@ -460,3 +463,12 @@ export const AgentRuntimeErrorType = {
 } as const;
 export type ILobeAgentRuntimeErrorType =
   (typeof AgentRuntimeErrorType)[keyof typeof AgentRuntimeErrorType];
+
+/**
+ * Device capability (in `supportedAgentRuntimes`) of a client that honors an
+ * agent run's `denyToolPermissions`: its `lh` answers Claude Code's tool
+ * permission requests with a deny instead of raising cards. An older client
+ * ignores the flag and lets whoever sees the card approve, so a share
+ * visitor's Claude Code run only goes to a connection that advertises it.
+ */
+export const DENY_TOOL_PERMISSIONS_RUNTIME = 'deny-tool-permissions-v1';

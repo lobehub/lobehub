@@ -4,7 +4,6 @@ import { isDesktop } from '@lobechat/const';
 import {
   currentUtilization,
   displayPlanTier,
-  isAccountPoolRouted,
   isWeeklyAllLimit,
 } from '@lobechat/heterogeneous-agents/quota';
 import {
@@ -40,6 +39,7 @@ import { useTranslation } from 'react-i18next';
 
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { useAccountPoolRouted } from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import { cacheScope } from '@/libs/replica';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -175,7 +175,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   useFetchQuotaBindings(agentId);
   // A pool-bound agent's runs pick their own account and device.
   // An env that picks its own login keeps the normal controls: the pool is skipped then.
-  const poolBound = isAccountPoolRouted(
+  const poolBound = useAccountPoolRouted(
     useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId)),
   );
   // Only the desktop runs Claude Code locally, so only it has logins to show —
@@ -483,7 +483,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
                     className={stylex.props(styles.routing).className}
                     gap={6}
                   >
-                    <Icon icon={ZapIcon} size={14} />
+                    <Icon icon={ZapIcon} />
                     {routeAccount
                       ? t('heteroAgent.claudeQuota.manage.autoRoutingTo', {
                           account: accountName(routeAccount),

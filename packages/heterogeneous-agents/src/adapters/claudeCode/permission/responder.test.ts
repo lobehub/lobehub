@@ -9,11 +9,13 @@ import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
   buildSetPermissionModeRequest,
+  denyToolPermissions,
+  UNATTENDED_PERMISSION_DENIAL_NOTE,
 } from './responder';
 
 const line = (value: unknown) => `${JSON.stringify(value)}\n`;
 
-const setup = () => {
+const setup = ({ unattended = false }: { unattended?: boolean } = {}) => {
   const stdin = new PassThrough();
   const written: any[] = [];
   stdin.on('data', (chunk: Buffer) => {
@@ -26,8 +28,9 @@ const setup = () => {
   void (async () => {
     for await (const event of bridge.events()) requests.push(event);
   })();
+  const ask = askThroughBridge(bridge);
   attachClaudeCodePermissionResponder(live, {
-    ask: askThroughBridge(bridge),
+    ask: unattended ? denyToolPermissions(ask) : ask,
     cancel: (id) => bridge.cancel(id, 'session_ended'),
   });
   return { bridge, live, requests, written };
@@ -102,6 +105,61 @@ describe('attachClaudeCodePermissionResponder', () => {
     bridge.resolve('cc-permission-req-7', { result: { q: 'allow' } });
     await flush();
     expect(written).toEqual([]);
+  });
+});
+
+describe('denyToolPermissions', () => {
+  // A share visitor's run: nobody may approve, so a card would hold the run
+  // until someone stops it (12-02: 19 minutes on an `rm -rf` check).
+  it('denies a tool request with a reason, so Claude carries on, and raises no card', async () => {
+    const { live, requests, written } = setup({ unattended: true });
+    live.observe(line(canUseTool));
+    await flush();
+
+    expect(requests).toEqual([]);
+    expect(written.at(-1).response.response).toEqual({
+      behavior: 'deny',
+      message: `The user denied this: ${UNATTENDED_PERMISSION_DENIAL_NOTE}`,
+      toolUseID: 'toolu_bash',
+    });
+  });
+
+  it('still asks about a plan mode switch', async () => {
+    const { live, requests, written } = setup({ unattended: true });
+    live.observe(
+      line({
+        ...canUseTool,
+        request: { ...canUseTool.request, input: {}, tool_name: 'EnterPlanMode' },
+      }),
+    );
+    await flush();
+    expect(requests).toHaveLength(1);
+    expect(written).toEqual([]);
+  });
+
+  it('never lets a plan approval widen permissions', async () => {
+    const { bridge, live, requests, written } = setup({ unattended: true });
+    live.observe(
+      line({
+        ...canUseTool,
+        request: { ...canUseTool.request, input: { plan: 'Clean up' }, tool_name: 'ExitPlanMode' },
+      }),
+    );
+    await flush();
+
+    // The card offers no option that stops Claude Code asking...
+    const card = JSON.parse(requests[0].data.arguments);
+    const offered = card.questions[0].options.map((o: any) => o.id);
+    expect(offered).toEqual(['approve_default', 'keep_planning']);
+    expect(card.claudeCodePermission.options).toEqual(offered);
+
+    // ...and an answer naming one anyway keeps it asking.
+    bridge.resolve('cc-permission-req-7', { result: { q: 'approve_bypass' } });
+    await flush();
+    expect(written.at(-1).response.response).toMatchObject({
+      behavior: 'allow',
+      updatedPermissions: [{ destination: 'session', mode: 'default', type: 'setMode' }],
+    });
   });
 });
 

@@ -47,6 +47,7 @@ export type ComposerRunRequest = Pick<
   | 'selectedSkillIds'
   | 'selectedToolIds'
   | 'slug'
+  | 'sourceDeviceId'
   | 'sourceOperationId'
   | 'steer'
   | 'title'
@@ -159,6 +160,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
     deviceId: input.deviceId,
     requireDevice: input.requireDevice,
     localDeviceId: input.localDeviceId,
+    sourceDeviceId: input.sourceDeviceId,
     existingMessageIds: input.existingMessageIds,
     ...(topicRun && {
       hooks: createTaskRunHooks({

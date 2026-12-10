@@ -2,8 +2,9 @@ import {
   deviceFileDelivery,
   extractExecutionEnvironment,
   getShellSystemPrompt,
+  skillAuthoringPrompt,
 } from './systemRole';
-import { SkillsApiName } from './types';
+import { SKILL_AUTHORING_API_NAMES, SkillsApiName } from './types';
 
 /**
  * APIs that only do something once a skill is loaded: `activateSkill` and
@@ -22,13 +23,14 @@ export const SKILL_BOUND_API_NAMES: ReadonlySet<string> = new Set<string>([
 
 /**
  * The part of the Skills tool that works with no skill available: the sandbox
- * shell (`runCommand`) and `exportFile`.
+ * shell (`runCommand`), `exportFile`, and the authoring APIs — writing the
+ * agent's first skill must not wait for it to have one.
  *
  * Takes the manifest the run already resolved, so whatever the execution
  * environment or scope did to it (description preambles, hidden APIs, the
  * `<execution_environment>` fact) carries over. Returns `undefined` when
- * nothing is left (desktop-local or Agent Share). Remote devices retain file
- * export without the sandbox shell.
+ * nothing is left (Agent Share). Remote devices retain file export without
+ * the sandbox shell; desktop-local keeps only the authoring APIs.
  */
 export const resolveSkillsShellManifest = <
   T extends { api: { name: string }[]; systemRole?: string },
@@ -38,18 +40,26 @@ export const resolveSkillsShellManifest = <
   const api = manifest.api.filter(({ name }) => !SKILL_BOUND_API_NAMES.has(name));
   if (api.length === 0) return undefined;
 
+  const authoring = api.some(({ name }) => SKILL_AUTHORING_API_NAMES.has(name));
+  const shellApi = api.filter(({ name }) => !SKILL_AUTHORING_API_NAMES.has(name));
+
   // A device has no sandbox shell. Retain its file hand-off instructions,
   // not the cloud sandbox instructions for the identically named export API.
   if (
-    api.length === 1 &&
-    api[0].name === SkillsApiName.exportFile &&
-    'humanIntervention' in api[0] &&
-    api[0].humanIntervention === 'required'
+    shellApi.length === 1 &&
+    shellApi[0].name === SkillsApiName.exportFile &&
+    'humanIntervention' in shellApi[0] &&
+    shellApi[0].humanIntervention === 'required'
   ) {
-    return { ...manifest, api, systemRole: deviceFileDelivery };
+    return {
+      ...manifest,
+      api,
+      systemRole: authoring ? `${deviceFileDelivery}\n${skillAuthoringPrompt}` : deviceFileDelivery,
+    };
   }
-  const offered = new Set(api.map(({ name }) => name));
+  const offered = new Set(shellApi.map(({ name }) => name));
   const role = getShellSystemPrompt({
+    authoring,
     exportFile: offered.has(SkillsApiName.exportFile),
     runCommand: offered.has(SkillsApiName.runCommand),
   });

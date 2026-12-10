@@ -19,6 +19,7 @@ import useSWR from 'swr';
 
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { messageService } from '@/services/message';
 import { useChatStore } from '@/store/chat';
 import { densityVars } from '@/styles/densityVars';
@@ -55,7 +56,7 @@ const TopicDoctorContent = memo<TopicDoctorContentProps>(({ agentId, topicId }) 
   if (error || !data)
     return (
       <Flexbox align={'center'} gap={12} paddingBlock={24}>
-        <Icon color={cssVar.colorError} icon={CircleAlert} size={32} />
+        <Icon color={cssVar.colorError} icon={CircleAlert} size={ICON_DISPLAY_SIZE.sm} />
         <Text>{t('doctor.checkFailed')}</Text>
         <Button onClick={() => mutate()}>{t('retry', { ns: 'common' })}</Button>
       </Flexbox>
@@ -66,7 +67,7 @@ const TopicDoctorContent = memo<TopicDoctorContentProps>(({ agentId, topicId }) 
   if (issues.length === 0)
     return (
       <Flexbox align={'center'} gap={12} paddingBlock={24}>
-        <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={32} />
+        <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={ICON_DISPLAY_SIZE.sm} />
         <Text>{t('doctor.healthy')}</Text>
       </Flexbox>
     );

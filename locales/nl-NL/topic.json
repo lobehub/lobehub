@@ -185,7 +185,6 @@
   "management.bulk.selectedCount_other": "{{count}} geselecteerd",
   "management.bulk.unarchive": "Dearchiveren",
   "management.card.noPreview": "Geen voorbeeld beschikbaar",
-  "management.channels.desc": "Kanalen waar deze agent lid van is. Open er een om het hele gesprek te lezen.",
   "management.channels.title": "Kanalen",
   "management.columns.project": "Project",
   "management.columns.status": "Status",

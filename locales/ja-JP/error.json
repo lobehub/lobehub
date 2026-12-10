@@ -94,7 +94,6 @@
   "response.GoogleAIBlockReason.SAFETY": "コンテンツは安全上の理由でブロックされました。調整して再試行してください。",
   "response.GoogleAIBlockReason.SPII": "コンテンツに機密性の高い個人情報（SPII）が含まれている可能性があります。機密情報を削除して再試行してください。",
   "response.GoogleAIBlockReason.default": "コンテンツはブロックされました（{{blockReason}}）。調整して再試行してください。",
-  "response.InsufficientBudgetForAgentRunFee": "エージェント実行料金を支払うためのクレジットが不足しています。エージェントの実行には、ご自身の CLI アカウントでの実行を含め、少額の料金がかかります。チャージするかプランをアップグレードしてから、再試行してください。",
   "response.InsufficientBudgetForModel": "このモデルに必要な残高が不足しています。チャージするか、プランをアップグレードするか、より低価格のモデルをお試しください。",
   "response.InvalidAccessCode": "アクセスパスワードが空または正しくありません。正しいパスワードを再入力するか、カスタム API キーを使用してください",
   "response.LobeHubModelDeprecated": "モデル「{{model}}」はもう利用できません。モデルセレクターから現在のモデルを選択してください。",

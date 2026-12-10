@@ -27,11 +27,13 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
 import {
   AgentViewAllRowsSkeleton,
   AgentViewAllSidebarSectionSkeleton,
 } from '@/components/Skeleton/AgentViewAll';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useKeepSidebarGroupsListed } from '@/features/HomeSidebar/Body/Agent/List/useAgentList';
 import { useWorkspaceSidebarItemIds } from '@/features/HomeSidebar/Body/Agent/List/useWorkspaceAgentSections';
 import { AgentModalProvider } from '@/features/HomeSidebar/Body/Agent/ModalProvider';
@@ -49,10 +51,10 @@ import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useUserStore } from '@/store/user';
 import { useInterfaceDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
-import { getWorkspaceMemberNickname } from '@/utils/workspaceMemberName';
 
 import AgentCard, { AgentCardGrid } from './AgentCard';
-import AgentRow, { type AgentRowAuthor } from './AgentRow';
+import AgentRow from './AgentRow';
+import { buildAuthorMap } from './buildAuthorMap';
 import { flattenAgentBuckets } from './flattenBuckets';
 import { groupItemsByFolder } from './groupByFolder';
 import ListConfig from './ListConfig';
@@ -86,6 +88,8 @@ const groupHeaderStyles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 8px;
     padding-inline: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadiusLG};
+
+    font-size: 13px;
 
     transition: background 0.15s;
   `,
@@ -125,7 +129,6 @@ const GroupHeader = memo<GroupHeaderProps>(
         <Icon
           color={cssVar.colorTextSecondary}
           icon={collapsed ? ChevronRightIcon : ChevronDownIcon}
-          size={14}
         />
         {avatar ? (
           <Avatar avatar={avatar} size={20} />
@@ -315,23 +318,17 @@ const AgentViewAllPage = memo(() => {
 
   // Creator column: resolve each item's userId against the member roster.
   const members = useWorkspaceMembers();
-  const authorByUserId = useMemo(() => {
-    const map = new Map<string, AgentRowAuthor>();
-    for (const member of members) {
-      const profile = member.user;
-      if (!profile) continue;
-      map.set(member.userId, {
-        avatar: profile.avatar,
-        name:
-          getWorkspaceMemberNickname(member) ||
-          profile.fullName ||
-          profile.username ||
-          profile.email ||
-          undefined,
-      });
-    }
-    return map;
-  }, [members]);
+  // Members who left the workspace are only in the include-deleted list; fetch
+  // it just for the author column / grouping so their Agents keep a real author.
+  const { data: allMembers } = useFetchWorkspaceMembers({
+    enabled: showAuthor,
+    includeDeleted: true,
+  });
+  const authorByUserId = useMemo(
+    () =>
+      buildAuthorMap(members, allMembers ?? [], (name) => t('agentViewAll.author.left', { name })),
+    [members, allMembers, t],
+  );
 
   // A persisted author sort/grouping can outlive the tab that offers it
   // (picked on the workspace tab, then the user opens Private where the
@@ -403,7 +400,8 @@ const AgentViewAllPage = memo(() => {
       if (!activeWorkspaceId || segment === 'private') return null;
       const buckets = new Map<string, SidebarAgentItem[]>();
       for (const item of filteredItems) {
-        const key = item.userId ?? '';
+        // Every author we can't resolve shares one bucket, not one per user id.
+        const key = item.userId && authorByUserId.has(item.userId) ? item.userId : '';
         const bucket = buckets.get(key);
         if (bucket) bucket.push(item);
         else buckets.set(key, [item]);
@@ -667,13 +665,13 @@ const AgentViewAllPage = memo(() => {
             {canCreate ? (
               <DropdownMenu items={createMenuItems}>
                 <Button icon={PlusIcon}>
-                  <Icon icon={ChevronDownIcon} size={14} />
+                  <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
                 </Button>
               </DropdownMenu>
             ) : (
               <Tooltip title={createBlockedReason}>
                 <Button disabled icon={PlusIcon}>
-                  <Icon icon={ChevronDownIcon} size={14} />
+                  <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
                 </Button>
               </Tooltip>
             )}

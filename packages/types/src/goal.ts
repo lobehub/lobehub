@@ -500,8 +500,8 @@ export interface GoalConfig {
    * result page reads it as 修改中 only while the Goal is open again.
    */
   changeRequest?: GoalChangeRequest;
-
   exploration?: GoalExplorationConfig;
+
   manager?: GoalManagerPolicy;
   managerState?: GoalManagerState;
   /**
@@ -519,6 +519,12 @@ export interface GoalConfig {
   model?: string;
   /** The score this goal optimises, when it has one; see {@link GoalObjective}. */
   objective?: GoalObjective;
+  /**
+   * What the user typed when creating the goal (markdown, attachment links
+   * included), before AI drafting rewrote it into `requirement`. Written once
+   * at creation; planning never touches it, unlike the problem node text.
+   */
+  originalInput?: string;
   /** Who the current pause belongs to; cleared when the goal runs again. */
   pausedBy?: GoalPauseReason;
   /** Coordinator-owned lease for initial decomposition; not a user policy. */

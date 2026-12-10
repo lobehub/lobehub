@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { DeviceExecutionTarget } from '../agent/agencyConfig';
 import type { AgentModelOverride } from '../agent/modelSelection';
+import type { FavoriteModel } from '../favoriteModel';
 import type { HeteroPermissionModeDir } from '../heteroPermissionMode';
 import type { Plans } from '../subscription';
 import type { TopicGroupMode, TopicSortBy } from '../topic';
@@ -202,6 +203,8 @@ export const UserGuideSchema = z.object({
    * tell user that uploaded files can be found in knowledge base
    */
   uploadFileInKnowledgeBase: z.boolean().optional(),
+
+  whatsNew: z.array(z.string()).optional(),
 });
 
 export type UserGuide = z.infer<typeof UserGuideSchema>;
@@ -254,7 +257,8 @@ export const UserLabSchema = z.object({
    */
   enableInputMarkdown: z.boolean().optional(),
   /**
-   * enable selecting message text and adding it to the next conversation context
+   * @deprecated Message text selection actions left Labs and are always on. Kept so a
+   * write from an older released client is not stripped by the schema.
    */
   enableMessageTextSelectionActions: z.boolean().optional(),
   /**
@@ -353,6 +357,21 @@ export interface UserPreference {
    * @deprecated Use lab.enableInputMarkdown instead
    */
   disableInputMarkdownRender?: boolean;
+  /**
+   * Keys of the cards this user closed for good (a delivered Coding Plan's sidebar card, say),
+   * shared by every client of the account. Written only through
+   * `UserModel.addDismissedCards`; deliberately absent from {@link UserPreferenceSchema} for the
+   * same reason as `islandDismissals`.
+   */
+  dismissedCards?: string[];
+  /**
+   * Models starred in the model switch panel, newest first. One list per account, shared by the
+   * personal space and every workspace: starring is the user's habit, and the panel lists only the
+   * favorites the current space can use. Written only through `user.setFavoriteModel`;
+   * deliberately absent from {@link UserPreferenceSchema} for the same reason as
+   * `islandDismissals`.
+   */
+  favoriteModels?: FavoriteModel[];
   /**
    * CSS font-family value used as the global default UI font.
    * Empty or whitespace-only values fall back to the application font stack.
