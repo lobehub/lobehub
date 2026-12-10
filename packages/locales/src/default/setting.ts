@@ -1650,6 +1650,9 @@ export default {
     'Where {{name}} runs and what it needs there is set under Environment.',
   'settingAgent.engine.configTitle': '{{name}} settings',
   'settingAgent.engine.title': 'Engine',
+  'settingAgent.heteroDefaults.desc':
+    "What new conversations start with. A conversation can switch on its own. Default follows the CLI's own configuration.",
+  'settingAgent.heteroDefaults.title': 'Default model and reasoning',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
   'settingAgent.envPage.modeTitle': 'Choose how this agent runs',

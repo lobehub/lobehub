@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "Tags",
   "settingAgent.export.untitled": "Untitled agent",
   "settingAgent.export.untitledFileName": "agent-profile",
+  "settingAgent.heteroDefaults.desc": "What new conversations start with. A conversation can switch on its own. Default follows the CLI's own configuration.",
+  "settingAgent.heteroDefaults.title": "Default model and reasoning",
   "settingAgent.identity.create": "Create",
   "settingAgent.identity.createFailed": "Could not create the agent, please try again",
   "settingAgent.identity.done": "Done",
