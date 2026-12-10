@@ -17,7 +17,9 @@ export const isLiveAgentShareVisibility = (visibility: string | null | undefined
  * the owner approving the grantee's request to use the Agent (`channel_agent_grants` row).
  * `allChannels` marks an approval the owner gave for every Channel: the grantee may then use the
  * Agent in any group they share with it without asking again, until the owner revokes it. `card`
- * keeps the card grant a request took over, so revoking the request gives it back.
+ * keeps the card grant a request took over, so revoking the request gives it back. `direct` is
+ * the owner granting the person by hand from the share settings (`grantedBy` is the userId who
+ * granted it).
  */
 export type AgentShareCardGrantSource = { channelId: string; messageId: string; type: 'card' };
 export type AgentShareGrantSource =
@@ -28,11 +30,13 @@ export type AgentShareGrantSource =
       channelId: string;
       grantId: string;
       type: 'request';
-    };
+    }
+  | { grantedBy: string; type: 'direct' };
 
-/** A person the owner granted a `card` share to, for the owner's share settings. */
+/** A person the owner granted the share to (by card, request or directly), for the owner's share settings. */
 export interface AgentShareGrantItem {
   createdAt: Date;
+  source: AgentShareGrantSource;
   user: {
     avatar: string | null;
     fullName: string | null;
