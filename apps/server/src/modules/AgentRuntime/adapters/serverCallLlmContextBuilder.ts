@@ -42,6 +42,7 @@ import { loadContextReplays, revokedContextSources } from '@/server/services/con
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
+import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
 import { resolveLlmImageUrls } from './resolveLlmImageUrls';
@@ -59,6 +60,8 @@ interface BuildServerCallLlmContextInput {
   model: string;
   provider: string;
   state: AgentState;
+  /** Receives the durations of the phases whose cost grows with the conversation. */
+  timer?: PhaseTimer;
   tooling: ServerCallLlmTooling;
 }
 
@@ -131,6 +134,7 @@ export const buildServerCallLlmContext = async ({
   model,
   provider,
   state,
+  timer,
   tooling,
 }: BuildServerCallLlmContextInput): Promise<ServerCallLlmContextBuildResult> => {
   const agentConfig = state.world?.agent;
@@ -249,17 +253,21 @@ export const buildServerCallLlmContext = async ({
   const skillChanges = skillIndexSnapshot ? skillChangesByMessage(skillIndexSnapshot) : undefined;
 
   const documentAgentId = state.origin?.editingAgentId ?? agentId;
+  const time = <T>(name: string, fn: () => Promise<T>) => (timer ? timer.time(name, fn) : fn());
+
   const { snapshots, storeFailed: contextReplayStoreFailed } = contextReplay
-    ? await loadContextReplays(
-        {
-          db: ctx.serverDB,
-          userId: ctx.userId!,
-          workspaceId: ctx.workspaceId,
-          agentId: documentAgentId,
-          shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
-          topicId,
-        },
-        [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
+    ? await time('loadContextReplays', () =>
+        loadContextReplays(
+          {
+            db: ctx.serverDB,
+            userId: ctx.userId!,
+            workspaceId: ctx.workspaceId,
+            agentId: documentAgentId,
+            shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+            topicId,
+          },
+          [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
+        ),
       )
     : { snapshots: {}, storeFailed: false };
   const executionBinding =
@@ -447,7 +455,9 @@ export const buildServerCallLlmContext = async ({
       },
       async (ceSpan) => {
         try {
-          const result = await serverMessagesEngine(contextEngineInput);
+          const result = await time('messagesEngine', () =>
+            serverMessagesEngine(contextEngineInput),
+          );
           ceSpan.setAttribute('lobehub.context.message_count', result.messages.length);
           return result;
         } catch (error) {
