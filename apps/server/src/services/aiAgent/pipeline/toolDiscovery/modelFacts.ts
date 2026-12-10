@@ -5,6 +5,7 @@ import type { ModelAbilities } from 'model-bank';
 import type { loadModels } from '@/business/client/model-bank/loadModels';
 import { AiModelModel } from '@/database/models/aiModel';
 import { AiProviderModel } from '@/database/models/aiProvider';
+import { readProviderServerModelList } from '@/server/globalConfig';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
 import {
   createServerModelParamsProviders,
@@ -50,6 +51,13 @@ export const resolveModelContext = async (
   modelMetadataTask: ReturnType<typeof startModelMetadataRead>,
 ) => {
   const { agentConfig, model, provider, topicId } = ctx;
+  // Overlap the env model list with the row read. A vision tag in
+  // *_MODEL_LIST is not in the static bank and is missing when the account
+  // has no ai_models row.
+  const serverModelListTask = readProviderServerModelList(provider).catch((error) => {
+    log('execAgent: failed to load env model list for %s: %O', provider, error);
+    return undefined;
+  });
   const [modelMetadataResult, providerMetadataResult] = await modelMetadataTask;
   if (modelMetadataResult.status === 'rejected') {
     log('execAgent: failed to load active model search metadata: %O', modelMetadataResult.reason);
@@ -65,11 +73,13 @@ export const resolveModelContext = async (
   const activeProviderMetadata =
     providerMetadataResult.status === 'fulfilled' ? providerMetadataResult.value : undefined;
   const activeModelAbilities = activeModelMetadata?.abilities as ModelAbilities | undefined;
+  const serverModels = await serverModelListTask;
   const modelMediaCapabilities =
     resolveModelMediaCapabilities({
       builtinModels,
       model,
       provider,
+      serverModels,
       userAbilities: activeModelAbilities,
     }) ?? {};
   // Everything downstream — one per step, retries included — reads these back
