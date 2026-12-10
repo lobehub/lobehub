@@ -136,7 +136,7 @@ export const chainBotWakeClassifier = (
   ],
 });
 
-export const BOT_WAKE_DECISION_PROMPT_VERSION = 'decision-v4';
+export const BOT_WAKE_DECISION_PROMPT_VERSION = 'v4';
 
 /**
  * The classifier as questions for a decision model. A decision model takes one shared `state` and
@@ -168,7 +168,7 @@ export const chainBotWakeDecision = (input: BotWakeClassifierInput) => ({
   state: buildBotWakeState(input),
 });
 
-export const BOT_WAKE_DUTY_PROMPT_VERSION = 'duty-v4';
+export const BOT_WAKE_DUTY_PROMPT_VERSION = 'v4';
 
 /** What the owner wrote the assistant is responsible for, and the facts the classifier reads. */
 export interface BotWakeDutyInput extends BotWakeClassifierInput {

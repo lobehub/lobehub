@@ -264,7 +264,10 @@ export const useSignIn = () => {
         // Wrong password is the most common sign-in failure. Keep the error
         // pinned inline on the field (persistent, with retry context) rather
         // than a toast that vanishes in 3s (ux Read §1.1 / Same-Page Error).
-        form.setErrors({ password: result.error.message || t('betterAuth.signin.error') });
+        // Translate by code: the server message is English regardless of the UI locale.
+        form.setErrors({
+          password: translateAuthError(result.error, t) || t('betterAuth.signin.error'),
+        });
       }
     } catch (error) {
       console.error('Sign in error:', error);

@@ -1,6 +1,7 @@
 import type { ChatCitationItem, ModelPerformance, ModelUsage } from '@lobechat/types';
 import type { Pricing } from 'model-bank';
 
+import { getUpstreamQuotaCode } from '../../errors/upstreamQuota';
 import type { ChatStreamCallbacks, UsageMissingDiagnostics } from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { safeParseJSON } from '../../utils/safeParseJSON';
@@ -207,6 +208,9 @@ const buildStreamErrorPayload = (error: Error, context?: StreamErrorContext): st
     name: error.name,
     stack: error.stack,
   };
+
+  const quotaCode = getUpstreamQuotaCode(error);
+  if (quotaCode) payload.code = quotaCode;
 
   if (context?.provider) payload.provider = context.provider;
   if (context?.model) payload.model = context.model;
@@ -439,11 +443,12 @@ export const createFirstErrorHandleTransformer = (
         controller.enqueue({
           ...errorData,
           [FIRST_CHUNK_ERROR_KEY]: true,
-          errorType:
-            errorHandler?.(errorData) ||
-            (isUpstreamDisconnect(errorData)
-              ? AgentRuntimeErrorType.ProviderStreamInterrupted
-              : AgentRuntimeErrorType.ProviderBizError),
+          errorType: getUpstreamQuotaCode(errorData)
+            ? AgentRuntimeErrorType.InsufficientQuota
+            : errorHandler?.(errorData) ||
+              (isUpstreamDisconnect(errorData)
+                ? AgentRuntimeErrorType.ProviderStreamInterrupted
+                : AgentRuntimeErrorType.ProviderBizError),
           provider,
         });
       } else {

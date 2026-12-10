@@ -130,6 +130,42 @@ export interface CompressionBudget {
   thresholdRatio?: number;
 }
 
+/**
+ * Whether the provider still caches the conversation prefix when a compression
+ * is triggered (see `resolveCompressionCacheSignal`).
+ */
+export interface CompressionCacheSignal {
+  /** Milliseconds since the last request that read or wrote the cache; absent when unknown. */
+  gapMs?: number;
+  /** Cache lifetime the verdict was judged against. */
+  ttlMs: number;
+  warm: boolean;
+}
+
+/**
+ * The `call_llm` request a compression interrupted, carried to the
+ * `compress_context` step so a warm-cache compression can rebuild the exact
+ * request prefix and summarize on top of it. Only present while the cache is warm.
+ */
+export interface CompressionPrefixSource {
+  /** Assistant placeholder of the interrupted turn; its persisted context-replay snapshot keeps the rebuild byte-identical. */
+  assistantMessageId?: string;
+  model: string;
+  /** The interrupted `call_llm` payload without `messages` (carried once, on the compression payload). */
+  payload: Omit<CallLLMPayload, 'messages'>;
+  provider: string;
+}
+
+/**
+ * How a compression summary was produced, recorded on `compression_complete`
+ * for tracing and cost review.
+ * - `warm_prefix`: the run's own model summarized on top of the cached request prefix.
+ * - `cold_cheap_model`: a cheaper summarization model rewrote the history from scratch.
+ * - `cold_main_model`: the run's own model rewrote the history from scratch (no cheaper
+ *   model configured, or the cheaper model failed).
+ */
+export type CompressionStrategy = 'cold_cheap_model' | 'cold_main_model' | 'warm_prefix';
+
 export interface CallLLMPayload {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   allowedToolNames?: string[];
@@ -427,6 +463,14 @@ export interface AgentInstructionRequestHumanApprove extends AgentInstructionBas
 
 export interface AgentInstructionCompressContext extends AgentInstructionBase {
   payload: {
+    /** Prompt-cache warmth when the compression was triggered; picks the summarization path. */
+    cache?: CompressionCacheSignal;
+    /**
+     * Set for an early compression on a cold prompt cache (`shouldCompressOnColdCache`).
+     * It is optional, so only the cheaper model summarizes: on failure the request
+     * goes out uncompressed instead of paying the run model to summarize.
+     */
+    cheapModelOnly?: boolean;
     /** Current token count before compression */
     currentTokenCount: number;
     /** Existing summary to incorporate (for incremental compression) */
@@ -439,6 +483,8 @@ export interface AgentInstructionCompressContext extends AgentInstructionBase {
     keepRecentTokens?: number;
     /** Messages to compress */
     messages: any[];
+    /** The interrupted request, present only while the cache is warm. */
+    prefix?: CompressionPrefixSource;
   };
   type: 'compress_context';
 }

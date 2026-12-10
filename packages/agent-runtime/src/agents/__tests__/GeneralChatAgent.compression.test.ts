@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AgentRuntime } from '../../core/runtime';
 import { callLlm } from '../../executors/callLlm';
-import type { AgentRuntimeHost } from '../../transport';
+import type { AgentRuntimeHost, CompressionTransport } from '../../transport';
 import type { AgentInstructionCallLLM, AgentRuntimeContext, AgentState } from '../../types';
 import { GeneralChatAgent } from '../GeneralChatAgent';
 
@@ -66,7 +66,10 @@ const createAccounting = (total: number, system = 0, tools = 0): MessageContextA
   total,
 });
 
-const createMockHost = (contextAccounting: MessageContextAccounting) => {
+const createMockHost = (
+  contextAccounting: MessageContextAccounting,
+  compression?: AgentRuntimeHost['transports']['compression'],
+) => {
   const publishEvent = vi.fn().mockResolvedValue(undefined);
   const runAttempt = vi.fn().mockResolvedValue({
     ok: true,
@@ -91,6 +94,7 @@ const createMockHost = (contextAccounting: MessageContextAccounting) => {
       userId: 'user-1',
     },
     transports: {
+      compression,
       context: {
         build: vi.fn().mockResolvedValue({
           contextAccounting,
@@ -184,8 +188,11 @@ describe('Post-Context-Engine compression flow', () => {
 
     // 3. Agent converts compression_required into compress_context
     const compressInstruction = await agent.runner(execResult.nextContext!, execResult.newState);
+    // The fixture's assistant turn carries no timestamp, so the cache counts as
+    // cold and the interrupted request is not carried along.
     expect(compressInstruction).toEqual({
       payload: {
+        cache: { ttlMs: 300_000, warm: false },
         currentTokenCount: 105_000,
         existingSummary: undefined,
         keepRecentTokens: 8_000,
@@ -256,6 +263,92 @@ describe('Post-Context-Engine compression flow', () => {
     )) as any;
 
     expect(compressInstruction.payload).not.toHaveProperty('keepRecentTokens');
+  });
+
+  it('carries the interrupted request to compress_context while the prompt cache is warm', async () => {
+    const agent = new GeneralChatAgent({
+      agentConfig: { maxSteps: 100 },
+      compressionConfig: { enabled: true, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      modelRuntimeConfig: { model: 'claude-opus', provider: 'anthropic' },
+      operationId: 'op-1',
+    });
+    const state = createMockState({
+      messages: [
+        { content: 'Analyze repo', id: 'u1', role: 'user' },
+        {
+          content: 'Findings',
+          id: 'a1',
+          // The previous request asked for a 5-minute cache one minute ago.
+          metadata: {
+            promptCache: { requestStartedAt: Date.now() - 60_000, ttlSeconds: 300 },
+            usage: { totalOutputTokens: 70_000 },
+          },
+          role: 'assistant',
+        },
+      ] as any,
+    });
+
+    const callInstruction = (await agent.runner(
+      createMockContext('tool_result', { parentMessageId: 'a1' }),
+      state,
+    )) as AgentInstructionCallLLM;
+    const { host } = createMockHost(createAccounting(105_000, 20_000, 15_000));
+    const execResult = await callLlm(host)(callInstruction, state);
+    const compressInstruction = (await agent.runner(
+      execResult.nextContext!,
+      execResult.newState,
+    )) as any;
+
+    expect(compressInstruction.type).toBe('compress_context');
+    expect(compressInstruction.payload.cache).toMatchObject({ ttlMs: 300_000, warm: true });
+    const { messages: _messages, ...requestWithoutMessages } = callInstruction.payload;
+    expect(compressInstruction.payload.prefix).toEqual({
+      assistantMessageId: 'asst-created-1',
+      model: 'claude-opus',
+      payload: requestWithoutMessages,
+      provider: 'anthropic',
+    });
+  });
+
+  it('judges a new turn cold from the previous reply, not from its own placeholder', async () => {
+    const agent = new GeneralChatAgent({
+      agentConfig: { maxSteps: 100 },
+      compressionConfig: { enabled: true, maxWindowToken: 200_000, thresholdRatio: 0.5 },
+      modelRuntimeConfig: { model: 'claude-opus', provider: 'anthropic' },
+      operationId: 'op-1',
+    });
+    const state = createMockState({
+      messages: [
+        {
+          content: 'Findings',
+          id: 'a1',
+          // The previous reply's 5-minute cache expired a minute ago.
+          metadata: {
+            promptCache: { requestStartedAt: Date.now() - 360_000, ttlSeconds: 300 },
+            usage: { totalOutputTokens: 70_000 },
+          },
+          role: 'assistant',
+        },
+        { content: 'Now read this long spec', id: 'u2', role: 'user' },
+        // The turn's own row, seeded before its first request.
+        { content: '', createdAt: Date.now(), id: 'asst-created-1', role: 'assistant' },
+      ] as any,
+    });
+
+    const callInstruction = (await agent.runner(
+      createMockContext('tool_result', { parentMessageId: 'u2' }),
+      state,
+    )) as AgentInstructionCallLLM;
+    const { host } = createMockHost(createAccounting(105_000, 20_000, 15_000));
+    const execResult = await callLlm(host)(callInstruction, state);
+    const compressInstruction = (await agent.runner(
+      execResult.nextContext!,
+      execResult.newState,
+    )) as any;
+
+    expect(compressInstruction.type).toBe('compress_context');
+    expect(compressInstruction.payload.cache).toMatchObject({ warm: false });
+    expect(compressInstruction.payload.prefix).toBeUndefined();
   });
 
   it('dispatches directly to LLM without compressing when CE trimming brings oversized raw history under threshold', async () => {
@@ -388,5 +481,73 @@ describe('Post-Context-Engine compression flow', () => {
     expect(stepResult.nextContext?.phase).toBe('compression_required');
     expect(stepResult.newState.pendingAssistantMessageId).toBe('asst-created-1');
     expect(stepResult.newState.llmCalls).toBe(0);
+  });
+
+  describe('cold prompt cache below the threshold', () => {
+    const MINUTE = 60_000;
+    /** USD per 1M input tokens. */
+    const rates: Record<string, number> = { 'claude-sonnet': 3, 'gemini-flash': 0.3 };
+    const compression = {
+      resolveInputRate: vi.fn(async ({ model }: { model: string }) => rates[model]),
+      resolveModel: vi.fn().mockResolvedValue({ model: 'gemini-flash', provider: 'lobehub' }),
+    } as unknown as CompressionTransport;
+
+    const run = async (lastReplyAgoMs: number, transport = compression) => {
+      const agent = new GeneralChatAgent({
+        agentConfig: { maxSteps: 100 },
+        // A 1M window compresses at 500k, far above this 150k conversation.
+        compressionConfig: { enabled: true, maxWindowToken: 1_000_000, thresholdRatio: 0.5 },
+        modelRuntimeConfig: { model: 'claude-sonnet', provider: 'lobehub' },
+        operationId: 'op-1',
+      });
+      const state = createMockState({
+        messages: [
+          { content: 'Analyze repo', id: 'u1', role: 'user' },
+          {
+            content: 'Findings',
+            createdAt: Date.now() - lastReplyAgoMs,
+            id: 'a1',
+            metadata: { usage: { totalOutputTokens: 140_000 } },
+            model: 'claude-sonnet',
+            provider: 'lobehub',
+            role: 'assistant',
+          },
+          { content: 'Continue', id: 'u2', role: 'user' },
+        ] as any,
+      });
+      const callInstruction = (await agent.runner(
+        createMockContext('user_input', { model: 'claude-sonnet', provider: 'lobehub' }),
+        state,
+      )) as AgentInstructionCallLLM;
+      const { host, runAttempt } = createMockHost(createAccounting(150_000), transport);
+      const execResult = await callLlm(host)(callInstruction, state);
+      return { execResult, runAttempt };
+    };
+
+    it('compresses first, with the cheaper model only, after an hour away', async () => {
+      const { execResult, runAttempt } = await run(90 * MINUTE);
+
+      expect(runAttempt).not.toHaveBeenCalled();
+      expect(execResult.nextContext?.phase).toBe('compression_required');
+      expect(execResult.nextContext?.payload).toMatchObject({
+        cache: { warm: false },
+        cheapModelOnly: true,
+      });
+    });
+
+    it('sends the history as is after a pause shorter than an hour', async () => {
+      const { execResult, runAttempt } = await run(10 * MINUTE);
+
+      expect(runAttempt).toHaveBeenCalledTimes(1);
+      expect(execResult.nextContext?.phase).not.toBe('compression_required');
+    });
+
+    it('sends the history as is when the host cannot price models', async () => {
+      const { runAttempt } = await run(90 * MINUTE, {
+        resolveModel: compression.resolveModel,
+      } as unknown as CompressionTransport);
+
+      expect(runAttempt).toHaveBeenCalledTimes(1);
+    });
   });
 });

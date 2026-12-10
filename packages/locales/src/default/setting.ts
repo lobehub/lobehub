@@ -21,6 +21,9 @@ export default {
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
+  'systemAgent.contextCompression.modelDesc':
+    'Model that summarizes long conversations when the prompt cache has expired',
+  'systemAgent.contextCompression.title': 'Context compression',
   'systemAgent.channelRouting.modelDesc':
     'Choose which agents reply to messages without @mentions. When off, all eligible agents reply.',
 

@@ -1,11 +1,8 @@
 import { spawn as nodeSpawn } from 'node:child_process';
-import { createRequire } from 'node:module';
-import path from 'node:path';
 
 import type { ExecSessionOpenMessage, GatewayClient } from '@lobechat/device-gateway-client';
-import { app } from 'electron';
 
-import { resolveCliScript } from '@/modules/cliEmbedding';
+import { resolveAppPtyModule, resolveCliScript } from '@/modules/cliEmbedding';
 import { createLogger } from '@/utils/logger';
 
 const logger = createLogger('services:gatewayExecSession');
@@ -16,22 +13,6 @@ interface ServeExecSessionDeps {
   ptyModulePath?: string;
   spawn?: typeof nodeSpawn;
 }
-
-/**
- * The `@lydell/node-pty` this app ships (inside `app.asar`, native parts
- * unpacked). The embedded CLI sits outside that tree and cannot resolve it on
- * its own, so a PTY session would fail without this path.
- */
-const resolveAppPtyModule = (): string | undefined => {
-  try {
-    return createRequire(path.join(app.getAppPath(), 'package.json')).resolve('@lydell/node-pty');
-  } catch (error) {
-    logger.warn(
-      `node-pty not resolvable, exec sessions run without a PTY: ${(error as Error).message}`,
-    );
-    return undefined;
-  }
-};
 
 /**
  * Serve one relayed exec session (`lh device exec` from an agent or a

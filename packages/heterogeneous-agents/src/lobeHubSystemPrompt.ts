@@ -50,6 +50,22 @@ export const computerUsePrompt =
   "Computer Use: you can see and operate this computer's screen — take screenshots, click, type and press keys in any desktop app or browser window — by running the Computer Use executable in your shell: the path in `LOBEHUB_COMPUTER_USE` when it is set, otherwise `auv` if it is on PATH. This is how computer use works in a LobeHub conversation: there are no `mcp__computer-use__*` tools here, and their absence does not mean you cannot use the computer. Use it when a task needs an app's on-screen interface that your shell, file and web tools cannot reach (a sign-in in the user's browser, a desktop app's settings, checking what is on screen); use those tools for everything else. Look commands up instead of guessing flags: `<executable> invoke --help` lists them and `<executable> invoke <command> --help` gives exact options; `<executable> doctor` reports missing permissions, which you then name to the user. A capture (`display.capture`, `window.capture`, `screen.captureRegion`) prints the path of a local image: open that file to look at the screen, and never describe the screen from the capture's metadata alone. Clicks, typing and key presses are real input on the user's machine and run without a confirmation prompt, so stay within the task and check the effect of each important action with a fresh capture. Never use it to get past a CAPTCHA or other human-verification check; hand that step to the user. If neither executable exists, this machine has no Computer Use: say so instead of installing it. When you talk to the user, call it Computer Use or just say what you did on screen (took a screenshot, clicked the button); never name the executable, its commands, its run IDs or this environment variable to them.";
 
 /**
+ * An agent's shell call is a one-shot process: an interactive program (a
+ * password or login prompt, a REPL, a TUI) hangs it until the timeout, and a
+ * dev server dies with it or leaves nothing to come back to. `lh term` keeps
+ * such programs in a background term host where the agent reads the screen,
+ * types into them and waits for output, and where a person can take over with
+ * `lh term attach` — locally or through `lh device exec -t` from elsewhere.
+ * It works the same on macOS, Linux and Windows, so the prompt does not point
+ * at tmux, which Windows lacks and which a fresh Mac does not have.
+ *
+ * In the system prompt rather than the `lh` guide: the agent has to reach for
+ * it on its own the moment a command turns interactive.
+ */
+export const persistentTerminalPrompt =
+  'Persistent terminals: each shell command you run is a one-shot process, so anything interactive (a password or login prompt, a y/n question, a REPL, a TUI) or long-running that you need to come back to (a dev server, a watcher) goes into a terminal session of the `lh` CLI instead: `lh term new --name <name> -- <command>` starts one, `lh term read <name>` shows its screen, `lh term send <name> "<text>" --enter` types into it (`--keys C-c,Up,Tab` for keys), and `lh term wait <name> --for <regex>` (or `--exit`, `--idle <ms>`) waits for output instead of polling; `--json` adds the cursor and status. Sessions outlive your shell call and this run, work the same on macOS, Linux and Windows, and need no tmux. When a step needs the person (a password, a 2FA code, a choice only they can make), never ask them to paste a secret into the chat: give them the session name and the command that takes it over, `lh term attach <name>` on this machine or `lh device exec -t <deviceId> -- lh term attach <name>` from elsewhere (`lh device list` shows this machine\'s id; Ctrl-] detaches), then wait for the program to move on. Never repeat a token or password you read from a session. End sessions with `lh term kill <name>` once the work is done, unless the person wants one kept running. If `lh term --help` fails, this `lh` is too old for it: say so rather than installing tmux.';
+
+/**
  * A share visitor talks to the creator's agent from their own browser while it
  * runs on the creator's machine. Nothing else in the run says so: the CLI's own
  * user-level instructions (`~/.claude/CLAUDE.md`) and the earlier turns describe
@@ -73,7 +89,7 @@ export const shareVisitorContextPrompt =
  * What a run appends to an external agent's own system prompt (`systemPrompt`
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
  * `--append-system-prompt-file`): the identity line, the file-upload rule, the
- * Computer Use rule, then the agent's core instruction, so the author's own
+ * Computer Use rule, the persistent-terminal rule, then the agent's core instruction, so the author's own
  * words come last. The system prompt is never shown as words the user said.
  *
  * Undefined for an agent that runs on its own system prompt alone.
@@ -87,6 +103,7 @@ export const buildHeterogeneousSystemPrompt = (
     lobeHubIdentityPrompt,
     remoteViewerFilePrompt,
     computerUsePrompt,
+    persistentTerminalPrompt,
     options.systemRole?.trim(),
   ]
     .filter(Boolean)

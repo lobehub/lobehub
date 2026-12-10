@@ -275,6 +275,8 @@ describe('compressContext executor', () => {
     );
     expect(compressionBuildPrompt).toHaveBeenCalledWith({
       existingSummary: undefined,
+      // The trailing user follow-up is re-injected after the summary.
+      hasKeptRecentHistory: true,
       messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
     });
     expect(llmStream).toHaveBeenCalledWith(
@@ -310,7 +312,11 @@ describe('compressContext executor', () => {
     expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
     expect(result.events).toContainEqual({
       groupId: 'group-123',
+      model: 'gpt-4',
       parentMessageId: undefined,
+      provider: 'openai',
+      strategy: 'cold_main_model',
+      usage: { totalInputTokens: 10, totalOutputTokens: 5, totalTokens: 15 },
       type: 'compression_complete',
     });
     expect(result.newState.usage.llm.tokens).toEqual({ input: 10, output: 5, total: 15 });
@@ -459,6 +465,7 @@ describe('compressContext executor', () => {
 
     expect(compressionBuildPrompt).toHaveBeenCalledWith({
       existingSummary: 'First prior summary\n\nSecond prior summary',
+      hasKeptRecentHistory: true,
       messages: [{ content: 'recent question', id: 'msg-recent', role: 'user' }],
     });
     expect(compressionFinalizeGroup).toHaveBeenCalledWith(
@@ -589,6 +596,10 @@ describe('compressContext executor', () => {
 
     expect(compressionCreateGroup).toHaveBeenCalledWith(
       expect.objectContaining({ messageIds: [] }),
+    );
+    // Nothing stays verbatim after the new summary, so it must not point at a tail.
+    expect(compressionBuildPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({ hasKeptRecentHistory: false }),
     );
     expect(compressionFinalizeGroup).toHaveBeenCalledWith(
       expect.objectContaining({ sourceGroupIds: ['source-group'] }),
@@ -739,6 +750,9 @@ describe('compressContext executor', () => {
 
       // a2..t3 (~12k) fit in 15k; a1 would exceed it. The latest user stays out.
       expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 't1']);
+      expect(compressionBuildPrompt).toHaveBeenCalledWith(
+        expect.objectContaining({ hasKeptRecentHistory: true }),
+      );
       expect(output.newState.messages.map((message: any) => message.id)).toEqual([
         'u1',
         'group-123',

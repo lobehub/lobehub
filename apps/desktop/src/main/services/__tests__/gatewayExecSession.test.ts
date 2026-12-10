@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { serveExecSession } from '../gatewayExecSession';
 
-vi.mock('@/modules/cliEmbedding', () => ({ resolveCliScript: () => '/app/cli/dist/index.js' }));
+vi.mock('@/modules/cliEmbedding', () => ({
+  resolveAppPtyModule: () => undefined,
+  resolveCliScript: () => '/app/cli/dist/index.js',
+}));
 vi.mock('electron', () => ({ app: { getAppPath: () => '/nonexistent-app' } }));
 vi.mock('@/utils/logger', () => ({
   createLogger: () => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn() }),
