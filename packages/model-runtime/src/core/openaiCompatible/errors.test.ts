@@ -20,7 +20,9 @@ describe('mapOpenAICompatibleError', () => {
       new Headers(),
     );
 
-    expect(mapOpenAICompatibleError(runtime, { baseURL: runtime.baseURL }, error)).toMatchObject({
+    expect(
+      mapOpenAICompatibleError(runtime, { baseURL: runtime.baseURL, provider: runtime.id }, error),
+    ).toMatchObject({
       errorType: AgentRuntimeErrorType.InsufficientQuota,
     });
   });
