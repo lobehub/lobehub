@@ -109,6 +109,7 @@ export { heteroAgentSupportsImageInput } from './imageInput';
 export { getHeterogeneousTypeLabel, HETEROGENEOUS_TYPE_LABELS } from './labels';
 export {
   buildHeterogeneousSystemPrompt,
+  computerUsePrompt,
   lobeHubIdentityPrompt,
   remoteViewerFilePrompt,
   shareVisitorWorkPrompt,

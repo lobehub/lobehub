@@ -1,4 +1,5 @@
 import {
+  computerUsePrompt,
   lobeHubIdentityPrompt,
   remoteViewerFilePrompt,
   shareVisitorWorkPrompt,
@@ -200,7 +201,7 @@ describe('dispatchHeteroAgent — share visitor run', () => {
     await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
     expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
-        systemPrompt: `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${shareVisitorWorkPrompt}`,
+        systemPrompt: `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${shareVisitorWorkPrompt}`,
       }),
     );
 
@@ -212,7 +213,7 @@ describe('dispatchHeteroAgent — share visitor run', () => {
     );
     expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
-        systemPrompt: `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}`,
+        systemPrompt: `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}`,
       }),
     );
   });
