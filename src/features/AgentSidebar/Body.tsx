@@ -1,17 +1,22 @@
 import { AccordionRoot, Flexbox } from '@lobehub/ui';
 import React, { memo, useCallback, useMemo } from 'react';
 
+import ChannelRunTopicsSection from '@/features/ChannelRunTopics/SidebarSection';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useAgentStore } from '@/store/agent';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 
 import Topic from './Topic';
+import { useAgentTopicSources } from './Topic/hooks/useAgentTopicSources';
 
 export enum ChatSidebarKey {
+  ChannelRunTopics = 'channelRunTopics',
   Topic = 'topic',
 }
 
 const DEFAULT_EXPANDED: Record<string, boolean> = {
+  [ChatSidebarKey.ChannelRunTopics]: true,
   [ChatSidebarKey.Topic]: true,
 };
 
@@ -21,6 +26,9 @@ const Body = memo(() => {
   // own sidebar layout instead of sharing a single (uncontrolled) accordion.
   const sections = useGlobalStore(systemStatusSelectors.agentSidebarSections(agentId));
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
+  const { sources } = useAgentTopicSources();
+  const channelsEnabled = useChannelsEnabled();
+  const showChannelRunTopics = channelsEnabled && sources.includes('channel');
 
   const expandedKeys = useMemo(() => {
     const resolved = { ...DEFAULT_EXPANDED, ...sections };
@@ -33,6 +41,7 @@ const Body = memo(() => {
       updateSystemStatus({
         expandAgentSidebarSectionsByAgent: {
           [agentId]: {
+            [ChatSidebarKey.ChannelRunTopics]: keys.includes(ChatSidebarKey.ChannelRunTopics),
             [ChatSidebarKey.Topic]: keys.includes(ChatSidebarKey.Topic),
           },
         },
@@ -53,6 +62,9 @@ const Body = memo(() => {
           expanded={expandedKeys.includes(ChatSidebarKey.Topic)}
           itemKey={ChatSidebarKey.Topic}
         />
+        {agentId && showChannelRunTopics && (
+          <ChannelRunTopicsSection agentId={agentId} itemKey={ChatSidebarKey.ChannelRunTopics} />
+        )}
       </AccordionRoot>
     </Flexbox>
   );
