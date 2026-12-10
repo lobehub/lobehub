@@ -5,6 +5,8 @@ export default {
   'codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER':
     'This account is already linked to another user',
   'codes.ACCOUNT_NOT_FOUND': 'Account not found',
+  'codes.BANNED_USER':
+    'This account has been banned. Contact support if you think this is a mistake',
   'codes.BLOCKED_DOMAIN':
     'Sign-ups from this email domain are not supported. Please use a mainstream email provider, such as Gmail or Outlook.',
   'codes.BLOCKED_MULTI_LEVEL_DOMAIN':
