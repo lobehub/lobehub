@@ -62,10 +62,18 @@ const EditState = dynamic(() => import('./components/EditState'), {
 
 const actionBarHolderStyles = stylex.create({
   // The action bar is portaled in only on hover. Spacing it from the usage row
-  // only while it is mounted keeps the idle usage row on the message's left edge.
+  // only while it renders keeps the usage row on the message's left edge
+  // otherwise. On hover the singleton bar's host div moves in here even when
+  // the bar renders nothing (it does so while the group is generating), so an
+  // empty host counts as no bar: without it the usage row, which is only
+  // visible on hover, sits 8px off the step icons above it.
   holder: {
     height: '28px',
-    marginInlineEnd: { 'default': '8px', ':empty': 0 },
+    marginInlineEnd: {
+      'default': '8px',
+      ':empty': 0,
+      ':has(> :empty:only-child)': 0,
+    },
   },
 });
 
