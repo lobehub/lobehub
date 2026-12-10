@@ -4610,7 +4610,6 @@ describe('HeterogeneousAgentCtr', () => {
       expect(spawnCalls).toHaveLength(1);
       const [spawnCall] = spawnCalls;
       expect(spawnCall.command).toBe(process.execPath);
-      // The entry picks the CLI installed over the air, or the bundled one.
       expect(spawnCall.args.slice(0, 7)).toEqual([
         path.join('/fake/userData', 'ota', 'cli', 'entry.mjs'),
         'hetero',
@@ -4755,10 +4754,7 @@ describe('HeterogeneousAgentCtr', () => {
     });
 
     it('rejects before spawn when the embedded CLI is missing', async () => {
-      vi.mocked(existsSync).mockImplementation(
-        (candidate) =>
-          candidate !== '/fake/cli/dist/index.js' && !String(candidate).endsWith('entry.mjs'),
-      );
+      vi.mocked(existsSync).mockImplementation((c) => !/(index\.js|entry\.mjs)$/.test(String(c)));
       const ctr = new HeterogeneousAgentCtr(createAgentAppOptions(appStoragePath) as any);
 
       await expect(ctr.spawnLhHeteroExec(params)).resolves.toEqual({
