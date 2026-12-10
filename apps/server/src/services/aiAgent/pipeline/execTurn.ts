@@ -295,6 +295,7 @@ export const execAgentTurn = async (
     resolveRunAgentConfig(
       {
         db: deps.db,
+        includeShareVisitor: !!deps.topicModel.includesShareVisitors,
         resolveAgentConfigOrThrow: deps.resolveAgentConfigOrThrow,
         userId: deps.userId,
         workspaceId: deps.workspaceId,
@@ -697,7 +698,7 @@ export const execAgentTurn = async (
             bindTopicWorkingDirectory({ topicModel: deps.topicModel }, p),
           db: deps.db,
           getMarketService: (options) => deps.getMarketService(runFacts, options),
-          includeShareVisitor: !!runContext.shareGate,
+          includeShareVisitor: !!runContext.shareGate || !!deps.topicModel.includesShareVisitors,
           messageModel: deps.messageModel,
           resolveDeviceWorkspaceId: deps.resolveDeviceWorkspaceId,
           topicModel: deps.topicModel,
@@ -772,7 +773,9 @@ export const execAgentTurn = async (
   const loadHistoryMessages = createHistoryMessagesLoader(
     {
       db: deps.db,
-      isShareVisitorRun: !!shareGate,
+      // Loads a visitor topic's history for a share run, and for a server entry
+      // point whose models were opted in to visitor topics.
+      isShareVisitorRun: !!shareGate || !!deps.topicModel.includesShareVisitors,
       messageModel: deps.messageModel,
       userId: deps.userId,
       workspaceId: deps.workspaceId,
