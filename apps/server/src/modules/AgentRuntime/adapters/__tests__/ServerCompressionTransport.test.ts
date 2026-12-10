@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerCompressionTransport } from '../ServerCompressionTransport';
 
 const getUserSettingsMock = vi.hoisted(() => vi.fn());
+const appEnvMock = vi.hoisted(() => ({ SYSTEM_AGENT: '' as string | undefined }));
+
+vi.mock('@/envs/app', () => ({ appEnv: appEnvMock }));
 
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
@@ -15,6 +18,7 @@ vi.mock('@/database/models/user', () => ({
 describe('ServerCompressionTransport', () => {
   beforeEach(() => {
     getUserSettingsMock.mockReset();
+    appEnvMock.SYSTEM_AGENT = '';
   });
 
   const createTransport = () => new ServerCompressionTransport({} as any, 'user-1');
@@ -27,6 +31,30 @@ describe('ServerCompressionTransport', () => {
     await expect(createTransport().resolveModel()).resolves.toEqual({
       model: 'deepseek-chat',
       provider: 'deepseek',
+    });
+  });
+
+  it('compresses with the user’s context compression pick over their Flash tier', async () => {
+    getUserSettingsMock.mockResolvedValue({
+      systemAgent: {
+        contextCompression: { model: 'gpt-5-mini', provider: 'openai' },
+        tiers: { flash: { model: 'deepseek-chat', provider: 'deepseek' } },
+      },
+    });
+
+    await expect(createTransport().resolveModel()).resolves.toEqual({
+      model: 'gpt-5-mini',
+      provider: 'openai',
+    });
+  });
+
+  it('uses the deployment’s SYSTEM_AGENT context compression model when the user picked none', async () => {
+    appEnvMock.SYSTEM_AGENT = 'contextCompression=google/gemini-flash-lite';
+    getUserSettingsMock.mockResolvedValue({ systemAgent: {} });
+
+    await expect(createTransport().resolveModel()).resolves.toEqual({
+      model: 'gemini-flash-lite',
+      provider: 'google',
     });
   });
 

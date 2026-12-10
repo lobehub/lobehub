@@ -11,7 +11,7 @@ import {
 import type {
   PromptRewriteSystemAgent,
   ServiceModelTier,
-  ServiceModelTierConfig,
+  ServiceModelTierItem,
   SystemAgentItem,
   UserServiceModelConfig,
   UserServiceModelConfigKey,
@@ -94,6 +94,7 @@ export const DEFAULT_SYSTEM_AGENT_CONFIG: UserServiceModelConfig = {
     model: typeof channelRoutingModel === 'string' ? channelRoutingModel : 'jev-1.14.0',
     provider: typeof channelRoutingProvider === 'string' ? channelRoutingProvider : 'typesafe',
   },
+  contextCompression: DEFAULT_MINI_SYSTEM_AGENT_ITEM,
   expertise: DEFAULT_SYSTEM_AGENT_ITEM,
   // The deployment default comes from `DEFAULT_FILES_CONFIG`, not `SYSTEM_AGENT`.
   fileEmbedding: DEFAULT_FILE_EMBEDDING_MODEL_ITEM,
@@ -135,6 +136,7 @@ export const SERVICE_MODEL_TIER_SLOTS: Record<ServiceModelTier, UserServiceModel
     'userMemoryPersonaWriter',
     'inputCompletion',
     'followUpAction',
+    'contextCompression',
   ],
   main: ['agentMeta', 'expertise', 'goal', 'topicAutoSummary'],
   // Must stay vision-capable: the picker for this tier lists only vision models.
@@ -142,18 +144,28 @@ export const SERVICE_MODEL_TIER_SLOTS: Record<ServiceModelTier, UserServiceModel
 };
 
 /**
- * The model behind the user's Flash tier, else the deployment's mini model.
- * Cold-cache context compression runs on it, on both the server and the
- * client runtime.
+ * The model cold-cache context compression runs on, on both the server and the
+ * client runtime: the user's `contextCompression` pick, else their Flash tier,
+ * else the system recommendation. The tier step matters for settings saved
+ * before the slot existed: following is only written into a slot when the
+ * Service Model settings are saved again.
+ *
+ * @param fallback the system recommendation; the client passes the
+ * deployment-aware `defaultSettings.systemAgent.contextCompression`
  */
-export const resolveFlashTierModel = (
-  systemAgent?: { tiers?: ServiceModelTierConfig } | null,
+export const resolveContextCompressionModel = (
+  systemAgent?: {
+    contextCompression?: Partial<SystemAgentItem>;
+    tiers?: { flash?: Partial<ServiceModelTierItem> };
+  } | null,
+  fallback: Partial<SystemAgentItem> = DEFAULT_SYSTEM_AGENT_CONFIG.contextCompression,
 ): SystemAgentItem => {
-  const flash = systemAgent?.tiers?.flash;
-  if (flash?.model && flash.provider) return { model: flash.model, provider: flash.provider };
+  const pick = [systemAgent?.contextCompression, systemAgent?.tiers?.flash, fallback].find(
+    (item) => item?.model && item.provider,
+  );
 
   return {
-    model: DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
-    provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
+    model: pick?.model ?? DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
+    provider: pick?.provider ?? DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
   };
 };
