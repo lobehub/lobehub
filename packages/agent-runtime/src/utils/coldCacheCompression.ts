@@ -84,6 +84,13 @@ export interface ColdCacheCompressionCheckInput {
   /** Explicit `modelRuntimeConfig.compressionModel` of the run, which `compress_context` prefers. */
   compressionModel?: CompressionModelConfig;
   compressionTransport?: CompressionTransport;
+  /**
+   * Gap since the latest known request, erring toward warm (see
+   * `resolveLatestRequestGapMs`). It must exceed the cache TTL as well: `cache`
+   * errs toward cold, which is safe for picking a summarizer but would price a
+   * cache write the next request does not pay.
+   */
+  latestRequestGapMs: number | undefined;
   mainModel?: Partial<CompressionModelConfig>;
   /** Ordinary compression threshold, which scales the minimum compressible floor. */
   threshold: number;
@@ -94,21 +101,23 @@ export interface ColdCacheCompressionCheckInput {
  * Whether to compress below the ordinary threshold because the prompt cache has
  * expired and summarizing first is cheaper than resending the history.
  *
- * Applies only to a cache measured cold (a known gap since the last request), a
- * history above the minimum compressible floor, and known prices for both the
- * run's model and the cold-path summarizer, picked the way `compress_context`
- * picks it. Anything unknown keeps the ordinary threshold.
+ * Applies only to a cache measured cold by both the signal and the newest known
+ * request time, a history above the minimum compressible floor, and known prices
+ * for both the run's model and the cold-path summarizer, picked the way
+ * `compress_context` picks it. Anything unknown keeps the ordinary threshold.
  */
 export const shouldCompressOnColdCache = async ({
   cache,
   compressionModel,
   compressionTransport,
   compressibleTokens,
+  latestRequestGapMs,
   mainModel,
   threshold,
   thresholdOptions,
 }: ColdCacheCompressionCheckInput): Promise<boolean> => {
   if (cache.warm || cache.gapMs === undefined || cache.gapMs < 0) return false;
+  if (latestRequestGapMs === undefined || latestRequestGapMs <= cache.ttlMs) return false;
 
   if (!compressionTransport?.resolveRates || !mainModel?.model || !mainModel.provider) return false;
   const compressible = compressibleTokens();

@@ -19,7 +19,10 @@ import type {
   InstructionExecutor,
 } from '../types';
 import { shouldCompressOnColdCache } from '../utils/coldCacheCompression';
-import { resolveCompressionCacheSignal } from '../utils/compressionCache';
+import {
+  resolveCompressionCacheSignal,
+  resolveLatestRequestGapMs,
+} from '../utils/compressionCache';
 import { withLlmAttemptCount } from '../utils/llmCalls';
 import { getLLMRetryDelayMs, shouldRetryLLM } from '../utils/runtimeRetry';
 import {
@@ -458,6 +461,10 @@ export const callLlm =
           compressibleTokens: () => getCompressibleTokensBeyondTail(checkInput),
           compressionModel: state.modelRuntimeConfig?.compressionModel,
           compressionTransport: transports.compression,
+          latestRequestGapMs: resolveLatestRequestGapMs({
+            messages: llmPayload.messages,
+            pendingAssistantId: assistantMessage.id,
+          }),
           mainModel: { model, provider },
           threshold: compressionCheck.threshold,
           thresholdOptions: llmPayload.compressionBudget,

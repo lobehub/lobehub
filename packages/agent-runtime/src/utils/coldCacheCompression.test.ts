@@ -71,6 +71,7 @@ describe('shouldCompressOnColdCache', () => {
       cache: coldCache,
       compressibleTokens: () => 60_000,
       compressionTransport: createTransport({ [flash.model]: FLASH, [main.model]: SONNET }),
+      latestRequestGapMs: 600_000,
       mainModel: main,
       threshold: 100_000,
       ...overrides,
@@ -88,6 +89,12 @@ describe('shouldCompressOnColdCache', () => {
     // A warm cache never pays for counting the history.
     expect(compressibleTokens).not.toHaveBeenCalled();
     await expect(check({ cache: { ttlMs: 300_000, warm: false } })).resolves.toBe(false);
+  });
+
+  it('keeps the threshold when the newest known request is still within the TTL', async () => {
+    // The signal reads a stale group promptCache as cold; a later step refreshed the cache.
+    await expect(check({ latestRequestGapMs: 60_000 })).resolves.toBe(false);
+    await expect(check({ latestRequestGapMs: undefined })).resolves.toBe(false);
   });
 
   it('skips history below the minimum compressible floor', async () => {
