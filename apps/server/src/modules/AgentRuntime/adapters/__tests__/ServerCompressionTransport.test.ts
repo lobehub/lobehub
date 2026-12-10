@@ -65,9 +65,11 @@ describe('ServerCompressionTransport', () => {
     });
 
     expect(kept).toContain('Do NOT call any tools');
-    expect(kept).toContain('### Key Information');
-    expect(kept).toContain('repeated verbatim after your summary');
-    expect(notKept).not.toContain('repeated verbatim after your summary');
+    expect(kept).toContain('### Key Facts & Decisions');
+    expect(kept).toContain('Write the context snapshot of the conversation above');
+    expect(kept).not.toContain('You write the context snapshot');
+    expect(kept).toContain('repeated verbatim after your snapshot');
+    expect(notKept).not.toContain('repeated verbatim after your snapshot');
     // The boundary is quoted, not only counted: persisted rows and wire messages
     // can differ when parallel tool results merge into one message.
     expect(kept).toContain(
@@ -77,7 +79,7 @@ describe('ServerCompressionTransport', () => {
       'Everything from the assistant message calling `readFile`, `grep` onward (roughly the last 3 messages above)',
     );
     expect(noAnchor).toContain('The last 2 messages above will also be kept verbatim');
-    expect(notKept).not.toContain('kept verbatim after your summary, so summarize that part');
+    expect(notKept).not.toContain('kept verbatim after your snapshot, so record that part');
     // The transcript-tag note applies only to the rewritten cold-path history.
     expect(kept).not.toContain('<tool_call>');
   });

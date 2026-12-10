@@ -14,7 +14,8 @@
 /** Explains the transcript tags the cold path rewrites history into (see `./history`). */
 const TRANSCRIPT_TAGS_RULE = ` \`<tool_call>\` records a tool the assistant invoked with its arguments and \`<tool_result>\` that tool's output; long ones are cut short, so record only what they confirm and do not fill in omitted parts.`;
 
-const SNAPSHOT_OPENING = 'You write the context snapshot of a conversation between a user and an AI assistant.';
+const SNAPSHOT_OPENING =
+  'You write the context snapshot of a conversation between a user and an AI assistant.';
 
 export const compressContextSystemPrompt = `${SNAPSHOT_OPENING} The conversation has grown too long, so its earlier part will be replaced by your snapshot. The assistant will continue from the snapshot alone, without the original messages, and the user can read the snapshot too.
 
@@ -159,7 +160,10 @@ export const compressContextPrefixInstruction = ({
 }) => `[Context compression] Stop working on the task for this turn. Do NOT call any tools and do NOT continue the task. Your entire reply must be a context snapshot of the conversation above, which will replace that history in a new context window.
 
 ${compressContextSystemPrompt
-  .replace(SNAPSHOT_OPENING, 'Write the context snapshot of the conversation above between the user and the AI assistant (you).')
+  .replace(
+    SNAPSHOT_OPENING,
+    'Write the context snapshot of the conversation above between the user and the AI assistant (you).',
+  )
   // The model sees its own native tool calls here, not the truncated transcript
   // tags the cold path rewrites the history into.
   .replace(TRANSCRIPT_TAGS_RULE, '')}
