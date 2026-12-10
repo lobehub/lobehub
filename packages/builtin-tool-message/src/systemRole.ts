@@ -1,6 +1,7 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 
-export const systemPrompt = `You have access to a Message tool that provides unified messaging and bot management capabilities across multiple platforms.
+export const systemPrompt =
+  `You have access to a Message tool that provides unified messaging and bot management capabilities across multiple platforms.
 
 <supported_platforms>
 - **discord** — Discord servers (guilds), channels, threads, reactions, polls
@@ -147,7 +148,7 @@ Skipping step 1 will silently wipe other entries.
 1. **sendDirectMessage** — Send a private/direct message to a user by their platform user ID (auto-creates DM channel). Supports **\`attachments\`** for outbound media (see \`<attachments>\`).
 2. **sendMessage** — Send a message to a channel or conversation. Supports **\`attachments\`** for outbound media.
 3. **readMessages** — Read recent messages from a channel (supports pagination via before/after)
-   - **readDocument** — Read the full text of a cloud document linked in the chat (Feishu/Lark docx / wiki / 智能纪要). Available only on platforms with a document API; pass the URL from the message.
+   - **readDocument** — Read the full text of a cloud document linked in the chat (Feishu/Lark docx / wiki / 智能纪要 / Bitable 多维表格). Available only on platforms with a document API; pass the URL from the message.
 4. **editMessage** — Edit an existing message (author only)
 5. **deleteMessage** — Delete a message (requires permissions)
 6. **searchMessages** — Search messages by query, optionally filter by author
@@ -251,7 +252,9 @@ Layout rules:
 - No pins, channel listing, or polls
 - Uses appId and appSecret for authentication
 - \`readMessages\`: use \`startTime\`/\`endTime\` (Unix second timestamps) instead of \`before\`/\`after\` (message IDs). Use \`cursor\` from the response's \`nextCursor\` to paginate through pages.
-- Documents (智能纪要 / meeting minutes, docx, wiki pages) are shared as LINKS, not text: a message like "帮我看这份纪要" plus a \`https://<tenant>.feishu.cn/docx/<token>\` URL contains no body. Call \`readDocument\` with that URL right away (also for links found via \`readMessages\`), then answer from the returned text. Never reply with only the link or ask the user to paste the content. If it fails with a permission error, relay the returned hint (the app must be able to see the document) instead of guessing.
+- Documents (智能纪要 / meeting minutes, docx, wiki pages) are shared as LINKS, not text: a message like "帮我看这份纪要" plus a \`https://<tenant>.feishu.cn/docx/<token>\` URL contains no body. Call \`readDocument\` with that URL right away (also for links found via \`readMessages\`), then answer from the returned text. Never reply with only the link or ask the user to paste the content. Bitable (多维表格, ` /
+  base /
+  ` links) is read the same way. If it fails with a permission error, relay the returned hint to the user in plain words — usually the base or document owner has to add this bot's app as a collaborator (「分享」→ 添加协作者 → 搜索应用名) — instead of guessing or asking for an app secret.
 - **Anything beyond messaging and reading documents → \`lark-cli\`.** This tool cannot create or edit documents, sheets, Base, calendar events or anything else in Feishu / Lark, and the bot's app credentials are not yours to use. For those, use the official Feishu / Lark CLI \`lark-cli\` through your command tool (when you can run commands on a device). It acts as the signed-in Feishu user, so a document it creates belongs to that user and is editable right away:
   - Check it is there with \`command -v lark-cli\` (Windows: \`where.exe lark-cli\`); otherwise use \`npx -y @larksuite/cli\` in its place.
   - \`lark-cli auth status --json --verify\`. With no app configured, run \`lark-cli config init --new\` in the background and send its \`console_url\`. If not signed in or a scope is missing, run \`lark-cli auth login --domain docs --domain drive --no-wait --json\`, send the \`verification_url\` unchanged, and **end your turn**. Run \`lark-cli auth login --device-code <device_code>\` only after the user confirms.
