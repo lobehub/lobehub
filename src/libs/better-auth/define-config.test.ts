@@ -197,6 +197,16 @@ describe('defineConfig', () => {
     );
   });
 
+  it('should notify the owner when someone signs up with their email', async () => {
+    const { defineConfig } = await import('./define-config');
+
+    defineConfig({ plugins: [] });
+
+    // Without this hook, a duplicate sign-up showed "verification email sent" but mailed nothing.
+    const [options] = mocks.betterAuth.mock.lastCall!;
+    expect(options.emailAndPassword.onExistingUserSignUp).toEqual(expect.any(Function));
+  });
+
   it('should send the verification email when an unverified user signs in', async () => {
     const { defineConfig } = await import('./define-config');
 
