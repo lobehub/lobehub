@@ -8,7 +8,7 @@ import GenerationSkeleton from '@/components/Skeleton/Generation';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { taskRouteMeta } from '@/features/AgentTasks/routeMeta';
 import { dashboardRouteMeta, dashboardsRouteMeta } from '@/features/Dashboard/routeMeta';
-import { pageRouteMeta } from '@/features/Pages/routeMeta';
+import { pagePermissionRouteMeta, pageRouteMeta } from '@/features/Pages/routeMeta';
 import { projectsRouteMeta } from '@/features/Projects/routeMeta';
 import { memoryChildren } from '@/spa/router/memoryRoutes';
 import { pageListLoader } from '@/spa/router/pageListLoader';
@@ -194,7 +194,7 @@ const pageRoute: RouteObject = {
         () => import('@/routes/(main)/page/[id]/permission'),
         'Mobile > Page > Permission',
       ),
-      handle: { meta: pageRouteMeta },
+      handle: { meta: pagePermissionRouteMeta },
       path: ':id/permission',
     },
   ],
