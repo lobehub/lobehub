@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { parse } from 'yaml';
+
 import {
   fixtureCloud,
   fixtureNextCloud,
@@ -292,4 +294,35 @@ test('the shipped source checkout guard validates the product SHA before restori
       env: { ...env, RELEASE_OSS_SHA: '0'.repeat(40) },
     }),
   );
+});
+
+test('Stable writes its source record only after the overlay type check passes', async () => {
+  const { jobs } = parse(workflow);
+  const resolve = jobs['check-stable'].steps.find((step) => step.id === 'cloud-ref');
+  assert.equal(resolve.env.WRITE_SOURCES, 'false');
+  assert.deepEqual(jobs['lock-sources'].needs, ['check-stable', 'overlay-type-check']);
+  assert.match(jobs['lock-sources'].if, /needs\.overlay-type-check\.result == 'success'/);
+  assert.doesNotMatch(jobs['lock-sources'].if, /failure/);
+  assert.match(
+    jobs['lock-sources'].steps.at(-1).run,
+    /desktopReleaseCli\.mjs persist/,
+    'the lock job persists the checked candidate',
+  );
+  assert.ok(jobs.build.needs.includes('lock-sources'));
+});
+
+test('a release PR type-checks against its paired Cloud without the base-branch allowance', async () => {
+  const pr = parse(
+    await readFile(new URL('../workflows/pr-build-desktop.yml', import.meta.url), 'utf8'),
+  );
+  const steps = pr.jobs['overlay-type-check'].steps;
+  const pairAt = steps.findIndex((step) => step.id === 'pair');
+  const head = steps.findIndex((step) => step.id === 'head');
+  assert.ok(pairAt >= 0 && pairAt < head);
+  assert.match(steps[pairAt].run, /desktopReleaseCli\.mjs pair-pr/);
+  assert.equal(steps[head].with['overlay-ref'], '${{ steps.pair.outputs.cloud_sha }}');
+  const strict = steps.find((step) => step.name?.startsWith('Fail a release pull request'));
+  assert.match(strict.if, /steps\.pair\.outputs\.release == 'true'/);
+  for (const step of steps.slice(head + 1).filter((step) => step !== strict))
+    assert.match(step.if, /steps\.pair\.outputs\.release != 'true'/, step.name);
 });
