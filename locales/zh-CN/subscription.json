@@ -53,7 +53,7 @@
   "bonusCampaign.checkoutDescription": "{{name}}：付费 {{paid}} 个月 + 赠送 {{bonus}} 个月",
   "bonusCampaign.checkoutEnds": "{{name}}：本单含赠送 {{bonus}} 个月，会员共 {{total}} 个月，有效期至 {{date}}。",
   "bonusCampaign.checkoutRenews": "{{name}}：本单含赠送 {{bonus}} 个月，会员共 {{total}} 个月，下次续费日为 {{date}}。",
-  "bonusCampaign.checkoutUpsell": "{{name}}：改为年付可获赠 {{bonus}} 个月，会员共 {{total}} 个月。使用促销码将不再赠送。",
+  "bonusCampaign.checkoutUpsell": "{{name}}：改为年付可获赠 {{bonus}} 个月，会员共 {{total}} 个月。",
   "bonusCampaign.claim": "领取 {{months}} 个月赠期",
   "bonusCampaign.countdown.days": "天",
   "bonusCampaign.countdown.hours": "小时",
