@@ -174,7 +174,11 @@ export const buildPreInitState = (
         isolatedVisitorUserId: params.isolatedVisitorUserId,
         shareVisitor: agentShareVisitor,
       },
-      audit: { clientIp: appContext?.clientIp, userAgent: appContext?.userAgent },
+      audit: {
+        client: appContext?.client,
+        clientIp: appContext?.clientIp,
+        userAgent: appContext?.userAgent,
+      },
       // What the run may do, decided once here: device access and the
       // approval mode its tool calls answer to.
       policy: { deviceAccess: deviceAccessPolicy, userIntervention: userInterventionConfig },

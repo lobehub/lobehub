@@ -70,6 +70,7 @@ const serverDB = {
 const caller = () =>
   agentSteerQueueRouter.createCaller({
     clientIp: '1.2.3.4',
+    oidcClientId: 'lobot-desktop',
     serverDB,
     userAgent: 'test',
     userId: 'user-1',
@@ -138,7 +139,7 @@ describe('agentSteerQueueRouter.append', () => {
     expect(behindOperationId).toBe('op-1');
     expect(scope).toEqual({ threadId: null, topicId: 'tpc-1', userId: 'user-1' });
     expect(entry).toMatchObject({
-      audit: { clientIp: '1.2.3.4', userAgent: 'test' },
+      audit: { client: 'lobot', clientIp: '1.2.3.4', userAgent: 'test' },
       id: 'q-1',
       request: {
         acceptsFileWorks: true,

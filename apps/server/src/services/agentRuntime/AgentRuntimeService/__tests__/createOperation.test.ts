@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { resolveRedactionFromState } from '@/server/modules/AgentRuntime/gatewayVisitorRedaction';
 
 import { hookDispatcher } from '../../hooks';
@@ -217,6 +218,22 @@ describe('AgentRuntimeService', () => {
       expect(scheduleMessage).toHaveBeenCalledWith(
         expect.objectContaining({ context: mockParams.initialContext, stepIndex: 0 }),
       );
+    });
+
+    it('records the source app on the run state and on the operation row', async () => {
+      const recordStart = vi
+        .spyOn(AgentOperationModel.prototype, 'recordStart')
+        .mockResolvedValue(undefined);
+
+      await service.createOperation({
+        ...mockParams,
+        appContext: { ...mockParams.appContext, client: 'lobot' },
+        autoStart: false,
+      });
+
+      const savedState = mockCoordinator.saveAgentState.mock.calls[0][1];
+      expect(savedState.principal.audit.client).toBe('lobot');
+      expect(recordStart.mock.calls[0][0].metadata).toMatchObject({ client: 'lobot' });
     });
 
     it('mirrors a resumed LLM-call baseline into the usage counter old workers report', async () => {

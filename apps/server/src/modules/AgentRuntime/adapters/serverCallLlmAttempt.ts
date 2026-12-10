@@ -30,6 +30,7 @@ import type {
   ModelPerformance,
   ModelReasoning,
   ModelUsage,
+  RequestClient,
   SpendOrigin,
 } from '@lobechat/types';
 import { AgentRuntimeErrorType } from '@lobechat/types';
@@ -85,6 +86,8 @@ interface CreateServerCallLlmAttemptInput extends Omit<SpendOrigin, 'trigger'> {
   attempt: number;
   blobStore?: BlobStore;
   chatPayload: ChatStreamPayload;
+  /** Product the run entered through (`state.principal.audit.client`); model routing may use it. */
+  client?: RequestClient;
   /** Client IP of the originating request, forwarded into the LLM-call metadata for auditing and spend attribution. */
   clientIp?: string;
   ctx: RuntimeExecutorContext;
@@ -161,6 +164,7 @@ export class ServerCallLlmAttempt {
     blobStore,
     chatPayload,
     getToolActivationContext,
+    client,
     clientIp,
     ctx,
     enforceInvocationDeadline,
@@ -196,6 +200,7 @@ export class ServerCallLlmAttempt {
       agentShare,
       visitorShare,
       billingAgentId,
+      client,
       clientIp,
       operationId: ctx.operationId,
       topicId,

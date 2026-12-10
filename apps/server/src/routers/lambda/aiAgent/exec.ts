@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { resolveRequestClient } from '@lobechat/const';
 import type { ExecAgentResult } from '@lobechat/types';
 import {
   ComposerUserMessageSchema,
@@ -317,6 +318,8 @@ export const execRouter = router({
       const result = await startComposerRun(
         {
           aiAgentService: ctx.aiAgentService,
+          // The token's OIDC client says which app sent this (Lobot or LobeHub).
+          client: resolveRequestClient(ctx.oidcClientId),
           clientIp: ctx.clientIp ?? undefined,
           db: ctx.serverDB,
           supersedeLiveRun,
@@ -432,11 +435,14 @@ export const execRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
-        return await ctx.aiAgentService.scheduleAgentRun({
-          ...input,
-          clientCapabilities: ctx.clientCapabilities,
-          interactiveStart: true,
-        });
+        return await ctx.aiAgentService.scheduleAgentRun(
+          {
+            ...input,
+            clientCapabilities: ctx.clientCapabilities,
+            interactiveStart: true,
+          },
+          { client: resolveRequestClient(ctx.oidcClientId) },
+        );
       } catch (error: any) {
         if (error instanceof TRPCError) throw error;
 
@@ -481,6 +487,7 @@ export const execRouter = router({
             workspaceId,
           },
           { ...input, clientCapabilities: ctx.clientCapabilities },
+          { client: resolveRequestClient(ctx.oidcClientId) },
         );
       } catch (error) {
         // An agent → agent send past the relay bound; nothing was written.
@@ -623,6 +630,7 @@ export const execRouter = router({
           agentId,
           appContext,
           autoStart,
+          client: resolveRequestClient(ctx.oidcClientId),
           deviceId,
           existingMessageIds,
           // A task that opens a topic carries its deployment parameters too.
@@ -724,6 +732,7 @@ export const execRouter = router({
         // Execute group agent
         const result = await ctx.aiAgentService.execGroupAgent({
           agentId,
+          client: resolveRequestClient(ctx.oidcClientId),
           files,
           groupId,
           message,

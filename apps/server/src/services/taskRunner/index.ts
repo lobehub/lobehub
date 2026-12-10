@@ -29,6 +29,7 @@ import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { AiAgentService } from '@/server/services/aiAgent';
+import { readTaskClient } from '@/server/services/aiAgent/requestClient';
 import { BRIEF_CARD_INSTRUCTION } from '@/server/services/brief/surface';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 import { taskChannelDeliveryRun } from '@/server/services/task/channelDelivery';
@@ -494,6 +495,11 @@ export class TaskRunnerService {
         },
         ...(isSlug ? { slug: agentRef } : { agentId: agentRef }),
         additionalPluginIds: [...new Set(pluginIds)],
+        // The app the task was created from, so the run routes as if started there.
+        client: await readTaskClient(
+          new AgentOperationModel(this.db, this.userId, this.workspaceId),
+          task.context as TaskContext | null,
+        ),
         ...(typeof taskConfig.model === 'string' && { model: taskConfig.model }),
         ...(typeof taskConfig.provider === 'string' && { provider: taskConfig.provider }),
         hooks: createTaskRunHooks({

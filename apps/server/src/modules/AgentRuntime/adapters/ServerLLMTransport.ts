@@ -901,6 +901,7 @@ export class ServerLLMTransport implements LLMTransport {
       // Carry the originating request's client IP / user agent from the run's
       // state.metadata into the attempt so the LLM-call metadata can surface them
       // for auditing and spend attribution.
+      client: input.state.principal?.audit?.client,
       clientIp: input.state.principal?.audit?.clientIp,
       topicId: input.state.origin?.topicId,
       trigger: input.state.origin?.trigger,

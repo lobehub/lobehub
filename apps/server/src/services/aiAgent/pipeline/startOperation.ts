@@ -57,6 +57,8 @@ export interface StartOperationInput {
   autoStart: boolean;
   botContext?: InternalExecAgentParams['botContext'];
   botPlatformContext?: InternalExecAgentParams['botPlatformContext'];
+  /** See {@link InternalExecAgentParams.client}. */
+  client?: InternalExecAgentParams['client'];
   clientIp?: string;
   /** Wire protocol the calling client declared; `2` opts the run into message_patch delivery. */
   clientProtocol?: 1 | 2;

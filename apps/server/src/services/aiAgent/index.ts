@@ -556,6 +556,7 @@ export class AiAgentService {
   /** Defer an agent run to a future time. See `pipeline/scheduleAgentRun`. */
   scheduleAgentRun(
     params: Parameters<typeof scheduleAgentRun>[1],
+    options?: { client?: InternalExecAgentParams['client'] },
   ): Promise<ScheduleAgentRunResult> {
     return scheduleAgentRun(
       {
@@ -564,6 +565,7 @@ export class AiAgentService {
         topicModel: this.topicModel,
       },
       params,
+      options,
     );
   }
 
@@ -744,7 +746,7 @@ export class AiAgentService {
     params: ExecGroupAgentParams &
       Pick<
         InternalExecAgentParams,
-        'apiKeyId' | 'clientIds' | 'fileIds' | 'interactiveStart' | 'oauthClientId'
+        'apiKeyId' | 'client' | 'clientIds' | 'fileIds' | 'interactiveStart' | 'oauthClientId'
       >,
   ): Promise<ExecGroupAgentResult> {
     const {
@@ -794,6 +796,7 @@ export class AiAgentService {
       appContext: { groupId, orchestrationRole: 'supervisor', topicId },
       oauthClientId: params.oauthClientId,
       autoStart: true,
+      client: params.client,
       clientIds,
       fileIds,
       interactiveStart,

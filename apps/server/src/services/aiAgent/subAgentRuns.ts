@@ -8,6 +8,7 @@ import type {
   ExecSubAgentResult,
   ExecVirtualSubAgentParams,
   LobeAgentChatConfig,
+  RequestClient,
   ThreadMetadata,
   UserInterventionConfig,
 } from '@lobechat/types';
@@ -40,6 +41,7 @@ import {
   pickThreadCarryOver,
   type ThreadCarryOver,
 } from './hooks/threadRunHooks';
+import { operationClient } from './requestClient';
 import type { SubAgentSteerOutcome } from './steerQueue/subAgent';
 import { DEFAULT_SUB_AGENT_MAX_STEPS } from './subAgentStepBudget';
 import type { InternalExecAgentParams } from './types';
@@ -685,6 +687,8 @@ export const execAgentThreadRun = async (
   // original entry point (chat / bot / cli / eval / …). Lookup is best-effort
   // — a missing parent row falls back to undefined and the column stays null.
   let inheritedTrigger: string | undefined;
+  // Same for the source (Lobot or LobeHub): model routing treats the child like its parent.
+  let inheritedClient: RequestClient | undefined;
   // A tab that dispatches a direct @mention passes its own client-local
   // operation id, which has no server row. The child must not record it as its
   // parent: gateway authorization only admits a child whose recorded parent is
@@ -694,6 +698,7 @@ export const execAgentThreadRun = async (
     try {
       const parentOp = await deps.agentOperationModel.findById(parentOperationId);
       inheritedTrigger = parentOp?.trigger ?? undefined;
+      inheritedClient = operationClient(parentOp);
       if (!parentOp) {
         recordedParentOperationId = undefined;
         // Only the chat UI dispatches from a tab-local operation.
@@ -751,6 +756,7 @@ export const execAgentThreadRun = async (
       // The parent's IM sender: the child resolves device access and its bot
       // tools for the same person as its parent.
       botContext: params.botContext,
+      client: inheritedClient,
       chatConfigOverride: options.chatConfig,
       deviceId: options.deviceId,
       ...(inheritedEval?.context && { evalContext: inheritedEval.context }),
@@ -942,11 +948,13 @@ export const execAgentMember = async (
     })
     .catch(() => {});
 
-  // Inherit the supervisor op's trigger so member rows stay attributable.
+  // Inherit the supervisor op's trigger and source so member rows stay attributable.
   let inheritedTrigger: string | undefined;
+  let inheritedClient: RequestClient | undefined;
   try {
     const parentOp = await deps.agentOperationModel.findById(parentOperationId);
     inheritedTrigger = parentOp?.trigger ?? undefined;
+    inheritedClient = operationClient(parentOp);
   } catch (error) {
     log('execAgentMember: failed to read parent operation trigger: %O', error);
   }
@@ -988,6 +996,7 @@ export const execAgentMember = async (
     appContext,
     autoStart: true,
     botContext: params.botContext,
+    client: inheritedClient,
     disableTools,
     ephemeralUserMessage: speakerInstruction,
     hooks: [

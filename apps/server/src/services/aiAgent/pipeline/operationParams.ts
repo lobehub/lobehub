@@ -12,6 +12,7 @@ export type OperationRequest = Pick<
   | 'autoSkillIds'
   | 'botContext'
   | 'botPlatformContext'
+  | 'client'
   | 'clientIp'
   | 'clientProtocol'
   | 'disabledPluginIds'
@@ -80,6 +81,7 @@ export const buildOperationParams = (
     autoSkillIds,
     botContext,
     botPlatformContext,
+    client,
     clientIp,
     disabledPluginIds,
     discordContext,
@@ -178,6 +180,7 @@ export const buildOperationParams = (
       // downstream LLM-call metadata can carry them for auditing and spend
       // attribution.
       apiKeyId,
+      client,
       clientIp,
       oauthClientId,
       userAgent,

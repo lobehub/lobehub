@@ -28,6 +28,7 @@ import { dispatchTurnResolution } from '@/server/services/agentLoop/turn/decide'
 import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type { AiAgentService } from '@/server/services/aiAgent';
+import { readOperationClient } from '@/server/services/aiAgent/requestClient';
 import type { AgentShareGate } from '@/server/services/aiAgent/shareGate/types';
 import {
   ForeignLiveRunError,
@@ -536,6 +537,18 @@ export const dispatchClaimedAgentIntervention = async (
       const userInterventionConfig = continuation
         ? await resolveContinuationUserInterventionConfig(resolution, continuation.operationId, ctx)
         : undefined;
+      // The continuation carries on the parked run, so it keeps that run's source
+      // (Lobot or LobeHub) rather than the source of whoever answered it.
+      const continuationClient = continuation
+        ? await readOperationClient(
+            new AgentOperationModel(
+              ctx.serverDB,
+              resolution.ownerUserId,
+              resolution.workspaceId ?? ctx.workspaceId ?? undefined,
+            ),
+            continuation.operationId,
+          )
+        : undefined;
 
       switch (runtimeAction.type) {
         case 'heterogeneous_response': {
@@ -557,6 +570,7 @@ export const dispatchClaimedAgentIntervention = async (
             approvalResolutionRequestId: resolution.resolutionRequestId,
             approvalSourceOperationId: runtimeAction.operationId,
             appContext: runtimeAction.appContext,
+            client: continuationClient,
             parentMessageId: runtimeAction.parentMessageId,
             prompt: '',
             replacesOperationId: runtimeAction.operationId,
@@ -582,6 +596,7 @@ export const dispatchClaimedAgentIntervention = async (
             approvalResolutionRequestId: resolution.resolutionRequestId,
             approvalSourceOperationId: runtimeAction.operationId,
             appContext: runtimeAction.appContext,
+            client: continuationClient,
             parentMessageId: runtimeAction.parentMessageId,
             prompt: '',
             replacesOperationId: runtimeAction.operationId,

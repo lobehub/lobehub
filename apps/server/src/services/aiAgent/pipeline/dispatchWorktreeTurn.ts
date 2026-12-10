@@ -16,6 +16,7 @@ import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/dev
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
 
+import { operationClient } from '../requestClient';
 import { createFirstSendWorktree } from './createFirstSendWorktree';
 import { worktreeOperationId, type WorktreeTurnJob } from './submitWorktreeTurn';
 
@@ -155,6 +156,8 @@ export const dispatchWorktreeTurn = async (
       // The sender recorded at submit: the run sees it as an `execAgent` send's would.
       agentSender: message.metadata?.agentSender,
       appContext: { topicId: topic.id },
+      // The app the turn was sent from, kept on the reservation by submitWorktreeTurn.
+      client: operationClient(operation),
       deviceId,
       fileIds: job.fileIds,
       mentionedAgents: job.mentionedAgents,

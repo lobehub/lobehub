@@ -32,6 +32,7 @@ export * from './plugin';
 export * from './protocol';
 export * from './realtime';
 export * from './recommendedSkill';
+export * from './requestClient';
 export * from './session';
 export * from './settings';
 export * from './skill';

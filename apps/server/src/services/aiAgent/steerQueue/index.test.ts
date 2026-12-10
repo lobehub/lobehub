@@ -274,7 +274,9 @@ describe('startQueuedFollowUp', () => {
   });
 
   it('starts the drained follow-ups as their own turn on the same surface', async () => {
-    drain.mockResolvedValue([followUp('a', 1, {}), followUp('b', 2, {})]);
+    const queuedFromLobot = followUp('b', 2, {});
+    queuedFromLobot.audit = { client: 'lobot', clientIp: 'ip-b' };
+    drain.mockResolvedValue([followUp('a', 1, {}), queuedFromLobot]);
 
     await expect(
       startQueuedFollowUp(ctx, finished({ threadId: 'thd-1', topicId: 'tpc-1' })),
@@ -291,7 +293,12 @@ describe('startQueuedFollowUp', () => {
     );
     expect(isRunAlive).not.toHaveBeenCalledWith(expect.anything(), 'user-1', 'op-1');
     expect(startComposerRun).toHaveBeenCalledWith(
-      expect.objectContaining({ clientIp: 'ip-b', supersedeLiveRun: false, userId: 'user-1' }),
+      expect.objectContaining({
+        client: 'lobot',
+        clientIp: 'ip-b',
+        supersedeLiveRun: false,
+        userId: 'user-1',
+      }),
       expect.objectContaining({
         appContext: { threadId: 'thd-1', topicId: 'tpc-1' },
         prompt: 'a\n\nb',

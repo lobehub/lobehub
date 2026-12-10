@@ -240,6 +240,18 @@ describe('AiAgentService entry guards', () => {
   });
 
   describe('execAgent', () => {
+    it('keeps the app the run was scheduled from on its payload', async () => {
+      await service.scheduleAgentRun(
+        { agentId: 'agent-1', prompt: 'later', runAt: new Date(Date.now() + 60_000).toISOString() },
+        { client: 'lobot' },
+      );
+
+      expect(mockArmScheduledRun).toHaveBeenCalledWith(
+        'topic-new',
+        expect.objectContaining({ client: 'lobot', kind: 'delayed_start' }),
+      );
+    });
+
     it('requires an agent identifier', async () => {
       await expect(service.execAgent({ prompt: 'p' } as any)).rejects.toThrow(
         'Either agentId or slug must be provided',

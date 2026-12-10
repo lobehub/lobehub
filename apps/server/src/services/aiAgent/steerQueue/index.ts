@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import { parseRequestClient } from '@lobechat/const';
 import { isGoOperation } from '@lobechat/const/operationId';
 import type {
   AgentSenderMetadata,
   ComposerUserMessage,
   FollowUpBehavior,
   MessageMetadata,
+  RequestClient,
 } from '@lobechat/types';
 import {
   COMPOSER_USER_MESSAGE_METADATA_KEYS,
@@ -71,7 +73,7 @@ export interface QueuedFollowUp extends SteerQueueEntry {
    */
   agentSender?: AgentSenderMetadata;
   /** Server-derived provenance of the request that queued it. */
-  audit?: { clientIp?: string; userAgent?: string };
+  audit?: { client?: RequestClient; clientIp?: string; userAgent?: string };
   /**
    * The composer state the follow-up was sent from, opaque to the server, so a
    * client that reloads can show and resend it exactly as typed (selections,
@@ -470,6 +472,8 @@ export const startQueuedFollowUp = async (
       // claims it, the start fails and the follow-ups go back to the queue.
       {
         ...ctx,
+        // Stored in the queue entry, so narrowed again rather than trusted as typed.
+        client: parseRequestClient(audit?.client),
         clientIp: audit?.clientIp,
         supersedeLiveRun: false,
         legacySteerDelivery: true,

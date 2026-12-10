@@ -6,6 +6,7 @@ import {
   type FirstSendWorktree,
   isCheckoutOfSource,
   isWorkingDirectorySelectionFixed,
+  type RequestClient,
   RequestTrigger,
   type WorkingDirConfig,
   type WorktreeStartRun,
@@ -95,10 +96,14 @@ export type WorktreeTurnJob = Pick<
 /** One per topic, so that every retry of a submit names the same operation. */
 export const worktreeOperationId = (topicId: string) => `op_worktree_${topicId}`;
 
-/** Persist the conversation, first message and dispatch reservation together. */
+/**
+ * Persist the conversation, first message and dispatch reservation together. `client` is the app
+ * the turn was sent from, kept on the reservation row for the run that later consumes it.
+ */
 export const submitWorktreeTurn = async (
   deps: SubmitWorktreeTurnDeps,
   input: SubmitWorktreeTurnInput,
+  { client }: { client?: RequestClient } = {},
 ) => {
   const { db, userId, workspaceId } = deps;
   const { agentId, fileIds, prompt, topicId, userMessage, userMessageId, worktree } = input;
@@ -298,7 +303,7 @@ export const submitWorktreeTurn = async (
       ...(onGo && {
         appContext: { sourceBinding: sourceBinding({ agentId, userId, topicId, workspaceId }) },
       }),
-      metadata: { firstSendWorktree: job },
+      metadata: { ...(client && { client }), firstSendWorktree: job },
       status: 'idle',
       topicId,
       trigger,
