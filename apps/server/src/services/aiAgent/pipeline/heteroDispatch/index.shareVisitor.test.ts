@@ -209,7 +209,9 @@ describe('dispatchHeteroAgent — share visitor run', () => {
     await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
     const [visitorRun] = mocks.dispatchAgentRun.mock.calls.at(-1)!;
     expect(visitorRun.systemContext.startsWith(shareVisitorContextPrompt)).toBe(true);
-    expect(visitorRun.systemPrompt).toBe(`${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}`);
+    expect(visitorRun.systemPrompt).toBe(
+      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}`,
+    );
     // Nobody may approve actions on the owner's machine for the visitor.
     expect(visitorRun.denyToolPermissions).toBe(true);
     // ...on the connection that said it honors that.
