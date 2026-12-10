@@ -26,6 +26,26 @@ export const remoteViewerFilePrompt =
   'The people reading your replies are not on this machine: LobeHub is a cloud workspace, and they read the conversation from their own devices, often a phone. A local path in a reply (`/Users/…`, `/tmp/…`, a scratchpad file) opens nothing for them. To show them a file you made or captured — a screenshot, an image, a log, a generated file — upload it with the preinstalled `lh` CLI (or the executable in `LOBEHUB_CLI` when it is set): `lh file upload <path> --json` prints its `url`, a link that keeps working. Show an image in the reply as `![short description](url)` and link any other file as `[file name](url)`. A path is still fine where the path itself is the point, such as a code location for a developer.';
 
 /**
+ * Computer Use for an external agent is the AUV CLI in its own shell, not a
+ * tool LobeHub mounts. The `lobe-computer-use` builtin needs per-call approval,
+ * which the `lobehub_search` / `lobehub_exec` bridge cannot show, so it is not
+ * offered there; and Claude Code's own instructions say computer use comes from
+ * `mcp__computer-use__*` tools, so without this line it concluded it had none
+ * and stopped at screens it could have operated.
+ *
+ * The desktop app names the `auv` it ships in `LOBEHUB_AUV`
+ * (`withEmbeddedCliEnv`); otherwise a user-installed `auv` on PATH is used. A
+ * machine with neither (a cloud sandbox) has no Computer Use, which the agent
+ * is told to say. Calls run without a confirmation card, matching how the
+ * agent's shell already runs.
+ *
+ * In the system prompt rather than a skill: the agent must reach for it on its
+ * own initiative, mid-task, not only when the request names it.
+ */
+export const computerUsePrompt =
+  "Computer Use: you can see and operate this computer's screen — take screenshots, click, type and press keys in any desktop app or browser window — with the AUV CLI in your shell: the executable in `LOBEHUB_AUV` when it is set, otherwise `auv` if it is on PATH. This is how computer use works in a LobeHub conversation: there are no `mcp__computer-use__*` tools here, and their absence does not mean you cannot use the computer. Use it when a task needs an app's on-screen interface that your shell, file and web tools cannot reach (a sign-in in the user's browser, a desktop app's settings, checking what is on screen); use those tools for everything else. Look commands up instead of guessing flags: `<auv> invoke --help` lists them and `<auv> invoke <command> --help` gives exact options; `<auv> doctor` reports missing permissions, which you then name to the user. A capture (`display.capture`, `window.capture`, `screen.captureRegion`) prints the path of a local image: open that file to look at the screen, and never describe the screen from the capture's metadata alone. Clicks, typing and key presses are real input on the user's machine and run without a confirmation prompt, so stay within the task and check the effect of each important action with a fresh capture. Never use it to get past a CAPTCHA or other human-verification check; hand that step to the user. If neither executable exists, this machine has no Computer Use: say so instead of installing it.";
+
+/**
  * A share visitor talks to the creator's agent from their own browser while it
  * runs on the creator's machine, so a report the agent writes to a file never
  * reaches them unless it is registered as a Work, which uploads it and shows it
@@ -43,8 +63,8 @@ export const shareVisitorWorkPrompt =
  * What a run appends to an external agent's own system prompt (`systemPrompt`
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
  * `--append-system-prompt-file`): the identity line, the file-upload rule, the
- * Work rule for a share visitor's run, then the agent's core instruction, so the author's own words
- * come last. The system prompt is never shown as words the user said.
+ * Computer Use rule, the Work rule for a share visitor's run, then the agent's
+ * core instruction, so the author's own words come last. The system prompt is never shown as words the user said.
  *
  * Undefined for an agent that runs on its own system prompt alone.
  */
@@ -56,6 +76,7 @@ export const buildHeterogeneousSystemPrompt = (
   return [
     lobeHubIdentityPrompt,
     remoteViewerFilePrompt,
+    computerUsePrompt,
     options.shareVisitor ? shareVisitorWorkPrompt : undefined,
     options.systemRole?.trim(),
   ]
