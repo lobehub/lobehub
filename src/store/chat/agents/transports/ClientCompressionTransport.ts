@@ -11,13 +11,12 @@ import type {
   CompressionPromptResult,
   CompressionTransport,
 } from '@lobechat/agent-runtime';
-import { resolveFlashTierModel } from '@lobechat/const';
+import { resolveContextCompressionModel } from '@lobechat/const';
 import { chainCompressContext } from '@lobechat/prompts';
 
 import { messageService } from '@/services/message';
 import type { ChatStore } from '@/store/chat/store';
 import { withPendingCompressedGroup } from '@/store/chat/utils/compression';
-import { settingsSelectors } from '@/store/user/selectors';
 import { getUserStoreState } from '@/store/user/store';
 
 const getErrorMessage = (error: unknown) =>
@@ -54,11 +53,16 @@ export class ClientCompressionTransport implements CompressionTransport {
 
   /**
    * Same choice as the server runtime: a cold-cache compression rewrites the
-   * whole history as fresh input, so it runs on the user's Flash tier.
+   * whole history as fresh input, so it runs on the user's 上下文压缩 service
+   * model. Reads the stored settings rather than `currentSettings`: the merged
+   * defaults always fill the slot and would hide a Flash tier picked before the
+   * slot existed.
    */
   async resolveModel(): Promise<CompressionModelConfig> {
-    const { model, provider } = resolveFlashTierModel(
-      settingsSelectors.currentSettings(getUserStoreState()).systemAgent,
+    const { settings, defaultSettings } = getUserStoreState();
+    const { model, provider } = resolveContextCompressionModel(
+      settings.systemAgent,
+      defaultSettings.systemAgent?.contextCompression,
     );
 
     return { model, provider };

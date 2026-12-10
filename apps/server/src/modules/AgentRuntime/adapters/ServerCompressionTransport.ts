@@ -11,12 +11,14 @@ import type {
   CompressionPromptResult,
   CompressionTransport,
 } from '@lobechat/agent-runtime';
-import { resolveFlashTierModel } from '@lobechat/const';
+import { resolveContextCompressionModel } from '@lobechat/const';
 import { chainCompressContext, compressContextPrefixInstruction } from '@lobechat/prompts';
 import type { UserSettings } from '@lobechat/types';
 
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
+import { appEnv } from '@/envs/app';
+import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
 import { MessageService } from '@/server/services/message';
 
 /**
@@ -43,13 +45,15 @@ export class ServerCompressionTransport implements CompressionTransport {
 
   /**
    * A cold-cache compression rewrites the whole history as fresh input, so it
-   * runs on the user's Flash service-model tier (the deployment's mini model
-   * when they never picked one) instead of the run's own, usually pricier, model.
+   * runs on the user's 上下文压缩 service model (following their Flash tier by
+   * default) instead of the run's own, usually pricier, model. Without a user
+   * pick it takes the deployment's `SYSTEM_AGENT`, then the code default.
    */
   async resolveModel(): Promise<CompressionModelConfig | undefined> {
     const settings = await new UserModel(this.serverDB, this.userId).getUserSettings();
-    const { model, provider } = resolveFlashTierModel(
+    const { model, provider } = resolveContextCompressionModel(
       settings?.systemAgent as UserSettings['systemAgent'] | undefined,
+      parseSystemAgent(appEnv.SYSTEM_AGENT).contextCompression,
     );
 
     return { model, provider };

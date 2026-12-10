@@ -2719,6 +2719,8 @@
   "systemAgent.asr.title": "Voice message transcription",
   "systemAgent.channelRouting.modelDesc": "Choose which agents reply to messages without @mentions. When off, all eligible agents reply.",
   "systemAgent.channelRouting.title": "Channel decision model",
+  "systemAgent.contextCompression.modelDesc": "Model that summarizes long conversations when the prompt cache has expired",
+  "systemAgent.contextCompression.title": "Context compression",
   "systemAgent.customPrompt.addPrompt": "Add custom prompt",
   "systemAgent.customPrompt.desc": "Once filled out, the system agent will use the custom prompt when generating content",
   "systemAgent.customPrompt.placeholder": "Please enter custom prompt",

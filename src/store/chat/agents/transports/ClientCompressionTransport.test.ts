@@ -263,4 +263,52 @@ describe('ClientCompressionTransport', () => {
       useUserStore.setState({ settings: previous });
     }
   });
+
+  it('summarizes a cold cache with the context compression pick, else the deployment default', async () => {
+    const { store } = createStore();
+    const transport = new ClientCompressionTransport(() => store, 'message-key', 'root-operation');
+    const { defaultSettings, settings } = useUserStore.getState();
+
+    try {
+      useUserStore.setState({
+        settings: {
+          systemAgent: {
+            contextCompression: { model: 'compress-pick', provider: 'openai' },
+            tiers: { flash: { model: 'flash-pick', provider: 'google' } },
+          },
+        },
+      } as any);
+      await expect(transport.resolveModel()).resolves.toEqual({
+        model: 'compress-pick',
+        provider: 'openai',
+      });
+
+      // The merged defaults always fill the slot; the deployment default must
+      // not hide a Flash tier picked before the slot existed.
+      useUserStore.setState({
+        defaultSettings: {
+          ...defaultSettings,
+          systemAgent: {
+            ...defaultSettings.systemAgent,
+            contextCompression: { model: 'deploy-default', provider: 'lobehub' },
+          },
+        },
+        settings: {
+          systemAgent: { tiers: { flash: { model: 'flash-pick', provider: 'google' } } },
+        },
+      } as any);
+      await expect(transport.resolveModel()).resolves.toEqual({
+        model: 'flash-pick',
+        provider: 'google',
+      });
+
+      useUserStore.setState({ settings: {} } as any);
+      await expect(transport.resolveModel()).resolves.toEqual({
+        model: 'deploy-default',
+        provider: 'lobehub',
+      });
+    } finally {
+      useUserStore.setState({ defaultSettings, settings });
+    }
+  });
 });
