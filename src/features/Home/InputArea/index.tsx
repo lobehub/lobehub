@@ -33,10 +33,9 @@ const styles = createStaticStyles(({ css }) => ({
 interface InputAreaProps {
   inputValue: string;
   onInputValueChange: (value: string) => void;
-  showNewModelShortcuts?: boolean;
 }
 
-const InputArea = ({ inputValue, onInputValueChange, showNewModelShortcuts }: InputAreaProps) => {
+const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
   const { t } = useTranslation('home');
   const { density } = useDensity();
   const { agentId, contextSelectionKey, loading, send } = useSend();
@@ -105,11 +104,10 @@ const InputArea = ({ inputValue, onInputValueChange, showNewModelShortcuts }: In
         </InputDragUpload>
         {showInputBanners && (
           <InputBannerQueue>
-            {showNewModelShortcuts && (
-              <InputBannerSegment dismissId={HOME_NEW_MODELS_BANNER_ID}>
-                <NewModelShortcuts />
-              </InputBannerSegment>
-            )}
+            {/* A marketing slot: shown in every Home layout until dismissed. */}
+            <InputBannerSegment dismissId={HOME_NEW_MODELS_BANNER_ID}>
+              <NewModelShortcuts />
+            </InputBannerSegment>
           </InputBannerQueue>
         )}
       </Flexbox>

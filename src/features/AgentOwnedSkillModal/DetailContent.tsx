@@ -1,16 +1,13 @@
 'use client';
 
-import { Button, Center, Empty, Flexbox, Segmented, Tag, Text } from '@lobehub/ui';
+import { Button, Center, Empty, Flexbox } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
-import { FileWarningIcon, HistoryIcon } from 'lucide-react';
-import { memo, useState } from 'react';
+import { FileWarningIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useStore } from 'zustand';
 
 import Loading from '@/components/Loading/CircleLoading';
 import SkillViewer from '@/features/SkillViewer';
-import type { AgentOwnedSkillDetail } from '@/services/skill';
 import {
   agentOwnedSkillActions,
   agentOwnedSkillSelectors,
@@ -18,64 +15,27 @@ import {
 } from '@/store/agentOwnedSkill';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
-dayjs.extend(relativeTime);
-
-type DetailTab = 'content' | 'versions';
+import VersionTimeline from './VersionTimeline';
+import type { AgentOwnedSkillDetailViewStore } from './viewStore';
 
 export interface AgentOwnedSkillDetailContentProps {
   agentId: string;
   skillId: string;
+  /** Which view to show; the header's history button switches it. */
+  viewStore: AgentOwnedSkillDetailViewStore;
 }
-
-const VersionList = memo<{ skill: AgentOwnedSkillDetail }>(({ skill }) => {
-  const { t } = useTranslation('chat');
-
-  if (skill.versions.length === 0)
-    return (
-      <Center flex={1} paddingBlock={24}>
-        <Empty description={t('agentOwnedSkill.versions.empty')} icon={HistoryIcon} />
-      </Center>
-    );
-
-  return (
-    <Flexbox gap={4} paddingBlock={8} paddingInline={16} style={{ overflowY: 'auto' }}>
-      {skill.versions.map((version) => (
-        <Flexbox horizontal align={'baseline'} gap={12} key={version.id} paddingBlock={8}>
-          <Text style={{ flex: 'none', minWidth: 32 }} weight={500}>
-            {`v${version.version}`}
-          </Text>
-          <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-            <Text ellipsis={{ rows: 2 }} type={version.note ? undefined : 'secondary'}>
-              {version.note || t('agentOwnedSkill.versions.noNote')}
-            </Text>
-            <Text
-              fontSize={12}
-              title={dayjs(version.createdAt).format('YYYY-MM-DD HH:mm')}
-              type={'secondary'}
-            >
-              {dayjs(version.createdAt).fromNow()}
-            </Text>
-          </Flexbox>
-          {version.version === skill.latestVersion && (
-            <Tag size={'small'} style={{ flex: 'none' }}>
-              {t('agentOwnedSkill.versions.current')}
-            </Tag>
-          )}
-        </Flexbox>
-      ))}
-    </Flexbox>
-  );
-});
-
-VersionList.displayName = 'AgentOwnedSkillVersionList';
 
 /**
  * One of an agent's own skills, read-only: `SKILL.md` and the files beside it,
  * or its version history.
  */
-const AgentOwnedSkillDetailContent = ({ agentId, skillId }: AgentOwnedSkillDetailContentProps) => {
+const AgentOwnedSkillDetailContent = ({
+  agentId,
+  skillId,
+  viewStore,
+}: AgentOwnedSkillDetailContentProps) => {
   const { t } = useTranslation(['chat', 'common']);
-  const [tab, setTab] = useState<DetailTab>('content');
+  const view = useStore(viewStore, (s) => s.view);
   const params = { agentId, skillId };
   const { error, revalidate } = agentOwnedSkillActions.useFetchSkillDetail(params);
   const skill = useAgentOwnedSkillStore(agentOwnedSkillSelectors.getSkillDetail(params));
@@ -101,29 +61,15 @@ const AgentOwnedSkillDetailContent = ({ agentId, skillId }: AgentOwnedSkillDetai
 
   return (
     <Flexbox flex={1} style={{ minHeight: 0 }}>
-      <Flexbox flex={'none'} paddingBlock={8} paddingInline={16}>
-        <Segmented
-          size={'small'}
-          value={tab}
-          options={[
-            { label: t('agentOwnedSkill.detail.tab.content'), value: 'content' },
-            {
-              label: t('agentOwnedSkill.detail.tab.versions', { count: skill.versions.length }),
-              value: 'versions',
-            },
-          ]}
-          onChange={(value) => setTab(value as DetailTab)}
-        />
-      </Flexbox>
-      {tab === 'content' ? (
+      {view === 'versions' ? (
+        <VersionTimeline skill={skill} />
+      ) : (
         <SkillViewer
           content={skill.skillMd}
           entityId={`agent-owned-skill:${skill.id}:${skill.latestVersion ?? 0}`}
           files={skill.files}
           filesPosition={'start'}
         />
-      ) : (
-        <VersionList skill={skill} />
       )}
     </Flexbox>
   );

@@ -189,8 +189,9 @@ describe('spawnAgent — Claude Code permission modes', () => {
 
     const { args } = spawnCalls[0];
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('acceptEdits');
-    // Nothing pre-approved: a rule would outlive a switch to a stricter mode.
-    expect(args).not.toContain('--allowed-tools');
+    // Only the question tool is pre-approved: it asks the user anyway, while any
+    // other rule would outlive a switch to a stricter mode.
+    expect(args[args.indexOf('--allowed-tools') + 1]).toBe('mcp__lobe_cc__ask_user_question');
     expect(args).not.toContain('--allow-dangerously-skip-permissions');
 
     const events: any[] = [];

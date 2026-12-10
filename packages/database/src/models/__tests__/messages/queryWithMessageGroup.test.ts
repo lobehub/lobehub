@@ -883,6 +883,53 @@ describe('MessageModel.query with MessageGroup aggregation', () => {
       expect(result[1].role).toBe('assistant');
       expect(result[1].id).toBe('msg-4');
     });
+
+    it('orders a compression group before a kept row sharing its timestamp', async () => {
+      const tiedAt = new Date('2024-01-01T10:01:00Z');
+      await serverDB.insert(messages).values([
+        {
+          id: 'tie-msg-1',
+          content: 'Summarized',
+          role: 'user',
+          topicId,
+          userId,
+          createdAt: new Date('2024-01-01T10:00:00Z'),
+        },
+        {
+          id: 'tie-msg-2',
+          content: 'Summarized, newest member',
+          role: 'assistant',
+          topicId,
+          userId,
+          createdAt: tiedAt,
+        },
+        {
+          id: 'tie-msg-3',
+          content: 'Kept verbatim',
+          role: 'assistant',
+          topicId,
+          userId,
+          createdAt: tiedAt,
+        },
+      ]);
+      // Dated at its newest member, as createCompressionGroup does.
+      await serverDB.insert(messageGroups).values({
+        id: 'tie-comp',
+        content: 'Compressed summary',
+        type: MessageGroupType.Compression,
+        topicId,
+        userId,
+        createdAt: tiedAt,
+      });
+      await serverDB
+        .update(messages)
+        .set({ messageGroupId: 'tie-comp' })
+        .where(inArray(messages.id, ['tie-msg-1', 'tie-msg-2']));
+
+      const result = await messageModel.query({ topicId });
+
+      expect(result.map((message) => message.id)).toEqual(['tie-comp', 'tie-msg-3']);
+    });
   });
 
   /**

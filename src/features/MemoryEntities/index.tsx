@@ -6,11 +6,13 @@ import { LayersIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import MemoryContextsSkeleton from '@/components/Skeleton/MemoryContexts';
+
 import { EntityDataContext } from './context';
 import { lastTouchedOf } from './derive';
 import EntityList from './EntityList';
 import EntityPage from './EntityPage';
-import { ErrorState, FirstRunState, LoadingState } from './states';
+import { ErrorState, FirstRunState } from './states';
 import { useEntityData } from './useEntityData';
 import { useSelection } from './useSelection';
 
@@ -39,7 +41,7 @@ const MemoryEntities = memo(() => {
   }, [data.entities, data.links, linked, loaded]);
 
   let content;
-  if (data.isLoading) content = <LoadingState />;
+  if (data.isLoading) content = <MemoryContextsSkeleton />;
   else if (data.error && data.entities.length === 0) content = <ErrorState onRetry={data.retry} />;
   else if (data.entities.length === 0) content = <FirstRunState />;
   else

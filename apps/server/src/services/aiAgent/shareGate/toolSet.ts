@@ -14,7 +14,7 @@ import {
   isGovernedByBuiltinAllowlist,
   isShareVisitorChannelTool,
   SHARE_VISITOR_ALLOWED_IDENTIFIERS,
-  SHARE_VISITOR_CHANNEL_BLOCKED_APIS,
+  SHARE_VISITOR_CHANNEL_APIS,
 } from './allowlist';
 import { DATA_TOOL_ACCESS_RULES } from './dataToolRules';
 import { isShareDeviceBuiltin } from './deviceAccess';
@@ -160,9 +160,19 @@ export const applyShareGateToToolSet = (toolSet: ShareGateToolSet, gate: AgentSh
   }
 
   stripSubAgentDispatchApis(toolSet);
-  for (const id of Object.keys(toolSet.manifestMap))
+  // Strip by what the manifest carries, not by a fixed name list: a deployment's Channel tool can
+  // serve APIs the shared name list does not know, and those must not reach a visitor's model.
+  for (const [id, manifest] of Object.entries(toolSet.manifestMap))
     if (isShareVisitorChannelTool(id))
-      stripApisFromTool(toolSet, id, SHARE_VISITOR_CHANNEL_BLOCKED_APIS);
+      stripApisFromTool(
+        toolSet,
+        id,
+        new Set(
+          manifest.api
+            .map((api) => api.name)
+            .filter((name) => !SHARE_VISITOR_CHANNEL_APIS.has(name)),
+        ),
+      );
   applyShareGateToDataToolAccess(toolSet, gate);
   applyShareGateToPerApiGrants(toolSet, grants);
   applyShareGateToActivator(toolSet);

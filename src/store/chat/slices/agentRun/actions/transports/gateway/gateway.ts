@@ -75,6 +75,7 @@ import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMe
 import { isCompletedRuntimeEnd } from './runtimeEndReason';
 import { handoffCreatedTopic } from './seedNewTopicMessages';
 import * as serverSteerQueue from './serverSteerQueue';
+import { createSessionEndResync } from './sessionEndResync';
 import { isRunOverByMarker } from './silentEndMarker';
 import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
 
@@ -577,6 +578,7 @@ export class GatewayActionImpl {
     let terminalSucceeded = false;
     let sessionCompleted = false;
     const eventBuffer = createGatewayEventBuffer((event) => onEvent?.(event));
+    const resync = createSessionEndResync(operationId, (event) => eventBuffer.push(event));
     const fireSessionComplete = (opts?: {
       authFailed?: boolean;
       completion?: AgentStreamSessionCompletion;
@@ -618,29 +620,21 @@ export class GatewayActionImpl {
       ) {
         terminalSucceeded = true;
       }
+      resync.observeEvent();
       eventBuffer.push(event);
     });
 
-    // Mux resume with a gap: the hub could not replay every missed event
-    // (its per-op buffer was trimmed), so the DB is the only complete record.
-    // Ride the `notify_update` path instead of a second refetch routine: the
-    // synthetic event goes through the same buffer → router → handler chain,
-    // so it lands in the handler's sequential queue after the replayed events
-    // and under its snapshot-generation guard.
+    // Mux resume with a gap: the DB is the only complete record.
     muxClient?.on('resume_complete', ({ gap }) => {
       if (superseded || !gap) return;
-      eventBuffer.push({
-        data: { reason: 'resume_gap' },
-        operationId,
-        stepIndex: 0,
-        timestamp: Date.now(),
-        type: 'notify_update',
-      });
+      resync.queue('resume_gap');
     });
 
     // Handle session completion
     client.on('session_complete', (completion) => {
       if (superseded) return;
+      // Without this op's terminal frame the final messages were never applied.
+      resync.onSessionComplete({ sessionCompleted, terminalReceived: receivedTerminalEvent });
       this.internal_cleanupGatewayConnection(operationId);
       fireSessionComplete({ completion });
     });
@@ -699,16 +693,8 @@ export class GatewayActionImpl {
           // terminal-missing completion only closes the op and settles the topic.
           // Retiring without it leaves the last text/tool state stale or absent,
           // and tearing the transport down cancels the reconnect that could have
-          // replayed it. Ride the `notify_update` path the gapped resume already
-          // uses: the DB is the complete record, and the synthetic event lands in
-          // the handler's sequential queue under its snapshot-generation guard.
-          eventBuffer.push({
-            data: { reason: 'silent_end' },
-            operationId,
-            stepIndex: 0,
-            timestamp: Date.now(),
-            type: 'notify_update',
-          });
+          // replayed it. The DB is the complete record (see `sessionEndResync`).
+          resync.queue('silent_end');
           fireSessionComplete();
           client.disconnect();
           cleanupOwnConnection();

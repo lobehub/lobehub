@@ -52,8 +52,8 @@ import { deferUnusedSkillsTool, type DeferUnusedSkillsToolParams } from './defer
 import { buildOperationSkillSet, collectSelectedSkillIds } from './operationSkillSet';
 import { persistSelectedContext } from './persistSelectedContext';
 import { buildCoordinatorHandoffContext, buildRunProjectContextPrompt } from './projectContext';
+import type { RunAttachments } from './runAttachments';
 import type { ToolDiscoveryResult } from './toolDiscovery';
-import type { RunAttachments } from './turnSetup';
 import { buildViewedGoalOverview } from './viewedGoalContext';
 import { buildViewedTaskContextPrompt } from './viewedTaskContext';
 

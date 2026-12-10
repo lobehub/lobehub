@@ -98,7 +98,10 @@ describe('createInitialSystemStatus', () => {
 
     expect(resolveHomePreset(visibility)).toBe('minimal');
     expect(resolveHomePreset(visibility, true)).toBe('minimal');
-    expect(isHomeMinimalLayout(visibility, true)).toBe(true);
+    // The portrait and its promo bubble are marketing slots, so the default
+    // keeps them inside the centered block.
+    expect(status.showHomePortrait).toBe(true);
+    expect(isHomeMinimalLayout(visibility.hiddenWidgets, true)).toBe(true);
     expect(status.homeRecentsCount).toBe(5);
   });
 
@@ -133,6 +136,35 @@ describe('createInitialSystemStatus', () => {
 
       expect(presetOf(status)).toBe('minimal');
       expect(status.homeRecentsCount).toBe(5);
+    });
+
+    it('turns the portrait back on for an untouched portrait-less Minimal', () => {
+      seed({
+        hiddenHomeWidgets: [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets],
+        homeDefaultsVersion: 1,
+        homeRecentsCount: 5,
+        showHomePortrait: false,
+      });
+
+      const status = createInitialSystemStatus();
+
+      expect(status.showHomePortrait).toBe(true);
+      expect(presetOf(status)).toBe('minimal');
+      expect(status.homeDefaultsVersion).toBe(HOME_DEFAULTS_VERSION);
+    });
+
+    it('keeps the portrait off when it was switched off in the customize panel', () => {
+      seed({
+        hiddenHomeWidgets: [...HOME_CUSTOMIZE_DEFAULTS.hiddenHomeWidgets],
+        homeCustomized: true,
+        homeDefaultsVersion: 1,
+        homeRecentsCount: 5,
+        showHomePortrait: false,
+      });
+
+      const status = createInitialSystemStatus();
+
+      expect(status.showHomePortrait).toBe(false);
     });
 
     it('runs once: a Full stored after the migration stays Full', () => {

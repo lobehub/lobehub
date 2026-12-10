@@ -58,6 +58,8 @@ export interface SpawnHeteroAgentRunParams {
   /** Credentials the run's requester allowed; in the child's env only, and masked in its output. */
   credentials?: Record<string, string>;
   cwd?: string;
+  /** See `AgentRunRequestMessage.denyToolPermissions`. */
+  denyToolPermissions?: boolean;
   /** Image attachments (signed URLs) appended as image content blocks. */
   imageList?: HeteroExecImageRef[];
   jwt: string;
@@ -231,6 +233,7 @@ function startHeteroAgentRun(
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
     collaborationMode: params.collaborationMode,
+    denyToolPermissions: params.denyToolPermissions,
     imageList,
     isNewSession: !resumeSessionId,
     permissionMode: params.permissionMode,

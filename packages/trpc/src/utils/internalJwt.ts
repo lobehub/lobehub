@@ -47,6 +47,12 @@ export type HeteroOperationCapability =
   | 'agent:notify'
   | 'caller:act'
   | 'channel:message'
+  /**
+   * Only `channel.postMessage` to the run's Agent's owner (`userId: 'owner'`): what a share
+   * visitor's Channel run gets in place of `channel:message`, so it can pass word to the person
+   * who made the Agent without reaching anyone else.
+   */
+  | 'channel:owner'
   | 'channel:read'
   | 'goal:manage'
   | 'hetero:finish'

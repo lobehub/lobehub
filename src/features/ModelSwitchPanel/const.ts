@@ -5,6 +5,8 @@ export const MAX_WIDTH = 600;
 export const MAX_PANEL_HEIGHT = 460;
 export const TOOLBAR_HEIGHT = 40;
 export const FOOTER_HEIGHT = 48;
+/** Room added below the list for a host-supplied `footer`; matches the toolbar so the two bars frame the list evenly. */
+export const SLOT_FOOTER_HEIGHT = TOOLBAR_HEIGHT;
 
 export const ITEM_HEIGHT = {
   'model-item': 32,

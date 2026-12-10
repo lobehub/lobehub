@@ -80,6 +80,17 @@ jobs:
           private-key: ${{ secrets.LOBEHUB_BOT_APP_PRIVATE_KEY }}
           repository: ${{ vars.OVERLAY_REPOSITORY }}
 
+      # A release PR is checked against the Cloud its Stable build will pair with, not
+      # Cloud HEAD, which can already use OSS changes merged after the release was cut.
+      - name: Pair Cloud for a release pull request
+        id: pair
+        if: steps.overlay-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUD_REPOSITORY: ${{ vars.OVERLAY_REPOSITORY }}
+          CLOUD_TOKEN: ${{ steps.overlay-token.outputs.token }}
+        run: node .github/scripts/desktopReleaseCli.mjs pair-pr
+
       - name: Type check this pull request with the overlay
         id: head
         if: steps.overlay-token.outputs.token != ''
@@ -88,13 +99,22 @@ jobs:
         with:
           log-name: head.log
           node-version: 24.16.0
+          overlay-ref: ${{ steps.pair.outputs.cloud_sha }}
           overlay-repository: ${{ vars.OVERLAY_REPOSITORY }}
           overlay-token: ${{ steps.overlay-token.outputs.token }}
+
+      # main is older than a release branch, so "the base fails too" would wave
+      # through every error the release brings; a release PR must pass outright.
+      - name: Fail a release pull request on any overlay type error
+        if: steps.head.outcome == 'failure' && steps.pair.outputs.release == 'true'
+        run: |
+          echo '::error::The release does not type-check with its paired Cloud commit ${{ steps.pair.outputs.cloud_sha }}'
+          exit 1
 
       # The overlay follows this branch with a delay, so the base can already fail
       # for reasons this pull request did not cause; only errors it adds count.
       - name: Check out the base with this pull request's workflow tooling
-        if: steps.head.outcome == 'failure'
+        if: steps.head.outcome == 'failure' && steps.pair.outputs.release != 'true'
         run: |
           set -euo pipefail
           head_sha="$(git rev-parse HEAD)"
@@ -102,7 +122,7 @@ jobs:
           git checkout "$head_sha" -- .github
 
       - name: Type check the base with the same overlay
-        if: steps.head.outcome == 'failure'
+        if: steps.head.outcome == 'failure' && steps.pair.outputs.release != 'true'
         continue-on-error: true
         uses: ./.github/actions/overlay-type-check
         with:
@@ -113,7 +133,7 @@ jobs:
           overlay-token: ${{ steps.overlay-token.outputs.token }}
 
       - name: Fail on type errors this pull request introduces
-        if: steps.head.outcome == 'failure'
+        if: steps.head.outcome == 'failure' && steps.pair.outputs.release != 'true'
         run: node .github/scripts/overlayTypeErrors.mjs "$RUNNER_TEMP/base.log" "$RUNNER_TEMP/head.log"
 
   version:

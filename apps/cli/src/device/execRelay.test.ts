@@ -1,6 +1,6 @@
 import http from 'node:http';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type WebSocket, WebSocketServer } from 'ws';
 
 import { handleExecSessionOpen, runRemoteDeviceExec } from './execRelay';
@@ -149,6 +149,32 @@ describe('execRelay end-to-end (client <-> relay <-> device)', () => {
         tty: false,
       });
       expect(failCode).toBe(42);
+    } finally {
+      await relay.close();
+    }
+  });
+
+  it('settles the device side once the session ends, and reports the handshake', async () => {
+    const relay = await startMockExecRelay();
+    try {
+      let served: Promise<void> | undefined;
+      relay.setOnOpen((msg) => {
+        served = handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} });
+      });
+
+      const onConnected = vi.fn();
+      const code = await runRemoteDeviceExec({
+        argv: ['/bin/sh', '-c', 'exit 0'],
+        deviceId: 'test-dev',
+        gatewayUrl: relay.url,
+        onConnected,
+        token: 'fake-jwt',
+        tty: false,
+      });
+
+      expect(code).toBe(0);
+      expect(onConnected).toHaveBeenCalledTimes(1);
+      await expect(served).resolves.toBeUndefined();
     } finally {
       await relay.close();
     }

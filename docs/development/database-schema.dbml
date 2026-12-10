@@ -1849,6 +1849,8 @@ table channel_members {
   pinned boolean [not null, default: false]
   hidden boolean [not null, default: false]
   pinned_at "timestamp with time zone"
+  remark text
+  nickname text
   agent_id text
   name text
   description text [not null, default: '']
@@ -1874,6 +1876,22 @@ table channel_members {
     
     
     
+  }
+}
+
+table channel_message_favorites {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id text [not null]
+  message_id uuid
+  channel_id text
+  snapshot jsonb [not null]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (user_id, message_id) [name: 'channel_message_favorites_user_message_unique', unique]
+    (user_id, created_at) [name: 'channel_message_favorites_user_created_idx']
+    message_id [name: 'channel_message_favorites_message_id_idx']
+    channel_id [name: 'channel_message_favorites_channel_id_idx']
   }
 }
 

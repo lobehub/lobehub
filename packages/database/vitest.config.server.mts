@@ -14,6 +14,7 @@ export default defineConfig({
     alias: {
       '@/const': resolve(__dirname, '../const/src'),
       '@/utils/errorResponse': resolve(__dirname, '../../src/utils/errorResponse'),
+      '@/utils/oidcAppSignIn': resolve(__dirname, '../../src/utils/oidcAppSignIn'),
       '@/utils': resolve(__dirname, '../utils/src'),
       '@/database': resolve(__dirname, '../database/src'),
       '@/libs/model-runtime': resolve(__dirname, '../model-runtime/src'),

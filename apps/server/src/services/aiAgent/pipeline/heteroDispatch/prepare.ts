@@ -8,6 +8,7 @@ import {
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
   resolveClaudeCodeEntrypoint,
+  shareVisitorContextPrompt,
 } from '@lobechat/heterogeneous-agents';
 import {
   CHANNEL_CLI_INSTRUCTIONS,
@@ -42,6 +43,7 @@ import { buildViewedGoalContextPrompt } from '../viewedGoalContext';
 import { buildViewedTaskContextPrompt, joinSystemContext } from '../viewedTaskContext';
 import { resolveDispatchCollaborationMode } from './codexCollaboration';
 import { resolveDispatchPermissionMode } from './permissionMode';
+import { formatSourceDeviceContext } from './sourceDeviceContext';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 import { settleInOrder } from './utils';
 
@@ -346,12 +348,16 @@ export const prepareHeteroRun = async (
     : pageSelections?.length
       ? formatPageSelections(pageSelections)
       : undefined;
+  // A share visitor's turn opens by saying who is writing, so the agent stops
+  // treating the visitor as the machine's owner and delivers files as Works.
   const baseSystemContext = joinSystemContext(
+    shareGate ? shareVisitorContextPrompt : undefined,
     providerContext,
     projectContext,
     viewedTaskContext,
     viewedGoalContext,
     selectionContext,
+    formatSourceDeviceContext(userMessageMetadata?.sourceDevice),
     isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
   );
   // A share visitor gets no goal capability (see `heteroOperationCapabilities`),
@@ -415,6 +421,12 @@ export const prepareHeteroRun = async (
               : undefined,
           )
         : undefined,
+    // A share visitor's run executes on the agent owner's machine: the visitor
+    // must not approve actions there and the owner is not watching, so Claude
+    // Code's permission requests are denied with a reason instead of carded.
+    // Only the device path reads it: a share run never takes the sandbox path
+    // (refused in `index.ts`).
+    denyToolPermissions: shareGate ? true : undefined,
     // The Codex Plan switch before the runtime is known; the device dispatch
     // narrows it (`forDeviceRuntime`), and the cloud sandbox (`codex exec`) ignores it.
     collaborationMode: await collaborationModePromise,
@@ -436,10 +448,8 @@ export const prepareHeteroRun = async (
     resumeSessionId,
     systemContext,
     // The agent's core instruction reaches the CLI's system prompt, where
-    // `systemContext` above opens the user's turn. Only a share visitor's run
-    // also gets the `lh work` rule: their deliverables cannot reach them as files.
+    // `systemContext` above opens the user's turn.
     systemPrompt: buildHeterogeneousSystemPrompt(heteroType, {
-      shareVisitor: !!shareGate,
       systemRole: agentConfig.systemRole,
     }),
     topicId,

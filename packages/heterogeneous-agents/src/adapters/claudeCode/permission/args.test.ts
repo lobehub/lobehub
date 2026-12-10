@@ -17,11 +17,13 @@ describe('buildClaudeCodePermissionArgs', () => {
   });
 
   it.each(['default', 'acceptEdits', 'auto', 'plan', 'bypassPermissions'] as const)(
-    'starts in %s, asks over stdio and permits a later switch to bypass',
+    'starts in %s, allows the question tool, asks over stdio and permits a later switch to bypass',
     (mode) => {
       expect(buildClaudeCodePermissionArgs({ isRoot: false, mode })).toEqual([
         '--permission-mode',
         mode,
+        '--allowed-tools',
+        'mcp__lobe_cc__ask_user_question',
         '--permission-prompt-tool',
         'stdio',
         '--allow-dangerously-skip-permissions',
@@ -29,11 +31,14 @@ describe('buildClaudeCodePermissionArgs', () => {
     },
   );
 
-  it('falls back to plain acceptEdits for bypass as root, pre-approving nothing', () => {
-    // An allow rule would outlive a later switch to a stricter mode.
+  it('falls back to plain acceptEdits for bypass as root, pre-approving only the question tool', () => {
+    // An allow rule would outlive a later switch to a stricter mode, so only
+    // the question tool, which asks the user anyway, is pre-approved.
     expect(buildClaudeCodePermissionArgs({ isRoot: true, mode: 'bypassPermissions' })).toEqual([
       '--permission-mode',
       'acceptEdits',
+      '--allowed-tools',
+      'mcp__lobe_cc__ask_user_question',
       '--permission-prompt-tool',
       'stdio',
     ]);
@@ -43,6 +48,8 @@ describe('buildClaudeCodePermissionArgs', () => {
     expect(buildClaudeCodePermissionArgs({ isRoot: true, mode: 'plan' })).toEqual([
       '--permission-mode',
       'plan',
+      '--allowed-tools',
+      'mcp__lobe_cc__ask_user_question',
       '--permission-prompt-tool',
       'stdio',
     ]);

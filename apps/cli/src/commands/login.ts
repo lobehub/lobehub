@@ -11,7 +11,7 @@ import { readCliApiKeyEnv } from '../constants/auth';
 import { CLI_PRODUCT_NAME } from '../constants/identity';
 import { OFFICIAL_SERVER_URL } from '../constants/urls';
 import { registerDevice, resolveDeviceIdentity } from '../device/register';
-import { loadSettings, normalizeUrl, saveSettings, settingsForLogin } from '../settings';
+import { loadSettings, normalizeServerUrl, saveSettings, settingsForLogin } from '../settings';
 import { log } from '../utils/logger';
 
 const CLIENT_ID = 'lobehub-cli';
@@ -69,7 +69,7 @@ export function registerLoginCommand(program: Command) {
       `Log in without a browser using a one-time pairing code generated in ${CLI_PRODUCT_NAME}`,
     )
     .action(async (options: LoginOptions) => {
-      const serverUrl = normalizeUrl(options.server) || OFFICIAL_SERVER_URL;
+      const serverUrl = normalizeServerUrl(options.server) || OFFICIAL_SERVER_URL;
 
       log.info('Starting login...');
 

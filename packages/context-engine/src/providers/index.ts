@@ -69,6 +69,7 @@ export {
   skillsFromSnapshot,
   takeSkillIndexSnapshot,
 } from './SkillIndexSnapshot';
+export { SourceDeviceInjector } from './SourceDeviceInjector';
 export { SystemDateProvider } from './SystemDateProvider';
 export { SystemRoleInjector } from './SystemRoleInjector';
 export { TaskManagerContextInjector } from './TaskManagerContextInjector';
@@ -170,6 +171,7 @@ export type {
   SkillIndexRow,
   SkillIndexSnapshot,
 } from './SkillIndexSnapshot';
+export type { SourceDeviceInjectorConfig } from './SourceDeviceInjector';
 export type { SystemDateProviderConfig } from './SystemDateProvider';
 export type { SystemRoleInjectorConfig } from './SystemRoleInjector';
 export type { TaskManagerContextInjectorConfig } from './TaskManagerContextInjector';

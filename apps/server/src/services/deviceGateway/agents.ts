@@ -191,6 +191,8 @@ export async function dispatchAgentRun(
     /** Redeemed by a managed device for the run's credentials; see the request message. */
     credentialTicket?: string;
     cwd?: string;
+    /** See `AgentRunRequestMessage.denyToolPermissions`. */
+    denyToolPermissions?: boolean;
     deviceId?: string;
     /** Image attachments forwarded to the device as fetchable (signed) URLs. */
     imageList?: Array<{ id?: string; url: string }>;

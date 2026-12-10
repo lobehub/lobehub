@@ -5,6 +5,7 @@ export interface WhatsNewDecision {
 
 interface WhatsNewInput {
   hasConversation: boolean;
+  includeNewUsers?: Record<string, boolean>;
   ready: boolean;
   relevant: Record<string, boolean>;
   seen: string[];
@@ -14,6 +15,7 @@ const NONE: WhatsNewDecision = { markSeen: [], show: [] };
 
 export const decideWhatsNew = ({
   hasConversation,
+  includeNewUsers,
   ready,
   relevant,
   seen,
@@ -23,11 +25,22 @@ export const decideWhatsNew = ({
   const unseen = Object.keys(relevant).filter((slug) => !seen.includes(slug));
   if (unseen.length === 0) return NONE;
 
-  // A newcomer never knew the old behavior, so every pending item is acknowledged silently.
-  if (!hasConversation) return { markSeen: unseen, show: [] };
+  const markSeen: string[] = [];
+  const show: string[] = [];
 
-  return {
-    markSeen: unseen.filter((slug) => !relevant[slug]),
-    show: unseen.filter((slug) => relevant[slug]),
-  };
+  for (const slug of unseen) {
+    // A newcomer never knew the old behavior, so returning-only items are acknowledged silently.
+    if (!hasConversation && !includeNewUsers?.[slug]) {
+      markSeen.push(slug);
+      continue;
+    }
+
+    if (relevant[slug]) {
+      show.push(slug);
+    } else {
+      markSeen.push(slug);
+    }
+  }
+
+  return { markSeen, show };
 };

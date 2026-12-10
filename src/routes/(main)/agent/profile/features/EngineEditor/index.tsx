@@ -17,6 +17,9 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
+import HeteroDefaultSelection, {
+  useHasHeteroDefaultSelection,
+} from '@/features/HeterogeneousAgent/DefaultSelection';
 import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
@@ -30,7 +33,7 @@ import { WorkspaceAgentModelPolicy } from '../ProfileEditor/WorkspaceAgentModelP
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
   const form = useForm();
-  const { allowed: canEdit } = usePermission('edit_own_content');
+  const { allowed: canEdit, reason: editDeniedReason } = usePermission('edit_own_content');
   const agentId = useAgentStore((s) => s.activeAgentId || '');
   const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
   const { isShared } = useAgentShareSupported(agentId);
@@ -73,6 +76,38 @@ const EngineEditor = memo(() => {
       </Flexbox>
       <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
     </Flexbox>
+  );
+
+  const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
+  // Same Form shape as the built-in model rows below, so both drivers read alike.
+  const heteroDefaultsForm = (
+    <Form
+      collapsible={false}
+      form={form}
+      itemsType={'group'}
+      variant={'filled'}
+      items={[
+        {
+          children: [
+            {
+              children: (
+                <HeteroDefaultSelection
+                  agentId={agentId}
+                  canEdit={canEdit}
+                  readOnlyReason={editDeniedReason}
+                />
+              ),
+              desc: t('settingAgent.heteroDefaults.desc'),
+              label: t('settingAgent.heteroDefaults.title'),
+              layout: 'horizontal' as const,
+              minWidth: undefined,
+            },
+          ],
+          title: configTitle,
+        } satisfies FormGroupItem,
+      ]}
+      {...FORM_STYLE}
+    />
   );
 
   const configHeading = (
@@ -163,7 +198,11 @@ const EngineEditor = memo(() => {
         <Text type={'secondary'}>{t('settingAgent.engine.desc')}</Text>
       </Flexbox>
       {driverForm}
-      {isHeterogeneous ? null : isWorkspaceAgent ? (
+      {isHeterogeneous ? (
+        hasHeteroDefaults ? (
+          heteroDefaultsForm
+        ) : null
+      ) : isWorkspaceAgent ? (
         <>
           {configHeading}
           <Flexbox horizontal gap={8} wrap={'wrap'}>

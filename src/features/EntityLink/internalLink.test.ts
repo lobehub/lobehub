@@ -199,6 +199,28 @@ describe('parseInternalLink', () => {
     });
   });
 
+  it('parses the standalone /artboards/:id links the CLI prints', () => {
+    expect(parseInternalLink('https://app.lobehub.com/artboards/art_1')).toEqual({
+      artboardId: 'art_1',
+      pathname: '/artboards/art_1',
+      type: 'artboard',
+    });
+    expect(
+      parseInternalLink(
+        'https://app.lobehub.com/lobehub/artboards/art_2',
+        'https://app.lobehub.com',
+        ['lobehub'],
+        'lobehub',
+      ),
+    ).toEqual({ artboardId: 'art_2', pathname: '/artboards/art_2', type: 'artboard' });
+    expect(parseInternalLink('/lobe-team/artboards/art_3', undefined, ['lobe-team'])).toEqual({
+      artboardId: 'art_3',
+      pathname: '/lobe-team/artboards/art_3',
+      type: 'artboard',
+      workspaceSlug: 'lobe-team',
+    });
+  });
+
   it('keeps other resource pages as SPA routes', () => {
     expect(parseInternalLink('/resource/artboards')).toEqual({
       pathname: '/resource/artboards',

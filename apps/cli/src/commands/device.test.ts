@@ -1,9 +1,11 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as SessionDevice from '../device/sessionDevice';
 import type * as FormatUtils from '../utils/format';
 import { log } from '../utils/logger';
 import { deviceOwner, registerDeviceCommand } from './device';
+import type * as RemoteExec from './remoteExec';
 
 const { mockTrpcClient } = vi.hoisted(() => ({
   mockTrpcClient: {
@@ -26,7 +28,31 @@ const { mockConfirm } = vi.hoisted(() => ({
   mockConfirm: vi.fn(),
 }));
 
+const { mockExecuteRemote, mockSessionStore } = vi.hoisted(() => ({
+  mockExecuteRemote: vi.fn(),
+  mockSessionStore: { current: undefined as string | undefined },
+}));
+
 vi.mock('../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
+vi.mock('./remoteExec', async (importOriginal) => {
+  const actual = await importOriginal<typeof RemoteExec>();
+  return { ...actual, executeRemoteDeviceCommand: mockExecuteRemote };
+});
+vi.mock('../device/sessionDevice', async (importOriginal) => {
+  const actual = await importOriginal<typeof SessionDevice>();
+  return {
+    ...actual,
+    clearSessionDevice: vi.fn(() => {
+      mockSessionStore.current = undefined;
+    }),
+    readSessionDevice: vi.fn(() =>
+      mockSessionStore.current ? { deviceId: mockSessionStore.current, updatedAt: '' } : undefined,
+    ),
+    writeSessionDevice: vi.fn((id: string) => {
+      mockSessionStore.current = id;
+    }),
+  };
+});
 vi.mock('../utils/format', async (importOriginal) => {
   const actual = await importOriginal<typeof FormatUtils>();
   return { ...actual, confirm: mockConfirm };
@@ -135,6 +161,68 @@ describe('device command', () => {
       expect(output).toContain('OWNER');
       expect(output).toMatch(/p1.*my-mbp.*personal.*you/);
       expect(output).toMatch(/ws1.*tj-m5.*workspace.*member: TJ/);
+    });
+  });
+
+  describe('exec', () => {
+    beforeEach(() => {
+      mockExecuteRemote.mockReset();
+      mockSessionStore.current = undefined;
+    });
+
+    it('runs on the named device and remembers it once the device answers', async () => {
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'exec', 'dev-1', '--', 'ls', '-la']);
+
+      const call = mockExecuteRemote.mock.calls[0]![0];
+      expect(call).toMatchObject({ argv: ['ls', '-la'], deviceId: 'dev-1' });
+      expect(mockSessionStore.current).toBeUndefined();
+      call.onConnected();
+      expect(mockSessionStore.current).toBe('dev-1');
+    });
+
+    it('uses the remembered device when the command starts at `--`', async () => {
+      mockSessionStore.current = 'dev-9';
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'device',
+        'exec',
+        '--cwd',
+        '/srv',
+        '--',
+        'git',
+        'status',
+      ]);
+
+      expect(mockExecuteRemote).toHaveBeenCalledWith(
+        expect.objectContaining({
+          argv: ['git', 'status'],
+          cwd: '/srv',
+          deviceId: 'dev-9',
+          onConnected: undefined,
+        }),
+      );
+    });
+
+    it('refuses to guess when no device is remembered', async () => {
+      const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'exec', '--', 'ls']);
+
+      expect(mockExecuteRemote).not.toHaveBeenCalled();
+      expect(exitSpy).toHaveBeenCalledWith(2);
+      expect(errorSpy.mock.calls[0]![0]).toContain('lh device use');
+      errorSpy.mockRestore();
+    });
+
+    it('sets, shows and clears the device with `use`', async () => {
+      await createProgram().parseAsync(['node', 'test', 'device', 'use', 'dev-3', '--json']);
+      expect(JSON.parse(consoleSpy.mock.calls.at(-1)![0])).toEqual({ deviceId: 'dev-3' });
+
+      await createProgram().parseAsync(['node', 'test', 'device', 'use', '--clear', '--json']);
+      expect(mockSessionStore.current).toBeUndefined();
     });
   });
 

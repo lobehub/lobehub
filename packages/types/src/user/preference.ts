@@ -358,6 +358,13 @@ export interface UserPreference {
    */
   disableInputMarkdownRender?: boolean;
   /**
+   * Keys of the cards this user closed for good (a delivered Coding Plan's sidebar card, say),
+   * shared by every client of the account. Written only through
+   * `UserModel.addDismissedCards`; deliberately absent from {@link UserPreferenceSchema} for the
+   * same reason as `islandDismissals`.
+   */
+  dismissedCards?: string[];
+  /**
    * Models starred in the model switch panel, newest first. One list per account, shared by the
    * personal space and every workspace: starring is the user's habit, and the panel lists only the
    * favorites the current space can use. Written only through `user.setFavoriteModel`;

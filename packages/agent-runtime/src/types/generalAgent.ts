@@ -6,7 +6,11 @@ import {
   type RuntimeAdditionalContextFragment,
 } from '@lobechat/types';
 
-import type { CompressionBudget } from './instruction';
+import type {
+  CompressionBudget,
+  CompressionCacheSignal,
+  CompressionPrefixSource,
+} from './instruction';
 import type { AgentState } from './state';
 
 export interface GeneralAgentCallLLMInstructionPayload {
@@ -109,6 +113,12 @@ export interface GeneralAgentConfig {
   compressionConfig?: {
     /** Whether context compression is enabled (default: true) */
     enabled?: boolean;
+    /**
+     * Raw tokens of the most recent history kept verbatim after a compression
+     * instead of being summarized (default 8k, capped at 15% of the
+     * compression threshold). 0 keeps only the latest user message.
+     */
+    keepRecentTokens?: number;
     /** Model's max context window token count (default: 128k) */
     maxWindowToken?: number;
     /** Explicit threshold after a compression summary exists; default 0.65 reserves prompt headroom. */
@@ -139,9 +149,19 @@ export interface GeneralAgentConfig {
  * assembled context-engine payload exceeds the compression threshold.
  */
 export interface GeneralAgentCompressionRequiredPayload {
+  /** Prompt-cache warmth when the compression was triggered; picks the summarization path. */
+  cache?: CompressionCacheSignal;
+  /**
+   * Set for an early compression on a cold prompt cache (`shouldCompressOnColdCache`).
+   * It is optional, so only the cheaper model summarizes: on failure the request
+   * goes out uncompressed instead of paying the run model to summarize.
+   */
+  cheapModelOnly?: boolean;
   currentTokenCount: number;
   existingSummary?: string;
   messages: any[];
+  /** The interrupted request, present only while the cache is warm. */
+  prefix?: CompressionPrefixSource;
 }
 
 /**

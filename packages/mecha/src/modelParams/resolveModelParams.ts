@@ -80,6 +80,10 @@ export const resolveModelExtendParamList = async (
   );
 
   let modelExtendParams = userModelRow?.extendParams ?? undefined;
+  // The levels follow the provider that serves the request: a provider card without its own
+  // list keeps the defaults rather than inheriting a level another provider's upstream serves.
+  // A user row declaring the control still takes its provider card's list (same upstream).
+  let modelImageResolutions = modelCard?.imageResolutions ?? undefined;
   if (modelExtendParams === undefined) {
     modelExtendParams = modelCard?.extendParams ?? undefined;
     // A row or card that declares only an effort control has declared its controls: inheriting
@@ -90,6 +94,7 @@ export const resolveModelExtendParamList = async (
       !modelCard?.reasoningEffort
     ) {
       modelExtendParams = canonicalModelCard?.extendParams ?? undefined;
+      modelImageResolutions = canonicalModelCard?.imageResolutions ?? undefined;
     }
   }
 
@@ -107,6 +112,7 @@ export const resolveModelExtendParamList = async (
     modelExtendParams,
     modelHasReasoningControls:
       !!modelReasoningEffort || (modelExtendParams ?? []).includes('reasoningMode'),
+    modelImageResolutions,
     modelReasoningEffort,
     userModelRow,
   };
@@ -266,6 +272,7 @@ export const resolveModelParams = async (
     modelCard,
     modelExtendParams,
     modelHasReasoningControls,
+    modelImageResolutions,
     modelReasoningEffort,
     userModelRow,
   } = extendParamList;
@@ -347,6 +354,7 @@ export const resolveModelParams = async (
     ? applyModelExtendParams({
         chatConfig: effectiveChatConfig,
         extendParams: modelExtendParams as ExtendParamsType[] | undefined,
+        imageResolutions: modelImageResolutions,
         model,
         reasoningEffort: modelReasoningEffort,
       })

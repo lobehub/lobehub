@@ -206,13 +206,16 @@ export interface ExecRelayServerLogger {
  * Handles an incoming `exec_session_open` control frame from the device
  * gateway by opening a dedicated binary WebSocket to the per-session
  * `ExecRelayDO` and serving one RBEP session on it.
+ *
+ * Resolves once the relay socket closes, so a process that serves just this one
+ * session (`lh device exec-serve`, spawned by the desktop app) knows when to exit.
  */
 export function handleExecSessionOpen(
   gatewayUrl: string,
   msg: ExecSessionOpenMessage,
   logger: ExecRelayServerLogger,
   roots: string[] = [os.homedir()],
-) {
+): Promise<void> {
   const expectedToken = Buffer.from(msg.sessionToken, 'hex');
   const url = toWebSocketRelayUrl(gatewayUrl, msg.relayPath, 'device');
 
@@ -247,6 +250,10 @@ export function handleExecSessionOpen(
     () => session,
     (err) => logger.error(`Exec relay error (session=${msg.sessionId}): ${err.message}`),
   );
+
+  return new Promise<void>((resolve) => {
+    ws.once('close', () => resolve());
+  });
 }
 
 export interface OpenExecRelayOptions {
@@ -300,6 +307,8 @@ export interface RemoteDeviceExecOptions extends OpenExecRelayOptions {
   argv: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** Called once the device has answered the handshake, before the command starts. */
+  onConnected?: () => void;
   tty?: boolean;
 }
 
@@ -335,6 +344,8 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
     client.close(StatusCode.UNAVAILABLE, (err as Error).message);
     throw err;
   }
+
+  options.onConnected?.();
 
   let exitCode = 1;
 

@@ -93,6 +93,8 @@ export interface ToolReadsContext {
    * its credentials decrypted or its provider called. `undefined` = no gate.
    */
   shareGrantedExtensionIds?: Set<string>;
+  /** The device the user sent this turn from (`metadata.sourceDevice.id`). */
+  sourceDeviceId?: string;
   topicId: string;
 }
 
@@ -445,12 +447,16 @@ const readDevicePool = async (
     //   it, an agent whose stored target is `local` but which has no
     //   override is told the user's online desktop is offline. A `fixed`
     //   selection policy ignores it, as the resolver does.
+    // - `sourceDeviceId`: the machine the user sent from, which an `auto`
+    //   run routes to; only for `auto`, where the plan reads it.
     const isFixedSelection = agentConfig.agencyConfig?.executionTargetSelectionPolicy === 'fixed';
+    const isAutoTarget = agentConfig.agencyConfig?.executionTarget === 'auto';
     const personalCandidateIds = [
       ...new Set(
         [
           agentConfig.agencyConfig?.boundDeviceId,
           isFixedSelection ? undefined : requestedDeviceId,
+          isAutoTarget ? ctx.sourceDeviceId : undefined,
         ].filter((id): id is string => !!id && !devices.some((d) => d.deviceId === id)),
       ),
     ];

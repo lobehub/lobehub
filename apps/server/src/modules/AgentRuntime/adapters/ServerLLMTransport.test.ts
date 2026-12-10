@@ -866,3 +866,95 @@ describe('ServerLLMTransport.runAttempt · step output cap', () => {
     expect(payload.max_tokens).toBe(100_000);
   });
 });
+
+describe('ServerLLMTransport.streamWithContext · warm-prefix compression', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('sends the attempt request unchanged with only the summary instruction appended', async () => {
+    const chat = vi.fn().mockImplementation(async () => new Response(''));
+    vi.mocked(initModelRuntimeFromDB).mockImplementation(async () => new ModelRuntime({ chat }));
+    const ctx = {
+      operationId: 'op-1',
+      serverDB: {},
+      stepIndex: 0,
+      streamManager: {
+        publishStreamChunk: vi.fn().mockResolvedValue('chunk-id'),
+        publishStreamEvent: vi.fn().mockResolvedValue('event-id'),
+      },
+      toolExecutionService: {},
+      topicId: 'topic-1',
+      userId: 'user-1',
+    } as unknown as RuntimeExecutorContext;
+    const tool = { function: { name: 'readFile', parameters: {} }, type: 'function' };
+    const context = {
+      messages: [
+        { content: 'You are helpful', role: 'system' },
+        { content: 'Question', role: 'user' },
+      ],
+      modelParameters: {
+        max_tokens: undefined,
+        thinking: { budget_tokens: 2048, type: 'enabled' },
+      },
+      preserveThinking: true,
+      replayAssistantReasoning: false,
+      resolvedTools: {
+        enabledToolIds: ['readFile'],
+        executorMap: {},
+        manifestMap: {},
+        promptManifestMap: {},
+        sourceMap: {},
+        tools: [tool],
+      },
+    };
+    const state = {
+      modelRuntimeConfig: {
+        model: 'claude-opus-5-5',
+        modelFacts: {
+          cards: [{ id: 'claude-opus-5-5', maxOutput: 128_000, providerId: 'lobehub' }],
+          model: 'claude-opus-5-5',
+          provider: 'lobehub',
+        },
+        provider: 'lobehub',
+      },
+      toolChoice: 'auto',
+    };
+    const transport = new ServerLLMTransport(ctx);
+
+    await transport.runAttempt({
+      assistantMessageId: 'msg-1',
+      attempt: 1,
+      context,
+      events: [],
+      maxAttempts: 6,
+      model: 'claude-opus-5-5',
+      provider: 'lobehub',
+      state,
+    } as unknown as LLMAttemptInput);
+    await transport.streamWithContext({
+      appendMessages: [{ content: 'Summarize the conversation above', role: 'user' }],
+      context: context as any,
+      model: 'claude-opus-5-5',
+      provider: 'lobehub',
+      state: state as any,
+    });
+
+    const [[attemptPayload], [warmPayload, warmOptions]] = chat.mock.calls;
+    const { messages: attemptMessages, stream: _attemptStream, ...attemptRest } = attemptPayload;
+    const { messages: warmMessages, stream: warmStream, ...warmRest } = warmPayload;
+
+    // Tools, tool choice, thinking, output cap: every cache-key input matches the run.
+    expect(warmRest).toEqual(attemptRest);
+    expect(attemptRest).toMatchObject({ max_tokens: 64_000, tool_choice: 'auto', tools: [tool] });
+    expect(warmMessages).toEqual([
+      ...attemptMessages,
+      { content: 'Summarize the conversation above', role: 'user' },
+    ]);
+    expect(warmStream).toBe(true);
+    expect(warmOptions.metadata).toMatchObject({
+      topicId: 'topic-1',
+      trigger: RequestTrigger.ContextCompression,
+    });
+  });
+});

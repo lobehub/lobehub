@@ -18,9 +18,17 @@ import type {
   GeneralAgentCompressionRequiredPayload,
   InstructionExecutor,
 } from '../types';
+import { shouldCompressOnColdCache } from '../utils/coldCacheCompression';
+import {
+  resolveCompressionCacheSignal,
+  resolveLatestRequestGapMs,
+} from '../utils/compressionCache';
 import { withLlmAttemptCount } from '../utils/llmCalls';
 import { getLLMRetryDelayMs, shouldRetryLLM } from '../utils/runtimeRetry';
-import { shouldCompressAfterContextBuild } from '../utils/tokenCounter';
+import {
+  getCompressibleTokensBeyondTail,
+  shouldCompressAfterContextBuild,
+} from '../utils/tokenCounter';
 import { finalizeCallLlmTurn, persistInterruptedCallLlmResult } from './callLlmFinalizer';
 
 const CONVERSATION_PARENT_MISSING_ERROR_TYPE = 'ConversationParentMissing';
@@ -431,27 +439,65 @@ export const callLlm =
     // system/memory/document injections, tool resolution, and CE trimming) before
     // emitting `stream_start` or committing context replay.
     if (llmPayload.compressionBudget && context.contextAccounting) {
-      const compressionCheck = shouldCompressAfterContextBuild({
+      const checkInput = {
         contextAccounting: context.contextAccounting,
         messages: llmPayload.messages,
         options: llmPayload.compressionBudget,
         previewFileIds: llmPayload.attachmentPreviewFileIds,
+      };
+      const compressionCheck = shouldCompressAfterContextBuild(checkInput);
+      const cache = resolveCompressionCacheSignal({
+        messages: llmPayload.messages,
+        model,
+        pendingAssistantId: assistantMessage.id,
+        provider,
       });
+      // Below the threshold, an expired cache makes this request resend its whole
+      // history at full price; for a long, expensive conversation compress first.
+      const compressOnColdCache =
+        !compressionCheck.needsCompression &&
+        (await shouldCompressOnColdCache({
+          cache,
+          compressibleTokens: () => getCompressibleTokensBeyondTail(checkInput),
+          compressionModel: state.modelRuntimeConfig?.compressionModel,
+          compressionTransport: transports.compression,
+          latestRequestGapMs: resolveLatestRequestGapMs({
+            messages: llmPayload.messages,
+            pendingAssistantId: assistantMessage.id,
+          }),
+          mainModel: { model, provider },
+          threshold: compressionCheck.threshold,
+          thresholdOptions: llmPayload.compressionBudget,
+        }));
 
-      if (compressionCheck.needsCompression) {
+      if (compressionCheck.needsCompression || compressOnColdCache) {
         const newState = structuredClone(state);
         // Retain the created/seeded assistant placeholder so the post-compression
         // `call_llm` turn reuses it instead of orphaning an empty row.
         newState.pendingAssistantMessageId = assistantMessage.id;
+        // A warm compression rebuilds this exact request and summarizes on top of
+        // it, so it needs the payload. A cold one never does — skip carrying the
+        // tool list through the serialized step context.
+        const { messages: _messages, ...prefixPayload } = llmPayload;
 
         return {
           events: [],
           newState,
           nextContext: {
             payload: {
+              cache,
+              ...(compressOnColdCache && { cheapModelOnly: true }),
               currentTokenCount: compressionCheck.currentTokenCount,
               existingSummary: llmPayload.compressionBudget.existingSummary,
               messages: llmPayload.messages,
+              ...(cache.warm && {
+                prefix: {
+                  assistantMessageId: assistantMessage.id,
+                  model,
+                  payload: prefixPayload,
+                  provider,
+                },
+              }),
             } satisfies GeneralAgentCompressionRequiredPayload,
             phase: 'compression_required',
             session: {

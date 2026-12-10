@@ -8,9 +8,12 @@ import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { getAiInfraStoreState } from '@/store/aiInfra';
 import { aiModelSelectors } from '@/store/aiInfra/slices/aiModel/selectors';
+import { getHeteroMemberPin } from '@/store/chat/heteroMemberPin';
 import { pendingHeteroPermissionModeMetadata } from '@/store/chat/heteroPermissionMode';
 import { pendingHeteroPlanModeMetadata } from '@/store/chat/heteroPlanMode';
 import type { ChatStore } from '@/store/chat/store';
+
+import { getCallerHeterogeneousProvider } from './callerHeterogeneousProvider';
 
 /**
  * Snapshot the given agent's current model/provider so a newly created topic
@@ -29,9 +32,9 @@ export const snapshotAgentModel = (
 
   // Heterogeneous topics snapshot the selector value that will be passed to the
   // CLI (including `default`) or the bound API model. This keeps a topic stable
-  // when the Agent default changes later.
-  const heterogeneousProvider =
-    agentByIdSelectors.getAgencyConfigById(agentId)(agentState)?.heterogeneousProvider;
+  // when the Agent default changes later. A Workspace member's own model choice
+  // is part of that value (see `getCallerHeterogeneousProvider`).
+  const heterogeneousProvider = getCallerHeterogeneousProvider(agentId);
   if (heterogeneousProvider) {
     return (
       resolveHeterogeneousProviderTopicModel(heterogeneousProvider) ??
@@ -108,8 +111,12 @@ export const snapshotAgentReasoning = async (
   const heterogeneousProvider =
     agentByIdSelectors.getAgencyConfigById(agentId)(getAgentStoreState())?.heterogeneousProvider;
   if (heterogeneousProvider) {
+    const memberPin = getHeteroMemberPin(agentId);
     const snapshot = {
       ...resolveHeterogeneousTopicRuntimeSnapshot(heterogeneousProvider),
+      // A Workspace member's own effort / speed replaces the shared default.
+      ...(memberPin?.effort === undefined ? {} : { heteroEffort: memberPin.effort }),
+      ...(memberPin?.speed === undefined ? {} : { heteroSpeed: memberPin.speed }),
       // The Claude Code permission mode / Codex Plan switch the new-topic composer showed.
       ...pendingHeteroPermissionModeMetadata(agentId, heterogeneousProvider.type),
       ...pendingHeteroPlanModeMetadata(agentId, heterogeneousProvider.type),

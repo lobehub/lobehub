@@ -28,8 +28,6 @@
   "features.imessage.title": "iMessage Kanalı",
   "features.inAppBrowser.desc": "Konuşma yan panelinde Tarayıcı sekmesini göster: arama sonuçlarını yerinde açan ve ajanların görünür bir şekilde gezinmesine olanak tanıyan gömülü bir tarayıcı.",
   "features.inAppBrowser.title": "Uygulama İçi Tarayıcı",
-  "features.messageTextSelectionActions.desc": "Sohbet mesajlarında metin seçerken hızlı bir eylem göster, böylece seçilen metin bir sonraki konuşma bağlamına eklenebilir.",
-  "features.messageTextSelectionActions.title": "Mesaj Metni Seçim Eylemleri",
   "features.oauthApps.desc": "Kişisel ve çalışma alanı ayarlarında OAuth uygulama yönetimini göster. Bu özellik varsayılan olarak gizlidir.",
   "features.oauthApps.title": "OAuth Uygulamaları",
   "features.pageCollab.desc": "Çalışma alanı sayfalarını gerçek zamanlı olarak birlikte düzenleyin ve sayfada başka kimlerin olduğunu görün. Kapalı olduğunda sayfalar normal şekilde kaydedilir ve yenileme sonrasında ekip arkadaşlarınızın değişikliklerini gösterir.",

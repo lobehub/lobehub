@@ -58,7 +58,7 @@ vi.mock('model-bank', async (importOriginal) => {
         releasedAt: '2024-02-01T00:00:00Z',
       },
       {
-        id: 'lobehub-onboarding-v1',
+        id: 'hidden-chat-model',
         displayName: 'LobeHub Onboarding',
         description: 'Runtime-only onboarding alias model',
         providerId: 'lobehub',
@@ -751,7 +751,7 @@ describe('DiscoverService', () => {
 
       it('should not expose hidden runtime-only model details', async () => {
         const result = await service.getModelDetail({
-          identifier: 'lobehub-onboarding-v1',
+          identifier: 'hidden-chat-model',
         });
 
         expect(result).toBeUndefined();

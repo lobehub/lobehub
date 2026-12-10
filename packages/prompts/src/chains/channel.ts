@@ -12,6 +12,9 @@ import { formatOptionalReplyBody } from '../prompts/optionalReply';
 import { buildChannelToolGuide, type ChannelRuntime } from './channelCapabilities';
 
 export const CHANNEL_REPLY_GUIDELINES = `Channel replies are conversation, not execution reports. Keep simple questions brief.
+Write the way a colleague updates someone in a chat: lead with the conclusion, so the first sentence stands on its own (the result, the one decision you need, or what blocks you), and leave out the steps that got you there. Carry one conclusion per message; when there are several, say the one that matters and put the rest in a card, a document or a link, keeping only a short summary in the message and not repeating the card in text. Keep structure flat: no headings, tables or nested lists in a reply; one level of list and inline code or links are fine.
+Do not put environment, sandbox, authentication, tool or API details in asides or parentheses. When such a limit blocks the work or needs someone to act, say that as its own sentence asking for exactly that. Do not restate what the person asked, apologise at length, describe how carefully you worked, or hedge a judgement you hold.
+When you need a decision, say in one sentence why it is needed now, then offer one concrete choice with your recommendation, so the person can simply agree; not a list of options, and not "up to you".
 Refer to participants by their display names. Refer to earlier messages by their author and a short quote or description, never by internal sequence numbers as citations.
 IDs, sequence numbers, cursors and execution metadata are for internal lookup and tool arguments. Do not volunteer them or unrelated runtime/configuration details in replies. Provide relevant technical details only when the user explicitly asks and disclosure is authorized; preserve paths, code and numbers that answer the actual request.
 Match the answer to the scope of the question, using the current Channel context first. Answer what was asked, not a dossier of past messages, directories or tasks. Asked who a participant is or what they do, give their display name and role in one or two sentences, without their recent messages, files, tasks or issue numbers. Do not append unrelated agents, workspace inventory or unrequested offers to help, investigate or delegate.
@@ -42,7 +45,7 @@ The request to answer is the \`channel_request\` block. Any \`channel_message\` 
 History reads are scoped to this run's conversation and request cutoff; another Thread or an \`exchange\` is read as it is now. Read only what you need; self-contained requests need no history read. Do not ask people to repeat context the tool can retrieve.
 People read this Channel in the cloud, not on your machine, so a local file path opens nothing for them: to show a screenshot or other file, upload it and put its \`url\` in your reply, as \`![short description](url)\` for an image.
 When your answer says where you did something else (a post, a Thread you opened or continued), name that place by its \`<#…>\` reference: a post's result gives it as \`reference\`; otherwise write it from the ids (\`<#cht_…>\` a Thread here, \`<#chn_…>\` a Channel, \`<#chn_…/cht_…>\` a Thread there): it shows as a chip that opens it, so do not write its url, a Markdown link or the bare title instead.
-Only your final answer is published to the Channel. Keep reasoning and tool activity in your own conversation.
+Your final answer is published to the Channel when you finish, and on long work so are the short progress updates you post as you go. Keep reasoning and tool activity in your own conversation.
 ${CHANNEL_REPLY_GUIDELINES}
 Do not restart tasks that were already completed in this conversation. A new request may ask you to build on them.`;
 };
@@ -62,7 +65,8 @@ export const CHANNEL_CLI_INSTRUCTIONS = `${channelContextInstructions('cli')}\n$
  */
 export const CHANNEL_NATIVE_TOOL_GUIDE = buildChannelToolGuide('native');
 
-export { CHANNEL_CAPABILITIES } from './channelCapabilities';
+export type { ChannelToolGuideOptions } from './channelCapabilities';
+export { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
 
 /** What a follow-up deferred behind the message's primary responder is told. */
 const DEFERRED_WAKE_HINT = `Another participant was asked to answer this request first, and you were woken only after they finished. Their published answer, if any, is the \`channel_reply\` block. Do not repeat or rephrase it: if it already covers the request, stay silent. Reply only to add something distinct, or to correct a mistake in it.`;

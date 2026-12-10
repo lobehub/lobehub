@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { extractMarkdownH1Title } from '@/database/models/agentDocuments/filename';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
 import { router } from '@/libs/trpc/lambda';
@@ -298,6 +299,9 @@ export const agentSkillsRouter = router({
           latestVersion: skill.latestVersion,
           name: skill.name,
           skillMd: toSkillMarkdown(skill),
+          // The readable name the author gave SKILL.md's leading `# ` heading;
+          // `name` stays the slug the agent calls the skill by.
+          title: extractMarkdownH1Title(skill.content ?? '').title ?? null,
           updatedAt: skill.updatedAt,
           versions: (skill.versions ?? []).map((version) => ({
             createdAt: version.createdAt,

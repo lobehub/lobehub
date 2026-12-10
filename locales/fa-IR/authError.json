@@ -4,6 +4,7 @@
   "actions.retry": "ورود مجدد",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "این حساب قبلاً به کاربر دیگری متصل شده است",
   "codes.ACCOUNT_NOT_FOUND": "حساب کاربری یافت نشد",
+  "codes.BANNED_USER": "این حساب مسدود شده است. اگر فکر می‌کنید اشتباهی رخ داده است، با پشتیبانی تماس بگیرید",
   "codes.BLOCKED_DOMAIN": "ثبت‌نام با این دامنه ایمیلی پشتیبانی نمی‌شود. لطفاً از یک ارائه‌دهنده ایمیل رایج مانند Gmail یا Outlook استفاده کنید.",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "ثبت‌نام با این دامنه ایمیلی پشتیبانی نمی‌شود. لطفاً از یک ارائه‌دهنده ایمیل رایج مانند Gmail یا Outlook استفاده کنید.",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "حساب کاربری با این اطلاعات وجود ندارد",

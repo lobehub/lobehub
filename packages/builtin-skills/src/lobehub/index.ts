@@ -18,6 +18,7 @@ import botWechat from './references/bot-wechat';
 import config from './references/config';
 import connector from './references/connector';
 import dashboard from './references/dashboard';
+import device from './references/device';
 import doc from './references/doc';
 import emoji from './references/emoji';
 import eval_ from './references/eval';
@@ -62,6 +63,7 @@ export const LobeHubSkill: BuiltinSkill = {
     'references/config': config,
     'references/connector': connector,
     'references/dashboard': dashboard,
+    'references/device': device,
     'references/doc': doc,
     'references/emoji': emoji,
     'references/eval': eval_,

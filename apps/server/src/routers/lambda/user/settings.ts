@@ -1,4 +1,5 @@
 import { hasApiKeyScope, isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
+import { MAX_DISMISSED_CARD_KEY_LENGTH, MAX_DISMISSED_CARDS } from '@lobechat/const/dismissedCards';
 import { MAX_ISLAND_DISMISSALS } from '@lobechat/const/goal';
 import type { UserSettings } from '@lobechat/types';
 import {
@@ -32,6 +33,21 @@ const hasMemberSettingChange = (input: Partial<UserSettings>) =>
   MEMBER_SETTING_KEYS.some((key) => input[key] !== undefined);
 
 export const settingsRouter = router({
+  /**
+   * Record cards the user closed for good (a delivered Coding Plan's card, say), so every client
+   * of the account stops showing them; clients read them back from `preference.dismissedCards`.
+   * Append-only, so it never takes the whole preference. Returns the stored list.
+   */
+  addDismissedCards: userProcedure
+    .input(
+      z.object({
+        keys: z
+          .array(z.string().min(1).max(MAX_DISMISSED_CARD_KEY_LENGTH))
+          .min(1)
+          .max(MAX_DISMISSED_CARDS),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => ctx.userModel.addDismissedCards(input.keys)),
   /**
    * Record goal asks the user waved off the approval island. Kept server-side
    * so every client of the account stops showing them; the goal island reads

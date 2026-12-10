@@ -164,10 +164,23 @@ describe('agentSkills.getAgentOwned', () => {
     );
     expect(result.skillMd).toContain('name: weekly-report');
     expect(result.skillMd).toContain('Run the weekly report.');
+    expect(result.title).toBeNull();
     expect(result.files).toEqual([{ content: 'print(1)', path: 'scripts/run.py' }]);
     expect(result.versions).toEqual([
       { createdAt, id: 'v3', note: 'Tighten steps', origin: { kind: 'agent' }, version: 3 },
     ]);
+  });
+
+  it('takes the title from the leading heading of SKILL.md', async () => {
+    mocks.getAgentSkill.mockResolvedValue({
+      ...ownedSkill,
+      content: '\n# 周报生成\n\nRun the weekly report.',
+    });
+
+    const result = await caller().getAgentOwned({ agentId: 'agent-1', id: 'skill-1' });
+
+    expect(result.title).toBe('周报生成');
+    expect(result.name).toBe('weekly-report');
   });
 
   it('maps an unknown skill to NOT_FOUND', async () => {

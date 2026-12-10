@@ -54,6 +54,7 @@
       "updatedAt": 1704067201000,
       "children": [
         {
+          "createdAt": 1704067201000,
           "id": "msg-supervisor-1",
           "content": "",
           "tools": [
@@ -67,6 +68,7 @@
               "identifier": "lobe-group-management",
               "apiName": "broadcast",
               "result": {
+                "createdAt": 1704067202000,
                 "id": "msg-broadcast-tool-1",
                 "content": "Broadcasting to 3 agents..."
               },

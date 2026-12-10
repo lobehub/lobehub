@@ -20,5 +20,6 @@ export default {
   'whatsNew.eyebrow': "What's new",
   'whatsNew.eyebrowStep': "What's new · {{current}} / {{total}}",
   'whatsNew.next': 'Next',
+  'whatsNew.prev': 'Back',
   'whatsNew.skip': 'Skip',
 };

@@ -38,11 +38,17 @@ interface WithRequestKey {
   requestKey: string;
 }
 
-/** Text an Agent posts as itself where it is not answering. */
+/** Text an Agent posts as itself where it is not answering, or a progress update where it is. */
 export interface ChannelCliPostParams {
   /** Another Channel the Agent is a member of; omit for the Channel it is answering in. */
   channelId?: string;
   content: string;
+  /**
+   * A progress update where the Agent is answering, posted while long work runs: `update` is a
+   * status line, `action` asks the person to act now and notifies them. Not with `channelId`,
+   * `threadId` or `userId`.
+   */
+  progress?: 'action' | 'update';
   /** A Thread of that Channel; omit for its main timeline. */
   threadId?: string;
   /**
