@@ -244,7 +244,7 @@ export default class AuthCtr extends ControllerModule {
           return;
         }
 
-        if (result) {
+        if (result && 'code' in result) {
           logger.info('Successfully received credentials from polling');
           this.stopPolling();
 
