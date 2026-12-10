@@ -28,6 +28,15 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     `,
   ),
 
+  layerBadge: css`
+    cursor: pointer;
+
+    position: absolute;
+    z-index: 10;
+    inset-block-end: 8px;
+    inset-inline-start: 8px;
+  `,
+
   imageContainer: css`
     position: relative;
     overflow: hidden;

@@ -9,6 +9,8 @@ import type { DeletedGeneration } from '../../types/generation';
 
 interface StoredGenerationAsset {
   coverUrl?: string | null;
+  /** Layer decomposition layers; their storage keys have no `files` rows */
+  layers?: { thumbnailUrl?: string | null; url?: string | null }[] | null;
   thumbnailUrl?: string | null;
   url?: string | null;
 }
@@ -77,6 +79,10 @@ export class GenerationDeletionRepo {
       if (stored?.url) keys.add(stored.url);
       if (stored?.thumbnailUrl) keys.add(stored.thumbnailUrl);
       if (stored?.coverUrl) keys.add(stored.coverUrl);
+      for (const layer of stored?.layers ?? []) {
+        if (layer.url) keys.add(layer.url);
+        if (layer.thumbnailUrl) keys.add(layer.thumbnailUrl);
+      }
     }
 
     if (fileIds.size > 0) {

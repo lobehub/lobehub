@@ -1,4 +1,5 @@
 import { getModelParameters, getModelPricing } from '@lobechat/model-runtime';
+import { IMAGE_TASK_LAYERS } from 'model-bank/imageParameters';
 
 /**
  * Fill model-card parameter defaults into `generationParams` for parameters
@@ -104,6 +105,40 @@ export const findUnsupportedImageParams = (
         key !== 'prompt' && value !== undefined && value !== null && !(key in parametersSchema),
     )
     .map(([key]) => key);
+
+/**
+ * Why an `imageTask` request cannot run, or `undefined` when it can.
+ *
+ * The image page enforces these rules, but CLI, OpenAPI and agent-tool callers build params by
+ * hand, and a layer decomposition is slow and billed per returned layer, so reject it before
+ * anything is queued or charged:
+ * - the value must be one the model declares;
+ * - `layers` decomposes an existing image, so it needs a reference image;
+ * - `layers` returns up to 7 images per request, so one request per batch.
+ */
+export const findImageTaskViolation = (
+  params: Record<string, unknown>,
+  imageNum: number,
+  parametersSchema: Record<string, unknown>,
+): string | undefined => {
+  const imageTask = params.imageTask;
+  if (imageTask === undefined || imageTask === null) return;
+
+  const declared = (parametersSchema.imageTask as { enum?: unknown[] } | undefined)?.enum;
+  if (Array.isArray(declared) && !declared.includes(imageTask)) {
+    return `Unsupported imageTask: ${String(imageTask)}. Supported: ${declared.join(', ')}`;
+  }
+
+  if (imageTask !== IMAGE_TASK_LAYERS) return;
+
+  const imageUrls = params.imageUrls;
+  const hasReference =
+    (typeof params.imageUrl === 'string' && params.imageUrl.length > 0) ||
+    (Array.isArray(imageUrls) && imageUrls.length > 0);
+  if (!hasReference) return 'imageTask "layers" requires a reference image (imageUrls).';
+  if (imageNum !== 1)
+    return 'imageTask "layers" supports only one image per request (imageNum: 1).';
+};
 
 /**
  * A lookup-priced parameter whose value has no entry in the model's price table.

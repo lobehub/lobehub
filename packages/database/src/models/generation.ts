@@ -136,6 +136,35 @@ export class GenerationModel {
     return result as GenerationWithAsyncTask | undefined;
   }
 
+  /**
+   * Storage keys a generation owns besides its main file (thumbnail and decomposition layers),
+   * for generations whose main file is in `fileIds`.
+   *
+   * Deleting a file cascades to its generation row, and these keys have no `files` row of their
+   * own, so callers must read them before the delete or they stay in storage forever.
+   */
+  async findOwnedStorageKeysByFileIds(fileIds: string[]): Promise<string[]> {
+    if (fileIds.length === 0) return [];
+
+    const rows = await this.db
+      .select({ asset: generations.asset })
+      .from(generations)
+      .where(and(inArray(generations.fileId, fileIds), this.ownership()));
+
+    const keys = new Set<string>();
+    for (const { asset } of rows) {
+      const imageAsset = asset as ImageGenerationAsset | null;
+      if (imageAsset?.thumbnailUrl && imageAsset.thumbnailUrl !== imageAsset.url) {
+        keys.add(imageAsset.thumbnailUrl);
+      }
+      for (const layer of imageAsset?.layers ?? []) {
+        if (layer.url) keys.add(layer.url);
+        if (layer.thumbnailUrl) keys.add(layer.thumbnailUrl);
+      }
+    }
+    return [...keys];
+  }
+
   async update(id: string, value: Partial<NewGeneration>, trx?: Transaction) {
     log('Updating generation: %s with values: %O', id, {
       asyncTaskId: value.asyncTaskId,
@@ -335,12 +364,25 @@ export class GenerationModel {
         urlPromises.push(this.fileService.getFullFileUrl(videoAsset.coverUrl!));
       }
 
-      const urls = await Promise.all(urlPromises);
+      const imageAsset = asset as ImageGenerationAsset;
+      const [urls, layers] = await Promise.all([
+        Promise.all(urlPromises),
+        imageAsset.layers
+          ? Promise.all(
+              imageAsset.layers.map(async (layer) => ({
+                ...layer,
+                thumbnailUrl: await this.fileService.getFullFileUrl(layer.thumbnailUrl),
+                url: await this.fileService.getFullFileUrl(layer.url),
+              })),
+            )
+          : undefined,
+      ]);
       asset.url = urls[0];
       asset.thumbnailUrl = urls[1];
       if (hasCoverUrl) {
         videoAsset.coverUrl = urls[2];
       }
+      if (layers) imageAsset.layers = layers;
     }
 
     const previousGenerationId = (

@@ -6,6 +6,7 @@ import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { ChunkModel } from '@/database/models/chunk';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
+import { GenerationModel } from '@/database/models/generation';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { KnowledgeRepo } from '@/database/repositories/knowledge';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
@@ -32,6 +33,7 @@ export const fileProcedure = wsCompatProcedure.use(serverDatabase).use(async (op
       fileModel: new FileModel(ctx.serverDB, ctx.userId, wsId),
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
       fileUploadService: new FileUploadService(ctx.serverDB, ctx.userId, wsId),
+      generationModel: new GenerationModel(ctx.serverDB, ctx.userId, wsId),
       knowledgeBaseModel: new KnowledgeBaseModel(ctx.serverDB, ctx.userId, wsId),
       knowledgeRepo: new KnowledgeRepo(ctx.serverDB, ctx.userId, wsId),
     },

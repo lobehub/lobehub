@@ -2,7 +2,7 @@
 
 import { toast } from '@lobehub/ui';
 import dayjs from 'dayjs';
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { openGenerationShareModal, useCanShareGeneration } from '@/features/GenerationShareModal';
@@ -13,6 +13,7 @@ import { AsyncTaskStatus } from '@/types/asyncTask';
 import { inferFileExtensionFromImageUrl } from '@/utils/url';
 
 import { ErrorState } from './ErrorState';
+import { openLayersModal } from './LayersModal';
 import { LoadingState } from './LoadingState';
 import { SuccessState } from './SuccessState';
 import { type GenerationItemProps } from './types';
@@ -48,20 +49,27 @@ export const GenerationItem = memo<GenerationItemProps>(
       }
     }, [deleteGeneration, generation.id]);
 
-    const handleDownloadImage = useCallback(async () => {
-      if (!generation.asset?.url) return;
-
-      // Generate filename with prompt and timestamp
+    // File name stem from the prompt and creation time, shared by the image and its layers
+    const fileBaseName = useMemo(() => {
       const timestamp = dayjs(generation.createdAt).format('YYYY-MM-DD_HH-mm-ss');
       const baseName = prompt.slice(0, 30).trim();
       const sanitizedBaseName = baseName.replaceAll(/["%*/:<>?\\|]/g, '').replaceAll(/\s+/g, '_');
-      const safePrompt = sanitizedBaseName || 'Untitled';
+      return `${sanitizedBaseName || 'Untitled'}_${timestamp}`;
+    }, [generation.createdAt, prompt]);
+
+    const handleDownloadImage = useCallback(async () => {
+      if (!generation.asset?.url) return;
 
       const fileExtension = inferFileExtensionFromImageUrl(generation.asset.url);
-      const fileName = `${safePrompt}_${timestamp}.${fileExtension}`;
+      await downloadImage(generation.asset.url, `${fileBaseName}.${fileExtension}`);
+    }, [downloadImage, generation.asset?.url, fileBaseName]);
 
-      await downloadImage(generation.asset.url, fileName);
-    }, [downloadImage, generation.asset?.url, generation.createdAt, prompt]);
+    const layers =
+      generation.asset && 'layers' in generation.asset ? generation.asset.layers : undefined;
+    const handleOpenLayers = useCallback(() => {
+      if (!layers?.length) return;
+      openLayersModal({ fileBaseName, layers });
+    }, [fileBaseName, layers]);
 
     const handleCopySeed = useCallback(async () => {
       if (!generation.seed) return;
@@ -126,6 +134,7 @@ export const GenerationItem = memo<GenerationItemProps>(
           onCopySeed={handleCopySeed}
           onDelete={handleDeleteGeneration}
           onDownload={handleDownloadImage}
+          onOpenLayers={layers?.length ? handleOpenLayers : undefined}
           onShare={canShare ? handleShare : undefined}
         />
       );

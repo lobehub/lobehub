@@ -1,4 +1,5 @@
 import type { Pricing, RuntimeImageGenParams } from 'model-bank';
+import { IMAGE_TASK_LAYERS, MAX_IMAGE_LAYERS } from 'model-bank/imageParameters';
 
 export interface ImageSinglePriceResult {
   approximatePrice?: number;
@@ -22,14 +23,17 @@ const GIF_FRAMES_PER_IMAGE_PRICE = 7;
 export interface ImageSinglePriceParams {
   [key: string]: unknown;
   frameCount?: RuntimeImageGenParams['frameCount'];
+  imageTask?: RuntimeImageGenParams['imageTask'];
   outputFormat?: RuntimeImageGenParams['outputFormat'];
 }
 
 /**
- * How many static-image prices one generation is estimated to cost: animated GIFs scale with
- * their frame count, everything else counts as one image.
+ * How many static-image prices one generation is estimated to cost: a layer decomposition
+ * returns up to {@link MAX_IMAGE_LAYERS} images, animated GIFs scale with their frame count,
+ * everything else counts as one image.
  */
 export const resolveImagePriceMultiplier = (params?: ImageSinglePriceParams): number => {
+  if (params?.imageTask === IMAGE_TASK_LAYERS) return MAX_IMAGE_LAYERS;
   if (params?.outputFormat !== 'gif' || typeof params.frameCount !== 'number') return 1;
 
   return Math.max(1, params.frameCount / GIF_FRAMES_PER_IMAGE_PRICE);

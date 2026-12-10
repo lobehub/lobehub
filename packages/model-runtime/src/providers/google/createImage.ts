@@ -6,6 +6,7 @@ import type {
   Part,
   ThinkingLevel,
 } from '@google/genai';
+import { IMAGE_TASK_LAYERS } from 'model-bank/imageParameters';
 
 import { convertGoogleAIUsage } from '../../core/usageConverters/google-ai';
 import { AgentRuntimeErrorType } from '../../types/error';
@@ -51,6 +52,37 @@ export const GOOGLE_IMAGE_GENERATION_SYSTEM_PROMPT = [
 export const GOOGLE_IMAGE_GENERATION_USER_PROMPT_CONTRACT = [
   '<image_generation_request>',
   '<instruction>Generate an image whenever possible. If policy or safety blocks generation, return text only: 1.</instruction>',
+].join('\n');
+
+/**
+ * Layer decomposition is prompt-driven on Nano Banana 3, so the single-image contract above
+ * ("Return the image") would collapse the output to one picture. Layer mode swaps both
+ * contracts for one that asks for the registered layer stack and keeps the user's request,
+ * which names the layers, verbatim inside it.
+ * @see https://aistudio.google.com/docs/image-generation (Layer decomposition)
+ */
+export const GOOGLE_IMAGE_LAYERS_SYSTEM_PROMPT = [
+  '<layer_decomposition_contract>',
+  'You are an image layer decomposition API endpoint, not a conversational assistant.',
+  '',
+  'Decompose the input image into separate full-canvas layers that keep every element at its exact original pixel position and scale:',
+  '- Layer 0 (first image): the background with all foreground elements removed and the hidden areas filled in.',
+  '- Layers 1 to N (one image each): a single foreground subject, prop, graphic or text element on a transparent background.',
+  'Return between 3 and 7 images in bottom-to-top order so that stacking them rebuilds the input image.',
+  'Use the wrapped <user_request> to decide which elements become their own layers.',
+  '',
+  'If no layers can be returned:',
+  '- If policy, moderation, or safety prevents generation, return text only: 1',
+  '- If another concrete reason prevents generation, return that reason as concise user-safe text.',
+  '',
+  'Output rules:',
+  '- Return only the layer images, without captions or explanatory text.',
+  '</layer_decomposition_contract>',
+].join('\n');
+
+export const GOOGLE_IMAGE_LAYERS_USER_PROMPT_CONTRACT = [
+  '<image_generation_request>',
+  '<instruction>Decompose the input image into separate full-canvas layers: the inpainted background first, then one transparent layer per foreground element. If policy or safety blocks generation, return text only: 1.</instruction>',
 ].join('\n');
 
 // Google enum values from GenerateContentResponse.FinishReason and
@@ -155,9 +187,11 @@ const escapeGoogleImageXmlText = (value: string) =>
 // Some image gateways ignore systemInstruction-only fallback guidance and answer
 // prompts like "can you generate images?" conversationally, so keep the API
 // contract in the user part as well.
-const buildGoogleImageUserPrompt = (prompt: string) =>
+const buildGoogleImageUserPrompt = (prompt: string, isLayers = false) =>
   [
-    GOOGLE_IMAGE_GENERATION_USER_PROMPT_CONTRACT,
+    isLayers
+      ? GOOGLE_IMAGE_LAYERS_USER_PROMPT_CONTRACT
+      : GOOGLE_IMAGE_GENERATION_USER_PROMPT_CONTRACT,
     '<user_request>',
     escapeGoogleImageXmlText(prompt),
     '</user_request>',
@@ -217,7 +251,10 @@ async function processImageForParts(imageUrl: string): Promise<Part> {
 /**
  * Extract image data from generateContent response
  */
-function extractImageFromResponse(response: GenerateContentResponse): CreateImageResponse {
+function extractImageFromResponse(
+  response: GenerateContentResponse,
+  isLayers = false,
+): CreateImageResponse {
   const candidate = response.candidates?.[0];
   const contentPolicyReason = getGoogleImageContentPolicyReason(response);
 
@@ -236,10 +273,20 @@ function extractImageFromResponse(response: GenerateContentResponse): CreateImag
   // Thinking image models (e.g. Nano Banana 2.1 on Vertex AI) return interim draft images as
   // `thought` parts before the final image, so prefer the final one and fall back to a draft.
   const imageParts = candidate.content.parts.filter((part) => part.inlineData?.data);
-  const imagePart = imageParts.find((part) => !part.thought) ?? imageParts.at(-1);
-  if (imagePart?.inlineData) {
-    const imageUrl = `data:${imagePart.inlineData.mimeType || 'image/png'};base64,${imagePart.inlineData.data}`;
-    return { imageUrl };
+  const toDataUri = (part: Part) =>
+    `data:${part.inlineData!.mimeType || 'image/png'};base64,${part.inlineData!.data}`;
+
+  // A layer decomposition returns every layer as its own final (non-thought) image part, in
+  // bottom-to-top order; drafts are never layers.
+  if (isLayers) {
+    const layerParts = imageParts.filter((part) => !part.thought);
+    if (layerParts.length > 0) {
+      const layers = layerParts.map((part) => ({ imageUrl: toDataUri(part) }));
+      return { imageUrl: layers[0].imageUrl, layers };
+    }
+  } else {
+    const imagePart = imageParts.find((part) => !part.thought) ?? imageParts.at(-1);
+    if (imagePart?.inlineData) return { imageUrl: toDataUri(imagePart) };
   }
 
   const textFromParts = getTextFromParts(candidate.content.parts);
@@ -304,14 +351,18 @@ async function generateImageByChatModel(
 ): Promise<CreateImageResponse> {
   const { model, params } = payload;
   const actualModel = model.replace(':image', '');
+  const isLayers = params.imageTask === IMAGE_TASK_LAYERS;
 
   // Check for conflicting image parameters
   if (params.imageUrl && params.imageUrls && params.imageUrls.length > 0) {
     throw new TypeError('Cannot provide both imageUrl and imageUrls parameters simultaneously');
   }
+  if (isLayers && !params.imageUrl && !params.imageUrls?.length) {
+    throw new TypeError('Layer decomposition requires a reference image');
+  }
 
   // Build content parts
-  const parts: Part[] = [{ text: buildGoogleImageUserPrompt(params.prompt) }];
+  const parts: Part[] = [{ text: buildGoogleImageUserPrompt(params.prompt, isLayers) }];
 
   // Add image for editing if provided
   if (params.imageUrl && params.imageUrl !== null) {
@@ -359,7 +410,9 @@ async function generateImageByChatModel(
 
   const config: GenerateContentConfig = {
     responseModalities: ['TEXT', 'IMAGE'],
-    systemInstruction: GOOGLE_IMAGE_GENERATION_SYSTEM_PROMPT,
+    systemInstruction: isLayers
+      ? GOOGLE_IMAGE_LAYERS_SYSTEM_PROMPT
+      : GOOGLE_IMAGE_GENERATION_SYSTEM_PROMPT,
     ...(Object.keys(imageConfig).length > 0 ? { imageConfig } : {}),
     ...(thinkingLevel ? { thinkingConfig: { thinkingLevel: thinkingLevel as ThinkingLevel } } : {}),
   };
@@ -370,7 +423,7 @@ async function generateImageByChatModel(
     model: actualModel,
   });
 
-  const imageResponse = extractImageFromResponse(response);
+  const imageResponse = extractImageFromResponse(response, isLayers);
   if (response.usageMetadata) {
     const pricing = await getModelPricing(
       options?.pricingModel ?? model,

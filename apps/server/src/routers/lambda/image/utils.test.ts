@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applyLookupPricingParamDefaults,
+  findImageTaskViolation,
   findUnsupportedImageParams,
   findUnsupportedLookupPricingParam,
   validateNoUrlsInConfig,
@@ -303,6 +304,46 @@ describe('findUnsupportedImageParams', () => {
         gptImageSchema,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('findImageTaskViolation', () => {
+  const schema = { imageTask: { default: 'generate', enum: ['generate', 'layers'] } };
+
+  it('accepts requests without an image task and normal generations', () => {
+    expect(findImageTaskViolation({ prompt: 'a' }, 4, schema)).toBeUndefined();
+    expect(
+      findImageTaskViolation({ imageTask: 'generate', prompt: 'a' }, 4, schema),
+    ).toBeUndefined();
+  });
+
+  it('rejects a task the model does not declare', () => {
+    expect(findImageTaskViolation({ imageTask: 'svg', prompt: 'a' }, 1, schema)).toContain(
+      'Unsupported imageTask: svg',
+    );
+  });
+
+  it('requires a reference image to split into layers', () => {
+    expect(findImageTaskViolation({ imageTask: 'layers', prompt: 'a' }, 1, schema)).toContain(
+      'reference image',
+    );
+    expect(
+      findImageTaskViolation({ imageTask: 'layers', imageUrls: [], prompt: 'a' }, 1, schema),
+    ).toContain('reference image');
+  });
+
+  it('allows one layer decomposition per request', () => {
+    const params = { imageTask: 'layers', imageUrls: ['files/a.png'], prompt: 'a' };
+
+    expect(findImageTaskViolation(params, 1, schema)).toBeUndefined();
+    expect(
+      findImageTaskViolation(
+        { ...params, imageUrls: undefined, imageUrl: 'files/a.png' },
+        1,
+        schema,
+      ),
+    ).toBeUndefined();
+    expect(findImageTaskViolation(params, 2, schema)).toContain('imageNum: 1');
   });
 });
 

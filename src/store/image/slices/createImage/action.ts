@@ -35,7 +35,10 @@ export class CreateImageActionImpl {
     );
 
     const store = this.#get();
-    const imageNum = imageGenerationConfigSelectors.imageNum(store);
+    // A layer decomposition already returns several images, so it runs once per batch
+    const imageNum = imageGenerationConfigSelectors.isLayerTask(store)
+      ? 1
+      : imageGenerationConfigSelectors.imageNum(store);
     const parameters = imageGenerationConfigSelectors.parameters(store);
     const provider = imageGenerationConfigSelectors.provider(store);
     const model = imageGenerationConfigSelectors.model(store);

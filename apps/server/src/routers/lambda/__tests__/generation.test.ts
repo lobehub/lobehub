@@ -267,6 +267,43 @@ describe('generationRouter', () => {
       expect(mockDeleteFile).not.toHaveBeenCalled();
     });
 
+    it('should delete the layers of a layer decomposition with the generation', async () => {
+      const mockDeletedGeneration = {
+        asset: {
+          layers: [
+            { thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg' },
+            { thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png' },
+          ],
+          thumbnailUrl: 'thumb-key',
+          url: 'composite.png',
+        },
+        id: 'gen-1',
+      };
+      const mockDeleteFile = vi.fn().mockResolvedValue(true);
+      const mockDeleteFiles = vi.fn().mockResolvedValue(true);
+
+      vi.mocked(GenerationModel).mockImplementation(function () {
+        return {
+          delete: vi.fn().mockResolvedValue(mockDeletedGeneration),
+          findById: vi.fn().mockResolvedValue({ ...mockDeletedGeneration, userId: 'test-user' }),
+        } as any;
+      });
+      vi.mocked(FileService).mockImplementation(function () {
+        return { deleteFile: mockDeleteFile, deleteFiles: mockDeleteFiles } as any;
+      });
+
+      const caller = generationRouter.createCaller(mockCtx);
+      await caller.deleteGeneration({ generationId: 'gen-1' });
+
+      expect(mockDeleteFile).toHaveBeenCalledWith('thumb-key');
+      expect(mockDeleteFiles).toHaveBeenCalledWith([
+        'layer-0.jpg',
+        'layer-0_thumb.webp',
+        'layer-1.png',
+        'layer-1_thumb.webp',
+      ]);
+    });
+
     it('should handle when generation not found', async () => {
       const mockDelete = vi.fn().mockResolvedValue(null);
       const mockDeleteFile = vi.fn().mockResolvedValue(true);

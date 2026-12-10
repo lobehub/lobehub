@@ -219,6 +219,33 @@ describe('deleting generations releases file storage usage', () => {
     );
   });
 
+  it('returns the layer keys of a layer decomposition, which have no files rows', async () => {
+    await serverDB.insert(generations).values({
+      asset: {
+        layers: [
+          { thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg' },
+          { thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png' },
+        ],
+        thumbnailUrl: 'composite_thumb.webp',
+        type: 'image',
+        url: 'composite.png',
+      },
+      generationBatchId: batchId,
+      userId,
+    });
+
+    const result = await deletionRepo.deleteBatch(batchId);
+
+    expect(result?.filesToDelete).toEqual(
+      expect.arrayContaining([
+        'layer-0.jpg',
+        'layer-0_thumb.webp',
+        'layer-1.png',
+        'layer-1_thumb.webp',
+      ]),
+    );
+  });
+
   it('includes the topic cover when a topic is deleted', async () => {
     await serverDB
       .update(generationTopics)

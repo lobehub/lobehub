@@ -11,7 +11,7 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
 import { type AsyncTaskError } from '@/types/asyncTask';
 import { AsyncTaskStatus } from '@/types/asyncTask';
-import { type Generation } from '@/types/generation';
+import { type Generation, type ImageGenerationLayer } from '@/types/generation';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 
@@ -57,6 +57,14 @@ export const generationRouter = router({
         // Only delete thumbnail URL if exists
         if (asset.thumbnailUrl) {
           await ctx.fileService.deleteFile(asset.thumbnailUrl);
+        }
+
+        // Layer decomposition layers have no `files` row, so nothing else would ever remove them
+        const layerKeys = ((asset.layers ?? []) as ImageGenerationLayer[]).flatMap((layer) =>
+          [layer.url, layer.thumbnailUrl].filter((key): key is string => !!key),
+        );
+        if (layerKeys.length > 0) {
+          await ctx.fileService.deleteFiles(layerKeys);
         }
       }
 

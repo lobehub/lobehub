@@ -194,6 +194,8 @@ export const imageRouter = router({
 
           log('Create image response: %O', {
             ...response,
+            // Each layer is a multi-MB data URI; log the count, not the payload
+            layers: response.layers?.length,
             imageUrl: response.imageUrl?.startsWith('data:')
               ? response.imageUrl.slice(0, IMAGE_URL_PREVIEW_LENGTH) + '...'
               : response.imageUrl,
@@ -228,10 +230,18 @@ export const imageRouter = router({
             }
           }
 
-          const { image, thumbnailImage } = await generationService.transformImageForGeneration(
-            imageUrl,
-            authHeaders,
-          );
+          // A layer decomposition stores every layer and uses their composite as the main
+          // image, so every surface that reads a single asset shows the full scene.
+          const layerResult = response.layers?.length
+            ? await generationService.uploadLayersForGeneration(
+                response.layers.map((layer) => layer.imageUrl),
+                authHeaders,
+              )
+            : undefined;
+
+          const { image, thumbnailImage } =
+            layerResult?.composite ??
+            (await generationService.transformImageForGeneration(imageUrl, authHeaders));
 
           // Check if operation has been cancelled
           checkAbortSignal(signal);
@@ -247,13 +257,14 @@ export const imageRouter = router({
           await generationModel.createAssetAndFile(
             generationId,
             {
-              height: height ?? image.height,
+              height: layerResult ? image.height : (height ?? image.height),
+              ...(layerResult ? { layers: layerResult.layers } : {}),
               // If imageUrl is base64 data, use uploadedImageUrl instead to avoid storing large base64 in DB
               originalUrl: imageUrl.startsWith('data:') ? uploadedImageUrl : imageUrl,
               thumbnailUrl: thumbnailImageUrl,
               type: 'image',
               url: uploadedImageUrl,
-              width: width ?? image.width,
+              width: layerResult ? image.width : (width ?? image.width),
             },
             {
               fileHash: image.hash,

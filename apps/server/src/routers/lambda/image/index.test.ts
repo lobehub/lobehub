@@ -471,6 +471,39 @@ describe('imageRouter', () => {
       expect(mockServerDB.transaction).not.toHaveBeenCalled();
     });
 
+    it('should reject a layer decomposition without a reference image before charging', async () => {
+      mockGetAiProviderModelList.mockResolvedValue([
+        {
+          id: 'gemini-nano-banana-3:image',
+          parameters: {
+            imageTask: { default: 'generate', enum: ['generate', 'layers'] },
+            imageUrls: { default: [] },
+            prompt: { default: '' },
+          },
+          type: 'image',
+        },
+      ]);
+
+      const caller = imageRouter.createCaller(createMockCtx());
+
+      await expect(
+        caller.createImage(
+          createDefaultInput({
+            imageNum: 1,
+            model: 'gemini-nano-banana-3:image',
+            params: { imageTask: 'layers', prompt: 'split it' },
+            provider: 'lobehub',
+          }),
+        ),
+      ).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: expect.stringContaining('reference'),
+      });
+
+      expect(mockChargeBeforeGenerate).not.toHaveBeenCalled();
+      expect(mockServerDB.transaction).not.toHaveBeenCalled();
+    });
+
     it('should reject an unpriced lookup param value before charging', async () => {
       mockLoadModels.mockResolvedValue([
         {

@@ -31,6 +31,33 @@ const assertAllFilesAccessible = (requestedIds: string[], files: Array<{ id: str
   }
 };
 
+/**
+ * Run a file-row delete and remove the storage keys of the generations made from those files.
+ *
+ * Deleting a file cascades to its generation row, but the generation's thumbnail and
+ * decomposition layers have no `files` row of their own, so their keys are read before the
+ * delete and removed after it; otherwise they stay in storage forever.
+ *
+ * With `removeGlobalFile` off (`DISABLE_REMOVE_GLOBAL_FILE`) a deployment keeps stored objects
+ * when rows are deleted, so these keys are kept too, as `GenerationDeletionRepo` does.
+ */
+export const deleteWithGenerationKeys = async <T>(
+  ctx: {
+    fileService: { deleteFiles: (keys: string[]) => Promise<unknown> };
+    generationModel: { findOwnedStorageKeysByFileIds: (fileIds: string[]) => Promise<string[]> };
+  },
+  fileIds: string[],
+  deleteRows: () => Promise<T>,
+  removeGlobalFile: boolean = serverDBEnv.REMOVE_GLOBAL_FILE ?? true,
+): Promise<T> => {
+  if (!removeGlobalFile) return deleteRows();
+
+  const generationKeys = await ctx.generationModel.findOwnedStorageKeysByFileIds(fileIds);
+  const result = await deleteRows();
+  if (generationKeys.length > 0) await ctx.fileService.deleteFiles(generationKeys);
+  return result;
+};
+
 export const removeRouter = router({
   removeFile: fileProcedure
     .use(withScopedPermission('file:delete'))
@@ -40,9 +67,9 @@ export const removeRouter = router({
       if (!existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'File not found' });
       await assertFileNotInRestrictedKnowledgeBase(ctx, input.id);
 
-      const file = await ctx.fileModel.delete(input.id, {
-        removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
-      });
+      const file = await deleteWithGenerationKeys(ctx, [input.id], () =>
+        ctx.fileModel.delete(input.id, { removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE }),
+      );
 
       if (!file) return;
 
@@ -94,9 +121,8 @@ export const removeRouter = router({
       assertAllFilesAccessible(ids, targets);
       await assertFilesNotInRestrictedKnowledgeBase(ctx, targets);
 
-      const needToRemoveFileList = await ctx.fileModel.deleteMany(
-        ids,
-        serverDBEnv.REMOVE_GLOBAL_FILE,
+      const needToRemoveFileList = await deleteWithGenerationKeys(ctx, ids, () =>
+        ctx.fileModel.deleteMany(ids, serverDBEnv.REMOVE_GLOBAL_FILE),
       );
 
       if (!needToRemoveFileList || needToRemoveFileList.length === 0) return;

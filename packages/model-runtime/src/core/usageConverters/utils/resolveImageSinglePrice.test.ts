@@ -29,6 +29,19 @@ describe('resolveImageSinglePrice', () => {
     expect(resolveImageSinglePrice(tokenPricing)).toEqual({ approximatePrice: 0.035 });
   });
 
+  it('holds the price of every possible layer for a layer decomposition', () => {
+    const { approximatePrice } = resolveImageSinglePrice(tokenPricing, { imageTask: 'layers' });
+
+    // Background plate plus up to 6 foreground layers
+    expect(approximatePrice).toBeCloseTo(0.035 * 7);
+  });
+
+  it('counts a normal generation task as one image', () => {
+    expect(resolveImageSinglePrice(tokenPricing, { imageTask: 'generate' })).toEqual({
+      approximatePrice: 0.035,
+    });
+  });
+
   it('raises the approximate price for multi-frame GIF output', () => {
     const { approximatePrice } = resolveImageSinglePrice(tokenPricing, {
       frameCount: 70,

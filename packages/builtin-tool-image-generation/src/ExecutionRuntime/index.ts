@@ -129,6 +129,20 @@ const getAssetUrl = (state: GetImageGenerationStatusState) => {
 const getTaskAssetUrl = (task: GeneratedImageTask) =>
   task.asset?.url || task.asset?.thumbnailUrl || task.asset?.originalUrl;
 
+/**
+ * Layer URLs of a layer decomposition, bottom (background) to top, so the agent can reuse
+ * individual layers; the main image URL is their composite.
+ */
+const formatLayerLines = (asset: GeneratedImageTask['asset'], label: string) => {
+  const layers = asset && 'layers' in asset ? asset.layers : undefined;
+  if (!layers?.length) return [];
+
+  return [
+    `${label} layers, bottom (background) to top:`,
+    ...layers.map((layer, index) => `  - layer ${index}: ${layer.url}`),
+  ];
+};
+
 const isTerminalStatus = (status: AsyncTaskStatus) =>
   status === AsyncTaskStatus.Success || status === AsyncTaskStatus.Error;
 
@@ -176,9 +190,13 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 const formatStatusContent = (state: GetImageGenerationStatusState) => {
   if (state.status === 'success') {
     const url = getAssetUrl(state);
-    return url
-      ? `Image generation ${state.generationId} succeeded.\nImage URL: ${url}`
-      : `Image generation ${state.generationId} succeeded.`;
+    return [
+      `Image generation ${state.generationId} succeeded.`,
+      url ? `Image URL: ${url}` : undefined,
+      ...formatLayerLines(state.generation?.asset, 'Image'),
+    ]
+      .filter((line): line is string => Boolean(line))
+      .join('\n');
   }
 
   if (state.status === 'error') {
@@ -230,6 +248,9 @@ const formatCompletedContent = (state: GenerateImageState) =>
     state.batchId ? `Batch ID: ${state.batchId}` : undefined,
     'Images:',
     ...formatGenerationLines(state.generations, { includeImageUrl: false }),
+    ...state.generations.flatMap((item, index) =>
+      formatLayerLines(item.asset, `Image ${index + 1}`),
+    ),
     'Markdown image tags for the final response. Copy them exactly; do not rewrite the URLs:',
     ...formatMarkdownImageLines(state.generations),
   ]

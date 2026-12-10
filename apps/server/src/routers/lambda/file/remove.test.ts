@@ -2,7 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { assertFileNotInRestrictedKnowledgeBase } from '../_helpers/knowledgeBaseAccess';
-import { assertFilesNotInRestrictedKnowledgeBase, FILE_ACCESS_CHECK_CONCURRENCY } from './remove';
+import {
+  assertFilesNotInRestrictedKnowledgeBase,
+  deleteWithGenerationKeys,
+  FILE_ACCESS_CHECK_CONCURRENCY,
+} from './remove';
 
 vi.mock('../_helpers/knowledgeBaseAccess', () => ({
   assertFileNotInRestrictedKnowledgeBase: vi.fn(),
@@ -43,5 +47,62 @@ describe('assertFilesNotInRestrictedKnowledgeBase', () => {
     });
 
     await expect(assertFilesNotInRestrictedKnowledgeBase(ctx, files)).rejects.toBe(error);
+  });
+});
+
+describe('deleteWithGenerationKeys', () => {
+  it('reads generation keys before the cascade and removes them after the delete', async () => {
+    const calls: string[] = [];
+    const ctx = {
+      fileService: {
+        deleteFiles: vi.fn(async (keys: string[]) => calls.push(`deleteFiles:${keys.join(',')}`)),
+      },
+      generationModel: {
+        findOwnedStorageKeysByFileIds: vi.fn(async () => {
+          calls.push('findKeys');
+          return ['thumb.webp', 'layer-1.png'];
+        }),
+      },
+    };
+
+    const result = await deleteWithGenerationKeys(
+      ctx,
+      ['file-1'],
+      async () => {
+        calls.push('deleteRows');
+        return { url: 'composite.png' };
+      },
+      true,
+    );
+
+    expect(result).toEqual({ url: 'composite.png' });
+    expect(ctx.generationModel.findOwnedStorageKeysByFileIds).toHaveBeenCalledWith(['file-1']);
+    expect(calls).toEqual(['findKeys', 'deleteRows', 'deleteFiles:thumb.webp,layer-1.png']);
+  });
+
+  it('skips storage deletion for files without generations', async () => {
+    const ctx = {
+      fileService: { deleteFiles: vi.fn() },
+      generationModel: { findOwnedStorageKeysByFileIds: vi.fn(async () => []) },
+    };
+
+    await deleteWithGenerationKeys(ctx, ['file-1'], async () => undefined, true);
+
+    expect(ctx.fileService.deleteFiles).not.toHaveBeenCalled();
+  });
+
+  it('keeps generation objects when the deployment keeps stored files', async () => {
+    const ctx = {
+      fileService: { deleteFiles: vi.fn() },
+      generationModel: { findOwnedStorageKeysByFileIds: vi.fn(async () => ['layer-1.png']) },
+    };
+    const deleteRows = vi.fn(async () => 'deleted');
+
+    const result = await deleteWithGenerationKeys(ctx, ['file-1'], deleteRows, false);
+
+    expect(result).toBe('deleted');
+    expect(deleteRows).toHaveBeenCalledOnce();
+    expect(ctx.generationModel.findOwnedStorageKeysByFileIds).not.toHaveBeenCalled();
+    expect(ctx.fileService.deleteFiles).not.toHaveBeenCalled();
   });
 });

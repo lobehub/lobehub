@@ -40,7 +40,18 @@ export type CreateImageResponse = {
    * For models like GPT-image, Nano Banana which are LLMs with image output modality
    */
   modelUsage?: ModelUsage;
+
+  /**
+   * Full-canvas layers of a layer decomposition (`imageTask: 'layers'`), ordered bottom to
+   * top: the background plate first, then transparent foreground layers. Stacking them in
+   * order rebuilds the scene. `imageUrl` is the background plate in that case.
+   */
+  layers?: CreateImageLayer[];
 };
+
+export interface CreateImageLayer {
+  imageUrl: string;
+}
 
 // New: Runtime interface for authenticated image download support
 export interface AuthenticatedImageRuntime {
