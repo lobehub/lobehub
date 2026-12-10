@@ -667,7 +667,7 @@
   "plans.payonce.ok": "Confirmar Selección",
   "plans.payonce.popconfirm": "Después del pago único, deberás esperar a que expire la suscripción para cambiar de plan o ciclo de facturación. Por favor confirma tu selección.",
   "plans.payonce.tooltip": "El pago único requiere esperar a que expire la suscripción para cambiar de plan o ciclo de facturación",
-  "plans.payonce.upgradeCheckoutCredit": "Incluye {{credit}} de crédito de tu plan actual (precio de lista {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Incluye {{credit}} de crédito de tu plan actual (precio de lista {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Tu plan actual vale más que este. Elige una duración más larga",
   "plans.payonce.upgradeHint.credit": "{{amount}} de crédito de tu plan actual aplicado",
   "plans.payonce.upgradeHint.error": "No se pudo cargar el precio de tu mejora. El pago muestra el importe final",

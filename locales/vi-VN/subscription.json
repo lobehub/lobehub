@@ -573,7 +573,7 @@
   "plans.payonce.ok": "Xác nhận lựa chọn",
   "plans.payonce.popconfirm": "Sau khi thanh toán một lần, bạn phải đợi đến khi gói hiện tại hết hạn để chuyển gói hoặc thay đổi chu kỳ thanh toán. Vui lòng xác nhận lựa chọn của bạn.",
   "plans.payonce.tooltip": "Thanh toán một lần yêu cầu đợi đến khi gói hiện tại hết hạn để chuyển gói hoặc thay đổi chu kỳ thanh toán",
-  "plans.payonce.upgradeCheckoutCredit": "Bao gồm {{credit}} tín dụng từ gói hiện tại của bạn (giá niêm yết {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Bao gồm {{credit}} tín dụng từ gói hiện tại của bạn (giá niêm yết {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Gói hiện tại của bạn có giá trị cao hơn gói này. Chọn thời hạn dài hơn",
   "plans.payonce.upgradeHint.credit": "Đã áp dụng {{amount}} tín dụng từ gói hiện tại của bạn",
   "plans.payonce.upgradeHint.error": "Không thể tải giá nâng cấp. Trang thanh toán sẽ hiển thị số tiền cuối cùng",

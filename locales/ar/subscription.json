@@ -698,7 +698,7 @@
   "plans.payonce.ok": "تأكيد الاختيار",
   "plans.payonce.popconfirm": "بعد الدفع لمرة واحدة، يجب الانتظار حتى انتهاء الاشتراك لتغيير الخطة أو دورة الفوترة. يرجى تأكيد اختيارك.",
   "plans.payonce.tooltip": "يتطلب الدفع لمرة واحدة الانتظار حتى انتهاء الاشتراك لتغيير الخطة أو دورة الفوترة",
-  "plans.payonce.upgradeCheckoutCredit": "يشمل رصيدًا بقيمة {{credit}} من خطتك الحالية (السعر المعلن {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "يشمل رصيدًا بقيمة {{credit}} من خطتك الحالية (السعر المعلن {{original}}).",
   "plans.payonce.upgradeHint.blocked": "قيمة خطتك الحالية أعلى من هذه. اختر مدة أطول",
   "plans.payonce.upgradeHint.credit": "تم تطبيق رصيد بقيمة {{amount}} من خطتك الحالية",
   "plans.payonce.upgradeHint.error": "تعذّر تحميل سعر الترقية. ستعرض صفحة الدفع المبلغ النهائي",

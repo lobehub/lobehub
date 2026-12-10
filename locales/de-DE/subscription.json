@@ -573,7 +573,7 @@
   "plans.payonce.ok": "Auswahl bestätigen",
   "plans.payonce.popconfirm": "Nach einer Einmalzahlung können Sie den Plan oder Abrechnungszeitraum erst nach Ablauf ändern. Bitte bestätigen Sie Ihre Auswahl.",
   "plans.payonce.tooltip": "Bei Einmalzahlung ist ein Wechsel erst nach Ablauf des Abonnements möglich",
-  "plans.payonce.upgradeCheckoutCredit": "Enthält {{credit}} Guthaben aus deinem aktuellen Plan (Listenpreis {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Enthält {{credit}} Guthaben aus deinem aktuellen Plan (Listenpreis {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Dein aktueller Plan ist mehr wert. Wähle eine längere Laufzeit",
   "plans.payonce.upgradeHint.credit": "{{amount}} Guthaben aus deinem aktuellen Plan angerechnet",
   "plans.payonce.upgradeHint.error": "Upgrade-Preis konnte nicht geladen werden. Der endgültige Betrag wird an der Kasse angezeigt",

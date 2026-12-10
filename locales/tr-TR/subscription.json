@@ -573,7 +573,7 @@
   "plans.payonce.ok": "Seçimi Onayla",
   "plans.payonce.popconfirm": "Tek seferlik ödeme sonrası, abonelik süresi dolana kadar plan değişikliği veya fatura döngüsü değişikliği yapılamaz. Lütfen seçiminizi onaylayın.",
   "plans.payonce.tooltip": "Tek seferlik ödeme, abonelik süresi dolana kadar plan veya fatura döngüsü değişikliğine izin vermez",
-  "plans.payonce.upgradeCheckoutCredit": "Mevcut planınızdan {{credit}} kredi içerir (liste fiyatı {{original}})",
+  "plans.payonce.upgradeCheckoutCredit": "Mevcut planınızdan {{credit}} kredi içerir (liste fiyatı {{original}}).",
   "plans.payonce.upgradeHint.blocked": "Mevcut planınız bundan daha değerli. Daha uzun bir süre seçin",
   "plans.payonce.upgradeHint.credit": "Mevcut planınızdan {{amount}} kredi uygulandı",
   "plans.payonce.upgradeHint.error": "Yükseltme fiyatınız yüklenemedi. Ödeme sayfası nihai tutarı gösterir",

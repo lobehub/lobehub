@@ -573,7 +573,7 @@
   "plans.payonce.ok": "選択を確定",
   "plans.payonce.popconfirm": "一括払い後は、サブスクリプションの有効期限が切れるまでプラン変更や請求サイクルの変更はできません。選択内容をご確認ください。",
   "plans.payonce.tooltip": "一括払いでは、サブスクリプションの有効期限までプラン変更や請求サイクルの変更ができません",
-  "plans.payonce.upgradeCheckoutCredit": "現在のプランからの{{credit}}クレジットが含まれます（定価{{original}}）",
+  "plans.payonce.upgradeCheckoutCredit": "現在のプランからの{{credit}}クレジットが含まれます（定価{{original}}）。",
   "plans.payonce.upgradeHint.blocked": "現在のプランはこれよりも高額です。より長い期間を選択してください",
   "plans.payonce.upgradeHint.credit": "現在のプランからの{{amount}}クレジットが適用されました",
   "plans.payonce.upgradeHint.error": "アップグレード価格を読み込めませんでした。チェックアウトで最終金額が表示されます",

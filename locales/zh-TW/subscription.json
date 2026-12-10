@@ -590,7 +590,7 @@
   "plans.payonce.ok": "確認選擇",
   "plans.payonce.popconfirm": "一次性付款後需等訂閱到期才能更換方案或變更計費週期。請確認您的選擇。",
   "plans.payonce.tooltip": "一次性付款需等訂閱到期後才能更換方案或變更計費週期",
-  "plans.payonce.upgradeCheckoutCredit": "包含目前方案的 {{credit}} 折抵額度（原價 {{original}}）",
+  "plans.payonce.upgradeCheckoutCredit": "包含目前方案的 {{credit}} 折抵額度（原價 {{original}}）。",
   "plans.payonce.upgradeHint.blocked": "您目前方案的價值高於此方案。請選擇更長的期間",
   "plans.payonce.upgradeHint.credit": "已套用目前方案的 {{amount}} 折抵額度",
   "plans.payonce.upgradeHint.error": "無法載入您的升級價格。結帳時會顯示最終金額",
