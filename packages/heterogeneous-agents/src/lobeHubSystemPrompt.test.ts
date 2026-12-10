@@ -4,6 +4,7 @@ import {
   buildHeterogeneousSystemPrompt,
   computerUsePrompt,
   lobeHubIdentityPrompt,
+  persistentTerminalPrompt,
   remoteViewerFilePrompt,
   shareVisitorContextPrompt,
 } from './lobeHubSystemPrompt';
@@ -13,12 +14,12 @@ describe('buildHeterogeneousSystemPrompt', () => {
     expect(
       buildHeterogeneousSystemPrompt('claude-code', { systemRole: '  Answer in Chinese.\n' }),
     ).toBe(
-      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\nAnswer in Chinese.`,
+      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}\n\nAnswer in Chinese.`,
     );
   });
 
   it('keeps the identity line and file rule for an agent without a core instruction', () => {
-    const base = `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}`;
+    const base = `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}`;
     expect(buildHeterogeneousSystemPrompt('claude-code')).toBe(base);
     expect(buildHeterogeneousSystemPrompt('claude-code', { systemRole: '   ' })).toBe(base);
   });
@@ -41,6 +42,24 @@ describe('buildHeterogeneousSystemPrompt', () => {
     expect(computerUsePrompt).toContain('invoke --help');
     // Captures are files; the agent must open the image rather than guess from metadata.
     expect(computerUsePrompt).toContain('open that file');
+  });
+
+  it('tells every run to drive interactive and long-running programs through lh term', () => {
+    expect(buildHeterogeneousSystemPrompt('claude-code')).toContain(persistentTerminalPrompt);
+    for (const command of [
+      'lh term new',
+      'lh term read',
+      'lh term send',
+      'lh term wait',
+      'lh term attach',
+      'lh term kill',
+    ]) {
+      expect(persistentTerminalPrompt).toContain(command);
+    }
+    // A person takes over from their phone or laptop, not this machine's keyboard.
+    expect(persistentTerminalPrompt).toContain('lh device exec -t');
+    // Secrets go into the session, never through the chat.
+    expect(persistentTerminalPrompt).toContain('never ask them to paste a secret into the chat');
   });
 
   it('sends nothing to an agent that runs on its own system prompt alone', () => {

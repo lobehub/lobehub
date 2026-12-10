@@ -59,6 +59,8 @@
     "@types/node": "^24.13.2",
     "@types/semver": "^7.7.1",
     "@types/ws": "^8.18.1",
+    "@xterm/addon-serialize": "^0.14.0",
+    "@xterm/headless": "^6.0.0",
     "boxide-js": "^0.1.1",
     "commander": "^13.1.0",
     "dayjs": "^1.11.21",
