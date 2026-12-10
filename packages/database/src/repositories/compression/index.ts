@@ -168,8 +168,16 @@ export class CompressionRepository {
           ...(newestMemberCreatedAt && { createdAt: newestMemberCreatedAt }),
           description: JSON.stringify(metadata),
           editorData,
-          ...(metadata?.withheldDocumentReads?.length && {
-            metadata: { withheldDocumentReads: metadata.withheldDocumentReads },
+          // The `metadata` column is what message reads attach to the group node
+          // (`description` holds the full creation metadata), so copy the fields
+          // later readers need there.
+          ...((metadata?.withheldDocumentReads?.length || metadata?.resources) && {
+            metadata: {
+              ...(metadata.resources && { resources: metadata.resources }),
+              ...(metadata.withheldDocumentReads?.length && {
+                withheldDocumentReads: metadata.withheldDocumentReads,
+              }),
+            },
           }),
           topicId,
           type: MessageGroupType.Compression,

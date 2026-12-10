@@ -46,7 +46,9 @@ export class ClientCompressionTransport implements CompressionTransport {
   ) {}
 
   async buildPrompt(input: CompressionPromptInput): Promise<CompressionPromptResult> {
-    const payload = chainCompressContext(input.messages, input.existingSummary);
+    const payload = chainCompressContext(input.messages, input.existingSummary, {
+      hasKeptRecentHistory: input.hasKeptRecentHistory,
+    });
     return { messages: payload.messages! };
   }
 

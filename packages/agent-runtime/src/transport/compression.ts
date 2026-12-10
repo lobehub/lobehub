@@ -20,6 +20,11 @@ export interface CompressionGroupCreateResult {
 
 export interface CompressionPromptInput {
   existingSummary?: string;
+  /**
+   * Recent messages stay verbatim after the summary (outside `messages`), so the
+   * summary should lead into them rather than cover them.
+   */
+  hasKeptRecentHistory?: boolean;
   messages: UIChatMessage[];
 }
 
