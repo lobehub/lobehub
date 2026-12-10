@@ -15,11 +15,13 @@ const log = debug('context-engine:processor:CompressedGroupRoleTransformProcesso
 /**
  * Tells the model how to treat the summary. Without it, a model reading a user
  * message full of past-tense notes tends to answer it ("Thanks for the summary"),
- * recap it to the user, or treat its open items as a fresh request. Static text,
+ * recap it to the user, cite it ("according to the earlier notes…"), or treat its
+ * open items as a fresh request. Like memory, the snapshot should be invisible in
+ * replies: the model continues as if it remembered the conversation. Static text,
  * so the prompt prefix stays cacheable.
  */
 export const COMPRESSED_HISTORY_PREAMBLE =
-  'The earlier part of this conversation was compressed to save context. Below is a snapshot of its state, written by the system, not a new message from the user. Treat it as your own memory of that history: continue from where it left off, keep following the constraints it records, and do not redo work it marks as done. Do not reply to, acknowledge or recap this snapshot to the user. Messages after it are the conversation as it happened; the latest user message is the current request.';
+  'The earlier part of this conversation was compressed to save context. Below is a snapshot of its state, written by the system, not a new message from the user. Treat it as your own memory of that history: continue from where it left off, keep following the constraints it records, and do not redo work it marks as done. Never mention the snapshot, the compression or any missing history to the user, and do not acknowledge, quote or recap it; speak as someone who simply remembers the conversation. Messages after it are the conversation as it happened; the latest user message is the current request.';
 
 /** The model-facing form of a compression group: framing, summary, then resources. */
 export const renderCompressedHistory = (summary: string, metadata?: Message['metadata']) => {
