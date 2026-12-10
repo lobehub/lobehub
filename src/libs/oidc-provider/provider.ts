@@ -1,7 +1,7 @@
 import { siteReviewFromResource } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import debug from 'debug';
-import type { Configuration, KoaContextWithOIDC } from 'oidc-provider';
+import type { Configuration, CookiesSetOptions, KoaContextWithOIDC } from 'oidc-provider';
 import Provider, { errors } from 'oidc-provider';
 import urlJoin from 'url-join';
 
@@ -96,6 +96,31 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
   const jwks = getJWKS();
 
   const cookieKeys = getOIDCCookieKeys();
+  const longCookie = { path: '/', signed: true };
+
+  /**
+   * oidc-provider re-renders a rejected device-code form from an error handler that runs after its
+   * session middleware. A browser that arrives with no stored provider session (its cookie expired
+   * or was cleared) gets a fresh one, which the middleware leaves unstored while nothing has
+   * touched it; the handler then puts the re-rendered form's xsrf secret in it, and the provider's
+   * closing `persist()` throws for a session that was never stored, so the page becomes a 500.
+   * Store that session and send its cookie as the middleware would have, so the re-rendered form
+   * can be submitted.
+   */
+  const storeUnsavedSession = async (ctx: KoaContextWithOIDC) => {
+    const session = ctx.oidc.session;
+    if (!session || typeof session.exp === 'number') return;
+    await session.save(oidcArtifactTTL.Session);
+    // `cookies` takes an expiry; the provider's option type leaves it out because its own
+    // configuration may not set one (the session middleware stamps it the same way).
+    const options: CookiesSetOptions & { expires: Date } = {
+      ...longCookie,
+      expires: new Date((session.exp as number) * 1000),
+      httpOnly: true,
+      sameSite: 'lax',
+    };
+    ctx.oidc.cookies.set(ctx.oidc.provider.cookieName('session'), session.jti, options);
+  };
 
   const configuration: Configuration = {
     // 11. Database adapter
@@ -148,7 +173,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // 7. Cookie configuration
     cookies: {
       keys: cookieKeys,
-      long: { path: '/', signed: true },
+      long: longCookie,
       short: { path: '/', signed: true },
     },
 
@@ -176,6 +201,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           ctx.redirect(`/oauth/device/confirm?${params.toString()}`);
         },
         userCodeInputSource: async (ctx, form, out, err) => {
+          await storeUnsavedSession(ctx);
           const xsrf = (ctx.oidc.session as any)?.state?.secret;
           const params = new URLSearchParams();
           if (xsrf) params.set('xsrf', xsrf);
