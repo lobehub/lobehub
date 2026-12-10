@@ -21,6 +21,19 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('asks for conclusion-first, flat messages and single-choice decisions', () => {
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('lead with the conclusion');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('one conclusion per message');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('no headings, tables or nested lists');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('in asides or parentheses');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('one concrete choice with your recommendation');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain(CHANNEL_REPLY_GUIDELINES);
+  });
+
+  it('keeps routine runs with nothing to report silent', () => {
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('A scheduled or routine run that finds nothing new');
+  });
+
   const manifest: ChannelInputManifest = {
     cutoffSequence: 3,
     requestMessageId: 'current',
