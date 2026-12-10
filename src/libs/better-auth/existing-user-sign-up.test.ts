@@ -36,17 +36,17 @@ const signUpRequest = (headers: Record<string, string> = {}) =>
 
 /** In-memory stand-in for Better Auth's Redis-backed secondary storage. */
 const createStorage = () => {
-  const values = new Map<string, string>();
+  const counters = new Map<string, number>();
   return {
-    delete: vi.fn(async (key: string) => {
-      values.delete(key);
-    }),
-    get: vi.fn(async (key: string) => values.get(key) ?? null),
+    delete: vi.fn(),
+    get: vi.fn(),
     getAndDelete: vi.fn(),
-    increment: vi.fn(),
-    set: vi.fn(async (key: string, value: string) => {
-      values.set(key, value);
+    increment: vi.fn(async (key: string) => {
+      const value = (counters.get(key) ?? 0) + 1;
+      counters.set(key, value);
+      return value;
     }),
+    set: vi.fn(),
   };
 };
 
@@ -111,24 +111,20 @@ describe('createExistingUserSignUpNotifier', () => {
     await notify({ user: createUser() }, signUpRequest());
 
     expect(mocks.sendMail).toHaveBeenCalledTimes(1);
-    expect(storage.set).toHaveBeenCalledWith(
+    expect(storage.increment).toHaveBeenCalledWith(
       'existing-user-sign-up-notice:user_1',
-      '1',
       EXISTING_USER_SIGN_UP_NOTICE_WINDOW_SECONDS,
     );
   });
 
-  it('lets the next attempt retry when the notice could not be sent', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const storage = createStorage();
-    const notify = createExistingUserSignUpNotifier(storage);
-    mocks.sendMail.mockRejectedValueOnce(new Error('SMTP down'));
+  it('sends one notice for a burst of concurrent attempts', async () => {
+    const notify = createExistingUserSignUpNotifier(createStorage());
 
-    await notify({ user: createUser() }, signUpRequest());
-    await notify({ user: createUser() }, signUpRequest());
+    await Promise.all(
+      Array.from({ length: 5 }, () => notify({ user: createUser() }, signUpRequest())),
+    );
 
-    expect(mocks.sendMail).toHaveBeenCalledTimes(2);
-    consoleError.mockRestore();
+    expect(mocks.sendMail).toHaveBeenCalledTimes(1);
   });
 
   it('never fails the sign-up response when the email cannot be sent', async () => {

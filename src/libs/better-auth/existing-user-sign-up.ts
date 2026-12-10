@@ -64,9 +64,6 @@ const resolveEmailLocale = (request?: Request): ExistingAccountEmailLocale => {
 export const createExistingUserSignUpNotifier =
   (secondaryStorage?: SecondaryStorage): OnExistingUserSignUp =>
   async ({ user }, request) => {
-    const noticeKey = getNoticeKey(user.id);
-    let claimed = false;
-
     try {
       const signInUrl = new URL('/signin', appEnv.APP_URL);
       signInUrl.searchParams.set('email', user.email);
@@ -78,12 +75,16 @@ export const createExistingUserSignUpNotifier =
       });
 
       if (secondaryStorage) {
-        // get + set rather than `increment`: the Redis storage keeps counters under a separate
-        // namespace that `delete` cannot reach, and the marker must be freed on a failed send.
-        // Two simultaneous attempts may both pass; that costs one extra email, not a flood.
-        if (await secondaryStorage.get(noticeKey)) return;
-        await secondaryStorage.set(noticeKey, '1', EXISTING_USER_SIGN_UP_NOTICE_WINDOW_SECONDS);
-        claimed = true;
+        /**
+         * `increment` is the storage's only atomic claim, so a burst of concurrent attempts sends
+         * one email. The claim cannot be released (the Redis storage keeps counters where
+         * `delete` does not reach), so a failed send waits out the window before a retry.
+         */
+        const attempts = await secondaryStorage.increment(
+          getNoticeKey(user.id),
+          EXISTING_USER_SIGN_UP_NOTICE_WINDOW_SECONDS,
+        );
+        if (attempts > 1) return;
       }
 
       await new EmailService().sendMail({ to: user.email, ...template });
@@ -96,7 +97,5 @@ export const createExistingUserSignUpNotifier =
         `[Better Auth] Failed to send the existing-account sign-up notice to user ${user.id}:`,
         error,
       );
-      // Free the window so the owner's next attempt can still get the notice.
-      if (claimed) await Promise.resolve(secondaryStorage?.delete(noticeKey)).catch(() => {});
     }
   };
