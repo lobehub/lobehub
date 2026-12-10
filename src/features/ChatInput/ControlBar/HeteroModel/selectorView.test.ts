@@ -461,3 +461,32 @@ describe('what a pick persists', () => {
     });
   });
 });
+
+describe('selector for a member of a shared Workspace Agent', () => {
+  it('drops the Agent-level mode, leaving nothing to show for Amp', () => {
+    expect(resolveSelectorShape({ type: 'amp' }, true, { member: true }).kind).toBe('none');
+  });
+
+  it('wraps a locked catalog model in the menu instead of opening the picker', () => {
+    const shape = resolveSelectorShape({ type: 'cursor' }, true, { modelLocked: true });
+
+    expect(shape.kind).toBe('menu');
+  });
+
+  it('shows a locked model as one disabled entry carrying the reason', () => {
+    const view = buildSelectorView({
+      capability: selectorCapabilityOf('codex'),
+      modelLocked: 'fixed by the agent',
+      provider: { model: 'gpt-5.6', type: 'codex' },
+      t,
+    });
+    const model = view.dimensions.find((dimension) => dimension.key === 'model');
+
+    expect(view.isCatalogModel).toBe(false);
+    expect(model?.options).toEqual([
+      { desc: 'fixed by the agent', disabled: true, label: expect.any(String), value: 'gpt-5.6' },
+    ]);
+    // Effort stays the member's to pick.
+    expect(view.dimensions.some((dimension) => dimension.key === 'reasoning')).toBe(true);
+  });
+});

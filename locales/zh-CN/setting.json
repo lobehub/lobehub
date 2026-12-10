@@ -1956,6 +1956,8 @@
   "settingAgent.export.tags": "标签",
   "settingAgent.export.untitled": "未命名助理",
   "settingAgent.export.untitledFileName": "助理档案",
+  "settingAgent.heteroDefaults.desc": "新对话从这里开始，每个对话还可以单独切换。选“默认”则跟随 CLI 自己的配置。",
+  "settingAgent.heteroDefaults.title": "默认模型与推理",
   "settingAgent.identity.create": "创建",
   "settingAgent.identity.createFailed": "创建助理失败，请重试",
   "settingAgent.identity.done": "完成",
