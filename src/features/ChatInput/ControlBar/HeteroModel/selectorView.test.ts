@@ -492,6 +492,23 @@ describe('selector for a member of a shared Workspace Agent', () => {
 });
 
 describe('selector under API auth', () => {
+  const apiCodex: HeterogeneousProviderConfig = {
+    apiConfig: { model: 'gpt-5.6-sol', providerId: 'openai' },
+    authMode: 'api',
+    type: 'codex',
+  };
+
+  it('leaves the bound model out of the menu for a member', () => {
+    const shape = resolveSelectorShape(apiCodex, true, { member: true });
+
+    expect(shape.kind).toBe('menu');
+    expect(shape.kind === 'menu' && shape.capability.model).toBeUndefined();
+  });
+
+  it('shows nothing for a model-only runtime', () => {
+    expect(resolveSelectorShape({ authMode: 'api', type: 'cursor' }, true).kind).toBe('none');
+  });
+
   it('offers the reasoning levels of the bound API model', () => {
     const { model: _model, ...withoutModel } = selectorCapabilityOf('codex');
     const view = buildSelectorView({

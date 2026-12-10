@@ -78,8 +78,17 @@ export const resolveSelectorShape = (
   } = {},
 ): SelectorShape => {
   const fullCapability = getHeteroSelectorCapability(provider?.type);
+  // Under API auth the model is the Agent's API binding and a pick here would be
+  // ignored at run time; reasoning still follows that bound model.
+  const apiBound = provider?.authMode === 'api';
   const capability =
-    member && fullCapability?.mode ? { ...fullCapability, mode: undefined } : fullCapability;
+    fullCapability && (apiBound || (member && fullCapability.mode))
+      ? {
+          ...fullCapability,
+          ...(apiBound && { model: undefined }),
+          ...(member && { mode: undefined }),
+        }
+      : fullCapability;
   const dimensions = Object.values(capability ?? {}).filter(Boolean);
   if (!provider || !enabled || !capability || dimensions.length === 0) {
     return { kind: 'none' };
