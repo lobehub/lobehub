@@ -12,9 +12,8 @@ export interface AccessCodeActionsProps {
   clientId: string;
   uid: string;
   /**
-   * `primary`: the code is the only way in, so it gets the full-width form and a deny button.
-   * `alternative`: the page leads with something else; the code is a compact outlined row under
-   * it, and switching account is the only way out.
+   * `primary`: the code is the only way in, so it gets the full-width form.
+   * `alternative`: the page leads with something else; the code is a compact outlined row under it.
    */
   variant?: 'alternative' | 'primary';
 }
@@ -22,8 +21,9 @@ export interface AccessCodeActionsProps {
 const ERROR_ID = 'oauth-access-code-error';
 
 /**
- * The invite-code form of a gated client's access page, with "Use another account" below it.
- * Submitting a code re-runs consent; a rejected code comes back with its reason.
+ * The invite-code form of a gated client's access page, with "Use another account" below it as
+ * the way out; there is no deny. Submitting a code re-runs consent; a rejected code comes back
+ * with its reason.
  */
 const AccessCodeActions = memo<AccessCodeActionsProps>(({ clientId, uid, variant = 'primary' }) => {
   const { t } = useTranslation('oauth');
@@ -106,18 +106,6 @@ const AccessCodeActions = memo<AccessCodeActionsProps>(({ clientId, uid, variant
             {codeInput}
             {errorText}
             {submitButton}
-            <Button
-              block
-              data-testid="oauth-consent-deny"
-              disabled={isBusy}
-              htmlType="submit"
-              size={'large'}
-              onClick={() => {
-                if (consentInputRef.current) consentInputRef.current.value = 'deny';
-              }}
-            >
-              {t('consent.buttons.deny')}
-            </Button>
           </Flexbox>
         ) : (
           <Block gap={12} padding={16} variant={'outlined'}>
