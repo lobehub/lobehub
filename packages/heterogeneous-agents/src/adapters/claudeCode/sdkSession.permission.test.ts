@@ -51,6 +51,7 @@ describe('ClaudeAgentSdkSession permission modes', () => {
     expect(options.permissionMode).toBe('bypassPermissions');
     expect(options.allowDangerouslySkipPermissions).toBe(true);
     expect(options.canUseTool).toBeUndefined();
+    expect(options.allowedTools).toBeUndefined();
   });
 
   it('starts in the picked mode and asks through canUseTool', async () => {
@@ -62,6 +63,8 @@ describe('ClaudeAgentSdkSession permission modes', () => {
     // Permits a later switch to bypass (the chip, a plan approval).
     expect(options.allowDangerouslySkipPermissions).toBe(true);
     expect(typeof options.canUseTool).toBe('function');
+    // The question tool asks the user itself; a permission card first would ask twice.
+    expect(options.allowedTools).toEqual(['mcp__lobe_cc__ask_user_question']);
   });
 
   it('answers canUseTool from the card, with no inactivity timeout while it waits', async () => {

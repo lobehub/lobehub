@@ -34,6 +34,7 @@ import { CLAUDE_CODE_DISALLOWED_TOOLS } from './disallowedTools';
 import {
   askThroughBridge,
   buildSetPermissionModeRequest,
+  CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS,
   decideClaudeCodePermission,
   fromCanUseTool,
   isRunningAsRoot,
@@ -446,7 +447,7 @@ export class ClaudeAgentSdkSession {
    */
   private buildPermissionOptions(): Pick<
     ClaudeAgentSdkOptions,
-    'allowDangerouslySkipPermissions' | 'canUseTool' | 'permissionMode'
+    'allowDangerouslySkipPermissions' | 'allowedTools' | 'canUseTool' | 'permissionMode'
   > {
     const bridge = this.options.askUserBridge;
     if (!this.permissionPrompts || !bridge) {
@@ -455,6 +456,7 @@ export class ClaudeAgentSdkSession {
 
     return {
       allowDangerouslySkipPermissions: !this.isRoot,
+      allowedTools: [...CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS],
       canUseTool: async (toolName, input, extra) => {
         const request = fromCanUseTool(extra.requestId ?? extra.toolUseID, toolName, input, {
           ...extra,
