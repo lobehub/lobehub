@@ -77,12 +77,60 @@ export * from './history';
  * conversation it already has in context, so the request reads the cached
  * prefix instead of resending the history as new input.
  */
+const KEPT_TAIL_EXCERPT_LENGTH = 60;
+
+const excerptOf = (content: string | undefined) => {
+  const text = content?.replaceAll(/\s+/g, ' ').trim();
+  if (!text) return;
+  // Split by code point so the cut never leaves half of a surrogate pair.
+  const chars = Array.from(text);
+  return chars.length > KEPT_TAIL_EXCERPT_LENGTH
+    ? `${chars.slice(0, KEPT_TAIL_EXCERPT_LENGTH).join('')}…`
+    : text;
+};
+
+/**
+ * Point at where the verbatim kept tail starts. Quotes the first kept message
+ * rather than giving only a count: the count is of persisted rows, and the
+ * wire history can merge several of them (parallel tool results become one
+ * Anthropic message), so a counted boundary can land on the wrong message.
+ */
+const keptTailNote = ({
+  keptRecentMessageCount,
+  keptTailStart,
+}: {
+  keptRecentMessageCount: number;
+  keptTailStart?: { content?: string; role: string; toolNames?: string[] };
+}) => {
+  if (keptRecentMessageCount <= 0) return '';
+
+  let anchor: string | undefined;
+  if (keptTailStart) {
+    const excerpt = excerptOf(keptTailStart.content);
+    const toolNames = keptTailStart.toolNames?.filter(Boolean) ?? [];
+    if (excerpt) anchor = `the ${keptTailStart.role} message containing ${JSON.stringify(excerpt)}`;
+    else if (toolNames.length > 0)
+      anchor = `the ${keptTailStart.role} message calling ${toolNames.map((name) => `\`${name}\``).join(', ')}`;
+  }
+
+  const subject = anchor
+    ? `Everything from ${anchor} onward (roughly the last ${keptRecentMessageCount} messages above)`
+    : `The last ${keptRecentMessageCount} messages above`;
+
+  return `
+${subject} will also be kept verbatim after your summary, so summarize that part only briefly and focus on everything before it.
+`;
+};
+
 export const compressContextPrefixInstruction = ({
   hasPreservedUserMessage,
   keptRecentMessageCount,
+  keptTailStart,
 }: {
+  /** The latest user message is re-injected after the summary and is not in the kept tail. */
   hasPreservedUserMessage: boolean;
   keptRecentMessageCount: number;
+  keptTailStart?: { content?: string; role: string; toolNames?: string[] };
 }) => `[Context compression] Stop working on the task for this turn. Do NOT call any tools and do NOT continue the task. Your entire reply must be a summary of the conversation above, which will replace that history in a new context window.
 
 ${compressContextSystemPrompt
@@ -99,11 +147,5 @@ ${
 The latest user message will be repeated verbatim after your summary, so summarize it only briefly as the active request.
 `
     : ''
-}${
-  keptRecentMessageCount > 0
-    ? `
-The last ${keptRecentMessageCount} messages above will also be kept verbatim after your summary, so summarize them only briefly and focus on everything before them.
-`
-    : ''
-}
+}${keptTailNote({ keptRecentMessageCount, keptTailStart })}
 Output ONLY the structured summary following the format specified. No additional commentary or meta-discussion.`;

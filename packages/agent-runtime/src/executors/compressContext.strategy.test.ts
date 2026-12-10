@@ -97,8 +97,12 @@ describe('compressContext summary strategy', () => {
       operation: { operationId: 'op-1', stepIndex: 4, topicId: 'topic-1', userId: 'user-1' },
       transports: {
         compression: {
-          buildPrefixInstruction: ({ hasPreservedUserMessage, keptRecentMessageCount }) =>
-            `SUMMARIZE${hasPreservedUserMessage ? ' (latest kept)' : ''}${keptRecentMessageCount ? ` (tail ${keptRecentMessageCount})` : ''}`,
+          buildPrefixInstruction: ({
+            hasPreservedUserMessage,
+            keptRecentMessageCount,
+            keptTailStart,
+          }) =>
+            `SUMMARIZE${hasPreservedUserMessage ? ' (latest kept)' : ''}${keptRecentMessageCount ? ` (tail ${keptRecentMessageCount} from ${keptTailStart?.role}: ${keptTailStart?.content})` : ''}`,
           buildPrompt: vi
             .fn()
             .mockResolvedValue({ messages: [{ content: 'rewrite', role: 'user' }] }),
@@ -169,15 +173,36 @@ describe('compressContext summary strategy', () => {
     });
   });
 
-  it('tells the warm summary how many recent messages stay verbatim', async () => {
+  it('tells the warm summary where the verbatim tail starts, without repeating the latest user message', async () => {
     const instruction = warmInstruction();
-    // Room for the last two short messages, which stay verbatim as the tail.
+    // Room for the last two short messages, which stay verbatim as the tail. The
+    // latest user message is part of that tail, so it gets no separate mention.
     instruction.payload.keepRecentTokens = 6;
 
     await compressContext(host)(instruction, createState());
 
     expect(streamWithContext.mock.calls[0][0].appendMessages).toEqual([
-      { content: 'SUMMARIZE (latest kept) (tail 2)', role: 'user' },
+      { content: 'SUMMARIZE (tail 2 from assistant: reading files)', role: 'user' },
+    ]);
+  });
+
+  it('still mentions the latest user message when the verbatim tail starts after it', async () => {
+    // An agent run: the user asked once, then the assistant took two more steps.
+    const runHistory = [
+      ...history,
+      { content: 'charts drafted', id: 'a2', role: 'assistant' },
+      { content: 'exporting pdf', id: 'a3', role: 'assistant' },
+    ];
+    (host.transports.messages!.query as Mock).mockResolvedValue(runHistory);
+    const instruction = warmInstruction();
+    instruction.payload.messages = runHistory;
+    // Room for the two assistant steps only, so the latest user message sits before the cut.
+    instruction.payload.keepRecentTokens = 6;
+
+    await compressContext(host)(instruction, createState({ messages: runHistory }));
+
+    expect(streamWithContext.mock.calls[0][0].appendMessages).toEqual([
+      { content: 'SUMMARIZE (latest kept) (tail 2 from assistant: charts drafted)', role: 'user' },
     ]);
   });
 

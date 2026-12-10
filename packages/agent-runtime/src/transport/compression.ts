@@ -27,11 +27,28 @@ export interface CompressionPromptResult {
   messages: OpenAIChatMessage[];
 }
 
+/** The first message of the verbatim kept tail, as the model sees it in the history. */
+export interface CompressionKeptTailStart {
+  /** Text content of the message; the instruction quotes its opening words. */
+  content?: string;
+  role: string;
+  /** Tools the message calls, named when it has no text to quote. */
+  toolNames?: string[];
+}
+
 export interface CompressionPrefixInstructionInput {
-  /** The latest user message, which compression keeps verbatim after the summary. */
+  /**
+   * The latest user message is re-injected verbatim after the summary and is
+   * not already part of the kept tail.
+   */
   hasPreservedUserMessage: boolean;
-  /** How many of the most recent messages compression keeps verbatim after the summary. */
+  /**
+   * How many persisted rows compression keeps verbatim after the summary. Only
+   * approximate on the wire: providers such as Anthropic merge parallel tool
+   * results into one message, so the instruction anchors on `keptTailStart`.
+   */
   keptRecentMessageCount: number;
+  keptTailStart?: CompressionKeptTailStart;
 }
 
 export interface CompressionModelConfig {

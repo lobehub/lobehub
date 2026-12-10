@@ -44,6 +44,20 @@ describe('ServerCompressionTransport', () => {
     const kept = transport.buildPrefixInstruction({
       hasPreservedUserMessage: true,
       keptRecentMessageCount: 4,
+      keptTailStart: {
+        content:
+          'Now   run the migration\nagainst staging and report back with the row counts per table',
+        role: 'user',
+      },
+    });
+    const toolOnlyStart = transport.buildPrefixInstruction({
+      hasPreservedUserMessage: false,
+      keptRecentMessageCount: 3,
+      keptTailStart: { content: '', role: 'assistant', toolNames: ['readFile', 'grep'] },
+    });
+    const noAnchor = transport.buildPrefixInstruction({
+      hasPreservedUserMessage: false,
+      keptRecentMessageCount: 2,
     });
     const notKept = transport.buildPrefixInstruction({
       hasPreservedUserMessage: false,
@@ -54,8 +68,16 @@ describe('ServerCompressionTransport', () => {
     expect(kept).toContain('### Key Information');
     expect(kept).toContain('repeated verbatim after your summary');
     expect(notKept).not.toContain('repeated verbatim after your summary');
-    expect(kept).toContain('The last 4 messages above will also be kept verbatim');
-    expect(notKept).not.toContain('kept verbatim after your summary, so summarize them');
+    // The boundary is quoted, not only counted: persisted rows and wire messages
+    // can differ when parallel tool results merge into one message.
+    expect(kept).toContain(
+      'Everything from the user message containing "Now run the migration against staging and report back with t…" onward (roughly the last 4 messages above) will also be kept verbatim',
+    );
+    expect(toolOnlyStart).toContain(
+      'Everything from the assistant message calling `readFile`, `grep` onward (roughly the last 3 messages above)',
+    );
+    expect(noAnchor).toContain('The last 2 messages above will also be kept verbatim');
+    expect(notKept).not.toContain('kept verbatim after your summary, so summarize that part');
     // The transcript-tag note applies only to the rewritten cold-path history.
     expect(kept).not.toContain('<tool_call>');
   });

@@ -5,6 +5,7 @@ import { UsageCounter } from '../core';
 import type {
   AgentRuntimeHost,
   CompressionModelConfig,
+  CompressionPrefixInstructionInput,
   LLMStreamHandlers,
   LLMStreamResult,
 } from '../transport';
@@ -72,8 +73,7 @@ async function* summaryAttempts({
   host,
   mainModel,
   payload,
-  keptRecentMessageCount,
-  preservedUserMessage,
+  prefixInstructionInput,
   rewriteHistory,
   signal,
   state,
@@ -82,8 +82,7 @@ async function* summaryAttempts({
   host: AgentRuntimeHost;
   mainModel?: CompressionModelConfig;
   payload: CompressContextPayload;
-  keptRecentMessageCount: number;
-  preservedUserMessage: boolean;
+  prefixInstructionInput: CompressionPrefixInstructionInput;
   rewriteHistory: (
     target: CompressionModelConfig,
     handlers: LLMStreamHandlers,
@@ -108,10 +107,7 @@ async function* summaryAttempts({
     // Bound: it is a class method on the server (`ServerLLMTransport` reads
     // `this`), so a detached reference would lose its receiver.
     const streamWithContext = llm.streamWithContext.bind(llm);
-    const prefixInstruction = compression.buildPrefixInstruction({
-      hasPreservedUserMessage: preservedUserMessage,
-      keptRecentMessageCount,
-    });
+    const prefixInstruction = compression.buildPrefixInstruction(prefixInstructionInput);
     yield {
       model: prefix.model,
       provider: prefix.provider,
@@ -324,6 +320,7 @@ export const compressContext =
       );
       const cutIndex = findCompressionCutIndex(rows, keepRecentTokens);
       const keptTailIds = new Set(rows.slice(cutIndex).map((message) => message.id));
+      const keptTailStart = rows[cutIndex];
       const messageIds = rows
         .slice(0, cutIndex)
         .filter((message) => !preservedMessageIds.has(message.id))
@@ -364,8 +361,19 @@ export const compressContext =
         host,
         mainModel,
         payload,
-        keptRecentMessageCount: keptTailIds.size,
-        preservedUserMessage: preservedMessages.length > 0,
+        prefixInstructionInput: {
+          // The latest user message is often already inside the kept tail; it is
+          // then kept once, as part of the tail, and needs no separate mention.
+          hasPreservedUserMessage: preservedMessages.some(
+            (message) => !keptTailIds.has(message.id),
+          ),
+          keptRecentMessageCount: keptTailIds.size,
+          keptTailStart: keptTailStart && {
+            content: keptTailStart.content,
+            role: keptTailStart.role,
+            toolNames: keptTailStart.tools?.map((tool) => tool.apiName),
+          },
+        },
         rewriteHistory: async (target, handlers) => {
           const compressionPayload = await compression.buildPrompt({
             existingSummary: compressionResult.existingSummary,
