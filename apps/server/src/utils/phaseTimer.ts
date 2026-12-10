@@ -14,7 +14,8 @@ export interface PhaseTimer {
 }
 
 export const createPhaseTimer = (now: () => number = () => performance.now()): PhaseTimer => {
-  const phases: Record<string, number> = {};
+  // Null prototype: a phase name such as `__proto__` stays an ordinary key.
+  const phases: Record<string, number> = Object.create(null);
 
   return {
     format: () =>

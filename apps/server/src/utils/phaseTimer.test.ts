@@ -30,4 +30,17 @@ describe('createPhaseTimer', () => {
     ).rejects.toThrow('boom');
     expect(timer.phases).toEqual({ load: 7 });
   });
+
+  it('stores prototype-named phases as ordinary keys', async () => {
+    const timer = createPhaseTimer(clock(0, 3, 3, 5));
+
+    await timer.time('__proto__', () => undefined);
+    await timer.time('constructor', () => undefined);
+
+    expect(Object.getPrototypeOf(timer.phases)).toBeNull();
+    expect(timer.phases.__proto__).toBe(3);
+    expect(timer.phases.constructor).toBe(2);
+    expect(timer.total()).toBe(5);
+    expect(timer.format()).toBe('__proto__=3ms constructor=2ms');
+  });
 });
