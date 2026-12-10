@@ -758,3 +758,40 @@ files = [ "packages/alint/fixtures/no-volatile-prompt-prefix/**" ]
 lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-volatile-prompt-prefix" = "warn"
+
+# Taste rules distilled from PR review feedback (lobehub#24730):
+# prefer Node.js stdlib / vetted libraries over hand-rolled plumbing, and reuse
+# shared SIGINT/SIGTERM AbortController lifecycle wrappers. Both start at `warn`.
+[[config.group]]
+files = [ "apps/cli/**/*.ts", "packages/**/*.ts" ]
+ignores = [
+  "packages/alint/**",
+  "**/*.test.ts",
+  "**/*.test.tsx",
+  "**/__tests__/**",
+  "**/__mocks__/**",
+  "**/fixtures/**",
+  "**/generated/**",
+  "**/migrations/**",
+]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/prefer-stdlib-and-vetted-libs" = "warn"
+"lobehub/reuse-signal-and-lifecycle-wrappers" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/prefer-stdlib-and-vetted-libs/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/prefer-stdlib-and-vetted-libs" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/reuse-signal-and-lifecycle-wrappers/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/reuse-signal-and-lifecycle-wrappers" = "warn"

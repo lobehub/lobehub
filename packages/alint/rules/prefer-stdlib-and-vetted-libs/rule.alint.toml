@@ -1,0 +1,32 @@
+name = "prefer-stdlib-and-vetted-libs"
+builtInAgent = "basic-structured"
+instruction = """
+You are reviewing one TypeScript file from LobeHub's CLI or shared packages (`apps/cli/**` or `packages/**`).
+
+Team rule, distilled from PR review feedback in lobehub#24730 ("Doesn't Node.js have net module to parse this?", "Can we use either zod / valibot for parsing and normalizing?", "Do we have better libs to help us generate things like this?", "Do we have lib for this?"): do not hand-roll low-level protocol, crypto, networking, validation, or general utility plumbing when Node.js stdlib or a vetted ecosystem library already solves it cleanly.
+
+Preferred stack:
+- Node.js stdlib: `node:net` (`net.isIP`, `net.isIPv4`, `net.isIPv6`), `node:url` (`URL`, `URLSearchParams`), `node:crypto` (`timingSafeEqual`, `randomUUID`, `randomBytes`), `node:timers/promises` (`setTimeout`), `node:path`, `node:http`/`node:tls`.
+- UnJS: `std-env`, `ufo`, `defu`.
+- Collection & utility helpers: `es-toolkit`.
+- Schema parsing & normalization: `zod` or `valibot`.
+- Vetted ecosystem libraries: `https-proxy-agent`, `proxy-from-env`, `selfsigned`, `jose`.
+
+Report ONLY these hand-rolled reimplementations, anchored on the first line of the function, class, or helper definition (or the inline implementation block when not wrapped in a named helper):
+1. Custom IPv4/IPv6 address or host/port/URL parsers and regexes that duplicate `node:net` (`net.isIP*`), `node:url` (`new URL`), or `ufo`.
+2. Hand-rolled HTTP `CONNECT` tunneling, raw proxy-header/socket framing, `HTTP_PROXY`/`NO_PROXY` env resolution, or manual TLS-over-socket upgrade loops that duplicate `https-proxy-agent` or `proxy-from-env`.
+3. Hand-rolled ASN.1 / DER / PEM / X.509 certificate or JWT encoders/parsers, or manual byte-by-byte constant-time comparison loops (`diff |= a.charCodeAt(i) ^ b.charCodeAt(i)`), that duplicate `selfsigned`, `jose`, or `node:crypto` (`timingSafeEqual`).
+4. Multi-branch manual env/config normalization parsers (coercing booleans, ports, hostnames, enums, and defaults across several fields) where a `zod` or `valibot` schema (or `std-env` / `defu`) expresses the same contract declaratively.
+5. Hand-rolled general utility helpers that duplicate `node:timers/promises` (`new Promise((r) => setTimeout(r, ms))` sleep wrappers) or `es-toolkit` (`chunk`, `uniqBy`, `groupBy`, `debounce`, `throttle`, `omit`, `pick`, `deepMerge`, `clamp`).
+
+In the message, name the hand-rolled construct and what stdlib or vetted library replaces it. In the suggestion, name the specific Node.js stdlib API or vetted package to use instead.
+
+Do not report:
+- Domain-specific parsers or business-logic validators (tool-call payloads, provider-specific wire formats, custom CLI argument grammars, protocol adapters) that no standard library or general utility covers.
+- Trivial one-line expressions or thin wrappers around a stdlib/library call (for example, `await delay(ms)` delegating to `node:timers/promises`, or a single `Boolean(process.env.DEBUG)` check).
+- Code that already delegates to `node:net`, `node:crypto`, `node:url`, `node:timers/promises`, `zod`, `valibot`, `es-toolkit`, `ufo`, `defu`, `std-env`, `https-proxy-agent`, `proxy-from-env`, `selfsigned`, or `jose`.
+- Browser-only or edge-runtime modules where Node.js built-ins cannot be imported.
+- Small local helpers (< 5 lines) whose semantics are tightly coupled to local domain types rather than generic collection/network/crypto algorithms.
+
+If an exclusion applies, return no finding. If uncertain, use low confidence rather than forcing a finding.
+"""
