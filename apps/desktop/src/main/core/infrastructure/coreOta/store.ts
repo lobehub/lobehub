@@ -1,15 +1,5 @@
 import { existsSync } from 'node:fs';
-import {
-  copyFile,
-  link,
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { copyFile, link, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { zstdDecompress } from 'node:zlib';
@@ -18,6 +8,8 @@ import { unzip } from 'fflate';
 
 import { createLogger } from '@/utils/logger';
 
+import { readDirNames, resolveInside, runPool } from '../ota/fsUtils';
+import { isSafeVersion } from '../ota/version';
 import { type CoreManifest, findMissingEntryAssets, sha256File } from './manifest';
 import { PackDownloader, type PackFetch } from './pack';
 import { isRendererPath, treeRendererSource } from './rendererSource';
@@ -46,33 +38,12 @@ const ENTRY_HTMLS = ['index.html', 'overlay.html', 'popup.html'].map(
   (name) => `apps/desktop/${name}`,
 );
 const FULL_FALLBACK_THRESHOLD = 400;
-const CONCURRENCY = 8;
 const PACK_ENTRY = /^objects\/([0-9a-f]{64})$/;
 const DIR_MODE = 0o700;
-export const SAFE_VERSION = /^[\w.+-]{1,64}$/;
+
+export { isSafeVersion, SAFE_VERSION } from '../ota/version';
 
 const zstdDecompressAsync = promisify(zstdDecompress);
-
-// Settles every lane before rethrowing so callers' cleanup never races in-flight writes.
-const runPool = async <T>(items: T[], worker: (item: T) => Promise<void>) => {
-  let next = 0;
-  let failed = false;
-  const lane = async () => {
-    while (!failed && next < items.length) {
-      try {
-        await worker(items[next++]);
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
-    }
-  };
-  const results = await Promise.allSettled(
-    Array.from({ length: Math.min(CONCURRENCY, items.length) }, lane),
-  );
-  const rejected = results.find((result) => result.status === 'rejected');
-  if (rejected) throw rejected.reason;
-};
 
 const attempt = (label: string, task: () => Promise<void>) =>
   task().then(
@@ -82,27 +53,6 @@ const attempt = (label: string, task: () => Promise<void>) =>
       return false;
     },
   );
-
-const resolveInside = (root: string, relPath: string): string => {
-  const target = path.join(root, relPath);
-  const relative = path.relative(root, target);
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-    throw new Error(`Tree path resolves outside target dir: ${relPath}`);
-  }
-  return target;
-};
-
-const readDirNames = async (dir: string): Promise<string[]> => {
-  try {
-    return await readdir(dir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-};
-
-export const isSafeVersion = (version: string): boolean =>
-  SAFE_VERSION.test(version) && version !== '.' && version !== '..';
 
 // An OTA version dir holds no renderer files, so indexing them would shadow the builtin copies.
 export const indexLocal = (
