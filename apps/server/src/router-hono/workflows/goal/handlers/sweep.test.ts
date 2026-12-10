@@ -51,4 +51,18 @@ describe('goal sweep', () => {
     });
     random.mockRestore();
   });
+
+  it('counts only the publishes that went through', async () => {
+    mocks.listStalled.mockResolvedValue([
+      { id: 'goal-a', userId: 'user-1', workspaceId: null },
+      { id: 'goal-b', userId: 'user-1', workspaceId: null },
+    ]);
+    mocks.publishJSON.mockRejectedValueOnce(new Error('qstash down'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = (await sweep(context())) as any;
+
+    expect(response.body).toMatchObject({ advanced: 1, stalled: 2, success: true });
+    error.mockRestore();
+  });
 });
