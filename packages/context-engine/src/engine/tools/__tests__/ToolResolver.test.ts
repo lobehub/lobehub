@@ -579,7 +579,13 @@ describe('ToolResolver', () => {
     });
 
     it('tolerates a manifest without api', () => {
-      const opSet = makeOperationToolSet([{ identifier: 'bare', meta: {} } as any]);
+      // Built by hand: the helper derives tools from `api`, which this manifest lacks.
+      const opSet = {
+        enabledToolIds: ['bare'],
+        manifestMap: { bare: { identifier: 'bare', meta: {} } as any },
+        sourceMap: { bare: 'builtin' },
+        tools: [],
+      } as any;
       expect(() => resolver.resolve(opSet, emptyDelta)).not.toThrow();
       expect(() =>
         resolver.resolve(opSet, emptyDelta, [], undefined, { unattended: true }),
