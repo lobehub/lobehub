@@ -44,7 +44,7 @@ import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 
 import type { RuntimeExecutorContext } from '../context';
-import { resolveLlmImageUrls } from './resolveLlmImageUrls';
+import { resolveLlmMediaUrls } from './resolveLlmMediaUrls';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -463,7 +463,7 @@ export const buildServerCallLlmContext = async ({
       },
     );
 
-  const processedMessages = await resolveLlmImageUrls(engineMessages, {
+  const processedMessages = await resolveLlmMediaUrls(engineMessages, {
     serverDB: ctx.serverDB,
     userId: ctx.userId,
   });

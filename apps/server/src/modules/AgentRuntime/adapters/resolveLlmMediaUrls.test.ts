@@ -4,7 +4,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { extractFileProxyId, resolveLlmImageUrls } from './resolveLlmImageUrls';
+import { extractFileProxyId, resolveLlmMediaUrls } from './resolveLlmMediaUrls';
 
 const { getFullFileUrlMock, resolveEnterpriseContentScopesMock } = vi.hoisted(() => ({
   getFullFileUrlMock: vi.fn(),
@@ -45,7 +45,7 @@ describe('extractFileProxyId', () => {
   });
 });
 
-describe('resolveLlmImageUrls', () => {
+describe('resolveLlmMediaUrls', () => {
   beforeEach(() => {
     getFullFileUrlMock.mockReset();
     resolveEnterpriseContentScopesMock.mockReset();
@@ -68,7 +68,7 @@ describe('resolveLlmImageUrls', () => {
       },
     ];
 
-    const result = await resolveLlmImageUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+    const result = await resolveLlmMediaUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
 
     expect(getFullFileUrlMock).toHaveBeenCalledTimes(1);
     expect(getFullFileUrlMock).toHaveBeenCalledWith(proxyUrl);
@@ -76,6 +76,72 @@ describe('resolveLlmImageUrls', () => {
       { text: filesInfoText, type: 'text' },
       { image_url: { detail: 'auto', url: directUrl }, type: 'image_url' },
     ]);
+  });
+
+  it('rewrites same-origin /f/:id video_url and audio_url parts while keeping their other fields', async () => {
+    const videoProxyUrl = 'https://app.lobehub.com/f/file_video';
+    const audioProxyUrl = 'https://app.lobehub.com/f/file_audio';
+    const videoDirectUrl = 'https://r2.example.com/assets/clip.mp4?X-Amz-Signature=v';
+    const audioDirectUrl = 'https://r2.example.com/assets/voice.mp3?X-Amz-Signature=a';
+    getFullFileUrlMock.mockImplementation(async (url: string) =>
+      url === videoProxyUrl ? videoDirectUrl : audioDirectUrl,
+    );
+
+    const filesInfoText = `<files_info><videos><video url="${videoProxyUrl}"></video></videos></files_info>`;
+    const messages = [
+      {
+        content: [
+          { text: filesInfoText, type: 'text' },
+          { type: 'video_url', video_url: { url: videoProxyUrl } },
+          {
+            audio_url: { durationMs: 1200, mimeType: 'audio/mpeg', url: audioProxyUrl },
+            type: 'audio_url',
+          },
+        ],
+        role: 'user',
+      },
+    ];
+
+    const result = await resolveLlmMediaUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+
+    expect(resolveEnterpriseContentScopesMock).toHaveBeenCalledWith(
+      { serverDB: fakeDB, userId: 'user_1' },
+      ['file_video', 'file_audio'],
+    );
+    expect(result[0].content).toEqual([
+      { text: filesInfoText, type: 'text' },
+      { type: 'video_url', video_url: { url: videoDirectUrl } },
+      {
+        audio_url: { durationMs: 1200, mimeType: 'audio/mpeg', url: audioDirectUrl },
+        type: 'audio_url',
+      },
+    ]);
+  });
+
+  it('never unwraps enterprise-governed video or audio files', async () => {
+    const videoUrl = 'https://app.lobehub.com/f/file_ent_video';
+    const audioUrl = 'https://app.lobehub.com/f/file_ent_audio';
+    resolveEnterpriseContentScopesMock.mockResolvedValue(
+      new Map([
+        ['file_ent_video', 'enterprise_kb_1'],
+        ['file_ent_audio', 'enterprise_kb_1'],
+      ]),
+    );
+
+    const messages = [
+      {
+        content: [
+          { type: 'video_url', video_url: { url: videoUrl } },
+          { audio_url: { url: audioUrl }, type: 'audio_url' },
+        ],
+        role: 'user',
+      },
+    ];
+
+    const result = await resolveLlmMediaUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+
+    expect(result).toBe(messages);
+    expect(getFullFileUrlMock).not.toHaveBeenCalled();
   });
 
   it('deduplicates repeated /f/:id URLs across messages', async () => {
@@ -88,7 +154,7 @@ describe('resolveLlmImageUrls', () => {
       { content: [{ image_url: { url: proxyUrl }, type: 'image_url' }], role: 'user' },
     ];
 
-    const result = await resolveLlmImageUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+    const result = await resolveLlmMediaUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
 
     expect(getFullFileUrlMock).toHaveBeenCalledTimes(1);
     expect((result[0].content as any)[0].image_url.url).toBe(directUrl);
@@ -104,8 +170,8 @@ describe('resolveLlmImageUrls', () => {
       },
     ];
 
-    const res1 = await resolveLlmImageUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
-    const res2 = await resolveLlmImageUrls(messages, { serverDB: undefined, userId: undefined });
+    const res1 = await resolveLlmMediaUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+    const res2 = await resolveLlmMediaUrls(messages, { serverDB: undefined, userId: undefined });
 
     expect(res1).toBe(messages);
     expect(res2).toBe(messages);
@@ -120,7 +186,7 @@ describe('resolveLlmImageUrls', () => {
       { content: [{ image_url: { url: proxyUrl }, type: 'image_url' }], role: 'user' },
     ];
 
-    const result = await resolveLlmImageUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+    const result = await resolveLlmMediaUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
 
     expect(result).toBe(messages);
     expect((result[0].content as any)[0].image_url.url).toBe(proxyUrl);
@@ -147,7 +213,7 @@ describe('resolveLlmImageUrls', () => {
       },
     ];
 
-    const result = await resolveLlmImageUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+    const result = await resolveLlmMediaUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
 
     expect(getFullFileUrlMock).toHaveBeenCalledTimes(1);
     expect(getFullFileUrlMock).toHaveBeenCalledWith(okUrl);
@@ -174,7 +240,7 @@ describe('resolveLlmImageUrls', () => {
       },
     ];
 
-    const result = await resolveLlmImageUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
+    const result = await resolveLlmMediaUrls(messages, { serverDB: fakeDB, userId: 'user_1' });
 
     expect(resolveEnterpriseContentScopesMock).toHaveBeenCalledTimes(1);
     expect(resolveEnterpriseContentScopesMock).toHaveBeenCalledWith(
@@ -195,7 +261,7 @@ describe('resolveLlmImageUrls', () => {
       { content: [{ image_url: { url: entUrl }, type: 'image_url' }], role: 'user' },
     ];
 
-    const result = await resolveLlmImageUrls(messages, {
+    const result = await resolveLlmMediaUrls(messages, {
       serverDB: fakeDB,
       userId: 'user_1',
     });
