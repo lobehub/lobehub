@@ -65,7 +65,8 @@ export const CHANNEL_CLI_INSTRUCTIONS = `${channelContextInstructions('cli')}\n$
  */
 export const CHANNEL_NATIVE_TOOL_GUIDE = buildChannelToolGuide('native');
 
-export { CHANNEL_CAPABILITIES } from './channelCapabilities';
+export type { ChannelToolGuideOptions } from './channelCapabilities';
+export { buildChannelToolGuide, CHANNEL_CAPABILITIES } from './channelCapabilities';
 
 /** What a follow-up deferred behind the message's primary responder is told. */
 const DEFERRED_WAKE_HINT = `Another participant was asked to answer this request first, and you were woken only after they finished. Their published answer, if any, is the \`channel_reply\` block. Do not repeat or rephrase it: if it already covers the request, stay silent. Reply only to add something distinct, or to correct a mistake in it.`;

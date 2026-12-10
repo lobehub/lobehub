@@ -12,6 +12,8 @@ type ChannelCapabilityGroup = 'conversation' | 'elsewhere' | 'threads';
 
 /** What a guide is written against: the runtime, and how it names another capability. */
 interface GuideContext {
+  /** Whether this guide lists the capability, for a sentence that only holds when it is callable. */
+  has: (id: ChannelCapabilityId) => boolean;
   /** Picks the runtime's own wording for a detail that differs. */
   pick: (text: Partial<Record<ChannelRuntime, string>>) => string;
   /** How this runtime calls another capability, for "find them with …". */
@@ -30,6 +32,11 @@ interface ChannelCapability {
   native?: string[];
   /** How the native guide names it, when not by its APIs (`readMessages with threadId`). */
   nativeLabel?: string;
+  /**
+   * The `lobe-channel` APIs a capability without its own (`native`) needs, so a guide restricted
+   * to some APIs leaves it out when they are missing. Absent means it needs none.
+   */
+  nativeRequires?: string[];
   /** The intent, as the CLI guide names it. */
   title: string;
 }
@@ -97,8 +104,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
   },
   mention: {
     group: 'conversation',
-    guide: ({ ref }) =>
-      `Writing \`@\` and a member's name as this Channel shows it, in the plain text of your final answer, mentions that member: a person is notified, and an Agent is woken to answer in this Channel (in this Thread, when you answer in one), where everyone can follow. When the person asks you to pass something to an Agent that is a member of this Channel, or to have it do some work, this is the way: end your answer with its @mention and a self-contained request, not ${ref('sendMessage')} and not a task (in a project, its coordination rules say which Channel a hand-off goes to). Write \`@Name\` only for someone you mean to call; inside code or a link it is only text. After a few Agent-to-Agent hops with no person speaking, mentions are recorded but wake no one. In a conversation between you and another Agent they never wake it. When you asked that Agent and its answer woke you there, your answer is posted to the person where you asked, so to ask it again, call ${ref('sendMessage')}. When it asked you, just answer: your answer reaches it.`,
+    guide: ({ has, ref }) =>
+      `Writing \`@\` and a member's name as this Channel shows it, in the plain text of your final answer, mentions that member: a person is notified, and an Agent is woken to answer in this Channel (in this Thread, when you answer in one), where everyone can follow. When the person asks you to pass something to an Agent that is a member of this Channel, or to have it do some work, this is the way: end your answer with its @mention and a self-contained request, ${has('sendMessage') ? `not ${ref('sendMessage')} and not a task` : 'not a task'} (in a project, its coordination rules say which Channel a hand-off goes to). Write \`@Name\` only for someone you mean to call; inside code or a link it is only text. After a few Agent-to-Agent hops with no person speaking, mentions are recorded but wake no one. In a conversation between you and another Agent they never wake it.${has('sendMessage') ? ` When you asked that Agent and its answer woke you there, your answer is posted to the person where you asked, so to ask it again, call ${ref('sendMessage')}.` : ''} When it asked you, just answer: your answer reaches it.`,
     nativeLabel: '@mentions in your answer',
     title: '@mentions in your answer',
   },
@@ -140,6 +147,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     guide: ({ pick }) =>
       `Your final answer is posted only when you finish, so on work that takes more than a few minutes keep the person able to follow it with short updates where you are answering: they appear right away, wake no one and answer nothing. Before a long run, say in one line what you will do and roughly how long it takes. The moment you need the person (a login, an approval, a 2FA prompt, a browser page to click), post it as needing action (${pick({ cli: '`--needs-action`', native: 'progress "action"; other updates are progress "update"' })}), which notifies them: what to do, the link, and when it expires, read from the tool's output, never guessed; do not wait in silence. Once they have acted, confirm in one line that you got it and are going on. When something they granted (an auth window, a token, a "skip 2FA for 5 minutes") will lapse before the work is done, say so before it does and ask them to renew, instead of failing halfway. At milestones (a phase done, every few of many items, about every five minutes on long runs) give one line: done of total, the current step, anything that failed. Say at once when you are blocked or the plan changes. One line each; skip them on short work, and do not repeat them in your final answer, which still carries the full result.`,
     nativeLabel: 'postMessage with progress',
+    nativeRequires: ['postMessage'],
     title: 'Report progress on long work',
   },
   card: {
@@ -169,6 +177,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     group: 'threads',
     guide: () => 'Read another Thread as it is now, to report what it did or found.',
     nativeLabel: 'readMessages with threadId',
+    nativeRequires: ['readMessages', 'listThreads'],
     title: 'Read another Thread',
   },
   readExchange: {
@@ -177,6 +186,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     guide: () =>
       'Read your conversation with another Agent (the `exchange` on your own report of its answer) as it is now, when a follow-up needs what it said or shared there.',
     nativeLabel: 'readMessages with channelId',
+    // The conversation with another Agent only exists after asking it with sendMessage.
+    nativeRequires: ['readMessages', 'sendMessage'],
     title: 'Read a conversation with another Agent',
   },
   createThread: {
@@ -233,19 +244,39 @@ export const CHANNEL_CAPABILITIES: Record<ChannelCapabilityId, ChannelCapability
 
 const ids = Object.keys(capabilities) as ChannelCapabilityId[];
 
-const availableIn = (capability: ChannelCapability, runtime: ChannelRuntime) =>
-  runtime === 'cli'
-    ? !!capability.cli || !capability.native
-    : !!capability.native || !!capability.nativeLabel;
+/** Options of {@link buildChannelToolGuide}. */
+export interface ChannelToolGuideOptions {
+  /**
+   * Native only: the `lobe-channel` APIs the run can call, when a policy (an Agent Share visitor
+   * run) narrows the tool. Capabilities needing any other API are left out, and so are the
+   * sentences of the rest that send the model to one of them. Absent means every API.
+   */
+  allowedNativeApis?: readonly string[];
+}
+
+const availableIn = (
+  capability: ChannelCapability,
+  runtime: ChannelRuntime,
+  allowedNativeApis?: ReadonlySet<string>,
+) => {
+  if (runtime === 'cli') return !!capability.cli || !capability.native;
+  if (!capability.native && !capability.nativeLabel) return false;
+  if (!allowedNativeApis) return true;
+  return (capability.native ?? capability.nativeRequires ?? []).every((api) =>
+    allowedNativeApis.has(api),
+  );
+};
 
 const nativeName = (capability: ChannelCapability) =>
   capability.nativeLabel ?? capability.native!.join(' / ');
 
-const GROUP_HEADINGS: Record<ChannelCapabilityGroup, Record<ChannelRuntime, string>> = {
+type GroupHeading = string | ((context: GuideContext) => string);
+
+const GROUP_HEADINGS: Record<ChannelCapabilityGroup, Record<ChannelRuntime, GroupHeading>> = {
   conversation: {
     cli: 'You reach this Channel with the `lh` CLI (when LOBEHUB_CLI is set, run that executable instead of the global `lh`). Add `--json` to every command.',
-    native:
-      "You can read the public history of your current LobeHub Channel conversation on demand, and ask Agents in your requester's other Channels.",
+    native: ({ has }) =>
+      `You can read the public history of your current LobeHub Channel conversation on demand${has('sendMessage') ? ", and ask Agents in your requester's other Channels" : ''}.`,
   },
   elsewhere: {
     cli: '**Posting elsewhere as yourself.**',
@@ -272,8 +303,15 @@ const GROUP_FOOTERS: Partial<
  * The tool guide for one runtime, grouped like the builtin tool's system role: a bullet per
  * capability that runtime has, naming its tool (native) or its intent and command (CLI).
  */
-export const buildChannelToolGuide = (runtime: ChannelRuntime): string => {
+export const buildChannelToolGuide = (
+  runtime: ChannelRuntime,
+  { allowedNativeApis }: ChannelToolGuideOptions = {},
+): string => {
+  const allowed =
+    runtime === 'native' && allowedNativeApis ? new Set(allowedNativeApis) : undefined;
+  const listed = (capability: ChannelCapability) => availableIn(capability, runtime, allowed);
   const context: GuideContext = {
+    has: (id) => listed(capabilities[id]),
     pick: (text) => text[runtime] ?? '',
     ref: (id) => {
       const capability: ChannelCapability = capabilities[id];
@@ -295,10 +333,11 @@ export const buildChannelToolGuide = (runtime: ChannelRuntime): string => {
     .flatMap((group) => {
       const items = ids
         .map((id) => capabilities[id] as ChannelCapability)
-        .filter((capability) => capability.group === group && availableIn(capability, runtime));
+        .filter((capability) => capability.group === group && listed(capability));
       if (!items.length) return [];
+      const heading = GROUP_HEADINGS[group][runtime];
       return [
-        GROUP_HEADINGS[group][runtime],
+        typeof heading === 'function' ? heading(context) : heading,
         ...items.map(bullet),
         GROUP_FOOTERS[group]?.[runtime] ?? [],
       ];
