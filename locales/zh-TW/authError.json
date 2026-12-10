@@ -4,6 +4,7 @@
   "actions.retry": "重新登入",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "該帳號已綁定至其他使用者",
   "codes.ACCOUNT_NOT_FOUND": "找不到對應帳號",
+  "codes.BANNED_USER": "此帳號已被封鎖。若您認為這是誤判，請聯絡支援",
   "codes.BLOCKED_DOMAIN": "不支援使用此電子郵件網域註冊。請使用主流的電子郵件服務，例如 Gmail 或 Outlook。",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "不支援使用此電子郵件網域註冊。請使用主流的電子郵件服務，例如 Gmail 或 Outlook。",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "憑證帳號不存在",

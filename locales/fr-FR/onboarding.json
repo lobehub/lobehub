@@ -126,6 +126,11 @@
   "responseLanguage.title": "Quelle langue souhaitez-vous utiliser pour communiquer ?",
   "responseLanguage.title2": "Commencez par la langue, construisez une vraie compréhension.",
   "responseLanguage.title3": "Laissez-moi m’exprimer clairement et mieux vous comprendre~",
+  "scenario.personal.desc": "Juste pour moi — configurer mon propre assistant",
+  "scenario.personal.title": "Personnel",
+  "scenario.team.desc": "Créer un espace de travail et configurer mon équipe ensemble",
+  "scenario.team.title": "Équipe ou entreprise",
+  "scenario.title": "Comment allez-vous principalement l’utiliser ?",
   "telemetry.agreement": "Toutes les données collectées sont anonymes et utilisées uniquement pour améliorer l’expérience produit. En continuant, vous confirmez avoir lu et accepté les <terms>Conditions Générales</terms> et la <privacy>Politique de Confidentialité</privacy>.",
   "telemetry.desc": "Je suis votre assistant personnel — là pour vous aider à penser, créer et gérer vos agents et groupes.",
   "telemetry.next": "C’est parti",
@@ -146,5 +151,13 @@
   "username.placeholder": "Entrez votre prénom...",
   "username.title": "Au fait, comment dois-je vous appeler ?",
   "username.title2": "Faisons connaissance d’abord !",
-  "username.title3": "Comme ça, on pourra discuter plus naturellement à l’avenir~"
+  "username.title3": "Comme ça, on pourra discuter plus naturellement à l’avenir~",
+  "workspaceCreate.addDescription": "Ajouter une description",
+  "workspaceCreate.customized.description": "Description",
+  "workspaceCreate.desc": "Un espace de travail est l’endroit où votre équipe partage agents, fichiers et connaissances. Vous pourrez modifier le nom plus tard.",
+  "workspaceCreate.hint": "Gratuit pour commencer. Vous pourrez inviter des coéquipiers et choisir un forfait lors des prochaines étapes.",
+  "workspaceCreate.limitReached": "Vous avez atteint la limite d’espaces de travail gratuits. Mettez à niveau un espace existant ou supprimez-en un pour en créer un autre.",
+  "workspaceCreate.placeholder": "ex. Acme Design Team",
+  "workspaceCreate.submit": "Créer un espace de travail",
+  "workspaceCreate.title": "Comment devons-nous appeler votre équipe ?"
 }

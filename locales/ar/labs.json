@@ -28,8 +28,6 @@
   "features.imessage.title": "قناة iMessage",
   "features.inAppBrowser.desc": "عرض علامة تبويب المتصفح في لوحة الجانب للمحادثة: متصفح مدمج يفتح نتائج البحث في المكان ويتيح للوكلاء التصفح بشكل مرئي.",
   "features.inAppBrowser.title": "المتصفح داخل التطبيق",
-  "features.messageTextSelectionActions.desc": "عرض إجراء سريع عند تحديد نص في رسائل الدردشة بحيث يمكن إضافة النص المحدد إلى سياق المحادثة التالية.",
-  "features.messageTextSelectionActions.title": "إجراءات تحديد نص الرسالة",
   "features.oauthApps.desc": "عرض إدارة تطبيقات OAuth في الإعدادات الشخصية وإعدادات مساحة العمل. هذه الميزة مخفية بشكل افتراضي.",
   "features.oauthApps.title": "تطبيقات OAuth",
   "features.pageCollab.desc": "حرّر صفحات مساحة العمل معًا في الوقت الفعلي واطّلع على من يتواجد في الصفحة أيضًا. عند الإيقاف، تستمر الصفحات في الحفظ بشكل طبيعي وتعرض تغييرات أعضاء الفريق بعد التحديث.",
