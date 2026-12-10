@@ -84,6 +84,9 @@ export default {
     'You have successfully authorized the device. You can close this browser tab and return to your terminal.',
   'device.success.title': 'Authorization successful',
   'error.backToHome': 'Back to home',
+  'error.cancelled.desc':
+    'You cancelled the authorization. Return to the app to sign in again, or close this page.',
+  'error.cancelled.title': 'Sign-in cancelled',
   'error.desc': 'OAuth authorization failed, reason: {{reason}}',
   'error.reason.internal_error': 'Internal server error',
   'error.reason.invalid_request': 'Invalid request parameters',

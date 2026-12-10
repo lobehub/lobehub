@@ -22,6 +22,8 @@ import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:AuthCtr');
 
+/** Sent with `authorizationFailed` when the user cancels the sign-in in the browser. */
+const AUTHORIZATION_CANCELLED_ERROR = 'Authorization cancelled';
 const MAX_POLL_TIME = 2 * 60 * 1000; // 2 minutes (reduced from 5 minutes for better UX)
 const POLL_INTERVAL = 3000; // 3 seconds
 
@@ -230,6 +232,18 @@ export default class AuthCtr extends ControllerModule {
         // Poll for credentials
         const result = await this.pollForCredentials();
 
+        // The browser sign-in was cancelled or failed: stop now instead of waiting for the timeout.
+        if (result && 'error' in result) {
+          logger.info(`Browser authorization ended with ${result.error}`);
+          this.clearAuthorizationState();
+          this.broadcastAuthorizationFailed(
+            result.error === 'access_denied'
+              ? AUTHORIZATION_CANCELLED_ERROR
+              : `Authorization failed: ${result.error}`,
+          );
+          return;
+        }
+
         if (result) {
           logger.info('Successfully received credentials from polling');
           this.stopPolling();
@@ -356,8 +370,12 @@ export default class AuthCtr extends ControllerModule {
   /**
    * Poll for credentials
    * Sends HTTP request directly to remote server
+   * @returns the code once the browser sign-in lands, the OAuth error when it was cancelled or
+   * failed, or null while it is still pending
    */
-  private async pollForCredentials(): Promise<{ code: string; state: string } | null> {
+  private async pollForCredentials(): Promise<
+    { code: string; state: string } | { error: string } | null
+  > {
     if (!this.authRequestState || !this.cachedRemoteUrl) {
       return null;
     }
@@ -383,6 +401,17 @@ export default class AuthCtr extends ControllerModule {
       if (response.status === 404) {
         // Credentials not ready yet, this is normal
         return null;
+      }
+
+      // 400 with `success: false` carries the OAuth error of a cancelled or failed sign-in
+      if (response.status === 400) {
+        const body = (await response.json().catch(() => null)) as {
+          error?: unknown;
+          success?: boolean;
+        } | null;
+        if (body?.success === false && typeof body.error === 'string') {
+          return { error: body.error };
+        }
       }
 
       if (!response.ok) {

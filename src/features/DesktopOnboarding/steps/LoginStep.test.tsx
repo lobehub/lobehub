@@ -1,5 +1,5 @@
 import type { DataSyncConfig } from '@lobechat/electron-client-ipc';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import LoginStep from './LoginStep';
@@ -16,14 +16,19 @@ const mockElectronState = vi.hoisted(() => ({
 
 const mockSignOut = vi.hoisted(() => vi.fn());
 
+const broadcastHandlers = vi.hoisted(() => new Map<string, (payload: any) => unknown>());
+
 vi.mock('@lobechat/electron-client-ipc', () => ({
-  useWatchBroadcast: vi.fn(),
+  useWatchBroadcast: (event: string, handler: (payload: any) => unknown) => {
+    broadcastHandlers.set(event, handler);
+  },
 }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: string | Record<string, string>) => {
       const dict: Record<string, string> = {
+        'authResult.cancelled.title': 'Sign-in cancelled',
         'authResult.failed.desc': 'Authorization failed',
         'authResult.failed.title': 'Authorization Failed',
         // Retired key, kept so the "no success banner" assertion below can still fail loudly
@@ -36,6 +41,7 @@ vi.mock('react-i18next', () => ({
         'screen5.actions.signInCloud': 'Sign in Cloud',
         'screen5.actions.signOut': 'Sign out',
         'screen5.actions.tryAgain': 'Try again',
+        'screen5.errors.cancelled': 'You cancelled the sign-in in the browser.',
         'screen5.description':
           'Sign in to sync Agents, Groups, settings, and Context across all devices.',
         'screen5.methods.selfhost.description': 'Use self-hosted server',
@@ -187,5 +193,20 @@ describe('Desktop onboarding LoginStep', () => {
 
     expect(mockSignOut).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Sign in Cloud' })).not.toBeInTheDocument();
+  });
+
+  it('tells the user the sign-in was cancelled when they cancel it in the browser', async () => {
+    mockElectronState.dataSyncConfig = { active: false, storageMode: 'cloud' };
+    await renderLoginStep();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in Cloud' }));
+    await act(async () => {
+      await broadcastHandlers.get('authorizationFailed')?.({ error: 'Authorization cancelled' });
+    });
+
+    expect(screen.getByText('Sign-in cancelled')).toBeInTheDocument();
+    expect(screen.getByText('You cancelled the sign-in in the browser.')).toBeInTheDocument();
+    expect(screen.queryByText('Authorization Failed')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });

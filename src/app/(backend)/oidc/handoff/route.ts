@@ -39,6 +39,15 @@ async function handoff(request: NextRequest) {
 
     log('Handoff record found and consumed - id=%s', id);
 
+    // The browser sign-in failed or was cancelled. Answer 400 with the OAuth error code, like a
+    // device-flow token endpoint (RFC 8628 §3.5): clients that predate this field treat any
+    // non-404 4xx as "still waiting", so they never mistake it for a credential.
+    const { error } = result.payload;
+    if (typeof error === 'string') {
+      log('Handoff carries authorization error %s - id=%s', error, id);
+      return NextResponse.json({ error, success: false }, { status: 400 });
+    }
+
     return NextResponse.json({ data: result, success: true });
   } catch (error) {
     console.error('Error fetching handoff record: %O', error);

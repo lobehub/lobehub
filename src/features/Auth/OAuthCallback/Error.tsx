@@ -13,11 +13,12 @@ const FailedPage = () => {
 
   const reason = searchParams.get('reason');
   const errorMessage = searchParams.get('errorMessage');
+  /** The user clicked Cancel on the consent page: not a failure, just a sign-in to retry. */
+  const cancelled = reason === 'access_denied';
 
   return (
     <Result
-      icon={<FluentEmoji emoji={'🥵'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
-      status="error"
+      status={cancelled ? 'info' : 'error'}
       extra={
         <a href="/">
           <Button block size={'large'} style={{ minWidth: 240 }}>
@@ -25,12 +26,17 @@ const FailedPage = () => {
           </Button>
         </a>
       }
+      icon={
+        <FluentEmoji emoji={cancelled ? '👋' : '🥵'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />
+      }
       subTitle={
         <Flexbox gap={8}>
           <Text fontSize={16} type="secondary">
-            {t('error.desc', {
-              reason: t(`error.reason.${reason}` as any, { defaultValue: reason ?? '' }),
-            })}
+            {cancelled
+              ? t('error.cancelled.desc')
+              : t('error.desc', {
+                  reason: t(`error.reason.${reason}` as any, { defaultValue: reason ?? '' }),
+                })}
           </Text>
           {!!errorMessage && (
             <Block padding={12} style={{ maxHeight: 240, overflowY: 'auto' }} variant={'filled'}>
@@ -52,7 +58,7 @@ const FailedPage = () => {
       }
       title={
         <Text fontSize={32} weight={'bold'}>
-          {t('error.title')}
+          {cancelled ? t('error.cancelled.title') : t('error.title')}
         </Text>
       }
     />

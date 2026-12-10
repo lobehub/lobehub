@@ -360,20 +360,27 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
     );
   };
 
+  const getAuthErrorCopy = () => {
+    // The main process reports a browser-side Cancel with this exact message (AuthCtr)
+    if (remoteError === 'Authorization cancelled')
+      return { description: t('screen5.errors.cancelled'), title: t('authResult.cancelled.title') };
+
+    return {
+      description: remoteError?.toLowerCase().includes('timed out')
+        ? t('screen5.errors.timedOut')
+        : remoteError || t('authResult.failed.desc'),
+      title: t('authResult.failed.title'),
+    };
+  };
+
   // Render Cloud login content
   const renderCloudContent = () => {
     if (cloudLoginStatus === 'error') {
-      const errorMessage = remoteError?.toLowerCase().includes('timed out')
-        ? t('screen5.errors.timedOut')
-        : remoteError || t('authResult.failed.desc');
+      const { description: errorMessage, title: errorTitle } = getAuthErrorCopy();
 
       return (
         <Flexbox gap={16} style={{ width: '100%' }}>
-          <Alert
-            description={errorMessage}
-            title={t('authResult.failed.title')}
-            type={'secondary'}
-          />
+          <Alert description={errorMessage} title={errorTitle} type={'secondary'} />
           <Button
             block
             icon={Cloud}
@@ -443,17 +450,11 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
   // Render Self-host login content
   const renderSelfhostContent = () => {
     if (selfhostLoginStatus === 'error') {
-      const errorMessage = remoteError?.toLowerCase().includes('timed out')
-        ? t('screen5.errors.timedOut')
-        : remoteError || t('authResult.failed.desc');
+      const { description: errorMessage, title: errorTitle } = getAuthErrorCopy();
 
       return (
         <Flexbox gap={16} style={{ width: '100%' }}>
-          <Alert
-            description={errorMessage}
-            title={t('authResult.failed.title')}
-            type={'secondary'}
-          />
+          <Alert description={errorMessage} title={errorTitle} type={'secondary'} />
           <Button icon={Server} variant={'primary'} onClick={() => setSelfhostLoginStatus('idle')}>
             {t('screen5.actions.tryAgain')}
           </Button>

@@ -1,4 +1,5 @@
 {
+  "authResult.cancelled.title": "已取消登录",
   "authResult.failed.desc": "请重试，或切换其他登录方式",
   "authResult.failed.title": "授权失败",
   "back": "返回",
@@ -87,6 +88,7 @@
   "screen5.auth.remaining": "剩余时间：{{time}}秒",
   "screen5.badge": "登录",
   "screen5.description": "登录以在所有设备间同步代理、群组、设置和上下文。",
+  "screen5.errors.cancelled": "你在浏览器中取消了登录，准备好后可以重新登录",
   "screen5.errors.desktopOnlyOidc": "OIDC 授权仅在桌面端运行时可用。",
   "screen5.errors.timedOut": "授权超时，请重试",
   "screen5.legacyLocalDb.link": "迁移旧版本地数据库",

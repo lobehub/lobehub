@@ -79,6 +79,8 @@
   "device.success.description": "您已成功授权该设备。您可以关闭此浏览器标签页并返回到您的终端。",
   "device.success.title": "授权成功",
   "error.backToHome": "返回首页",
+  "error.cancelled.desc": "你已取消授权。可以回到应用重新登录，或直接关闭此页面",
+  "error.cancelled.title": "已取消登录",
   "error.desc": "OAuth 授权未完成：{{reason}}。你可以返回首页后重试",
   "error.reason.internal_error": "服务端错误",
   "error.reason.invalid_request": "无效的请求参数",

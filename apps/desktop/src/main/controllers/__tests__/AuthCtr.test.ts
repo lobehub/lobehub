@@ -348,6 +348,52 @@ describe('AuthCtr', () => {
         expect(mockWindow.webContents.send).toHaveBeenCalledWith('authorizationSuccessful');
       });
 
+      it('stops polling and reports the cancellation when the user denies it in the browser', async () => {
+        const config: DataSyncConfig = createCloudAuthConfig();
+
+        let pollCount = 0;
+        mockFetch.mockImplementation((url: string) => {
+          if (new URL(url).pathname.includes('/oidc/handoff')) pollCount++;
+          return Promise.resolve({
+            json: () => Promise.resolve({ error: 'access_denied', success: false }),
+            ok: false,
+            status: 400,
+          });
+        });
+
+        await authCtr.requestAuthorization(config);
+        await vi.advanceTimersByTimeAsync(4000);
+
+        expect(mockWindow.webContents.send).toHaveBeenCalledWith('authorizationFailed', {
+          error: 'Authorization cancelled',
+        });
+
+        const pollCountAfterCancel = pollCount;
+        await vi.advanceTimersByTimeAsync(9000);
+        expect(pollCount).toBe(pollCountAfterCancel);
+      });
+
+      it('keeps polling on a 400 that carries no authorization error', async () => {
+        const config: DataSyncConfig = createCloudAuthConfig();
+
+        mockFetch.mockImplementation(() =>
+          Promise.resolve({
+            json: () => Promise.resolve({ error: 'Missing required parameters: id and client' }),
+            ok: false,
+            status: 400,
+            statusText: 'Bad Request',
+          }),
+        );
+
+        await authCtr.requestAuthorization(config);
+        await vi.advanceTimersByTimeAsync(7000);
+
+        expect(mockWindow.webContents.send).not.toHaveBeenCalledWith(
+          'authorizationFailed',
+          expect.anything(),
+        );
+      });
+
       it("replaces the previous login's gateway connection instead of joining it", async () => {
         const gatewaySrv = {
           connect: vi.fn().mockResolvedValue({ success: true }),

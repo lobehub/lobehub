@@ -1,4 +1,5 @@
 export default {
+  'authResult.cancelled.title': 'Sign-in cancelled',
   'authResult.failed.desc': 'Please try again or switch to a different sign-in method',
   'authResult.failed.title': 'Authorization failed',
 
@@ -105,6 +106,8 @@ export default {
   'screen5.badge': 'Sign in',
   'screen5.description':
     'Sign in to sync agents, groups, settings, and context across all devices.',
+  'screen5.errors.cancelled':
+    'You cancelled the sign-in in the browser. Sign in again when you are ready.',
   'screen5.errors.desktopOnlyOidc':
     'OIDC authorization is only available in the desktop app runtime.',
   'screen5.errors.timedOut': 'Authorization timed out, please try again',
