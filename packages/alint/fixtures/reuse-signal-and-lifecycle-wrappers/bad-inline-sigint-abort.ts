@@ -1,4 +1,3 @@
-// Fixture: inline SIGINT/SIGTERM + AbortController + finally cleanup in a CLI command.
 import { connectDeviceBridge } from './bridge';
 
 export async function runDeviceBridgeCommand(deviceId: string): Promise<void> {

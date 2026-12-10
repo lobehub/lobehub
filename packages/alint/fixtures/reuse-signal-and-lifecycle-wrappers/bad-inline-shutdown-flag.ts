@@ -1,4 +1,3 @@
-// Fixture: ad-hoc once('SIGINT'/'SIGTERM') + manual abort cleanup in a Node script.
 import { streamDeviceLogs } from './logs';
 
 export async function tailDeviceLogs(deviceId: string): Promise<void> {

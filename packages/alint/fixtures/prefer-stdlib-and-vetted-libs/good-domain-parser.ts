@@ -1,4 +1,3 @@
-// Fixture: domain-specific wire frame parser not covered by stdlib or generic utilities.
 export interface ToolDeltaFrame {
   callId: string;
   chunk: string;

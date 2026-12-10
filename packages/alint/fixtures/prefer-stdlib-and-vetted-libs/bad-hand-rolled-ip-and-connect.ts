@@ -1,4 +1,3 @@
-// Fixture: hand-rolled IPv4 parser and manual HTTP CONNECT framing instead of node:net and https-proxy-agent.
 import net from 'node:net';
 
 // alint-expect

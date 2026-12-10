@@ -1,5 +1,3 @@
-// Fixture: hand-rolled sleep wrapper and array chunk helper instead of node:timers/promises and es-toolkit.
-
 // alint-expect
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {

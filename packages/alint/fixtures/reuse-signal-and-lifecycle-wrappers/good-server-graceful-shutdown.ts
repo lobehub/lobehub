@@ -1,4 +1,3 @@
-// Fixture: process-wide server entrypoint orchestrating multi-stage graceful shutdown.
 import type { Server } from 'node:http';
 
 import { closeDatabasePool } from './db';

@@ -1,4 +1,3 @@
-// Fixture: the shared signal lifecycle wrapper implementation itself.
 export async function runWithSignalAbort<T>(
   task: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
