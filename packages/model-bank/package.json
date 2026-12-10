@@ -85,6 +85,7 @@
     "./straico": "./src/aiModels/straico.ts",
     "./streamlake": "./src/aiModels/streamlake.ts",
     "./superGrok": "./src/aiModels/superGrok.ts",
+    "./synap402": "./src/aiModels/synap402.ts",
     "./taichu": "./src/aiModels/taichu.ts",
     "./tencentcloud": "./src/aiModels/tencentcloud.ts",
     "./togetherai": "./src/aiModels/togetherai.ts",
