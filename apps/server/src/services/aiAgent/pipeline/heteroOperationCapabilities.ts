@@ -61,7 +61,13 @@ export const heteroOperationCapabilities = (
   } = {},
 ): HeteroOperationCapability[] => {
   if (options.shareVisitor)
-    return ['hetero:ingest', 'hetero:finish', 'hetero:intervention:read', 'work:write'];
+    return [
+      'hetero:ingest',
+      ...(options.channel ? (['channel:owner'] as const) : []),
+      'hetero:finish',
+      'hetero:intervention:read',
+      'work:write',
+    ];
 
   const directUserTurn = !!options.userTurn && !options.channel && !options.taskId;
   return [

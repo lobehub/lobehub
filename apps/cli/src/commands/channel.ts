@@ -273,7 +273,7 @@ export const registerChannelCommand = (program: Command) => {
     .option('--channel <channelId>', 'Another Channel (from `channel list`); omit for this one')
     .option(
       '--user <userId>',
-      'Post to this person (a userId from `channel list` people) in their direct conversation with you; their reply comes to you there. Not with --channel or --thread',
+      'Post to this person (a userId from `channel list` people, or `owner` for the person who made you) in their direct conversation with you; their reply comes to you there. Not with --channel or --thread',
     )
     .option(
       '--progress',
