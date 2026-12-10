@@ -35,13 +35,15 @@ const pixelAt = async (buffer: Buffer, x: number, y: number) => {
 };
 
 describe('GenerationService.uploadLayersForGeneration', () => {
+  let deleteFiles: ReturnType<typeof vi.fn>;
   let uploadMedia: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     let counter = 0;
+    deleteFiles = vi.fn();
     uploadMedia = vi.fn(async (key: string) => ({ key: `${key}#${counter++}` }));
     vi.mocked(FileService).mockImplementation(function () {
-      return { uploadMedia } as any;
+      return { deleteFiles, uploadMedia } as any;
     });
   });
 
@@ -77,5 +79,26 @@ describe('GenerationService.uploadLayersForGeneration', () => {
       mime: 'image/png',
       width: 4,
     });
+  });
+
+  it('removes the layers that were stored when another layer fails to upload', async () => {
+    const stored: string[] = [];
+    uploadMedia.mockImplementation(async (key: string) => {
+      // The second layer's upload fails; the first layer's raw and thumbnail land
+      if (stored.length >= 2) throw new Error('storage unavailable');
+      stored.push(key);
+      return { key };
+    });
+    const service = new GenerationService({} as any, 'user');
+
+    await expect(
+      service.uploadLayersForGeneration([
+        await toDataUri(plate(255, 0, 0)),
+        await toDataUri(pixelLayer(1, 2)),
+      ]),
+    ).rejects.toThrow('storage unavailable');
+
+    expect(deleteFiles).toHaveBeenCalledTimes(1);
+    expect(deleteFiles.mock.calls[0][0]).toEqual(stored);
   });
 });

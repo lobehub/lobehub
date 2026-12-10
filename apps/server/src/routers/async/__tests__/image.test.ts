@@ -88,9 +88,11 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
     generationBatchModelMock = { findById: vi.fn() };
     generationModelMock = { createAssetAndFile: vi.fn() };
     generationServiceMock = {
+      discardUploadedImages: vi.fn(),
       ensureTopicCover: vi.fn(),
       transformImageForGeneration: vi.fn(),
       uploadImageForGeneration: vi.fn(),
+      uploadLayersForGeneration: vi.fn(),
     };
 
     vi.mocked(AsyncTaskModel).mockImplementation(function () {
@@ -262,5 +264,57 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
     expect(generationServiceMock.ensureTopicCover.mock.invocationCallOrder[0]).toBeLessThan(
       asyncTaskModelMock.update.mock.invocationCallOrder[successCall],
     );
+  });
+
+  it('removes the stored layers and main image when the asset write fails', async () => {
+    asyncTaskModelMock.findById.mockResolvedValue({ metadata: undefined });
+    vi.mocked(resolveBusinessModelMapping).mockResolvedValue({
+      requestedModelId: 'some-model',
+      resolvedModelId: 'some-model',
+    } as any);
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      createImage: vi.fn().mockResolvedValue({
+        imageUrl: 'data:image/png;base64,AAAA',
+        layers: [
+          { imageUrl: 'data:image/jpeg;base64,AA' },
+          { imageUrl: 'data:image/png;base64,BB' },
+        ],
+      }),
+    } as any);
+    const image = {
+      extension: 'png',
+      hash: 'hash',
+      height: 4,
+      mime: 'image/png',
+      size: 1,
+      width: 4,
+    };
+    generationServiceMock.uploadLayersForGeneration.mockResolvedValue({
+      composite: { image, thumbnailImage: image },
+      layers: [
+        { height: 4, thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg', width: 4 },
+        { height: 4, thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png', width: 4 },
+      ],
+    });
+    generationServiceMock.uploadImageForGeneration.mockResolvedValue({
+      imageUrl: 'generations/composite.png',
+      thumbnailImageUrl: 'generations/composite_thumb.webp',
+    });
+    generationModelMock.createAssetAndFile.mockRejectedValue(new Error('db down'));
+
+    const caller = imageRouter.createCaller(mockCtx);
+    const result = await caller.createImage(
+      createInput({ params: { imageTask: 'layers', prompt: 'split' } }),
+    );
+
+    expect(result).toMatchObject({ success: false });
+    expect(generationServiceMock.discardUploadedImages).toHaveBeenCalledWith([
+      'layer-0.jpg',
+      'layer-0_thumb.webp',
+      'layer-1.png',
+      'layer-1_thumb.webp',
+      'generations/composite.png',
+      'generations/composite_thumb.webp',
+    ]);
   });
 });

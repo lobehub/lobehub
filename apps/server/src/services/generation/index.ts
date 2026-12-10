@@ -349,6 +349,21 @@ export class GenerationService {
   }
 
   /**
+   * Best-effort removal of generation images uploaded by a run that then failed before any
+   * row recorded them. Failures are logged, not thrown, so the original error still surfaces.
+   */
+  async discardUploadedImages(keys: string[]) {
+    const unique = [...new Set(keys)];
+    if (unique.length === 0) return;
+
+    try {
+      await this.fileService.deleteFiles(unique);
+    } catch (error) {
+      console.error('[generation] Failed to discard uploaded images:', error);
+    }
+  }
+
+  /**
    * Store every layer of a layer decomposition (raw + thumbnail, like a normal generation) and
    * stack them bottom to top into one composite image.
    *
@@ -372,19 +387,6 @@ export class GenerationService {
       (url) => this.transformImageForGeneration(url, fetchHeaders),
       { concurrency: LAYER_TRANSFORM_CONCURRENCY },
     );
-    const uploaded = await pMap(
-      transformed,
-      ({ image, thumbnailImage }) => this.uploadImageForGeneration(image, thumbnailImage),
-      { concurrency: LAYER_TRANSFORM_CONCURRENCY },
-    );
-
-    const layers: ImageGenerationLayer[] = transformed.map(({ image }, index) => ({
-      height: image.height,
-      thumbnailUrl: uploaded[index].thumbnailImageUrl,
-      url: uploaded[index].imageUrl,
-      width: image.width,
-    }));
-
     const [base, ...overlays] = transformed.map(({ image }) => image);
     // Layers are full-canvas by contract, but a one-pixel drift would make sharp reject the
     // overlay (it must not exceed the base), so stretch any mismatched layer onto the canvas.
@@ -409,6 +411,47 @@ export class GenerationService {
       'image/png',
       () => 'png',
       'layer composite',
+    );
+
+    // Uploads run last so only an upload failure can strand objects. No row records them yet,
+    // so once every in-flight upload settles, remove the layers that did land and rethrow.
+    // Settling first matters: pMap rejects on the first failure while the other upload is
+    // still running, and its keys would arrive after the cleanup.
+    const settled = await pMap(
+      transformed,
+      async ({ image, thumbnailImage }) => {
+        try {
+          return {
+            ok: true as const,
+            result: await this.uploadImageForGeneration(image, thumbnailImage),
+          };
+        } catch (error) {
+          return { error, ok: false as const };
+        }
+      },
+      { concurrency: LAYER_TRANSFORM_CONCURRENCY },
+    );
+    const failed = settled.find((item) => !item.ok);
+    if (failed) {
+      await this.discardUploadedImages(
+        settled.flatMap((item) =>
+          item.ok ? [item.result.imageUrl, item.result.thumbnailImageUrl] : [],
+        ),
+      );
+      throw failed.error;
+    }
+    // Every item holds a result here; flatMap narrows the type without a cast
+    const layers: ImageGenerationLayer[] = settled.flatMap((item, index) =>
+      item.ok
+        ? [
+            {
+              height: transformed[index].image.height,
+              thumbnailUrl: item.result.thumbnailImageUrl,
+              url: item.result.imageUrl,
+              width: transformed[index].image.width,
+            },
+          ]
+        : [],
     );
 
     return { composite, layers };
