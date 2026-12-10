@@ -8,9 +8,9 @@ import {
   BotIcon,
   CheckCircleIcon,
   CheckSquareIcon,
+  DraftingCompassIcon,
   ExternalLinkIcon,
   FileTextIcon,
-  LayoutDashboardIcon,
   TargetIcon,
 } from 'lucide-react';
 import type { MouseEvent } from 'react';
@@ -91,7 +91,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 const ENTITY_ICONS = {
   acceptance: BadgeCheckIcon,
   agent: BotIcon,
-  artboard: LayoutDashboardIcon,
+  artboard: DraftingCompassIcon,
   document: FileTextIcon,
   goal: TargetIcon,
   task: CheckSquareIcon,
