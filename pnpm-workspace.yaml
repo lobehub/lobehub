@@ -76,7 +76,6 @@ allowBuilds:
   electron-sparkle-updater: false
   es5-ext: false
   esbuild: false
-  ffmpeg-static: true
   protobufjs: false
   sharp: false
   unrs-resolver: false

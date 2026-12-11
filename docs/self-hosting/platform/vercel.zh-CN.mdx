@@ -363,6 +363,8 @@ tags:
 
 **文件大小限制** — 部署包：250 MB（压缩后）；函数包：50 MB。
 
+**不支持视频生成** — 生成的视频需要用 ffmpeg 处理（读取尺寸和帧数、截取封面），Vercel 部署不包含 ffmpeg，视频生成会失败并提示改用 Docker 部署。如需视频生成，请使用自带 ffmpeg 的 [Docker 镜像](/zh/docs/self-hosting/platform/docker)。
+
 ## 保持版本更新
 
 <Callout type={'warning'}>
