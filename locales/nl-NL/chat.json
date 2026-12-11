@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Dat account is nog niet aangemeld op dit apparaat. Meld je daar eerst aan.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Een nieuw gesprek draait op het poolaccount met de meeste quota, op een apparaat waarop dat account is ingelogd; volgende beurten blijven op dat apparaat totdat de accounts op zijn. De eigen apparaat- en accountkeuzes van de agent worden niet gebruikt.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "De omgeving van deze agent gebruikt een eigen login (een configuratiemap of API-sleutel), dus de runs ervan gebruiken de pool niet.",
+  "heteroAgent.claudeQuota.manage.pool.hint": "Koppel een pool zodat elke run een account met quota en een apparaat waarop dat account is ingelogd, kan kiezen.",
   "heteroAgent.claudeQuota.manage.pool.label": "Accountpool",
   "heteroAgent.claudeQuota.manage.pool.missing": "Verwijderde pool",
   "heteroAgent.claudeQuota.manage.pool.none": "Niet gekoppeld",

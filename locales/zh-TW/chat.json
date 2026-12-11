@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "該帳號尚未在此裝置登入。請先在該處登入。",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "新的對話會使用帳號池中剩餘額度最多的帳號，並在已登入該帳號的裝置上運行；後續輪次會留在該裝置上，直到其帳號用盡為止。不會使用代理本身的裝置與帳號選擇。",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "此代理的環境會選用自己的登入方式（設定目錄或 API 金鑰），因此其運行不會使用帳號池。",
+  "heteroAgent.claudeQuota.manage.pool.hint": "繫結帳號池後，每次運行都會挑選有額度的帳號與已登入該帳號的裝置。",
   "heteroAgent.claudeQuota.manage.pool.label": "帳號池",
   "heteroAgent.claudeQuota.manage.pool.missing": "已刪除的帳號池",
   "heteroAgent.claudeQuota.manage.pool.none": "未繫結",

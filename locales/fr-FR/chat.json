@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Ce compte n'est pas encore connecté sur cet appareil. Connectez-vous-y d'abord.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Une nouvelle conversation s'exécute sur le compte du pool disposant du plus de quota restant, sur un appareil connecté à ce compte ; les tours suivants restent sur cet appareil jusqu'à épuisement de ses comptes. Les choix d'appareil et de compte de l'agent ne sont pas utilisés.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "L'environnement de cet agent choisit sa propre connexion (un répertoire de configuration ou une clé API), ses exécutions n'utilisent donc pas le pool.",
+  "heteroAgent.claudeQuota.manage.pool.hint": "Associez un pool pour que chaque exécution choisisse un compte disposant de quota et un appareil connecté à ce compte.",
   "heteroAgent.claudeQuota.manage.pool.label": "Pool de comptes",
   "heteroAgent.claudeQuota.manage.pool.missing": "Pool supprimé",
   "heteroAgent.claudeQuota.manage.pool.none": "Non associé",

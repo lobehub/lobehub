@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Tài khoản đó chưa đăng nhập trên thiết bị này. Hãy đăng nhập ở đó trước.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Cuộc trò chuyện mới chạy trên tài khoản trong nhóm còn nhiều hạn mức nhất, trên một thiết bị đã đăng nhập vào tài khoản đó; các lượt sau ở lại thiết bị đó cho đến khi các tài khoản của nó hết hạn mức. Các lựa chọn thiết bị và tài khoản riêng của tác nhân không được dùng.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "Môi trường của tác nhân này tự chọn đăng nhập riêng (thư mục cấu hình hoặc khóa API), nên các lần chạy của nó không dùng nhóm.",
+  "heteroAgent.claudeQuota.manage.pool.hint": "Liên kết một nhóm để mỗi lần chạy chọn một tài khoản còn hạn mức và một thiết bị đã đăng nhập vào tài khoản đó.",
   "heteroAgent.claudeQuota.manage.pool.label": "Nhóm tài khoản",
   "heteroAgent.claudeQuota.manage.pool.missing": "Nhóm đã xóa",
   "heteroAgent.claudeQuota.manage.pool.none": "Chưa liên kết",

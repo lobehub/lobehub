@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Dieses Konto ist auf diesem Gerät noch nicht angemeldet. Melden Sie sich zuerst dort an.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Eine neue Unterhaltung läuft auf dem Konto des Pools mit dem meisten verbleibenden Kontingent, auf einem Gerät, das bei diesem Konto angemeldet ist; weitere Runden bleiben auf diesem Gerät, bis dessen Konten aufgebraucht sind. Die eigenen Geräte- und Kontoauswahlen des Agenten werden nicht verwendet.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "Die Umgebung dieses Agenten wählt ihre eigene Anmeldung (ein Konfigurationsverzeichnis oder einen API-Schlüssel), daher verwenden seine Läufe nicht den Pool.",
+  "heteroAgent.claudeQuota.manage.pool.hint": "Binden Sie einen Pool, damit jeder Lauf ein Konto mit Kontingent und ein dabei angemeldetes Gerät auswählen kann.",
   "heteroAgent.claudeQuota.manage.pool.label": "Kontenpool",
   "heteroAgent.claudeQuota.manage.pool.missing": "Gelöschter Pool",
   "heteroAgent.claudeQuota.manage.pool.none": "Nicht gebunden",

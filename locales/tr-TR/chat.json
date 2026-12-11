@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "O hesap bu cihazda henüz oturum açmamış. Önce orada oturum açın.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Yeni bir konuşma, havuzda en çok kotası kalan hesapta ve o hesaba oturum açmış bir cihazda çalışır; sonraki turlar, hesapları tükenene kadar o cihazda kalır. Ajanın kendi cihaz ve hesap seçimleri kullanılmaz.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "Bu ajanın ortamı kendi oturum açmasını seçiyor (bir yapılandırma dizini veya API anahtarı), bu nedenle çalıştırmaları havuzu kullanmaz.",
+  "heteroAgent.claudeQuota.manage.pool.hint": "Her çalıştırmanın kotası olan bir hesap ve o hesaba oturum açmış bir cihaz seçebilmesi için bir havuz bağlayın.",
   "heteroAgent.claudeQuota.manage.pool.label": "Hesap havuzu",
   "heteroAgent.claudeQuota.manage.pool.missing": "Silinmiş havuz",
   "heteroAgent.claudeQuota.manage.pool.none": "Bağlı değil",

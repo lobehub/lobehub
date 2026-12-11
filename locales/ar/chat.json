@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "لم يتم تسجيل دخول ذلك الحساب على هذا الجهاز بعد. سجّل الدخول هناك أولًا.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "تبدأ المحادثة الجديدة على حساب المجموعة الذي لديه أكبر حصة متبقية، على جهاز مسجَّل الدخول إليه؛ وتبقى الأدوار اللاحقة على ذلك الجهاز حتى تنفد حصص حساباته. لا تُستخدم خيارات الجهاز والحساب الخاصة بالوكيل.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "تختار بيئة هذا الوكيل تسجيل دخولها الخاص (دليل إعدادات أو مفتاح API)، لذا لا تستخدم عمليات تشغيله المجموعة.",
+  "heteroAgent.claudeQuota.manage.pool.hint": "اربط مجموعة للسماح لكل عملية تشغيل باختيار حساب لديه حصة وجهاز مسجَّل الدخول إليه.",
   "heteroAgent.claudeQuota.manage.pool.label": "مجموعة الحسابات",
   "heteroAgent.claudeQuota.manage.pool.missing": "مجموعة محذوفة",
   "heteroAgent.claudeQuota.manage.pool.none": "غير مرتبطة",

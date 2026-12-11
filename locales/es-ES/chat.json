@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Esa cuenta aún no ha iniciado sesión en este dispositivo. Inicia sesión allí primero.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Una conversación nueva se ejecuta en la cuenta del grupo con más cuota disponible, en un dispositivo con sesión iniciada en ella; los turnos posteriores permanecen en ese dispositivo hasta que sus cuentas se agoten. Las opciones de dispositivo y cuenta del propio agente no se utilizan.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "El entorno de este agente elige su propio inicio de sesión (un directorio de configuración o una clave API), por lo que sus ejecuciones no usan el grupo.",
+  "heteroAgent.claudeQuota.manage.pool.hint": "Vincula un grupo para que cada ejecución elija una cuenta con cuota y un dispositivo con sesión iniciada en ella.",
   "heteroAgent.claudeQuota.manage.pool.label": "Grupo de cuentas",
   "heteroAgent.claudeQuota.manage.pool.missing": "Grupo eliminado",
   "heteroAgent.claudeQuota.manage.pool.none": "Sin vincular",

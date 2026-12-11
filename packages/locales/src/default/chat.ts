@@ -848,6 +848,8 @@ export default {
   'heteroAgent.claudeQuota.manage.pool.missing': 'Deleted pool',
   'heteroAgent.claudeQuota.manage.pool.envOverride':
     "This agent's environment picks its own login (a config directory or API key), so its runs don't use the pool.",
+  'heteroAgent.claudeQuota.manage.pool.hint':
+    'Bind a pool to let each run pick an account with quota and a device signed in to it.',
   'heteroAgent.claudeQuota.manage.pool.boundHint':
     "A new conversation runs on the pool account with the most quota left, on a device signed in to it; later turns stay on that device until its accounts run out. The agent's own device and account choices are not used.",
   'heteroAgent.claudeQuota.manage.pool.otherType': '{{name}} (another agent type)',

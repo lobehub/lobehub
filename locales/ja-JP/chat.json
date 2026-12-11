@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "そのアカウントはこのデバイスにまだサインインしていません。まずそこでサインインしてください。",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "新しい会話は、プール内で最もクォータが残っているアカウントで、それにサインインしているデバイス上で実行されます。以降のターンは、そのデバイスのアカウントがなくなるまで同じデバイスで続きます。エージェント自身のデバイスとアカウントの選択は使用されません。",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "このエージェントの環境は独自のログイン（設定ディレクトリまたは API キー）を選択するため、その実行ではプールが使用されません。",
+  "heteroAgent.claudeQuota.manage.pool.hint": "プールを紐づけると、実行ごとにクォータのあるアカウントとそれにサインインしているデバイスを選択できます。",
   "heteroAgent.claudeQuota.manage.pool.label": "アカウントプール",
   "heteroAgent.claudeQuota.manage.pool.missing": "削除されたプール",
   "heteroAgent.claudeQuota.manage.pool.none": "紐づけなし",

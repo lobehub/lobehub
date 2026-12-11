@@ -1598,6 +1598,7 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Essa conta ainda não tem sessão iniciada neste dispositivo. Inicie a sessão nesse dispositivo primeiro.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Uma nova conversa é executada na conta do pool com mais cota restante, em um dispositivo conectado a ela; os turnos seguintes permanecem nesse dispositivo até que suas contas se esgotem. As escolhas de dispositivo e de conta do próprio agente não são usadas.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "O ambiente deste agente usa seu próprio login (um diretório de configuração ou uma chave de API), então suas execuções não usam o pool.",
+  "heteroAgent.claudeQuota.manage.pool.hint": "Vincule um pool para que cada execução escolha uma conta com cota e um dispositivo conectado a ela.",
   "heteroAgent.claudeQuota.manage.pool.label": "Pool de contas",
   "heteroAgent.claudeQuota.manage.pool.missing": "Pool excluído",
   "heteroAgent.claudeQuota.manage.pool.none": "Não vinculado",
