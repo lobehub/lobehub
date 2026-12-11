@@ -5,7 +5,11 @@ import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from '
 import type { NewAgentSkill } from '../schemas';
 import { agentSkills } from '../schemas';
 import type { LobeChatDatabase } from '../type';
-import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+import {
+  buildWorkspacePayload,
+  buildWorkspaceWhere,
+  normalizeWorkspaceId,
+} from '../utils/workspace';
 
 const skillItemColumns = {
   content: agentSkills.content,
@@ -251,11 +255,38 @@ export class AgentSkillModel {
 
   // ========== Delete ==========
 
-  delete = async (id: string): Promise<{ success: boolean }> => {
-    const result = await this.db
+  /**
+   * Deletes one skill in the caller's scope. Returns its identifier so a caller can tidy what
+   * referenced it (see `AgentSkillDeletionRepository`).
+   */
+  delete = async (id: string): Promise<{ identifier?: string; success: boolean }> => {
+    const [deleted] = await this.db
       .delete(agentSkills)
-      .where(and(eq(agentSkills.id, id), this.scopeWhere()));
+      .where(and(eq(agentSkills.id, id), this.scopeWhere()))
+      .returning({ identifier: agentSkills.identifier });
 
-    return { success: (result.rowCount ?? 0) > 0 };
+    return deleted ? { identifier: deleted.identifier, success: true } : { success: false };
+  };
+
+  /**
+   * Whether the library still holds a skill with this identifier: any row of the workspace, or of
+   * the personal library outside one, whatever its visibility, owner agent or trash state, since a
+   * skill that can still come back keeps the agents' settings for it.
+   */
+  existsInLibrary = async (identifier: string): Promise<boolean> => {
+    const workspaceId = normalizeWorkspaceId(this.workspaceId);
+    const [row] = await this.db
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.identifier, identifier),
+          workspaceId
+            ? eq(agentSkills.workspaceId, workspaceId)
+            : and(isNull(agentSkills.workspaceId), eq(agentSkills.userId, this.userId)),
+        ),
+      )
+      .limit(1);
+    return !!row;
   };
 }
