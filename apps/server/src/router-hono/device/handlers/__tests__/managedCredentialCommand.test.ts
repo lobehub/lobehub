@@ -770,5 +770,23 @@ describe('managed credential command exchange', () => {
       expect((await redeem()).status).toBe(403);
       expect(mock.env).toHaveBeenCalledTimes(1);
     });
+
+    it("keeps an external run to the vault's shared credentials when it does not opt into private ones", async () => {
+      const run = { deviceId, operationId: input.operationId, runWorkspaceId: workspaceId, userId };
+      mock.vault.mockResolvedValue({ userId: owner });
+      const response = await post(
+        await deviceToken(),
+        { ticket: await issueRunCredentialTicket(db, { ...run, workspaceId }) },
+        'run-credentials',
+      );
+      expect(await response.json()).toEqual({ env: fixtureEnv });
+      expect(mock.lookup).toHaveBeenLastCalledWith(owner, workspaceId, 'fixture', {});
+      expect(mock.env).toHaveBeenLastCalledWith({
+        credentialId: 12,
+        key: 'fixture',
+        userId: owner,
+        workspaceId,
+      });
+    });
   });
 });

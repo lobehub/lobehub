@@ -99,7 +99,8 @@ export const redeemRunCredentials = async (
             workspaceId: runWorkspaceId,
           });
           if (!source) return null;
-          const scope = { includePrivate: true };
+          // The vault's own scope: private credentials only when it opts into them.
+          const scope = source.includePrivate ? { includePrivate: true as const } : {};
           const found = await lookupManagedCredential(source.userId, runWorkspaceId, key, scope);
           // A vault pinned to one credential resolves to that credential and no other.
           if (!found || (source.credentialId !== undefined && found.id !== source.credentialId))
