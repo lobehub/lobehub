@@ -7,6 +7,7 @@ import {
   type FsStreamHandle,
   StatusCode,
 } from 'boxide';
+import matter from 'gray-matter';
 
 import type {
   AgentFilesInstruction,
@@ -27,25 +28,31 @@ const MAX_FILE_BYTES = 64 * 1024;
 const MAX_ANCESTOR_DEPTH = 32;
 const MAX_SKILLS_PER_SOURCE = 150;
 
-const parseFrontmatterFields = (
+const isWindowsPath = (value: string) =>
+  /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\') || value.includes('\\');
+
+export const remotePathApiFor = (value: string) =>
+  value && isWindowsPath(value) ? path.win32 : path.posix;
+
+export const parseFrontmatterFields = (
   raw: string,
 ): { description?: string; disableModelInvocation?: boolean; name?: string } => {
-  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!match) return {};
-  const lines = match[1].split(/\r?\n/);
-  const result: { description?: string; disableModelInvocation?: boolean; name?: string } = {};
-  for (const line of lines) {
-    const kv = line.match(/^([\w-]+)\s*:\s*(.*)$/);
-    if (!kv) continue;
-    const [, key, rawVal] = kv;
-    const value = rawVal.trim().replace(/^["']|["']$/g, '');
-    if (key === 'name' && value) result.name = value;
-    else if (key === 'description' && value) result.description = value;
-    else if (key === 'disable-model-invocation' && value === 'true') {
-      result.disableModelInvocation = true;
-    }
+  try {
+    const { data } = matter(raw);
+    if (!data || typeof data !== 'object') return {};
+    const record = data as Record<string, unknown>;
+    const name = typeof record.name === 'string' ? record.name.trim() : undefined;
+    const description =
+      typeof record.description === 'string' ? record.description.trim() : undefined;
+    const disableModelInvocation = record['disable-model-invocation'] === true;
+    return {
+      ...(name ? { name } : {}),
+      ...(description ? { description } : {}),
+      ...(disableModelInvocation ? { disableModelInvocation: true } : {}),
+    };
+  } catch {
+    return {};
   }
-  return result;
 };
 
 const lookupChild = async (
@@ -110,6 +117,7 @@ const scanMountedDir = async (
   dirPath: string,
   rootIno: bigint,
   maxIoBytes: number,
+  remotePath: typeof path.posix | typeof path.win32,
 ): Promise<DirScanResult> => {
   const [gitEntry, instructionEntries, skillLists] = await Promise.all([
     lookupChild(fs, rootIno, '.git'),
@@ -123,7 +131,7 @@ const scanMountedDir = async (
         if (content === undefined) return undefined;
         return {
           content,
-          path: path.join(dirPath, filename),
+          path: remotePath.join(dirPath, filename),
           source: filename,
         };
       }),
@@ -167,7 +175,7 @@ const scanMountedDir = async (
               return {
                 description,
                 name: fields.name || name,
-                path: path.join(dirPath, dotDir, skillsDir, name, 'SKILL.md'),
+                path: remotePath.join(dirPath, dotDir, skillsDir, name, 'SKILL.md'),
               };
             }),
         );
@@ -202,7 +210,8 @@ export const readRemoteAgentFilesViaFs = async (
   client: ClientSession,
   targetPath: string,
 ): Promise<RemoteAgentFilesViaFsResult> => {
-  const startDir = targetPath ? path.resolve(targetPath) : '';
+  const remotePath = remotePathApiFor(targetPath);
+  const startDir = targetPath ? remotePath.normalize(targetPath) : '';
   const scanned: { dir: string; result: DirScanResult }[] = [];
   let current = startDir;
 
@@ -216,7 +225,13 @@ export const readRemoteAgentFilesViaFs = async (
       const mounted = await fs.mounted;
       const rootIno = mounted.root?.ino;
       if (rootIno === undefined) break;
-      const result = await scanMountedDir(fs, current || '.', rootIno, mounted.maxIoBytes);
+      const result = await scanMountedDir(
+        fs,
+        current || '.',
+        rootIno,
+        mounted.maxIoBytes,
+        remotePath,
+      );
       scanned.push({ dir: current || '.', result });
       if (result.hasGit || !current) break;
     } catch {
@@ -226,7 +241,7 @@ export const readRemoteAgentFilesViaFs = async (
       fs.close(StatusCode.OK, 'done');
     }
 
-    const parent = path.dirname(current);
+    const parent = remotePath.dirname(current);
     if (parent === current) break;
     current = parent;
   }

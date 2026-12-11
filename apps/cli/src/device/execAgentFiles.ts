@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import type { DiscoverAgentFilesParams, DiscoverAgentFilesResult } from '@lobechat/device-control';
 import { extractCommandFileTargets } from '@lobechat/tool-runtime';
+import { quote } from 'shell-quote';
+import writeFileAtomic from 'write-file-atomic';
 import { toXml } from 'xast-util-to-xml';
 import { x } from 'xastscript';
 
@@ -56,9 +58,6 @@ const MAX_SCAN_TARGETS = 4;
 /** Targets after the first stop once the scans used this much time. */
 const SCAN_BUDGET_MS = 1500;
 
-const quoteArg = (arg: string) =>
-  /^[\w%+,./:=@-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
-
 /**
  * The shell text of an exec argv: the script of `sh -c '<script>'` (also
  * `bash -lc`), otherwise the argv joined back into one command line.
@@ -71,7 +70,7 @@ export const commandScript = (argv: string[]): string => {
     if (flag !== -1 && typeof args[flag + 1] === 'string') return args[flag + 1];
   }
   if (argv.length === 1) return program;
-  return argv.map(quoteArg).join(' ');
+  return quote(argv);
 };
 
 export const encodeAgentFilesResponse = (response: AgentFilesResponse): Uint8Array =>
@@ -204,9 +203,7 @@ const writeShown = (key: string, shown: Record<string, number>) => {
     mkdirSync(path.dirname(file), { mode: 0o700, recursive: true });
     // Every conversation leaves a file; drop those whose entries all expired.
     pruneStale(path.dirname(file), Date.now(), SHOWN_TTL_MS);
-    const temp = `${file}.${process.pid}.tmp`;
-    writeFileSync(temp, JSON.stringify(shown), { mode: 0o600 });
-    renameSync(temp, file);
+    writeFileAtomic.sync(file, JSON.stringify(shown), { mode: 0o600 });
   } catch {
     // ignore: the files are shown again next time
   }
