@@ -268,8 +268,15 @@ it.each([
 
     expect(delta?.additions).toHaveLength(1);
     expect(delta?.additions[0].afterToolCallId).toBe(call.id);
+    // An interactive run is not offered the APIs that stand in for its forms.
+    const unattendedOnly = new Set(
+      manifest.api.filter((api) => api.unattendedOnly).map((api) => api.name),
+    );
     expect(delta?.additions[0].names).toEqual(
-      generateToolsFromManifest(manifest).map((tool) => tool.function.name),
+      generateToolsFromManifest({
+        ...manifest,
+        api: manifest.api.filter((api) => !unattendedOnly.has(api.name)),
+      }).map((tool) => tool.function.name),
     );
     for (const expected of expectedHydrated) {
       expect(delta?.additions[0].instructions).toContain(expected);

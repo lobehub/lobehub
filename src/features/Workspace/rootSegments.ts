@@ -61,6 +61,7 @@ export const RESERVED_ROOT_SEGMENTS: ReadonlySet<string> = new Set([
   ...OFF_TABLE_ROOT_SEGMENTS,
   // Personal-only roots in the SPA route table.
   'apps',
+  'creds-request',
   'desktop-onboarding',
   'me',
   'onboarding',

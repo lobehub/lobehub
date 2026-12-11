@@ -19,6 +19,7 @@ const RESERVED_FIRST_SEGMENTS = new Set([
   'agent',
   'apps',
   'community',
+  'creds-request',
   'desktop-onboarding',
   'devtools',
   'eval',

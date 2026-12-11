@@ -364,6 +364,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   composio: 'blocked',
   config: 'open',
   connector: 'blocked',
+  // the secure credential form a bot links to: answered in the browser only
+  credsInputRequest: 'blocked',
   // boards only lay out widgets; reads mirror `widget`, writes stay key-less
   // so a restricted key cannot reshape what a widget run is attached to
   dashboard: rw('agent:read', null),

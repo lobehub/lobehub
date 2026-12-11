@@ -56,6 +56,12 @@ const webOnlyRoutes: RouteObject[] = [
     errorElement: <ErrorBoundary />,
     path: '/verify-im',
   },
+  // Secure credential form an agent links to from an IM chat (outside the main layout).
+  {
+    element: dynamicElement(() => import('@/routes/creds-request'), 'Desktop > CredsRequest'),
+    errorElement: <ErrorBoundary />,
+    path: '/creds-request',
+  },
 
   // Acceptance renders outside the main layout, so it brings its own workspace
   // context: `/acceptance` is personal, `/:workspaceSlug/acceptance` is scoped.

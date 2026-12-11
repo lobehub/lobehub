@@ -274,6 +274,32 @@ export default {
   'connector.updateTools': 'Update tools',
   'credsInput.approveFailed':
     "The credential was saved, but the conversation couldn't continue. Please try again.",
+  'credsInput.link.cancel': 'Not now',
+  'credsInput.link.desc':
+    'An agent asked for this credential in a chat. Enter it here: it is saved encrypted and never shown to the AI.',
+  'credsInput.link.dismissed.action': 'Enter it now',
+  'credsInput.link.dismissed.desc':
+    'You can close this page. The agent cannot use this credential until it is entered here, while the link is still valid.',
+  'credsInput.link.dismissed.title': 'Nothing was saved',
+  'credsInput.link.expired.desc':
+    'Secure form links work for one hour. Ask the agent in the chat for a new one.',
+  'credsInput.link.expired.title': 'This link has expired',
+  'credsInput.link.forbidden.desc':
+    "You're signed in as {{account}}. Sign in with the LobeHub account the agent works for, or as a member of its workspace.",
+  'credsInput.link.forbidden.title': 'This request is for another account',
+  'credsInput.link.invalidTitle': 'This link is not valid',
+  'credsInput.link.loadFailed.action': 'Try again',
+  'credsInput.link.loadFailed.desc':
+    "Couldn't load this credential request. Check your connection and try again.",
+  'credsInput.link.loadFailed.title': "Couldn't load the request",
+  'credsInput.link.missingToken': 'This link is incomplete. Open the full link the agent sent.',
+  'credsInput.link.signIn.action': 'Sign in to LobeHub',
+  'credsInput.link.signIn.desc':
+    'Sign in to enter the credential an agent asked for. It is saved encrypted and never shown to the AI.',
+  'credsInput.link.submitted.desc':
+    'Go back to the chat and tell the agent you are done. It can use the credential from its next reply.',
+  'credsInput.link.submitted.title': 'Credential saved',
+  'credsInput.link.title': 'Enter a credential',
   'credsInput.notice.lookupFailed':
     "Couldn't check whether this credential already exists, so it can't be saved safely right now. Skip, or try again later.",
   'credsInput.notice.noPermission':

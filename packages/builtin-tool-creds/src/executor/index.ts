@@ -33,6 +33,13 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
   });
   authorizeDeviceCredential = this.checkDeviceCredential;
 
+  /** Offered only to unattended runs, which execute on the server. */
+  requestCredsInputLink = async (): Promise<BuiltinToolResult> => ({
+    content:
+      'Secure form links are for runs nobody can answer in-app. Use requestCredsInput to show the form here.',
+    success: false,
+  });
+
   /**
    * Connect a Composio integration service via OAuth
    * Creates a Composio connection and initiates the OAuth flow

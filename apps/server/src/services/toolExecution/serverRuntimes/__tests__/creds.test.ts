@@ -5,9 +5,14 @@ import { MarketService } from '@/server/services/market';
 import { type ToolExecutionContext } from '../../types';
 import { credsRuntime, ServerCredsService } from '../creds';
 
-const { getMember, resolveSandboxSessionConfig } = vi.hoisted(() => ({
+const { getMember, issueInputRequest, resolveSandboxSessionConfig } = vi.hoisted(() => ({
   getMember: vi.fn(),
+  issueInputRequest: vi.fn(),
   resolveSandboxSessionConfig: vi.fn(),
+}));
+
+vi.mock('@/server/services/credsInputRequest', () => ({
+  CredsInputRequestService: { issue: issueInputRequest },
 }));
 
 vi.mock('@/server/services/sandbox', () => ({
@@ -132,6 +137,74 @@ describe('credsRuntime', () => {
 
     expect(result.success).toBe(false);
     expect(result.error?.message).toContain('unavailable in shared conversations');
+  });
+
+  describe('requestCredsInputLink', () => {
+    const linkArgs = {
+      fieldNames: ['FEISHU_APP_SECRET'],
+      key: 'feishu-app',
+      name: 'Feishu App Secret',
+      type: 'kv-env' as const,
+    };
+
+    beforeEach(() => {
+      vi.mocked(MarketService).mockImplementation(function () {
+        return { market: { creds: {} } } as any;
+      });
+      issueInputRequest.mockResolvedValue({ expiresAt: Date.now() + 3_600_000, token: 'tok' });
+    });
+
+    it('files the request under the run user, agent and workspace scope', async () => {
+      const runtime = await credsRuntime.factory({
+        agentId: 'agent-1',
+        serverDB,
+        toolManifestMap: {},
+        topicId: 'topic-1',
+        userId: 'user-1',
+        workspaceId: 'workspace-1',
+      });
+
+      const result = await (runtime as any).requestCredsInputLink(linkArgs);
+
+      expect(issueInputRequest).toHaveBeenCalledWith(linkArgs, {
+        agentId: 'agent-1',
+        userId: 'user-1',
+        workspaceId: 'workspace-1',
+      });
+      expect(result.success).toBe(true);
+      expect(result.content).toContain('/creds-request?token=tok');
+    });
+
+    it('files a personal request outside a workspace', async () => {
+      const runtime = await credsRuntime.factory({
+        toolManifestMap: {},
+        topicId: 'topic-1',
+        userId: 'user-1',
+      });
+
+      await (runtime as any).requestCredsInputLink(linkArgs);
+
+      expect(issueInputRequest).toHaveBeenCalledWith(linkArgs, {
+        agentId: undefined,
+        userId: 'user-1',
+        workspaceId: null,
+      });
+    });
+
+    it('refuses a share visitor, whose link would write into the creator credentials', async () => {
+      const runtime = await credsRuntime.factory({
+        agentShareVisitor: { agentId: 'agent-1' } as any,
+        serverDB,
+        toolManifestMap: {},
+        topicId: 'topic-1',
+        userId: 'user-1',
+      });
+
+      const result = await (runtime as any).requestCredsInputLink(linkArgs);
+
+      expect(result.success).toBe(false);
+      expect(issueInputRequest).not.toHaveBeenCalled();
+    });
   });
 
   describe('injectCredsToSandbox', () => {

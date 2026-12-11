@@ -280,6 +280,9 @@ export function defineConfig() {
     // and the random_id token is the actual capability check; no need for
     // session-protected access at the middleware layer.
     '/verify-im',
+    // secure credential form linked from an IM chat — the page signs the user
+    // in itself, and the tRPC layer checks the request belongs to them.
+    '/creds-request',
   ]);
 
   const betterAuthMiddleware = async (req: NextRequest) => {

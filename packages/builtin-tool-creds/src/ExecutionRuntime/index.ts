@@ -7,10 +7,12 @@ import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 
 import { buildInjectCredsResult } from '../injectResult';
 import { buildRequestCredsInputResult } from '../requestCredsInput';
+import { buildCredsInputLinkUrl, buildRequestCredsInputLinkResult } from '../requestCredsInputLink';
 import type {
   ConnectComposioServiceParams,
   InitiateOAuthConnectParams,
   InjectCredsToSandboxParams,
+  RequestCredsInputLinkParams,
   RequestCredsInputParams,
 } from '../types';
 import { LOBEHUB_OAUTH_PROVIDER_LIST } from '../types';
@@ -20,6 +22,14 @@ import { LOBEHUB_OAUTH_PROVIDER_LIST } from '../types';
  * Abstracted to allow different implementations (e.g., MarketService-based)
  */
 export interface ICredsService {
+  /**
+   * Store a pending credential request for the secure-form link and return its
+   * token. Absent where no link can be served (the request needs server storage).
+   */
+  createCredsInputRequest?: (
+    args: RequestCredsInputLinkParams,
+  ) => Promise<{ expiresAt: number; token: string }>;
+
   /**
    * Get OAuth authorization URL
    */
@@ -272,6 +282,43 @@ export class CredsExecutionRuntime {
         error: {
           message: error instanceof Error ? error.message : 'Failed to inject credentials',
           type: 'InjectCredentialsFailed',
+        },
+        success: false,
+      };
+    }
+  }
+
+  /**
+   * For a run nobody can answer in-app: stores the request and returns a link
+   * to the secure form for the agent to send. The values are typed on that
+   * page and saved from there; nothing here ever holds one.
+   */
+  async requestCredsInputLink(
+    args: RequestCredsInputLinkParams,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    if (!this.credsService.createCredsInputRequest) {
+      return {
+        content:
+          'Secure form links are not available here. Do not ask for the secret in the chat; tell the person to add the credential in LobeHub settings instead.',
+        error: { message: 'Secure form links unavailable', type: 'CredsInputLinkUnavailable' },
+        success: false,
+      };
+    }
+
+    try {
+      const { expiresAt, token } = await this.credsService.createCredsInputRequest(args);
+      // Same base URL rule as the OAuth redirect above.
+      const appUrl = process.env.APP_URL || OFFICIAL_URL;
+      return buildRequestCredsInputLinkResult(args, {
+        expiresAt,
+        url: buildCredsInputLinkUrl(appUrl, token),
+      });
+    } catch (error) {
+      return {
+        content: `Failed to create a secure form link for "${args.key}": ${error instanceof Error ? error.message : 'Unknown error'}. Do not ask for the secret in the chat.`,
+        error: {
+          message: error instanceof Error ? error.message : 'Failed to create secure form link',
+          type: 'CreateCredsInputLinkFailed',
         },
         success: false,
       };

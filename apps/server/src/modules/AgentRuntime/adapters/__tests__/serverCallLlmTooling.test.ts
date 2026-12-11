@@ -70,6 +70,43 @@ describe('resolveServerCallLlmTooling', () => {
     }
   });
 
+  it.each([
+    ['an interactive run', undefined, false],
+    ['a manual-approval run', { approvalMode: 'manual' }, false],
+    ['a headless bot run', { approvalMode: 'headless' }, true],
+    ['an unattended run', { approvalMode: 'auto-run', unattended: true }, true],
+  ] as const)(
+    'offers the secure credential link only to %s that cannot show the form',
+    (_, userInterventionConfig, offered) => {
+      const state = {
+        ...buildState({
+          operationToolSet: { enabledToolIds: [], manifestMap: {}, sourceMap: {}, tools: [] },
+        }),
+        activatedStepTools: [
+          { activatedAtStep: 0, id: CredsIdentifier, manifest: CredsManifest, source: 'discovery' },
+        ],
+        userInterventionConfig,
+      } as AgentState;
+
+      const { resolved, tools } = resolveServerCallLlmTooling(
+        { operationId: 'op-1', stepIndex: 1 },
+        state,
+      );
+      const names = (tools ?? []).map((tool) => tool.function.name);
+
+      expect(names.includes(`${CredsIdentifier}____requestCredsInputLink`)).toBe(offered);
+      expect(
+        resolved.promptManifestMap[CredsIdentifier].api.some(
+          (api) => api.name === 'requestCredsInputLink',
+        ),
+      ).toBe(offered);
+      // The instructions cover both flows, so they stay either way.
+      expect(resolved.promptManifestMap[CredsIdentifier].systemRole).toContain(
+        'requestCredsInputLink',
+      );
+    },
+  );
+
   it.each([false, true])(
     'limits tools after mid-run device selection to the operation pool (allowed=%s)',
     (allowed) => {
@@ -349,7 +386,9 @@ describe('resolveServerCallLlmTooling', () => {
       expect(names.some((name) => name.endsWith('____injectCredsToSandbox'))).toBe(true);
       const creds = result.resolved.promptManifestMap[CredsIdentifier];
       expect(creds.api.map((api) => api.name)).not.toContain('requestCredsInput');
-      expect(creds.systemRole).toBeUndefined();
+      // The instructions stay: they tell an unattended run to use the link instead.
+      expect(creds.systemRole).toContain('requestCredsInputLink');
+      expect(names.some((name) => name.endsWith('____requestCredsInputLink'))).toBe(true);
     });
 
     it('keeps them when a person can answer', () => {
