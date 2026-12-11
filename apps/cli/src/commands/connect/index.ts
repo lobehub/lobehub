@@ -40,6 +40,7 @@ import {
   writeStatus,
 } from '../../daemon/manager';
 import { createOrphanRunSweeper } from '../../daemon/orphanRuns';
+import { createDesktopOtaHandover } from '../../daemon/otaHandover';
 import { listTasks } from '../../daemon/taskRegistry';
 import { ActivityReporter } from '../../device/activityHook';
 import { createAgentCredentialDeps } from '../../device/agentCredentials';
@@ -1073,15 +1074,28 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     process.exit(exitCode);
   });
 
+  // A daemon run through the desktop's OTA entry moves onto the CLI it installs once idle.
+  const otaHandover = createDesktopOtaHandover({
+    client,
+    countActiveTasks,
+    log: info,
+    maintenance,
+    options,
+    terminals,
+    workspaceClients: () => [...workspaceConnections.values()].map((entry) => entry.client),
+  });
+
   // Another `lh connect` of this install (same persisted connection id) took
   // over. The client no longer reconnects — doing so is what made the two trade
   // the connection every second — so exit instead of sitting silently offline.
   client.on('replaced', () => {
-    error(
-      `Another '${CLI_PRIMARY_BIN} connect' on this machine took over this device's gateway connection. Only one can be connected at a time; stopping this one.`,
-    );
+    if (otaHandover?.inHandover) info('The updated CLI took over this connection; stopping.');
+    else
+      error(
+        `Another '${CLI_PRIMARY_BIN} connect' on this machine took over this device's gateway connection. Only one can be connected at a time; stopping this one.`,
+      );
     cleanup();
-    process.exit(1);
+    process.exit(otaHandover?.inHandover ? 0 : 1);
   });
 
   // Handle errors

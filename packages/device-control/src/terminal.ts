@@ -243,6 +243,13 @@ export class TerminalSessionManager {
     return { closed: true };
   }
 
+  /** Shells still running; an exited session kept for its output does not count. */
+  get liveCount(): number {
+    let count = 0;
+    for (const session of this.sessions.values()) if (session.pty) count++;
+    return count;
+  }
+
   /** Kill every live shell and stop sweeping. Called on daemon shutdown. */
   dispose(): void {
     clearInterval(this.sweepTimer);
