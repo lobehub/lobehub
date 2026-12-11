@@ -10,12 +10,16 @@ import type { LobeChatDatabase } from '@/database/type';
 import { AgentAccountPoolService } from '../accountPool';
 import { AgentQuotaService } from '../index';
 
-const { queryDeviceList, readDeviceSystemInfo } = vi.hoisted(() => ({
+const { findWakeableManagedDevices, queryDeviceList, readDeviceSystemInfo } = vi.hoisted(() => ({
+  findWakeableManagedDevices: vi.fn(),
   queryDeviceList: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
 }));
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { queryDeviceList, readDeviceSystemInfo },
+}));
+vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
+  findWakeableManagedDevices,
 }));
 
 const serverDB: LobeChatDatabase = await getTestDB();
@@ -103,6 +107,8 @@ beforeEach(async () => {
   poolId = (await pools.create({ name: 'Team', provider: 'claude-code' })).id;
   queryDeviceList.mockReset();
   readDeviceSystemInfo.mockReset();
+  findWakeableManagedDevices.mockReset();
+  findWakeableManagedDevices.mockResolvedValue([]);
 });
 
 afterEach(async () => {
@@ -422,7 +428,7 @@ describe('AgentAccountPoolService', () => {
     expect(status?.accounts).toEqual([]);
   });
 
-  it('counts the device as offline when the gateway cannot be read', async () => {
+  it('reads the gateway again once, and says error rather than offline when it stays down', async () => {
     const boxA = await addDevice('gw-a', 'Box A');
     await poolAccount('acc', { deviceRowId: boxA, session: 0, weekly: 0 });
     queryDeviceList.mockRejectedValue(new Error('gateway down'));
@@ -430,7 +436,131 @@ describe('AgentAccountPoolService', () => {
     expect(await service().schedule(poolId, { now: NOW })).toEqual({
       ok: false,
       poolId,
-      reason: 'offline',
+      reason: 'error',
+    });
+    expect(queryDeviceList).toHaveBeenCalledTimes(2);
+    // no guess at which devices are asleep either
+    expect(findWakeableManagedDevices).not.toHaveBeenCalled();
+  });
+
+  it('schedules the run when the gateway answers on the second read', async () => {
+    const boxA = await addDevice('gw-a', 'Box A');
+    const acc = await poolAccount('acc', { deviceRowId: boxA, session: 0, weekly: 0 });
+    queryDeviceList
+      .mockRejectedValueOnce(new Error('blip'))
+      .mockResolvedValueOnce([{ deviceId: 'gw-a', online: true }]);
+
+    expect(await service().schedule(poolId, { now: NOW })).toMatchObject({
+      assignment: { accountId: acc, deviceId: 'gw-a' },
+      ok: true,
+    });
+  });
+
+  describe('asleep managed cloud devices', () => {
+    const sleeping = (...ids: string[]) =>
+      findWakeableManagedDevices.mockImplementation(async (_caller, candidates: string[]) =>
+        candidates
+          .filter((id) => ids.includes(id))
+          .map((deviceId) => ({ deviceId, scope: 'workspace', workspaceId })),
+      );
+
+    it('wakes the device of the best account when no account has a device online', async () => {
+      const cloudA = await addDevice('gw-cloud-a', 'Cloud A');
+      const cloudB = await addDevice('gw-cloud-b', 'Cloud B');
+      await poolAccount('busy', { deviceRowId: cloudA, session: 60, weekly: 60 });
+      const fresh = await poolAccount('fresh', { deviceRowId: cloudB, session: 0, weekly: 2 });
+      online();
+      sleeping('gw-cloud-a', 'gw-cloud-b');
+
+      expect(await service().schedule(poolId, { now: NOW })).toEqual({
+        assignment: {
+          accountId: fresh,
+          deviceId: 'gw-cloud-b',
+          poolId,
+          routed: { externalAccountId: 'fresh', name: 'fresh@example.com' },
+          wake: { deviceId: 'gw-cloud-b', scope: 'workspace', workspaceId },
+        },
+        ok: true,
+      });
+      // the online set is already known: no second gateway read per device
+      expect(findWakeableManagedDevices).toHaveBeenCalledWith(
+        { db: serverDB, userId: memberId, workspaceId },
+        expect.arrayContaining(['gw-cloud-a', 'gw-cloud-b']),
+        [],
+      );
+
+      const status = await service().getStatus(poolId, { now: NOW });
+      expect(status?.next).toEqual({ accountId: fresh, deviceId: 'gw-cloud-b' });
+      expect(status?.accounts.find((a) => a.accountId === fresh)).toMatchObject({ rank: 0 });
+      expect(status?.accounts.find((a) => a.accountId === fresh)?.skipReason).toBeUndefined();
+    });
+
+    it('prefers any online device over waking one', async () => {
+      const cloud = await addDevice('gw-cloud', 'Cloud');
+      const laptop = await addDevice('gw-laptop', 'Laptop');
+      await poolAccount('fresh', { deviceRowId: cloud, session: 0, weekly: 0 });
+      const busy = await poolAccount('busy', { deviceRowId: laptop, session: 70, weekly: 70 });
+      online('gw-laptop');
+      sleeping('gw-cloud');
+
+      const result = await service().schedule(poolId, { now: NOW });
+      expect(result).toMatchObject({ assignment: { accountId: busy, deviceId: 'gw-laptop' } });
+      expect(result.ok && result.assignment.wake).toBeUndefined();
+      expect(findWakeableManagedDevices).not.toHaveBeenCalled();
+    });
+
+    it('wakes the conversation’s own device when one of the accounts is signed in there', async () => {
+      const cloudA = await addDevice('gw-cloud-a', 'Cloud A');
+      const cloudB = await addDevice('gw-cloud-b', 'Cloud B');
+      const busy = await poolAccount('busy', { deviceRowId: cloudA, session: 60, weekly: 60 });
+      await poolAccount('fresh', { deviceRowId: cloudB, session: 0, weekly: 0 });
+      online();
+      sleeping('gw-cloud-a', 'gw-cloud-b');
+
+      expect(
+        await service().schedule(poolId, { now: NOW, preferDeviceId: 'gw-cloud-a' }),
+      ).toMatchObject({
+        assignment: { accountId: busy, deviceId: 'gw-cloud-a', wake: { deviceId: 'gw-cloud-a' } },
+        ok: true,
+      });
+    });
+
+    it('still says offline when no offline device can be woken', async () => {
+      const boxA = await addDevice('gw-a', 'Box A');
+      await poolAccount('idle', { deviceRowId: boxA, session: 0, weekly: 0 });
+      online();
+
+      expect(await service().schedule(poolId, { now: NOW })).toEqual({
+        ok: false,
+        poolId,
+        reason: 'offline',
+      });
+    });
+
+    it('never wakes a device for a spent account', async () => {
+      const cloud = await addDevice('gw-cloud', 'Cloud');
+      await poolAccount('spent', { deviceRowId: cloud, session: 100, weekly: 50 });
+      online();
+      sleeping('gw-cloud');
+
+      expect(await service().schedule(poolId, { now: NOW })).toMatchObject({
+        ok: false,
+        reason: 'exhausted',
+      });
+    });
+
+    it('does not wake a device for a Codex pool, whose client must be checked first', async () => {
+      poolId = (await pools.create({ name: 'Codex', provider: 'codex' })).id;
+      const cloud = await addDevice('gw-cloud', 'Cloud');
+      await poolAccount('fresh', { deviceRowId: cloud, provider: 'codex', session: 0, weekly: 0 });
+      online();
+      sleeping('gw-cloud');
+
+      expect(await service().schedule(poolId, { now: NOW })).toMatchObject({
+        ok: false,
+        reason: 'offline',
+      });
+      expect(findWakeableManagedDevices).not.toHaveBeenCalled();
     });
   });
 });
