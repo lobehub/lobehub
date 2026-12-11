@@ -50,9 +50,17 @@ const seedParkedRun = async ({
   metadata,
   parkedAt = hoursAgo(25),
   runningOperation,
-}: { metadata?: Record<string, unknown>; parkedAt?: Date; runningOperation?: boolean } = {}) => {
+  senderId,
+}: {
+  metadata?: Record<string, unknown>;
+  parkedAt?: Date;
+  runningOperation?: boolean;
+  /** Who asked, when it is not the owner: an agent-share visitor or a workspace member. */
+  senderId?: string;
+} = {}) => {
   await db.insert(topics).values({
     id: topicId,
+    senderId,
     metadata: runningOperation
       ? { runningOperation: { assistantMessageId: 'msg_assistant', operationId } }
       : {},
@@ -313,6 +321,121 @@ describe('ParkedInterventionExpiry (real database)', () => {
     expect(after.card.intervention?.status).toBe('approved');
     expect(after.operation.status).toBe('interrupted');
     expect(runtime.loadGroupMemberBridge).not.toHaveBeenCalled();
+  });
+
+  it('ends a run on a topic asked by someone other than the owner', async () => {
+    // Share-visitor and personal-agent-in-workspace runs keep their rows under
+    // the owner with the asker in `sender_id`, which the default scope hides.
+    await seedParkedRun({ runningOperation: true, senderId: 'visitor-or-member' });
+
+    const result = await new ParkedInterventionExpiry(db).sweep();
+
+    expect(result).toEqual({ answered: 0, examined: 1, expired: 1, failed: 0 });
+    const after = await snapshot();
+    expect(after.card).toEqual({
+      content: EXPIRED_TOOL_CONTENT,
+      intervention: expect.objectContaining({ status: 'aborted' }),
+    });
+    expect(after.operation.status).toBe('interrupted');
+    expect(after.topic.status).toBe('active');
+    expect(after.topic.metadata?.runningOperation).toBeNull();
+  });
+
+  it('ends a run whose card cannot be found instead of retrying it every tick', async () => {
+    await seedParkedRun();
+    // The card row is outside the run owner's scope, so the write-back can
+    // never find it.
+    const otherUserId = 'parked-expiry-other-user';
+    await db.insert(users).values({ id: otherUserId });
+    await db
+      .update(messagePlugins)
+      .set({ userId: otherUserId })
+      .where(eq(messagePlugins.id, cardId));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await new ParkedInterventionExpiry(db).sweep();
+
+    expect(result).toEqual({ answered: 0, examined: 1, expired: 1, failed: 0 });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('ending the run without updating its cards'),
+      operationId,
+      `Plugin not found: ${cardId}`,
+    );
+    const after = await snapshot();
+    expect(after.card.intervention?.status).toBe('pending');
+    expect(after.operation.status).toBe('interrupted');
+    expect(after.topic.status).toBe('active');
+    expect(after.v2.status).toBe('session_ended');
+
+    // Nothing is left for the next tick.
+    expect((await new ParkedInterventionExpiry(db).sweep()).examined).toBe(0);
+    warn.mockRestore();
+  });
+
+  it('ends a run on a trashed topic and expires its cards for a later restore', async () => {
+    // The write-back's scope hides a trashed topic's messages, so trying it
+    // would only fail with `Message not found` on every tick.
+    await seedParkedRun();
+    await db.update(topics).set({ isDeleted: true }).where(eq(topics.id, topicId));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await new ParkedInterventionExpiry(db).sweep();
+
+    expect(result).toEqual({ answered: 0, examined: 1, expired: 1, failed: 0 });
+    expect(warn).not.toHaveBeenCalled();
+    const after = await snapshot();
+    // Restoring the topic shows the card expired, not pending on an ended run.
+    expect(after.card).toEqual({
+      content: EXPIRED_TOOL_CONTENT,
+      intervention: expect.objectContaining({ batchId, operationId, status: 'aborted' }),
+    });
+    expect(after.operation.status).toBe('interrupted');
+    expect(after.v2.status).toBe('session_ended');
+    expect((await new ParkedInterventionExpiry(db).sweep()).examined).toBe(0);
+    warn.mockRestore();
+  });
+
+  it("expires a trashed card alongside the run's live cards", async () => {
+    await seedParkedRun();
+    await db.update(messages).set({ isDeleted: true }).where(eq(messages.id, cardId));
+    const liveCardId = 'msg_card_live';
+    await db.insert(messages).values({
+      content: '',
+      id: liveCardId,
+      role: 'tool',
+      topicId,
+      userId,
+    });
+    await db.insert(messagePlugins).values({
+      apiName: 'askUserQuestion',
+      id: liveCardId,
+      identifier: 'lobe-user-interaction',
+      intervention: { batchId, itemIndex: 1, operationId, status: 'pending', stepIndex: 1 },
+      toolCallId: 'call_2',
+      userId,
+    } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await new ParkedInterventionExpiry(db).sweep();
+
+    expect(result).toEqual({ answered: 0, examined: 1, expired: 1, failed: 0 });
+    expect(warn).not.toHaveBeenCalled();
+    const [live] = await db
+      .select({ content: messages.content, intervention: messagePlugins.intervention })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(eq(messages.id, liveCardId));
+    expect(live).toEqual({
+      content: EXPIRED_TOOL_CONTENT,
+      intervention: expect.objectContaining({ status: 'aborted' }),
+    });
+    const after = await snapshot();
+    expect(after.card).toEqual({
+      content: EXPIRED_TOOL_CONTENT,
+      intervention: expect.objectContaining({ batchId, operationId, status: 'aborted' }),
+    });
+    expect(after.operation.status).toBe('interrupted');
+    warn.mockRestore();
   });
 
   it('honours a custom TTL', async () => {
