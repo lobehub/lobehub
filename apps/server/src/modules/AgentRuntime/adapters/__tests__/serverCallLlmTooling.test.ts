@@ -349,7 +349,11 @@ describe('resolveServerCallLlmTooling', () => {
       expect(names.some((name) => name.endsWith('____injectCredsToSandbox'))).toBe(true);
       const creds = result.resolved.promptManifestMap[CredsIdentifier];
       expect(creds.api.map((api) => api.name)).not.toContain('requestCredsInput');
-      expect(creds.systemRole).toBeUndefined();
+      // The instructions carry the saved credential list; without them the run guesses keys.
+      expect(creds.systemRole).toContain('{{CREDS_LIST}}');
+      expect(creds.systemRole).toContain(
+        '<unavailable_apis>Not available in this run: `requestCredsInput`.',
+      );
     });
 
     it('keeps them when a person can answer', () => {
