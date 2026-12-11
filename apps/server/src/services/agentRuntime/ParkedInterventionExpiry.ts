@@ -18,6 +18,7 @@ import {
   topics,
 } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { notTrashed } from '@/database/utils/softDelete';
 
 import { AgentRuntimeService } from './AgentRuntimeService';
 
@@ -243,7 +244,12 @@ export class ParkedInterventionExpiry {
     return 'expired';
   }
 
-  /** Every card of this run with its status, located through the topic's messages. */
+  /**
+   * Every card of this run with its status, located through the topic's messages.
+   * Cards in the trash are left out, and so is every card of a trashed topic:
+   * the write-back's scope hides them, so they could never be updated, and
+   * nobody sees them until they are restored.
+   */
   private listCards(topicId: string, operationId: string) {
     return this.db
       .select({
@@ -252,10 +258,13 @@ export class ParkedInterventionExpiry {
       })
       .from(messages)
       .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .innerJoin(topics, eq(topics.id, messages.topicId))
       .where(
         and(
           eq(messages.topicId, topicId),
           eq(messages.role, 'tool'),
+          notTrashed(messages.isDeleted),
+          notTrashed(topics.isDeleted),
           sql`${messagePlugins.intervention}->>'operationId' = ${operationId}`,
         ),
       );

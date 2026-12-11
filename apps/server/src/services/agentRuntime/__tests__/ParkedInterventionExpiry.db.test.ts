@@ -372,6 +372,64 @@ describe('ParkedInterventionExpiry (real database)', () => {
     warn.mockRestore();
   });
 
+  it('ends a run on a trashed topic without touching its cards', async () => {
+    // The write-back's scope hides a trashed topic's messages, so trying it
+    // would only fail with `Message not found` on every tick.
+    await seedParkedRun();
+    await db.update(topics).set({ isDeleted: true }).where(eq(topics.id, topicId));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await new ParkedInterventionExpiry(db).sweep();
+
+    expect(result).toEqual({ answered: 0, examined: 1, expired: 1, failed: 0 });
+    expect(warn).not.toHaveBeenCalled();
+    const after = await snapshot();
+    expect(after.card.intervention?.status).toBe('pending');
+    expect(after.operation.status).toBe('interrupted');
+    expect(after.v2.status).toBe('session_ended');
+    expect((await new ParkedInterventionExpiry(db).sweep()).examined).toBe(0);
+    warn.mockRestore();
+  });
+
+  it("skips a trashed card and still aborts the run's other cards", async () => {
+    await seedParkedRun();
+    await db.update(messages).set({ isDeleted: true }).where(eq(messages.id, cardId));
+    const liveCardId = 'msg_card_live';
+    await db.insert(messages).values({
+      content: '',
+      id: liveCardId,
+      role: 'tool',
+      topicId,
+      userId,
+    });
+    await db.insert(messagePlugins).values({
+      apiName: 'askUserQuestion',
+      id: liveCardId,
+      identifier: 'lobe-user-interaction',
+      intervention: { batchId, itemIndex: 1, operationId, status: 'pending', stepIndex: 1 },
+      toolCallId: 'call_2',
+      userId,
+    } as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await new ParkedInterventionExpiry(db).sweep();
+
+    expect(result).toEqual({ answered: 0, examined: 1, expired: 1, failed: 0 });
+    expect(warn).not.toHaveBeenCalled();
+    const [live] = await db
+      .select({ content: messages.content, intervention: messagePlugins.intervention })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(eq(messages.id, liveCardId));
+    expect(live).toEqual({
+      content: EXPIRED_TOOL_CONTENT,
+      intervention: expect.objectContaining({ status: 'aborted' }),
+    });
+    expect((await snapshot()).card.intervention?.status).toBe('pending');
+    expect((await snapshot()).operation.status).toBe('interrupted');
+    warn.mockRestore();
+  });
+
   it('honours a custom TTL', async () => {
     await seedParkedRun({ parkedAt: hoursAgo(2) });
 
