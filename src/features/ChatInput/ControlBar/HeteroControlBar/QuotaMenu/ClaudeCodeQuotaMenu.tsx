@@ -5,6 +5,7 @@ import type { ClaudeCodeQuotaSnapshot } from '@lobechat/electron-client-ipc';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AccountPoolQuotaPicker from '@/business/client/accountPool/AccountPoolQuotaPicker';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useSingleton } from '@/hooks/useSingleton';
 import { agentQuotaService } from '@/services/agentQuota';
@@ -329,6 +330,7 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
     <QuotaMenu
       // The account manager is where accounts are added and switched, and an
       // account with no readings yet is exactly when it is needed.
+      alwaysRenderFooter
       alwaysRenderHeader
       autoRefreshMs={QUOTA_REFRESH_MS}
       createErrorSnapshot={createErrorSnapshot}
@@ -341,6 +343,9 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       sourceKey={sourceKey}
       title={t('heteroAgent.claudeQuota.title')}
       tooltip={t('heteroAgent.claudeQuota.tooltip')}
+      renderFooter={() =>
+        agentId ? <AccountPoolQuotaPicker agentId={agentId} providerType="claude-code" /> : null
+      }
       renderHeader={(quota) => (
         <QuotaAccountSwitcher
           deviceId={deviceId}
