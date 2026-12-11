@@ -277,7 +277,7 @@ export const registerChannelCommand = (program: Command) => {
     )
     .option(
       '--progress',
-      'A one-line progress update where you are answering, while long work runs: it wakes no one and answers nothing. Not with --channel, --thread or --user',
+      'A short progress update (one or two lines) where you are answering, at most every three to five minutes of long work, with a finding, result or risk rather than the current step: it wakes no one and answers nothing. Not with --channel, --thread or --user',
     )
     .option(
       '--needs-action',
