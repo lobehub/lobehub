@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import AccountPoolQuotaMenu from '@/business/client/accountPool/AccountPoolQuotaMenu';
 import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import ChatInputCredits from '@/business/client/features/ChatInputCredits';
+import { useHeteroQuotaMenu } from '@/business/client/heteroQuota/useHeteroQuotaMenu';
 import { SkeletonBar } from '@/components/Skeleton';
 import DeviceSwitcher from '@/features/ChatInput/ControlBar/DeviceSwitcher';
 import DeviceWakeHint from '@/features/ChatInput/ControlBar/DeviceWakeHint';
@@ -203,7 +204,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
   // A pool-bound agent's runs take a pool account on whichever device holds
   // it, so its quota is the pool's, not this device's login.
   const { routed: poolRouted } = useAccountPoolRouting(agencyConfig);
-  const poolQuotaMenu =
+  const accountPoolQuotaMenu =
     poolRouted && isSubscriptionAuth && agentId && agencyConfig?.accountPoolId && heteroProvider ? (
       <AccountPoolQuotaMenu
         agentId={agentId}
@@ -211,6 +212,13 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
         providerType={heteroProvider.type}
       />
     ) : null;
+  // Runs the deployment pays for with its own allowance show that allowance, not the device login's.
+  const deploymentQuotaMenu = useHeteroQuotaMenu({
+    agentId,
+    executionTarget,
+    providerType: heteroProvider?.type,
+  });
+  const poolQuotaMenu = accountPoolQuotaMenu ?? (isSubscriptionAuth ? deploymentQuotaMenu : null);
   // An explicit bound device (including web's device-upgraded "local" pick)
   // samples quota through the gateway; `auto` has no concrete device to ask
   // and the cloud sandbox has no sampler, so both stay quota-less.

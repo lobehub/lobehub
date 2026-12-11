@@ -1577,6 +1577,8 @@ export default {
     'After signing in again or refreshing credentials, retry your message. You can also re-detect in System tools.',
   'cliAuthGuide.cloudAfterUpdate':
     'Claude Code rejected the cloud credential. Generate a new token with `claude setup-token`, update it in the agent profile, then retry your message.',
+  'cliAuthGuide.cloudAfterUpdateOther':
+    '{{name}} rejected the cloud credential. Update it in the agent profile, then retry your message.',
   'cliAuthGuide.desc':
     '{{name}} could not continue because its sign-in session expired or the credentials are invalid.',
   'cliAuthGuide.errorDetails': 'Error details',
