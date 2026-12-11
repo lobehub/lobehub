@@ -1,7 +1,7 @@
 'use client';
 
 import { DOWNLOAD_URL, isDesktop } from '@lobechat/const';
-import { Button, Tag, Text } from '@lobehub/ui';
+import { Button, Flexbox, Tag, Text } from '@lobehub/ui';
 import { ArrowUpRight, Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { marketplaceAppPath } from '@/features/Marketplace/paths';
 import { PlatformAvatar, SUPPORTED_MESSENGER_PLATFORMS } from '@/features/Messenger/constants';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { useIsMobile } from '@/hooks/useIsMobile';
+import { usePWAInstall } from '@/hooks/usePWAInstall';
 
 import { CLI_INSTALL_COMMAND } from './const';
 import { CliScene, DesktopScene, MobileScene } from './scenes';
@@ -21,9 +23,14 @@ const openExternal = (url: string) => {
 const DESKTOP_FEATURES = ['files', 'tools', 'focus'] as const;
 
 const AppsPage = () => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'common']);
   const navigate = useWorkspaceAwareNavigate();
+  const mobile = useIsMobile();
+  const { canInstall, install } = usePWAInstall();
   const [copied, setCopied] = useState(false);
+  const browserInstall = canInstall && (
+    <Button onClick={install}>{t('installPWA', { ns: 'common' })}</Button>
+  );
 
   const copyInstallCommand = async () => {
     try {
@@ -66,11 +73,12 @@ const AppsPage = () => {
                   ))}
                 </ul>
                 {!isDesktop && (
-                  <div className={styles.ctaRow}>
+                  <Flexbox horizontal className={styles.ctaRow} gap={8} wrap="wrap">
                     <Button variant="primary" onClick={() => openExternal(DOWNLOAD_URL.default)}>
                       {t('apps.desktop.cta')}
                     </Button>
-                  </div>
+                    {!mobile && browserInstall}
+                  </Flexbox>
                 )}
               </div>
               <DesktopScene />
@@ -83,11 +91,12 @@ const AppsPage = () => {
               <Text style={{ marginTop: 8 }} type="secondary">
                 {t('apps.mobile.desc')}
               </Text>
-              <div className={styles.ctaRow}>
+              <Flexbox horizontal className={styles.ctaRow} gap={8} wrap="wrap">
                 <Button onClick={() => openExternal(DOWNLOAD_URL.mobile)}>
                   {t('apps.mobile.cta')}
                 </Button>
-              </div>
+                {mobile && browserInstall}
+              </Flexbox>
             </div>
             <MobileScene />
           </article>

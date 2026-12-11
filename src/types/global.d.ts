@@ -11,6 +11,10 @@ declare global {
     __DEBUG_PROXY__: boolean | undefined;
     __editor?: IEditor;
     __LOBE_BOOT_T_HTML__?: number;
+    __LOBE_PWA_INSTALL__?: {
+      installed: boolean;
+      promptEvent: BeforeInstallPromptEvent | null;
+    };
     /**
      * Zustand store snapshots via `getState()` keyed by store name. Registered in dev, and in
      * Desktop builds while remote debugging is on (`lobeEnv.exposeStores`).
