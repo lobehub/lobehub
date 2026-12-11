@@ -17,8 +17,21 @@ interface CustomNextConfig {
  * The file-parse worker is started by absolute path at runtime, which no tracer can follow, so the
  * built artifact (`bun run build:file-parse-worker`) is listed explicitly. Standalone and Vercel
  * output must both carry it; a deployment without it fails closed instead of parsing in-process.
+ * The same directory carries the web crawler's HTML → markdown worker (`htmlToMarkdownWorker.mjs`).
  */
 const FILE_PARSE_WORKER_TRACE = 'dist/file-parse-worker/**/*';
+
+/** Server packages left to Node's require; a deployment that adds its own extends this list. */
+export const DEFAULT_SERVER_EXTERNAL_PACKAGES = [
+  'pdfkit',
+  '@lobehub/editor',
+  // Must share one instance with @lobehub/editor's own Yjs binding.
+  'yjs',
+  'discord.js',
+  'pdfjs-dist',
+  'ajv',
+  'oidc-provider',
+];
 
 export function defineConfig(config: CustomNextConfig) {
   const isProd = process.env.NODE_ENV === 'production';
@@ -388,17 +401,7 @@ export function defineConfig(config: CustomNextConfig) {
       ...(config.redirects ?? []),
     ],
     // when external packages in dev mode with turbopack, this config will lead to bundle error
-    serverExternalPackages: config.serverExternalPackages ?? [
-      'pdfkit',
-      '@lobehub/editor',
-      // Must share one instance with @lobehub/editor's own Yjs binding.
-      'yjs',
-      'discord.js',
-      'ffmpeg-static',
-      'pdfjs-dist',
-      'ajv',
-      'oidc-provider',
-    ],
+    serverExternalPackages: config.serverExternalPackages ?? DEFAULT_SERVER_EXTERNAL_PACKAGES,
 
     transpilePackages: ['mermaid'],
     turbopack: {

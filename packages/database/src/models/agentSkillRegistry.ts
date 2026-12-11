@@ -5,7 +5,7 @@ import type {
   SkillVersionOrigin,
   SkillVisibility,
 } from '@lobechat/types';
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import {
   agents,
@@ -125,6 +125,16 @@ export class AgentSkillRegistryModel {
             : sql`lower(${agentSkills.name}) = ${target.name!.toLowerCase()}`,
         ),
       )
+      .limit(1);
+    return row;
+  };
+
+  /** An agent-owned skill by id alone, with the agent that owns it. */
+  findOwnedById = async (id: string): Promise<RegistrySkill | undefined> => {
+    const [row] = await this.db
+      .select(skillColumns)
+      .from(agentSkills)
+      .where(and(this.skillScope(), eq(agentSkills.id, id), isNotNull(agentSkills.ownerAgentId)))
       .limit(1);
     return row;
   };

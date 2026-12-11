@@ -11,8 +11,10 @@ import {
 } from '../initialState';
 import {
   applyChannelsHiddenByDefault,
+  applyGenerationInMoreByDefault,
   CHANNELS_HIDDEN_BY_DEFAULT,
   DEFAULT_SIDEBAR_ITEMS,
+  GENERATION_IN_MORE_BY_DEFAULT,
   readOverridableField,
   reorderSidebarItems,
   routeOverlayWrites,
@@ -810,6 +812,8 @@ describe('systemStatusSelectors', () => {
           'recents',
           'channels',
           CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
         ]);
       });
 
@@ -833,6 +837,8 @@ describe('systemStatusSelectors', () => {
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
           'channels',
           CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
           'recents',
         ]);
       });
@@ -844,6 +850,8 @@ describe('systemStatusSelectors', () => {
         expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([
           'channels',
           CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
         ]);
       });
 
@@ -855,6 +863,8 @@ describe('systemStatusSelectors', () => {
           'pages',
           'channels',
           CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
           'recents',
         ]);
       });
@@ -863,11 +873,14 @@ describe('systemStatusSelectors', () => {
         const s: GlobalState = merge(initialState, {
           status: {
             hiddenSidebarSections: ['recents'],
-            workspace: { hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT] },
+            workspace: {
+              hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT, GENERATION_IN_MORE_BY_DEFAULT],
+            },
           },
         });
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
           CHANNELS_HIDDEN_BY_DEFAULT,
+          GENERATION_IN_MORE_BY_DEFAULT,
         ]);
       });
     });
@@ -893,6 +906,31 @@ describe('systemStatusSelectors', () => {
         const hidden = applyChannelsHiddenByDefault([]);
         const shown = setSidebarSectionHidden(hidden, 'channels', false);
         expect(applyChannelsHiddenByDefault(shown)).toEqual([CHANNELS_HIDDEN_BY_DEFAULT]);
+      });
+    });
+
+    // Generation moved into the "More" menu, which lists the hidden nav links. Lists saved
+    // before that move get it once; pinning Generation back must stick.
+    describe('applyGenerationInMoreByDefault', () => {
+      it('moves Generation into More in a list saved before the move', () => {
+        expect(applyGenerationInMoreByDefault([CHANNELS_HIDDEN_BY_DEFAULT])).toEqual([
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
+        ]);
+      });
+
+      it('moves Generation for a stored personal list that predates the move', () => {
+        const s: GlobalState = merge(initialState, {
+          status: { hiddenSidebarSections: ['recents', CHANNELS_HIDDEN_BY_DEFAULT] },
+        });
+        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toContain('image');
+      });
+
+      it('keeps Generation in the sidebar once the user pinned it back', () => {
+        const hidden = applyGenerationInMoreByDefault([]);
+        const pinned = setSidebarSectionHidden(hidden, 'image', false);
+        expect(applyGenerationInMoreByDefault(pinned)).toEqual([GENERATION_IN_MORE_BY_DEFAULT]);
       });
     });
 

@@ -17,6 +17,21 @@ export class HumanApprovalAlreadyResolvedError extends Error {
   }
 }
 
+/**
+ * A row of an approval batch is outside this model's scope: deleted, or
+ * hidden from it (a share-visitor turn read without `includeShareVisitor`).
+ * Retrying the same call cannot change that.
+ */
+export class HumanApprovalTargetNotFoundError extends Error {
+  constructor(
+    readonly target: 'message' | 'plugin',
+    readonly messageId: string,
+  ) {
+    super(`${target === 'message' ? 'Message' : 'Plugin'} not found: ${messageId}`);
+    this.name = 'HumanApprovalTargetNotFoundError';
+  }
+}
+
 type InterventionStatus = NonNullable<MessagePluginItem['intervention']>['status'];
 
 /** One row of `listToolCallIndexByTopic`. */

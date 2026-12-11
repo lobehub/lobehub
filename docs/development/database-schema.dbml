@@ -5324,6 +5324,7 @@ table topics {
   provider text
   sender_id text
   workspace_id text
+  visibility text
   deleted_at "timestamp with time zone"
   is_deleted boolean
   accessed_at "timestamp with time zone" [not null, default: `now()`]

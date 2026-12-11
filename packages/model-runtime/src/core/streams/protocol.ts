@@ -2,7 +2,11 @@ import type { ChatCitationItem, ModelPerformance, ModelUsage } from '@lobechat/t
 import type { Pricing } from 'model-bank';
 
 import { getUpstreamQuotaCode } from '../../errors/upstreamQuota';
-import type { ChatStreamCallbacks, UsageMissingDiagnostics } from '../../types';
+import type {
+  ChatStreamCallbacks,
+  ProviderSafetyRating,
+  UsageMissingDiagnostics,
+} from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { safeParseJSON } from '../../utils/safeParseJSON';
 import type { SignatureScope } from '../../utils/signatureScope';
@@ -45,6 +49,11 @@ export interface StreamContext {
    * This array accumulates all citation items received during the streaming response.
    */
   returnedCitationArray?: ChatCitationItem[];
+  /**
+   * Highest-risk safety ratings reported by the upstream provider during the stream.
+   * Server-side only: never streamed to clients or persisted on messages.
+   */
+  safetyRatings?: ProviderSafetyRating[];
   /**
    * O series models need a condition to separate part
    */

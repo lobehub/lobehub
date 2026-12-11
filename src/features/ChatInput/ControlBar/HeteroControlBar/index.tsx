@@ -13,7 +13,10 @@ import { ActivityIcon, CircleAlertIcon, RadioTowerIcon, TimerResetIcon } from 'l
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AccountPoolQuotaMenu from '@/business/client/accountPool/AccountPoolQuotaMenu';
+import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import ChatInputCredits from '@/business/client/features/ChatInputCredits';
+import { useHeteroQuotaMenu } from '@/business/client/heteroQuota/useHeteroQuotaMenu';
 import { SkeletonBar } from '@/components/Skeleton';
 import DeviceSwitcher from '@/features/ChatInput/ControlBar/DeviceSwitcher';
 import DeviceWakeHint from '@/features/ChatInput/ControlBar/DeviceWakeHint';
@@ -198,15 +201,35 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
   // so the remaining-quota chip in the corner would be stale or empty.
   const isSubscriptionAuth = (heteroProvider?.authMode ?? 'subscription') === 'subscription';
   const shouldShowApiCredits = heteroProvider?.authMode === 'api';
+  // A pool-bound agent's runs take a pool account on whichever device holds
+  // it, so its quota is the pool's, not this device's login.
+  const { routed: poolRouted } = useAccountPoolRouting(agencyConfig);
+  const accountPoolQuotaMenu =
+    poolRouted && isSubscriptionAuth && agentId && agencyConfig?.accountPoolId && heteroProvider ? (
+      <AccountPoolQuotaMenu
+        agentId={agentId}
+        poolId={agencyConfig.accountPoolId}
+        providerType={heteroProvider.type}
+      />
+    ) : null;
+  // Runs the deployment pays for with its own allowance show that allowance, not the device login's.
+  const deploymentQuotaMenu = useHeteroQuotaMenu({
+    agentId,
+    executionTarget,
+    providerType: heteroProvider?.type,
+  });
+  const poolQuotaMenu = accountPoolQuotaMenu ?? (isSubscriptionAuth ? deploymentQuotaMenu : null);
   // An explicit bound device (including web's device-upgraded "local" pick)
   // samples quota through the gateway; `auto` has no concrete device to ask
   // and the cloud sandbox has no sampler, so both stay quota-less.
   const quotaDeviceId = executionTarget === 'device' ? agencyConfig?.boundDeviceId : undefined;
   const shouldShowClaudeQuota =
+    !poolQuotaMenu &&
     isSubscriptionAuth &&
     heteroProvider?.type === 'claude-code' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
   const shouldShowCodexQuota =
+    !poolQuotaMenu &&
     isSubscriptionAuth &&
     heteroProvider?.type === 'codex' &&
     (isLocalHeteroExecution || !!quotaDeviceId);
@@ -279,6 +302,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
         {(permissionModeChip ||
           planModeSwitch ||
           shouldShowApiCredits ||
+          poolQuotaMenu ||
           (shouldShowClaudeQuota && quotaDeviceId) ||
           (shouldShowCodexQuota && quotaDeviceId) ||
           (shouldShowKimiCodeQuota && quotaDeviceId) ||
@@ -292,6 +316,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
             {permissionModeChip}
             {planModeSwitch}
             {shouldShowApiCredits && <ChatInputCredits />}
+            {poolQuotaMenu}
             {shouldShowAntigravityQuota && quotaDeviceId && (
               <AntigravityQuotaMenu
                 command={heteroProvider?.command}
@@ -407,6 +432,7 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
         {shouldShowClaudeQuota && (
           <ClaudeCodeQuotaMenu deviceId={quotaDeviceId} env={heteroProvider?.env} />
         )}
+        {poolQuotaMenu}
         {sdkRuntimeBadge}
         {planModeSwitch}
         {permissionModeChip ?? (

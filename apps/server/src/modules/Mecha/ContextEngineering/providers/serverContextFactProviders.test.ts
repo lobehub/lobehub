@@ -110,6 +110,17 @@ vi.mock('@/server/globalConfig', () => ({
 }));
 vi.mock('@/business/client/model-bank/loadModels', () => ({ loadModels }));
 
+const { canViewTopic, topicFindById } = vi.hoisted(() => ({
+  canViewTopic: vi.fn(),
+  topicFindById: vi.fn(),
+}));
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: class {
+    findById = topicFindById;
+  },
+}));
+vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', () => ({ canViewTopic }));
+
 const source = (state: Record<string, unknown> = {}) => ({
   ctx: { serverDB: {}, userId: 'owner-1', workspaceId: 'ws-1' } as never,
   state: state as never,
@@ -624,6 +635,59 @@ describe('createServerContextFactProviders', () => {
       expect(mockResolveSandboxSessionConfig).toHaveBeenLastCalledWith(
         expect.objectContaining({ topicId: 'tpc_1', workspaceId: 'ws-from-origin' }),
       );
+    });
+  });
+
+  describe('findTopic', () => {
+    const topicRow = (id: string) => ({
+      agentId: 'agent-1',
+      groupId: null,
+      historySummary: `summary of ${id}`,
+      id,
+      senderId: null,
+      title: id,
+      userId: 'someone-else',
+      workspaceId: 'ws-1',
+    });
+
+    beforeEach(() => {
+      topicFindById.mockReset();
+      canViewTopic.mockReset();
+      topicFindById.mockImplementation(async (id: string) => topicRow(id));
+    });
+
+    it('hides a referenced topic the run user may not view', async () => {
+      canViewTopic.mockResolvedValue(false);
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_private')).resolves.toBeNull();
+      expect(canViewTopic).toHaveBeenCalledWith(
+        { db: {}, userId: 'owner-1', workspaceId: 'ws-1' },
+        expect.objectContaining({ id: 'tpc_private' }),
+      );
+    });
+
+    it('returns a referenced topic the run user may view', async () => {
+      canViewTopic.mockResolvedValue(true);
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_shared')).resolves.toMatchObject({
+        historySummary: 'summary of tpc_shared',
+        id: 'tpc_shared',
+      });
+    });
+
+    it("reads the run's own topic without another access check", async () => {
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_run')).resolves.toMatchObject({ id: 'tpc_run' });
+      expect(canViewTopic).not.toHaveBeenCalled();
     });
   });
 });

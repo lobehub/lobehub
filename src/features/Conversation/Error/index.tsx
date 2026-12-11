@@ -15,6 +15,7 @@ import { type AlertProps, Block, Highlighter, Skeleton, toast } from '@lobehub/u
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { readAccountPoolUnavailable } from '@/business/client/accountPool/AccountPoolUnavailableCard';
 import useBusinessErrorAlertConfig from '@/business/client/hooks/useBusinessErrorAlertConfig';
 import useBusinessErrorContent from '@/business/client/hooks/useBusinessErrorContent';
 import useRenderBusinessChatErrorMessageExtra from '@/business/client/hooks/useRenderBusinessChatErrorMessageExtra';
@@ -41,7 +42,6 @@ import { topicSelectors } from '@/store/chat/selectors';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { getRuntimeErrorMessage } from '@/utils/locale/runtimeErrorMessage';
 
-import { readAccountPoolUnavailable } from './accountPoolUnavailable';
 import ChatInvalidAPIKey from './ChatInvalidApiKey';
 import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
@@ -52,6 +52,14 @@ import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 // Re-export so existing barrel consumers (ContentBlock, message action bar) can
 // keep importing the guard from '@/features/Conversation/Error'.
 export { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
+
+const providerCredentialErrorTypes = new Set<unknown>([
+  AgentRuntimeErrorType.InvalidProviderAPIKey,
+  AgentRuntimeErrorType.InvalidBedrockCredentials,
+  AgentRuntimeErrorType.InvalidVertexCredentials,
+  AgentRuntimeErrorType.InvalidGithubToken,
+  AgentRuntimeErrorType.InvalidGithubCopilotToken,
+]);
 
 interface ErrorMessageData {
   error?: ChatMessageError | null;
@@ -154,10 +162,13 @@ const DeviceRejectedCard = dynamic(() => import('./DeviceRejectedCard'), {
   loading,
   ssr: false,
 });
-const AccountPoolUnavailableCard = dynamic(() => import('./AccountPoolUnavailableCard'), {
-  loading,
-  ssr: false,
-});
+const AccountPoolUnavailableCard = dynamic(
+  () => import('@/business/client/accountPool/AccountPoolUnavailableCard'),
+  {
+    loading,
+    ssr: false,
+  },
+);
 const ClientLlmWaitingCard = dynamic(() => import('./ClientLlmWaitingCard'), {
   loading,
   ssr: false,
@@ -667,8 +678,8 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       : undefined;
     if (dedicatedCard) return dedicatedCard;
 
-    if (error?.type?.toString().includes('Invalid')) {
-      return <ChatInvalidAPIKey id={data.id} provider={data.error?.body?.provider} />;
+    if (providerCredentialErrorTypes.has(error?.type)) {
+      return <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />;
     }
 
     // Show a report action for unknown or fallback-bucket traceable errors.

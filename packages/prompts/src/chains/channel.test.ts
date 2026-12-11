@@ -125,6 +125,39 @@ describe('Channel request prompt', () => {
     expect(CHANNEL_INSTRUCTIONS).toContain('`for_user`');
   });
 
+  it('names the conversation the person asked in, so a reply to the post is passed on there', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Agreed', caller)], {
+      boundary: 'b0',
+      context: [
+        {
+          ...message('mine', 'Ada asked me to check with you.', self),
+          postedFor: {
+            name: 'Ada',
+            origin: { channelId: 'chn_team', threadId: 'cht_topic' },
+            userId: 'user-ada',
+          },
+        },
+        {
+          ...message('main', 'Ada asked this on the main timeline.', self),
+          postedFor: {
+            name: 'Ada',
+            origin: { channelId: 'chn_team', threadId: null },
+            userId: 'user-ada',
+          },
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" for_channel="chn_team" for_thread="cht_topic" boundary="b0">',
+    );
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" for_channel="chn_team" boundary="b0">',
+    );
+    expect(CHANNEL_INSTRUCTIONS).toContain('postMessage with that channelId and threadId');
+  });
+
   it('names the conversation with another Agent behind its own report, to read it by', () => {
     const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
     const receipt = {

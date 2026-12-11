@@ -16,6 +16,7 @@ import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
 import {
   artboardRoute as desktopArtboardRoute,
   resourceRoute as desktopResourceRoute,
+  skillPageRoute as desktopSkillPageRoute,
 } from '@/spa/router/resourceRoutes';
 import { routeMeta } from '@/spa/router/routeMeta';
 import { overlayRoutes, withHandle } from '@/spa/router/routeOverlay';
@@ -149,6 +150,14 @@ const artboardRoute: RouteObject = {
   element: pageLayout('Mobile > Artboard > Page Layout'),
   errorElement: <ErrorBoundary />,
   path: 'artboards',
+};
+
+// An agent-owned skill's own page, reused from desktop inside the mobile page layout.
+const skillPageRoute: RouteObject = {
+  children: [{ ...desktopSkillPageRoute, path: undefined }],
+  element: pageLayout('Mobile > Skill > Page Layout'),
+  errorElement: <ErrorBoundary />,
+  path: 'skills',
 };
 
 const memoryRoute: RouteObject = {
@@ -294,6 +303,7 @@ export const mobileWorkspaceRoutes: RouteObject[] = [
   ...projectRoutes,
   resourceRoute,
   artboardRoute,
+  skillPageRoute,
   memoryRoute,
   pageRoute,
   generationRoute('image'),

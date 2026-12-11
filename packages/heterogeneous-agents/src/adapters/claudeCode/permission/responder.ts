@@ -1,10 +1,12 @@
 import type { AgentInterventionInteractionKind } from '@lobechat/agent-gateway-client';
 import type { HeteroPermissionMode } from '@lobechat/types';
+import { isHeteroPermissionMode } from '@lobechat/types';
 
 import type { AskUserBridge, InterventionAnswer } from '../../../askUser/AskUserBridge';
 import {
   type ClaudeCodeControlRequest,
   type ClaudeCodeControlRequestHandle,
+  type ClaudeCodeLiveInput,
   CONTROL_REQUEST_HOST_META,
 } from '../liveInput';
 import { resolveClaudeCodePermissionMode } from './args';
@@ -178,6 +180,41 @@ export const buildSetPermissionModeRequest = (
   mode: resolveClaudeCodePermissionMode(mode, isRoot).mode,
   subtype: 'set_permission_mode',
 });
+
+/** Why a session launched without approval prompts refuses a stricter mode. */
+export const PROMPTLESS_MODE_SWITCH_REFUSAL =
+  'This run started in bypassPermissions without approval prompts, so it cannot switch to a mode that asks; the new mode applies from the next message.';
+
+/**
+ * Whether a session launched without approval prompts (a bypass pick, see
+ * `buildClaudeCodePermissionArgs`) can take `requested` mid-run. Prompts are
+ * fixed at launch, so any mode that asks would deny every ask on its own, and
+ * as root the pre-approved tools would outlive the switch and allow what the
+ * user asked to be asked about. Such a switch is refused; the topic keeps the
+ * pick for its next run.
+ *
+ * @returns the refusal reason, or undefined when the switch is fine
+ */
+export const refusePromptlessModeSwitch = (requested: HeteroPermissionMode): string | undefined =>
+  requested === 'bypassPermissions' ? undefined : PROMPTLESS_MODE_SWITCH_REFUSAL;
+
+/**
+ * Refuse mid-run switches a CLI session launched in `launchMode` cannot honour
+ * (see {@link refusePromptlessModeSwitch}). A no-op unless it launched in bypass.
+ */
+export const guardPromptlessModeSwitches = (
+  live: Pick<ClaudeCodeLiveInput, 'guardControlRequests'>,
+  launchMode: HeteroPermissionMode | undefined,
+): void => {
+  if (launchMode !== 'bypassPermissions') return;
+  live.guardControlRequests((request, meta) => {
+    if (request.subtype !== 'set_permission_mode') return;
+    const requested = meta?.requestedMode ?? (request as { mode?: unknown }).mode;
+    return isHeteroPermissionMode(requested)
+      ? refusePromptlessModeSwitch(requested)
+      : PROMPTLESS_MODE_SWITCH_REFUSAL;
+  });
+};
 
 /** How long Claude Code gets to confirm a mode switch. */
 export const SET_PERMISSION_MODE_TIMEOUT_MS = 10_000;

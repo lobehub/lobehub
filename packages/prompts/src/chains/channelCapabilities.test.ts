@@ -97,6 +97,14 @@ describe('channel capabilities', () => {
     });
   });
 
+  it('paces progress updates by time and keeps them to findings, not steps', () => {
+    for (const guide of [cliGuide, nativeGuide]) {
+      expect(guide).toContain('at most one every three to five minutes of work');
+      expect(guide).toContain('Never narrate what step you are on');
+      expect(guide).not.toContain('the current step');
+    }
+  });
+
   it('names other capabilities the way each runtime calls them', () => {
     expect(nativeGuide).toContain('find them with listChannels by their name');
     expect(cliGuide).toContain('find them with `lh channel list` by their name');

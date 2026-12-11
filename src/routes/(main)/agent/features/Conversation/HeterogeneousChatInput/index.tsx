@@ -7,12 +7,9 @@ import { Alert, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import { useHeteroAgentCloudConfig } from '@/business/client/hooks/useHeteroAgentCloudConfig';
 import { isDesktop } from '@/const/version';
-import {
-  useAccountPoolGatePending,
-  useAccountPoolRouted,
-} from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import { type ActionKeys } from '@/features/ChatInput';
 import HeteroControlBar from '@/features/ChatInput/ControlBar/HeteroControlBar';
 import HeteroModel from '@/features/ChatInput/ControlBar/HeteroModel';
@@ -162,9 +159,8 @@ const HeterogeneousChatInput = memo(() => {
   // A pool-bound agent's run picks its own device: no device pick to ask for and
   // no bound device to wait on. A pool with nothing runnable fails the run with
   // its reason instead.
-  const poolRouted = useAccountPoolRouted(agencyConfig);
-  // Until the pool flags answer, placement is unknown: hold Send (the guards above are lifted).
-  const poolGatePending = useAccountPoolGatePending(agencyConfig);
+  // Until the pool answers, placement is unknown: hold Send (the guards above are lifted).
+  const { gatePending: poolGatePending, routed: poolRouted } = useAccountPoolRouting(agencyConfig);
   const deviceSelectionRequired =
     !poolRouted && (deviceOnlyTargetMissing || executionTargetUnselected);
 

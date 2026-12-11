@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RbacModel } from '@/database/models/rbac';
+import { agentsToSessions } from '@/database/schemas';
 import {
   assertCanPerformResourceAction,
   canPerformResourceAction,
@@ -18,8 +19,12 @@ import {
   assertCanUseTopicTargets,
   assertCanViewConversationTargets,
   assertCanViewTopicTargets,
+  canViewTopic,
   createConversationViewFilter,
+  decideTopicVisibility,
   filterUserIdsByTopicViewAccess,
+  type TopicAccessRow,
+  topicViewRef,
 } from './conversationResourceGuard';
 import { getWorkspaceAgentParentGroupIds } from './workspaceAgentGuard';
 
@@ -65,6 +70,9 @@ const wsMeta = { userId: 'creator', visibility: 'public', workspaceId: 'ws-1' };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // `clearAllMocks` keeps implementations; a refusal must not leak into the next test.
+  assertActionMock.mockReset();
+  canPerformActionMock.mockReset();
   getResourceMetaMock.mockResolvedValue(wsMeta as any);
   getParentGroupIdsMock.mockResolvedValue([]);
   resolveGrantsMock.mockResolvedValue(['agent:read:all']);
@@ -340,7 +348,9 @@ describe('createConversationViewFilter', () => {
   });
 
   it("resolves the owner through a hit's topic when it carries no agent or group", async () => {
-    const db = createDb([[{ agentId: 'agent-other', groupId: null, sessionId: null }]]);
+    const db = createDb([
+      [{ agentId: 'agent-other', groupId: null, id: 'topic-1', sessionId: null }],
+    ]);
     canPerformActionMock.mockResolvedValue(false);
 
     const visible = await createConversationViewFilter(baseCtx(db), [{ topicId: 'topic-1' }]);
@@ -357,5 +367,273 @@ describe('createConversationViewFilter', () => {
     expect(visible({ agentId: 'agent-other' })).toBe(true);
     expect(resolveGrantsMock).not.toHaveBeenCalled();
     expect(canPerformActionMock).not.toHaveBeenCalled();
+  });
+});
+
+const topicRow = (overrides: Partial<TopicAccessRow> = {}): TopicAccessRow => ({
+  agentId: 'agent-1',
+  groupId: null,
+  id: 'topic-1',
+  sessionId: null,
+  userId: 'creator',
+  visibility: null,
+  workspaceId: 'ws-1',
+  ...overrides,
+});
+
+describe('decideTopicVisibility', () => {
+  const viewer = { userId: 'user-1', workspaceId: 'ws-1' };
+
+  it('follows the agent / group while visibility is null', () => {
+    expect(decideTopicVisibility(topicRow(), viewer, 'view')).toBe('inherit');
+    expect(decideTopicVisibility(topicRow(), viewer, 'use')).toBe('inherit');
+  });
+
+  it("refuses somebody else's private topic for every action", () => {
+    const row = topicRow({ visibility: 'private' });
+
+    expect(decideTopicVisibility(row, viewer, 'view')).toBe('deny');
+    expect(decideTopicVisibility(row, viewer, 'use')).toBe('deny');
+  });
+
+  it('lets the creator read their private topic but still gates writes on the agent', () => {
+    const row = topicRow({ userId: 'user-1', visibility: 'private' });
+
+    expect(decideTopicVisibility(row, viewer, 'view')).toBe('allow');
+    expect(decideTopicVisibility(row, viewer, 'use')).toBe('inherit');
+  });
+
+  it('lets every member read a public topic but still gates writes on the agent', () => {
+    const row = topicRow({ visibility: 'public' });
+
+    expect(decideTopicVisibility(row, viewer, 'view')).toBe('allow');
+    expect(decideTopicVisibility(row, viewer, 'use')).toBe('inherit');
+  });
+
+  it('ignores visibility outside the caller workspace and unknown values', () => {
+    expect(
+      decideTopicVisibility(topicRow({ visibility: 'private', workspaceId: null }), viewer, 'view'),
+    ).toBe('inherit');
+    expect(
+      decideTopicVisibility(
+        topicRow({ visibility: 'public', workspaceId: 'ws-2' }),
+        viewer,
+        'view',
+      ),
+    ).toBe('inherit');
+    expect(decideTopicVisibility(topicRow({ visibility: 'link' as never }), viewer, 'view')).toBe(
+      'inherit',
+    );
+  });
+});
+
+describe('topic guards with topic visibility', () => {
+  it("refuses somebody else's private topic without consulting its agent", async () => {
+    const db = createDb([[topicRow({ visibility: 'private' })]]);
+
+    await expect(assertCanViewTopicTargets(baseCtx(db), ['topic-1'])).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(getResourceMetaMock).not.toHaveBeenCalled();
+    expect(assertActionMock).not.toHaveBeenCalled();
+  });
+
+  it("reads a public topic of an agent the caller can't view", async () => {
+    const db = createDb([[topicRow({ visibility: 'public' })]]);
+    assertActionMock.mockRejectedValue(new TRPCError({ code: 'FORBIDDEN' }));
+
+    await expect(assertCanViewTopicTargets(baseCtx(db), ['topic-1'])).resolves.toEqual([]);
+    expect(assertActionMock).not.toHaveBeenCalled();
+  });
+
+  it('still requires agent use access to write into a public topic', async () => {
+    const db = createDb([[topicRow({ visibility: 'public' })]]);
+
+    await assertCanUseTopicTargets(baseCtx(db), ['topic-1']);
+
+    expect(assertActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'use', resourceId: 'agent-1', resourceType: 'agent' }),
+    );
+  });
+
+  it('uses a loaded row as is instead of reading the topic again', async () => {
+    const db = createDb([]);
+
+    await assertCanViewTopicTargets(baseCtx(db), [topicRow()]);
+
+    expect(db.select).not.toHaveBeenCalled();
+    expect(assertActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'view', resourceId: 'agent-1', resourceType: 'agent' }),
+    );
+  });
+
+  it('filters comment recipients by private visibility without reading the agent', async () => {
+    const db = createDb([[topicRow({ userId: 'user-1', visibility: 'private' })]]);
+    vi.spyOn(RbacModel, 'getWorkspaceUsersPermissions').mockResolvedValueOnce(
+      new Map([
+        ['user-1', ['agent:read:all']],
+        ['user-2', ['agent:read:all']],
+      ]),
+    );
+
+    await expect(
+      filterUserIdsByTopicViewAccess(
+        { db, workspaceId: 'ws-1' },
+        ['topic-1'],
+        ['user-1', 'user-2'],
+      ),
+    ).resolves.toEqual(['user-1']);
+    expect(getResourceMetaMock).not.toHaveBeenCalled();
+    expect(canPerformActionMock).not.toHaveBeenCalled();
+  });
+
+  it('hides a search hit keyed by a private topic of somebody else', async () => {
+    const db = createDb([[topicRow({ visibility: 'private' })]]);
+
+    const visible = await createConversationViewFilter(baseCtx(db), [{ topicId: 'topic-1' }]);
+
+    expect(visible({ topicId: 'topic-1' })).toBe(false);
+    expect(canPerformActionMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('createConversationViewFilter with topic rows', () => {
+  it("decides a topic search hit by the topic's own visibility before its agent", async () => {
+    canPerformActionMock.mockResolvedValue(true);
+    const secret = { agentId: 'agent-1', topic: topicRow({ visibility: 'private' }) };
+    const published = {
+      agentId: 'agent-hidden',
+      topic: topicRow({ agentId: 'agent-hidden', visibility: 'public' }),
+    };
+    const plain = { agentId: 'agent-1', topic: topicRow() };
+
+    const visible = await createConversationViewFilter(baseCtx(createDb([])), [
+      secret,
+      published,
+      plain,
+    ]);
+
+    expect(visible(secret)).toBe(false);
+    expect(visible(published)).toBe(true);
+    expect(visible(plain)).toBe(true);
+  });
+
+  it('resolves only the agents of refs whose topic inherits access', async () => {
+    canPerformActionMock.mockResolvedValue(true);
+    const decided = [
+      {
+        agentId: 'agent-public',
+        topic: topicRow({ agentId: 'agent-public', visibility: 'public' }),
+      },
+      {
+        agentId: 'agent-private',
+        topic: topicRow({ agentId: 'agent-private', visibility: 'private' }),
+      },
+    ];
+    const inherited = { agentId: 'agent-1', topic: topicRow() };
+
+    const visible = await createConversationViewFilter(baseCtx(createDb([])), [
+      ...decided,
+      inherited,
+    ]);
+
+    expect(getResourceMetaMock.mock.calls.map(([, , id]) => id)).toEqual(['agent-1']);
+    expect(visible(decided[0])).toBe(true);
+    expect(visible(decided[1])).toBe(false);
+    expect(visible(inherited)).toBe(true);
+  });
+
+  it('reads no grants when every ref is decided by its own topic', async () => {
+    const ref = { agentId: 'agent-1', topic: topicRow({ visibility: 'public' }) };
+
+    const visible = await createConversationViewFilter(baseCtx(createDb([])), [ref]);
+
+    expect(resolveGrantsMock).not.toHaveBeenCalled();
+    expect(getResourceMetaMock).not.toHaveBeenCalled();
+    expect(visible(ref)).toBe(true);
+  });
+
+  it('uses the row a session-only topic ref carries instead of reading the topic again', async () => {
+    canPerformActionMock.mockResolvedValue(true);
+    const readTables: unknown[] = [];
+    const db = {
+      select: vi.fn(() => ({
+        from: (table: unknown) => {
+          readTables.push(table);
+          return {
+            where: async () =>
+              table === agentsToSessions ? [{ agentId: 'agent-from-session' }] : [],
+          };
+        },
+      })),
+    } as any;
+    const ref = topicViewRef(topicRow({ agentId: null, sessionId: 'session-1' }));
+
+    const visible = await createConversationViewFilter(baseCtx(db), [ref]);
+
+    // The only read left is resolving the legacy session to its agent.
+    expect(readTables).toEqual([agentsToSessions]);
+    expect(getResourceMetaMock).toHaveBeenCalledWith(db, 'agent', 'agent-from-session');
+    expect(visible(ref)).toBe(true);
+  });
+
+  it('reads the topic-only refs that carry no row in one query', async () => {
+    canPerformActionMock.mockResolvedValue(true);
+    const db = createDb([
+      [topicRow({ id: 'topic-a' }), topicRow({ id: 'topic-b', visibility: 'private' })],
+    ]);
+
+    const visible = await createConversationViewFilter(baseCtx(db), [
+      { topicId: 'topic-a' },
+      { topicId: 'topic-b' },
+    ]);
+
+    expect(db.select).toHaveBeenCalledTimes(1);
+    expect(visible({ topicId: 'topic-a' })).toBe(true);
+    expect(visible({ topicId: 'topic-b' })).toBe(false);
+  });
+});
+
+describe('canViewTopic', () => {
+  it("is false for a topic under another member's private agent", async () => {
+    assertActionMock.mockRejectedValue(new TRPCError({ code: 'FORBIDDEN' }));
+
+    await expect(canViewTopic(baseCtx(createDb([])), topicRow())).resolves.toBe(false);
+  });
+
+  it('is true when the agent grants view access', async () => {
+    await expect(canViewTopic(baseCtx(createDb([])), topicRow())).resolves.toBe(true);
+    expect(assertActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'view', resourceId: 'agent-1', workspaceId: 'ws-1' }),
+    );
+  });
+
+  it('decides a group topic by the group', async () => {
+    assertActionMock.mockImplementation(async ({ resourceType }) => {
+      if (resourceType === 'agentGroup') throw new TRPCError({ code: 'FORBIDDEN' });
+    });
+
+    await expect(
+      canViewTopic(baseCtx(createDb([])), topicRow({ agentId: null, groupId: 'group-1' })),
+    ).resolves.toBe(false);
+  });
+
+  it("passes a personal topic reached through the caller's personal scope", async () => {
+    await expect(
+      canViewTopic(baseCtx(createDb([])), topicRow({ userId: 'user-1', workspaceId: null })),
+    ).resolves.toBe(true);
+    expect(assertActionMock).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on a topic of a workspace other than the caller's", async () => {
+    await expect(
+      canViewTopic(baseCtx(createDb([])), topicRow({ visibility: 'public', workspaceId: 'ws-2' })),
+    ).resolves.toBe(false);
+  });
+
+  it('rethrows unexpected errors instead of hiding them as a refusal', async () => {
+    assertActionMock.mockRejectedValue(new Error('db down'));
+
+    await expect(canViewTopic(baseCtx(createDb([])), topicRow())).rejects.toThrow('db down');
   });
 });

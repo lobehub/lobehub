@@ -37,10 +37,15 @@ minimumReleaseAgeExclude:
   - '@auv-js/cli@0.0.25'
   - '@auv-js/sdk@0.0.25'
   - '@lobehub/*'
-  - '@boxide/protocol-rbep@0.1.1'
-  - '@boxide/remote-exec@0.1.1'
-  - '@boxide/remote-fs@0.1.1'
-  - 'boxide-js@0.1.1'
+  - '@boxide/protocol-rbep@0.1.11'
+  - '@boxide/remote-exec@0.1.11'
+  - '@boxide/remote-fs@0.1.11'
+  - '@boxide/remote-fs-darwin-arm64@0.1.11'
+  - '@boxide/remote-fs-darwin-x64@0.1.11'
+  - '@boxide/remote-fs-linux-arm64-gnu@0.1.11'
+  - '@boxide/remote-fs-linux-x64-gnu@0.1.11'
+  - '@boxide/remote-fs-win32-x64-msvc@0.1.11'
+  - 'boxide@0.1.11'
   - virtua@0.53.5
   - local-replica
   - '@better-auth/core@1.7.16'
@@ -71,7 +76,6 @@ allowBuilds:
   electron-sparkle-updater: false
   es5-ext: false
   esbuild: false
-  ffmpeg-static: true
   protobufjs: false
   sharp: false
   unrs-resolver: false

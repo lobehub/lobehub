@@ -4,6 +4,8 @@ import type { TranslatorConfigObject } from 'node-html-markdown';
 import { NodeHtmlMarkdown } from 'node-html-markdown';
 
 import type { FilterOptions } from '../type';
+import { exceedsParseBudget, scanHtmlStructure } from './htmlStructure';
+import { htmlToPlainText } from './htmlToPlainText';
 
 /** Truncate HTML to 1 MB before DOM parsing to prevent CPU spikes on large pages */
 export const MAX_HTML_SIZE = 1024 * 1024;
@@ -14,7 +16,7 @@ const cleanObj = <T extends object>(
   [K in keyof T as T[K] extends null ? never : K]: T[K];
 } => Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== null)) as any;
 
-interface HtmlToMarkdownOutput {
+export interface HtmlToMarkdownOutput {
   author?: string;
   content: string;
   description?: string;
@@ -26,11 +28,30 @@ interface HtmlToMarkdownOutput {
   title?: string;
 }
 
+export interface HtmlToMarkdownOptions {
+  filterOptions: FilterOptions;
+  url: string;
+}
+
+/**
+ * Synchronous HTML → markdown conversion. It can hold the CPU for seconds, so the crawlers call
+ * it through `parseHtmlToMarkdown`, which runs it on a worker thread under a time limit.
+ *
+ * Pages whose structure would make the DOM / Readability / markdown pipeline superlinearly slow
+ * (deep nesting from unclosed tags, tens of thousands of elements) skip it and are reduced to
+ * plain text in linear time instead.
+ */
 export const htmlToMarkdown = (
   rawHtml: string,
-  { url, filterOptions }: { filterOptions: FilterOptions; url: string },
+  { url, filterOptions }: HtmlToMarkdownOptions,
 ): HtmlToMarkdownOutput => {
   const html = rawHtml.length > MAX_HTML_SIZE ? rawHtml.slice(0, MAX_HTML_SIZE) : rawHtml;
+
+  if (exceedsParseBudget(scanHtmlStructure(html))) {
+    const text = htmlToPlainText(html);
+    return { ...text, length: text.content.length };
+  }
+
   const window = new Window({
     settings: {
       disableJavaScriptFileLoading: true,

@@ -7,6 +7,7 @@ import type { BranchResolver } from './BranchResolver';
 import type { MessageCollector } from './MessageCollector';
 import { isToollessSignalTurn } from './MessageCollector';
 import type { MessageTransformer } from './MessageTransformer';
+import { withdrawIfRunEnded } from './withdrawIfRunEnded';
 
 /**
  * Metadata that describes one step rather than the whole group: a finish
@@ -1201,7 +1202,7 @@ export class FlatListBuilder {
 
             const toolWithResult: ChatToolPayloadWithResult = {
               ...tool,
-              intervention: toolMsg.pluginIntervention,
+              intervention: withdrawIfRunEnded(toolMsg.pluginIntervention, assistant.error),
               result,
               result_msg_id: toolMsg.id,
             };

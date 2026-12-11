@@ -96,6 +96,7 @@ const PUBLIC_METHODS = [
   'queryAgents',
   'queryBoundToDevice',
   'rank',
+  'removePluginFromLibraryAgents',
   'resolveIdBySlug',
   'restore',
   'setPluginMode',
