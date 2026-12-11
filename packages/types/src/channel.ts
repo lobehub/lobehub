@@ -234,6 +234,13 @@ export interface ChannelPublicMessageReceipt extends ChannelMessageReceipt {
  */
 export interface ChannelMessagePostedFor {
   name: string;
+  /**
+   * The conversation they asked in, whatever its visibility, so the Agent woken by a reply to the
+   * post passes it on there instead of to their direct conversation. Read only by the Agent; never
+   * sent to people's clients. Absent when they asked in their direct conversation with the Agent,
+   * which `userId` already reaches.
+   */
+  origin?: { channelId: string; threadId: string | null };
   /** Where they asked; set only when that Channel is public, so its readers can open it. */
   source?: { channelId: string; title: string; url: string };
   userId: string;
@@ -371,7 +378,7 @@ export interface ChannelContextMessage {
   fileIds?: string[];
   id: string;
   /** Set on an Agent's post made at someone's request (`metadata.postedFor`). */
-  postedFor?: Pick<ChannelMessagePostedFor, 'name' | 'userId'>;
+  postedFor?: Pick<ChannelMessagePostedFor, 'name' | 'origin' | 'userId'>;
   /** Set on a request that brings another Channel's reply back to the relaying Agent. */
   receipt?: ChannelMessageReceipt;
   replyToId?: string | null;
