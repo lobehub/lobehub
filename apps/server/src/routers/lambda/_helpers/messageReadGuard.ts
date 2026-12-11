@@ -22,14 +22,16 @@ export const assertCanViewMessageFilters = async (
 };
 
 /**
- * Drop the message rows of conversations the caller may not `view` from a
- * workspace-wide result page (search, listing). One verdict per conversation,
- * so the page costs no query per row.
+ * Drop the message rows the caller may not `view` from a workspace-wide result
+ * page (search, listing), then strip the `topic` access fields the query
+ * joined in for this decision. A row carrying its topic is decided by the
+ * topic's own visibility first, then once per conversation, so the page costs
+ * no query per row.
  */
 export const filterViewableMessageRows = async <T extends ConversationVisibilityRef>(
   ctx: ConversationGuardCtx,
   rows: T[],
-): Promise<T[]> => {
+): Promise<Omit<T, 'topic'>[]> => {
   const visible = await createConversationViewFilter(ctx, rows);
-  return rows.filter((row) => visible(row));
+  return rows.filter((row) => visible(row)).map(({ topic: _topic, ...row }) => row);
 };

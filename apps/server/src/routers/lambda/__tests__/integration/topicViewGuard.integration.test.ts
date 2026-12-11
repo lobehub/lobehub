@@ -190,6 +190,36 @@ describe('topic-scoped reads honor topic view access', () => {
     expect(rows.map((row) => row.content)).toEqual(['my own note']);
   });
 
+  it("decides an unfiltered message list by each row's topic visibility before its agent", async () => {
+    // Under the owner's private agent: a public topic opens its messages, a
+    // private topic keeps them out. Both verdicts come from the topic fields
+    // joined per row, not from the agent the message names.
+    await testDB.update(topics).set({ visibility: 'public' }).where(eq(topics.id, hiddenTopicId));
+    const [privateTopic] = await testDB
+      .insert(topics)
+      .values({
+        agentId: privateAgentId,
+        title: 'private plan',
+        userId: ownerId,
+        visibility: 'private',
+        workspaceId,
+      })
+      .returning();
+    await testDB.insert(messages).values({
+      agentId: privateAgentId,
+      content: 'private question',
+      role: 'user',
+      topicId: privateTopic.id,
+      userId: ownerId,
+      workspaceId,
+    });
+
+    const rows = await messageRouter.createCaller(asMember()).listAll();
+
+    expect(rows.map((row) => row.content)).toEqual(['secret question']);
+    expect(rows.every((row) => !('topic' in row))).toBe(true);
+  });
+
   it('still lets the owner read their own topic', async () => {
     const owner = messageRouter.createCaller({ userId: ownerId, workspaceId } as any);
 

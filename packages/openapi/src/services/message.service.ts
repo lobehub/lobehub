@@ -67,9 +67,10 @@ export class MessageService extends BaseService {
   private async filterViewable<T extends object>(rows: T[]): Promise<T[]> {
     if (!this.workspaceId || rows.length === 0) return rows;
 
-    // The relational reads below are untyped; each one selects the message
-    // columns together with `topic: true`, which is the shape the ref reads.
-    const refOf = (row: T) => messageViewRef(row as unknown as MessageViewRow);
+    // The relational reads below are untyped (`db.query` with `with` yields
+    // `{ [x: string]: any }`); each one selects the message columns together
+    // with `topic: true`, the shape the ref reads.
+    const refOf = (row: T) => messageViewRef(row as MessageViewRow);
     const visible = await createConversationViewFilter(this.guardCtx, rows.map(refOf));
     return rows.filter((row) => visible(refOf(row)));
   }
