@@ -126,6 +126,11 @@
   "responseLanguage.title": "ما اللغة التي تود أن نتواصل بها؟",
   "responseLanguage.title2": "ابدأ باللغة، وابنِ فهماً حقيقياً.",
   "responseLanguage.title3": "دعني أتحدث بوضوح وأفهمك بشكل أفضل~",
+  "scenario.personal.desc": "خاص بي فقط — إعداد مساعدي الشخصي",
+  "scenario.personal.title": "شخصي",
+  "scenario.team.desc": "إنشاء مساحة عمل وإعداد فريقي معًا",
+  "scenario.team.title": "فريق أو شركة",
+  "scenario.title": "كيف ستستخدمه بشكل أساسي؟",
   "telemetry.agreement": "جميع البيانات التي يتم جمعها مجهولة وتُستخدم فقط لتحسين تجربة المنتج. بمتابعتك، فإنك تؤكد أنك تفهم وتوافق على <terms>الشروط والأحكام</terms> و<privacy>سياسة الخصوصية</privacy>.",
   "telemetry.desc": "أنا مساعدك الشخصي — هنا لأساعدك في التفكير، الإبداع، وإدارة الوكلاء والمجموعات.",
   "telemetry.next": "لنبدأ",
@@ -146,5 +151,13 @@
   "username.placeholder": "أدخل اسمك...",
   "username.title": "بالمناسبة، ماذا يجب أن أُسميك؟",
   "username.title2": "دعنا نتعرف على بعضنا أولاً!",
-  "username.title3": "هكذا يمكننا التحدث بشكل طبيعي أكثر من الآن فصاعدًا~"
+  "username.title3": "هكذا يمكننا التحدث بشكل طبيعي أكثر من الآن فصاعدًا~",
+  "workspaceCreate.addDescription": "إضافة وصف",
+  "workspaceCreate.customized.description": "الوصف",
+  "workspaceCreate.desc": "مساحة العمل هي المكان الذي يشارك فيه فريقك الوكلاء والملفات والمعرفة. يمكنك تغيير الاسم لاحقًا.",
+  "workspaceCreate.hint": "البدء مجاني. يمكنك دعوة زملاء الفريق واختيار خطة في الخطوات التالية.",
+  "workspaceCreate.limitReached": "لقد وصلت إلى حد مساحات العمل المجانية. قم بترقية مساحة موجودة أو إزالة واحدة لإنشاء أخرى.",
+  "workspaceCreate.placeholder": "مثال: فريق Acme للتصميم",
+  "workspaceCreate.submit": "إنشاء مساحة عمل",
+  "workspaceCreate.title": "ماذا نسمي فريقك؟"
 }

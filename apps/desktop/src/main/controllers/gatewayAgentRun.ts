@@ -173,6 +173,7 @@ export const executeGatewayAgentRun = async (
       args: request.args,
       collaborationMode: request.collaborationMode,
       cwd: request.cwd,
+      denyToolPermissions: request.denyToolPermissions,
       imageList: request.imageList,
       jwt: request.jwt,
       operationId: request.operationId,

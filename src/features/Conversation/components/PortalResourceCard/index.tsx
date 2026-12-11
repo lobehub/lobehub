@@ -7,6 +7,7 @@ import { FileText } from 'lucide-react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { memo } from 'react';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
 const FOCUS_RING = {
@@ -127,7 +128,7 @@ const PortalResourceCard = memo<PortalResourceCardProps>(
           onKeyDown={onOpen ? handleKeyDown : undefined}
         >
           <Center horizontal {...stylex.props(styles.avatar)} width={64}>
-            {icon ?? <Icon icon={FileText} size={28} />}
+            {icon ?? <Icon icon={FileText} size={ICON_DISPLAY_SIZE.xs} />}
           </Center>
           <Flexbox {...stylex.props(styles.content)} flex={1} gap={4} paddingInline={12}>
             <Text ellipsis {...stylex.props(styles.title)}>

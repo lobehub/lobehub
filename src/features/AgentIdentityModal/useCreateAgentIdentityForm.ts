@@ -17,7 +17,11 @@ import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useUserStore } from '@/store/user';
 
-import { type CreateAgentDevice, createAgentDeviceAgencyConfig } from './createDevice';
+import {
+  type CreateAgentDevice,
+  createAgentDeviceAgencyConfig,
+  type PreboundAgentDevice,
+} from './createDevice';
 
 /** Uploaded avatars go through a server action, which caps the body at 1MB. */
 export const MAX_AVATAR_SIZE = 1024 * 1024;
@@ -32,6 +36,8 @@ export interface CreatedAgentIdentity {
 }
 
 export interface UseCreateAgentIdentityFormOptions {
+  /** Bind the new agent directly to an existing device instead of offering the radio picker. */
+  boundDevice?: PreboundAgentDevice;
   groupId?: string;
   onCreated: (agentId: string, created: CreatedAgentIdentity) => void;
   visibility?: 'private' | 'public';
@@ -78,6 +84,11 @@ const resolveLocalDeviceId = async (): Promise<string | undefined> => {
 const isWorkspaceLocalDevice = (device: CreateAgentDevice) =>
   device === 'local' && !!getActiveWorkspaceId();
 
+const isWorkspacePrivatePreboundOnPublicAgent = (
+  boundDevice: PreboundAgentDevice | undefined,
+  visibility: 'private' | 'public' | undefined,
+) => boundDevice?.visibility === 'private' && visibility === 'public' && !!getActiveWorkspaceId();
+
 /**
  * Drives the create-agent form: avatar, the identity fields the edit form has,
  * and the device the agent runs on, which is written with the create itself.
@@ -89,6 +100,7 @@ const isWorkspaceLocalDevice = (device: CreateAgentDevice) =>
  * creating a second one.
  */
 export const useCreateAgentIdentityForm = ({
+  boundDevice,
   groupId,
   onCreated,
   visibility,
@@ -117,7 +129,7 @@ export const useCreateAgentIdentityForm = ({
   const [device, setDevice] = useState<CreateAgentDevice>(isDesktop ? 'local' : 'none');
   const [createdAgentId, setCreatedAgentId] = useState<string>();
   const [createdVisibility, setCreatedVisibility] = useState<'private' | 'public'>();
-  const [createdDevice, setCreatedDevice] = useState<CreateAgentDevice>();
+  const [createdDevice, setCreatedDevice] = useState<CreateAgentDevice | 'device'>();
   // The cloud host already created for this agent: a bind that failed is retried
   // on the next submit instead of asking for a second host.
   const provisionedDeviceIdRef = useRef<string>(undefined);
@@ -152,7 +164,7 @@ export const useCreateAgentIdentityForm = ({
    * where the agent runs afterwards: the device the agent was saved with (or
    * `none`) when the user left the provisioning without a host.
    */
-  const provisionCloudHost = async (agentId: string): Promise<CreateAgentDevice> => {
+  const provisionCloudHost = async (agentId: string): Promise<CreateAgentDevice | 'device'> => {
     const deviceId =
       provisionedDeviceIdRef.current ??
       (await cloudHost.provision?.({ agentId, name: name.trim(), visibility }));
@@ -212,20 +224,30 @@ export const useCreateAgentIdentityForm = ({
           await agentService.setAgentVisibility(agentId, visibility);
           setCreatedVisibility(visibility);
         }
-        if (device !== createdDevice && device !== 'cloudHost') await persistDevice(agentId);
+        if (!boundDevice && device !== createdDevice && device !== 'cloudHost') {
+          await persistDevice(agentId);
+        }
       } else {
         // The device is part of the create itself, so the agent never exists
         // without it; only a member's own machine has to follow in a second
         // write, to the member's override. A cloud host is provisioned once
         // the agent it is for exists (below, after the slug), so the agent is
         // created chat-only: an unset target would fall back to a machine.
-        const workspaceLocal = isWorkspaceLocalDevice(device);
-        const agencyConfig = workspaceLocal
-          ? undefined
-          : createAgentDeviceAgencyConfig(
-              device,
-              device === 'local' ? await resolveLocalDeviceId() : undefined,
-            );
+        const workspaceLocal = !boundDevice && isWorkspaceLocalDevice(device);
+        const workspacePrivateOverride = isWorkspacePrivatePreboundOnPublicAgent(
+          boundDevice,
+          visibility,
+        );
+        const agencyConfig = boundDevice
+          ? workspacePrivateOverride
+            ? undefined
+            : { boundDeviceId: boundDevice.deviceId, executionTarget: 'device' as const }
+          : workspaceLocal
+            ? undefined
+            : createAgentDeviceAgencyConfig(
+                device,
+                device === 'local' ? await resolveLocalDeviceId() : undefined,
+              );
         ({ agentId } = await createAgent({
           config: agencyConfig ? { ...meta, agencyConfig } : meta,
           groupId,
@@ -233,7 +255,24 @@ export const useCreateAgentIdentityForm = ({
         }));
         setCreatedAgentId(agentId);
         setCreatedVisibility(visibility);
-        if (workspaceLocal) await persistDevice(agentId);
+        if (boundDevice) {
+          if (workspacePrivateOverride) {
+            const { updateWorkspaceUserPreference, workspaceUserPreference } =
+              useUserStore.getState();
+            const overrides = workspaceUserPreference.agentDeviceOverrides;
+            await updateWorkspaceUserPreference({
+              agentDeviceOverrides: {
+                ...overrides,
+                [agentId]: {
+                  ...overrides?.[agentId],
+                  boundDeviceId: boundDevice.deviceId,
+                  executionTarget: 'device',
+                },
+              },
+            });
+          }
+          setCreatedDevice('device');
+        } else if (workspaceLocal) await persistDevice(agentId);
         else if (device !== 'cloudHost') setCreatedDevice(device);
       }
 
@@ -253,8 +292,9 @@ export const useCreateAgentIdentityForm = ({
 
       // The host comes last: its dialog is the one step that is not the form's
       // own, and the agent it is for must be complete before it opens.
-      const landedDevice =
-        device === 'cloudHost' && createdDevice !== 'cloudHost'
+      const landedDevice: CreateAgentDevice | 'device' = boundDevice
+        ? 'device'
+        : device === 'cloudHost' && createdDevice !== 'cloudHost'
           ? await provisionCloudHost(agentId)
           : device;
 

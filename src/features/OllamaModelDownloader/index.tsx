@@ -5,6 +5,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FormAction from '@/components/FormAction';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useActionSWR } from '@/libs/swr';
 import { ollamaKeys } from '@/libs/swr/keys';
 import { type ModelProgressInfo } from '@/services/models';
@@ -59,7 +60,7 @@ const OllamaModelDownloader = memo<OllamaModelDownloaderProps>(
     return (
       <Center gap={16} paddingBlock={32} style={{ width: '100%' }}>
         <FormAction
-          avatar={<Ollama color={cssVar.colorPrimary} size={64} />}
+          avatar={<Ollama color={cssVar.colorPrimary} size={ICON_DISPLAY_SIZE.xl} />}
           description={isDownloading ? t('ollama.download.desc') : t('ollama.unlock.description')}
           title={
             isDownloading

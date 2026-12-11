@@ -49,6 +49,30 @@ export default {
   'billingRecovery.planLocked':
     'Pay the outstanding invoice or cancel this subscription before changing plans.',
   'billingRecovery.title': 'Renewal payment failed',
+  'bonusCampaign.badge': '{{name}} · Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.checkoutDescription': '{{name}}: {{paid}} paid months + {{bonus}} free months',
+  'bonusCampaign.checkoutEnds':
+    '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan runs until {{date}}.',
+  'bonusCampaign.checkoutRenews':
+    '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan renews on {{date}}.',
+  'bonusCampaign.checkoutUpsell':
+    '{{name}}: switch to yearly billing to get {{bonus}} free months, {{total}} months of membership in total.',
+  'bonusCampaign.claim': 'Claim {{months}} Free Months',
+  'bonusCampaign.countdown.days': 'Days',
+  'bonusCampaign.countdown.hours': 'Hrs',
+  'bonusCampaign.countdown.minutes': 'Min',
+  'bonusCampaign.countdown.seconds': 'Sec',
+  'bonusCampaign.notStackable':
+    'The {{name}} offer does not stack with your current discount, so this change includes no free months.',
+  'bonusCampaign.offer': '{{plan}}: buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.offerAllPlans': 'Buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.offerShort': 'Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.planOffers': '{{plan}}: {{offers}}',
+  'bonusCampaign.termBonus': '+{{months}} mo free',
+  'bonusCampaign.termBonusUpTo': 'Up to +{{months}} mo free',
+  'bonusCampaign.totalFor': '{{total}} for {{months}} months',
+  'bonusCampaign.upgradeIncludes':
+    '{{name}}: this change adds {{months}} free months after the paid term.',
   'crossPlatform.desc':
     'This subscription was purchased through the mobile app and cannot be modified here. Please manage your subscription on your mobile device.',
   'crossPlatform.manageOnMobile': 'Manage on mobile device',
@@ -634,24 +658,29 @@ export default {
   'plans.cloud.history': 'Unlimited conversation history',
   'plans.cloud.sync': 'Global cloud sync',
   'plans.cloud.title': 'Cloud service',
+  'plans.cloudMachine.title': 'Cloud Machines',
   'plans.compare.agentMemory': 'Agent memory',
   'plans.compare.agentRunCredit.runs': '{{runs}} runs (no model usage)',
-  'plans.compare.agentRunFee': 'Fee per agent task',
+  'plans.compare.agentRunFee': 'Agent run fee (per task)',
   'plans.compare.artifactSiteSize': 'Max size per site',
   'plans.compare.artifactSites': 'Active artifact sites',
   'plans.compare.baselineNote':
     'Each limit is shown as a multiple of the plan marked Standard in its row.',
+  'plans.compare.cloudMachineAccess': 'SSH & IDE direct connect',
+  'plans.compare.cloudMachineAccess.tooltip':
+    'Connect directly from your terminal, VS Code / Cursor Remote-SSH, or E2B and OpenSandbox SDKs.',
   'plans.compare.concurrentAgentRuns': 'Concurrent agent tasks',
+  'plans.compare.deviceMonthlySpend': 'Monthly runtime',
   'plans.compare.documentCharacters': 'Characters per document',
   'plans.compare.earlyAccess': 'Early access to new features',
   'plans.compare.included': 'Included',
+  'plans.compare.managedDeviceClasses': 'Max machine size',
+  'plans.compare.managedDeviceClasses.tooltip':
+    'Largest configuration available per cloud machine (CPU · memory · persistent disk).',
+  'plans.compare.managedDevices': 'Cloud machines',
   'plans.compare.noLimit': 'No limit',
   'plans.compare.none': 'None',
   'plans.compare.notIncluded': 'Not included',
-  'plans.compare.modelUsage': 'AI model service',
-  'plans.compare.modelUsage.available': 'Available',
-  'plans.compare.modelUsage.monthly': 'Up to {{amount}} a month',
-  'plans.compare.modelUsage.tooltip': 'Covers LobeHub-hosted model calls and agent run fees.',
   'plans.compare.monthlySpend': 'Monthly limit',
   'plans.compare.monthlySpend.desc': 'Resets at the start of each billing month',
   'plans.compare.monthlySpend.runs': 'About {{runs}} agent tasks',
@@ -701,9 +730,9 @@ export default {
   'plans.limits.agentRunCredit.runs': '{{runs}} platform run fees/mo',
   'plans.limits.agentRunCredit.tooltip':
     'Covers platform run fees for agent tasks only, not model usage. LobeHub adds nothing for models on your own API key; LobeHub-hosted models draw on your free allowance and top-ups.',
-  'plans.limits.agentRunFee': '{{value}} per agent task',
+  'plans.limits.agentRunFee': 'Agent run fee {{value}} per task',
   'plans.limits.agentRunFee.tooltip':
-    'Charged from your balance when an agent task you start finishes, on top of its model usage. Tasks that fail, or that you stop within 30 seconds, are free.',
+    'Covers your agents running tasks in LobeHub’s cloud, separate from model usage, and applies on your own API key too. Charged when a task finishes; tasks that fail, or that you stop within 30 seconds, are free.',
   'plans.limits.artifactSiteSize': 'Up to {{value}} per published site',
   'plans.limits.artifactSites': '{{value}} active artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
@@ -721,7 +750,6 @@ export default {
   'plans.limits.messageChannels.tooltip':
     'Free plan bots go to sleep after two weeks without use; on a paid plan, only after a month. Bots in Webhook mode never sleep.',
   'plans.limits.messageChannels.unlimited': 'IM bots stay on for a month without use',
-  'plans.limits.modelUsage': 'Up to {{amount}} of AI model service a month',
   'plans.limits.monthlyCreditGrant': '{{value}} monthly credit',
   'plans.limits.monthlyCreditGrant.runs': 'About {{runs}} agent tasks a month',
   'plans.limits.autoMonthlySpend.tooltip':
@@ -827,7 +855,7 @@ export default {
   'plans.payonce.tooltip':
     'One-time payment only supports upgrading to a higher tier or longer duration',
   'plans.payonce.upgradeCheckoutCredit':
-    'Includes {{credit}} credit from your current plan (list price {{original}})',
+    'Includes {{credit}} credit from your current plan (list price {{original}}).',
   'plans.payonce.upgradeHint.blocked':
     'Your current plan is worth more than this. Choose a longer duration',
   'plans.payonce.upgradeHint.credit': '{{amount}} credit from your current plan applied',
@@ -944,6 +972,17 @@ export default {
   'qa.list.management.a':
     'On the "{{plans}}" page, you can "Upgrade / Downgrade" your current subscription plan, or switch between yearly and monthly billing. Through "{{usage}}-{{management}}" you can go to Stripe for subscription management, and you can cancel your subscription at any time. After cancellation, you will be automatically downgraded to the free version when your current plan expires.',
   'qa.list.management.q': 'How do I change or cancel my subscription?',
+  'qa.list.modelTier.a':
+    'LobeHub-hosted models are grouped by price. Plus models are more capable, higher-priced models, available on {{plus}} and above. Pro models are the flagship models at the top of the price range, available on {{pro}} and above; their usage counts toward your weekly limit and also has a weekly limit of its own. Tiers follow each provider’s pricing, so a model may change tier when its price changes. Models you call with your own API key are not tiered.',
+  'qa.list.modelTier.q': 'What are Plus and Pro models?',
+  'qa.list.runFee.a':
+    'The agent run fee covers your agents running tasks in {{name}}’s cloud. It is charged per task, separately from model usage, whether you use {{name}}-hosted models or your own API key. Tasks that fail, or that you stop within 30 seconds, are free.',
+  'qa.list.runFee.basic':
+    'Only use your own API keys: subscribe to <basicLink>{{basic}}</basicLink>. It includes a monthly run fee allowance, without LobeHub-hosted model usage.',
+  'qa.list.runFee.lead': 'When your credits can’t cover the run fee:',
+  'qa.list.runFee.plans':
+    'Also use LobeHub-hosted models: subscribe to {{plus}}, {{pro}} or {{max}}; run fees count toward your plan’s usage.',
+  'qa.list.runFee.q': 'What is the agent run fee?',
   'qa.support.community': 'Community support',
   'qa.support.email': 'Email support',
   'qa.title': 'FAQ',

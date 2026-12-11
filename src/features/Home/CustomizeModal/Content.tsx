@@ -140,7 +140,7 @@ const CustomizeModalContent = memo(() => {
       <Flexbox horizontal align={'center'} className={styles.footer}>
         <Button
           htmlType={'button'}
-          icon={<RotateCcw size={14} />}
+          icon={<RotateCcw size="1em" />}
           size={'small'}
           variant={'ghost'}
           onClick={reset}

@@ -36,17 +36,17 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = ModelNavKey.Over
       variant="square"
       items={[
         {
-          icon: <Icon icon={BookOpenIcon} size={16} />,
+          icon: <Icon icon={BookOpenIcon} />,
           key: ModelNavKey.Overview,
           label: t('models.details.overview.title'),
         },
         {
-          icon: <Icon icon={Settings2Icon} size={16} />,
+          icon: <Icon icon={Settings2Icon} />,
           key: ModelNavKey.Parameter,
           label: t('models.parameterList.title'),
         },
         {
-          icon: <Icon icon={ListIcon} size={16} />,
+          icon: <Icon icon={ListIcon} />,
           key: ModelNavKey.Related,
           label: t('models.details.related.title'),
         },

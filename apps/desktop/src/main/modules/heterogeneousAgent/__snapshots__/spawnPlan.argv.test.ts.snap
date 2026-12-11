@@ -109,6 +109,8 @@ exports[`desktop launch plan > claude-code: mcp config and permission prompts 1`
     "--include-partial-messages",
     "--permission-mode",
     "default",
+    "--allowed-tools",
+    "mcp__lobe_cc__ask_user_question",
     "--permission-prompt-tool",
     "stdio",
     "--allow-dangerously-skip-permissions",

@@ -95,9 +95,13 @@ describe('device and execution-environment revalidation', () => {
       expect(() =>
         assertToolDispatchPolicy({ ...fallback, identifier: 'lobe-local-system', apiName }),
       ).not.toThrow();
-    // Exec degrades to the sandbox: lobe-skills runCommand is not device-bound.
+    // Exec degrades to the sandbox: builtin-skills runCommand is not device-bound.
     expect(() =>
-      assertToolDispatchPolicy({ ...fallback, identifier: 'lobe-skills', apiName: 'runCommand' }),
+      assertToolDispatchPolicy({
+        ...fallback,
+        identifier: 'builtin-skills',
+        apiName: 'runCommand',
+      }),
     ).not.toThrow();
     // The picker stays callable in an unrouted run.
     expect(() =>
@@ -203,7 +207,7 @@ describe('device and execution-environment revalidation', () => {
     expect(error.message).toMatch(/device switcher/);
     for (const call of [
       { identifier: 'lobe-cloud-sandbox', apiName: 'runCommand' },
-      { identifier: 'lobe-skills', apiName: 'execScript' },
+      { identifier: 'builtin-skills', apiName: 'execScript' },
     ])
       expect(refusal(() => assertToolDispatchPolicy({ ...turnedOff, ...call })).reason).toBe(
         'execution_disabled',
@@ -222,7 +226,7 @@ describe('device and execution-environment revalidation', () => {
     // Reading skill content never needed an execution environment.
     for (const apiName of ['activateSkill', 'readReference'])
       expect(() =>
-        assertToolDispatchPolicy({ ...turnedOff, identifier: 'lobe-skills', apiName }),
+        assertToolDispatchPolicy({ ...turnedOff, identifier: 'builtin-skills', apiName }),
       ).not.toThrow();
   });
 
@@ -246,7 +250,7 @@ describe('device and execution-environment revalidation', () => {
       assertToolDispatchPolicy({
         apiName: 'activateSkill',
         executionTarget: 'none',
-        identifier: 'lobe-skills',
+        identifier: 'builtin-skills',
       }),
     ).not.toThrow();
   });
@@ -254,7 +258,7 @@ describe('device and execution-environment revalidation', () => {
   it('refusal 3/3 (device changed) — the agent device of an unpinned conversation changed mid-run', () => {
     const error = refusal(() =>
       assertToolDispatchPolicy({
-        identifier: 'lobe-skills',
+        identifier: 'builtin-skills',
         apiName: 'execScript',
         currentBinding: pinned(null, 'agent-new'),
         expectedBinding: pinned(null, 'agent-old'),

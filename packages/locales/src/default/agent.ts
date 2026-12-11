@@ -182,6 +182,9 @@ export default {
   'channel.home.title': 'Chat with <avatar/>{{name}} on your favorite chat app',
   'channel.platform.default.description':
     'Let people reach this agent from {{name}} without switching apps—ideal for anyone who wants help close at hand.',
+  'channel.platform.dingtalk.name': 'DingTalk',
+  'channel.platform.feishu.name': 'Feishu',
+  'channel.platform.wecom.name': 'WeCom',
   'channel.platform.dingtalk.description':
     'Answer questions and assist work in single chats and group @-mentions—ideal for teams that collaborate in DingTalk.',
   'channel.platform.discord.description':
@@ -1154,6 +1157,11 @@ export default {
     'Turning it off only hides the button. Tips already given keep paying for visitor runs.',
   'share.settings.tips.purgeForfeit':
     'This agent still holds {{amount}} in visitor tips. Deleting it permanently forfeits them, and they can’t be refunded.',
+  'share.settings.tips.style': 'Tip style',
+  'share.settings.tips.style.formal': 'Formal',
+  'share.settings.tips.style.playful': 'Playful',
+  'share.settings.tips.styleHint':
+    'Playful lets visitors treat the agent to a coffee or a cake. Formal shows the amounts alone, for an agent used for work.',
   'share.settings.tips.title': 'Visitor tips',
   'share.settings.title': 'Share agent',
   'share.settings.tools.autoGranted': 'Open automatically because it’s turned on in this agent',
@@ -1342,6 +1350,9 @@ export default {
   'share.visitor.tip.thanks': 'Thanks for your tip! The agent can keep replying to visitors.',
   'share.visitor.tip.tipped': 'You’ve tipped {{amount}} so far',
   'share.visitor.tip.title': 'Tip this agent',
+  'share.visitor.tip.treat.cake': '🍰 Cake',
+  'share.visitor.tip.treat.coffee': '☕ Coffee',
+  'share.visitor.tip.treat.gift': '🎁 Gift',
   'share.visitor.tip.unavailable': 'This agent isn’t accepting tips right now.',
   'share.visitor.topBar.home': 'Go to my LobeHub',
   'share.visitor.upload.creatorStorageBlocked':
@@ -1639,6 +1650,56 @@ export default {
     'The current key stops working right away. Give every system that calls the webhook the new key. The URL stays the same, but a caller that has the key in it (?key=) needs the new key there.',
   'webhook.rotate.ok': 'Generate new key',
   'webhook.rotate.title': 'Generate a new key?',
+  'webhook.route.actions.pause': 'Pause route',
+  'webhook.route.actions.resume': 'Resume route',
+  'webhook.route.add': 'Add Channel route',
+  'webhook.route.delete.content':
+    "Calls to this webhook will no longer be posted to {{target}}. The route's instructions are deleted with it.",
+  'webhook.route.delete.done': 'Route deleted',
+  'webhook.route.delete.failed': "Couldn't delete the route. Try again",
+  'webhook.route.delete.ok': 'Delete route',
+  'webhook.route.delete.title': 'Delete this route?',
+  'webhook.route.emptyHint':
+    'Route matching calls to different Channels, each with its own instructions. Enabled routes take over delivery above.',
+  'webhook.route.form.add': 'Add route',
+  'webhook.route.form.addTitle': 'Add Channel route',
+  'webhook.route.form.added': 'Route added',
+  'webhook.route.form.channel.allTaken':
+    'This webhook already posts to every Channel this agent is in. Add the agent to another Channel to route there.',
+  'webhook.route.form.channel.hint': 'Only Channels this agent is a member of are listed.',
+  'webhook.route.form.channel.label': 'Channel',
+  'webhook.route.form.channel.loadFailed': "Couldn't load your Channels",
+  'webhook.route.form.channel.noMatch': 'No Channels match',
+  'webhook.route.form.channel.none':
+    "This agent isn't in any Channel yet. Add it to a Channel, then come back to add a route.",
+  'webhook.route.form.channel.placeholder': 'Choose a Channel',
+  'webhook.route.form.channel.required': 'Choose a Channel',
+  'webhook.route.form.channel.retry': 'Retry',
+  'webhook.route.form.channel.search': 'Search Channels',
+  'webhook.route.form.editTitle': 'Edit Channel route',
+  'webhook.route.form.instructions.hint':
+    'On each call the agent reads every route and posts only where the call matches. Say what belongs here and how to write it.',
+  'webhook.route.form.instructions.label': 'What should be posted here?',
+  'webhook.route.form.instructions.placeholder':
+    'e.g. Post only failed production deploys. Start with the service name and link the run.',
+  'webhook.route.form.instructions.required': 'Say what should be posted here',
+  'webhook.route.form.saveFailed': "Couldn't save the route. Try again",
+  'webhook.route.form.saved': 'Route saved',
+  'webhook.route.form.taken.route': 'Already has a route',
+  'webhook.route.form.thread.hint':
+    'This route posts to the thread "{{thread}}". If you choose another Channel, it posts to that Channel itself.',
+  'webhook.route.limit': 'Limit of {{count}} routes reached',
+  'webhook.route.paused': 'Route paused',
+  'webhook.route.pausedTag': 'Paused',
+  'webhook.route.resumed': 'Route resumed',
+  'webhook.route.showAll': 'Show all {{count}}',
+  'webhook.route.showLess': 'Show fewer',
+  'webhook.route.target.hidden': "A Channel you're not in",
+  'webhook.route.target.thread': '{{channel}} › {{thread}}',
+  'webhook.route.target.untitledChannel': 'Untitled Channel',
+  'webhook.route.target.untitledThread': 'Untitled thread',
+  'webhook.route.title': 'Posts to Channels',
+  'webhook.route.updateFailed': "Couldn't update the route",
   'webhook.test.failed': "Couldn't send the test. Try again",
   'webhook.test.paused': 'Resume the webhook before sending a test',
   'webhook.test.sent': 'Test sent. The agent will run shortly',

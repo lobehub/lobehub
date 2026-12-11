@@ -7,6 +7,7 @@ import {
   manifestMeta,
   readReferenceApi,
   runCommandApi,
+  skillAuthoringApis,
 } from './manifest.base';
 import { systemPrompt } from './systemRole';
 import { SkillsApiName, SkillsIdentifier } from './types';
@@ -28,6 +29,7 @@ export const SkillsManifest: BuiltinToolManifest = {
       },
     },
     exportFileApi,
+    ...skillAuthoringApis,
   ],
   identifier: SkillsIdentifier,
   meta: manifestMeta,

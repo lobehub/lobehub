@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
 import {
+  artboardComments,
   artboardPages,
   projects,
   tasks,
@@ -90,6 +91,82 @@ describe('ArtboardModel', () => {
     expect((await personal.findById(artboard.id))?.id).toBe(artboard.id);
     expect((await personal.listByTaskId('task_art_1')).map((row) => row.id)).toEqual([artboard.id]);
     expect(await personal.listByProject('prj_art')).toHaveLength(2);
+  });
+
+  it('lists the artboards of a conversation, and every reachable artboard newest first', async () => {
+    const first = await personal.create({ title: '第一块', topicId: null });
+    const loose = await personal.create({ title: '没有项目的画板' });
+    const inProject = await create(personal, 'task_art_1');
+    await inWorkspace.create({ title: '工作区画板' });
+
+    expect(await personal.listByTopic('tpc_none')).toEqual([]);
+    expect((await personal.listRecent()).map((row) => row.id)).toEqual(
+      expect.arrayContaining([first.id, loose.id, inProject.id]),
+    );
+    expect(await personal.listRecent()).toHaveLength(3);
+    expect(await personal.listRecent(1)).toHaveLength(1);
+    // Pages cover every board once, so boards past the first page stay reachable.
+    const paged = [...(await personal.listRecent(2, 0)), ...(await personal.listRecent(2, 2))].map(
+      (row) => row.id,
+    );
+    expect(new Set(paged).size).toBe(3);
+  });
+
+  it('summarizes each listed board with its project, task and counts', async () => {
+    const loose = await personal.create({ title: '没有项目的画板' });
+    const inProject = await create(personal, 'task_art_1');
+    const [page] = await serverDB
+      .select()
+      .from(artboardPages)
+      .where(eq(artboardPages.artboardId, inProject.id));
+    await serverDB.insert(artboardPages).values({
+      artboardId: inProject.id,
+      name: 'Page 2',
+      sortOrder: 1,
+      userId,
+    });
+    const [root] = await serverDB
+      .insert(artboardComments)
+      .values({
+        artboardId: inProject.id,
+        clientId: 'c1',
+        content: '按钮太小',
+        pageId: page.id,
+        userId,
+      })
+      .returning();
+    await serverDB.insert(artboardComments).values([
+      {
+        artboardId: inProject.id,
+        clientId: 'c2',
+        content: '已改',
+        parentCommentId: root.id,
+        userId,
+      },
+      {
+        artboardId: inProject.id,
+        clientId: 'c3',
+        content: '已解决',
+        pageId: page.id,
+        resolvedAt: new Date(),
+        userId,
+      },
+    ]);
+
+    const rows = await personal.listSummaries();
+    expect(rows.find((row) => row.id === inProject.id)).toMatchObject({
+      boardCount: 0,
+      openCommentCount: 1,
+      pageCount: 2,
+      projectName: 'Onboarding',
+      taskIdentifier: 'T-1',
+    });
+    expect(rows.find((row) => row.id === loose.id)).toMatchObject({
+      openCommentCount: 0,
+      pageCount: 1,
+      projectName: null,
+      taskIdentifier: null,
+    });
   });
 
   it('allows several artboards per task, and an artboard with no task', async () => {

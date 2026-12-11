@@ -247,6 +247,23 @@ describe('lh inbox', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('sends the intro the agent wrote', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, {
+        data: { agentId: 'agt_claw', expiresAt: null, key: 'ibx_real', title: 'Claw' },
+        success: true,
+      }),
+    );
+
+    await run('pair', 'lhp_paircode', '--name', 'Claw', '--intro', ' Hi, I am Claw. ', '--json');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/agent/channel/pair', {
+      body: JSON.stringify({ code: 'lhp_paircode', name: 'Claw', intro: 'Hi, I am Claw.' }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+  });
+
   it('warns when the server keeps the owner’s name over --name', async () => {
     fetchMock.mockResolvedValue(
       json(200, {
@@ -280,6 +297,80 @@ describe('lh inbox', () => {
 
     await expect(run('list')).rejects.toThrow('process.exit 1');
     expect(log.error).toHaveBeenCalledWith('This key no longer speaks for a hosted agent');
+  });
+
+  it('registers a webhook with the key from an env var, never an argument', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    vi.stubEnv('GROK_WEBHOOK_KEY', 'whk_grok_secret_value');
+    const webhook = { createdAt: '2026-12-08T00:00:00.000Z', url: 'https://grok.example/hook' };
+    fetchMock.mockResolvedValue(json(200, { data: { webhook }, success: true }));
+
+    await run('webhook', 'set', 'https://grok.example/hook', '--secret-env', 'GROK_WEBHOOK_KEY');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/webhook', {
+      body: JSON.stringify({ secret: 'whk_grok_secret_value', url: 'https://grok.example/hook' }),
+      headers: { 'Authorization': 'Bearer ibx_env', 'Content-Type': 'application/json' },
+      method: 'PUT',
+    });
+    expect(logs.join('\n')).toContain('test event got through');
+    expect(logs.join('\n')).not.toContain('whk_grok_secret_value');
+  });
+
+  it('refuses to register a webhook without a key source', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+
+    await expect(run('webhook', 'set', 'https://grok.example/hook')).rejects.toThrow(
+      'process.exit 1',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('--secret-stdin'));
+  });
+
+  it('passes on why the test event was refused', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    vi.stubEnv('GROK_WEBHOOK_KEY', 'whk_grok_secret_value');
+    fetchMock.mockResolvedValue(
+      json(422, { error: 'The test event got HTTP 401 from the endpoint', success: false }),
+    );
+
+    await expect(
+      run('webhook', 'set', 'https://grok.example/hook', '--secret-env', 'GROK_WEBHOOK_KEY'),
+    ).rejects.toThrow('process.exit 1');
+    expect(log.error).toHaveBeenCalledWith('The test event got HTTP 401 from the endpoint');
+  });
+
+  it('shows the webhook and its failing deliveries', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(
+      json(200, {
+        data: {
+          webhook: {
+            createdAt: '2026-12-08T00:00:00.000Z',
+            failedSince: '2026-12-08T01:00:00.000Z',
+            lastError: 'http_401',
+            url: 'https://grok.example/hook',
+          },
+        },
+        success: true,
+      }),
+    );
+
+    await run('webhook', 'status');
+
+    expect(fetchMock.mock.calls[0][1].method).toBe('GET');
+    expect(logs.join('\n')).toContain('http_401');
+  });
+
+  it('removes the webhook', async () => {
+    vi.stubEnv(AGENT_INBOX_KEY_ENV, 'ibx_env');
+    fetchMock.mockResolvedValue(json(200, { data: { webhook: null }, success: true }));
+
+    await run('webhook', 'remove');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/webhook', {
+      headers: { Authorization: 'Bearer ibx_env' },
+      method: 'DELETE',
+    });
   });
 
   it('logout removes the saved key', async () => {

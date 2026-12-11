@@ -5,6 +5,7 @@ import {
   execScriptBaseParams,
   manifestMeta,
   readReferenceApi,
+  skillAuthoringApis,
 } from './manifest.base';
 import { systemPrompt } from './systemRole.desktop';
 import { SkillsApiName, SkillsIdentifier } from './types';
@@ -24,6 +25,7 @@ export const SkillsManifest: BuiltinToolManifest = {
         type: 'object',
       },
     },
+    ...skillAuthoringApis,
   ],
   identifier: SkillsIdentifier,
   meta: manifestMeta,

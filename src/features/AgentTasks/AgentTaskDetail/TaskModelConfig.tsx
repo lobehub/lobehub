@@ -1,3 +1,4 @@
+import { Tooltip } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { memo, useCallback } from 'react';
 
@@ -14,7 +15,7 @@ import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
 import { useAssigneeConfigResolving } from './useActiveTaskDetail';
 
 const TaskModelConfig = memo(() => {
-  const { allowed: canEditTask } = usePermission('create_content');
+  const { allowed: canEditTask, reason } = usePermission('create_content');
   const taskId = useTaskStore(taskDetailSelectors.activeTaskId);
   const taskModel = useTaskStore(taskDetailSelectors.activeTaskModel);
   const taskProvider = useTaskStore(taskDetailSelectors.activeTaskProvider);
@@ -74,16 +75,26 @@ const TaskModelConfig = memo(() => {
   }
 
   return (
-    <div className={styles.propertyControl}>
-      <ModelSelect
-        disabled={!canEditTask}
-        popupWidth={400}
-        style={{ maxWidth: '100%', minWidth: 0, width: '100%' }}
-        value={{ model, provider }}
-        variant={'borderless'}
-        onChange={handleChange}
-      />
-    </div>
+    <Tooltip title={canEditTask ? undefined : reason}>
+      <div className={styles.propertyControl}>
+        <ModelSelect
+          disabled={!canEditTask}
+          popupWidth={400}
+          size={'small'}
+          value={{ model, provider }}
+          variant={'borderless'}
+          style={{
+            fontSize: 'inherit',
+            fontWeight: 500,
+            maxWidth: '100%',
+            minHeight: 'inherit',
+            minWidth: 0,
+            width: '100%',
+          }}
+          onChange={handleChange}
+        />
+      </div>
+    </Tooltip>
   );
 });
 

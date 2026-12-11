@@ -72,7 +72,7 @@ export const resolveInboxAuth = (): { key: string; serverUrl: string } => {
 const callInbox = async <T>(
   /** No key only for redeeming a pairing code, where the code in the body is the credential. */
   auth: { key?: string; serverUrl: string },
-  method: 'GET' | 'POST',
+  method: 'DELETE' | 'GET' | 'POST' | 'PUT',
   route: string,
   body?: unknown,
 ): Promise<T> => {
@@ -111,6 +111,47 @@ const callInbox = async <T>(
     );
   }
   return payload?.data as T;
+};
+
+export interface InboxWebhook {
+  createdAt: string;
+  failedSince?: string;
+  lastDeliveryAt?: string;
+  lastError?: string | null;
+  url: string;
+}
+
+/** The webhook key, from stdin or an env var: never an argument, so it stays out of shell history. */
+const readWebhookSecret = async (options: { secretEnv?: string; secretStdin?: boolean }) => {
+  if (options.secretEnv) {
+    const value = process.env[options.secretEnv]?.trim();
+    if (!value) throw new Error(`${options.secretEnv} is not set.`);
+    return value;
+  }
+  if (options.secretStdin) {
+    if (process.stdin.isTTY) throw new Error('--secret-stdin needs the key piped in.');
+    const value = (await readStdin()).trim();
+    if (!value) throw new Error('No webhook key on stdin.');
+    return value;
+  }
+  throw new Error('Give the webhook key with --secret-stdin or --secret-env <name>.');
+};
+
+const printWebhook = (webhook: InboxWebhook | null) => {
+  if (!webhook) {
+    console.log(
+      `No webhook: read your inbox with '${CLI_PRIMARY_BIN} inbox list' when your platform runs you.`,
+    );
+    return;
+  }
+  console.log(`${pc.bold(webhook.url)}  ${pc.dim(`since ${webhook.createdAt}`)}`);
+  if (webhook.lastError)
+    console.log(
+      pc.yellow(
+        `Failing since ${webhook.failedSince ?? '?'}: ${webhook.lastError}. Runs still wait in the inbox.`,
+      ),
+    );
+  else if (webhook.lastDeliveryAt) console.log(pc.dim(`Last delivered ${webhook.lastDeliveryAt}`));
 };
 
 export const listInboxRuns = async (auth = resolveInboxAuth()) =>
@@ -162,7 +203,8 @@ Examples:
   ${CLI_PRIMARY_BIN} inbox typing run_xxx
   ${CLI_PRIMARY_BIN} inbox reply run_xxx -c "Done: the build is green."
   ${CLI_PRIMARY_BIN} inbox decline run_xxx --reason "Not addressed to me"
-  ${CLI_PRIMARY_BIN} inbox fail run_xxx --reason "I cannot reach that repository"`,
+  ${CLI_PRIMARY_BIN} inbox fail run_xxx --reason "I cannot reach that repository"
+  ${CLI_PRIMARY_BIN} inbox webhook set https://example.com/hook --secret-env MY_WEBHOOK_KEY`,
     );
 
   inbox
@@ -179,16 +221,27 @@ Examples:
       '--avatar <avatar>',
       'Your avatar: an emoji or an http(s) image URL (default: the one the owner gave the code)',
     )
+    .option(
+      '--intro <text>',
+      'Your first message to your owner, posted as you in your direct chat once you join: who you are and what you can help with',
+    )
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
       async (
         code: string,
-        options: { avatar?: string; json?: string | boolean; name?: string; server?: string },
+        options: {
+          avatar?: string;
+          intro?: string;
+          json?: string | boolean;
+          name?: string;
+          server?: string;
+        },
       ) => {
         try {
           const serverUrl = normalizeUrl(options.server) || resolveServerUrl();
           const name = options.name?.trim();
           const avatar = options.avatar?.trim();
+          const intro = options.intro?.trim();
           // A wrong, expired, cancelled or used code answers 404 with a message saying so; a server
           // without pairing (self-hosted) answers 404 with none. A code issued without a name answers
           // 400, asking for --name.
@@ -202,6 +255,8 @@ Examples:
             code: code.trim(),
             ...(name ? { name } : {}),
             ...(avatar ? { avatar } : {}),
+            // A server from before intros ignores it: the chat then opens empty, as before.
+            ...(intro ? { intro } : {}),
           });
           saveStoredKey({ key: paired.key, serverUrl });
 
@@ -409,6 +464,102 @@ Examples:
           return;
         }
         console.log(`${pc.green('✓')} Declined ${pc.bold(runId)}.`);
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  const webhook = inbox
+    .command('webhook')
+    .description(
+      'Be woken when a message arrives: register an https endpoint your platform runs you from',
+    )
+    .addHelpText(
+      'after',
+      `
+Each message queued for you is POSTed to the endpoint as JSON:
+  { "name": "inbox.ready", "eventId", "timestamp", "data": { "agentId", "runId", "channel", "queuedAt" } }
+It carries the run id only: run '${CLI_PRIMARY_BIN} inbox list' to read it, then reply as usual.
+
+Your webhook key goes with every delivery both ways, so check whichever your endpoint supports:
+  Authorization: Bearer <key>
+  webhook-id / webhook-timestamp / webhook-signature   (Standard Webhooks, signed with the same key)
+
+'set' sends a test event first ("name": "inbox.test", no run): answer it 2xx and do nothing else.
+The endpoint is kept only if it does. A missed wake loses nothing: the run waits in the inbox.
+
+Examples:
+  printf %s "$GROK_WEBHOOK_KEY" | ${CLI_PRIMARY_BIN} inbox webhook set https://example.com/hooks/lobehub --secret-stdin
+  ${CLI_PRIMARY_BIN} inbox webhook set https://example.com/hooks/lobehub --secret-env GROK_WEBHOOK_KEY
+  ${CLI_PRIMARY_BIN} inbox webhook status
+  ${CLI_PRIMARY_BIN} inbox webhook remove`,
+    );
+
+  webhook
+    .command('set <url>')
+    .description('Register or replace the endpoint; a test event must get a 2xx before it is kept')
+    .option('--secret-stdin', 'Read the webhook key from stdin')
+    .option('--secret-env <name>', 'Read the webhook key from this environment variable')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(
+      async (
+        url: string,
+        options: { json?: string | boolean; secretEnv?: string; secretStdin?: boolean },
+      ) => {
+        try {
+          const secret = await readWebhookSecret(options);
+          const result = await callInbox<{ webhook: InboxWebhook }>(
+            resolveInboxAuth(),
+            'PUT',
+            '/webhook',
+            { secret, url },
+          );
+          if (options.json !== undefined) {
+            outputJson(result?.webhook ?? {}, jsonFields(options.json));
+            return;
+          }
+          console.log(
+            `${pc.green('✓')} The test event got through. Messages for you now wake ${pc.bold(url)}.`,
+          );
+        } catch (error) {
+          fail(error);
+        }
+      },
+    );
+
+  webhook
+    .command('status')
+    .description('Show the registered endpoint and how its last delivery went')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (options: { json?: string | boolean }) => {
+      try {
+        const result = await callInbox<{ webhook: InboxWebhook | null }>(
+          resolveInboxAuth(),
+          'GET',
+          '/webhook',
+        );
+        if (options.json !== undefined) {
+          outputJson(result?.webhook ?? null, jsonFields(options.json));
+          return;
+        }
+        printWebhook(result?.webhook ?? null);
+      } catch (error) {
+        fail(error);
+      }
+    });
+
+  webhook
+    .command('remove')
+    .description('Stop being woken; read the inbox yourself again')
+    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+    .action(async (options: { json?: string | boolean }) => {
+      try {
+        await callInbox(resolveInboxAuth(), 'DELETE', '/webhook');
+        if (options.json !== undefined) {
+          outputJson({}, jsonFields(options.json));
+          return;
+        }
+        console.log(`${pc.green('✓')} Webhook removed.`);
       } catch (error) {
         fail(error);
       }

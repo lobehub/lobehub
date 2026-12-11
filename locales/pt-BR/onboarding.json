@@ -126,6 +126,11 @@
   "responseLanguage.title": "Em qual idioma devemos nos comunicar?",
   "responseLanguage.title2": "Comece pelo idioma, construa uma compreensão verdadeira.",
   "responseLanguage.title3": "Deixe-me falar com clareza e te entender melhor~",
+  "scenario.personal.desc": "Só para mim — configurar meu próprio assistente",
+  "scenario.personal.title": "Pessoal",
+  "scenario.team.desc": "Criar um espaço de trabalho e configurar minha equipe em conjunto",
+  "scenario.team.title": "Equipe ou empresa",
+  "scenario.title": "Como você vai usá-lo principalmente?",
   "telemetry.agreement": "Todos os dados coletados são anônimos e usados exclusivamente para melhorar a experiência do produto. Ao continuar, você confirma que leu e concorda com os <terms>Termos e Condições</terms> e a <privacy>Política de Privacidade</privacy>.",
   "telemetry.desc": "Sou seu concierge de Agentes — aqui para te ajudar a pensar, criar e gerenciar Agentes e Grupos.",
   "telemetry.next": "Vamos começar",
@@ -146,5 +151,13 @@
   "username.placeholder": "Digite seu nome...",
   "username.title": "Aliás, como devo te chamar?",
   "username.title2": "Vamos nos conhecer primeiro!",
-  "username.title3": "Assim, podemos conversar de forma mais natural a partir de agora~"
+  "username.title3": "Assim, podemos conversar de forma mais natural a partir de agora~",
+  "workspaceCreate.addDescription": "Adicionar uma descrição",
+  "workspaceCreate.customized.description": "Descrição",
+  "workspaceCreate.desc": "Um espaço de trabalho é onde sua equipe compartilha agentes, arquivos e conhecimento. Você pode alterar o nome mais tarde.",
+  "workspaceCreate.hint": "Grátis para começar. Você pode convidar colegas de equipe e escolher um plano nas próximas etapas.",
+  "workspaceCreate.limitReached": "Você atingiu o limite de espaços de trabalho gratuitos. Faça upgrade de um existente ou remova um para criar outro.",
+  "workspaceCreate.placeholder": "ex.: Equipe de Design Acme",
+  "workspaceCreate.submit": "Criar espaço de trabalho",
+  "workspaceCreate.title": "Como devemos chamar sua equipe?"
 }

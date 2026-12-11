@@ -28,6 +28,7 @@ import { useTranslation } from 'react-i18next';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import CopyableLabel from '@/components/CopyableLabel';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import { ICON_SIZE } from '@/const/iconSize';
 import AgentBreadcrumb from '@/features/AgentBreadcrumb';
 import SectionHeader from '@/features/AgentMail/SectionHeader';
 import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/AgentProfileTabs';
@@ -145,7 +146,7 @@ const KeyItem = ({ item, onRevoke }: { item: AgentInboxKey; onRevoke?: () => voi
 
   return (
     <Flexbox horizontal align={'center'} gap={12} {...stylex.props(styles.card)}>
-      <KeyRoundIcon size={16} />
+      <KeyRoundIcon size={ICON_SIZE.md} />
       <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
         <Text ellipsis weight={500}>
           {item.name}

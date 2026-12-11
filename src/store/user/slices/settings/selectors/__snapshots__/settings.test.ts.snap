@@ -59,6 +59,10 @@ exports[`settingsSelectors > currentSystemAgent > should merge DEFAULT_SYSTEM_AG
     "model": "jev-1.14.0",
     "provider": "typesafe",
   },
+  "contextCompression": {
+    "model": "gpt-5.6-luna",
+    "provider": "lobebase",
+  },
   "enableAutoReply": true,
   "expertise": {
     "model": "deepseek-flash",

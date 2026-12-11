@@ -76,6 +76,17 @@ export const FeatureFlagsSchema = z.object({
   agent_runtime_slim_state: FeatureFlagValue.optional(),
 
   /**
+   * Store the parts of the agent state blob that stay fixed across steps (the
+   * tool set, `world`, `initialContext`, the pinned `binding` snapshots) once
+   * under the hash of their content, so a step rewrites only what changed and
+   * operations with an identical part share one copy. Turn it on only after
+   * every instance can load that layout. Server only;
+   * `AGENT_RUNTIME_STATE_PARTS=0|1` overrides it. Array values are user ids
+   * (the operation's owner).
+   */
+  agent_runtime_state_parts: FeatureFlagValue.optional(),
+
+  /**
    * Dashboards: monitoring widgets built by the `builtin-dashboard` agent tool,
    * the home / project dashboard pages, the widget Portal and in-chat widget
    * previews. Off: none of it is reachable and the tool is never offered;
@@ -269,6 +280,7 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   agent_deferred_init: false,
   agent_deferred_hetero_dispatch: false,
   agent_runtime_slim_state: false,
+  agent_runtime_state_parts: false,
 
   // Off until an admin publishes a user allowlist or flips it to true.
   dashboard: false,
@@ -348,6 +360,11 @@ export const mapFeatureFlagsEnvToState = (
       config.agent_runtime_slim_state,
       userId,
       'agent_runtime_slim_state',
+    ),
+    enableAgentStateParts: evaluateFeatureFlag(
+      config.agent_runtime_state_parts,
+      userId,
+      'agent_runtime_state_parts',
     ),
     enableDashboard: evaluateFeatureFlag(config.dashboard, userId, 'dashboard'),
     enableMcpApps: evaluateFeatureFlag(config.mcp_apps, userId, 'mcp_apps'),

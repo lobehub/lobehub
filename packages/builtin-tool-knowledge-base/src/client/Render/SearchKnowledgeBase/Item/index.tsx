@@ -1,9 +1,8 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { FileSearchResult } from '@lobechat/types';
-import { Center, Flexbox, MaterialFileTypeIcon, Tooltip } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
-import { cx } from '@lobehub/ui';
+import { Center, cx,Flexbox, MaterialFileTypeIcon, Text, Tooltip } from '@lobehub/ui';
 import { useTheme } from 'next-themes';
 import { memo } from 'react';
 
@@ -25,7 +24,7 @@ const FileItem = memo<FileItemProps>(({ fileId, fileName, relevanceScore }) => {
       gap={4}
       key={fileId}
     >
-      <MaterialFileTypeIcon filename={fileName} size={20} type={'file'} variant={'raw'} />
+      <MaterialFileTypeIcon filename={fileName} size={ICON_SIZE.sm} type={'file'} variant={'raw'} />
       <Flexbox horizontal gap={12} justify={'space-between'} style={{ maxWidth: 200 }}>
         <Text ellipsis>{fileName}</Text>
         <Tooltip title={`Relevance: ${(relevanceScore * 100).toFixed(1)}%`}>

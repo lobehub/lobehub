@@ -31,13 +31,18 @@ import { useTranslation } from 'react-i18next';
 
 import PrivateLockIcon from '@/components/PrivateLockIcon';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { densityVars } from '@/styles/densityVars';
 
 import { DeviceRunningSummaryValue } from './DeviceActivity/RunningUsers';
-import { canOfferDeviceShare, removeConfirmDescKey } from './deviceCardActions';
+import {
+  canOfferDeviceShare,
+  getDeviceCardViewState,
+  removeConfirmDescKey,
+} from './deviceCardActions';
 import { useDeviceMetricSeries } from './DeviceHealth/shared';
 import UsageMeter, { UsageMeterGroup, UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
 import { latestUsageView } from './DeviceHealth/viewState';
@@ -124,6 +129,12 @@ const styles = createStaticStyles(({ css }) => ({
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: ${densityVars.sectionGap};
   `,
+  infoRow: css`
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+  `,
   // Presence dot leading the footer's status text, so "online" reads as one
   // unit in the corner rather than a badge on the icon plus a label below.
   presence: css`
@@ -131,6 +142,17 @@ const styles = createStaticStyles(({ css }) => ({
     width: 8px;
     height: 8px;
     border-radius: 50%;
+  `,
+  statusNotice: css`
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    padding-block: 12px;
+    padding-inline: 12px;
+    border-radius: ${cssVar.borderRadius};
+
+    background: ${cssVar.colorFillQuaternary};
   `,
 }));
 
@@ -155,13 +177,20 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
 
   const { removeDevice, setVisibility } = useDeviceCardMutations(device.scope);
 
-  const displayName = device.friendlyName || device.hostname || device.deviceId;
   const isFallback = device.identitySource === 'fallback';
   const isManaged = isManagedCloudDevice(device);
   const managedStatus = getManagedDeviceStatus(device);
   // Online when the device has at least one live connection in `device.channels`.
   const channels = device.channels ?? [];
   const online = channels.length > 0;
+  const usage = latestUsageView({ data, error });
+  const { displayName, hasDistinctHostname, healthVariant, runningTopicsReachable } =
+    getDeviceCardViewState({
+      device,
+      managedStatus,
+      online,
+      usageLoading: usage.loading,
+    });
   // Rendered inline (not as a dot tooltip): "when was this machine last
   // reachable" is the answer needed to pick between rows, and hover can't
   // answer it for a whole list at once — nor at all on touch.
@@ -253,7 +282,6 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     device.enroller?.username ||
     t('workspaceSetting.devices.unknownEnroller');
   const platformLabel = getPlatformLabel(device.platform, device.architecture, device.metadata);
-  const usage = latestUsageView({ data, error });
 
   return (
     <div
@@ -274,7 +302,11 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
       <Flexbox className={styles.body} gap={20}>
         <Flexbox horizontal align={'flex-start'} gap={16}>
           <div className={cx(styles.iconTile, isManaged && styles.iconTileCloud)}>
-            {isManaged ? <Icon icon={CloudIcon} size={22} /> : getDeviceIcon(device.platform, 22)}
+            {isManaged ? (
+              <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
+            ) : (
+              getDeviceIcon(device.platform, ICON_SIZE.xl)
+            )}
           </div>
 
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
@@ -362,24 +394,54 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
           </Flexbox>
         </Flexbox>
 
-        <div className={styles.infoGrid}>
-          <Flexbox gap={4} style={{ minWidth: 0 }}>
-            <Text fontSize={13} type={'secondary'}>
-              {t('devices.card.hostname')}
-            </Text>
-            <span className={styles.code} title={device.hostname ?? undefined}>
-              {device.hostname || '—'}
-            </span>
-          </Flexbox>
-          <Flexbox gap={4} style={{ minWidth: 0 }}>
+        {hasDistinctHostname ? (
+          <div className={styles.infoGrid}>
+            <Flexbox gap={4} style={{ minWidth: 0 }}>
+              <Text fontSize={13} type={'secondary'}>
+                {t('devices.card.hostname')}
+              </Text>
+              <span className={styles.code} title={device.hostname ?? undefined}>
+                {device.hostname || '--'}
+              </span>
+            </Flexbox>
+            <Flexbox gap={4} style={{ minWidth: 0 }}>
+              <Text fontSize={13} type={'secondary'}>
+                {t('devices.card.runningTopics')}
+              </Text>
+              <DeviceRunningSummaryValue
+                deviceId={device.deviceId}
+                online={runningTopicsReachable}
+              />
+            </Flexbox>
+          </div>
+        ) : (
+          <div className={styles.infoRow}>
             <Text fontSize={13} type={'secondary'}>
               {t('devices.card.runningTopics')}
             </Text>
-            <DeviceRunningSummaryValue deviceId={device.deviceId} />
-          </Flexbox>
-        </div>
+            <DeviceRunningSummaryValue deviceId={device.deviceId} online={runningTopicsReachable} />
+          </div>
+        )}
 
-        {usage.loading ? (
+        {healthVariant === 'sleeping' ? (
+          <div className={styles.statusNotice}>
+            <Text fontSize={13} weight={500}>
+              {t('devices.card.sleepingTitle')}
+            </Text>
+            <Text color={cssVar.colorTextTertiary} fontSize={12}>
+              {t('devices.card.sleepingDesc')}
+            </Text>
+          </div>
+        ) : healthVariant === 'offline' ? (
+          <div className={styles.statusNotice}>
+            <Text fontSize={13} type={'secondary'} weight={500}>
+              {t('devices.card.offlineTitle')}
+            </Text>
+            <Text color={cssVar.colorTextTertiary} fontSize={12}>
+              {t('devices.card.offlineDesc')}
+            </Text>
+          </div>
+        ) : usage.loading || healthVariant === 'loading' ? (
           <UsageMeterGroup loading>
             <UsageMeterSkeleton />
             <UsageMeterSkeleton />

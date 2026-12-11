@@ -1,7 +1,7 @@
 import type { ImageGenerationModelSummary } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generation';
 import { ImageGenerationExecutionRuntime } from '@lobechat/builtin-tool-image-generation/executionRuntime';
-import type { AiProviderModelListItem } from 'model-bank';
+import type { AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
 import { aiModelRouter } from '@/server/routers/lambda/aiModel';
 import { aiProviderRouter } from '@/server/routers/lambda/aiProvider';
@@ -17,7 +17,8 @@ const normalizeModel = (model: AiProviderModelListItem): ImageGenerationModelSum
   description: model.description,
   displayName: model.displayName,
   id: model.id,
-  parameters: model.parameters,
+  // Listed with `type: 'image'`, so `parameters` is the image schema, not a chat card's.
+  parameters: model.parameters as ModelParamsSchema | undefined,
   pricing: model.pricing,
   releasedAt: model.releasedAt,
 });

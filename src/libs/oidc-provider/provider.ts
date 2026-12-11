@@ -1,12 +1,14 @@
 import { siteReviewFromResource } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import debug from 'debug';
-import type { Configuration, KoaContextWithOIDC } from 'oidc-provider';
+import type { Configuration, CookiesSetOptions, KoaContextWithOIDC } from 'oidc-provider';
 import Provider, { errors } from 'oidc-provider';
 import urlJoin from 'url-join';
 
+import { businessClientIdMetadataDocument } from '@/business/server/oidcResources';
 import { UserModel } from '@/database/models/user';
 import { appEnv } from '@/envs/app';
+import { reusableGrantId } from '@/libs/oidc-provider/grantReuse';
 import { getJWKS } from '@/libs/oidc-provider/jwt';
 import { OIDC_ISSUER_PATH, OIDC_ROUTES } from '@/libs/oidc-provider/routes';
 import { normalizeLocale } from '@/locales/resources';
@@ -25,6 +27,7 @@ import {
 } from './acceptanceReview';
 import { isOIDCUserBanned } from './access-control';
 import { DrizzleAdapter } from './adapter';
+import { businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
@@ -32,6 +35,26 @@ import { createInteractionPolicy } from './interaction-policy';
 import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
+
+/** CIMD, configured by the deployment; off in the open-source build. */
+type ClientIdMetadataDocumentFeature = NonNullable<
+  NonNullable<Configuration['features']>['clientIdMetadataDocument']
+>;
+
+const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
+  const cimd = businessClientIdMetadataDocument();
+  if (!cimd) return { enabled: false };
+  return {
+    ack: 'draft-03',
+    allowClient: (_ctx, client) =>
+      cimd.allowClient({
+        clientId: client.clientId,
+        redirectUris: [...(client.redirectUris ?? [])],
+      }),
+    allowFetch: (_ctx, clientId) => cimd.allowFetch(clientId),
+    enabled: true,
+  };
+};
 
 export const API_AUDIENCE = 'urn:lobehub:chat';
 
@@ -73,6 +96,31 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
   const jwks = getJWKS();
 
   const cookieKeys = getOIDCCookieKeys();
+  const longCookie = { path: '/', signed: true };
+
+  /**
+   * oidc-provider re-renders a rejected device-code form from an error handler that runs after its
+   * session middleware. A browser that arrives with no stored provider session (its cookie expired
+   * or was cleared) gets a fresh one, which the middleware leaves unstored while nothing has
+   * touched it; the handler then puts the re-rendered form's xsrf secret in it, and the provider's
+   * closing `persist()` throws for a session that was never stored, so the page becomes a 500.
+   * Store that session and send its cookie as the middleware would have, so the re-rendered form
+   * can be submitted.
+   */
+  const storeUnsavedSession = async (ctx: KoaContextWithOIDC) => {
+    const session = ctx.oidc.session;
+    if (!session || typeof session.exp === 'number') return;
+    await session.save(oidcArtifactTTL.Session);
+    // `cookies` takes an expiry; the provider's option type leaves it out because its own
+    // configuration may not set one (the session middleware stamps it the same way).
+    const options: CookiesSetOptions & { expires: Date } = {
+      ...longCookie,
+      expires: new Date((session.exp as number) * 1000),
+      httpOnly: true,
+      sameSite: 'lax',
+    };
+    ctx.oidc.cookies.set(ctx.oidc.provider.cookieName('session'), session.jti, options);
+  };
 
   const configuration: Configuration = {
     // 11. Database adapter
@@ -125,13 +173,15 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // 7. Cookie configuration
     cookies: {
       keys: cookieKeys,
-      long: { path: '/', signed: true },
+      long: longCookie,
       short: { path: '/', signed: true },
     },
 
     // 5. Features configuration
     features: {
       backchannelLogout: { enabled: true },
+      // Off unless the deployment allows specific documents (`@/business/server/oidcResources`).
+      clientIdMetadataDocument: clientIdMetadataDocumentFeature(),
       clientCredentials: { enabled: false },
       devInteractions: { enabled: false },
       deviceFlow: {
@@ -151,6 +201,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           ctx.redirect(`/oauth/device/confirm?${params.toString()}`);
         },
         userCodeInputSource: async (ctx, form, out, err) => {
+          await storeUnsavedSession(ctx);
           const xsrf = (ctx.oidc.session as any)?.state?.secret;
           const params = new URLSearchParams();
           if (xsrf) params.set('xsrf', xsrf);
@@ -183,6 +234,17 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
             throw new errors.InvalidTarget('site is not registered for this origin');
           }
           if (review) return review;
+
+          // A deployment's own resource (e.g. its MCP endpoint), for any client that asks for it.
+          const business = businessResourceFor(resourceIndicator);
+          if (business) {
+            return {
+              accessTokenFormat: 'jwt',
+              audience: business.audience,
+              scope: business.scope,
+              ...(business.accessTokenTTL && { accessTokenTTL: business.accessTokenTTL }),
+            };
+          }
 
           if (resourceIndicator === API_AUDIENCE) {
             logProvider('Indicator matches API_AUDIENCE, returning JWT config.'); // <-- Add this log line
@@ -328,7 +390,14 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
 
     loadExistingGrant: async (ctx) => {
       const { client, provider, result, session } = ctx.oidc;
-      const grantId = result?.consent?.grantId || session!.grantIdFor(client!.clientId);
+      const consentedGrantId = result?.consent?.grantId;
+      if (consentedGrantId) return provider.Grant.find(consentedGrantId);
+
+      const grantId = await reusableGrantId({
+        accountId: session?.accountId,
+        clientId: client!.clientId,
+        grantId: session!.grantIdFor(client!.clientId),
+      });
       if (grantId) return provider.Grant.find(grantId);
 
       const scopes = extensionGrantScopes(client?.clientId);

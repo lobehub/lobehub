@@ -919,7 +919,7 @@ export class FileUploadService extends BaseService {
         this.log('info', 'File parsed successfully', {
           contentLength: document.content?.length || 0,
           fileId,
-          pages: document.pages,
+          pageCount: document.pages?.length ?? 0,
           totalCharCount: document.totalCharCount,
         });
 

@@ -1,6 +1,9 @@
 import type { HeterogeneousRuntimeConfigField } from '@lobechat/types';
-import { Button, Flexbox, Popover, Tag, Text } from '@lobehub/ui';
+import { Button, cssVar, Flexbox, Icon, Popover, Tag, Text } from '@lobehub/ui';
+import { TerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 /** The assignee and resource-scoped pin whose effective configuration is being inspected. */
 interface HeterogeneousTaskConfigProps {
@@ -57,9 +60,26 @@ export const HeterogeneousTaskConfig = ({ fields, source }: HeterogeneousTaskCon
         </Flexbox>
       }
     >
-      <Button aria-label={t('taskDetail.runtimeConfig.title')} size={'small'} variant={'ghost'}>
-        {fields.find((field) => field.key === 'runtime')?.value}
-        {selection && ` · ${valueLabel(selection)}`}
+      <Button
+        aria-label={t('taskDetail.runtimeConfig.title')}
+        icon={<Icon color={cssVar.colorTextTertiary} icon={TerminalIcon} size={ICON_SIZE.md} />}
+        size={'small'}
+        variant={'ghost'}
+        style={{
+          fontSize: 'inherit',
+          gap: 8,
+          height: '100%',
+          justifyContent: 'flex-start',
+          minHeight: 'inherit',
+          minWidth: 0,
+          paddingInline: 8,
+          width: '100%',
+        }}
+      >
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {fields.find((field) => field.key === 'runtime')?.value}
+          {selection && ` · ${valueLabel(selection)}`}
+        </span>
       </Button>
     </Popover>
   );

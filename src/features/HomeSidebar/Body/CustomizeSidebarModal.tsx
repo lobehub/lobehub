@@ -42,6 +42,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { getRouteById } from '@/config/routes';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useGlobalStore } from '@/store/global';
 import { DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS } from '@/store/global/initialState';
@@ -209,9 +210,13 @@ const SortableItem = memo<{
           style={{ cursor: isDragging ? 'grabbing' : 'grab', flexShrink: 0, touchAction: 'none' }}
           {...listeners}
         >
-          <Icon icon={GripVertical} size={14} style={{ color: cssVar.colorTextQuaternary }} />
+          <Icon
+            icon={GripVertical}
+            size={ICON_SIZE.sm}
+            style={{ color: cssVar.colorTextQuaternary }}
+          />
         </Flexbox>
-        {route?.icon && <Icon icon={route.icon} size={18} />}
+        {route?.icon && <Icon icon={route.icon} />}
         <Text>{t(labelKey as any, { ns: item.labelNs ?? 'common' })}</Text>
       </Flexbox>
       {item.alwaysVisible ? (
@@ -267,7 +272,11 @@ const OverlayItem = memo<{ id: string }>(({ id }) => {
         className={stylex.props(styles.overlay).className}
         gap={8}
       >
-        <Icon icon={GripVertical} size={14} style={{ color: cssVar.colorTextQuaternary }} />
+        <Icon
+          icon={GripVertical}
+          size={ICON_SIZE.sm}
+          style={{ color: cssVar.colorTextQuaternary }}
+        />
         <Text>{t(agentLabelKey as any)}</Text>
         <Text type={'secondary'}>+ {t('recents' as any)}</Text>
       </Flexbox>
@@ -282,8 +291,8 @@ const OverlayItem = memo<{ id: string }>(({ id }) => {
 
   return (
     <Flexbox horizontal align={'center'} className={stylex.props(styles.overlay).className} gap={8}>
-      <Icon icon={GripVertical} size={14} style={{ color: cssVar.colorTextQuaternary }} />
-      {route?.icon && <Icon icon={route.icon} size={18} />}
+      <Icon icon={GripVertical} size={ICON_SIZE.sm} style={{ color: cssVar.colorTextQuaternary }} />
+      {route?.icon && <Icon icon={route.icon} />}
       <Text>{t(labelKey as any, { ns: labelNs })}</Text>
     </Flexbox>
   );
@@ -479,7 +488,7 @@ const CustomizeSidebarContent = memo(() => {
         <Button
           block
           htmlType="button"
-          icon={<Icon icon={RotateCcw} size={14} />}
+          icon={<Icon icon={RotateCcw} />}
           onClick={handleResetDefault}
         >
           {commonT('navPanel.resetDefault')}

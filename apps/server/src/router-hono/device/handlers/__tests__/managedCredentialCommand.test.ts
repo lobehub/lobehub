@@ -32,6 +32,7 @@ import app from '../../index';
 
 const mock = vi.hoisted(() => ({
   authEnv: { JWKS_KEY: '' },
+  vault: vi.fn(),
   env: vi.fn(),
   lookup: vi.fn(),
   online: vi.fn(),
@@ -39,6 +40,9 @@ const mock = vi.hoisted(() => ({
   run: vi.fn(),
 }));
 vi.mock('@/envs/auth', () => ({ authEnv: mock.authEnv }));
+vi.mock('@/business/server/credentialVault', () => ({
+  resolveCredentialVault: mock.vault,
+}));
 vi.mock('@/business/server/managedDevice', () => ({
   managedDeviceProvider: { isAvailable: async () => true },
 }));
@@ -137,6 +141,7 @@ describe('managed credential command exchange', () => {
     );
     mock.online.mockResolvedValue([{ deviceId, online: true }]);
     mock.env.mockResolvedValue(fixtureEnv);
+    mock.vault.mockResolvedValue(undefined);
     await db.insert(users).values([{ id: userId }, { id: enroller }]);
     await db
       .insert(workspaces)
@@ -614,5 +619,174 @@ describe('managed credential command exchange', () => {
     expect(await response.json()).toEqual({ error: 'Command unavailable' });
     expect((await post(token, { ticket })).status).toBe(403);
     expect(mock.env).toHaveBeenCalledTimes(1);
+  });
+
+  describe('with a deployment resolving the key from another vault', () => {
+    const owner = 'fixture-vault-owner';
+    const pinned = { credentialId: 12, includePrivate: true as const, userId: owner };
+    const metadata = {
+      ...channelRunMetadata({ requesterAuthored: true }),
+      attachedCredentials: ['fixture'],
+    };
+    const ctx = (): ToolExecutionContext => ({
+      activeDeviceId: deviceId,
+      enabledToolIds: ['lobe-creds', 'lobe-local-system'],
+      executionPlan: { deviceId, kind: 'device', target: 'device' },
+      operationId: input.operationId,
+      serverDB: db,
+      toolManifestMap: {},
+      topicId: input.topicId,
+      userId,
+      workspaceId,
+    });
+    const record = (metadata: Record<string, unknown>) =>
+      db.update(agentOperations).set({ metadata }).where(eq(agentOperations.id, input.operationId));
+    const askedWith = (record: boolean) =>
+      expect(mock.vault).toHaveBeenLastCalledWith({
+        key: 'fixture',
+        metadata: expect.objectContaining(metadata),
+        operationId: input.operationId,
+        record,
+        userId,
+        workspaceId,
+      });
+
+    beforeEach(async () => {
+      await record({ ...metadata, managedCredentialApprovals: [] });
+      mock.lookup.mockResolvedValue({ id: 12, key: 'fixture', type: 'kv-env' });
+    });
+
+    it('checks the named vault without counting a use', async () => {
+      mock.vault.mockResolvedValue(pinned);
+      expect(await checkDeviceCredential(ctx(), { key: 'fixture' })).toMatchObject({
+        state: approved,
+        success: true,
+      });
+      askedWith(false);
+      expect(mock.lookup).toHaveBeenLastCalledWith(
+        owner,
+        workspaceId,
+        'fixture',
+        expect.objectContaining({ includePrivate: true }),
+      );
+
+      // The vault now holds another credential than the pinned one.
+      mock.lookup.mockResolvedValueOnce({ id: 13, key: 'fixture', type: 'kv-env' });
+      expect((await checkDeviceCredential(ctx(), { key: 'fixture' })).success).toBe(false);
+
+      // Refused: nothing, and never the requester's own vault.
+      mock.vault.mockResolvedValue(null);
+      mock.lookup.mockClear();
+      expect((await checkDeviceCredential(ctx(), { key: 'fixture' })).success).toBe(false);
+      expect(mock.lookup).not.toHaveBeenCalled();
+    });
+
+    it('approves only the pinned credential and counts the use', async () => {
+      const approvals = async () => {
+        const [row] = await db
+          .select({ metadata: agentOperations.metadata })
+          .from(agentOperations)
+          .where(eq(agentOperations.id, input.operationId));
+        return (row.metadata as { managedCredentialApprovals?: unknown[] })
+          .managedCredentialApprovals;
+      };
+
+      mock.vault.mockResolvedValue(null);
+      expect((await authorizeDeviceCredential(ctx(), approved)).success).toBe(false);
+      expect(mock.lookup).not.toHaveBeenCalled();
+
+      // The vault holds another credential under the key than the pinned one.
+      mock.vault.mockResolvedValue({ ...pinned, credentialId: 13 });
+      expect((await authorizeDeviceCredential(ctx(), approved)).success).toBe(false);
+      expect(await approvals()).toEqual([]);
+
+      mock.vault.mockResolvedValue(pinned);
+      expect((await authorizeDeviceCredential(ctx(), approved)).success).toBe(true);
+      askedWith(true);
+      expect(mock.lookup).toHaveBeenLastCalledWith(
+        owner,
+        workspaceId,
+        'fixture',
+        expect.objectContaining({ includePrivate: true }),
+      );
+      expect(await approvals()).toEqual([approved]);
+    });
+
+    it('redeems each command from the named vault and stops once it is refused', async () => {
+      await record({ ...metadata, managedCredentialApprovals: [approved] });
+      mock.vault.mockResolvedValue(pinned);
+      const token = await deviceToken();
+      const ticket = await issueManagedCredentialCommand(input);
+      expect((await post(token, { ticket })).status).toBe(200);
+      askedWith(false);
+      expect(mock.env).toHaveBeenCalledExactlyOnceWith({
+        credentialId: 12,
+        includePrivate: true,
+        key: 'fixture',
+        userId: owner,
+        workspaceId,
+      });
+
+      // Refused mid-run.
+      mock.vault.mockResolvedValue(null);
+      expect(
+        (await post(token, { ticket: await issueManagedCredentialCommand(input) })).status,
+      ).toBe(403);
+      // Pinned credential no longer the one approved for this run.
+      mock.vault.mockResolvedValue({ ...pinned, credentialId: 13 });
+      expect(
+        (await post(token, { ticket: await issueManagedCredentialCommand(input) })).status,
+      ).toBe(403);
+      expect(mock.env).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives an external run the named vault's credential only while it resolves", async () => {
+      const run = { deviceId, operationId: input.operationId, runWorkspaceId: workspaceId, userId };
+      const redeem = async () =>
+        post(
+          await deviceToken(),
+          { ticket: await issueRunCredentialTicket(db, { ...run, workspaceId }) },
+          'run-credentials',
+        );
+
+      mock.vault.mockResolvedValue(pinned);
+      const response = await redeem();
+      expect(await response.json()).toEqual({ env: fixtureEnv });
+      askedWith(true);
+      expect(mock.lookup).toHaveBeenLastCalledWith(owner, workspaceId, 'fixture', {
+        includePrivate: true,
+      });
+      expect(mock.env).toHaveBeenLastCalledWith({
+        credentialId: 12,
+        includePrivate: true,
+        key: 'fixture',
+        userId: owner,
+        workspaceId,
+      });
+
+      mock.lookup.mockResolvedValueOnce({ id: 13, key: 'fixture', type: 'kv-env' });
+      expect((await redeem()).status).toBe(403);
+      mock.vault.mockResolvedValue(null);
+      expect((await redeem()).status).toBe(403);
+      expect(mock.env).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps an external run to the vault's shared credentials when it does not opt into private ones", async () => {
+      const run = { deviceId, operationId: input.operationId, runWorkspaceId: workspaceId, userId };
+      mock.vault.mockResolvedValue({ userId: owner });
+      const response = await post(
+        await deviceToken(),
+        { ticket: await issueRunCredentialTicket(db, { ...run, workspaceId }) },
+        'run-credentials',
+      );
+      expect(await response.json()).toEqual({ env: fixtureEnv });
+      expect(mock.lookup).toHaveBeenLastCalledWith(owner, workspaceId, 'fixture', {});
+      expect(mock.env).toHaveBeenLastCalledWith({
+        credentialId: 12,
+        key: 'fixture',
+        userId: owner,
+        workspaceId,
+      });
+    });
   });
 });

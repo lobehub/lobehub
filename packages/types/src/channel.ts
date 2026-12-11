@@ -12,7 +12,6 @@ import type {
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
-import type { ChannelReplyError } from './channelReplyError';
 import type { ChannelMessageVoice } from './channelVoice';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import type { UIChatMessage } from './message/ui/chat';
@@ -161,12 +160,25 @@ export type ChannelMemberGrantMetadata = Record<string, unknown>;
 /** Free-form Thread state that does not need its own column. */
 export type ChannelThreadMetadata = Record<string, unknown>;
 
+/**
+ * The card an Agent's message carries in its reply slot after the reply failed. Its full shape
+ * (failure kinds, actions, the classified error) belongs to the deployment that writes it, so it
+ * can grow without a release of these types; they name only what every reader keys on.
+ */
+export interface ChannelReplyErrorRef {
+  /** The failed job; its retry and resume take this id. */
+  jobId: string;
+  /** One sentence explaining what happened. */
+  summary: string;
+}
+
 /** Free-form public message state that does not need its own column. */
 export type ChannelMessageMetadata = Record<string, unknown> & {
-  /** Present while an Agent's reply slot shows why its reply failed; see {@link ChannelReplyError}. */
-  replyError?: ChannelReplyError;
+  /** Present while an Agent's reply slot shows why its reply failed. */
+  replyError?: ChannelReplyErrorRef;
 };
 
+/** @deprecated The card's full shape lives with the deployment that writes it; it leaves here next. */
 export * from './channelReplyError';
 
 /**
@@ -222,6 +234,13 @@ export interface ChannelPublicMessageReceipt extends ChannelMessageReceipt {
  */
 export interface ChannelMessagePostedFor {
   name: string;
+  /**
+   * The conversation they asked in, whatever its visibility, so the Agent woken by a reply to the
+   * post passes it on there instead of to their direct conversation. Read only by the Agent; never
+   * sent to people's clients. Absent when they asked in their direct conversation with the Agent,
+   * which `userId` already reaches.
+   */
+  origin?: { channelId: string; threadId: string | null };
   /** Where they asked; set only when that Channel is public, so its readers can open it. */
   source?: { channelId: string; title: string; url: string };
   userId: string;
@@ -359,7 +378,7 @@ export interface ChannelContextMessage {
   fileIds?: string[];
   id: string;
   /** Set on an Agent's post made at someone's request (`metadata.postedFor`). */
-  postedFor?: Pick<ChannelMessagePostedFor, 'name' | 'userId'>;
+  postedFor?: Pick<ChannelMessagePostedFor, 'name' | 'origin' | 'userId'>;
   /** Set on a request that brings another Channel's reply back to the relaying Agent. */
   receipt?: ChannelMessageReceipt;
   replyToId?: string | null;
@@ -714,6 +733,12 @@ export interface ChannelListItem {
   /** The project the channel is grouped under; null for a standalone channel. */
   projectId: string | null;
   /**
+   * The caller's own private name for the conversation, which clients show in place of
+   * `displayTitle`; null when they set none. Set by the Channel list and detail for a member.
+   * Personal: other members never see it.
+   */
+  remark?: string | null;
+  /**
    * Main-conversation replies still pending (queued, running, or stopping), so a list row can
    * show them without loading the conversation; set by the Channel list.
    */
@@ -796,7 +821,7 @@ export interface ChannelPublicMessage {
   receipt?: ChannelPublicMessageReceipt | null;
   recipientMemberIds: string[];
   /** Set while this Agent message is the card of a failed reply; null otherwise. */
-  replyError?: ChannelReplyError | null;
+  replyError?: ChannelReplyErrorRef | null;
   /** Bounded public quote, including when its original is outside the loaded page. */
   replyTo?: Pick<
     ChannelPublicMessage,
@@ -980,4 +1005,48 @@ export interface ShareVisitorTopicDetail {
 export interface ShareVisitorTopicGroup {
   topics: ShareVisitorTopic[];
   visitor: ShareVisitorIdentity;
+}
+
+/** One attachment of a favorited message as it was when saved. The file itself may be gone since. */
+export interface ChannelMessageFavoriteAttachment {
+  fileType: string;
+  /** Picture height in pixels as uploaded; null when unknown. */
+  height: number | null;
+  id: string;
+  name: string;
+  size: number;
+  thumbhash: string | null;
+  width: number | null;
+}
+
+/**
+ * What a favorited Channel message looked like when it was saved
+ * (`channel_message_favorites.snapshot`): enough to render it without reading the Channel, which
+ * the person may have left and which, like the message, may be deleted since.
+ */
+export interface ChannelMessageFavoriteSnapshot {
+  attachments: ChannelMessageFavoriteAttachment[];
+  /** The author as the Channel named them then (its nickname chain), with their avatar. */
+  author: {
+    avatar: string | null;
+    id: string | null;
+    name: string | null;
+    type: 'agent' | 'user';
+  };
+  /**
+   * The Channel then. A direct conversation's `title` is whatever its opener stored, so name one
+   * by `agentId` (with an Agent) or `peerUserId` (the other person, relative to whoever saved it).
+   */
+  channel: { agentId: string | null; id: string; peerUserId: string | null; title: string };
+  content: string;
+  /** When the message was sent, ISO 8601. */
+  createdAt: string;
+  kind: ChannelMessageKind;
+  /**
+   * The message's metadata (cards, surfaces, voice, ...) as `channel.detail` returned it to
+   * readers then; read it the way that message's `metadata` is read.
+   */
+  metadata: Record<string, unknown>;
+  sequence: number;
+  threadId: string | null;
 }

@@ -58,6 +58,31 @@ const buildService = () => {
 const asJson = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 describe('FileUploadService response payloads', () => {
+  it('keeps parsed page content out of the success log', async () => {
+    const content = 'synthetic-private-page-text';
+    const service = buildService();
+    service.findFileByIdWithPermission.mockResolvedValue({
+      ...fileRow,
+      fileType: 'application/pdf',
+    });
+    service.documentService = {
+      parseFile: vi.fn().mockResolvedValue({ content, pages: [{ content }] }),
+    };
+    service.log = vi.fn();
+
+    await expect(service.parseFile('file-1', { skipExist: true })).resolves.toMatchObject({
+      content,
+      metadata: { pages: 1 },
+      parseStatus: 'completed',
+    });
+    expect(JSON.stringify(service.log.mock.calls)).not.toContain(content);
+    expect(service.log).toHaveBeenCalledWith(
+      'info',
+      'File parsed successfully',
+      expect.objectContaining({ pageCount: 1 }),
+    );
+  });
+
   // Regression: DELETE /files/:id answered with no `data` at all.
   it('reports the deleted file id', async () => {
     const service = buildService();

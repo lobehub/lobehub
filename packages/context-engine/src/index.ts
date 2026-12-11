@@ -75,7 +75,13 @@ export {
   renderPlaceholderTemplate,
   ToolCallProcessor,
   ToolMessageReorder,
+  withholdRevokedDocumentReads,
 } from './processors';
+export {
+  collectCompressionResources,
+  COMPRESSION_RESOURCE_LIMITS,
+  formatCompressionResources,
+} from './utils/compressionResources';
 export {
   contextReplayFileIds,
   contextReplayMessageIds,

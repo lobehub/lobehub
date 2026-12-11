@@ -56,7 +56,7 @@ export const SetTaskVerifyRender = memo<
   // requirement rendered as markdown.
   const statusBadge = showStatus ? (
     <span {...stylex.props(enabled ? styles.onBadge : styles.offBadge)}>
-      <Icon icon={enabled ? Check : X} size={13} />
+      <Icon icon={enabled ? Check : X} />
       {t(enabled ? 'builtins.lobe-task.verify.on' : 'builtins.lobe-task.verify.off')}
     </span>
   ) : undefined;

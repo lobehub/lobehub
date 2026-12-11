@@ -224,4 +224,10 @@ describe('HETERO_ARTBOARD_RULES', () => {
     expect(HETERO_ARTBOARD_RULES).toContain('lh artboard files write');
     expect(HETERO_ARTBOARD_RULES).toContain('LOBEHUB_CLI');
   });
+
+  it("asks for the artboard's link in the reply so the app can open it", () => {
+    expect(HETERO_ARTBOARD_RULES).toContain("put the artboard's link");
+    expect(HETERO_ARTBOARD_RULES).toContain('as the bare URL');
+    expect(HETERO_ARTBOARD_RULES).not.toContain('name the artboard and say');
+  });
 });

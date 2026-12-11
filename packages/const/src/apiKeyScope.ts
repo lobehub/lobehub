@@ -320,6 +320,8 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   agentShare: 'blocked',
   agentSignal: rw('agent:read', 'agent:write'),
   agentSkills: rw('agent:read', 'agent:write'),
+  // An agent's own skills (registry), as the skills tool's browser path reads and writes them.
+  agentSkillRegistry: rw('agent:read', 'agent:write'),
   agentSteerQueue: rw('agent:read', 'agent:write'),
   // a trace snapshot is the whole inside of a run — system role, injected user
   // memory, tool results — and `getSnapshotUrl` hands back a presigned URL that
@@ -632,6 +634,7 @@ export const TRPC_PROCEDURE_SCOPE_GRANTS: Record<string, ApiKeyScope> = {
   // the caller's own custom emojis, for `lh emoji`; `emoji:write` is internal,
   // so restricted keys stay blocked
   'channel.emoji.create': 'emoji:write',
+  'channel.emoji.createBatch': 'emoji:write',
   'channel.emoji.createPack': 'emoji:write',
   'channel.emoji.favorites': 'emoji:write',
   'channel.emoji.packs': 'emoji:write',

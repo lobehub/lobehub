@@ -66,13 +66,6 @@ describe('OnboardingService', () => {
     getUserState: ReturnType<typeof vi.fn>;
     updateUser: ReturnType<typeof vi.fn>;
   };
-  let transactionUpdateCalls: Array<{
-    returning: ReturnType<typeof vi.fn>;
-    set: ReturnType<typeof vi.fn>;
-    table: unknown;
-    where: ReturnType<typeof vi.fn>;
-  }>;
-  let transactionTopicUpdateRows: unknown[];
 
   beforeEach(() => {
     persistedUserState = {
@@ -84,25 +77,9 @@ describe('OnboardingService', () => {
       settings: { general: {} },
     };
     persistedTopics = {};
-    transactionUpdateCalls = [];
-    transactionTopicUpdateRows = [{ id: 'topic-1' }];
 
     mockDb = {
-      transaction: vi.fn(async (callback) =>
-        callback({
-          update: vi.fn(function (table) {
-            const returning = vi.fn(async () => transactionTopicUpdateRows);
-            const where = vi.fn(() => ({ returning }));
-            const set = vi.fn(function () {
-              return { where };
-            });
-
-            transactionUpdateCalls.push({ returning, set, table, where });
-
-            return { set };
-          }),
-        }),
-      ),
+      transaction: vi.fn(),
     };
 
     mockUserModel = {
@@ -309,7 +286,11 @@ describe('OnboardingService', () => {
         topicId: 'topic-1',
       });
       expect(mockTopicModel.create).toHaveBeenCalledWith(
-        expect.objectContaining({ agentId: 'builtin-agent-1', title: 'Onboarding' }),
+        expect.objectContaining({
+          agentId: 'builtin-agent-1',
+          title: 'Onboarding',
+          trigger: 'onboarding',
+        }),
       );
       expect(persistedTopics['topic-1']?.metadata?.onboardingSession).toEqual({
         lastActiveAt: '2026-04-17T08:00:00.000Z',
@@ -399,7 +380,7 @@ describe('OnboardingService', () => {
     });
   });
 
-  it('transfers the onboarding topic to the inbox agent when finishing', async () => {
+  it('keeps the metadata onboarding topic on web-onboarding instead of polluting inbox when finishing', async () => {
     persistedUserState.agentOnboarding = {
       activeTopicId: 'topic-1',
       version: CURRENT_ONBOARDING_VERSION,
@@ -422,8 +403,8 @@ describe('OnboardingService', () => {
     expect(result.success).toBe(true);
     expect(result.agentId).toBe('inbox-agent-1');
     expect(result.topicId).toBe('topic-1');
-    expect(mockDb.transaction).toHaveBeenCalledTimes(1);
-    expect(transactionUpdateCalls).toHaveLength(3);
+    expect(mockDb.transaction).not.toHaveBeenCalled();
+    expect(persistedTopics['topic-1']?.agentId).toBe('web-onboarding-agent');
     expect(persistedTopics['topic-1']?.metadata?.onboardingSession).toEqual({
       finishedAt: result.finishedAt,
       lastActiveAt: result.finishedAt,
@@ -434,35 +415,13 @@ describe('OnboardingService', () => {
     expect(persistedUserState.onboarding.finishedAt).toBe(result.finishedAt);
   });
 
-  it('does not re-parent children when the topic is trashed after the pre-read', async () => {
-    persistedUserState.agentOnboarding = {
-      activeTopicId: 'topic-1',
-      version: CURRENT_ONBOARDING_VERSION,
-    };
-    persistedTopics['topic-1'] = {
-      agentId: 'web-onboarding-agent',
-      id: 'topic-1',
-      metadata: {},
-    };
-    // Simulate the live-row guarded topic update losing a race with trashing.
-    transactionTopicUpdateRows = [];
-
-    const service = new OnboardingService(mockDb as any, userId);
-    const result = await service.finishOnboarding();
-
-    expect(result.success).toBe(true);
-    expect(mockDb.transaction).toHaveBeenCalledTimes(1);
-    expect(transactionUpdateCalls).toHaveLength(1);
-    expect(transactionUpdateCalls[0].returning).toHaveBeenCalledWith({ id: expect.anything() });
-  });
-
   it('is idempotent when finishOnboarding is called after completion', async () => {
     persistedUserState.agentOnboarding = {
       activeTopicId: 'topic-1',
       finishedAt: '2026-03-24T00:00:00.000Z',
       version: CURRENT_ONBOARDING_VERSION,
     };
-    persistedTopics['topic-1'] = { agentId: 'inbox-agent-1', id: 'topic-1', metadata: {} };
+    persistedTopics['topic-1'] = { agentId: 'web-onboarding-agent', id: 'topic-1', metadata: {} };
 
     const service = new OnboardingService(mockDb as any, userId);
     const result = await service.finishOnboarding();
@@ -474,12 +433,14 @@ describe('OnboardingService', () => {
       success: true,
       topicId: 'topic-1',
     });
+    expect(mockDb.transaction).not.toHaveBeenCalled();
+    expect(persistedTopics['topic-1']?.agentId).toBe('web-onboarding-agent');
   });
 
-  it('does not transfer a visitor topic pointed at by activeTopicId', async () => {
+  it('does not touch a visitor topic pointed at by activeTopicId', async () => {
     // Regression: if `activeTopicId` ever points at a share-visitor topic
     // (creator's userId but non-null senderId), finishing onboarding must NOT
-    // re-parent it into the creator's inbox.
+    // modify its metadata or re-parent it.
     const visitorTopicId = 'visitor-topic';
     persistedUserState.agentOnboarding = {
       activeTopicId: visitorTopicId,
@@ -496,10 +457,9 @@ describe('OnboardingService', () => {
     const result = await service.finishOnboarding();
 
     expect(result.success).toBe(true);
-    // The transfer transaction must not have fired for the visitor topic.
     expect(mockDb.transaction).not.toHaveBeenCalled();
-    expect(transactionUpdateCalls).toHaveLength(0);
-    // Topic is untouched — agentId still the visitor-facing shared agent.
+    expect(mockTopicModel.updateMetadata).not.toHaveBeenCalled();
     expect(persistedTopics[visitorTopicId]?.agentId).toBe('shared-agent-1');
+    expect(persistedTopics[visitorTopicId]?.metadata).toEqual({});
   });
 });

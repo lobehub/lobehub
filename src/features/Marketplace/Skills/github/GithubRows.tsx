@@ -98,7 +98,7 @@ export const GithubRepoRow = memo<{ hit: GithubRepoHit; onOpen: () => void }>(({
     title={hit.fullName}
     action={
       <Text fontSize={12} type={'secondary'}>
-        <Icon icon={StarIcon} size={12} /> {hit.stars.toLocaleString()}
+        <Icon icon={StarIcon} /> {hit.stars.toLocaleString()}
       </Text>
     }
     subtitle={

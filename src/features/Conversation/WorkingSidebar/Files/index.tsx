@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next';
 import { useInRouterContext } from 'react-router';
 
 import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
+import { ICON_SIZE } from '@/const/iconSize';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import type { ExplorerTreeNode } from '@/features/ExplorerTree';
 import { ExplorerTree, getExplorerTreeStyleVars } from '@/features/ExplorerTree';
@@ -204,7 +205,7 @@ const FilesSearchBar = memo<FilesSearchBarProps>(({ onClose, onDebouncedChange }
   return (
     <Input
       placeholder={t('workingPanel.files.searchPlaceholder')}
-      prefix={<Icon icon={SearchIcon} size={13} />}
+      prefix={<Icon icon={SearchIcon} size={ICON_SIZE.xs} />}
       ref={inputRef}
       size={'small'}
       style={{ width: '100%' }}
@@ -240,7 +241,7 @@ const SandboxExpiredCloudAction = () => {
 
   return (
     <Button
-      icon={<Icon icon={CloudIcon} size={14} />}
+      icon={<Icon icon={CloudIcon} />}
       variant={'primary'}
       onClick={() =>
         navigate(
@@ -511,13 +512,13 @@ const Files = memo<FilesProps>(
         ...(actions.startCreateFromHeader
           ? [
               {
-                icon: <FilePlusIcon size={14} />,
+                icon: <FilePlusIcon size="1em" />,
                 key: 'new-file',
                 label: t('workingPanel.files.actions.newFile'),
                 onClick: () => actions.startCreateFromHeader?.('file'),
               },
               {
-                icon: <FolderPlusIcon size={14} />,
+                icon: <FolderPlusIcon size="1em" />,
                 key: 'new-folder',
                 label: t('workingPanel.files.actions.newFolder'),
                 onClick: () => actions.startCreateFromHeader?.('folder'),
@@ -527,7 +528,7 @@ const Files = memo<FilesProps>(
           : []),
         {
           disabled: actions.refreshing,
-          icon: <RotateCwIcon size={14} />,
+          icon: <RotateCwIcon size="1em" />,
           key: 'refresh',
           label: t('workingPanel.files.actions.refresh'),
           onClick: () => void actions.refresh(),

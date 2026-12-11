@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
 import { ArticleSkeleton } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import { goalStatusKey } from '@/features/AgentGoals/goalPresentation';
 import type { EntityPreview } from '@/store/entityPreview';
 import { densityVars } from '@/styles/densityVars';
@@ -163,7 +164,8 @@ export const formatPreviewMeta = (
 
 interface InternalEntityPreviewProps extends PropsWithChildren {
   fallbackTitle: string;
-  reference: Exclude<InternalLinkReference, { type: 'route' }>;
+  // Artboard links have no preview service yet: they render as a plain link.
+  reference: Exclude<InternalLinkReference, { type: 'artboard' | 'route' }>;
 }
 
 export const InternalEntityPreview = memo<InternalEntityPreviewProps>(
@@ -217,7 +219,7 @@ export const InternalEntityPreview = memo<InternalEntityPreviewProps>(
             />
           ) : (
             <span className={styles.icon}>
-              <Icon icon={icon} size={19} />
+              <Icon icon={icon} size={ICON_SIZE.lg} />
             </span>
           )}
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>

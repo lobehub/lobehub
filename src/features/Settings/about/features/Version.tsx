@@ -11,6 +11,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { CHANGELOG_URL, DOWNLOAD_URL, MANUAL_UPGRADE_URL, OFFICIAL_SITE } from '@/const/url';
 import { CURRENT_VERSION } from '@/const/version';
 import { applyCoreUpdate } from '@/features/Electron/updater/applyCoreUpdate';
@@ -243,7 +244,7 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
             justify={'center'}
             width={64}
           >
-            <ProductLogo size={52} />
+            <ProductLogo size={ICON_DISPLAY_SIZE.lg} />
           </Block>
         </a>
         <Flexbox align={'flex-start'} gap={6}>

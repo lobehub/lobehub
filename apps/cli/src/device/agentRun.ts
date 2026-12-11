@@ -58,6 +58,8 @@ export interface SpawnHeteroAgentRunParams {
   /** Credentials the run's requester allowed; in the child's env only, and masked in its output. */
   credentials?: Record<string, string>;
   cwd?: string;
+  /** See `AgentRunRequestMessage.denyToolPermissions`. */
+  denyToolPermissions?: boolean;
   /** Image attachments (signed URLs) appended as image content blocks. */
   imageList?: HeteroExecImageRef[];
   jwt: string;
@@ -135,8 +137,7 @@ export function spawnHeteroAgentRun(
         logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${credential.reason}`);
         return { reason: credential.reason, status: 'rejected' as const };
       }
-      const source =
-        params.runCredential && params.agentType === 'claude-code' ? 'run' : 'installed';
+      const source = params.runCredential?.provider === params.agentType ? 'run' : 'installed';
       logger?.info?.(
         `hetero exec uses the ${source} ${params.agentType} credential (op=${params.operationId})`,
       );
@@ -231,6 +232,7 @@ function startHeteroAgentRun(
   // coerceJsonPrompt.
   const stdinPayload = buildHeteroExecStdinPayload({
     collaborationMode: params.collaborationMode,
+    denyToolPermissions: params.denyToolPermissions,
     imageList,
     isNewSession: !resumeSessionId,
     permissionMode: params.permissionMode,

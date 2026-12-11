@@ -5,6 +5,7 @@ import { act, render, screen } from '@testing-library/react';
 import { type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as workspaceHooks from '@/business/client/hooks/useActiveWorkspaceId';
 import { agentService } from '@/services/agent';
 
 import {
@@ -149,6 +150,14 @@ describe('getOtherCreatorWarning', () => {
 });
 
 describe('confirmRemoveAgent', () => {
+  // React only replays a suspended tree inside an awaited act scope.
+  const renderDialog = async () => {
+    await act(async () => {
+      render((createModalMock.mock.calls[0][0] as { content: ReactElement }).content);
+    });
+  };
+  const deleteButton = () => screen.getByRole('button', { name: 'delete' });
+
   beforeEach(() => {
     createModalMock.mockReset();
   });
@@ -157,100 +166,130 @@ describe('confirmRemoveAgent', () => {
     vi.restoreAllMocks();
   });
 
-  it('opens the dialog right away, before the impact lookup lands', () => {
-    vi.spyOn(agentService, 'getAgentDeleteImpact').mockReturnValue(new Promise<Impact>(() => {}));
-
-    confirmRemoveAgent({ agentId: 'agent-1', onConfirm: vi.fn() });
-
-    expect(createModalMock).toHaveBeenCalledTimes(1);
-    expect(createModalMock.mock.calls[0][0]).toMatchObject({ title: 'delete', width: 420 });
-    expect(agentService.getAgentDeleteImpact).toHaveBeenCalledWith('agent-1');
-  });
-
-  it('still opens the dialog when the impact lookup throws synchronously', async () => {
-    vi.spyOn(agentService, 'getAgentDeleteImpact').mockImplementation(() => {
-      throw new TypeError('not a function');
-    });
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    expect(() => confirmRemoveAgent({ agentId: 'agent-1', onConfirm: vi.fn() })).not.toThrow();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(createModalMock).toHaveBeenCalledTimes(1);
-    expect(consoleError).toHaveBeenCalled();
-  });
-
-  it('does not reject when the impact lookup fails', async () => {
-    vi.spyOn(agentService, 'getAgentDeleteImpact').mockRejectedValue(new Error('network'));
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    confirmRemoveAgent({ agentId: 'agent-1', onConfirm: vi.fn() });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(createModalMock).toHaveBeenCalledTimes(1);
-    expect(consoleError).toHaveBeenCalled();
-  });
-
-  describe('dialog content', () => {
-    // React only replays a suspended tree inside an awaited act scope.
-    const renderDialog = async () => {
-      await act(async () => {
-        render((createModalMock.mock.calls[0][0] as { content: ReactElement }).content);
-      });
-    };
-    const deleteButton = () => screen.getByRole('button', { name: 'delete' });
-
-    afterEach(() => {
-      vi.useRealTimers();
+  describe('in personal scope', () => {
+    beforeEach(() => {
+      vi.spyOn(workspaceHooks, 'getActiveWorkspaceId').mockReturnValue(null);
     });
 
-    it('replaces the placeholder with the impact copy once the lookup resolves', async () => {
-      let resolveImpact!: (impact: Impact) => void;
-      vi.spyOn(agentService, 'getAgentDeleteImpact').mockReturnValue(
-        new Promise<Impact>((resolve) => {
-          resolveImpact = resolve;
-        }),
-      );
-
-      confirmRemoveAgent({ agentId: 'agent-1', onConfirm: vi.fn() });
-      await renderDialog();
-
-      expect(deleteButton()).toBeDisabled();
-
-      await act(async () => {
-        resolveImpact({ ...own, foreignTopicCount: 2, hasForeignContent: true });
-      });
-
-      expect(
-        screen.getByText('confirmRemoveSessionItemAlertWithOthersCount:2'),
-      ).toBeInTheDocument();
-      expect(deleteButton()).toBeEnabled();
-    });
-
-    it('falls back to the impact-unknown copy and allows Delete when the lookup hangs', async () => {
-      vi.useFakeTimers();
-      vi.spyOn(agentService, 'getAgentDeleteImpact').mockReturnValue(new Promise<Impact>(() => {}));
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('opens with the plain copy immediately without querying delete impact', async () => {
+      const impactSpy = vi.spyOn(agentService, 'getAgentDeleteImpact');
       const onConfirm = vi.fn();
 
       confirmRemoveAgent({ agentId: 'agent-1', onConfirm });
+
+      expect(createModalMock).toHaveBeenCalledTimes(1);
+      expect(createModalMock.mock.calls[0][0]).toMatchObject({ title: 'delete', width: 420 });
+      expect(impactSpy).not.toHaveBeenCalled();
+
       await renderDialog();
-      expect(deleteButton()).toBeDisabled();
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(AGENT_DELETE_IMPACT_TIMEOUT_MS);
-      });
-
-      expect(screen.getByText('confirmRemoveSessionItemAlertImpactUnknown')).toBeInTheDocument();
+      expect(screen.getByText('confirmRemoveSessionItemAlert')).toBeInTheDocument();
       expect(deleteButton()).toBeEnabled();
 
       await act(async () => {
         deleteButton().click();
       });
-      // An unknown impact acknowledges nothing, so the server guard still decides.
       expect(onConfirm).toHaveBeenCalledWith({
         acknowledgeForeignContent: false,
         acknowledgeOtherCreator: false,
+      });
+    });
+  });
+
+  describe('in a workspace', () => {
+    beforeEach(() => {
+      vi.spyOn(workspaceHooks, 'getActiveWorkspaceId').mockReturnValue('ws-1');
+    });
+
+    it('opens the dialog right away, before the impact lookup lands', () => {
+      vi.spyOn(agentService, 'getAgentDeleteImpact').mockReturnValue(new Promise<Impact>(() => {}));
+
+      confirmRemoveAgent({ agentId: 'agent-1', onConfirm: vi.fn() });
+
+      expect(createModalMock).toHaveBeenCalledTimes(1);
+      expect(createModalMock.mock.calls[0][0]).toMatchObject({ title: 'delete', width: 420 });
+      expect(agentService.getAgentDeleteImpact).toHaveBeenCalledWith('agent-1');
+    });
+
+    it('still opens the dialog when the impact lookup throws synchronously', async () => {
+      vi.spyOn(agentService, 'getAgentDeleteImpact').mockImplementation(() => {
+        throw new TypeError('not a function');
+      });
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      expect(() => confirmRemoveAgent({ agentId: 'agent-1', onConfirm: vi.fn() })).not.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(createModalMock).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalled();
+    });
+
+    it('does not reject when the impact lookup fails', async () => {
+      vi.spyOn(agentService, 'getAgentDeleteImpact').mockRejectedValue(new Error('network'));
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      confirmRemoveAgent({ agentId: 'agent-1', onConfirm: vi.fn() });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(createModalMock).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalled();
+    });
+
+    describe('dialog content', () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('replaces the placeholder with the impact copy once the lookup resolves', async () => {
+        let resolveImpact!: (impact: Impact) => void;
+        vi.spyOn(agentService, 'getAgentDeleteImpact').mockReturnValue(
+          new Promise<Impact>((resolve) => {
+            resolveImpact = resolve;
+          }),
+        );
+
+        confirmRemoveAgent({ agentId: 'agent-1', onConfirm: vi.fn() });
+        await renderDialog();
+
+        expect(deleteButton()).toBeDisabled();
+
+        await act(async () => {
+          resolveImpact({ ...own, foreignTopicCount: 2, hasForeignContent: true });
+        });
+
+        expect(
+          screen.getByText('confirmRemoveSessionItemAlertWithOthersCount:2'),
+        ).toBeInTheDocument();
+        expect(deleteButton()).toBeEnabled();
+      });
+
+      it('falls back to the impact-unknown copy and allows Delete when the lookup hangs', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(agentService, 'getAgentDeleteImpact').mockReturnValue(
+          new Promise<Impact>(() => {}),
+        );
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const onConfirm = vi.fn();
+
+        confirmRemoveAgent({ agentId: 'agent-1', onConfirm });
+        await renderDialog();
+        expect(deleteButton()).toBeDisabled();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(AGENT_DELETE_IMPACT_TIMEOUT_MS);
+        });
+
+        expect(screen.getByText('confirmRemoveSessionItemAlertImpactUnknown')).toBeInTheDocument();
+        expect(deleteButton()).toBeEnabled();
+
+        await act(async () => {
+          deleteButton().click();
+        });
+        // An unknown impact acknowledges nothing, so the server guard still decides.
+        expect(onConfirm).toHaveBeenCalledWith({
+          acknowledgeForeignContent: false,
+          acknowledgeOtherCreator: false,
+        });
       });
     });
   });

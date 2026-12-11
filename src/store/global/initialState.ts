@@ -103,6 +103,7 @@ export enum SettingsTabs {
   Labels = 'labels',
   Labs = 'labs',
   LLM = 'llm',
+  Mcp = 'mcp',
   Memory = 'memory',
   Notification = 'notification',
   OAuthApps = 'oauth-apps',
@@ -317,6 +318,12 @@ export interface SystemStatus {
    * `updateSystemStatus` replaces scalars cleanly instead of index-merging arrays.
    */
   expandAgentSidebarSectionsByAgent?: Record<string, Record<string, boolean>>;
+  /**
+   * Channel groups expanded in the agent sidebar topic list, keyed by channel id. Missing means
+   * collapsed: these are other members' runs, so they stay out of the way until opened.
+   * Booleans rather than a key array so the `merge` in `updateSystemStatus` can turn one off.
+   */
+  expandedChannelRunTopicGroups?: Record<string, boolean>;
   expandInputActionbar?: boolean;
   /**
    * Per-project expanded state of the project sidebar's sections (Channels / Topics), keyed by
@@ -410,6 +417,11 @@ export interface SystemStatus {
    * — see MODEL_DETAIL_PANEL_EXPANDABLE_KEYS.
    */
   modelDetailPanelCollapsedKeys?: ModelDetailPanelExpandedKey[];
+  /**
+   * Rail tab the user last picked in the ModelSwitchPanel, a provider id or its Favorites tab;
+   * the panel opens on it while the tab still lists models.
+   */
+  modelSwitchPanelTab?: string;
   /**
    * ModelSwitchPanel width
    */

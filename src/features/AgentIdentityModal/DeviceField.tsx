@@ -9,6 +9,7 @@ import type { KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { BusinessCreateAgentCloudHost } from '@/business/client/hooks/useBusinessCreateAgentCloudHost';
+import { ICON_SIZE } from '@/const/iconSize';
 import { ExecutionTargetIcon } from '@/features/ExecutionTargetPicker';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
@@ -122,9 +123,9 @@ const DeviceField = ({ cloudHost, onChange, value }: DeviceFieldProps) => {
       >
         <span {...stylex.props(styles.icon, isLocked && styles.iconLocked)}>
           {option === 'cloudHost' ? (
-            <Icon icon={ServerIcon} size={16} />
+            <Icon icon={ServerIcon} size={ICON_SIZE.md} />
           ) : (
-            <ExecutionTargetIcon size={16} target={option} />
+            <ExecutionTargetIcon size={ICON_SIZE.md} target={option} />
           )}
         </span>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
@@ -140,7 +141,7 @@ const DeviceField = ({ cloudHost, onChange, value }: DeviceFieldProps) => {
             {isLocked && (
               <Tag size={'small'} style={{ flex: 'none' }}>
                 <Flexbox horizontal align={'center'} gap={4}>
-                  <Icon icon={LockIcon} size={11} />
+                  <Icon icon={LockIcon} />
                   {t('settingAgent.device.cloudHost.locked')}
                 </Flexbox>
               </Tag>

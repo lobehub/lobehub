@@ -13,6 +13,7 @@ import { ImageIcon, Music, Video } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { densityVars } from '@/styles/densityVars';
 
@@ -95,19 +96,19 @@ const GenerationMediaModeSegment = memo<GenerationMediaModeSegmentProps>(
     const toolbarOptions = useMemo<SegmentedOptions<GenerationMediaMode>>(
       () => [
         {
-          icon: <Icon icon={ImageIcon} size={16} />,
+          icon: <Icon icon={ImageIcon} size={ICON_SIZE.md} />,
           label: t('tab.image'),
           title: t('tab.image'),
           value: 'image',
         },
         {
-          icon: <Icon icon={Video} size={16} />,
+          icon: <Icon icon={Video} size={ICON_SIZE.md} />,
           label: t('tab.video'),
           title: t('tab.video'),
           value: 'video',
         },
         {
-          icon: <Icon icon={Music} size={16} />,
+          icon: <Icon icon={Music} size={ICON_SIZE.md} />,
           label: t('tab.music'),
           title: t('tab.music'),
           value: 'music',

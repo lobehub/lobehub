@@ -25,6 +25,7 @@ function expected(): Array<
   [name: string, type: 'mutation' | 'query' | 'subscription', middlewares: number]
 > {
   return [
+    ['addDismissedCards', 'mutation', 11],
     ['addIslandDismissals', 'mutation', 11],
     ['confirmOnboardingUnderstanding', 'mutation', 14],
     ['createOnboardingTasks', 'mutation', 13],
@@ -42,6 +43,7 @@ function expected(): Array<
     ['resetSettings', 'mutation', 10],
     ['retryOnboardingUnderstandingSource', 'mutation', 14],
     ['reviseOnboardingUnderstanding', 'mutation', 14],
+    ['setFavoriteModel', 'mutation', 11],
     ['setHeteroPermissionModeDir', 'mutation', 11],
     ['setHeteroPlanModeDir', 'mutation', 11],
     ['setWorktreeModeDir', 'mutation', 11],

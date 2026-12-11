@@ -29,6 +29,18 @@ const userStoreStateMock = vi.hoisted(() => ({
   topicSortBy: 'updatedAt',
 }));
 
+const channelMock = vi.hoisted(() => ({ enabled: true, sources: ['chat', 'bot'] as string[] }));
+
+vi.mock('@/hooks/useChannelsEnabled', () => ({ useChannelsEnabled: () => channelMock.enabled }));
+
+vi.mock('../hooks/useAgentTopicSources', () => ({
+  useAgentTopicSources: () => ({ sources: channelMock.sources }),
+}));
+
+vi.mock('@/features/ChannelRunTopics/TopicListGroups', () => ({
+  default: ({ agentId }: { agentId: string }) => <div data-testid={`channel-groups-${agentId}`} />,
+}));
+
 vi.mock('./TopicListSkeleton', () => ({
   default: () => {
     skeletonRenderCount.value += 1;
@@ -163,6 +175,8 @@ describe('Agent topic list', () => {
     chatStoreStateMock.topicLength = 0;
     chatStoreStateMock.topics = [];
     skeletonRenderCount.value = 0;
+    channelMock.enabled = true;
+    channelMock.sources = ['chat', 'bot'];
   });
 
   // The route loader seeds the persisted page before this mounts
@@ -210,5 +224,28 @@ describe('Agent topic list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'topic.viewAll' }));
 
     expect(pushMock).toHaveBeenCalledWith('/agent/agent-1/topics');
+  });
+
+  it('appends the Channel groups to the list only while the Channel source is picked', () => {
+    const { unmount } = render(<TopicList />);
+    expect(screen.queryByTestId('channel-groups-agent-1')).toBeNull();
+    unmount();
+
+    channelMock.sources = ['chat', 'channel', 'bot'];
+    render(<TopicList />);
+
+    const groups = screen.getByTestId('channel-groups-agent-1');
+    // After the list and its "View all" entry: they are not part of the full topic list.
+    const viewAll = screen.getByRole('button', { name: 'topic.viewAll' });
+    expect(viewAll.compareDocumentPosition(groups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('hides the Channel groups where channels are off, even when the source stays picked', () => {
+    channelMock.enabled = false;
+    channelMock.sources = ['chat', 'channel'];
+
+    render(<TopicList />);
+
+    expect(screen.queryByTestId('channel-groups-agent-1')).toBeNull();
   });
 });

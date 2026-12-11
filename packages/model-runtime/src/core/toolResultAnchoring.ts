@@ -51,20 +51,8 @@ export const anchorToolsInToolResults = async (
   };
 };
 
-export interface ToolResultAnchoringOptions {
-  toolResultAnchoring?: string;
-}
-
-export const resolveToolResultAnchoring = ({
-  baseURL,
-  officialHosts,
-  override,
-}: {
-  baseURL?: string;
-  officialHosts: string[];
-  override?: string;
-}): boolean => {
-  switch (override?.trim().toLowerCase()) {
+const parseToolResultAnchoring = (value: string | undefined): boolean | undefined => {
+  switch (value?.trim().toLowerCase()) {
     case '0':
     case 'false':
     case 'off': {
@@ -76,12 +64,35 @@ export const resolveToolResultAnchoring = ({
       return true;
     }
     default: {
-      if (!baseURL) return true;
-      try {
-        return officialHosts.includes(new URL(baseURL).hostname);
-      } catch {
-        return false;
-      }
+      return undefined;
     }
+  }
+};
+
+/**
+ * The channel's explicit `toolResultAnchoring` decision, if it made one. Takes any runtime's
+ * constructor options, which carry router channel fields beside their own.
+ */
+export const readChannelToolResultAnchoring = (options: object): boolean | undefined =>
+  'toolResultAnchoring' in options && typeof options.toolResultAnchoring === 'string'
+    ? parseToolResultAnchoring(options.toolResultAnchoring)
+    : undefined;
+
+export const resolveToolResultAnchoring = ({
+  baseURL,
+  officialHosts,
+  override,
+}: {
+  baseURL?: string;
+  officialHosts: string[];
+  override?: string;
+}): boolean => {
+  const explicit = parseToolResultAnchoring(override);
+  if (explicit !== undefined) return explicit;
+  if (!baseURL) return true;
+  try {
+    return officialHosts.includes(new URL(baseURL).hostname);
+  } catch {
+    return false;
   }
 };

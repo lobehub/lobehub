@@ -54,6 +54,7 @@ import type {
   WorkspaceTokenProvider,
 } from './gatewayConnectionHandlers';
 import { discoverDeviceGateway } from './gatewayDiscovery';
+import { serveExecSessionsOf } from './gatewayExecSession';
 import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
 import { prepareToolCallReply, serializeWireError, toWireResult } from './gatewayToolCallReply';
@@ -663,21 +664,19 @@ export default class GatewayConnectionService extends ServiceModule {
       this.handleToolCallRequest(request, client);
     });
 
-    client.on('message_api_request', (request) => {
-      this.handleMessageApiRequest(request, client);
-    });
+    client.on('message_api_request', (request) => this.handleMessageApiRequest(request, client));
 
     client.on('system_info_request', (request) => {
       void this.handleSystemInfoRequest(client, request);
     });
 
-    client.on('rpc_request', (request) => {
-      this.handleRpcRequest(client, request);
-    });
+    client.on('rpc_request', (request) => this.handleRpcRequest(client, request));
 
     client.on('agent_run_request', (request) => {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
     });
+
+    serveExecSessionsOf(client);
 
     client.on('auth_expired', () => {
       if (scope) {

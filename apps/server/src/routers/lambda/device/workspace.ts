@@ -1,7 +1,10 @@
+import type { LobeChatDatabase } from '@lobechat/database';
 import { isManagedCloudDevice, workingDirConfigSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { recordDeviceOperation } from '@/business/server/deviceOperationAudit';
+import { managedDeviceProvider } from '@/business/server/managedDevice';
 import {
   requireWorkspaceRole,
   type WorkspaceRole,
@@ -12,6 +15,7 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { signWorkspaceDeviceToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { assertWorkspaceDeviceEditable, canEditWorkspaceDevice } from '../deviceWorkspaceGuard';
@@ -305,7 +309,27 @@ export const workspaceRouter = router({
       if (input.visibility === 'private') {
         await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
       }
-      await model.setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+      if (isManagedCloudDevice(row)) {
+        await ctx.serverDB.transaction(async (tx) => {
+          const db = tx as LobeChatDatabase;
+          const updated = await new DeviceModel(
+            db,
+            ctx.userId,
+            ctx.workspaceId,
+          ).setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+          if (!updated) return;
+
+          await managedDeviceProvider.onVisibilityChanged?.({
+            db,
+            deviceId: updated.deviceId,
+            userId: updated.userId,
+            visibility: input.visibility,
+            workspaceId: ctx.workspaceId,
+          });
+        });
+      } else {
+        await model.setWorkspaceDeviceVisibility(input.deviceId, input.visibility);
+      }
       return { success: true };
     }),
   /**
@@ -330,11 +354,25 @@ export const workspaceRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
-      assertWorkspaceDeviceEditable(role, ctx.userId, row.userId);
+      assertWorkspaceDeviceEditable(role, ctx.userId, row.userId, row);
       const nextWorkingDirs = workingDirs
         ? preserveWorkspaceCache(workingDirs, row.workingDirs ?? [])
         : undefined;
       await model.updateWorkspaceDevice(deviceId, { ...value, workingDirs: nextWorkingDirs });
+      if (value.friendlyName !== undefined && (value.friendlyName ?? null) !== row.friendlyName) {
+        const record = {
+          deviceId,
+          input: {
+            deviceId,
+            friendlyName: value.friendlyName ?? null,
+            previousName: row.friendlyName ?? null,
+          },
+          operation: 'device.renameWorkspaceDevice',
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        };
+        afterUnscoped(() => recordDeviceOperation(record));
+      }
       return { success: true };
     }),
   /**
@@ -352,7 +390,7 @@ export const workspaceRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
       const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
-      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId)) {
+      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
           message: 'Only the enrolling member or a workspace owner can remove this device.',
@@ -393,6 +431,14 @@ export const workspaceRouter = router({
       }
       const removed = await model.deleteWorkspaceDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
+      const record = {
+        deviceId: input.deviceId,
+        input: { deviceId: input.deviceId, name: row.friendlyName ?? row.hostname ?? null },
+        operation: 'device.removeWorkspaceDevice',
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      };
+      afterUnscoped(() => recordDeviceOperation(record));
       return { success: true };
     }),
 });

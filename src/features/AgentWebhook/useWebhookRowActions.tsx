@@ -76,7 +76,7 @@ export const useWebhookRowActions = (
     }
   };
 
-  const openDetails = () => openWebhookDetailsModal({ item, onChange, title: name });
+  const openDetails = () => openWebhookDetailsModal({ agentId, item, onChange, title: name });
 
   const edit = () => openWebhookFormModal({ agentId, item, onSaved: onChange });
 

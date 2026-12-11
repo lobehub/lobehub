@@ -5,6 +5,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import TaskLabelPicker from '@/features/TaskLabels/TaskLabelPicker';
 import { useTaskStore } from '@/store/task';
@@ -106,12 +107,19 @@ const TaskProperties = memo(() => {
           >
             {/* `running` covers both an executing agent and a stopped one whose
                 acceptance round has yet to settle; only the first is "in progress". */}
-            {acceptanceWait ? (
-              <Icon color={cssVar.colorWarning} icon={Stamp} size={16} />
-            ) : (
-              <TaskStatusTag disableDropdown size={16} status={status} taskIdentifier={taskId} />
-            )}
-            <Text weight={500}>
+            <span className={styles.propertyIcon}>
+              {acceptanceWait ? (
+                <Icon color={cssVar.colorWarning} icon={Stamp} size={ICON_SIZE.sm} />
+              ) : (
+                <TaskStatusTag
+                  disableDropdown
+                  size={ICON_SIZE.sm}
+                  status={status}
+                  taskIdentifier={taskId}
+                />
+              )}
+            </span>
+            <Text style={{ fontSize: 'inherit' }} weight={500}>
               {acceptanceWait
                 ? t('taskDetail.status.awaitingAcceptance')
                 : t(`taskDetail.${statusMeta.labelKey}` as never)}
@@ -129,8 +137,10 @@ const TaskProperties = memo(() => {
             gap={8}
             variant={'borderless'}
           >
-            <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={16} />
-            <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+            <span className={styles.propertyIcon}>
+              <Icon color={cssVar.colorTextTertiary} icon={ArchiveIcon} />
+            </span>
+            <Text style={{ color: cssVar.colorTextSecondary, fontSize: 'inherit' }} weight={500}>
               {t('taskList.archived')}
             </Text>
           </Block>
@@ -144,13 +154,23 @@ const TaskProperties = memo(() => {
             gap={8}
             variant={'borderless'}
           >
-            <TaskPriorityTag
-              disableDropdown
-              priority={priority}
-              size={16}
-              taskIdentifier={taskId}
-            />
-            <Text weight={500}>{t(`taskDetail.${priorityMeta.labelKey}` as never)}</Text>
+            <span className={styles.propertyIcon}>
+              <TaskPriorityTag
+                disableDropdown
+                priority={priority}
+                size={ICON_SIZE.sm}
+                taskIdentifier={taskId}
+              />
+            </span>
+            <Text
+              weight={priority ? 500 : undefined}
+              style={{
+                color: priority ? undefined : cssVar.colorTextTertiary,
+                fontSize: 'inherit',
+              }}
+            >
+              {t(`taskDetail.${priorityMeta.labelKey}` as never)}
+            </Text>
           </Block>
         </TaskPriorityTag>
 
@@ -172,14 +192,16 @@ const TaskProperties = memo(() => {
               {assigneeUserId ? (
                 <>
                   <AssigneeUserAvatar size={16} userId={assigneeUserId} />
-                  <Text ellipsis style={{ minWidth: 0 }} weight={500}>
+                  <Text ellipsis style={{ fontSize: 'inherit', minWidth: 0 }} weight={500}>
                     {memberMeta?.title}
                   </Text>
                 </>
               ) : (
                 <>
-                  <UnassignedAssigneeIcon kind={'human'} size={16} />
-                  <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+                  <span className={styles.propertyIcon}>
+                    <UnassignedAssigneeIcon kind={'human'} size={ICON_SIZE.sm} />
+                  </span>
+                  <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                     {t('taskDetail.assignee')}
                   </Text>
                 </>
@@ -246,8 +268,10 @@ const TaskProperties = memo(() => {
               <TaskLabelChips wrap labels={labels} max={6} />
             ) : (
               <>
-                <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={16} />
-                <Text style={{ color: cssVar.colorTextDescription }} weight={500}>
+                <span className={styles.propertyIcon}>
+                  <Icon color={cssVar.colorTextTertiary} icon={TagIcon} />
+                </span>
+                <Text style={{ color: cssVar.colorTextTertiary, fontSize: 'inherit' }}>
                   {t('taskLabel.add')}
                 </Text>
               </>
@@ -277,9 +301,10 @@ const TaskProperties = memo(() => {
             >
               <TaskProjectValue
                 emptyLabel={t('taskProject.add')}
-                iconSize={16}
+                iconSize={ICON_SIZE.md}
                 projectId={projectId}
-                weight={500}
+                textStyle={{ fontSize: 'inherit' }}
+                weight={projectId ? 500 : undefined}
               />
             </Block>
           </ProjectSelector>

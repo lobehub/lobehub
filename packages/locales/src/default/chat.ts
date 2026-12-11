@@ -5,9 +5,9 @@ export default {
   'directMention.progress.usingTool': 'Using {{name}}…',
   'directMention.progress.viewFullRecord': 'View full record',
   'heteroAgent.executionTarget.wakeNoDeviceTime':
-    'No cloud device time left. Upgrade your plan or add balance to wake this device.',
+    'No cloud machine runtime left. Upgrade your plan or add balance to wake this machine.',
   'heteroAgent.executionTarget.wakeRunningLimit':
-    'Your plan runs no more cloud devices at once. Let another device pause first.',
+    'Your plan runs no more cloud machines at once. Let another machine sleep first.',
   'sharePage.app.linkCopied': 'Link copied',
   'heteroAgent.antigravityQuota.title': 'Antigravity quota',
   'heteroAgent.antigravityQuota.tooltip': 'View Antigravity model quotas',
@@ -361,6 +361,38 @@ export default {
   'agentNotFound.descPersonal': 'It may have been deleted, or the link is wrong.',
   'agentNotFound.title': "This agent doesn't exist or you don't have access",
   'agentNotFound.viewAgents': 'View all agents',
+  'agentOwnedSkill.action.details': 'View details',
+  'agentOwnedSkill.action.more': 'More actions',
+  'agentOwnedSkill.action.preview': 'Preview',
+  'agentOwnedSkill.action.promote': 'Add to library',
+  'agentOwnedSkill.detail.backToContent': 'Back to content',
+  'agentOwnedSkill.detail.notFound':
+    'This skill no longer belongs to this agent. It may have been deleted or added to the library.',
+  'agentOwnedSkill.detail.tab.versions': 'Versions ({{count}})',
+  'agentOwnedSkill.promote.action': 'Add to library',
+  'agentOwnedSkill.promote.content':
+    '“{{name}}” moves into your skill library. This agent keeps using it, and other agents can enable it too.',
+  'agentOwnedSkill.promote.error': "Couldn't add the skill to the library. Try again.",
+  'agentOwnedSkill.promote.forbidden':
+    "Only the agent's creator or a workspace owner can add its skills to the library.",
+  'agentOwnedSkill.promote.nameTaken':
+    'The library already has a skill with this name. Rename one of them and try again.',
+  'agentOwnedSkill.promote.success': '“{{name}}” is now in your skill library',
+  'agentOwnedSkill.promote.title': 'Add “{{name}}” to the library?',
+  'agentOwnedSkill.promote.visibility.label': 'Who can see it',
+  'agentOwnedSkill.promote.visibility.private': 'Only me',
+  'agentOwnedSkill.promote.visibility.privateHint':
+    'Only you can find and enable it in the workspace library.',
+  'agentOwnedSkill.promote.visibility.public': 'Workspace members',
+  'agentOwnedSkill.promote.visibility.publicHint': 'Every workspace member can find and enable it.',
+  'agentOwnedSkill.versions.current': 'Current',
+  'agentOwnedSkill.versions.empty': 'No version history yet',
+  'agentOwnedSkill.versions.noNote': 'No note',
+  'skillScope.agent': 'This agent',
+  'skillScope.agentEmpty': 'This agent has no skills of its own yet',
+  'skillScope.agentGroupTitle': "This agent's own",
+  'skillScope.all': 'All',
+  'skillScope.other': 'Others',
   'agentSkillModal.frontmatterInvalid':
     "This skill's SKILL.md has malformed frontmatter, so its name and description come from the last saved version. Open the document to fix it.",
   'agentSkillModal.loadFailed': "Couldn't load this skill",
@@ -1058,7 +1090,7 @@ export default {
   'heteroAgent.executionTarget.unselected': 'Not selected',
   'heteroAgent.executionTarget.sandboxUnsupported':
     '{{name}} currently runs only on a local or connected device',
-  'heteroAgent.executionTarget.auto': 'Auto',
+  'heteroAgent.executionTarget.auto': 'Auto-select device',
   'heteroAgent.executionTarget.autoAgentPicks': 'Auto · Agent picks',
   'heteroAgent.executionTarget.autoDesc':
     'Use an online device automatically, picking one when several are available',
@@ -1083,7 +1115,7 @@ export default {
   'heteroAgent.executionTarget.localSandboxUnavailable': 'Not available on this device: {{reason}}',
   'heteroAgent.executionTarget.manage': 'Manage',
   'heteroAgent.executionTarget.noDevices':
-    'No other devices yet. Run `lh connect` on another computer to add one.',
+    'No other devices yet. Run lh connect on another computer to add one.',
   'heteroAgent.executionTarget.noWorkspaceDevices':
     'No workspace devices yet. Run `{{cmd}}` on a machine to enroll it for every member.',
   'heteroAgent.executionTarget.none': 'No device',
@@ -1142,18 +1174,25 @@ export default {
     'Your balance covers this run. Use your balance, then send again.',
   'input.agentRunFeeUnfunded.descSubscribe': 'Subscribe to a plan, then send again.',
   'input.agentRunFeeUnfunded.descTopUp': 'Top up, then send again.',
+  'input.agentRunFeeUnfunded.descUnfunded':
+    'Your credits can’t cover the agent run fee of {{fee}} per task.',
   'input.agentRunFeeUnfunded.free.desc':
     'Resets on {{date}}. Upgrade to {{plan}} for model usage and more agent runs.',
-  'input.agentRunFeeUnfunded.free.descNoReset': 'Upgrade to {{plan}} for more usage.',
+  'input.agentRunFeeUnfunded.free.descNoReset':
+    'You’ve used your trial credits. Upgrade to {{plan}} for more usage.',
   'input.agentRunFeeUnfunded.free.descOwnKey':
     'Resets on {{date}}. Upgrade to {{plan}} for model usage and more agent runs, or choose {{basic}} ({{price}}/month) if you only use your own API key.',
   'input.agentRunFeeUnfunded.free.descOwnKeyNoReset':
-    'Upgrade to {{plan}} for more agent runs, or choose {{basic}} ({{price}}/month) if you only use your own API key.',
-  'input.agentRunFeeUnfunded.free.title': 'You’ve used your trial credits',
+    'Besides your API key, running agents in LobeHub’s cloud carries a run fee of {{fee}} per task. {{basic}} ({{price}}/month) includes a monthly run fee allowance, and {{plan}} also includes LobeHub-hosted models.',
+  'input.agentRunFeeUnfunded.free.title': 'Upgrade to keep running agents',
   'input.agentRunFeeUnfunded.free.upgrade': 'Upgrade plan',
-  'input.agentRunFeeUnfunded.title': 'Not enough credits to pay the agent run fee',
+  'input.agentRunFeeUnfunded.ownKey.desc':
+    'Besides your API key, running agents in LobeHub’s cloud carries a run fee of {{fee}} per task, and your credits can’t cover it right now.',
+  'input.agentRunFeeUnfunded.title': 'Not enough credits for the agent run fee',
   'input.agentRunFeeUnfunded.titleSwitchToAuto':
     'Usage is used up. Switch to Auto model to continue',
+  'input.agentRunFeeUnfunded.titleTopUp': 'Top up to keep running agents',
+  'input.agentRunFeeUnfunded.titleUpgrade': 'Top up or upgrade to keep running agents',
   'input.agentSlugMoved':
     'This link now opens a different agent. Switching to it — try again once it opens. Your draft is kept.',
   'input.agentSlugUnconfirmed':
@@ -1457,7 +1496,6 @@ export default {
   'minimap.previousMessage': 'Previous message',
   'minimap.senderAssistant': 'Agent',
   'minimap.senderUser': 'You',
-  'modelSelector.model': 'Model',
   'privateAgentLink.desc':
     "This is your private agent, so other members can't open the link. Publish it to the workspace to share it.",
   'privateAgentLink.title': 'Link copied, but only you can open it',

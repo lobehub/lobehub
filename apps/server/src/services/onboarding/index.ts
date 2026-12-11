@@ -2,16 +2,12 @@ import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { CURRENT_ONBOARDING_VERSION } from '@lobechat/const';
 import { OnboardingUnderstandingRepository } from '@lobechat/database';
 import type { UserAgentOnboarding, UserOnboarding } from '@lobechat/types';
-import { MAX_ONBOARDING_STEPS } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { MAX_ONBOARDING_STEPS, RequestTrigger } from '@lobechat/types';
 
 import { AgentModel } from '@/database/models/agent';
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
-import { messages, threads, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { notShareVisitorTopic, notShareVisitorTopicRef } from '@/database/utils/shareVisitor';
-import { notTrashed } from '@/database/utils/softDelete';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AgentService } from '@/server/services/agent';
 import { UnderstandingSourceStore } from '@/server/services/understanding/sourceStore';
@@ -51,62 +47,6 @@ export class OnboardingService {
     this.cachedInboxAgentId = inboxAgent.id;
 
     return inboxAgent.id;
-  };
-
-  private transferToInbox = async (topicId: string): Promise<void> => {
-    const inboxAgentId = await this.getInboxAgentId();
-    // Use the creator-scoped lookup so an `activeTopicId` pointing at an
-    // agent-share visitor topic (which lives under the creator's userId with
-    // a non-null `senderId`) resolves to nothing and turns the transfer into
-    // a no-op. The `notShareVisitor*` predicates below keep the write guarded
-    // as defense in depth even if a caller ever bypasses the lookup.
-    const topic = await this.topicModel.findOwnTopicById(topicId);
-
-    if (!topic || topic.agentId === inboxAgentId) return;
-
-    await this.db.transaction(async (tx) => {
-      const [updatedTopic] = await tx
-        .update(topics)
-        .set({ agentId: inboxAgentId, updatedAt: topics.updatedAt })
-        .where(
-          and(
-            eq(topics.id, topicId),
-            eq(topics.userId, this.userId),
-            notTrashed(topics.isDeleted),
-            notShareVisitorTopic(),
-          ),
-        )
-        .returning({ id: topics.id });
-
-      // The topic may have been trashed after the creator-scoped pre-read.
-      // The guarded update is the transaction's serialization point: when it
-      // loses that race, do not re-parent children behind the hidden topic.
-      if (!updatedTopic) return;
-
-      await tx
-        .update(messages)
-        .set({ agentId: inboxAgentId, updatedAt: messages.updatedAt })
-        .where(
-          and(
-            eq(messages.topicId, topicId),
-            eq(messages.userId, this.userId),
-            notTrashed(messages.isDeleted),
-            notShareVisitorTopicRef(messages.topicId),
-          ),
-        );
-
-      await tx
-        .update(threads)
-        .set({ agentId: inboxAgentId, updatedAt: threads.updatedAt })
-        .where(
-          and(
-            eq(threads.topicId, topicId),
-            eq(threads.userId, this.userId),
-            notTrashed(threads.isDeleted),
-            notShareVisitorTopicRef(threads.topicId),
-          ),
-        );
-    });
   };
 
   /** Keeps only the persisted fields; anything else in the stored JSON is dropped on the next save. */
@@ -170,7 +110,7 @@ export class OnboardingService {
         },
       },
       title: 'Onboarding',
-      trigger: 'chat',
+      trigger: RequestTrigger.Onboarding,
     });
 
     return topic.id;
@@ -198,23 +138,11 @@ export class OnboardingService {
     };
   };
 
-  private safeTransferToInbox = async (topicId?: string): Promise<void> => {
-    if (!topicId) return;
-
-    try {
-      await this.transferToInbox(topicId);
-    } catch (error) {
-      console.error('[OnboardingService] Failed to transfer topic to inbox:', error);
-    }
-  };
-
   finishOnboarding = async () => {
     const state = this.ensureState((await this.getUserState()).agentOnboarding);
     const inboxAgentId = await this.getInboxAgentId();
 
     if (state.finishedAt) {
-      await this.safeTransferToInbox(state.activeTopicId);
-
       return {
         agentId: inboxAgentId,
         content: 'Agent onboarding already completed.',
@@ -240,18 +168,18 @@ export class OnboardingService {
     });
 
     if (state.activeTopicId) {
-      const topic = await this.topicModel.findById(state.activeTopicId);
-      await this.topicModel.updateMetadata(state.activeTopicId, {
-        onboardingSession: {
-          finishedAt,
-          lastActiveAt: finishedAt,
-          startedAt: topic?.metadata?.onboardingSession?.startedAt ?? finishedAt,
-          version: AGENT_ONBOARDING_VERSION,
-        },
-      });
+      const topic = await this.topicModel.findOwnTopicById(state.activeTopicId);
+      if (topic) {
+        await this.topicModel.updateMetadata(topic.id, {
+          onboardingSession: {
+            finishedAt,
+            lastActiveAt: finishedAt,
+            startedAt: topic.metadata?.onboardingSession?.startedAt ?? finishedAt,
+            version: AGENT_ONBOARDING_VERSION,
+          },
+        });
+      }
     }
-
-    await this.safeTransferToInbox(state.activeTopicId);
 
     return {
       agentId: inboxAgentId,

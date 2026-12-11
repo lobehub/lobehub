@@ -1,13 +1,16 @@
 // @vitest-environment node
 import type { GenerationConfig } from '@lobechat/types';
 import { AsyncTaskStatus } from '@lobechat/types';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { FileService } from '@/server/services/file';
 
 import { getTestDB } from '../../core/getTestDB';
 import type { NewGenerationBatch } from '../../schemas';
 import { generationBatches, generations, generationTopics, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import type { GenerationModel } from '../generation';
 import { GenerationBatchModel } from '../generationBatch';
 
 const serverDB: LobeChatDatabase = await getTestDB();
@@ -22,20 +25,24 @@ vi.mock('@/server/services/file', () => ({
   }),
 }));
 
-// Mock GenerationModel
 const mockTransformGeneration = vi.fn();
-vi.mock('../generation', () => ({
-  GenerationModel: vi.fn(function () {
-    return {
-      transformGeneration: mockTransformGeneration,
-    };
-  }),
-}));
+
+// Server-DB test files share one module cache per worker (`isolate: false`), so
+// another file's `@/server/services/file` mock can win over the one above (the
+// generationDeletion tests return raw keys). Stub collaborators on each instance.
+const createModel = (ownerId: string, scopeWorkspaceId?: string) => {
+  const model = new GenerationBatchModel(serverDB, ownerId, scopeWorkspaceId);
+  model['fileService'] = { getFullFileUrl: mockGetFullFileUrl } as unknown as FileService;
+  model['generationModel'] = {
+    transformGeneration: mockTransformGeneration,
+  } as unknown as GenerationModel;
+  return model;
+};
 
 const userId = 'generation-batch-test-user-id';
 const otherUserId = 'other-user-id';
 const workspaceId = 'generation-batch-workspace';
-const generationBatchModel = new GenerationBatchModel(serverDB, userId);
+const generationBatchModel = createModel(userId);
 
 // Test data
 const testTopic = {
@@ -249,7 +256,7 @@ describe('GenerationBatchModel', () => {
         workspaceId,
       });
 
-      const otherMemberModel = new GenerationBatchModel(serverDB, otherUserId, workspaceId);
+      const otherMemberModel = createModel(otherUserId, workspaceId);
       const results = await otherMemberModel.findByTopicId('private-topic-in-workspace');
 
       expect(results).toHaveLength(0);
@@ -366,7 +373,7 @@ describe('GenerationBatchModel', () => {
         workspaceId,
       });
 
-      const otherMemberModel = new GenerationBatchModel(serverDB, otherUserId, workspaceId);
+      const otherMemberModel = createModel(otherUserId, workspaceId);
       const results = await otherMemberModel.findByTopicIdWithGenerations(
         'private-topic-with-generations',
       );
@@ -789,7 +796,7 @@ describe('GenerationBatchModel', () => {
         })
         .returning();
 
-      const otherMemberModel = new GenerationBatchModel(serverDB, otherUserId, workspaceId);
+      const otherMemberModel = createModel(otherUserId, workspaceId);
       const result = await otherMemberModel.delete(createdBatch.id);
 
       expect(result).toBeUndefined();
@@ -924,5 +931,77 @@ describe('GenerationBatchModel guards', () => {
         { asset: { coverUrl: 'cover-only.png', type: 'video' }, fileId: null },
       ]),
     );
+  });
+
+  describe('queryRecentWithGenerations', () => {
+    const seed = async () => {
+      await serverDB.insert(generationTopics).values({ id: 'video-topic', type: 'video', userId });
+      await serverDB.insert(generationTopics).values({ id: 'other-topic', userId: otherUserId });
+      const at = (n: number) => new Date(`2026-01-0${n}T00:00:00Z`);
+      await serverDB.insert(generationBatches).values([
+        { ...testBatch, createdAt: at(1), id: 'b1' },
+        { ...testBatch, createdAt: at(2), id: 'b2' },
+        { ...testBatch, createdAt: at(3), generationTopicId: 'video-topic', id: 'b3' },
+        {
+          ...testBatch,
+          createdAt: at(4),
+          generationTopicId: 'other-topic',
+          id: 'b4',
+          userId: otherUserId,
+        },
+      ]);
+    };
+
+    it('lists the space newest first across topics, without other users batches', async () => {
+      await seed();
+      const { items, nextCursor } = await generationBatchModel.queryRecentWithGenerations({
+        limit: 10,
+      });
+      expect(items.map((b) => b.id)).toEqual(['b3', 'b2', 'b1']);
+      expect(items[0].generationTopicId).toBe('video-topic');
+      expect(nextCursor).toBeNull();
+    });
+
+    it('does not lose rows whose timestamps differ only below a millisecond', async () => {
+      await serverDB
+        .insert(generationBatches)
+        .values(['m1', 'm2', 'm3'].map((id) => ({ ...testBatch, id })));
+      // Same millisecond, different microseconds: the cursor only carries milliseconds.
+      await serverDB.execute(sql`update generation_batches set created_at = case id
+        when 'm1' then '2026-02-01 00:00:00.123900+00'::timestamptz
+        when 'm2' then '2026-02-01 00:00:00.123400+00'::timestamptz
+        else '2026-02-01 00:00:00.123100+00'::timestamptz end
+        where id in ('m1', 'm2', 'm3')`);
+
+      const seen: string[] = [];
+      let cursor: { createdAt: Date; id: string } | undefined;
+      for (let i = 0; i < 5; i += 1) {
+        const page = await generationBatchModel.queryRecentWithGenerations({ cursor, limit: 1 });
+        seen.push(...page.items.map((b) => b.id));
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      expect([...seen].sort()).toEqual(['m1', 'm2', 'm3']);
+    });
+
+    it('pages with a cursor and filters by topic type', async () => {
+      await seed();
+      const first = await generationBatchModel.queryRecentWithGenerations({ limit: 2 });
+      expect(first.items.map((b) => b.id)).toEqual(['b3', 'b2']);
+      expect(first.nextCursor?.id).toBe('b2');
+
+      const second = await generationBatchModel.queryRecentWithGenerations({
+        cursor: first.nextCursor!,
+        limit: 2,
+      });
+      expect(second.items.map((b) => b.id)).toEqual(['b1']);
+      expect(second.nextCursor).toBeNull();
+
+      const videos = await generationBatchModel.queryRecentWithGenerations({
+        limit: 10,
+        type: 'video',
+      });
+      expect(videos.items.map((b) => b.id)).toEqual(['b3']);
+    });
   });
 });

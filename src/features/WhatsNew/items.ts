@@ -4,11 +4,14 @@ import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import DensityMotion from './motions/DensityMotion';
+import type { WhatsNewSlug } from './slugs';
 import type { WhatsNewItem } from './types';
 
-const compactDensityDefault: WhatsNewItem = {
+const compactDensityDefault: WhatsNewItem<WhatsNewSlug> = {
   isRelevant: (state) => state.settings.general?.interfaceDensity === undefined,
   Motion: DensityMotion,
+  // Accounts created from December on started with compact density and never saw the old default.
+  registeredBefore: Date.parse('2026-12-01T00:00:00+08:00'),
   slug: 'compact-density-default',
   useCopy: () => {
     const { t } = useTranslation('changelog');
@@ -30,4 +33,4 @@ const compactDensityDefault: WhatsNewItem = {
   },
 };
 
-export const WHATS_NEW_ITEMS: WhatsNewItem[] = [compactDensityDefault];
+export const WHATS_NEW_ITEMS: WhatsNewItem<WhatsNewSlug>[] = [compactDensityDefault];

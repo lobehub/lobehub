@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ShareButton from '@/business/client/features/FileShare/ShareButton';
+import FileViewerSkeleton from '@/components/Skeleton/FileViewer';
 import NavHeader from '@/features/NavHeader';
 import { PageAgentProvider } from '@/features/PageEditor/PageAgentProvider';
 import FileDetailComponent from '@/features/ResourceManager/FileDetail';
@@ -148,7 +149,7 @@ FileEditorCanvas.displayName = 'FileEditorCanvas';
  */
 const FileEditor = memo<FileEditorProps>(({ onBack }) => {
   return (
-    <PageAgentProvider>
+    <PageAgentProvider fallback={<FileViewerSkeleton />}>
       <FileEditorCanvas onBack={onBack} />
     </PageAgentProvider>
   );

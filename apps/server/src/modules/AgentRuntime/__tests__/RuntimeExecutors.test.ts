@@ -11,6 +11,7 @@ import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { HookDispatcher } from '@/server/services/agentRuntime/hooks';
 
 import * as ClientToolDispatch from '../dispatchClientTool';
+import { RUNTIME_HISTORY_WINDOW } from '../historyWindow';
 import { createRuntimeExecutors, type RuntimeExecutorContext } from '../RuntimeExecutors';
 import type { StreamEvent } from '../StreamEventManager';
 import { VISIBLE_OUTPUT_END_PUBLISHED_STEP_INDEX_METADATA_KEY } from '../visibleOutputEnd';
@@ -555,7 +556,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
               manifests: [
                 expect.objectContaining({
                   api: [expect.objectContaining({ name: 'read' })],
-                  systemRole: undefined,
+                  systemRole: expect.stringContaining('Not available in this run: `write`.'),
                 }),
               ],
               tools: ['workspace'],
@@ -1619,11 +1620,15 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       expect((result.nextContext?.payload as any).compressedMessages).toBeUndefined();
       expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
-      expect(result.events).toContainEqual({
-        groupId: 'group-123',
-        parentMessageId: undefined,
-        type: 'compression_complete',
-      });
+      expect(result.events).toContainEqual(
+        expect.objectContaining({
+          groupId: 'group-123',
+          parentMessageId: undefined,
+          // No cache signal and no cheaper model resolved: the run model summarizes.
+          strategy: 'cold_main_model',
+          type: 'compression_complete',
+        }),
+      );
       expect(result.newState.usage.llm.tokens.total).toBe(15);
     });
 
@@ -4200,9 +4205,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Should query messages from database with agentId, threadId, and topicId
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-123',
           threadId: 'thread-123',
           topicId: 'topic-123',
@@ -4210,7 +4215,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         expect.any(Object),
       );
 
-      // Messages should be refreshed from database (4 messages from mock)
       expect(result.newState.messages).toHaveLength(4);
     });
 
@@ -4426,9 +4430,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       await executors.call_tools_batch!(instruction, state);
 
-      // Should query messages with agentId, threadId, and topicId from state.metadata
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-abc',
           threadId: 'thread-xyz',
           topicId: 'topic-abc-123',
@@ -4548,9 +4552,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Verify agentId is passed in the query
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-123',
           threadId: 'thread-123',
           topicId: undefined,

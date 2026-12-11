@@ -383,6 +383,12 @@ class AgentService {
     return lambdaClient.agent.updateAgentPinned.mutate({ id: agentId, pinned });
   };
 
+  /** The platform agents this deployment offers; empty in the open-source build. */
+  listPlatformAgents = async () => lambdaClient.agent.listPlatformAgents.query();
+
+  /** Add a platform agent to the current scope; returns the existing one when already added. */
+  addPlatformAgent = async (id: string) => lambdaClient.agent.addPlatformAgent.mutate({ id });
+
   /**
    * Duplicate an agent.
    * Returns the new agent ID.

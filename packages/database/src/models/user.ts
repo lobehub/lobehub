@@ -1,5 +1,7 @@
+import { mergeDismissedCards } from '@lobechat/const/dismissedCards';
 import { mergeIslandDismissals } from '@lobechat/const/goal';
 import type {
+  FavoriteModel,
   HeteroPermissionMode,
   HeteroPermissionModeDir,
   NotificationSettings,
@@ -13,6 +15,7 @@ import type {
   WidgetDryRunGrant,
 } from '@lobechat/types';
 import {
+  applyFavoriteModel,
   applyHeteroPermissionModeDir,
   applyHeteroPlanModeDir,
   applyWorktreeModeDir,
@@ -163,6 +166,7 @@ export class UserModel {
       .select({
         avatar: users.avatar,
         agentOnboarding: users.agentOnboarding,
+        createdAt: users.createdAt,
         email: users.email,
         firstName: users.firstName,
         fullName: users.fullName,
@@ -224,6 +228,7 @@ export class UserModel {
     return {
       avatar: state.avatar || undefined,
       agentOnboarding: state.agentOnboarding || undefined,
+      createdAt: state.createdAt,
       email: state.email || undefined,
       firstName: state.firstName || undefined,
       fullName: state.fullName || undefined,
@@ -586,6 +591,31 @@ export class UserModel {
         next: next === current ? prev : { ...prev, islandDismissals: next },
         result: next,
       };
+    })) ?? [];
+
+  /**
+   * Add keys to `preference.dismissedCards` and return the stored list. Same row lock as every
+   * other preference writer, so neither two clients closing cards at once nor a concurrent
+   * preference save can drop a key.
+   */
+  addDismissedCards = async (keys: string[]): Promise<string[]> =>
+    (await this.mutatePreference((prev) => {
+      const current = prev.dismissedCards ?? [];
+      const next = mergeDismissedCards(current, keys);
+      return {
+        next: next === current ? prev : { ...prev, dismissedCards: next },
+        result: next,
+      };
+    })) ?? [];
+
+  /**
+   * Star or unstar a model of the model switch panel; returns the stored list. Same row lock as
+   * every other preference writer, so two clients starring at once both keep their star.
+   */
+  setFavoriteModel = async (item: FavoriteModel, favorite: boolean): Promise<FavoriteModel[]> =>
+    (await this.mutatePreference((prev) => {
+      const favoriteModels = applyFavoriteModel(prev.favoriteModels, item, favorite);
+      return { next: { ...prev, favoriteModels }, result: favoriteModels };
     })) ?? [];
 
   /**

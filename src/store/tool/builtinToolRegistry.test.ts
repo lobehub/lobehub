@@ -28,6 +28,11 @@ import { RemoteDeviceApiName, RemoteDeviceIdentifier } from '@lobechat/builtin-t
 import { SkillStoreApiName, SkillStoreIdentifier } from '@lobechat/builtin-tool-skill-store';
 import { SkillStoreInspectors, SkillStoreRenders } from '@lobechat/builtin-tool-skill-store/client';
 import {
+  LegacySkillsIdentifier,
+  SkillsApiName,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
+import {
   UserInteractionApiName,
   UserInteractionIdentifier,
 } from '@lobechat/builtin-tool-user-interaction';
@@ -55,6 +60,25 @@ describe('builtin tool registry', () => {
 
   it('includes skill store in builtin identifiers', () => {
     expect(builtinToolIdentifiers).toContain(SkillStoreIdentifier);
+  });
+
+  it('renders skills calls persisted under the pre-rename identifier like current ones', () => {
+    expect(builtinToolIdentifiers).toContain(SkillsIdentifier);
+    expect(builtinToolIdentifiers).not.toContain(LegacySkillsIdentifier);
+
+    for (const apiName of [
+      SkillsApiName.activateSkill,
+      SkillsApiName.execScript,
+      SkillsApiName.createSkill,
+      SkillsApiName.updateSkill,
+    ]) {
+      const inspector = getBuiltinInspector(SkillsIdentifier, apiName);
+      expect(inspector, apiName).toBeDefined();
+      expect(getBuiltinInspector(LegacySkillsIdentifier, apiName)).toBe(inspector);
+    }
+    const render = getBuiltinRender(SkillsIdentifier, SkillsApiName.activateSkill);
+    expect(render).toBeDefined();
+    expect(getBuiltinRender(LegacySkillsIdentifier, SkillsApiName.activateSkill)).toBe(render);
   });
 
   it('shows the exact device credential reference and blocks approval without a scope', () => {

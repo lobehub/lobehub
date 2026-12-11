@@ -15,8 +15,10 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
+
+import { hasWebhookDetails } from './hasWebhookDetails';
 import { useWebhookRowActions, type WebhookRowCallbacks } from './useWebhookRowActions';
-import { hasWebhookDetails } from './WebhookDetails';
 
 interface RowActionsProps extends WebhookRowCallbacks {
   agentId?: string;
@@ -30,10 +32,11 @@ interface RowActionsProps extends WebhookRowCallbacks {
  */
 const RowActions = memo<RowActionsProps>(({ agentId, item, onChange, onRemoved }) => {
   const { t } = useTranslation('agent');
+  const channelsEnabled = useChannelsEnabled();
   const actions = useWebhookRowActions(item, { agentId, onChange, onRemoved });
 
   const read: DropdownItem[] = [
-    ...(hasWebhookDetails(item)
+    ...(hasWebhookDetails(item, { agentId, channelsEnabled })
       ? [
           {
             icon: <Icon icon={InfoIcon} />,

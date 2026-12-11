@@ -420,6 +420,41 @@ const vertexaiChatModels: AIChatModelCard[] = [
       search: true,
       vision: true,
     },
+    contextWindowTokens: 131_072 + 65_536,
+    description:
+      'Nano Banana 3 is Google’s most precise image model, editing a single object while keeping the rest of the scene intact, with transparent backgrounds, layer decomposition and stronger multi-turn consistency.',
+    displayName: 'Nano Banana 3',
+    enabled: true,
+    family: 'gemini',
+    id: 'gemini-nano-banana-3',
+    maxOutput: 65_536,
+    // Served only on the `global` endpoint. https://docs.cloud.google.com/gemini/platform/models/gemini/nano-banana-3
+    pricing: {
+      approximatePricePerImage: 0.038,
+      units: [
+        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-08',
+    settings: {
+      // The API rejects `512`, so use `imageResolution` (1K / 2K / 4K) instead of `imageResolution2`.
+      extendParams: ['imageAspectRatio2', 'imageResolution'],
+      reasoningEffort: { default: 'medium', levels: ['minimal', 'medium', 'high'] },
+      searchImpl: 'params',
+      searchProvider: 'google',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      imageOutput: true,
+      reasoning: true,
+      search: true,
+      vision: true,
+    },
     contextWindowTokens: 131_072 + 32_768,
     description:
       "Gemini 3.1 Flash Image (Nano Banana 2) is Google's fastest native image generation model with thinking support, conversational image generation and editing.",

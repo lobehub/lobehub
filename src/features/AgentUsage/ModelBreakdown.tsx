@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
 import { AgentModelBreakdownTableSkeleton } from '@/components/Skeleton/AgentStatistics';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { AgentUsageBilling, AgentUsageModelRow } from '@/types/usage/usageRecord';
 import { formatNumber, formatUsageValue } from '@/utils/format';
 
@@ -24,7 +25,7 @@ const ModelBreakdown = memo<ModelBreakdownProps>(({ rows, isLoading }) => {
       key: 'model',
       render: (model: string, record: AgentUsageModelRow) => (
         <Flexbox horizontal align={'center'} gap={8}>
-          <ModelIcon model={model} size={20} />
+          <ModelIcon model={model} size={ICON_SIZE.xl} />
           <Flexbox>
             <Text ellipsis>{model}</Text>
             <Text fontSize={12} type={'secondary'}>

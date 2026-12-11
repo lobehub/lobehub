@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 
@@ -19,7 +20,7 @@ const ChatWithModel = memo(() => {
   const list = providers.filter((provider) => provider.id !== 'lobehub');
 
   const items = list.map((item) => ({
-    icon: <ProviderIcon provider={item.id} size={20} type={'avatar'} />,
+    icon: <ProviderIcon provider={item.id} size={ICON_SIZE.xl} type={'avatar'} />,
     key: item.id,
     label: (
       <WorkspaceLink to={urlJoin('/marketplace/provider', item.id)}>

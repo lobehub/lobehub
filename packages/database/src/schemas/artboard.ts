@@ -13,7 +13,7 @@ import type {
   ArtboardRoundMetadata,
   ArtboardRoundStatus,
 } from '@lobechat/types';
-import { sql } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import {
   boolean,
@@ -308,6 +308,10 @@ export const artboardComments = pgTable(
     index('artboard_comments_parent_comment_id_idx').on(t.parentCommentId),
     index('artboard_comments_board_id_idx').on(t.boardId),
     index('artboard_comments_user_id_idx').on(t.userId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('artboard_comments_author_agent_id_idx')
+      .on(t.authorAgentId)
+      .where(isNotNull(t.authorAgentId)),
     index('artboard_comments_workspace_id_idx')
       .on(t.workspaceId)
       .where(sql`${t.workspaceId} IS NOT NULL`),

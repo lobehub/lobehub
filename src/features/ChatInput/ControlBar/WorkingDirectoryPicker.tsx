@@ -18,6 +18,7 @@ import {
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { openPickWorkingDirModal } from '@/features/WorkingDirectory';
 import {
   resolveAgentWorkingDirectorySource,
@@ -44,6 +45,7 @@ import DashedFolderIcon from './DashedFolderIcon';
 import DirIcon from './DirIcon';
 import { useCommitWorkingDirectory } from './useCommitWorkingDirectory';
 import { useMigrateDeviceRecents } from './useMigrateDeviceRecents';
+import { visibleRecentWorkingDirs } from './visibleRecentWorkingDirs';
 import { workingDirectoryChipStyles } from './workingDirectoryChipStyles';
 
 // Show the in-place search box only once the list is long enough that scanning
@@ -163,7 +165,7 @@ const ChooseLocalFolderRow = memo<{
       gap={8}
       onClick={handleClick}
     >
-      <Icon icon={FolderOpenIcon} size={14} />
+      <Icon icon={FolderOpenIcon} />
       <span>{t('workingDirectory.chooseDifferentFolder')}</span>
     </Flexbox>
   );
@@ -198,7 +200,7 @@ const AddRemoteFolderRow = memo<{
       gap={8}
       onClick={handleClick}
     >
-      <Icon icon={FolderPlusIcon} size={14} />
+      <Icon icon={FolderPlusIcon} />
       <span>{t('workingDirectory.addFolder')}</span>
     </Flexbox>
   );
@@ -294,17 +296,24 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
   const removeDeviceWorkingDir = useDeviceStore((s) => s.removeDeviceWorkingDir);
   const updateDeviceCwd = useDeviceStore((s) => s.updateDeviceCwd);
 
+  // Per-topic / per-Thread worktrees stay in `recents` (they keep file access
+  // approved) but are not offered as places to pick.
+  const listedRecents = useMemo(
+    () => visibleRecentWorkingDirs(recents, selectedDir),
+    [recents, selectedDir],
+  );
+
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return recents;
-    return recents.filter(
+    if (!query) return listedRecents;
+    return listedRecents.filter(
       (entry) =>
         getWorkingDirectoryName(entry.path)?.toLowerCase().includes(query) ||
         entry.path.toLowerCase().includes(query),
     );
-  }, [recents, search]);
+  }, [listedRecents, search]);
 
-  const showSearch = recents.length > SEARCH_THRESHOLD;
+  const showSearch = listedRecents.length > SEARCH_THRESHOLD;
 
   // Reset the query each time the picker closes.
   useEffect(() => {
@@ -431,7 +440,11 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
             )}
           </div>
           {isActive && (
-            <Icon icon={CheckIcon} size={16} style={{ color: cssVar.colorSuccess, flex: 'none' }} />
+            <Icon
+              icon={CheckIcon}
+              size={ICON_SIZE.xs}
+              style={{ color: cssVar.colorSuccess, flex: 'none' }}
+            />
           )}
         </Flexbox>
       </Flexbox>
@@ -445,7 +458,7 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
           <Input
             autoFocus
             placeholder={t('workingDirectory.searchPlaceholder')}
-            prefix={<Icon icon={SearchIcon} size={14} />}
+            prefix={<Icon icon={SearchIcon} />}
             size="small"
             style={{ paddingInline: 0 }}
             value={search}
@@ -505,12 +518,15 @@ const WorkingDirectoryPicker = memo<WorkingDirectoryPickerProps>(({ agentId }) =
   const trigger = (
     <div {...stylex.props(workingDirectoryChipStyles.chip)}>
       {selectedDir ? (
-        <DirIcon repoType={recents.find((r) => r.path === selectedDir)?.repoType} />
+        <DirIcon
+          repoType={recents.find((r) => r.path === selectedDir)?.repoType}
+          size={ICON_SIZE.xs}
+        />
       ) : (
-        <DashedFolderIcon size={14} />
+        <DashedFolderIcon size={ICON_SIZE.xs} />
       )}
       <span {...stylex.props(workingDirectoryChipStyles.label)}>{displayName}</span>
-      <Icon icon={ChevronDownIcon} size={12} />
+      <Icon icon={ChevronDownIcon} />
     </div>
   );
 

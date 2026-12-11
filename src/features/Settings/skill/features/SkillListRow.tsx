@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { CircleCheck } from 'lucide-react';
 import { createContext, memo, type ReactNode, use } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem, { type NavItemProps } from '@/features/NavPanel/components/NavItem';
 import { useInterfaceDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
@@ -172,7 +173,7 @@ SkillListRow.displayName = 'SkillListRow';
 export const ConnectedStatus = memo<{ label: string }>(({ label }) => (
   <Tooltip title={label}>
     <Center width={20}>
-      <Icon icon={CircleCheck} size={16} style={{ color: cssVar.colorSuccess }} />
+      <Icon icon={CircleCheck} size={ICON_SIZE.md} style={{ color: cssVar.colorSuccess }} />
     </Center>
   </Tooltip>
 ));

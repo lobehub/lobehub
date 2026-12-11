@@ -3,6 +3,7 @@
 import { isDesktop } from '@lobechat/const';
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import {
+  agentDisplayName,
   type DeviceExecutionTarget,
   type DeviceListItem,
   isManagedCloudDevice,
@@ -29,7 +30,9 @@ import { useTranslation } from 'react-i18next';
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import {
   isCurrentMachineDevice,
   splitPickerDevices,
@@ -274,11 +277,18 @@ const AgentEnvironmentPanel = ({
   const scope = isWorkspaceAgent ? 'workspace' : 'personal';
   const { canManageAgent } = useAgentManagementAccess(agentId);
   const selectExecutionTarget = useSelectExecutionTarget(agentId);
+  const agentDefaultDeviceName = agent ? agentDisplayName(agent, '') || undefined : undefined;
+  const createVisibility = resolveAgentManagedDeviceVisibility({
+    agentVisibility: agent?.visibility,
+    canManageAgent,
+    isWorkspaceAgent,
+  });
   const supportsSandbox = isHeterogeneousSandboxExecutionAvailable(providerType);
   const builtin = !providerType;
   const showManagedDeviceCreate = useServerConfigStore(
     serverConfigSelectors.enableManagedCloudDevice,
   );
+  const canCreateAndBindCloudDevice = showManagedDeviceCreate && isSelectable;
   const managedDeviceFeatured = useManagedDeviceFeatured(scope);
 
   const { data: devices, error, isConfirmed, mutate } = useDeviceList();
@@ -394,7 +404,7 @@ const AgentEnvironmentPanel = ({
         </Tag>
       ),
       desc: t('settingAgent.envPage.modes.cloud.desc'),
-      icon: <Icon icon={CloudIcon} size={17} />,
+      icon: <Icon icon={CloudIcon} size={ICON_SIZE.md} />,
       key: 'cloud',
       title: t('settingAgent.envPage.modes.cloud.title'),
     },
@@ -412,13 +422,13 @@ const AgentEnvironmentPanel = ({
               : undefined,
           }),
       disabled: !supportsSandbox,
-      icon: <Icon icon={BoxIcon} size={17} />,
+      icon: <Icon icon={BoxIcon} size={ICON_SIZE.md} />,
       key: 'sandbox',
       title: t('settingAgent.envPage.modes.sandbox.title'),
     },
     {
       desc: t('settingAgent.envPage.modes.device.desc'),
-      icon: <Icon icon={isDesktop ? LaptopIcon : MonitorSmartphoneIcon} size={17} />,
+      icon: <Icon icon={isDesktop ? LaptopIcon : MonitorSmartphoneIcon} size={ICON_SIZE.md} />,
       key: 'device',
       title: t('settingAgent.envPage.modes.device.title'),
     },
@@ -426,7 +436,7 @@ const AgentEnvironmentPanel = ({
       ? [
           {
             desc: t('settingAgent.envPage.modes.none.desc'),
-            icon: <Icon icon={MonitorOffIcon} size={17} />,
+            icon: <Icon icon={MonitorOffIcon} size={ICON_SIZE.md} />,
             key: 'none' as const,
             title: t('settingAgent.envPage.modes.none.title'),
           },
@@ -466,7 +476,7 @@ const AgentEnvironmentPanel = ({
           <ExecutionTargetIcon
             devicePlatform={device.platform}
             isCloud={isManaged}
-            size={15}
+            size={ICON_SIZE.sm}
             target={'device'}
           />
         </span>
@@ -491,7 +501,11 @@ const AgentEnvironmentPanel = ({
           </Text>
         </Flexbox>
         {selected && (
-          <Icon icon={CheckIcon} size={16} style={{ color: 'var(--lobe-color-primary)' }} />
+          <Icon
+            icon={CheckIcon}
+            size={ICON_SIZE.md}
+            style={{ color: 'var(--lobe-color-primary)' }}
+          />
         )}
       </button>
     );
@@ -569,12 +583,18 @@ const AgentEnvironmentPanel = ({
                 device={selectedCloudDevice}
                 devices={cloudDevices}
                 createAction={
-                  showManagedDeviceCreate ? (
+                  canCreateAndBindCloudDevice ? (
                     <ManagedDeviceCreateEntry
+                      defaultName={agentDefaultDeviceName}
                       placement={'toolbar'}
                       scope={scope}
                       size={'small'}
-                      visibility={isWorkspaceAgent ? 'private' : undefined}
+                      surface={'agent_env'}
+                      visibility={createVisibility}
+                      onCreated={(created) => {
+                        setPreviewMode(null);
+                        void selectExecutionTarget('device', created.deviceId);
+                      }}
                     />
                   ) : null
                 }
@@ -599,16 +619,22 @@ const AgentEnvironmentPanel = ({
                     {t('settingAgent.envPage.cloud.listTitle')}
                   </Text>
                   <Flexbox horizontal align={'center'} gap={8}>
-                    {showManagedDeviceCreate && (
+                    {canCreateAndBindCloudDevice && (
                       <ManagedDeviceCreateEntry
+                        defaultName={agentDefaultDeviceName}
                         placement={'toolbar'}
                         scope={scope}
                         size={'small'}
-                        visibility={isWorkspaceAgent ? 'private' : undefined}
+                        surface={'agent_env'}
+                        visibility={createVisibility}
+                        onCreated={(created) => {
+                          setPreviewMode(null);
+                          void selectExecutionTarget('device', created.deviceId);
+                        }}
                       />
                     )}
                     <Button
-                      icon={<Icon icon={SettingsIcon} size={13} />}
+                      icon={<Icon icon={SettingsIcon} />}
                       size={'small'}
                       onClick={() => navigate('/settings/devices')}
                     >
@@ -621,17 +647,23 @@ const AgentEnvironmentPanel = ({
                 </Flexbox>
               </Flexbox>
             )
-          ) : showManagedDeviceCreate && managedDeviceFeatured ? (
+          ) : canCreateAndBindCloudDevice && managedDeviceFeatured ? (
             <ManagedDeviceCreateEntry
+              defaultName={agentDefaultDeviceName}
               placement={'banner'}
               scope={scope}
-              visibility={isWorkspaceAgent ? 'private' : undefined}
+              surface={'agent_env'}
+              visibility={createVisibility}
+              onCreated={(created) => {
+                setPreviewMode(null);
+                void selectExecutionTarget('device', created.deviceId);
+              }}
             />
           ) : (
             <Flexbox gap={16} {...stylex.props(styles.emptyHero)}>
               <Flexbox horizontal align={'flex-start'} gap={14}>
                 <span {...stylex.props(styles.emptyIconTile)}>
-                  <Icon icon={CloudIcon} size={22} />
+                  <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
                 </span>
                 <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
                   <Text fontSize={16} weight={600}>
@@ -645,24 +677,30 @@ const AgentEnvironmentPanel = ({
 
               <Flexbox horizontal gap={8} wrap={'wrap'}>
                 <span {...stylex.props(styles.perkChip)}>
-                  <Icon icon={HardDriveIcon} size={13} />
+                  <Icon icon={HardDriveIcon} />
                   <span>{t('settingAgent.envPage.cloud.perkPersist')}</span>
                 </span>
                 <span {...stylex.props(styles.perkChip)}>
-                  <Icon icon={ZapIcon} size={13} />
+                  <Icon icon={ZapIcon} />
                   <span>{t('settingAgent.envPage.cloud.perkAlwaysOn')}</span>
                 </span>
                 <span {...stylex.props(styles.perkChip)}>
-                  <Icon icon={ClockIcon} size={13} />
+                  <Icon icon={ClockIcon} />
                   <span>{t('settingAgent.envPage.cloud.perkSleepFree')}</span>
                 </span>
               </Flexbox>
 
-              {showManagedDeviceCreate && (
+              {canCreateAndBindCloudDevice && (
                 <ManagedDeviceCreateEntry
+                  defaultName={agentDefaultDeviceName}
                   placement={'empty'}
                   scope={scope}
-                  visibility={isWorkspaceAgent ? 'private' : undefined}
+                  surface={'agent_env'}
+                  visibility={createVisibility}
+                  onCreated={(created) => {
+                    setPreviewMode(null);
+                    void selectExecutionTarget('device', created.deviceId);
+                  }}
                 />
               )}
             </Flexbox>
@@ -677,7 +715,7 @@ const AgentEnvironmentPanel = ({
               {t('settingAgent.envPage.device.listTitle')}
             </Text>
             <Button
-              icon={<Icon icon={SettingsIcon} size={13} />}
+              icon={<Icon icon={SettingsIcon} />}
               size={'small'}
               onClick={() => navigate('/settings/devices')}
             >
@@ -704,7 +742,7 @@ const AgentEnvironmentPanel = ({
                 }}
               >
                 <span {...stylex.props(styles.rowIcon)}>
-                  <ExecutionTargetIcon size={15} target={'local'} />
+                  <ExecutionTargetIcon size={ICON_SIZE.sm} target={'local'} />
                 </span>
                 <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                   <Text fontSize={14} weight={500}>
@@ -715,7 +753,11 @@ const AgentEnvironmentPanel = ({
                   </Text>
                 </Flexbox>
                 {target === 'local' && (
-                  <Icon icon={CheckIcon} size={16} style={{ color: 'var(--lobe-color-primary)' }} />
+                  <Icon
+                    icon={CheckIcon}
+                    size={ICON_SIZE.md}
+                    style={{ color: 'var(--lobe-color-primary)' }}
+                  />
                 )}
               </button>
             )}
@@ -738,7 +780,7 @@ const AgentEnvironmentPanel = ({
                 }}
               >
                 <span {...stylex.props(styles.rowIcon)}>
-                  <ExecutionTargetIcon size={15} target={'auto'} />
+                  <ExecutionTargetIcon size={ICON_SIZE.sm} target={'auto'} />
                 </span>
                 <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                   <Text fontSize={14} weight={500}>
@@ -749,7 +791,11 @@ const AgentEnvironmentPanel = ({
                   </Text>
                 </Flexbox>
                 {target === 'auto' && (
-                  <Icon icon={CheckIcon} size={16} style={{ color: 'var(--lobe-color-primary)' }} />
+                  <Icon
+                    icon={CheckIcon}
+                    size={ICON_SIZE.md}
+                    style={{ color: 'var(--lobe-color-primary)' }}
+                  />
                 )}
               </button>
             )}

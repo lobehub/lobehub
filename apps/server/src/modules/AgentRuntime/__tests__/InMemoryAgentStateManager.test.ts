@@ -39,7 +39,6 @@ describe('InMemoryAgentStateManager', () => {
       expect(meta!.totalCost).toBe(0);
       expect(meta!.totalSteps).toBe(0);
       expect(meta!.userId).toBeUndefined();
-      expect(meta!.agentConfig).toBeUndefined();
       expect(meta!.modelRuntimeConfig).toBeUndefined();
       expect(typeof meta!.createdAt).toBe('string');
       expect(typeof meta!.lastActiveAt).toBe('string');
@@ -53,16 +52,14 @@ describe('InMemoryAgentStateManager', () => {
       );
     });
 
-    it('should store provided userId, agentConfig and modelRuntimeConfig', async () => {
+    it('should store provided userId and modelRuntimeConfig', async () => {
       await manager.createOperationMetadata('op-2', {
-        agentConfig: { maxSteps: 10 },
         modelRuntimeConfig: { model: 'gpt-4' },
         userId: 'user-42',
       });
 
       const meta = await manager.getOperationMetadata('op-2');
       expect(meta!.userId).toBe('user-42');
-      expect(meta!.agentConfig).toEqual({ maxSteps: 10 });
       expect(meta!.modelRuntimeConfig).toEqual({ model: 'gpt-4' });
     });
 

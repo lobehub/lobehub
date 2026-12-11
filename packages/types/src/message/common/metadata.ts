@@ -428,6 +428,27 @@ export const ExternalOriginMetadataSchema = z.object({
   url: z.string().optional(),
 });
 
+/**
+ * The user's registered device a user message was sent from (a desktop app
+ * connected to the device gateway). Written only by the server after it checks
+ * the device belongs to the sender; the `auto` execution target routes to it
+ * and the context engine tells the model which machine the user is on.
+ */
+export interface SourceDeviceMetadata {
+  /** Gateway device id. */
+  id: string;
+  /** Display name: the user-set alias, else the hostname. */
+  name?: string;
+  /** OS platform, e.g. `darwin`, `win32`, `linux`. */
+  platform?: string;
+}
+
+export const SourceDeviceMetadataSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  platform: z.string().optional(),
+});
+
 export const BotSenderMetadataSchema = z.object({
   avatar: z.string().optional(),
   fullName: z.string().optional(),
@@ -501,6 +522,7 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   selectedToolIds: z.array(z.string()).optional(),
   // External-signal lineage for Monitor-style callback turns ().
   signal: MessageSignalSchema.optional(),
+  sourceDevice: SourceDeviceMetadataSchema.optional(),
   steer: z.boolean().optional(),
   // User message carrying a background sub-agent's answer back to its parent;
   // its sender is that sub-agent.
@@ -528,11 +550,14 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
  * (see `resolveAgentSenderFromOperation`), and the renderer trusts it over the
  * persisted human sender. A client-supplied copy would let any caller make a
  * message read as another agent's, so client-writable inputs drop it.
+ * `sourceDevice` is server-owned for the same reason: it routes `auto` runs,
+ * so a client copy could point a run at a device the sender does not own.
  */
 export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({
   agentSender: true,
   conversationMode: true,
   contextReplay: true,
+  sourceDevice: true,
 });
 
 /** Drops server-owned blocks from metadata a client sent untyped (passthrough / record inputs). */
@@ -540,13 +565,19 @@ export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
   if (
     !metadata ||
     typeof metadata !== 'object' ||
-    !('agentSender' in metadata || 'conversationMode' in metadata || 'contextReplay' in metadata)
+    !(
+      'agentSender' in metadata ||
+      'conversationMode' in metadata ||
+      'contextReplay' in metadata ||
+      'sourceDevice' in metadata
+    )
   )
     return metadata;
   const {
     agentSender: _agentSender,
     conversationMode: _conversationMode,
     contextReplay: _contextReplay,
+    sourceDevice: _sourceDevice,
     ...rest
   } = metadata as Record<string, unknown>;
   return rest as T;
@@ -839,6 +870,8 @@ export interface MessageMetadata {
    * `@lobechat/types` stays free of an adapter-package dependency.
    */
   signal?: MessageSignal;
+  /** Device the user sent this message from; see `SourceDeviceMetadata`. */
+  sourceDevice?: SourceDeviceMetadata;
   /**
    * User message sent from the input queue while the previous turn was still
    * running. Renders as a continuation of that turn instead of a new one.

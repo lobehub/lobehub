@@ -9,7 +9,14 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentInboxError, AgentInboxService } from '@/server/services/agentInbox';
 
-const TRPC_CODES = { 403: 'FORBIDDEN', 404: 'NOT_FOUND', 409: 'CONFLICT' } as const;
+const TRPC_CODES = {
+  400: 'BAD_REQUEST',
+  403: 'FORBIDDEN',
+  404: 'NOT_FOUND',
+  409: 'CONFLICT',
+  422: 'UNPROCESSABLE_CONTENT',
+  501: 'NOT_IMPLEMENTED',
+} as const;
 
 const agentInboxProcedure = wsCompatProcedure.use(serverDatabase);
 

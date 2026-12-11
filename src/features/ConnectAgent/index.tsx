@@ -42,6 +42,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncError from '@/components/AsyncError';
 import CommandLine from '@/components/CommandLine';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DOWNLOAD_URL } from '@/const/url';
 import CreateVisibilityField, {
   type CreateVisibility,
@@ -735,7 +736,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             <Surface padded={false}>
               <Flexbox align={'center'} {...stylex.props(styles.emptyHero)} gap={10}>
                 <span {...stylex.props(styles.heroIcon)}>
-                  <Icon icon={LaptopIcon} size={26} />
+                  <Icon icon={LaptopIcon} size={ICON_SIZE.xxl} />
                 </span>
                 <Text fontSize={17} weight={600}>
                   {t(
@@ -751,7 +752,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
               <div {...stylex.props(styles.emptyOptions)}>
                 <div {...stylex.props(styles.emptyOption)}>
                   <span {...stylex.props(styles.emptyOptionIcon)}>
-                    <Icon icon={Download} size={20} />
+                    <Icon icon={Download} size={ICON_SIZE.xl} />
                   </span>
                   <Flexbox gap={3}>
                     <Text weight={500}>{t('connectAgent.create.downloadDesktop')}</Text>
@@ -767,7 +768,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                       {...stylex.props(styles.emptyOptionActionChild)}
                     >
                       <Button
-                        icon={<Icon icon={Download} size={14} />}
+                        icon={<Icon icon={Download} />}
                         style={{ width: '100%' }}
                         variant={'primary'}
                       >
@@ -778,7 +779,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                 </div>
                 <div {...stylex.props(styles.emptyOption)}>
                   <span {...stylex.props(styles.emptyOptionIcon)}>
-                    <Icon icon={TerminalIcon} size={20} />
+                    <Icon icon={TerminalIcon} size={ICON_SIZE.xl} />
                   </span>
                   <Flexbox gap={3}>
                     <Text weight={500}>{t('connectAgent.create.connectCli')}</Text>
@@ -796,7 +797,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
               </div>
               <Flexbox horizontal justify={'flex-end'} padding={8}>
                 <Button
-                  icon={<Icon icon={RefreshCw} size={13} />}
+                  icon={<Icon icon={RefreshCw} />}
                   loading={isRefreshing}
                   size={'small'}
                   variant={'ghost'}
@@ -818,9 +819,9 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                       title={localLabel}
                       icon={
                         localRow ? (
-                          getDeviceIcon(localRow.platform, 18)
+                          getDeviceIcon(localRow.platform, ICON_SIZE.lg)
                         ) : (
-                          <Icon icon={LaptopIcon} size={18} />
+                          <Icon icon={LaptopIcon} size={ICON_SIZE.lg} />
                         )
                       }
                       onClick={() => pickTarget({ kind: 'local' })}
@@ -833,7 +834,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                   <Flexbox horizontal align={'center'} justify={'space-between'}>
                     <SectionLabel>{t('connectAgent.create.connectedDevices')}</SectionLabel>
                     <Button
-                      icon={<Icon icon={RefreshCw} size={13} />}
+                      icon={<Icon icon={RefreshCw} />}
                       loading={isRefreshing}
                       size={'small'}
                       variant={'ghost'}
@@ -859,7 +860,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                           const option = getScanDeviceOption(device);
                           return (
                             <DeviceRow
-                              icon={getDeviceIcon(device.platform, 18)}
+                              icon={getDeviceIcon(device.platform, ICON_SIZE.lg)}
                               key={device.deviceId}
                               offline={option.disabled}
                               statusText={t(option.label)}
@@ -893,7 +894,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
           )}
           {draft && (
             <Button
-              icon={<Icon icon={ArrowLeft} size={14} />}
+              icon={<Icon icon={ArrowLeft} />}
               style={{ alignSelf: 'flex-start' }}
               variant={'ghost'}
               onClick={draft.onBack}
@@ -916,7 +917,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
       const rescanButton = scanState.status !== 'error' && (
         <Button
           disabled={scanning}
-          icon={<Icon icon={RefreshCw} size={13} />}
+          icon={<Icon icon={RefreshCw} />}
           style={{ flex: 'none' }}
           variant={'secondary'}
           onClick={rescan}
@@ -1025,7 +1026,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             ) : (
               <Button
                 disabled={creating}
-                icon={<Icon icon={ArrowLeft} size={14} />}
+                icon={<Icon icon={ArrowLeft} />}
                 variant={'ghost'}
                 onClick={deviceInline ? draft?.onBack : () => setStep(0)}
               >
@@ -1093,9 +1094,9 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             <div {...stylex.props(styles.row, styles.rowStatic)}>
               <div {...stylex.props(styles.iconBox)}>
                 {target?.kind === 'device' ? (
-                  getDeviceIcon(target.device.platform, 18)
+                  getDeviceIcon(target.device.platform, ICON_SIZE.lg)
                 ) : (
-                  <Icon icon={LaptopIcon} size={18} />
+                  <Icon icon={LaptopIcon} size={ICON_SIZE.lg} />
                 )}
               </div>
               <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
@@ -1108,7 +1109,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
                   {t('connectAgent.create.detectedInScan')}
                 </Text>
               </Flexbox>
-              <Icon color={cssVar.colorSuccess} icon={CheckCircle2} size={16} />
+              <Icon color={cssVar.colorSuccess} icon={CheckCircle2} size={ICON_SIZE.xs} />
             </div>
           </Surface>
           <CreateVisibilityField state={confirmVisibilityState} />
@@ -1121,11 +1122,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
             />
           )}
           <Flexbox horizontal align={'center'} justify={'space-between'}>
-            <Button
-              icon={<Icon icon={ArrowLeft} size={14} />}
-              variant={'ghost'}
-              onClick={() => setStep(1)}
-            >
+            <Button icon={<Icon icon={ArrowLeft} />} variant={'ghost'} onClick={() => setStep(1)}>
               {t('connectAgent.create.back')}
             </Button>
             <Button

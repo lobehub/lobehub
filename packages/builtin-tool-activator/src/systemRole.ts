@@ -1,6 +1,6 @@
 const intro = `Not all tools are loaded by default. Use \`activateTools\` to enable tools from \`<available_tools>\` before calling them.`;
 
-const skillGuideline = `\n- To load a skill from \`<available_skills>\`, use \`activateSkill\` (\`lobe-skills\`). Do not call \`activateSkill\` if the skill's content is already present in \`<selected_skill_context>\`.`;
+const skillGuideline = `\n- To load a skill from \`<available_skills>\`, use \`activateSkill\` (\`builtin-skills\`). Do not call \`activateSkill\` if the skill's content is already present in \`<selected_skill_context>\`.`;
 
 const guidelines = ({ withSkills }: { withSkills: boolean }) => `<guidelines>
 - Plan ahead: identify all tools needed for the request and activate them together in a single \`activateTools\` call with a concise \`reason\`, rather than incrementally across turns.
@@ -30,7 +30,7 @@ export const systemPrompt = getSystemPrompt({ withSkills: true });
  * Agent Share visitors cannot use the Skill Store. Keep discovery scoped to
  * the granted tools and omit the marketplace instructions. The
  * `activateSkill` lines are kept only when the share grants skills, since
- * `lobe-skills` is otherwise absent from the visitor's tool set.
+ * `builtin-skills` is otherwise absent from the visitor's tool set.
  */
 export const getSystemPromptForShareVisitor = ({ withSkills }: { withSkills: boolean }) => `${intro}
 

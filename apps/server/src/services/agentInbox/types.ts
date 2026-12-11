@@ -26,7 +26,7 @@ export interface AgentInboxReplyParams {
 
 export class AgentInboxError extends Error {
   constructor(
-    readonly status: 403 | 404 | 409,
+    readonly status: 400 | 403 | 404 | 409 | 422 | 501,
     message: string,
   ) {
     super(message);
@@ -70,4 +70,27 @@ export interface AgentInboxSource {
   ) => Promise<{ messageId?: string }>;
   /** The agent is working on the run; it counts as working until `expiresAt`. */
   typing: (ctx: AgentInboxSourceContext, runId: string) => Promise<{ expiresAt: string }>;
+}
+
+/**
+ * What the agent registers to be woken: a public https URL and its own webhook key. Every
+ * delivery carries the key both ways a receiver may check it: `Authorization: Bearer <key>` and
+ * a Standard Webhooks signature (`webhook-id`, `webhook-timestamp`, `webhook-signature`) made
+ * with the same key.
+ */
+export interface AgentInboxWebhookInput {
+  /** The receiver's webhook key; `whsec_<base64>` is decoded as Standard Webhooks says. */
+  secret: string;
+  url: string;
+}
+
+/** A registered endpoint as the agent reads it back; the key is never returned. */
+export interface AgentInboxWebhook {
+  createdAt: string;
+  /** Since when every delivery has failed; absent while deliveries succeed. */
+  failedSince?: string;
+  lastDeliveryAt?: string;
+  /** The last failure: an HTTP status (`http_401`) or what went wrong on the way. */
+  lastError?: string | null;
+  url: string;
 }

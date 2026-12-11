@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { VList } from 'virtua';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useFolderPath } from '@/features/ResourceManager/hooks/useFolderPath';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useFileStore } from '@/store/file';
@@ -67,7 +68,7 @@ const LibraryHierarchy = memo(() => {
 
   const emptyState = (
     <Center gap={16} padding={24} style={{ height: '100%', textAlign: 'center' }}>
-      <Icon color={cssVar.colorTextQuaternary} icon={FolderPlusIcon} size={36} />
+      <Icon color={cssVar.colorTextQuaternary} icon={FolderPlusIcon} size={ICON_DISPLAY_SIZE.sm} />
       <Flexbox align={'center'} gap={4}>
         <Text strong>{t('library.hierarchy.empty.title')}</Text>
         <Text style={{ fontSize: 12 }} type={'secondary'}>

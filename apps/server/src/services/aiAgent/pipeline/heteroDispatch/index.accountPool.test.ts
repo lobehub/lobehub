@@ -6,11 +6,13 @@ import type { HeteroDispatchDeps, HeteroDispatchInput } from '.';
 import { dispatchHeteroAgent } from '.';
 
 const mocks = vi.hoisted(() => ({
+  afterWork: [] as (() => Promise<unknown> | unknown)[],
   completeOperation: vi.fn(),
   createOperationMetadata: vi.fn(),
   dispatchAgentRun: vi.fn(),
   executeToolCall: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
+  isRunningOnTopic: vi.fn(),
   planDeviceRouting: vi.fn(),
   poolSchedule: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
@@ -24,6 +26,26 @@ const mocks = vi.hoisted(() => ({
   signHeteroOperationJWT: vi.fn(),
   signUserJWT: vi.fn(),
   spawnHeteroSandbox: vi.fn(),
+  waitForManagedDeviceOnline: vi.fn(),
+  wakeManagedDevice: vi.fn(),
+}));
+
+vi.mock('@/server/utils/scheduleAfterResponse', () => ({
+  afterUnscoped: (work: () => Promise<unknown> | unknown) => {
+    mocks.afterWork.push(work);
+  },
+}));
+
+vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
+  findWakeableManagedDevices: vi.fn().mockResolvedValue([]),
+  waitForManagedDeviceOnline: mocks.waitForManagedDeviceOnline,
+  wakeManagedDevice: mocks.wakeManagedDevice,
+}));
+
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: vi.fn().mockImplementation(function () {
+    return { isRunningOnTopic: mocks.isRunningOnTopic };
+  }),
 }));
 
 vi.mock('@/server/services/agentRuntime/CompletionLifecycle', () => ({
@@ -73,14 +95,13 @@ vi.mock('@/server/services/agentQuota', () => ({
   }),
 }));
 
-vi.mock('@/server/services/agentQuota/accountPool', () => ({
-  AgentAccountPoolService: vi.fn(function () {
-    return { schedule: mocks.poolSchedule };
-  }),
-}));
-
-vi.mock('@/server/services/agentQuota/poolFeatures', () => ({
-  getAccountPoolFeatures: vi.fn().mockResolvedValue({ enabled: true, reorder: false }),
+// A build with account pools: every pool-bound run goes to `mocks.poolSchedule`.
+vi.mock('@/business/server/accountPool', () => ({
+  scheduleAccountPoolRun: (
+    _scope: unknown,
+    params: { agencyConfig?: { accountPoolId?: string } },
+  ) => (params.agencyConfig?.accountPoolId ? mocks.poolSchedule() : undefined),
+  withoutClosedAccountPool: async (_scope: unknown, agentConfig: unknown) => agentConfig,
 }));
 
 vi.mock('@/server/services/deviceGateway', () => ({
@@ -181,6 +202,10 @@ const createInput = (
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.afterWork.length = 0;
+  mocks.isRunningOnTopic.mockResolvedValue(true);
+  mocks.wakeManagedDevice.mockResolvedValue(true);
+  mocks.waitForManagedDeviceOnline.mockResolvedValue(true);
   mocks.recordStart.mockResolvedValue(true);
   mocks.waitForVerifyPlan.mockResolvedValue(undefined);
   mocks.signHeteroOperationJWT.mockResolvedValue('op-jwt');
@@ -228,6 +253,54 @@ describe('dispatchHeteroAgent — account pool runs', () => {
     expect(mocks.planDeviceRouting).not.toHaveBeenCalled();
     const [params] = mocks.dispatchAgentRun.mock.calls[0];
     expect(params.deviceId).toBe('pool-box');
+    expect(params.claudeAccountRouting).toEqual({
+      candidates: [{ externalAccountId: 'ext-1', name: 'Team 20x' }],
+      mode: 'pinned',
+    });
+  });
+
+  it('wakes the asleep managed device the pool picked, then dispatches with only the scheduled account', async () => {
+    const wake = { deviceId: 'pool-cloud', scope: 'workspace', workspaceId: 'ws-1' };
+    mocks.poolSchedule.mockResolvedValueOnce({
+      assignment: {
+        accountId: 'acc-row',
+        deviceId: 'pool-cloud',
+        poolId: 'pool-1',
+        routed: { externalAccountId: 'ext-1', name: 'Team 20x' },
+        wake,
+      },
+      ok: true,
+    });
+    const { deps } = createDeps();
+
+    const result = await dispatchHeteroAgent(
+      deps,
+      createCtx(
+        {
+          accountPoolId: 'pool-1',
+          executionTarget: 'device',
+          heterogeneousProvider: { type: 'claude-code' },
+        },
+        { deviceAccessReason: 'first-party' },
+      ),
+      createInput('claude-code'),
+    );
+
+    // The run starts before the device is online; the dispatch waits after the response.
+    expect(result.success).toBe(true);
+    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', wake);
+    expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    expect(mocks.finalizeHeteroDispatchError).not.toHaveBeenCalled();
+
+    for (const work of mocks.afterWork) await work();
+
+    expect(mocks.waitForManagedDeviceOnline).toHaveBeenCalledWith(
+      'user-1',
+      wake,
+      expect.anything(),
+    );
+    const [params] = mocks.dispatchAgentRun.mock.calls[0];
+    expect(params.deviceId).toBe('pool-cloud');
     expect(params.claudeAccountRouting).toEqual({
       candidates: [{ externalAccountId: 'ext-1', name: 'Team 20x' }],
       mode: 'pinned',
@@ -312,7 +385,11 @@ describe('dispatchHeteroAgent — account pool runs', () => {
   });
 
   it('fails a pool-bound run with the pool reason when no account can take it', async () => {
-    mocks.poolSchedule.mockResolvedValueOnce({ ok: false, poolId: 'pool-1', reason: 'offline' });
+    mocks.poolSchedule.mockResolvedValueOnce({
+      detail: 'No device signed in to an account with quota left in the pool is online.',
+      errorData: { code: 'ACCOUNT_POOL_UNAVAILABLE', poolId: 'pool-1', reason: 'offline' },
+      ok: false,
+    });
     const { deps } = createDeps();
 
     const result = await dispatchHeteroAgent(

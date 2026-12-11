@@ -193,6 +193,8 @@ export interface ExecAgentTaskParams {
   /** Tool identifiers the user @-mentioned in this message; the server enables them for this run. */
   selectedToolIds?: string[];
   slug?: string;
+  /** The device the user sends from (desktop gateway id), for any target; see the server schema. */
+  sourceDeviceId?: string;
   /** The prompt was queued behind a running turn and renders as its continuation. */
   steer?: boolean;
   /**
