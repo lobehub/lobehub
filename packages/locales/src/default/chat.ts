@@ -853,6 +853,13 @@ export default {
   'heteroAgent.claudeQuota.manage.pool.boundHint':
     "A new conversation runs on the pool account with the most quota left, on a device signed in to it; later turns stay on that device until its accounts run out. The agent's own device and account choices are not used.",
   'heteroAgent.claudeQuota.manage.pool.otherType': '{{name}} (another agent type)',
+  'heteroAgent.accountChannel.chip.available': 'Quota available',
+  'heteroAgent.accountChannel.chip.unavailable': 'Quota unavailable',
+  'heteroAgent.accountChannel.manage': 'Manage pools',
+  'heteroAgent.accountChannel.resetsIn': 'Back in about {{duration}}',
+  'heteroAgent.accountChannel.status.available': 'Available',
+  'heteroAgent.accountChannel.status.unavailable': 'Unavailable',
+  'heteroAgent.accountChannel.tooltip': 'Quota of the account pool this agent runs on',
   'heteroAgent.accountPool.error.title.empty': 'The account pool has no active account',
   'heteroAgent.accountPool.error.title.error': "Couldn't read the account pool",
   'heteroAgent.accountPool.error.title.exhausted': 'Every account in the pool is out of quota',
