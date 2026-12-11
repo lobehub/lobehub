@@ -180,8 +180,12 @@ export class ParkedInterventionExpiry {
 
     let answeredByUser = false;
     if (topicId) {
-      const cards = await this.listCards(topicId, operationId);
+      const allCards = await this.listCards(topicId, operationId);
+      const cards = allCards.filter(({ trashed }) => !trashed);
       const pendingIds = cards.filter(({ status }) => status === 'pending').map(({ id }) => id);
+      const trashedPendingIds = allCards
+        .filter(({ status, trashed }) => trashed && status === 'pending')
+        .map(({ id }) => id);
       // An approved or rejected card is a user answer. Its continuation is a
       // new operation created before this one is retired, and it inherits the
       // group bridge, so it owns the run from here. Until that operation
@@ -216,6 +220,8 @@ export class ParkedInterventionExpiry {
           error.message,
         );
       }
+
+      await this.abortTrashedCards(userId, trashedPendingIds);
     }
 
     const interventionModel = new AgentInterventionModel(this.db, userId, workspaceId);
@@ -246,15 +252,16 @@ export class ParkedInterventionExpiry {
 
   /**
    * Every card of this run with its status, located through the topic's messages.
-   * Cards in the trash are left out, and so is every card of a trashed topic:
-   * the write-back's scope hides them, so they could never be updated, and
-   * nobody sees them until they are restored.
+   * `trashed` marks a card that is in the recycle bin itself or belongs to a
+   * trashed topic: the approval write-back's scope hides those, so they are
+   * aborted by {@link abortTrashedCards} instead.
    */
   private listCards(topicId: string, operationId: string) {
     return this.db
       .select({
         id: messagePlugins.id,
         status: sql<string | null>`${messagePlugins.intervention}->>'status'`,
+        trashed: sql<boolean>`not (${notTrashed(messages.isDeleted)} and ${notTrashed(topics.isDeleted)})`,
       })
       .from(messages)
       .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
@@ -263,11 +270,52 @@ export class ParkedInterventionExpiry {
         and(
           eq(messages.topicId, topicId),
           eq(messages.role, 'tool'),
-          notTrashed(messages.isDeleted),
-          notTrashed(topics.isDeleted),
           sql`${messagePlugins.intervention}->>'operationId' = ${operationId}`,
         ),
       );
+  }
+
+  /**
+   * Give pending cards in the recycle bin the same terminal state as live
+   * ones, so restoring the message or topic later shows an expired card, not
+   * a pending one on a run that has ended. Nobody can answer a trashed card,
+   * so this needs no claim; the `pending` guard keeps it idempotent. Locks
+   * message rows before plugin rows, the approval write-back's order.
+   */
+  private async abortTrashedCards(userId: string, ids: string[]) {
+    if (ids.length === 0) return;
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(inArray(messages.id, ids), eq(messages.userId, userId)))
+        .for('update');
+      const aborted = await tx
+        .update(messagePlugins)
+        .set({
+          intervention: sql`${messagePlugins.intervention} || '{"status":"aborted"}'::jsonb`,
+        })
+        .where(
+          and(
+            inArray(messagePlugins.id, ids),
+            eq(messagePlugins.userId, userId),
+            sql`${messagePlugins.intervention}->>'status' = 'pending'`,
+          ),
+        )
+        .returning({ id: messagePlugins.id });
+      if (aborted.length === 0) return;
+
+      await tx
+        .update(messages)
+        .set({ content: EXPIRED_TOOL_CONTENT })
+        .where(
+          inArray(
+            messages.id,
+            aborted.map(({ id }) => id),
+          ),
+        );
+    });
   }
 
   /** Whether the topic got an operation after this one, e.g. an answer's continuation. */

@@ -372,7 +372,7 @@ describe('ParkedInterventionExpiry (real database)', () => {
     warn.mockRestore();
   });
 
-  it('ends a run on a trashed topic without touching its cards', async () => {
+  it('ends a run on a trashed topic and expires its cards for a later restore', async () => {
     // The write-back's scope hides a trashed topic's messages, so trying it
     // would only fail with `Message not found` on every tick.
     await seedParkedRun();
@@ -384,14 +384,18 @@ describe('ParkedInterventionExpiry (real database)', () => {
     expect(result).toEqual({ answered: 0, examined: 1, expired: 1, failed: 0 });
     expect(warn).not.toHaveBeenCalled();
     const after = await snapshot();
-    expect(after.card.intervention?.status).toBe('pending');
+    // Restoring the topic shows the card expired, not pending on an ended run.
+    expect(after.card).toEqual({
+      content: EXPIRED_TOOL_CONTENT,
+      intervention: expect.objectContaining({ batchId, operationId, status: 'aborted' }),
+    });
     expect(after.operation.status).toBe('interrupted');
     expect(after.v2.status).toBe('session_ended');
     expect((await new ParkedInterventionExpiry(db).sweep()).examined).toBe(0);
     warn.mockRestore();
   });
 
-  it("skips a trashed card and still aborts the run's other cards", async () => {
+  it("expires a trashed card alongside the run's live cards", async () => {
     await seedParkedRun();
     await db.update(messages).set({ isDeleted: true }).where(eq(messages.id, cardId));
     const liveCardId = 'msg_card_live';
@@ -425,8 +429,12 @@ describe('ParkedInterventionExpiry (real database)', () => {
       content: EXPIRED_TOOL_CONTENT,
       intervention: expect.objectContaining({ status: 'aborted' }),
     });
-    expect((await snapshot()).card.intervention?.status).toBe('pending');
-    expect((await snapshot()).operation.status).toBe('interrupted');
+    const after = await snapshot();
+    expect(after.card).toEqual({
+      content: EXPIRED_TOOL_CONTENT,
+      intervention: expect.objectContaining({ batchId, operationId, status: 'aborted' }),
+    });
+    expect(after.operation.status).toBe('interrupted');
     warn.mockRestore();
   });
 
