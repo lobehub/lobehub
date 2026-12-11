@@ -73,6 +73,7 @@ const structuralProcessors = new Set([
   'PlaceholderMessageFilterProcessor',
   'HistoryTruncateProcessor',
   'ContextSelectionsInjector',
+  'SourceDeviceInjector',
   'LocalSystemToolSnapshotInjector',
   'SubAgentResultMessageProcessor',
   'InputTemplateProcessor',

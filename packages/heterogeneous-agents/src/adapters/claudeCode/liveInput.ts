@@ -139,6 +139,12 @@ export interface ClaudeCodeLiveInputOptions {
  * Requires `--replay-user-messages`: the replayed `uuid` is how a delivered
  * message is known to have been picked up.
  */
+/** Decides whether a control request may be written; returns the refusal reason. */
+export type ClaudeCodeControlRequestGuard = (
+  request: ClaudeCodeControlRequest,
+  meta: Record<string, unknown> | undefined,
+) => string | undefined;
+
 export class ClaudeCodeLiveInput {
   private readonly activeTasks = new Set<string>();
   private closed = false;
@@ -151,6 +157,7 @@ export class ClaudeCodeLiveInput {
     (request: ClaudeCodeControlRequest, meta: Record<string, unknown> | undefined) => void
   >();
   private readonly pendingControl = new Map<string, (answer: ClaudeCodeControlResponse) => void>();
+  private readonly guards = new Set<ClaudeCodeControlRequestGuard>();
   private turnOpen = true;
   private readonly unconsumed = new Set<string>();
   private readonly wakeUpGraceMs: number;
@@ -199,6 +206,7 @@ export class ClaudeCodeLiveInput {
    * change the model…).
    *
    * @returns the request and its answer, or `undefined` once input has closed
+   * @throws When a guard refuses the request; nothing is written then.
    */
   sendControlRequest(
     request: ClaudeCodeControlRequest,
@@ -206,6 +214,13 @@ export class ClaudeCodeLiveInput {
     if (this.closed) return;
 
     const { [CONTROL_REQUEST_HOST_META]: meta, ...wire } = request;
+    for (const guard of this.guards) {
+      const refusal = guard(
+        wire as ClaudeCodeControlRequest,
+        meta as Record<string, unknown> | undefined,
+      );
+      if (refusal) throw new Error(refusal);
+    }
     const requestId = randomUUID();
     const response = new Promise<ClaudeCodeControlResponse>((resolve) => {
       this.pendingControl.set(requestId, resolve);
@@ -217,6 +232,15 @@ export class ClaudeCodeLiveInput {
       listener(wire as ClaudeCodeControlRequest, meta as Record<string, unknown> | undefined);
     }
     return { requestId, response };
+  }
+
+  /**
+   * Refuse control requests this session cannot honour: `guard` returns the
+   * reason, or undefined to let the request through.
+   */
+  guardControlRequests(guard: ClaudeCodeControlRequestGuard): () => void {
+    this.guards.add(guard);
+    return () => this.guards.delete(guard);
   }
 
   /** Watch every control request the host writes, with its host-only metadata. */

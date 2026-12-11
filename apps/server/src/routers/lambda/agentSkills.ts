@@ -5,8 +5,10 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { extractMarkdownH1Title } from '@/database/models/agentDocuments/filename';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
+import { AgentSkillDeletionRepository } from '@/database/repositories/agentSkillDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { resolveMarketUserContext, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
@@ -271,7 +273,11 @@ export const agentSkillsRouter = router({
       // Missing row → keep the delete idempotent, nothing to authorize.
       if (!target) return;
       assertWorkspaceRowManageable(ctx, target.userId, 'skill');
-      return ctx.skillModel.delete(input.id);
+      return new AgentSkillDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).deleteSkill(input.id);
     }),
 
   ensureFromMarket: skillWriteProcedure
@@ -298,6 +304,9 @@ export const agentSkillsRouter = router({
           latestVersion: skill.latestVersion,
           name: skill.name,
           skillMd: toSkillMarkdown(skill),
+          // The readable name the author gave SKILL.md's leading `# ` heading;
+          // `name` stays the slug the agent calls the skill by.
+          title: extractMarkdownH1Title(skill.content ?? '').title ?? null,
           updatedAt: skill.updatedAt,
           versions: (skill.versions ?? []).map((version) => ({
             createdAt: version.createdAt,
@@ -307,6 +316,17 @@ export const agentSkillsRouter = router({
             version: version.version,
           })),
         };
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /** Which agent owns a skill, for links that carry only the skill id (`/skills/:id`). */
+  locateAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        return await ctx.skillRegistryService.locateAgentSkill(input.id);
       } catch (error) {
         return handleSkillRegistryError(error);
       }

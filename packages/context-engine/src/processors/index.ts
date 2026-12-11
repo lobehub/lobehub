@@ -44,6 +44,7 @@ export {
 } from './RevokedDocumentResultFilter';
 export {
   cacheEconomicsForProvider,
+  DEFAULT_PROTECTED_TOOL_IDENTIFIERS,
   type StaleToolResultTrimConfig,
   StaleToolResultTrimProcessor,
 } from './StaleToolResultTrim';

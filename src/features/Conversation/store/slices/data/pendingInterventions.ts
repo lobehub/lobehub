@@ -1,6 +1,7 @@
 import {
   type ChatToolPayloadWithResult,
   classifyToolInterventionPresentation,
+  isAbandonedRunError,
   isHeterogeneousInterventionExpired,
   readHeterogeneousInterventionDeadline,
   type ToolIntervention,
@@ -60,6 +61,10 @@ export const getPendingInterventions = (
   displayMessages: UIChatMessage[],
 ): PendingIntervention[] => {
   const pending: PendingIntervention[] = [];
+  // Turns the platform abandoned: a card they left pending has no run to answer.
+  const abandonedTurnIds = new Set(
+    displayMessages.filter((msg) => isAbandonedRunError(msg.error)).map((msg) => msg.id),
+  );
 
   for (const msg of displayMessages) {
     // Standalone tool messages with pluginIntervention pending
@@ -72,7 +77,8 @@ export const getPendingInterventions = (
       // Past the producer's own deadline nobody is waiting for this answer.
       // Keeping it in the pending list would put an unanswerable card in front
       // of the user on every surface that reads this list.
-      !isHeterogeneousInterventionExpired(msg.pluginState)
+      !isHeterogeneousInterventionExpired(msg.pluginState) &&
+      !(msg.parentId && abandonedTurnIds.has(msg.parentId))
     ) {
       pending.push({
         apiName: msg.plugin.apiName,

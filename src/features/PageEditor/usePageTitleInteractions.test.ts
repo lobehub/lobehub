@@ -34,7 +34,12 @@ vi.mock('./usePageEditable', () => ({
   usePageEditable: () => mockEditable.current,
 }));
 
-const mockDocumentState: { current: { documents: Record<string, { content: string }> } } = {
+const mockDocumentState: {
+  current: {
+    documentDetailMap?: Record<string, { document: null | object }>;
+    documents: Record<string, { content: string }>;
+  };
+} = {
   current: { documents: {} },
 };
 vi.mock('@/store/document', () => ({
@@ -46,6 +51,8 @@ vi.mock('@/store/document/slices/editor', () => ({
   editorSelectors: {
     content: (id: string) => (s: any) => s.documents[id]?.content ?? '',
     isDocumentLoading: (id: string | undefined) => (s: any) => !id || !s.documents[id],
+    isDocumentMissing: (id: string | undefined) => (s: any) =>
+      !!id && s.documentDetailMap?.[id]?.document === null,
   },
 }));
 
@@ -62,19 +69,25 @@ const editor = {
 const setup = ({
   content = 'Some body',
   documentLoaded = true,
+  documentMissing = false,
   metaReadOnly = false,
   title: titleOption = 'My page',
   titleUnknown = false,
 }: {
   content?: string;
   documentLoaded?: boolean;
+  /** The server answered that the page does not exist. */
+  documentMissing?: boolean;
   metaReadOnly?: boolean;
   title?: string;
   /** The page's title has not arrived yet (store title `undefined`). */
   titleUnknown?: boolean;
 } = {}) => {
   const title = titleUnknown ? undefined : titleOption;
-  mockDocumentState.current = { documents: documentLoaded ? { 'doc-1': { content } } : {} };
+  mockDocumentState.current = {
+    documentDetailMap: documentMissing ? { 'doc-1': { document: null } } : {},
+    documents: documentLoaded ? { 'doc-1': { content } } : {},
+  };
 
   const container = document.createElement('div');
   const input = document.createElement('textarea');
@@ -278,6 +291,18 @@ describe('usePageTitleInteractions — icon', () => {
     act(() => result.current.emojiPicker.onChange('🎉'));
     expect(store.getState().emoji).toBe('🎉');
     expect(result.current.emojiPicker).toMatchObject({ open: false, value: '🎉', visible: true });
+  });
+});
+
+describe('usePageTitleInteractions — title skeleton', () => {
+  it('shows the title skeleton while the page loads', () => {
+    const { result } = setup({ documentLoaded: false, titleUnknown: true });
+    expect(result.current.showTitleSkeleton).toBe(true);
+  });
+
+  it('drops the title skeleton once the page turns out not to exist', () => {
+    const { result } = setup({ documentLoaded: false, documentMissing: true, titleUnknown: true });
+    expect(result.current.showTitleSkeleton).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 import { artboardPagePath } from '@lobechat/types';
 
 import type { TrpcClient } from '../api/client';
-import { resolveServerUrl } from '../settings';
+import { resolveWebUrl } from '../settings/webUrl';
 import { buildAppUrl, resolveAppUrlBuilder, taskPath } from './task/url';
 
 /**
@@ -121,7 +121,7 @@ export const workspaceUrl = (workspace: { slug?: Id }) =>
   workspace.slug
     ? buildAppUrl({
         pathname: '/',
-        serverUrl: resolveServerUrl(),
+        serverUrl: resolveWebUrl(),
         workspaceSlug: workspace.slug,
       }).replace(/\/$/, '')
     : undefined;

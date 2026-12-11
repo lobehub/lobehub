@@ -21,6 +21,19 @@ describe('Channel request prompt', () => {
     );
   });
 
+  it('asks for conclusion-first, flat messages and single-choice decisions', () => {
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('lead with the conclusion');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('one conclusion per message');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('no headings, tables or nested lists');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('in asides or parentheses');
+    expect(CHANNEL_REPLY_GUIDELINES).toContain('one concrete choice with your recommendation');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain(CHANNEL_REPLY_GUIDELINES);
+  });
+
+  it('keeps routine runs with nothing to report silent', () => {
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('A scheduled or routine run that finds nothing new');
+  });
+
   const manifest: ChannelInputManifest = {
     cutoffSequence: 3,
     requestMessageId: 'current',
@@ -110,6 +123,39 @@ describe('Channel request prompt', () => {
       '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" boundary="b0">',
     );
     expect(CHANNEL_INSTRUCTIONS).toContain('`for_user`');
+  });
+
+  it('names the conversation the person asked in, so a reply to the post is passed on there', () => {
+    const self = { id: 'agent', name: 'Codex', type: 'agent' } as const;
+    const prompt = buildChannelPrompt(manifest, [message('current', 'Agreed', caller)], {
+      boundary: 'b0',
+      context: [
+        {
+          ...message('mine', 'Ada asked me to check with you.', self),
+          postedFor: {
+            name: 'Ada',
+            origin: { channelId: 'chn_team', threadId: 'cht_topic' },
+            userId: 'user-ada',
+          },
+        },
+        {
+          ...message('main', 'Ada asked this on the main timeline.', self),
+          postedFor: {
+            name: 'Ada',
+            origin: { channelId: 'chn_team', threadId: null },
+            userId: 'user-ada',
+          },
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" for_channel="chn_team" for_thread="cht_topic" boundary="b0">',
+    );
+    expect(prompt).toContain(
+      '<channel_message from="Codex" type="agent" self="true" for="Ada" for_user="user-ada" for_channel="chn_team" boundary="b0">',
+    );
+    expect(CHANNEL_INSTRUCTIONS).toContain('postMessage with that channelId and threadId');
   });
 
   it('names the conversation with another Agent behind its own report, to read it by', () => {
@@ -521,6 +567,16 @@ describe('channel instructions per runtime', () => {
       expect(CHANNEL_CLI_INSTRUCTIONS).toContain(command);
     expect(CHANNEL_CLI_INSTRUCTIONS).toContain('LOBEHUB_CLI');
     expect(CHANNEL_CLI_INSTRUCTIONS).not.toContain('postMessage');
+  });
+
+  it('lets an external runtime post progress where it is answering on long work', () => {
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('lh channel post --progress');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('--needs-action');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain('when it expires');
+    expect(CHANNEL_CLI_INSTRUCTIONS).toContain(
+      'a progress update there goes through `lh channel post --progress',
+    );
+    expect(CHANNEL_CLI_INSTRUCTIONS).not.toContain('Only your final answer is published');
   });
 
   it('leaves the CLI and builtin tool lists out of a native run, whose tools describe themselves', () => {

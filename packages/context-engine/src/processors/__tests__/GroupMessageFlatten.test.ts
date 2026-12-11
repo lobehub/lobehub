@@ -686,4 +686,60 @@ describe('GroupMessageFlattenProcessor', () => {
       expect(toolMsg.pluginState.query).toBe('杭州 天气');
     });
   });
+
+  // Every flattened row used to carry the group's start time, so anything that
+  // reads a row's age (the stale-trim cache-warmth gap, late background result
+  // placement) saw a long operation's latest step as old as its first.
+  describe('Row timestamps', () => {
+    it('keeps each step and tool result on its own row createdAt', async () => {
+      const processor = new GroupMessageFlattenProcessor();
+      const T0 = Date.UTC(2026, 11, 4, 11, 22, 6);
+      const MIN = 60_000;
+      const tool = (id: string, resultId: string, createdAt?: number) => ({
+        apiName: 'runCommand',
+        arguments: '{"command":"dir"}',
+        id,
+        identifier: 'lobe-local-system',
+        result: { content: `${resultId} output`, createdAt, id: resultId },
+        type: 'builtin',
+      });
+
+      const result = await processor.process(
+        createContext([
+          {
+            children: [
+              {
+                content: 'step 1',
+                createdAt: T0,
+                id: 'a1',
+                tools: [tool('call_1', 't1', T0 + MIN)],
+              },
+              {
+                content: 'step 2',
+                createdAt: T0 + 4 * MIN,
+                id: 'a2',
+                tools: [tool('call_2', 't2', T0 + 9 * MIN)],
+              },
+              // Rows built before per-row times were carried fall back to the group's.
+              { content: 'step 3', id: 'a3', tools: [tool('call_3', 't3')] },
+            ],
+            content: '',
+            createdAt: T0,
+            id: 'a1',
+            role: 'assistantGroup',
+            updatedAt: T0 + 10 * MIN,
+          },
+        ]),
+      );
+
+      expect(result.messages.map((message) => [message.id, message.createdAt])).toEqual([
+        ['a1', T0],
+        ['t1', T0 + MIN],
+        ['a2', T0 + 4 * MIN],
+        ['t2', T0 + 9 * MIN],
+        ['a3', T0],
+        ['t3', T0],
+      ]);
+    });
+  });
 });

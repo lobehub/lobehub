@@ -119,6 +119,11 @@ class AgentSkillService {
     return lambdaClient.agentSkills.listAgentOwned.query({ agentId });
   }
 
+  /** Which agent owns a skill, for a link that carries only its id (`/skills/:id`). */
+  locateAgentOwned(id: string) {
+    return lambdaClient.agentSkills.locateAgentOwned.query({ id });
+  }
+
   /** One of an agent's own skills, with its `SKILL.md`, files and versions. */
   getAgentOwned(params: { agentId: string; id: string }) {
     return lambdaClient.agentSkills.getAgentOwned.query(params);

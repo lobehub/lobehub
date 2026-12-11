@@ -2,6 +2,10 @@
  * Builds the file-parse worker (`apps/server/src/services/fileParse/worker.ts`) into one
  * self-contained ESM file: `dist/file-parse-worker/fileParseWorker.mjs`.
  *
+ * The web crawler's HTML → markdown worker
+ * (`packages/web-crawler/src/utils/htmlToMarkdownWorker.ts`) is built into the same directory as
+ * `htmlToMarkdownWorker.mjs`, so it ships wherever the file-parse worker does.
+ *
  * Every parser (pdfjs and its fake worker, mammoth, xlsx, officeparser, word-extractor, papaparse)
  * is inlined, so the artifact needs no `node_modules` next to it and travels by plain file copy:
  * Next standalone (`outputFileTracingIncludes`), and any other image that runs the server.
@@ -22,10 +26,24 @@ const require = createRequire(path.join(appRoot, 'package.json'));
 const FILE_PARSE_WORKER_ENTRY = 'apps/server/src/services/fileParse/worker.ts';
 const FILE_PARSE_WORKER_OUTDIR = path.join(appRoot, 'dist/file-parse-worker');
 const FILE_PARSE_WORKER_FILENAME = 'fileParseWorker.mjs';
+const HTML_PARSE_WORKER_ENTRY = 'packages/web-crawler/src/utils/htmlToMarkdownWorker.ts';
+const HTML_PARSE_WORKER_FILENAME = 'htmlToMarkdownWorker.mjs';
 
 interface BuildOptions {
   outdir?: string;
 }
+
+/** Runs one job on a fresh thread of the built worker and returns its message. */
+const runWorkerOnce = (workerPath: string, workerData: unknown) =>
+  new Promise<any>((resolve, reject) => {
+    let message: unknown;
+    const worker = new Worker(workerPath, { env: {}, execArgv: [], workerData });
+    worker.on('message', (value) => (message = value));
+    worker.on('error', reject);
+    worker.on('exit', () =>
+      message ? resolve(message) : reject(new Error('worker exited without a result')),
+    );
+  });
 
 /**
  * Runs the built worker on a text file, a CSV dataset and the two chunk jobs that load the heavy
@@ -38,16 +56,7 @@ const smokeCheckFileParseWorker = async (workerPath: string) => {
     const textFile = path.join(scratch, 'smoke.txt');
     await writeFile(textFile, 'file parse worker smoke');
 
-    const run = (workerData: unknown) =>
-      new Promise<any>((resolve, reject) => {
-        let message: unknown;
-        const worker = new Worker(workerPath, { env: {}, execArgv: [], workerData });
-        worker.on('message', (value) => (message = value));
-        worker.on('error', reject);
-        worker.on('exit', () =>
-          message ? resolve(message) : reject(new Error('worker exited without a result')),
-        );
-      });
+    const run = (workerData: unknown) => runWorkerOnce(workerPath, workerData);
 
     const file = await run({ filePath: textFile, kind: 'file', mode: 'file' });
     if (file.type !== 'result' || !file.value.content.includes('smoke')) {
@@ -86,6 +95,22 @@ const smokeCheckFileParseWorker = async (workerPath: string) => {
   }
 };
 
+/** Converts an article (full pipeline) and a deeply nested page (plain-text fallback). */
+const smokeCheckHtmlParseWorker = async (workerPath: string) => {
+  const options = { filterOptions: {}, url: 'https://example.com/' };
+  const article = await runWorkerOnce(workerPath, {
+    html: '<html><head><title>Smoke</title></head><body><article><h1>Smoke</h1><p>html parse worker smoke</p></article></body></html>',
+    options,
+  });
+  if (article.type !== 'result' || !article.value.content.includes('html parse worker smoke')) {
+    throw new Error(`html parse job failed: ${JSON.stringify(article)}`);
+  }
+  const nested = await runWorkerOnce(workerPath, { html: '<div>deep'.repeat(5000), options });
+  if (nested.type !== 'result' || !nested.value.content.startsWith('deep')) {
+    throw new Error(`nested html parse job failed: ${JSON.stringify(nested).slice(0, 500)}`);
+  }
+};
+
 export const buildFileParseWorker = async ({
   outdir = FILE_PARSE_WORKER_OUTDIR,
 }: BuildOptions = {}) => {
@@ -101,7 +126,10 @@ export const buildFileParseWorker = async ({
     },
     bundle: true,
     conditions: ['node'],
-    entryPoints: { fileParseWorker: FILE_PARSE_WORKER_ENTRY },
+    entryPoints: {
+      fileParseWorker: FILE_PARSE_WORKER_ENTRY,
+      htmlToMarkdownWorker: HTML_PARSE_WORKER_ENTRY,
+    },
     format: 'esm',
     logLevel: 'warning',
     outExtension: { '.js': '.mjs' },
@@ -112,9 +140,13 @@ export const buildFileParseWorker = async ({
   });
 
   const workerPath = path.join(outdir, FILE_PARSE_WORKER_FILENAME);
+  const htmlWorkerPath = path.join(outdir, HTML_PARSE_WORKER_FILENAME);
   await smokeCheckFileParseWorker(workerPath);
-  const { size } = await stat(workerPath);
-  console.info(`[file-parse-worker] built ${workerPath} (${(size / 1024 / 1024).toFixed(1)} MiB)`);
+  await smokeCheckHtmlParseWorker(htmlWorkerPath);
+  for (const built of [workerPath, htmlWorkerPath]) {
+    const { size } = await stat(built);
+    console.info(`[file-parse-worker] built ${built} (${(size / 1024 / 1024).toFixed(1)} MiB)`);
+  }
   return workerPath;
 };
 

@@ -44,6 +44,7 @@
       "children": [
         {
           "content": "Let me check the current weather conditions in both cities for you.",
+          "createdAt": 1704067202000,
           "id": "msg-102",
           "performance": {
             "duration": 928,
@@ -60,6 +61,7 @@
               "type": "default",
               "result": {
                 "content": "{\"location\": \"San Francisco, CA\", \"temperature\": 18, \"conditions\": \"Partly Cloudy\", \"humidity\": 72, \"wind_speed\": 15}",
+                "createdAt": 1704067203000,
                 "id": "msg-103",
                 "state": {
                   "cached": false,
@@ -76,6 +78,7 @@
               "type": "default",
               "result": {
                 "content": "{\"location\": \"Beijing, China\", \"temperature\": 12, \"conditions\": \"Clear\", \"humidity\": 45, \"wind_speed\": 8}",
+                "createdAt": 1704067203100,
                 "id": "msg-104",
                 "state": {
                   "cached": false,
@@ -97,6 +100,7 @@
         },
         {
           "content": "Let me also check the forecast for tomorrow to give you a better comparison.",
+          "createdAt": 1704067205000,
           "id": "msg-105",
           "performance": {
             "duration": 875,
@@ -113,6 +117,7 @@
               "type": "default",
               "result": {
                 "content": "{\"location\": \"San Francisco, CA\", \"date\": \"2024-01-02\", \"high\": 20, \"low\": 14, \"conditions\": \"Sunny\"}",
+                "createdAt": 1704067206000,
                 "id": "msg-106",
                 "state": {
                   "cached": false,
@@ -129,6 +134,7 @@
               "type": "default",
               "result": {
                 "content": "{\"location\": \"Beijing, China\", \"date\": \"2024-01-02\", \"high\": 15, \"low\": 8, \"conditions\": \"Partly Cloudy\"}",
+                "createdAt": 1704067206100,
                 "id": "msg-107",
                 "state": {
                   "cached": false,
@@ -147,6 +153,7 @@
         },
         {
           "content": "Based on both current weather and tomorrow's forecast:\n\n**Today:**\n- San Francisco: 18°C, partly cloudy\n- Beijing: 12°C, clear\n\n**Tomorrow:**\n- San Francisco: High 20°C / Low 14°C, sunny\n- Beijing: High 15°C / Low 8°C, partly cloudy\n\nSan Francisco will have pleasant sunny weather tomorrow with a slight temperature increase. Beijing will see some clouds moving in but will still be cooler overall.",
+          "createdAt": 1704067208000,
           "id": "msg-108",
           "performance": {
             "duration": 2074,

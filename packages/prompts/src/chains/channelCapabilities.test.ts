@@ -60,6 +60,51 @@ describe('channel capabilities', () => {
     }
   });
 
+  describe('restricted to some APIs', () => {
+    const visitorApis = ['listChannels', 'postMessage', 'readMessage', 'readMessages'];
+    const visitorGuide = buildChannelToolGuide('native', { allowedNativeApis: visitorApis });
+
+    it('lists only what those APIs can do', () => {
+      for (const api of visitorApis) expect(visitorGuide).toContain(`**${api}**`);
+      expect(visitorGuide).toContain('**@mentions in your answer**');
+      expect(visitorGuide).toContain('**postMessage with progress**');
+    });
+
+    it('never sends the model to an API it cannot call', () => {
+      const blocked = Object.values(CHANNEL_CAPABILITIES)
+        .flatMap((capability) => capability.native ?? [])
+        .filter((api) => !visitorApis.includes(api));
+      expect(blocked).toContain('sendMessage');
+      for (const api of blocked) expect(visitorGuide).not.toMatch(new RegExp(`\\b${api}\\b`));
+      // Thread capabilities read other Threads, which needs listThreads.
+      expect(visitorGuide).not.toContain('Parallel work in Threads');
+      expect(visitorGuide).not.toContain("ask Agents in your requester's other Channels");
+    });
+
+    it('says nothing about cards when the run cannot draw them', () => {
+      expect(visitorGuide).toContain('lobe-a2ui renderUI');
+      const noCards = buildChannelToolGuide('native', {
+        allowedNativeApis: visitorApis,
+        canDrawCards: false,
+      });
+      for (const word of ['renderUI', 'surfaceIds', 'card']) expect(noCards).not.toContain(word);
+    });
+
+    it('leaves the full guide unchanged', () => {
+      expect(buildChannelToolGuide('native', { allowedNativeApis: undefined })).toBe(nativeGuide);
+      expect(nativeGuide).toContain("ask Agents in your requester's other Channels");
+      expect(nativeGuide).toContain(`not sendMessage and not a task`);
+    });
+  });
+
+  it('paces progress updates by time and keeps them to findings, not steps', () => {
+    for (const guide of [cliGuide, nativeGuide]) {
+      expect(guide).toContain('at most one every three to five minutes of work');
+      expect(guide).toContain('Never narrate what step you are on');
+      expect(guide).not.toContain('the current step');
+    }
+  });
+
   it('names other capabilities the way each runtime calls them', () => {
     expect(nativeGuide).toContain('find them with listChannels by their name');
     expect(cliGuide).toContain('find them with `lh channel list` by their name');

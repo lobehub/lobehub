@@ -5,6 +5,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { assembleSkillPool } from '@lobechat/mecha';
 import { resourcesTreePrompt } from '@lobechat/prompts';
 import {
+  type BuiltinSkill,
   FILESYSTEM_SKILL_SELECTION_PREFIX,
   getActivePluginIds,
   getConnectorMode,
@@ -13,14 +14,15 @@ import debug from 'debug';
 
 import {
   type BusinessConnectorSkillIds,
-  businessConnectorSkills,
   resolveBusinessConnectorSkillIds,
 } from '@/business/server/connectorSkills';
 import type { AgentModel } from '@/database/models/agent';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { TaskModel } from '@/database/models/task';
 import { isDeviceCapablePlan } from '@/helpers/executionTarget';
+import { resolvePlatformAgentSkillIds } from '@/server/services/agent/platformAgent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import { readTaskSkillIds, UserSkillService } from '@/server/services/userSkill';
 
 import { filterSkillsByShareGate } from '../shareGate';
@@ -96,22 +98,39 @@ export const collectSelectedSkillIds = (
 };
 
 /**
- * Which business connector skills ({@link businessConnectorSkills}) this run
- * is offered or withheld; the business build decides, the open-source build
- * has none. A failed decision withholds every one of them: a skill whose
- * connector state is unknown must not be offered.
+ * The business connector skills ({@link loadBusinessConnectorSkills}); the
+ * business build supplies them, the open-source build has none. A failed load
+ * leaves the run without them, which is safe: a skill that is not in the pool
+ * cannot be listed or activated.
+ */
+export const loadConnectorSkills = async (): Promise<BuiltinSkill[]> => {
+  try {
+    return await loadBusinessConnectorSkills();
+  } catch (error) {
+    log('execAgent: failed to load business connector skills: %O', error);
+    return [];
+  }
+};
+
+/**
+ * Which of the loaded business connector skills this run is offered or
+ * withheld; the business build decides. A failed decision withholds every one
+ * of them: a skill whose connector state is unknown must not be offered.
  */
 export const resolveConnectorSkillIds = async (
   deps: Pick<OperationSkillSetDeps, 'db' | 'userId' | 'workspaceId'>,
+  skills: readonly BuiltinSkill[],
   facts: {
     agentId?: string;
+    /** The running platform agent's `skills`; empty for any other agent. */
+    agentSkillIds: string[];
     cloudSandboxAvailable: boolean;
     isConnectorEnabled: (identifier: string) => boolean;
     isShareRun: boolean;
     skillActivateMode?: 'auto' | 'manual';
   },
 ): Promise<BusinessConnectorSkillIds> => {
-  if (businessConnectorSkills.length === 0) return { offered: [], withheld: [] };
+  if (skills.length === 0) return { offered: [], withheld: [] };
   try {
     return await resolveBusinessConnectorSkillIds({
       db: deps.db,
@@ -121,7 +140,7 @@ export const resolveConnectorSkillIds = async (
     });
   } catch (error) {
     log('execAgent: failed to resolve business connector skills: %O', error);
-    return { offered: [], withheld: businessConnectorSkills.map((skill) => skill.identifier) };
+    return { offered: [], withheld: skills.map((skill) => skill.identifier) };
   }
 };
 
@@ -156,22 +175,30 @@ export const buildOperationSkillSet = async (
   } = input;
 
   try {
-    // Started first: it is independent of every read below.
-    const connectorSkillsPromise = resolveConnectorSkillIds(deps, {
-      agentId: resolvedAgentId,
-      cloudSandboxAvailable: cloudSandboxAvailable ?? false,
-      // The agent's connector switch, read the way the Tools page writes it.
-      isConnectorEnabled: (identifier) =>
-        getConnectorMode(agentConfig.plugins, identifier, agentConfig.chatConfig) === 'auto',
-      isShareRun: !!shareGate,
-      skillActivateMode: agentConfig.chatConfig?.skillActivateMode,
-    });
+    // Started first: they are independent of every read below. The business
+    // skills are loaded once for this operation and the decision runs on them.
+    const businessSkillsPromise = loadConnectorSkills();
+    const connectorSkillsPromise = Promise.all([
+      businessSkillsPromise,
+      resolvePlatformAgentSkillIds(agentConfig.slug),
+    ]).then(([skills, agentSkillIds]) =>
+      resolveConnectorSkillIds(deps, skills, {
+        agentId: resolvedAgentId,
+        agentSkillIds,
+        cloudSandboxAvailable: cloudSandboxAvailable ?? false,
+        // The agent's connector switch, read the way the Tools page writes it.
+        isConnectorEnabled: (identifier) =>
+          getConnectorMode(agentConfig.plugins, identifier, agentConfig.chatConfig) === 'auto',
+        isShareRun: !!shareGate,
+        skillActivateMode: agentConfig.chatConfig?.skillActivateMode,
+      }),
+    );
     const injectedSkillIds = new Set(
       selectedSkillIds.filter((id) => !id.startsWith(FILESYSTEM_SKILL_SELECTION_PREFIX)),
     );
     // Business connector skills join the builtin source: same precedence, same
     // device gate, listed only when offered, turned on or selected.
-    const builtinMetas = [...builtinSkills, ...businessConnectorSkills].map((s) => ({
+    const builtinMetas = [...builtinSkills, ...(await businessSkillsPromise)].map((s) => ({
       content: injectedSkillIds.has(s.identifier) ? s.content : undefined,
       description: s.description,
       identifier: s.identifier,

@@ -59,6 +59,7 @@
       "children": [
         {
           "content": "I'll help you debug the code. Let me first check the syntax and run some analysis.",
+          "createdAt": 1704067202000,
           "id": "msg-502",
           "performance": {
             "tps": 45
@@ -72,6 +73,7 @@
               "type": "default",
               "result": {
                 "content": "{\"status\":\"success\",\"issues\":[{\"line\":15,\"message\":\"undefined variable 'result'\"}]}",
+                "createdAt": 1704067203000,
                 "id": "msg-503",
                 "state": {
                   "cached": false
@@ -87,6 +89,7 @@
               "type": "default",
               "result": {
                 "content": "{\"status\":\"failed\",\"error\":\"NameError: name 'result' is not defined\"}",
+                "createdAt": 1704067203100,
                 "id": "msg-504",
                 "state": {
                   "cached": false

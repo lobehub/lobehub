@@ -57,6 +57,34 @@ describe('getPendingInterventions', () => {
     expect(pending.assistantGroupId).toBe('assistant-1');
   });
 
+  it('drops a standalone card whose turn the platform abandoned', () => {
+    const abandoned = {
+      error: {
+        message: 'Operation abandoned: inactivity_watchdog',
+        type: 'OperationInactivityTimeout',
+      },
+      id: 'assistant-1',
+      role: 'assistant',
+    } as any;
+
+    // Nobody is left to receive the answer, and a pending card hides the input.
+    expect(
+      getPendingInterventions([abandoned, toolMessage('msg-1', 'call-1', 'assistant-1')]),
+    ).toEqual([]);
+  });
+
+  it('keeps a standalone card whose turn failed for another reason', () => {
+    const failed = {
+      error: { type: 'ProviderBizError' },
+      id: 'assistant-1',
+      role: 'assistant',
+    } as any;
+
+    expect(
+      getPendingInterventions([failed, toolMessage('msg-1', 'call-1', 'assistant-1')]),
+    ).toHaveLength(1);
+  });
+
   it('records the owning assistant for a folded assistantGroup', () => {
     const pending = getPendingInterventions([assistantGroup('assistant-1', ['call-1', 'call-2'])]);
 

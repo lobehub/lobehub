@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PipelineContext } from '../../types';
+import { GroupMessageFlattenProcessor } from '../GroupMessageFlatten';
 import { cacheEconomicsForProvider, StaleToolResultTrimProcessor } from '../StaleToolResultTrim';
 
 const previousTurnMessage = (createdAt: string) => ({
@@ -495,6 +496,90 @@ describe('StaleToolResultTrimProcessor', () => {
         skippedReason: 'warm-cache',
       });
     });
+
+    // The server hands the engine assistant groups, and the gap is read from
+    // the flattened row before the trigger. While every flattened row carried
+    // its group's start time, a follow-up seconds after a run longer than the
+    // TTL measured the whole run as idle time, read the warm cache as cold, and
+    // rewrote it.
+    it('counts a quick follow-up after a long run as warm', async () => {
+      const at = (offsetMs: number) => T0 + offsetMs;
+      const readCall = {
+        apiName: 'readFile',
+        arguments: JSON.stringify({ loc: [0, 200], path: '/a.ts' }),
+        id: 'call_read',
+        identifier: 'lobe-local-system',
+        type: 'builtin',
+      };
+      const writeCall = {
+        ...readCall,
+        apiName: 'writeFile',
+        arguments: JSON.stringify({ path: '/a.ts' }),
+        id: 'call_write',
+      };
+      const step = (id: string, createdAt: number) => ({ content: id, createdAt, id });
+
+      const { messages } = await new GroupMessageFlattenProcessor().process(
+        createContext([
+          { content: 'refactor a.ts', createdAt: at(0), id: 'u0', role: 'user' },
+          {
+            children: [
+              {
+                ...step('read', at(1000)),
+                tools: [
+                  {
+                    ...readCall,
+                    result: {
+                      content: 'x'.repeat(5000),
+                      createdAt: at(MIN),
+                      id: 't-read',
+                      state: { loc: [0, 200], path: '/a.ts' },
+                    },
+                  },
+                ],
+              },
+              {
+                ...step('write', at(2 * MIN)),
+                tools: [
+                  {
+                    ...writeCall,
+                    result: {
+                      content: 'Successfully wrote to /a.ts',
+                      createdAt: at(2 * MIN + 5000),
+                      id: 't-write',
+                      state: { path: '/a.ts', success: true },
+                    },
+                  },
+                ],
+              },
+              step('verify 1', at(4 * MIN)),
+              step('verify 2', at(6 * MIN)),
+              step('verify 3', at(8 * MIN)),
+              step('done', at(10 * MIN)),
+            ],
+            content: '',
+            createdAt: at(1000),
+            id: 'read',
+            role: 'assistantGroup',
+            updatedAt: at(10 * MIN),
+          },
+          {
+            content: 'also update the docs',
+            createdAt: at(10 * MIN + 30_000),
+            id: 'u1',
+            role: 'user',
+          },
+          ...recencyPadding(3),
+        ]),
+      );
+
+      const result = await createProcessor().process(createContext(messages));
+
+      expect(result.metadata.staleToolResultTrim).toMatchObject({
+        cacheWarm: true,
+        gapMs: 30_000,
+      });
+    });
   });
 
   describe('closed-history pinning', () => {
@@ -664,21 +749,21 @@ describe('StaleToolResultTrimProcessor', () => {
     });
 
     // Regression: the rewrite was priced on string content only, so a large
-    // tool-call argument behind the candidate (a 500k-char writeFile) did not
-    // count, and the gate accepted a rewrite that could never pay back.
+    // untrimmed tool-call argument behind the candidate (a 500k-char call) did
+    // not count, and the gate accepted a rewrite that could never pay back.
     it('prices tool-call arguments behind the candidate in the warm gate', async () => {
       const messages = [
         readFileResult('/a.ts', 'x'.repeat(5000), [0, 200]),
         {
           content: '',
-          id: 'big-write-call',
+          id: 'big-custom-call',
           role: 'assistant',
           tools: [
             {
-              apiName: 'writeFile',
-              arguments: JSON.stringify({ content: 'w'.repeat(500_000), path: '/a.ts' }),
+              apiName: 'submitPayload',
+              arguments: JSON.stringify({ data: 'w'.repeat(500_000) }),
               id: 'call-w',
-              identifier: 'lobe-local-system',
+              identifier: 'custom-untrimmed-tool',
             },
           ],
         },
@@ -715,6 +800,42 @@ describe('StaleToolResultTrimProcessor', () => {
       const result = await createProcessor().process(createContext(messages));
 
       expect(result.messages[1].content).toBe('x'.repeat(5000));
+    });
+
+    // Production: a steer — a message
+    // the user sends into the running operation — is persisted with
+    // `metadata.steer` and continues that turn. Counting it as a turn trigger
+    // moved the boundary mid-operation: the in-flight write closed, and the
+    // warmth gate, measuring the gap from a flattened row that carries its
+    // group's start time, read the still-warm cache as cold and trimmed a read
+    // every earlier step had already sent.
+    it('keeps the trim set frozen when a steer message joins the running turn', async () => {
+      // Flattened assistant-group rows all carry the group's start time.
+      const inGroup = <T extends object>(message: T) => ({ ...message, createdAt: at(T0) });
+      const step = [
+        { content: 'turn 1', createdAt: at(T0), id: 'u1', role: 'user' },
+        inGroup(readFileResult('/a.ts', 'x'.repeat(5000), [0, 200])),
+        inGroup(writeFileResult('/a.ts')),
+        ...fillers('t1-run').map(inGroup),
+      ];
+      const sent = await createProcessor().process(createContext(step));
+
+      const steered = await createProcessor().process(
+        createContext([
+          ...step,
+          {
+            content: 'also cover the edge case',
+            createdAt: at(T0 + 6 * MIN),
+            id: 'steer-1',
+            metadata: { steer: true },
+            role: 'user',
+          },
+          ...recencyPadding(3),
+        ]),
+      );
+
+      expect(sent.messages[1].content).toBe('x'.repeat(5000));
+      expect(steered.messages[1].content).toBe(sent.messages[1].content);
     });
   });
 
@@ -878,6 +999,239 @@ describe('StaleToolResultTrimProcessor', () => {
         cacheWarm: true,
         skippedReason: 'warm-cache',
       });
+    });
+  });
+
+  describe('stale tool-call arguments', () => {
+    const T0 = Date.parse('2026-09-20T08:00:00Z');
+    const MIN = 60_000;
+    const at = (ms: number) => new Date(ms).toISOString();
+
+    const assistantToolCall = (
+      identifier: string,
+      apiName: string,
+      args: Record<string, unknown>,
+      id = `asst-${apiName}`,
+    ) => ({
+      content: '',
+      id,
+      role: 'assistant',
+      tools: [
+        {
+          apiName,
+          arguments: JSON.stringify(args),
+          id: `call-${id}`,
+          identifier,
+        },
+      ],
+    });
+
+    it('trims oversized writeFile, editFile, and executeCode arguments into valid JSON placeholders', async () => {
+      const messages = [
+        assistantToolCall(
+          'lobe-local-system',
+          'writeFile',
+          { content: 'a'.repeat(5000), path: '/src/app.ts' },
+          'a1',
+        ),
+        assistantToolCall(
+          'lobe-local-system',
+          'editFile',
+          {
+            file_path: '/src/app.ts',
+            new_string: 'n'.repeat(3000),
+            old_string: 'o'.repeat(2500),
+          },
+          'a2',
+        ),
+        assistantToolCall(
+          'lobe-cloud-sandbox',
+          'editFile',
+          {
+            path: '/workspace/main.py',
+            replace: 'r'.repeat(4000),
+            search: 'short',
+          },
+          'a3',
+        ),
+        assistantToolCall(
+          'lobe-cloud-sandbox',
+          'executeCode',
+          {
+            code: 'x = 1\n'.repeat(1000),
+            description: 'analyze dataset',
+            language: 'python',
+          },
+          'a4',
+        ),
+        ...recencyPadding(3),
+      ];
+
+      const result = await createProcessor().process(createContext(messages));
+
+      const parsedWrite = JSON.parse(result.messages[0].tools[0].arguments);
+      expect(parsedWrite).toEqual({
+        content: '[omitted 5000 chars written to /src/app.ts]',
+        path: '/src/app.ts',
+      });
+
+      const parsedLocalEdit = JSON.parse(result.messages[1].tools[0].arguments);
+      expect(parsedLocalEdit).toEqual({
+        file_path: '/src/app.ts',
+        new_string: '[omitted 3000 chars for editFile on /src/app.ts]',
+        old_string: '[omitted 2500 chars for editFile on /src/app.ts]',
+      });
+
+      const parsedSandboxEdit = JSON.parse(result.messages[2].tools[0].arguments);
+      expect(parsedSandboxEdit).toEqual({
+        path: '/workspace/main.py',
+        replace: '[omitted 4000 chars for editFile on /workspace/main.py]',
+        search: 'short',
+      });
+
+      const parsedExec = JSON.parse(result.messages[3].tools[0].arguments);
+      expect(parsedExec).toEqual({
+        code: '[omitted 6000 chars of python code]',
+        description: 'analyze dataset',
+        language: 'python',
+      });
+
+      expect(result.metadata.staleToolResultTrim).toMatchObject({
+        byRule: { staleToolCallArgs: 4 },
+        trimmedMessages: 4,
+      });
+
+      // Idempotent on second pass
+      const second = await createProcessor().process(createContext(result.messages));
+      expect(second.metadata.staleToolResultTrim?.trimmedMessages ?? 0).toBe(0);
+    });
+
+    it('also trims tool_calls format with function.name separator', async () => {
+      const messages = [
+        {
+          content: '',
+          id: 'asst-tc',
+          role: 'assistant',
+          tool_calls: [
+            {
+              function: {
+                arguments: JSON.stringify({ content: 'z'.repeat(4000), path: '/out.txt' }),
+                name: 'lobe-cloud-sandbox____writeFile',
+              },
+              id: 'tc-1',
+              type: 'function',
+            },
+          ],
+        },
+        ...recencyPadding(3),
+      ];
+
+      const result = await createProcessor().process(createContext(messages));
+      const parsed = JSON.parse(result.messages[0].tool_calls[0].function.arguments);
+      expect(parsed).toEqual({
+        content: '[omitted 4000 chars written to /out.txt]',
+        path: '/out.txt',
+      });
+    });
+
+    it('keeps small arguments and recency-window tool calls untouched', async () => {
+      const smallCall = assistantToolCall(
+        'lobe-local-system',
+        'writeFile',
+        { content: 'small body', path: '/small.ts' },
+        'small',
+      );
+      const recentBigCall = assistantToolCall(
+        'lobe-local-system',
+        'writeFile',
+        { content: 'b'.repeat(6000), path: '/recent.ts' },
+        'recent',
+      );
+      const messages = [smallCall, ...recencyPadding(2), recentBigCall];
+
+      const result = await createProcessor().process(createContext(messages));
+      expect(result.messages[0].tools[0].arguments).toBe(smallCall.tools[0].arguments);
+      expect(result.messages[3].tools[0].arguments).toBe(recentBigCall.tools[0].arguments);
+      expect(result.metadata.staleToolResultTrim?.trimmedMessages ?? 0).toBe(0);
+    });
+
+    it('skips trimming tool-call arguments on a warm follow-up when savings do not pay back', async () => {
+      const writeCall = assistantToolCall(
+        'lobe-local-system',
+        'writeFile',
+        { content: 'w'.repeat(3000), path: '/a.ts' },
+        'warm-write',
+      );
+      const messages = [
+        writeCall,
+        { content: 'p'.repeat(80_000), id: 'big-filler', role: 'assistant' },
+        previousTurnMessage(at(T0)),
+        { content: 'turn 1', createdAt: at(T0 + MIN), id: 'u1', role: 'user' },
+        ...recencyPadding(3),
+      ];
+
+      const result = await createProcessor().process(createContext(messages));
+      expect(result.messages[0].tools[0].arguments).toBe(writeCall.tools[0].arguments);
+      expect(result.metadata.staleToolResultTrim).toMatchObject({
+        cacheWarm: true,
+        skippedReason: 'warm-cache',
+      });
+    });
+
+    it('counts closed tool-call arguments toward minTotalToolChars', async () => {
+      const messages = [
+        assistantToolCall(
+          'lobe-local-system',
+          'writeFile',
+          { content: 'w'.repeat(120_000), path: '/huge.ts' },
+          'huge-write',
+        ),
+        writeFileResult('/huge.ts'),
+        ...recencyPadding(3),
+      ];
+
+      // Default minTotalToolChars is 100_000; tool result is tiny, only the call args clear it.
+      const processor = new StaleToolResultTrimProcessor({ keepRecentMessages: 3 });
+      const result = await processor.process(createContext(messages));
+      expect(result.metadata.staleToolResultTrim?.byRule).toEqual({ staleToolCallArgs: 1 });
+    });
+
+    it('protects whitelisted instructional tools from both result and call-arg trimming', async () => {
+      const defaultProtectedMessages = [
+        toolMessage('builtin-skills', 'runCommand', 's'.repeat(5000)),
+        toolMessage('lobe-skills', 'runCommand', 'l'.repeat(5000)),
+        toolMessage('lobe-activator', 'activateTools', 'a'.repeat(5000)),
+        ...recencyPadding(3),
+      ];
+      const defaultResult = await createProcessor().process(
+        createContext(defaultProtectedMessages),
+      );
+      expect(defaultResult.messages[0].content).toBe('s'.repeat(5000));
+      expect(defaultResult.messages[1].content).toBe('l'.repeat(5000));
+      expect(defaultResult.messages[2].content).toBe('a'.repeat(5000));
+      expect(defaultResult.metadata.staleToolResultTrim?.trimmedMessages ?? 0).toBe(0);
+
+      const messages = [
+        readFileResult('/a.ts', 'x'.repeat(5000), [0, 200]),
+        assistantToolCall(
+          'lobe-local-system',
+          'writeFile',
+          { content: 'w'.repeat(5000), path: '/a.ts' },
+          'protected-write',
+        ),
+        writeFileResult('/a.ts'),
+        ...recencyPadding(3),
+      ];
+
+      const processor = new StaleToolResultTrimProcessor({
+        keepRecentMessages: 3,
+        minTotalToolChars: 0,
+        protectedToolIdentifiers: ['lobe-local-system'],
+      });
+      const result = await processor.process(createContext(messages));
+      expect(result.messages[0].content).toBe('x'.repeat(5000));
+      expect(result.messages[1].tools[0].arguments).toBe(messages[1].tools[0].arguments);
+      expect(result.metadata.staleToolResultTrim?.trimmedMessages ?? 0).toBe(0);
     });
   });
 });

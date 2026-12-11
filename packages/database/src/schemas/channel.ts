@@ -18,6 +18,7 @@ import type {
   ChannelMemberMetadata,
   ChannelMemberRole,
   ChannelMemberStatus,
+  ChannelMessageFavoriteSnapshot,
   ChannelMessageKind,
   ChannelMessageMetadata,
   ChannelMessageRoutingSource,
@@ -224,6 +225,16 @@ export const channelMembers = pgTable(
     hidden: boolean('hidden').notNull().default(false),
     /** When this person pinned the conversation atop their own list; NULL when not pinned. */
     pinnedAt: timestamptz('pinned_at'),
+    /**
+     * This person's private name for the conversation, shown only to them in place of its title;
+     * NULL when they set none.
+     */
+    remark: text('remark'),
+    /**
+     * What this person goes by in this conversation, shown to everyone in it ahead of their
+     * workspace nickname and account name; NULL when they set none.
+     */
+    nickname: text('nickname'),
 
     // Agent members
     /** NULL after Agent deletion; keep membership and authored history. */
@@ -595,6 +606,39 @@ export const channelMessageReactions = pgTable(
 );
 
 /**
+ * A message one person saved to their own favorites. The snapshot is taken when they save it, so
+ * the favorite stays readable after they leave the Channel or the message or Channel is deleted
+ * (the references then turn NULL). Opening the original goes through the normal access checks.
+ */
+export const channelMessageFavorites = pgTable(
+  'channel_message_favorites',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    userId: text('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    messageId: uuid('message_id').references(() => channelMessages.id, { onDelete: 'set null' }),
+    channelId: text('channel_id').references(() => channels.id, { onDelete: 'set null' }),
+    /** What the message looked like when it was saved; see `ChannelMessageFavoriteSnapshot`. */
+    snapshot: jsonb('snapshot').$type<ChannelMessageFavoriteSnapshot>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('channel_message_favorites_user_message_unique')
+      .on(t.userId, t.messageId)
+      .where(sql`${t.messageId} IS NOT NULL`),
+    index('channel_message_favorites_user_created_idx').on(t.userId, t.createdAt.desc()),
+    // Lookups for the ON DELETE actions when a message or a Channel is purged.
+    index('channel_message_favorites_message_id_idx')
+      .on(t.messageId)
+      .where(sql`${t.messageId} IS NOT NULL`),
+    index('channel_message_favorites_channel_id_idx')
+      .on(t.channelId)
+      .where(sql`${t.channelId} IS NOT NULL`),
+  ],
+);
+
+/**
  * One delivery of one message to one Agent member; each member drains its jobs FIFO.
  *
  * Claiming a job reserves one canonical `agent_operations` row in a normal Agent
@@ -733,4 +777,5 @@ export type NewChannelAgentGrant = typeof channelAgentGrants.$inferInsert;
 export type ChannelThreadItem = typeof channelThreads.$inferSelect;
 export type ChannelMessageItem = typeof channelMessages.$inferSelect;
 export type NewChannelMessage = typeof channelMessages.$inferInsert;
+export type ChannelMessageFavoriteItem = typeof channelMessageFavorites.$inferSelect;
 export type ChannelJobItem = typeof channelJobs.$inferSelect;

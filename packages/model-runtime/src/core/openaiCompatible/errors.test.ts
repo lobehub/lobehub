@@ -1,3 +1,4 @@
+import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 
 import { AgentRuntimeErrorType } from '../../types/error';
@@ -11,6 +12,21 @@ const runtime = {
 } as any;
 
 describe('mapOpenAICompatibleError', () => {
+  it('preserves an explicit quota error on an HTTP 429 response', () => {
+    const error = new OpenAI.APIError(
+      429,
+      { code: 'insufficient_user_quota', message: 'Request rejected' },
+      undefined,
+      new Headers(),
+    );
+
+    expect(
+      mapOpenAICompatibleError(runtime, { baseURL: runtime.baseURL, provider: runtime.id }, error),
+    ).toMatchObject({
+      errorType: AgentRuntimeErrorType.InsufficientQuota,
+    });
+  });
+
   it('maps an oversized remote attachment to a terminal InputFileTooLarge error', () => {
     const payload = mapOpenAICompatibleError(
       runtime,

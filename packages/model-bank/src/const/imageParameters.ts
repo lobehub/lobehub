@@ -112,3 +112,12 @@ export const nanoBanana21Parameters: ModelParamsSchema = {
   // https://ai.google.dev/gemini-api/docs/image-generation#thinking-levels
   thinkingLevel: { default: 'medium', enum: ['minimal', 'medium', 'high'] },
 };
+
+/**
+ * Nano Banana 3 adds 8K output on top of Nano Banana 2.1.
+ * @see https://aistudio.google.com/docs/models/gemini-nano-banana-3
+ */
+export const nanoBanana3Parameters: ModelParamsSchema = {
+  ...nanoBanana21Parameters,
+  resolution: { default: '1K', enum: ['1K', '2K', '4K', '8K'] },
+};

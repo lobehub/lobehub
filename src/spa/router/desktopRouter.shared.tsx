@@ -19,7 +19,7 @@ import ProviderSettingsSkeleton, {
 } from '@/components/Skeleton/Settings/Provider';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { VAULT_TAB_SEARCH } from '@/features/EnvironmentsAndCreds/const';
-import { pageRouteMeta } from '@/features/Pages/routeMeta';
+import { pagePermissionRouteMeta, pageRouteMeta } from '@/features/Pages/routeMeta';
 import ResourceCategorySkeleton from '@/features/ResourceHome/Skeleton';
 import {
   createSettingsRouteMeta,
@@ -51,7 +51,7 @@ import { onboardingRoute } from '@/spa/router/onboardingRoute';
 import { pageListLoader } from '@/spa/router/pageListLoader';
 import { projectWorkspaceRoute } from '@/spa/router/projectWorkspaceRoutes';
 import { agentAccessLoader, agentGroupAccessLoader } from '@/spa/router/resourceAccessLoader';
-import { artboardRoute, resourceRoute } from '@/spa/router/resourceRoutes';
+import { artboardRoute, resourceRoute, skillPageRoute } from '@/spa/router/resourceRoutes';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
 import { LegacySandboxStorageRedirect } from '@/spa/router/sandboxStorageRedirect';
 import { settingsTabLoader } from '@/spa/router/statsPageLoader';
@@ -201,6 +201,7 @@ export const sharedMainAreaChildren: RouteObject[] = [
 
   // An artboard's own page, outside the Docs layout.
   artboardRoute,
+  skillPageRoute,
 
   // Memory moved under Settings; these forward its old URLs.
   {
@@ -315,7 +316,7 @@ export const sharedMainAreaChildren: RouteObject[] = [
           () => import('@/routes/(main)/page/[id]/permission'),
           'Desktop > Page > Permission',
         ),
-        handle: { meta: pageRouteMeta },
+        handle: { meta: pagePermissionRouteMeta },
         path: ':id/permission',
       },
     ],

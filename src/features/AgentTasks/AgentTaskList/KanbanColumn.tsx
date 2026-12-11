@@ -7,7 +7,6 @@ import {
   type DropdownItem,
   DropdownMenu,
   Icon,
-  Skeleton,
   Text,
 } from '@lobehub/ui';
 import { EyeOff, MoreHorizontal, Plus } from 'lucide-react';
@@ -27,9 +26,9 @@ import {
   getKanbanCreateTaskModalProps,
   type KanbanColumnCreateDefaults,
 } from './kanbanBoardModel';
+import { KanbanCardsSkeleton, KanbanColumnHeaderSkeleton } from './KanbanSkeleton';
 import type { TaskGroupMeta } from './listViewOptions';
 import TaskGroupLabel from './TaskGroupLabel';
-import TaskItemSkeleton from './TaskItemSkeleton';
 
 export const COLUMN_WIDTH = 300;
 
@@ -288,15 +287,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
       >
         <div className={styles.header}>
           {headerVariant === 'loading' ? (
-            <>
-              <Skeleton.Avatar
-                shape={'square'}
-                size={16}
-                style={{ borderRadius: 4, flex: 'none' }}
-              />
-              <Skeleton height={14} style={{ minWidth: 64 }} width={64} />
-              <Skeleton height={12} style={{ minWidth: 20 }} width={20} />
-            </>
+            <KanbanColumnHeaderSkeleton />
           ) : headerVariant === 'group' && groupMeta ? (
             <>
               <TaskGroupLabel group={groupMeta} />
@@ -331,11 +322,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
         </div>
         <div className={styles.body}>
           {loading ? (
-            Array.from({ length: 3 }).map((_, index) => (
-              <div className={cardStyles.card} key={`kanban-skeleton-${columnKey}-${index}`}>
-                <TaskItemSkeleton variant={'compact'} />
-              </div>
-            ))
+            <KanbanCardsSkeleton />
           ) : tasks.length > 0 ? (
             tasks.map((task) => (
               <DraggableTaskCard

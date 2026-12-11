@@ -21,6 +21,9 @@ export default {
   'devices.managed.create.fundsExhausted':
     'No cloud machine runtime left. Check your balance and spending settings.',
   'systemAgent.channelRouting.title': 'Channel decision model',
+  'systemAgent.contextCompression.modelDesc':
+    'Model that summarizes long conversations when the prompt cache has expired',
+  'systemAgent.contextCompression.title': 'Context compression',
   'systemAgent.channelRouting.modelDesc':
     'Choose which agents reply to messages without @mentions. When off, all eligible agents reply.',
 
@@ -610,6 +613,14 @@ export default {
   'permission.page.transferDesc':
     'Hand this agent to another workspace member. It moves to them once they accept.',
   'permission.page.transferLabel': 'Transfer ownership',
+  'permission.page.copyScopeDesc':
+    'Make a copy of this agent in another workspace or your personal account. The original stays here.',
+  'permission.page.copyScopeLabel': 'Copy to another space',
+  'permission.page.moveScopeDesc':
+    'Move this agent, with its topics, messages and files, to another workspace or your personal account.',
+  'permission.page.moveScopeLabel': 'Move to another space',
+  'permission.page.moveScopePublicOwnerOnlyDesc':
+    "Moving a workspace-shared agent takes every member's conversations with it, so only the workspace owner can do it. Make it private first to move it yourself.",
   'permission.page.usableWhenShared': 'Can use when shared',
   'permission.page.viewableWhenShared': 'Can view when shared',
   'permission.page.visibilityBuiltinDesc':
@@ -1639,6 +1650,9 @@ export default {
     'Where {{name}} runs and what it needs there is set under Environment.',
   'settingAgent.engine.configTitle': '{{name}} settings',
   'settingAgent.engine.title': 'Engine',
+  'settingAgent.heteroDefaults.desc':
+    "What new conversations start with. A conversation can switch on its own. Default follows the CLI's own configuration.",
+  'settingAgent.heteroDefaults.title': 'Default model and reasoning',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
   'settingAgent.envPage.modeTitle': 'Choose how this agent runs',
@@ -1683,6 +1697,10 @@ export default {
   'settingAgent.instruction.title': 'Instruction',
   'settingAgent.instruction.description':
     'Define the agent’s identity, responsibilities, working methods, and response style. These instructions apply in every conversation.',
+  'settingAgent.instruction.platform.title': 'Maintained by the platform',
+  'settingAgent.instruction.platform.description':
+    'This agent’s instruction and tools are kept up to date by the platform and cannot be edited here. Duplicate it to customize your own copy, which will no longer receive platform updates.',
+  'settingAgent.instruction.platform.duplicate': 'Duplicate to customize',
   'settingAgent.knowledgePage.title': 'Knowledge base',
   'settingAgent.knowledgePage.desc': 'The knowledge bases and files it can search when it answers.',
   'settingAgent.knowledgePage.libraries.title': 'Knowledge bases',
@@ -3360,6 +3378,8 @@ When I am ___, I need ___
   'workspace.auditLog.actions.budget.pool_created': 'Dedicated budget created',
   'workspace.auditLog.actions.budget.pool_deleted': 'Dedicated budget deleted',
   'workspace.auditLog.actions.budget.pool_updated': 'Dedicated budget updated',
+  'workspace.auditLog.actions.device.removed': 'Device removed',
+  'workspace.auditLog.actions.device.renamed': 'Device renamed',
   'workspace.auditLog.actions.api_key.created': 'API key created',
   'workspace.auditLog.actions.api_key.renamed': 'API key renamed',
   'workspace.auditLog.actions.api_key.revoked': 'API key revoked',
@@ -3549,6 +3569,7 @@ When I am ___, I need ___
   'workspace.auditLog.resourceTypes.api_key': 'API key',
   'workspace.auditLog.resourceTypes.agent': 'Agent',
   'workspace.auditLog.resourceTypes.auto_top_up': 'Auto top-up',
+  'workspace.auditLog.resourceTypes.device': 'Device',
   'workspace.auditLog.resourceTypes.budget': 'Budget',
   'workspace.auditLog.resourceTypes.credential': 'Credential',
   'workspace.auditLog.resourceTypes.document': 'Document',
@@ -4516,9 +4537,21 @@ When I am ___, I need ___
     '💡 This assistant is shared by the whole team. Members can @ it in chats and group chats.',
   'workspace.onboarding.flow.invite.quote': 'Bring your teammates in,',
   'workspace.onboarding.flow.invite.highlight': 'and I can start helping everyone.',
+  'workspace.onboarding.flow.plan.quote': 'Pick a plan that fits the team,',
+  'workspace.onboarding.flow.plan.highlight': 'and I can get to work with room to grow.',
   'workspace.onboarding.flow.invite.send_one': 'Invite {{count}} member',
   'workspace.onboarding.flow.invite.send_other': 'Invite {{count}} members',
   'workspace.onboarding.flow.invite.skip': 'Skip for now, invite later',
+  'workspace.onboarding.plan.title': 'Choose a plan for your team',
+  'workspace.onboarding.plan.desc':
+    'Free is enough to get started. Upgrade now, or any time in billing settings.',
+  'workspace.onboarding.plan.hint': 'You can change your plan later in Settings → Billing.',
+  'workspace.onboarding.plan.viewDetails': 'Plan details',
+  'workspace.onboarding.plan.continueFree': 'Continue with Free',
+  'workspace.onboarding.plan.processing.title': 'Confirming your payment…',
+  'workspace.onboarding.plan.processing.desc': 'This usually takes a few seconds.',
+  'workspace.onboarding.plan.success.title': 'Your team is upgraded',
+  'workspace.onboarding.plan.success.desc': 'The new plan is active. Let’s finish setting up.',
   'workspace.onboarding.flow.invite.invalidEmails': 'Invalid email address: {{emails}}',
   'workspace.onboarding.flow.starterTasks.title': "Your team's first tasks",
   'workspace.onboarding.flow.starterTasks.description':
@@ -4627,6 +4660,8 @@ When I am ___, I need ___
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':
     'Only the member who enrolled this device or a workspace owner can rename or remove it.',
+  'workspaceSetting.devices.readonlyHintManaged':
+    'Only the member who enrolled this device, a workspace owner or an admin can rename or remove it.',
   'workspaceSetting.devices.unknownEnroller': 'an unknown member',
   'workspaceSetting.group.admin': 'Admin',
   'workspaceSetting.group.agent': 'Agent',

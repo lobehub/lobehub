@@ -298,6 +298,7 @@ export function bindGatewayClientHandlers(
             collaborationMode: request.collaborationMode,
             credentials,
             cwd: request.cwd,
+            denyToolPermissions: request.denyToolPermissions,
             imageList: request.imageList,
             jwt: request.jwt,
             operationId: request.operationId,

@@ -74,7 +74,12 @@ const coerceJsonPrompt = (
   parsed: unknown,
 ): Pick<
   ResolvedPrompt,
-  'collaborationMode' | 'permissionMode' | 'prompt' | 'resumeFallbackPrompt' | 'systemPrompt'
+  | 'collaborationMode'
+  | 'denyToolPermissions'
+  | 'permissionMode'
+  | 'prompt'
+  | 'resumeFallbackPrompt'
+  | 'systemPrompt'
 > => {
   if (typeof parsed === 'string') return { prompt: parsed };
   if (Array.isArray(parsed)) return { prompt: parsed as AgentContentBlock[] };
@@ -86,6 +91,7 @@ const coerceJsonPrompt = (
         ...(isCodexCollaborationMode(obj.collaborationMode) && {
           collaborationMode: obj.collaborationMode,
         }),
+        ...(obj.denyToolPermissions === true && { denyToolPermissions: true }),
         prompt: obj.content as AgentContentBlock[],
         ...(Array.isArray(obj.resumeFallback)
           ? { resumeFallbackPrompt: obj.resumeFallback as AgentContentBlock[] }
@@ -110,6 +116,11 @@ export interface ResolvedPrompt {
    * a native Codex run sends on every turn.
    */
   collaborationMode?: CodexCollaborationMode;
+  /**
+   * Claude Code: deny tool permission requests instead of raising cards, for a
+   * run nobody may approve for (a share visitor's). An older `lh` ignores it.
+   */
+  denyToolPermissions?: boolean;
   /** Human-readable description for the empty-input check. */
   describe: () => string;
   /**

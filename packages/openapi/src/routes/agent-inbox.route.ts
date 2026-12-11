@@ -12,6 +12,8 @@ import {
   AgentInboxReplyResultSchema,
   AgentInboxRunIdParamSchema,
   AgentInboxTypingResultSchema,
+  AgentInboxWebhookRequestSchema,
+  AgentInboxWebhookResultSchema,
 } from '../types/agent-inbox.type';
 
 /**
@@ -93,6 +95,59 @@ app.post(
   zValidator('param', AgentInboxRunIdParamSchema),
   zValidator('json', AgentInboxDeclineRequestSchema),
   async (c) => new AgentInboxController().decline(c),
+);
+
+const WEBHOOK_BODY = [
+  'Each delivery is a JSON POST: `{ "name": "inbox.ready", "eventId", "timestamp", "data": { "agentId", "runId", "channel", "queuedAt" } }`. It carries the run id only, never the message: read it with `/runs` and the inbox key.',
+  'It carries the webhook key twice, so the receiver may check either: `Authorization: Bearer <key>`, and a Standard Webhooks signature (`webhook-id`, `webhook-timestamp`, `webhook-signature`) made with the same key.',
+].join('\n\n');
+
+app.get(
+  '/webhook',
+  routeDoc({
+    data: AgentInboxWebhookResultSchema,
+    description: [
+      'The endpoint this agent is woken at when a run is queued for it, with how its last delivery went; `null` when none is registered. The key is never returned.',
+      'Takes an agent inbox key only.',
+    ].join('\n\n'),
+    operationId: 'agent.getInboxWebhook',
+    summary: 'Read the webhook',
+    tags: ['agent-inbox'],
+  }),
+  requireAuth,
+  async (c) => new AgentInboxController().getWebhook(c),
+);
+
+app.put(
+  '/webhook',
+  routeDoc({
+    data: AgentInboxWebhookResultSchema,
+    description: [
+      'Register, or replace, the endpoint this agent is woken at, so its platform runs it when a message arrives instead of polling `/runs`. A test event (`"name": "inbox.test"`, no `runId`) is sent first, signed as every delivery is; the endpoint is kept only if it answers 2xx, and otherwise this answers 422 with the status it gave.',
+      WEBHOOK_BODY,
+      'A missed wake loses nothing: the run waits in the inbox, and the next read of `/runs` returns every open run. Servers that do not push answer 501.',
+    ].join('\n\n'),
+    errors: [400, 422],
+    operationId: 'agent.setInboxWebhook',
+    summary: 'Register the webhook',
+    tags: ['agent-inbox'],
+  }),
+  requireAuth,
+  zValidator('json', AgentInboxWebhookRequestSchema),
+  async (c) => new AgentInboxController().setWebhook(c),
+);
+
+app.delete(
+  '/webhook',
+  routeDoc({
+    data: AgentInboxWebhookResultSchema,
+    description: 'Stop waking this agent; it reads `/runs` when it chooses. Idempotent.',
+    operationId: 'agent.removeInboxWebhook',
+    summary: 'Remove the webhook',
+    tags: ['agent-inbox'],
+  }),
+  requireAuth,
+  async (c) => new AgentInboxController().removeWebhook(c),
 );
 
 export default app;

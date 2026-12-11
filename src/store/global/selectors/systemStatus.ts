@@ -118,6 +118,9 @@ const agentSidebarSections =
   (s: GlobalState): Record<string, boolean> | undefined =>
     agentId ? s.status.expandAgentSidebarSectionsByAgent?.[agentId] : undefined;
 
+const expandedChannelRunTopicGroups = (s: GlobalState): Record<string, boolean> | undefined =>
+  s.status.expandedChannelRunTopicGroups;
+
 const projectSidebarSections =
   (projectId: string | undefined) =>
   (s: GlobalState): Record<string, boolean> | undefined =>
@@ -209,18 +212,41 @@ export const CHANNELS_SECTION_KEY = 'channels';
  */
 export const CHANNELS_HIDDEN_BY_DEFAULT = 'channels:hidden-by-default';
 
-/** Channels start hidden; the user turns them on from the sidebar customizer. */
-export const DEFAULT_HIDDEN_SECTIONS: string[] = [CHANNELS_SECTION_KEY, CHANNELS_HIDDEN_BY_DEFAULT];
+export const GENERATION_SECTION_KEY = 'image';
+
+/**
+ * Marker for Generation's move into the sidebar "More" menu, which lists the hidden nav links.
+ * Works like `CHANNELS_HIDDEN_BY_DEFAULT`: a list without it gets Generation moved once, and
+ * pinning Generation back to the sidebar later only drops `image` and keeps this marker.
+ */
+export const GENERATION_IN_MORE_BY_DEFAULT = 'image:in-more-by-default';
+
+/**
+ * Channels start hidden; the user turns them on from the sidebar customizer. Generation starts
+ * in the "More" menu.
+ */
+export const DEFAULT_HIDDEN_SECTIONS: string[] = [
+  CHANNELS_SECTION_KEY,
+  CHANNELS_HIDDEN_BY_DEFAULT,
+  GENERATION_SECTION_KEY,
+  GENERATION_IN_MORE_BY_DEFAULT,
+];
+
+const applyHiddenByDefault = (hidden: string[], key: string, marker: string): string[] =>
+  hidden.includes(marker) ? hidden : [...hidden.filter((item) => item !== key), key, marker];
 
 /** Hide Channels in a stored list that predates their hidden-by-default rule. */
 export const applyChannelsHiddenByDefault = (hidden: string[]): string[] =>
-  hidden.includes(CHANNELS_HIDDEN_BY_DEFAULT)
-    ? hidden
-    : [
-        ...hidden.filter((key) => key !== CHANNELS_SECTION_KEY),
-        CHANNELS_SECTION_KEY,
-        CHANNELS_HIDDEN_BY_DEFAULT,
-      ];
+  applyHiddenByDefault(hidden, CHANNELS_SECTION_KEY, CHANNELS_HIDDEN_BY_DEFAULT);
+
+/** Move Generation into "More" in a stored list that predates that default. */
+export const applyGenerationInMoreByDefault = (hidden: string[]): string[] =>
+  applyHiddenByDefault(hidden, GENERATION_SECTION_KEY, GENERATION_IN_MORE_BY_DEFAULT);
+
+const applySectionDefaults = (hidden: string[]): string[] =>
+  applyGenerationInMoreByDefault(
+    applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+  );
 
 /** Sections hidden by default in workspace mode until the user customizes
  * sidebar visibility. `recents` lives in personal mode where the catch-all
@@ -256,23 +282,18 @@ const hiddenSidebarSections =
       const overlay = s.status.workspace?.hiddenSidebarSections;
       // Once the user touches sidebar visibility in this workspace the overlay
       // owns the list — including an explicit empty array meaning "show all".
-      if (overlay !== undefined)
-        return keepCombinedTasksEntry(
-          applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(overlay)),
-        );
+      if (overlay !== undefined) return keepCombinedTasksEntry(applySectionDefaults(overlay));
       // Untouched workspace: inherit any personal-mode hides and layer the
       // workspace defaults on top so `recents` starts collapsed.
       const personal = s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS;
-      const merged = [...applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(personal))];
+      const merged = [...applySectionDefaults(personal)];
       for (const k of WORKSPACE_DEFAULT_HIDDEN_SECTIONS) {
         if (!merged.includes(k)) merged.push(k);
       }
       return keepCombinedTasksEntry(merged);
     }
     return keepCombinedTasksEntry(
-      applyChannelsHiddenByDefault(
-        normalizeLegacyHiddenSections(s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS),
-      ),
+      applySectionDefaults(s.status.hiddenSidebarSections ?? DEFAULT_HIDDEN_SECTIONS),
     );
   };
 
@@ -713,6 +734,7 @@ export const systemStatusSelectors = {
   disabledModelProvidersSortType,
   disabledModelsSortType,
   expandInputActionbar,
+  expandedChannelRunTopicGroups,
   docsPageSectionView,
   filePanelWidth,
   getAgentSystemRoleExpanded,

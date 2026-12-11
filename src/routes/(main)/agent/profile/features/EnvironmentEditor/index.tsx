@@ -10,21 +10,14 @@ import {
   isServerDefaultHeterogeneousAgentType,
   resolveClaudeCodeEntrypoint,
 } from '@lobechat/heterogeneous-agents';
-import {
-  accountPoolProviderOf,
-  type HeterogeneousApiConfig,
-  type HeterogeneousAuthMode,
-} from '@lobechat/types';
+import { type HeterogeneousApiConfig, type HeterogeneousAuthMode } from '@lobechat/types';
 import { Alert, Flexbox, Switch, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { Fingerprint, LayersIcon } from 'lucide-react';
+import { Fingerprint } from 'lucide-react';
 import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import AgentSubscriptionAccounts, {
-  ManagePoolsButton,
-} from '@/features/AgentAccountPool/AgentSubscriptionAccounts';
-import { useAccountPoolFeatures } from '@/features/AgentAccountPool/useAccountPoolFeatures';
+import AgentAccountPoolCard from '@/business/client/accountPool/AgentAccountPoolCard';
 import AgentEnvironmentPanel from '@/features/HeterogeneousAgent/ExecutionEnvironment/AgentEnvironmentPanel';
 import { ApiAuthLocalOnlyNotice } from '@/features/HeterogeneousAgent/ExecutionEnvironment/ApiAuthLocalOnlyNotice';
 import { DeviceCliStatusCard } from '@/features/HeterogeneousAgent/ExecutionEnvironment/DeviceCliStatusCard';
@@ -43,7 +36,6 @@ import { WorkspaceAgentPolicyCard } from '../ProfileEditor/WorkspaceAgentPolicyC
 
 const EnvironmentEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
-  const { enabled: poolsEnabled } = useAccountPoolFeatures();
   const { allowed: canEdit } = usePermission('edit_own_content');
   const agentId = useAgentStore((s) => s.activeAgentId || '');
   const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
@@ -291,16 +283,7 @@ const EnvironmentEditor = memo(() => {
               target={executionTarget.target}
             />
             {/* Agents of a type a pool can run: which pool, and the accounts behind it. */}
-            {poolsEnabled && accountPoolProviderOf(heterogeneousProvider.type) && (
-              <WorkspaceAgentPolicyCard
-                fullWidth
-                action={<ManagePoolsButton />}
-                icon={LayersIcon}
-                title={t('settingAgent.subscriptionAccounts.title')}
-              >
-                <AgentSubscriptionAccounts agentId={agentId} />
-              </WorkspaceAgentPolicyCard>
-            )}
+            <AgentAccountPoolCard agentId={agentId} providerType={heterogeneousProvider.type} />
             {renderHeterogeneousPanel()}
             {heterogeneousProvider.type === 'claude-code' && (
               <WorkspaceAgentPolicyCard

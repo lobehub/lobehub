@@ -15,6 +15,10 @@ import { ICON_SIZE } from '@/const/iconSize';
 import RequesterAvatar from '@/features/ChannelRunTopics/RequesterAvatar';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActivityTime } from '@/hooks/useActivityTime';
+import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
+import { useUserStore } from '@/store/user';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { useDensity, useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -186,12 +190,15 @@ interface ChannelSectionProps {
 
 /**
  * The private topics the Agent ran Channel requests in, by time like the Agent's own topics. Each
- * opens read-only: the viewer's own runs, and, for the Agent's owner, every member's run in the
- * Channels the owner belongs to.
+ * opens read-only: the viewer's own runs, and, for the Agent's owner, every workspace member's run.
+ * The description names only what this viewer sees, so it switches on whether they own the Agent.
  */
 const ChannelSection = memo<ChannelSectionProps>(({ agentId, groups, showGroupTitles }) => {
   const { t } = useTranslation('topic');
   const { contentGap } = useDensityTokens();
+  const ownerId = useAgentStore((s) => agentByIdSelectors.getAgentById(agentId)(s)?.userId);
+  const viewerId = useUserStore(userProfileSelectors.userId);
+  const isOwner = !!viewerId && ownerId === viewerId;
   if (groups.every((group) => group.children.length === 0)) return null;
 
   return (
@@ -201,7 +208,11 @@ const ChannelSection = memo<ChannelSectionProps>(({ agentId, groups, showGroupTi
           {t('management.channels.title')}
         </Text>
         <Text fontSize={12} type={'secondary'}>
-          {t('management.channels.runTopicsDesc')}
+          {t(
+            isOwner
+              ? 'management.channels.runTopicsDesc.owner'
+              : 'management.channels.runTopicsDesc.requester',
+          )}
         </Text>
       </Flexbox>
       {groups.map((group) =>

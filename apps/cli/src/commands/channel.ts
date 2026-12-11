@@ -260,7 +260,7 @@ export const registerChannelCommand = (program: Command) => {
   channel
     .command('post')
     .description(
-      'Post a message as yourself where you are not answering: an existing Thread, the main timeline, another Channel you are a member of, or a person directly with --user; an Agent you @mention by name answers there',
+      'Post a message as yourself where you are not answering: an existing Thread, the main timeline, another Channel you are a member of, or a person directly with --user; an Agent you @mention by name answers there. With --progress, post a short progress update where you are answering instead',
     )
     .requiredOption(
       '-c, --content <text>',
@@ -273,7 +273,15 @@ export const registerChannelCommand = (program: Command) => {
     .option('--channel <channelId>', 'Another Channel (from `channel list`); omit for this one')
     .option(
       '--user <userId>',
-      'Post to this person (a userId from `channel list` people) in their direct conversation with you; their reply comes to you there. Not with --channel or --thread',
+      'Post to this person (a userId from `channel list` people, or `owner` for the person who made you) in their direct conversation with you; their reply comes to you there. Not with --channel or --thread',
+    )
+    .option(
+      '--progress',
+      'A short progress update (one or two lines) where you are answering, at most every three to five minutes of long work, with a finding, result or risk rather than the current step: it wakes no one and answers nothing. Not with --channel, --thread or --user',
+    )
+    .option(
+      '--needs-action',
+      'With --progress: the person must act now (a login, an approval, a link to open), so they are notified',
     )
     .option('--request-key <key>', 'Reuse to retry without posting twice')
     .option('--json', 'Print structured JSON')
@@ -281,10 +289,18 @@ export const registerChannelCommand = (program: Command) => {
       async (options: {
         channel?: string;
         content: string;
+        needsAction?: boolean;
+        progress?: boolean;
         requestKey?: string;
         thread?: string;
         user?: string;
       }) => {
+        if (options.needsAction && !options.progress)
+          throw new Error('--needs-action goes with --progress');
+        if (options.progress && (options.channel || options.thread || options.user))
+          throw new Error(
+            'A progress update goes where you are answering: drop --channel, --thread and --user',
+          );
         if (options.user && (options.channel || options.thread))
           throw new Error(
             'Give either --user, or --channel/--thread: a person is reached in their direct conversation with you',
@@ -295,6 +311,7 @@ export const registerChannelCommand = (program: Command) => {
           await channel.postMessage.mutate({
             channelId: options.channel,
             content: options.content,
+            ...(options.progress && { progress: options.needsAction ? 'action' : 'update' }),
             requestKey: options.requestKey ?? randomUUID(),
             threadId: options.thread,
             userId: options.user,

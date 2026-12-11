@@ -9,6 +9,7 @@ import { cacheScope } from '@/libs/replica';
 import { agentSignalService } from '@/services/agentSignal';
 import { useAgentSignalStore } from '@/store/agentSignal';
 import { initialState } from '@/store/agentSignal/initialState';
+import { syncReceiptSkillChanges } from '@/store/agentSignal/skillSync';
 
 import { useAgentSignalReceipts } from './useAgentSignalReceipts';
 
@@ -42,6 +43,10 @@ vi.mock('@/services/agentSignal', () => ({
       receipts: [receipt],
     }),
   },
+}));
+
+vi.mock('@/store/agentSignal/skillSync', () => ({
+  syncReceiptSkillChanges: vi.fn(async () => undefined),
 }));
 
 const message = (input: Partial<UIChatMessage> & { id: string; role: UIChatMessage['role'] }) =>
@@ -413,6 +418,40 @@ describe('useAgentSignalReceipts', () => {
       sinceCreatedAt: 1_700_000,
       topicId: 'topic-1',
     });
+  });
+
+  it('hands receipts that arrive after the first read to the skill refresh', async () => {
+    vi.useFakeTimers();
+    const skillReceipt = {
+      ...receipt,
+      createdAt: 1_800_000,
+      id: 'receipt-skill',
+      kind: 'skill' as const,
+      target: { id: 'skl_1', title: 'Release notes', type: 'skill' as const },
+    };
+    vi.mocked(agentSignalService.listReceipts)
+      .mockResolvedValueOnce({ cursor: undefined, receipts: [receipt] })
+      .mockResolvedValueOnce({ cursor: undefined, receipts: [skillReceipt] });
+
+    renderReceiptsHook({
+      agentId: 'agent-1',
+      displayMessages: [],
+      enabled: true,
+      topicId: 'topic-1',
+    });
+
+    // The first read has no baseline: nothing on it is news.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(syncReceiptSkillChanges).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+
+    expect(agentSignalService.listReceipts).toHaveBeenCalledTimes(2);
+    expect(syncReceiptSkillChanges).toHaveBeenCalledWith([receipt], [skillReceipt]);
   });
 
   it('backs off receipt refreshes when no new receipts are available', async () => {

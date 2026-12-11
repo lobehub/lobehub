@@ -394,11 +394,46 @@ export const applyTopicModelToHeterogeneousProvider = (
   return { ...withModel, ...applyHeteroSelection(withModel, selection) };
 };
 
+/**
+ * Applies a Workspace member's own model choice to a heterogeneous Agent.
+ *
+ * Use when:
+ * - Resolving the config a member's run (or new topic) uses on a public
+ *   Workspace Agent in member-selection mode.
+ *
+ * Expects:
+ * - An override that already passed the policy gate
+ *   (`resolveEffectiveMemberModelOverride`). Members store the CLI model with
+ *   the runtime type as provider (`{ model: 'opus', provider: 'claude-code' }`).
+ *
+ * Returns:
+ * - The config with the member's CLI model, or the config unchanged when the
+ *   override cannot run on this runtime (another runtime's model or an ordinary
+ *   chat model) or the Agent uses API auth.
+ */
+export const applyMemberModelOverrideToHeterogeneousProvider = (
+  config: HeterogeneousProviderConfig,
+  override: { model?: string | null; provider?: string | null } | null | undefined,
+): HeterogeneousProviderConfig => {
+  // Under API auth the model comes from the Agent's API binding; a member never picks it.
+  if (!override || config.authMode === 'api') return config;
+  const pin = resolveHeterogeneousModelOverride(config, override);
+  return pin ? applyTopicModelToHeterogeneousProvider(config, pin) : config;
+};
+
 const HETEROGENEOUS_AGENT_TYPES = new Set<string>([
   ...HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
   ...LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
   ...EXTERNAL_AGENT_TYPES,
 ]);
+
+/**
+ * Whether `provider` names a heterogeneous runtime (e.g. `claude-code`) rather
+ * than a model provider. A member's model choice saved for a heterogeneous
+ * Agent uses it, and that choice must never run as an ordinary chat model.
+ */
+export const isHeterogeneousRuntimeProvider = (provider: string | null | undefined): boolean =>
+  !!provider && HETEROGENEOUS_AGENT_TYPES.has(provider);
 
 /**
  * The external agent an agent row runs on. Older clients wrote OpenClaw's agent name as

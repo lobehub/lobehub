@@ -20,6 +20,7 @@ import { scheduleInboundWebhookSweep } from '@/server/services/inboundWebhook/sw
 import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
 import {
   flushScheduledWork,
+  holdUntilSettled,
   runWithScheduledWorkScope,
 } from '@/server/utils/scheduleAfterResponse';
 
@@ -180,8 +181,23 @@ async function settleOrphanedRunningOperation(
  * `{ operationId, stepIndex, context, humanInput?, approvedToolCall?, ... }`.
  *
  * Auth: `qstashAuth` on the route — QStash signature required.
+ *
+ * The step outlives its request. A proxy in front of the server can cut a
+ * response that sends no bytes for a while (CloudFront and Cloudflare do at
+ * about 120s), long before a step is done, and nothing here stops when that
+ * happens. So the step is not tied to the connection either: it is held until
+ * it settles, and a server draining for shutdown waits for it instead of
+ * exiting under it once the cut connection no longer counts as open. The
+ * queue's redelivery of the cut request is absorbed by the step lock while
+ * this run is alive, and resumes the operation if it did not survive.
  */
-export async function runStep(c: Context): Promise<Response> {
+export function runStep(c: Context): Promise<Response> {
+  const execution = executeRunStep(c);
+  holdUntilSettled(execution);
+  return execution;
+}
+
+async function executeRunStep(c: Context): Promise<Response> {
   const startTime = Date.now();
 
   let body: any;

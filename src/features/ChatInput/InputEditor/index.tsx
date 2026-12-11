@@ -523,7 +523,7 @@ const InputEditor = memo<{
       });
     } else if (option.metadata?.type === 'skill' || option.metadata?.type === 'tool') {
       const payload: InsertActionTagPayload = {
-        category: option.metadata.actionCategory as 'skill' | 'tool',
+        category: option.metadata.actionCategory as 'skill' | 'agentSkill' | 'tool',
         label: String(option.label),
         type: String(option.metadata.actionType),
       };

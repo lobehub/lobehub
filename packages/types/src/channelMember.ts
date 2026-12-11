@@ -45,6 +45,12 @@ export interface ChannelPublicMember {
   /** An Agent that answers only when @mentioned; see `ChannelMemberConfig.muted`. */
   muted?: boolean;
   name: string | null;
+  /**
+   * A person's own nickname in this Channel as they set it, null when none. `userName` already
+   * prefers it; this is the raw value, for the person to edit. A change resends the member list on
+   * sync but not the messages already loaded, so name authors from `userName` by user id.
+   */
+  nickname?: string | null;
   role: ChannelMemberRole | null;
   status: ChannelMemberStatus;
   userAvatar: string | null;

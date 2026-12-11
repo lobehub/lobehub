@@ -371,8 +371,17 @@ export type BuiltinManifestResolver = (
 export interface BuiltinRestrictedManifestResolveContext {
   /** API names left after the runtime has applied its access policy. */
   allowedApiNames: readonly string[];
-  /** Policy boundary responsible for the reduced API surface. */
-  restriction: 'agentShare' | 'toolSelection';
+  /**
+   * `lobe-channel` API names offered this step. Set only with `unattended`, and empty outside a
+   * Channel run: the Channel's cards (a credential, a choice) are how an unattended run can still
+   * ask its requester, answered in a later turn.
+   */
+  channelApis?: readonly string[];
+  /**
+   * Policy boundary responsible for the reduced API surface. `unattended`: a run nobody can
+   * answer while it waits (headless or unattended) drops the APIs that always wait for a person.
+   */
+  restriction: 'agentShare' | 'toolSelection' | 'unattended';
 }
 
 /** Resolve a builtin-owned manifest for a known restricted API surface. */

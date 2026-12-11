@@ -4,6 +4,7 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
 
+import { type CredentialChange, onCredentialChanged } from '@/business/server/credentialVault';
 import { withRbacPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
@@ -70,6 +71,26 @@ const credsProcedure = publicProcedure
     });
   });
 const credsManageProcedure = credsProcedure.use(withRbacPermission('workspace:update:all'));
+
+/**
+ * Tell the deployment a credential was deleted or its values replaced. Runs after the change
+ * succeeded and never fails it.
+ */
+const notifyCredentialChanged = async (
+  ctx: { userId?: string | null; workspaceId?: string | null },
+  change: Pick<CredentialChange, 'credentialId' | 'key' | 'reason'>,
+) => {
+  if (!ctx.userId) return;
+  try {
+    await onCredentialChanged({
+      ...change,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId ?? undefined,
+    });
+  } catch (error) {
+    log('onCredentialChanged error: %O', error);
+  }
+};
 
 /**
  * The active workspace's organization, for share operations that act on one
@@ -184,6 +205,7 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.delete(input.id);
         log('delete success');
+        await notifyCredentialChanged(ctx, { credentialId: input.id, reason: 'deleted' });
         return result;
       } catch (error) {
         log('delete error: %O', error);
@@ -204,6 +226,7 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.deleteByKey(input.key);
         log('deleteByKey success');
+        await notifyCredentialChanged(ctx, { key: input.key, reason: 'deleted' });
         return result;
       } catch (error) {
         log('deleteByKey error: %O', error);
@@ -622,6 +645,8 @@ export const credsRouter = router({
       try {
         const result = await ctx.marketService.market.creds.update(id, data);
         log('update success');
+        if (data.values)
+          await notifyCredentialChanged(ctx, { credentialId: id, reason: 'rotated' });
         return result;
       } catch (error) {
         log('update error: %O', error);

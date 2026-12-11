@@ -118,6 +118,26 @@ describe('SkillRegistryService', () => {
     expect(detail.versions?.map((v) => v.version)).toEqual([1]);
   });
 
+  it('finds the agent that owns a skill from its id alone', async () => {
+    const skill = await createBom();
+
+    expect(await service().locateAgentSkill(skill.id)).toEqual({
+      agentId,
+      id: skill.id,
+      name: 'bom-dedupe',
+    });
+  });
+
+  it('does not locate a skill outside the caller scope', async () => {
+    const skill = await createBom();
+    const otherUser = 'skill-registry-service-other';
+    await serverDB.insert(users).values({ id: otherUser }).onConflictDoNothing();
+
+    await expect(
+      new SkillRegistryService(serverDB, otherUser).locateAgentSkill(skill.id),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   it('publishes a new version with file edits applied to the current package', async () => {
     await createBom();
 
@@ -206,6 +226,58 @@ describe('SkillRegistryService', () => {
     expect((await new AgentSkillModel(serverDB, userId).findAll()).data).toHaveLength(1);
     await expect(service().getAgentSkill(agentId, { id: skill.id })).rejects.toMatchObject({
       code: 'NOT_FOUND',
+    });
+  });
+
+  describe('rollbackAgentSkill', () => {
+    it('republishes an earlier version’s package, files included, as the next version', async () => {
+      const v1 = await createBom();
+      await service().updateAgentSkill({
+        agentId,
+        body: 'Refined steps.',
+        description: 'Refined description',
+        files: { remove: ['references/rules.md'] },
+        target: { id: v1.id },
+      });
+
+      const rolledBack = await service().rollbackAgentSkill({
+        agentId,
+        baseVersion: 2,
+        skillId: v1.id,
+        toVersion: 1,
+      });
+
+      expect(rolledBack).toMatchObject({
+        content: v1.content,
+        description: 'Deduplicate BOM materials',
+        latestVersion: 3,
+        zipFileHash: v1.zipFileHash,
+      });
+      expect(Object.keys(rolledBack.resources ?? {}).sort()).toEqual([
+        'references/rules.md',
+        'scripts/dedupe.py',
+      ]);
+      const [latest] = await service()
+        .getAgentSkill(agentId, { id: v1.id }, { includeVersions: true })
+        .then((detail) => detail.versions ?? []);
+      expect(latest).toMatchObject({
+        note: 'Rolled back to version 1.',
+        origin: { fromVersion: 1, kind: 'rollback' },
+        version: 3,
+      });
+    });
+
+    it('refuses when another version was published after the expected one', async () => {
+      const v1 = await createBom();
+      await service().updateAgentSkill({ agentId, body: 'v2', target: { id: v1.id } });
+      await service().updateAgentSkill({ agentId, body: 'v3', target: { id: v1.id } });
+
+      await expect(
+        service().rollbackAgentSkill({ agentId, baseVersion: 2, skillId: v1.id, toVersion: 1 }),
+      ).rejects.toMatchObject({ code: 'STALE' });
+      await expect(
+        service().rollbackAgentSkill({ agentId, baseVersion: 3, skillId: v1.id, toVersion: 9 }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 

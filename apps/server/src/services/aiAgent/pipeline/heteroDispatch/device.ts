@@ -3,6 +3,7 @@ import type { ExecAgentResult } from '@lobechat/types';
 import { ChatErrorType, getWorkingDirSessionPath } from '@lobechat/types';
 import debug from 'debug';
 
+import type { AccountPoolAssignment, AccountPoolRunFailure } from '@/business/server/accountPool';
 import { resolveDeviceAgentRunCredential } from '@/business/server/deviceAgentRunCredential';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
@@ -12,7 +13,6 @@ import {
   shouldCheckUncommittedChanges,
 } from '@/helpers/uncommittedChanges';
 import { AgentQuotaService } from '@/server/services/agentQuota';
-import type { PoolAssignment } from '@/server/services/agentQuota/accountPool';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
 import { describeUnavailableManagedDevice } from '@/server/services/deviceGateway/managedDeviceUnavailable';
@@ -37,11 +37,7 @@ import type { ExecRunContext } from '../../types';
 import { selectCodexDeviceDispatch } from '../codexDeviceRuntime';
 import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory';
 import { traceHeteroStage } from '../sendTracing';
-import {
-  describePoolScheduleFailure,
-  type PoolScheduleFailure,
-  poolUnavailableErrorData,
-} from './accountPool';
+import { checkDenyToolPermissionsSupport } from '../shareHeteroGate';
 import { forDeviceRuntime } from './codexCollaboration';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
@@ -122,9 +118,9 @@ export const dispatchToCliDevice = async (
      * The account and device an account pool scheduled this run on. The
      * device is told to sign in with that account only.
      */
-    poolAssignment?: PoolAssignment;
+    poolAssignment?: AccountPoolAssignment;
     /** Why the agent's account pool found no account and device for the run. */
-    poolFailure?: PoolScheduleFailure;
+    poolFailure?: AccountPoolRunFailure;
     prepared: PreparedHeteroRun;
   },
 ): Promise<ExecAgentResult | undefined> => {
@@ -156,15 +152,15 @@ export const dispatchToCliDevice = async (
 
   const dispatchDeviceId = heteroPlan.kind === 'device' ? heteroPlan.deviceId : undefined;
   if (!dispatchDeviceId && poolFailure) {
-    log('execAgent: account pool found no account and device: %s', poolFailure.reason);
-    const detail = describePoolScheduleFailure(poolFailure);
+    log('execAgent: account pool found no account and device: %s', poolFailure.errorData.reason);
+    const { detail } = poolFailure;
     return failHeteroDispatch(
       deps,
       run,
       {
         detail,
         // Its own card: names the reason, when quota comes back and the way to the pool.
-        errorData: poolUnavailableErrorData(poolFailure),
+        errorData: poolFailure.errorData,
         errorType: ChatErrorType.AccountPoolUnavailable,
         message: 'No account available in the account pool',
       },
@@ -193,7 +189,7 @@ export const dispatchToCliDevice = async (
   // personal (userId-scoped) or a workspace device (workspace-scoped) — look
   // up both so its defaultCwd resolves.
   const deviceModelForCwd = new DeviceModel(deps.db, deps.userId, deps.workspaceId);
-  const [codexRuntime, boundDevice, accountRouting] = await settleInOrder([
+  const [codexRuntime, boundDevice, accountRouting, denySupport] = await settleInOrder([
     traceHeteroStage('device codex_runtime', () =>
       selectCodexDeviceDispatch({
         db: deps.db,
@@ -232,6 +228,19 @@ export const dispatchToCliDevice = async (
             heterogeneousProvider,
           }),
     ),
+    // Only Claude Code raises the permission requests the flag answers.
+    traceHeteroStage('device deny_tool_permissions', async () =>
+      deviceHeteroParams.denyToolPermissions && heteroType === 'claude-code'
+        ? checkDenyToolPermissionsSupport((clientKinds) =>
+            deviceGateway.readDeviceSystemInfo(
+              deps.userId,
+              dispatchDeviceId,
+              cliDeviceWorkspaceId,
+              { clientKinds },
+            ),
+          )
+        : undefined,
+    ),
   ]);
   // A pool pins the run to its account whatever the agent type; the device
   // checks it against the login of that type.
@@ -243,6 +252,26 @@ export const dispatchToCliDevice = async (
       run,
       { detail: codexRuntime.message, message: 'Native Codex dispatch rejected' },
       { error: codexRuntime.message, message: codexRuntime.message },
+    );
+  }
+  // An `lh` that ignores `denyToolPermissions` would let a share visitor
+  // approve actions on the owner's machine, so the run does not go out.
+  if (denySupport && denySupport.kind !== 'supported') {
+    const unreachable = denySupport.kind === 'unreachable';
+    const detail = unreachable
+      ? 'The device did not report whether it can run a shared agent safely.'
+      : 'This device runs a LobeHub app or CLI too old to run a shared agent safely. Update it to let visitors use this agent.';
+    log('execAgent: share run refused, device %s is %s', dispatchDeviceId, denySupport.kind);
+    return failHeteroDispatch(
+      deps,
+      run,
+      {
+        detail,
+        // Unreachable reads like any unavailable device: the visitor may retry.
+        ...(unreachable && { errorType: ChatErrorType.ShareHeteroDeviceUnavailable }),
+        message: unreachable ? ChatErrorType.ShareHeteroDeviceUnavailable : detail,
+      },
+      { error: detail, message: detail },
     );
   }
   const nativeCodex = codexRuntime.kind === 'native' ? codexRuntime : undefined;
@@ -432,9 +461,11 @@ export const dispatchToCliDevice = async (
           ...(claudeAccountRouting && { claudeAccountRouting }),
           ...(codexAccountRouting && { codexAccountRouting }),
           // A routed Codex run stays on the connection the pool found able to check it.
+          // A share run stays on the connection that said it denies permission requests.
           clientKinds:
             nativeCodex?.clientKinds ??
-            (codexAccountRouting ? poolAssignment?.clientKinds : undefined),
+            (codexAccountRouting ? poolAssignment?.clientKinds : undefined) ??
+            (denySupport?.kind === 'supported' ? denySupport.clientKinds : undefined),
           collaborationMode,
           ...(credentialTicket && { credentialTicket }),
           cwd: deviceCwd,

@@ -175,6 +175,8 @@ export interface FetchQuotaOptions<S = unknown> {
 }
 
 interface QuotaMenuProps<S extends QuotaSnapshotBase> {
+  /** Keep `renderFooter` on screen in every state, for footers that do not depend on the windows. */
+  alwaysRenderFooter?: boolean;
   /**
    * Keep `renderHeader` on screen when there are no windows to show (an
    * unavailable / failed / empty sample), for headers that carry controls the
@@ -252,6 +254,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   renderHeader,
   retainLastSnapshotOnError = true,
   alwaysRenderHeader,
+  alwaysRenderFooter,
   sourceKey = 'default',
   title,
   tooltip,
@@ -717,6 +720,10 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
           <div {...stylex.props(styles.emptyState)}>{t('heteroAgent.quota.noData')}</div>
         </>
       )}
+      {alwaysRenderFooter &&
+        quota &&
+        !hasQuotaData &&
+        renderFooter?.(quota, { applyQuota, formatDuration, now })}
     </Flexbox>
   );
 

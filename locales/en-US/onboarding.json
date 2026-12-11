@@ -126,6 +126,11 @@
   "responseLanguage.title": "Which language should we use to communicate?",
   "responseLanguage.title2": "Start with language, build true understanding.",
   "responseLanguage.title3": "Let me speak clearly and understand you better~",
+  "scenario.personal.desc": "Just for me — set up my own assistant",
+  "scenario.personal.title": "Personal",
+  "scenario.team.desc": "Create a workspace and set up my team together",
+  "scenario.team.title": "Team or company",
+  "scenario.title": "How will you mainly use it?",
   "telemetry.agreement": "All data collected is anonymous and used solely to improve the product experience. By continuing, you confirm that you understand and agree to the <terms>Terms and Conditions</terms> and <privacy>Privacy Policy</privacy>.",
   "telemetry.desc": "I’m your agent concierge—here to help you think, create, and manage agents and groups.",
   "telemetry.next": "Let's get started",
@@ -146,5 +151,13 @@
   "username.placeholder": "Enter your name...",
   "username.title": "By the way, what should I call you?",
   "username.title2": "Let’s get to know each other first!",
-  "username.title3": "That way, we can chat more naturally from now on~"
+  "username.title3": "That way, we can chat more naturally from now on~",
+  "workspaceCreate.addDescription": "Add a description",
+  "workspaceCreate.customized.description": "Description",
+  "workspaceCreate.desc": "A workspace is where your team shares agents, files and knowledge. You can change the name later.",
+  "workspaceCreate.hint": "Free to start. You can invite teammates and pick a plan in the next steps.",
+  "workspaceCreate.limitReached": "You have reached the limit of free workspaces. Upgrade an existing one or remove one to create another.",
+  "workspaceCreate.placeholder": "e.g. Acme Design Team",
+  "workspaceCreate.submit": "Create workspace",
+  "workspaceCreate.title": "What should we call your team?"
 }

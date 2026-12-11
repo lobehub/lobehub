@@ -281,6 +281,8 @@ export interface AgentSkillWriteState {
   files: string[];
   id: string;
   name: string;
+  /** The skill's own page (`/skills/:id`), when the app origin is known. */
+  url?: string;
   version: number;
 }
 

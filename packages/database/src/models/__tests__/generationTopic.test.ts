@@ -3,6 +3,8 @@ import type { ImageGenerationTopic } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { FileService } from '@/server/services/file';
+
 import { getTestDB } from '../../core/getTestDB';
 import { generationBatches, generations, generationTopics, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
@@ -20,10 +22,19 @@ vi.mock('@/server/services/file', () => ({
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
+// Server-DB test files share one module cache per worker (`isolate: false`), so
+// another file's `@/server/services/file` mock can win over the one above (the
+// generationDeletion tests return raw keys). Stub collaborators on each instance.
+const createModel = (ownerId: string, scopeWorkspaceId?: string) => {
+  const model = new GenerationTopicModel(serverDB, ownerId, scopeWorkspaceId);
+  model['fileService'] = { getFullFileUrl: mockGetFullFileUrl } as unknown as FileService;
+  return model;
+};
+
 const userId = 'generation-topic-test-user';
 const otherUserId = 'other-user';
 const workspaceId = 'generation-topic-workspace';
-const generationTopicModel = new GenerationTopicModel(serverDB, userId);
+const generationTopicModel = createModel(userId);
 
 beforeEach(async () => {
   await serverDB.delete(users);
@@ -74,7 +85,7 @@ describe('GenerationTopicModel', () => {
     });
 
     it('should create workspace topics as private by default', async () => {
-      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
 
       const result = await workspaceModel.create('Workspace Private Topic');
 
@@ -225,7 +236,7 @@ describe('GenerationTopicModel', () => {
         },
       ]);
 
-      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
       const result = await workspaceModel.queryAll('image');
 
       expect(result.map((topic) => topic.id).toSorted()).toEqual([
@@ -681,7 +692,7 @@ describe('GenerationTopicModel', () => {
 
   describe('setVisibility', () => {
     it('should flip the creator’s own public topic back to private', async () => {
-      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
       const created = await workspaceModel.create('Public Topic', 'image', 'public');
 
       const result = await workspaceModel.setVisibility(created.id, 'private');
@@ -694,7 +705,7 @@ describe('GenerationTopicModel', () => {
     });
 
     it('should be a no-op when the topic already sits at the target visibility', async () => {
-      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
       const created = await workspaceModel.create('Already Private', 'image', 'private');
       const before = await serverDB.query.generationTopics.findFirst({
         where: eq(generationTopics.id, created.id),
@@ -713,8 +724,8 @@ describe('GenerationTopicModel', () => {
     });
 
     it('should refuse to flip another member’s topic', async () => {
-      const ownerModel = new GenerationTopicModel(serverDB, userId, workspaceId);
-      const memberModel = new GenerationTopicModel(serverDB, otherUserId, workspaceId);
+      const ownerModel = createModel(userId, workspaceId);
+      const memberModel = createModel(otherUserId, workspaceId);
       const owned = await ownerModel.create('Owner Public', 'image', 'public');
 
       const result = await memberModel.setVisibility(owned.id, 'private');
@@ -732,7 +743,7 @@ describe('GenerationTopicModel', () => {
 describe('GenerationTopicModel guards', () => {
   it('finds an owned topic by id and hides another user topic', async () => {
     const mine = await generationTopicModel.create('Mine');
-    const theirs = await new GenerationTopicModel(serverDB, otherUserId).create('Theirs');
+    const theirs = await createModel(otherUserId).create('Theirs');
 
     await expect(generationTopicModel.findById(mine.id)).resolves.toMatchObject({
       id: mine.id,
@@ -742,7 +753,7 @@ describe('GenerationTopicModel guards', () => {
   });
 
   it('publishes a private workspace topic', async () => {
-    const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+    const workspaceModel = createModel(userId, workspaceId);
     const topic = await workspaceModel.create('Private', undefined, 'private');
 
     const updated = await workspaceModel.setVisibility(topic.id, 'public');

@@ -76,6 +76,7 @@ import {
   SkillChangesInjector,
   SkillContextProvider,
   SkillImportRouteInjector,
+  SourceDeviceInjector,
   SystemDateProvider,
   SystemRoleInjector,
   TaskManagerContextInjector,
@@ -564,6 +565,8 @@ export class MessagesEngine {
         enabled: true,
         mcpAppsEnabled: this.params.enableMcpAppContext,
       }),
+      // The machine each user message was sent from (`metadata.sourceDevice`)
+      new SourceDeviceInjector({ enabled: true }),
       // Local-system file snapshots (replay send-time @file reads as real tool results)
       new LocalSystemToolSnapshotInjector({ enabled: true }),
       // Project context (members, linked knowledge, open tasks) for a run inside a project

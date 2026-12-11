@@ -1,9 +1,11 @@
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as SessionDevice from '../device/sessionDevice';
 import type * as FormatUtils from '../utils/format';
 import { log } from '../utils/logger';
-import { deviceOwner, registerDeviceCommand } from './device';
+import { deviceOwner, parseListenAddress, registerDeviceCommand } from './device';
+import type * as RemoteExec from './remoteExec';
 
 const { mockTrpcClient } = vi.hoisted(() => ({
   mockTrpcClient: {
@@ -26,7 +28,49 @@ const { mockConfirm } = vi.hoisted(() => ({
   mockConfirm: vi.fn(),
 }));
 
+const { mockExecuteRemote, mockSessionStore } = vi.hoisted(() => ({
+  mockExecuteRemote: vi.fn(),
+  mockSessionStore: { current: undefined as string | undefined },
+}));
+
+const {
+  mockCreateExecSocketBridge,
+  mockCreateExecTcpBridge,
+  mockResolveToken,
+  mockRunExecStdioBridge,
+} = vi.hoisted(() => ({
+  mockCreateExecSocketBridge: vi.fn(),
+  mockCreateExecTcpBridge: vi.fn(),
+  mockResolveToken: vi.fn(),
+  mockRunExecStdioBridge: vi.fn(),
+}));
+
 vi.mock('../api/client', () => ({ getTrpcClient: mockGetTrpcClient }));
+vi.mock('../auth/resolveToken', () => ({ resolveToken: mockResolveToken }));
+vi.mock('../device/execBridge', () => ({
+  createExecSocketBridge: mockCreateExecSocketBridge,
+  createExecTcpBridge: mockCreateExecTcpBridge,
+  runExecStdioBridge: mockRunExecStdioBridge,
+}));
+vi.mock('./remoteExec', async (importOriginal) => {
+  const actual = await importOriginal<typeof RemoteExec>();
+  return { ...actual, executeRemoteDeviceCommand: mockExecuteRemote };
+});
+vi.mock('../device/sessionDevice', async (importOriginal) => {
+  const actual = await importOriginal<typeof SessionDevice>();
+  return {
+    ...actual,
+    clearSessionDevice: vi.fn(() => {
+      mockSessionStore.current = undefined;
+    }),
+    readSessionDevice: vi.fn(() =>
+      mockSessionStore.current ? { deviceId: mockSessionStore.current, updatedAt: '' } : undefined,
+    ),
+    writeSessionDevice: vi.fn((id: string) => {
+      mockSessionStore.current = id;
+    }),
+  };
+});
 vi.mock('../utils/format', async (importOriginal) => {
   const actual = await importOriginal<typeof FormatUtils>();
   return { ...actual, confirm: mockConfirm };
@@ -41,6 +85,11 @@ describe('device command', () => {
     consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     mockGetTrpcClient.mockResolvedValue(mockTrpcClient);
     mockConfirm.mockReset();
+    mockCreateExecSocketBridge.mockReset();
+    mockCreateExecTcpBridge.mockReset();
+    mockResolveToken.mockReset();
+    mockRunExecStdioBridge.mockReset();
+    mockRunExecStdioBridge.mockResolvedValue(undefined);
     mockTrpcClient.workspace.list.query.mockResolvedValue([
       { id: 'ws-abc', name: 'Acme', slug: 'acme' },
     ]);
@@ -135,6 +184,68 @@ describe('device command', () => {
       expect(output).toContain('OWNER');
       expect(output).toMatch(/p1.*my-mbp.*personal.*you/);
       expect(output).toMatch(/ws1.*tj-m5.*workspace.*member: TJ/);
+    });
+  });
+
+  describe('exec', () => {
+    beforeEach(() => {
+      mockExecuteRemote.mockReset();
+      mockSessionStore.current = undefined;
+    });
+
+    it('runs on the named device and remembers it once the device answers', async () => {
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'exec', 'dev-1', '--', 'ls', '-la']);
+
+      const call = mockExecuteRemote.mock.calls[0]![0];
+      expect(call).toMatchObject({ argv: ['ls', '-la'], deviceId: 'dev-1' });
+      expect(mockSessionStore.current).toBeUndefined();
+      call.onConnected();
+      expect(mockSessionStore.current).toBe('dev-1');
+    });
+
+    it('uses the remembered device when the command starts at `--`', async () => {
+      mockSessionStore.current = 'dev-9';
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'device',
+        'exec',
+        '--cwd',
+        '/srv',
+        '--',
+        'git',
+        'status',
+      ]);
+
+      expect(mockExecuteRemote).toHaveBeenCalledWith(
+        expect.objectContaining({
+          argv: ['git', 'status'],
+          cwd: '/srv',
+          deviceId: 'dev-9',
+          onConnected: undefined,
+        }),
+      );
+    });
+
+    it('refuses to guess when no device is remembered', async () => {
+      const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'exec', '--', 'ls']);
+
+      expect(mockExecuteRemote).not.toHaveBeenCalled();
+      expect(exitSpy).toHaveBeenCalledWith(2);
+      expect(errorSpy.mock.calls[0]![0]).toContain('lh device use');
+      errorSpy.mockRestore();
+    });
+
+    it('sets, shows and clears the device with `use`', async () => {
+      await createProgram().parseAsync(['node', 'test', 'device', 'use', 'dev-3', '--json']);
+      expect(JSON.parse(consoleSpy.mock.calls.at(-1)![0])).toEqual({ deviceId: 'dev-3' });
+
+      await createProgram().parseAsync(['node', 'test', 'device', 'use', '--clear', '--json']);
+      expect(mockSessionStore.current).toBeUndefined();
     });
   });
 
@@ -272,6 +383,313 @@ describe('device command', () => {
       expect(mockTrpcClient.device.removeWorkspaceDevice.mutate).not.toHaveBeenCalled();
       expect(log.error).toHaveBeenCalledWith(expect.stringContaining('was not found'));
       expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+  });
+
+  describe('bridge', () => {
+    const savedEnv: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+      for (const key of [
+        'LH_BRIDGE_RELAY_URL',
+        'LH_BRIDGE_CLIENT_TOKEN',
+        'LH_BRIDGE_SESSION_TOKEN',
+      ]) {
+        savedEnv[key] = process.env[key];
+        delete process.env[key];
+      }
+    });
+
+    afterEach(() => {
+      for (const [key, val] of Object.entries(savedEnv)) {
+        if (val === undefined) delete process.env[key];
+        else process.env[key] = val;
+      }
+    });
+
+    it('runs --stdio with pre-issued env credentials without calling resolveToken and keeps info logs off stdout', async () => {
+      process.env.LH_BRIDGE_RELAY_URL = 'https://gateway.example.com/ws/exec/sess-1?role=client';
+      process.env.LH_BRIDGE_CLIENT_TOKEN = 'client-tok-env';
+      process.env.LH_BRIDGE_SESSION_TOKEN = '0102030405060708090a0b0c0d0e0f10';
+
+      const stderrSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const program = createProgram();
+        await program.parseAsync(['node', 'test', 'device', 'bridge', '--stdio']);
+
+        expect(mockResolveToken).not.toHaveBeenCalled();
+        expect(mockRunExecStdioBridge).toHaveBeenCalledTimes(1);
+        const call = mockRunExecStdioBridge.mock.calls[0][0];
+        expect(call).toMatchObject({
+          clientToken: 'client-tok-env',
+          relayUrl: 'https://gateway.example.com/ws/exec/sess-1?role=client',
+          sessionToken: '0102030405060708090a0b0c0d0e0f10',
+        });
+
+        // Verify the logger passed to runExecStdioBridge writes info to stderr, never stdout.
+        call.logger.info('stdio-info-line');
+        expect(stderrSpy).toHaveBeenCalledWith('stdio-info-line');
+        expect(consoleSpy).not.toHaveBeenCalled();
+      } finally {
+        stderrSpy.mockRestore();
+      }
+    });
+
+    it('runs --stdio with pre-issued CLI flags without calling resolveToken', async () => {
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'device',
+        'bridge',
+        '--stdio',
+        '--relay-url',
+        'wss://gateway.example.com/ws/exec/sess-2?role=client',
+        '--client-token',
+        'client-tok-flag',
+        '--session-token',
+        'ff02030405060708090a0b0c0d0e0f10',
+      ]);
+
+      expect(mockResolveToken).not.toHaveBeenCalled();
+      expect(mockRunExecStdioBridge).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientToken: 'client-tok-flag',
+          relayUrl: 'wss://gateway.example.com/ws/exec/sess-2?role=client',
+          sessionToken: 'ff02030405060708090a0b0c0d0e0f10',
+        }),
+      );
+    });
+
+    it('rejects when none of --socket, --stdio, or --listen is provided', async () => {
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'bridge', 'dev-1']);
+
+      expect(exitSpy).toHaveBeenCalledWith(2);
+      expect(mockRunExecStdioBridge).not.toHaveBeenCalled();
+      expect(mockCreateExecSocketBridge).not.toHaveBeenCalled();
+      expect(mockCreateExecTcpBridge).not.toHaveBeenCalled();
+    });
+
+    it('rejects when both --socket and --stdio are provided', async () => {
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'device',
+        'bridge',
+        'dev-1',
+        '--socket',
+        '/tmp/lh.sock',
+        '--stdio',
+      ]);
+
+      expect(exitSpy).toHaveBeenCalledWith(2);
+      expect(mockRunExecStdioBridge).not.toHaveBeenCalled();
+      expect(mockCreateExecSocketBridge).not.toHaveBeenCalled();
+      expect(mockCreateExecTcpBridge).not.toHaveBeenCalled();
+    });
+
+    it('rejects when --listen is combined with --socket or --stdio', async () => {
+      for (const extraArgs of [['--socket', '/tmp/lh.sock'], ['--stdio']]) {
+        exitSpy.mockClear();
+        const program = createProgram();
+        await program.parseAsync([
+          'node',
+          'test',
+          'device',
+          'bridge',
+          'dev-1',
+          '--listen',
+          '0.0.0.0:7788',
+          ...extraArgs,
+        ]);
+
+        expect(exitSpy).toHaveBeenCalledWith(2);
+        expect(mockRunExecStdioBridge).not.toHaveBeenCalled();
+        expect(mockCreateExecSocketBridge).not.toHaveBeenCalled();
+        expect(mockCreateExecTcpBridge).not.toHaveBeenCalled();
+      }
+    });
+
+    it('runs --listen with pre-issued env credentials without calling resolveToken', async () => {
+      process.env.LH_BRIDGE_RELAY_URL = 'https://gateway.example.com/ws/exec/sess-tcp?role=client';
+      process.env.LH_BRIDGE_CLIENT_TOKEN = 'client-tok-tcp';
+      process.env.LH_BRIDGE_SESSION_TOKEN = '0102030405060708090a0b0c0d0e0f10';
+
+      const closeFn = vi.fn().mockResolvedValue(undefined);
+      mockCreateExecTcpBridge.mockImplementation(async (opts: { host: string; port: number }) => {
+        setImmediate(() => process.emit('SIGTERM'));
+        return { close: closeFn, host: opts.host, port: opts.port };
+      });
+
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'bridge', '--listen', '0.0.0.0:7788']);
+
+      expect(mockResolveToken).not.toHaveBeenCalled();
+      expect(mockCreateExecTcpBridge).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientToken: 'client-tok-tcp',
+          host: '0.0.0.0',
+          port: 7788,
+          relayUrl: 'https://gateway.example.com/ws/exec/sess-tcp?role=client',
+          sessionToken: '0102030405060708090a0b0c0d0e0f10',
+        }),
+      );
+      expect(closeFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('supports :port shorthand and bracketed IPv6 in --listen', async () => {
+      process.env.LH_BRIDGE_RELAY_URL = 'wss://gateway.example.com/ws/exec/sess-tcp2?role=client';
+      process.env.LH_BRIDGE_CLIENT_TOKEN = 'client-tok-tcp2';
+      process.env.LH_BRIDGE_SESSION_TOKEN = '0102030405060708090a0b0c0d0e0f10';
+
+      mockCreateExecTcpBridge.mockImplementation(async (opts: { host: string; port: number }) => {
+        setImmediate(() => process.emit('SIGTERM'));
+        return { close: vi.fn().mockResolvedValue(undefined), host: opts.host, port: opts.port };
+      });
+
+      await createProgram().parseAsync(['node', 'test', 'device', 'bridge', '--listen', ':7788']);
+      expect(mockCreateExecTcpBridge).toHaveBeenLastCalledWith(
+        expect.objectContaining({ host: '0.0.0.0', port: 7788 }),
+      );
+
+      await createProgram().parseAsync([
+        'node',
+        'test',
+        'device',
+        'bridge',
+        '--listen',
+        '[::]:7788',
+      ]);
+      expect(mockCreateExecTcpBridge).toHaveBeenLastCalledWith(
+        expect.objectContaining({ host: '::', port: 7788 }),
+      );
+    });
+
+    it('rejects invalid --listen addresses with exit code 2', async () => {
+      for (const bad of ['7788', '0.0.0.0:', '0.0.0.0:0', '0.0.0.0:70000', '0.0.0.0:abc', '[::]']) {
+        exitSpy.mockClear();
+        const program = createProgram();
+        await program.parseAsync(['node', 'test', 'device', 'bridge', 'dev-1', '--listen', bad]);
+
+        expect(exitSpy).toHaveBeenCalledWith(2);
+        expect(mockResolveToken).not.toHaveBeenCalled();
+        expect(mockCreateExecTcpBridge).not.toHaveBeenCalled();
+      }
+    });
+
+    it('parseListenAddress parses valid addresses and rejects invalid ones', () => {
+      expect(parseListenAddress('0.0.0.0:7788')).toEqual({ host: '0.0.0.0', port: 7788 });
+      expect(parseListenAddress(':7788')).toEqual({ host: '0.0.0.0', port: 7788 });
+      expect(parseListenAddress(':80')).toEqual({ host: '0.0.0.0', port: 80 });
+      expect(parseListenAddress('[::]:7788')).toEqual({ host: '::', port: 7788 });
+      expect(parseListenAddress('[::1]:8080')).toEqual({ host: '::1', port: 8080 });
+      expect(parseListenAddress('[::1]:80')).toEqual({ host: '::1', port: 80 });
+      expect(parseListenAddress('localhost:7788')).toEqual({ host: 'localhost', port: 7788 });
+      expect(parseListenAddress('localhost:80')).toEqual({ host: 'localhost', port: 80 });
+      expect(parseListenAddress('127.0.0.1:1')).toEqual({ host: '127.0.0.1', port: 1 });
+      expect(parseListenAddress('127.0.0.1:80')).toEqual({ host: '127.0.0.1', port: 80 });
+      expect(parseListenAddress('127.0.0.1:65535')).toEqual({ host: '127.0.0.1', port: 65535 });
+
+      expect(parseListenAddress('')).toBeNull();
+      expect(parseListenAddress('   ')).toBeNull();
+      expect(parseListenAddress('7788')).toBeNull();
+      expect(parseListenAddress('localhost')).toBeNull();
+      expect(parseListenAddress('127.0.0.1')).toBeNull();
+      expect(parseListenAddress('0.0.0.0:')).toBeNull();
+      expect(parseListenAddress('0.0.0.0:0')).toBeNull();
+      expect(parseListenAddress('0.0.0.0:65536')).toBeNull();
+      expect(parseListenAddress('0.0.0.0:-1')).toBeNull();
+      expect(parseListenAddress('0.0.0.0:abc')).toBeNull();
+      expect(parseListenAddress(':::7788')).toBeNull();
+      expect(parseListenAddress('[]:7788')).toBeNull();
+      expect(parseListenAddress('[::1]')).toBeNull();
+      expect(parseListenAddress('bad host:7788')).toBeNull();
+      expect(parseListenAddress('127.0.0.1\n:7788')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:\t7788')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:7788/path')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:7788/')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:7788?foo=1')).toBeNull();
+      expect(parseListenAddress('127.0.0.1:7788#frag')).toBeNull();
+      expect(parseListenAddress('user:pass@127.0.0.1:7788')).toBeNull();
+      expect(parseListenAddress('@127.0.0.1:7788')).toBeNull();
+      expect(parseListenAddress('http://127.0.0.1:7788')).toBeNull();
+    });
+
+    it('closes --socket bridge on SIGTERM and removes signal listeners', async () => {
+      process.env.LH_BRIDGE_RELAY_URL = 'wss://gateway.example.com/ws/exec/sess-sock?role=client';
+      process.env.LH_BRIDGE_CLIENT_TOKEN = 'client-tok-sock';
+      process.env.LH_BRIDGE_SESSION_TOKEN = '0102030405060708090a0b0c0d0e0f10';
+
+      const beforeInt = process.listenerCount('SIGINT');
+      const beforeTerm = process.listenerCount('SIGTERM');
+      const closeFn = vi.fn().mockResolvedValue(undefined);
+      mockCreateExecSocketBridge.mockImplementation(async (opts: { socketPath: string }) => {
+        setImmediate(() => process.emit('SIGTERM'));
+        return { close: closeFn, socketPath: opts.socketPath };
+      });
+
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'device',
+        'bridge',
+        '--socket',
+        '/tmp/lh-bridge.sock',
+      ]);
+
+      expect(mockCreateExecSocketBridge).toHaveBeenCalledWith(
+        expect.objectContaining({ socketPath: '/tmp/lh-bridge.sock' }),
+      );
+      expect(closeFn).toHaveBeenCalledTimes(1);
+      expect(process.listenerCount('SIGINT')).toBe(beforeInt);
+      expect(process.listenerCount('SIGTERM')).toBe(beforeTerm);
+    });
+
+    it('rejects partial pre-issued relay credentials', async () => {
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'test',
+        'device',
+        'bridge',
+        '--stdio',
+        '--relay-url',
+        'wss://gateway.example.com/ws/exec/sess-3?role=client',
+      ]);
+
+      expect(exitSpy).toHaveBeenCalledWith(2);
+      expect(mockResolveToken).not.toHaveBeenCalled();
+      expect(mockRunExecStdioBridge).not.toHaveBeenCalled();
+    });
+
+    it('requires <deviceId> when pre-issued relay credentials are not supplied', async () => {
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'device', 'bridge', '--stdio']);
+
+      expect(exitSpy).toHaveBeenCalledWith(2);
+      expect(mockResolveToken).not.toHaveBeenCalled();
+      expect(mockRunExecStdioBridge).not.toHaveBeenCalled();
+    });
+
+    it('exits with code 1 when --stdio relay bridge rejects', async () => {
+      process.env.LH_BRIDGE_RELAY_URL = 'wss://gateway.example.com/ws/exec/sess-fail?role=client';
+      process.env.LH_BRIDGE_CLIENT_TOKEN = 'client-tok-fail';
+      process.env.LH_BRIDGE_SESSION_TOKEN = '0102030405060708090a0b0c0d0e0f10';
+      mockRunExecStdioBridge.mockRejectedValueOnce(new Error('relay connection refused'));
+
+      const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+      try {
+        const program = createProgram();
+        await program.parseAsync(['node', 'test', 'device', 'bridge', '--stdio']);
+
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('relay connection refused'));
+        expect(exitSpy).toHaveBeenCalledWith(1);
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
   });
 });

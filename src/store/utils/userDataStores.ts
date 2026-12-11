@@ -1,5 +1,6 @@
 import { unstable_batchedUpdates } from 'react-dom';
 
+import { resetAccountPoolUserData } from '@/business/client/accountPool/storeHooks';
 import { resetChannelUserData } from '@/business/client/channel/storeHooks';
 import { useAgentStore } from '@/store/agent';
 import { agentDocumentActions } from '@/store/agentDocument';
@@ -62,6 +63,7 @@ const resetableStores: ResetableStoreApi[] = [
 ];
 
 const resetableActions: ResetableStore[] = [
+  { reset: resetAccountPoolUserData },
   { reset: resetChannelUserData },
   mcpAppActions,
   agentDocumentActions,

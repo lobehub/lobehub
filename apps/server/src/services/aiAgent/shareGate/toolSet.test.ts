@@ -16,7 +16,7 @@ import { CalculatorIdentifier } from '@lobechat/builtin-tool-calculator';
 import {
   LobeAgentApiName,
   LobeAgentIdentifier,
-  systemPromptWithoutSubAgent,
+  systemPromptForShareVisitor,
 } from '@lobechat/builtin-tool-lobe-agent';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import {
@@ -31,6 +31,7 @@ import {
   SkillsIdentifier,
   SkillsManifest,
 } from '@lobechat/builtin-tool-skills';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import { generateToolsFromManifest } from '@lobechat/context-engine';
 import { describe, expect, it } from 'vitest';
 
@@ -256,10 +257,45 @@ describe('applyShareGateToToolSet', () => {
 
     const manifest = toolSet.manifestMap[LobeAgentIdentifier];
     expect(manifest.api.map((api) => api.name)).toEqual([LobeAgentApiName.analyzeMedia]);
-    expect(manifest.systemRole).toBe(systemPromptWithoutSubAgent);
+    expect(manifest.systemRole).toBe(systemPromptForShareVisitor);
+    // Visitors are never granted lobe-task, so the prompt must not point at it.
+    expect(manifest.systemRole).not.toContain('lobe-task');
     expect(toolSet.tools!.map((tool: any) => tool.function.name)).toEqual([
       toolName(LobeAgentIdentifier, LobeAgentApiName.analyzeMedia),
     ]);
+  });
+
+  it('keeps only the visitor Channel APIs, including ones the shared name list does not know', () => {
+    const toolSet = buildToolSet([
+      {
+        apis: [
+          { name: ChannelApiName.readMessages },
+          { name: ChannelApiName.readMessage },
+          { name: ChannelApiName.listChannels },
+          { name: ChannelApiName.postMessage },
+          { name: ChannelApiName.sendMessage },
+          // Served by a deployment's own Channel tool, absent from `ChannelApiName`.
+          { name: 'archiveThread' },
+          { name: 'requestCredential' },
+        ],
+        identifier: ChannelIdentifier,
+      },
+    ]);
+
+    applyShareGateToToolSet(toolSet, buildGate());
+
+    const visitorApis = [
+      ChannelApiName.listChannels,
+      ChannelApiName.postMessage,
+      ChannelApiName.readMessage,
+      ChannelApiName.readMessages,
+    ];
+    expect(toolSet.manifestMap[ChannelIdentifier].api.map((api) => api.name).sort()).toEqual(
+      visitorApis,
+    );
+    expect(toolSet.tools!.map((tool: any) => tool.function.name).sort()).toEqual(
+      visitorApis.map((apiName) => toolName(ChannelIdentifier, apiName)).sort(),
+    );
   });
 
   it('drops a memory tool without allowReadMemory and strips its writes with it', () => {

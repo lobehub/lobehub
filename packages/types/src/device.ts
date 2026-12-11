@@ -67,7 +67,7 @@ export interface WorkspaceInstructions {
    */
   path?: string;
   /** Source file the instructions were read from. */
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 /**
@@ -93,7 +93,12 @@ export interface WorkspaceInitResult {
 }
 
 export * from './workingDir';
-export { deriveWorktreePath, type DeriveWorktreePathOptions } from './worktreePath';
+export {
+  capWorkingDirs,
+  deriveWorktreePath,
+  type DeriveWorktreePathOptions,
+  isCentralWorktreePath,
+} from './worktreePath';
 
 export interface WorkingDirEntry extends WorkingDirConfig {
   /**

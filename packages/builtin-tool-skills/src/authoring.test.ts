@@ -140,6 +140,31 @@ describe('SkillsExecutionRuntime authoring', () => {
     );
   });
 
+  it('hands the agent the skill page link when the registry has one', async () => {
+    const authoring = service();
+    authoring.createSkill.mockResolvedValueOnce({
+      description: 'd',
+      files: [],
+      id: 'skl_1',
+      name: 'weekly-report',
+      url: 'https://app.lobehub.com/skills/skl_1',
+      version: 1,
+    } as never);
+    const runtime = new SkillsExecutionRuntime({
+      authoring: { agentId: 'agent-1', service: authoring },
+      service: {} as never,
+    });
+
+    const result = await runtime.createSkill({
+      body: 'b',
+      description: 'd',
+      name: 'weekly-report',
+    });
+
+    expect(result.content).toContain('https://app.lobehub.com/skills/skl_1');
+    expect(result.state).toMatchObject({ url: 'https://app.lobehub.com/skills/skl_1' });
+  });
+
   it.each([...SKILL_AUTHORING_API_NAMES])(
     'refuses %s when the host gave it no skill registry',
     async (apiName) => {

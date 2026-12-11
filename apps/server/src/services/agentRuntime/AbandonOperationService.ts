@@ -17,6 +17,7 @@ import type { LobeChatDatabase } from '@/database/type';
 // its workspace-package transitive deps in the unit-test environment.
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
 
+import { abortOperationCards } from './abortOperationCards';
 import { CompletionLifecycle } from './CompletionLifecycle';
 import { getServerHooks } from './hooks/serverHooks';
 import type { SerializedHook } from './hooks/types';
@@ -656,6 +657,25 @@ export class AbandonOperationService {
     }
 
     const settled = await this.settleOperationTopic(op, operationId);
+
+    // A run that died while asking (a Claude Code permission card on a device
+    // run) leaves its card `pending`: every answer then fails, and the card
+    // keeps the chat input hidden, so the user cannot even send a new message.
+    if (op.topicId) {
+      try {
+        const withdrawn = await abortOperationCards(this.db, {
+          operationId,
+          topicId: op.topicId,
+          userId: op.userId,
+          workspaceId: op.workspaceId ?? undefined,
+        });
+        if (withdrawn > 0)
+          log('[%s] no-state abandon: withdrew %d card(s)', operationId, withdrawn);
+      } catch (e) {
+        reportSettleFailure(`no-state abandon could not withdraw its cards (op=${operationId})`, e);
+      }
+    }
+
     if (settled.assistantMessageId) {
       try {
         // No-state cleanup path: this is a system-side finalize keyed on ids

@@ -17,14 +17,19 @@ import {
 import type { RouteObject } from 'react-router';
 
 import { BusinessResourceRoutes } from '@/business/client/BusinessDesktopRoutes';
+import FileViewerSkeleton from '@/components/Skeleton/FileViewer';
+import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import ResourceHomeSkeleton from '@/components/Skeleton/ResourceHome';
+import { createResourcePermissionSkeleton } from '@/components/Skeleton/ResourcePermission';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import { skillPageRouteMeta } from '@/features/AgentOwnedSkillModal/routeMeta';
 import { artboardPageRouteMeta } from '@/features/Artboard/Library/routeMeta';
 import ResourceCategorySkeleton from '@/features/ResourceHome/Skeleton';
 import {
   createDocsItemRouteMeta,
   createLibraryRouteMeta,
 } from '@/features/ResourceManager/routeMeta';
+import { docsPageLoader } from '@/spa/router/docsPageLoader';
 import { libraryTreeLoader } from '@/spa/router/libraryTreeLoader';
 import { routeMeta } from '@/spa/router/routeMeta';
 import { worksLoader } from '@/spa/router/worksLoader';
@@ -154,20 +159,37 @@ export const resourceRoute: RouteObject = {
           path: 'page',
         },
         // A page or file opened inside Docs, over the home dashboard.
-        ...(
-          [
-            { icon: FilePenIcon, path: 'page/:id', titleKey: 'navigation.resourcePages' },
-            { icon: FilesIcon, path: 'file/:id', titleKey: 'navigation.resourceFiles' },
-          ] as const
-        ).map(({ icon, path, titleKey }) => ({
+        {
           element: dynamicElement(
             () => import('@/routes/(main)/resource/(home)'),
-            `Desktop > Resource > Home > ${path}`,
+            'Desktop > Resource > Home > page/:id',
             { preloadId: 'resource' },
           ),
-          handle: { meta: createDocsItemRouteMeta(icon, titleKey) },
-          path,
-        })),
+          handle: {
+            meta: {
+              ...createDocsItemRouteMeta(FilePenIcon, 'navigation.resourcePages'),
+              // Without its own skeleton the page inherited the Docs list skeleton.
+              Skeleton: PageEditorSkeleton,
+            },
+          },
+          loader: docsPageLoader,
+          path: 'page/:id',
+        },
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/(home)'),
+            'Desktop > Resource > Home > file/:id',
+            { preloadId: 'resource' },
+          ),
+          handle: {
+            meta: {
+              ...createDocsItemRouteMeta(FilesIcon, 'navigation.resourceFiles'),
+              Skeleton: FileViewerSkeleton,
+            },
+          },
+          loader: docsPageLoader,
+          path: 'file/:id',
+        },
         // Legacy category paths (/resource/documents, /resource/all, …)
         // redirect into the drive.
         {
@@ -209,25 +231,36 @@ export const resourceRoute: RouteObject = {
           handle: {
             meta: createLibraryRouteMeta({
               icon: LibraryBigIcon,
-              Skeleton: createSurfaceSkeleton('form'),
+              Skeleton: createResourcePermissionSkeleton(true),
             }),
           },
           path: 'permission',
         },
         // A folder (`folder/<docs_id>`), page (`docs/<docs_id>`) or file
         // (`file/<file_id>`) opened inside the library, all addressed by id.
-        ...(
-          [
-            { icon: FolderIcon, path: 'folder/:folderId' },
-            { icon: FilePenIcon, path: 'docs/:itemId' },
-            { icon: FilesIcon, path: 'file/:itemId' },
-          ] as const
-        ).map(({ icon, path }) => ({
+        // Opened items get the viewer's skeleton instead of the inherited list,
+        // and seed the page agent that wraps both viewers.
+        ...[
+          { icon: FolderIcon, path: 'folder/:folderId' },
+          {
+            icon: FilePenIcon,
+            loader: docsPageLoader,
+            path: 'docs/:itemId',
+            Skeleton: PageEditorSkeleton,
+          },
+          {
+            icon: FilesIcon,
+            loader: docsPageLoader,
+            path: 'file/:itemId',
+            Skeleton: FileViewerSkeleton,
+          },
+        ].map(({ icon, loader, path, Skeleton }) => ({
           element: dynamicElement(
             () => import('@/routes/(main)/resource/library'),
             `Desktop > Resource > Library > ${path}`,
           ),
-          handle: { meta: createLibraryRouteMeta({ icon }) },
+          handle: { meta: createLibraryRouteMeta({ icon, Skeleton }) },
+          loader,
           path,
         })),
         // Legacy folder links (`/resource/library/<id>/<folderSlug>`) redirect to `folder/<id>`.
@@ -264,6 +297,20 @@ export const resourceRoute: RouteObject = {
  * (`/resource/artboards`), where a bare `/artboards` lands. Shared by the
  * root, workspace and mobile route trees.
  */
+/** An agent-owned skill's own page (`/skills/:id`), the link skill authoring hands out. */
+export const skillPageRoute: RouteObject = {
+  children: [
+    {
+      element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
+      handle: { meta: skillPageRouteMeta },
+      path: ':id',
+    },
+  ],
+  errorElement: <ErrorBoundary />,
+  handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('detail') }) },
+  path: 'skills',
+};
+
 export const artboardRoute: RouteObject = {
   children: [
     {

@@ -123,6 +123,45 @@ describe('GatewayStreamNotifier terminal push', () => {
     }
   });
 
+  // A heterogeneous run ends through `heteroFinish`, which publishes its
+  // `agent_runtime_end` as a stored event rather than through
+  // `publishAgentRuntimeEnd`. It is just as much the run's last word.
+  it('retries the terminal a heterogeneous run publishes as a stored event', async () => {
+    mockFetch.mockImplementationOnce(() => response(503)).mockImplementation(() => response(200));
+
+    await notifier.publishStreamEvent('op-1', {
+      data: { reason: 'success' },
+      stepIndex: 0,
+      type: 'agent_runtime_end',
+    });
+
+    expect(pushedTypes()).toEqual(['agent_runtime_end', 'agent_runtime_end']);
+  });
+
+  it('lands a stored terminal after the chunks issued before it', async () => {
+    const pending: Array<() => void> = [];
+    mockFetch.mockImplementation((_url: string, init: { body: string }) => {
+      if (JSON.parse(init.body).event.type === 'agent_runtime_end') return response(200);
+      return new Promise((resolve) => pending.push(() => resolve(response(200))));
+    });
+
+    await notifier.publishStreamEvents!('op-1', [
+      { data: { chunkType: 'text', content: 'a' }, stepIndex: 0, type: 'stream_chunk' },
+    ]);
+    const ended = notifier.publishStreamEvent('op-1', {
+      data: { reason: 'success' },
+      stepIndex: 0,
+      type: 'agent_runtime_end',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pushedTypes()).toEqual(['stream_chunk']);
+
+    pending.forEach((release) => release());
+    await ended;
+
+    expect(pushedTypes()).toEqual(['stream_chunk', 'agent_runtime_end']);
+  });
+
   it('leaves ordinary pushes at one try', async () => {
     mockFetch.mockImplementation(() => response(503));
 

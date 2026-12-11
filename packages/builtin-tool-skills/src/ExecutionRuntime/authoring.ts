@@ -30,6 +30,8 @@ export interface AgentSkillDetail extends AgentSkillSummary {
 export interface AgentSkillWriteResult extends AgentSkillSummary {
   /** Paths of the files beside `SKILL.md`. */
   files: string[];
+  /** The skill's own page (`/skills/:id`), when the app origin is known. */
+  url?: string;
 }
 
 /**
@@ -77,6 +79,10 @@ const escapeAttr = (value: string) =>
 
 const describeFiles = (files: string[]) =>
   files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
+
+/** Lets the agent hand the user a link that opens the skill, not just its name. */
+const describeLink = (url?: string) =>
+  url ? ` Its page is ${url}; include this link when you tell the user about the skill.` : '';
 
 /**
  * Runs the skills tool's authoring APIs (`listSkills` / `getSkill` /
@@ -235,11 +241,12 @@ export class SkillAuthoringRuntime {
         files: skill.files,
         id: skill.id,
         name: skill.name,
+        ...(skill.url ? { url: skill.url } : {}),
         version: skill.version,
       };
 
       return {
-        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.`,
+        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.${describeLink(skill.url)}`,
         state,
         success: true,
       };
@@ -267,11 +274,12 @@ export class SkillAuthoringRuntime {
         files: skill.files,
         id: skill.id,
         name: skill.name,
+        ...(skill.url ? { url: skill.url } : {}),
         version: skill.version,
       };
 
       return {
-        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.`,
+        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.url)}`,
         state,
         success: true,
       };

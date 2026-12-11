@@ -1,6 +1,6 @@
 import { EMPTY_ARRAY } from '@lobechat/const';
 import { ActionIcon, DropdownMenu, Flexbox, Text } from '@lobehub/ui';
-import { MoreHorizontalIcon } from 'lucide-react';
+import { EyeIcon, MoreHorizontalIcon } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -54,7 +54,7 @@ interface AgentOwnedSkillRowsOptions {
 /**
  * Row behaviour for the agent's own registry skills when they share one list
  * with its document skills: click selects into the composer by the registry
- * identifier, the trailing slot shows the version and a menu, and the menu or
+ * identifier, the trailing slot shows the version, a preview button and a menu, and the menu or
  * a right-click opens the detail or promotes the skill. `isOwned` tells the
  * host which rows these handlers are for.
  */
@@ -91,8 +91,15 @@ export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRo
               {`v${version}`}
             </Text>
           ) : null}
-          {/* lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps menu clicks off the row */}
+          {/* lobe-design-ignore LOBE-DIV-CLICK: not a control; keeps button clicks off the row */}
           <span style={{ display: 'inline-flex' }} onClick={(event) => event.stopPropagation()}>
+            <ActionIcon
+              aria-label={t('agentOwnedSkill.action.preview')}
+              icon={EyeIcon}
+              size={'small'}
+              title={t('agentOwnedSkill.action.preview')}
+              onClick={() => openDetail(item)}
+            />
             <DropdownMenu items={buildMenuItems(item)} placement={'bottomRight'}>
               <ActionIcon
                 aria-label={t('agentOwnedSkill.action.more')}
@@ -105,7 +112,7 @@ export const useAgentOwnedSkillRows = ({ agentId, canManage }: AgentOwnedSkillRo
         </Flexbox>
       );
     },
-    [buildMenuItems, byId, t],
+    [buildMenuItems, byId, openDetail, t],
   );
 
   return {

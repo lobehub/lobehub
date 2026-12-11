@@ -77,3 +77,16 @@ describe('agentOwnedSkillActions.promoteSkill', () => {
     expect(useAgentOwnedSkillStore.getState().promotingSkillIds).toEqual([]);
   });
 });
+
+describe('agentOwnedSkillActions.syncSkillChange', () => {
+  it('fetches the agent list fresh after a change made elsewhere', async () => {
+    const list = vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([skill] as never);
+
+    await act(() => agentOwnedSkillActions.syncSkillChange(AGENT_ID, skill.id));
+
+    expect(list).toHaveBeenCalledWith(AGENT_ID);
+    expect(
+      agentOwnedSkillSelectors.getSkillList(AGENT_ID)(useAgentOwnedSkillStore.getState()),
+    ).toEqual([skill]);
+  });
+});

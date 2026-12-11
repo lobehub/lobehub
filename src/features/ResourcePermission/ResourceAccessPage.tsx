@@ -9,7 +9,7 @@ import { Link } from 'react-router';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import AsyncError from '@/components/AsyncError';
-import Loading from '@/components/Loading/BrandTextLoading';
+import { ResourcePermissionBodySkeleton } from '@/components/Skeleton/ResourcePermission';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -192,7 +192,8 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
               {error && !isDenied ? (
                 <AsyncError error={error} variant={'inline'} onRetry={() => mutate()} />
               ) : isLoading || isDenied ? (
-                <Loading debugId="ResourceAccessPage" />
+                // The route skeleton's form, under the header already on screen.
+                <ResourcePermissionBodySkeleton collaborators={showCollaborators} />
               ) : (
                 <>
                   {isPrivate ? (

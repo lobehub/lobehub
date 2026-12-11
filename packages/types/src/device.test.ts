@@ -3,8 +3,10 @@ import type { z } from 'zod';
 
 import type { DeviceActivityOrder, WorkingDirConfig } from './device';
 import {
+  capWorkingDirs,
   deriveWorktreePath,
   getWorkingDirSessionPath,
+  isCentralWorktreePath,
   sortDevicesByActivity,
   workingDirConfigSchema,
 } from './device';
@@ -314,5 +316,79 @@ describe('getWorkingDirSessionPath', () => {
       sessionPath: worktree,
     };
     expect(workingDirConfigSchema.parse(value)).toEqual(value);
+  });
+});
+
+describe('isCentralWorktreePath', () => {
+  it('matches a folder deriveWorktreePath puts under the central root', () => {
+    expect(
+      isCentralWorktreePath(
+        deriveWorktreePath('/code/lobehub', 'feat/x', { homeDir: '/Users/me' }),
+      ),
+    ).toBe(true);
+    expect(
+      isCentralWorktreePath(
+        deriveWorktreePath('C:\\code\\lobehub', 'feat/x', { homeDir: 'C:\\Users\\me' }),
+      ),
+    ).toBe(true);
+    expect(
+      isCentralWorktreePath(
+        '/Users/me/.lobehub/worktrees/lobot-mobile-380e93a2/lobe-channel-5db9-cht_x/ios',
+      ),
+    ).toBe(true);
+  });
+
+  it('leaves the root itself, a repo key folder and ordinary directories alone', () => {
+    expect(isCentralWorktreePath(undefined)).toBe(false);
+    expect(isCentralWorktreePath('')).toBe(false);
+    expect(isCentralWorktreePath('/Users/me/.lobehub/worktrees')).toBe(false);
+    expect(isCentralWorktreePath('/Users/me/.lobehub/worktrees/lobehub-1a2b3c4d')).toBe(false);
+    expect(isCentralWorktreePath('/Users/me/code/lobehub')).toBe(false);
+    expect(isCentralWorktreePath('/Users/me/code/worktrees/lobehub/feat-x')).toBe(false);
+    expect(deriveWorktreePath('/code/lobehub', 'feat/x')).toBe('/code/lobehub-feat-x');
+    expect(isCentralWorktreePath(deriveWorktreePath('/code/lobehub', 'feat/x'))).toBe(false);
+  });
+
+  // Matched by segments, not anchored to a home directory a remote device may not report.
+  it('matches the .lobehub/worktrees shape at any depth', () => {
+    expect(isCentralWorktreePath('/work/acme/.lobehub/worktrees/foo/bar')).toBe(true);
+  });
+});
+
+describe('capWorkingDirs', () => {
+  const wt = (name: string) => ({ path: `/Users/me/.lobehub/worktrees/app-1a2b3c4d/${name}` });
+
+  it('returns the list unchanged when within the cap', () => {
+    const list = [{ path: '/a' }, wt('x')];
+    expect(capWorkingDirs(list, 2)).toEqual(list);
+  });
+
+  it('drops the oldest worktrees first, then cuts the tail', () => {
+    expect(capWorkingDirs([{ path: '/a' }, wt('x'), { path: '/b' }, wt('y')], 2)).toEqual([
+      { path: '/a' },
+      { path: '/b' },
+    ]);
+    expect(capWorkingDirs([{ path: '/a' }, wt('x'), { path: '/b' }, wt('y')], 3)).toEqual([
+      { path: '/a' },
+      wt('x'),
+      { path: '/b' },
+    ]);
+    expect(capWorkingDirs([{ path: '/a' }, { path: '/b' }, { path: '/c' }], 2)).toEqual([
+      { path: '/a' },
+      { path: '/b' },
+    ]);
+  });
+
+  it('keeps worktrees in the most recent half and cuts the tail instead', () => {
+    expect(
+      capWorkingDirs([wt('new'), wt('old'), { path: '/a' }, { path: '/b' }, { path: '/c' }], 4),
+    ).toEqual([wt('new'), wt('old'), { path: '/a' }, { path: '/b' }]);
+    // A full list with a just-used worktree near the head: it keeps its slot
+    // (and its file-access approval); the oldest repository is cut.
+    const repos = Array.from({ length: 18 }, (_, i) => ({ path: `/repo${i}` }));
+    const result = capWorkingDirs([{ path: '/new' }, wt('thread-a'), ...repos], 19);
+    expect(result).toHaveLength(19);
+    expect(result[1]).toEqual(wt('thread-a'));
+    expect(result.at(-1)).toEqual({ path: '/repo16' });
   });
 });

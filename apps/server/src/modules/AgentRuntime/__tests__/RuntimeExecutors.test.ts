@@ -556,7 +556,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
               manifests: [
                 expect.objectContaining({
                   api: [expect.objectContaining({ name: 'read' })],
-                  systemRole: undefined,
+                  systemRole: expect.stringContaining('Not available in this run: `write`.'),
                 }),
               ],
               tools: ['workspace'],
@@ -1620,11 +1620,15 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       expect((result.nextContext?.payload as any).compressedMessages).toBeUndefined();
       expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
-      expect(result.events).toContainEqual({
-        groupId: 'group-123',
-        parentMessageId: undefined,
-        type: 'compression_complete',
-      });
+      expect(result.events).toContainEqual(
+        expect.objectContaining({
+          groupId: 'group-123',
+          parentMessageId: undefined,
+          // No cache signal and no cheaper model resolved: the run model summarizes.
+          strategy: 'cold_main_model',
+          type: 'compression_complete',
+        }),
+      );
       expect(result.newState.usage.llm.tokens.total).toBe(15);
     });
 

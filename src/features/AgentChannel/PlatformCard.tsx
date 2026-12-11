@@ -9,6 +9,7 @@ import { densityVars } from '@/styles/densityVars';
 import { BOT_RUNTIME_STATUSES, type BotRuntimeStatus } from '@/types/botRuntimeStatus';
 
 import { type ChannelPlatformDefinition, getPlatformIcon } from './const';
+import { usePlatformName } from './usePlatformName';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   card: css`
@@ -69,6 +70,7 @@ interface PlatformCardProps {
 const PlatformCard = memo<PlatformCardProps>(({ onSelect, platform, status }) => {
   const { t } = useTranslation(['agent', 'common']);
   const theme = useTheme();
+  const getPlatformName = usePlatformName();
 
   const getPlatformDescription = (id: string, name: string) => {
     switch (id) {
@@ -174,7 +176,8 @@ const PlatformCard = memo<PlatformCardProps>(({ onSelect, platform, status }) =>
   const runtimeStatus = platform.comingSoon ? undefined : status;
   const statusColor = getStatusColor(runtimeStatus);
   const statusTitle = getStatusTitle(runtimeStatus);
-  const description = getPlatformDescription(platform.id, platform.name);
+  const displayName = getPlatformName(platform);
+  const description = getPlatformDescription(platform.id, displayName);
 
   return (
     <Block
@@ -186,7 +189,7 @@ const PlatformCard = memo<PlatformCardProps>(({ onSelect, platform, status }) =>
       <Flexbox horizontal align={'center'} className={styles.titleRow} gap={8}>
         {ColorIcon && <ColorIcon size={ICON_SIZE.xxl} />}
         <Text ellipsis style={{ flex: 1, minWidth: 0 }} weight={600}>
-          {platform.name}
+          {displayName}
         </Text>
         <Flexbox horizontal align={'center'} className={styles.trailing} gap={4}>
           {platform.comingSoon && (

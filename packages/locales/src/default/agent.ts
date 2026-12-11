@@ -182,6 +182,9 @@ export default {
   'channel.home.title': 'Chat with <avatar/>{{name}} on your favorite chat app',
   'channel.platform.default.description':
     'Let people reach this agent from {{name}} without switching apps—ideal for anyone who wants help close at hand.',
+  'channel.platform.dingtalk.name': 'DingTalk',
+  'channel.platform.feishu.name': 'Feishu',
+  'channel.platform.wecom.name': 'WeCom',
   'channel.platform.dingtalk.description':
     'Answer questions and assist work in single chats and group @-mentions—ideal for teams that collaborate in DingTalk.',
   'channel.platform.discord.description':

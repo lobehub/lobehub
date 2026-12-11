@@ -96,6 +96,7 @@ export type ProviderModelListItem = {
   approximatePricePerVideo?: number;
   contextWindowTokens?: number;
   description?: string;
+  descriptionLocales?: Partial<Record<string, string>>;
   displayName: string;
   id: string;
   knowledgeCutoff?: string;
@@ -116,6 +117,26 @@ const getModelProperty = async <T>(
   if (inlineValue !== undefined) return inlineValue as T;
 
   return getModelPropertyWithFallback<T | undefined>(model.id, propertyName, model.providerId);
+};
+
+/**
+ * Reads per-locale descriptions from the same source as `description`, so translations never
+ * pair with English copy from another card. Inline metadata skips the fallback config load.
+ */
+const getDescriptionLocales = async (
+  model: EnabledAiModel,
+  description?: string,
+): Promise<Partial<Record<string, string>> | undefined> => {
+  if (!description) return undefined;
+
+  const inline = model as Partial<AiFullModelCard>;
+  if (inline.description !== undefined) return inline.descriptionLocales;
+
+  return getModelPropertyWithFallback<Partial<Record<string, string>> | undefined>(
+    model.id,
+    'descriptionLocales',
+    model.providerId,
+  );
 };
 
 const hasParameters = (parameters?: object) => !!parameters && Object.keys(parameters).length > 0;
@@ -161,6 +182,7 @@ export const normalizeChatModel = async (model: EnabledAiModel): Promise<Provide
     getModelProperty<string>(model, 'knowledgeCutoff'),
     getModelProperty<Pricing>(model, 'pricing'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   return {
     abilities: (model.abilities || {}) as ModelAbilities,
@@ -169,6 +191,7 @@ export const normalizeChatModel = async (model: EnabledAiModel): Promise<Provide
     id: model.id,
     releasedAt: model.releasedAt,
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(knowledgeCutoff && { knowledgeCutoff }),
     ...(pricing && { pricing }),
   };
@@ -194,6 +217,7 @@ export const normalizeEmbeddingModel = async (
     getModelProperty<string>(model, 'knowledgeCutoff'),
     getModelProperty<Pricing>(model, 'pricing'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   return {
     abilities: (model.abilities || {}) as ModelAbilities,
@@ -202,6 +226,7 @@ export const normalizeEmbeddingModel = async (
     id: model.id,
     releasedAt: model.releasedAt,
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(knowledgeCutoff && { knowledgeCutoff }),
     ...(pricing && { pricing }),
   };
@@ -215,6 +240,7 @@ export const normalizeImageModel = async (
     getModelProperty<Pricing>(model, 'pricing'),
     getModelProperty<string>(model, 'description'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   const { price, approximatePrice } = resolveImageSinglePrice(pricing);
 
@@ -226,6 +252,7 @@ export const normalizeImageModel = async (
     releasedAt: model.releasedAt,
     ...(parameters && { parameters }),
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(pricing && { pricing }),
     ...(typeof approximatePrice === 'number' && { approximatePricePerImage: approximatePrice }),
     ...(typeof price === 'number' && { pricePerImage: price }),
@@ -240,6 +267,7 @@ export const normalizeVideoModel = async (
     getModelProperty<Pricing>(model, 'pricing'),
     getModelProperty<string>(model, 'description'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   const { approximatePrice } = resolveVideoSinglePrice(pricing);
 
@@ -251,6 +279,7 @@ export const normalizeVideoModel = async (
     releasedAt: model.releasedAt,
     ...(parameters && { parameters }),
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(pricing && { pricing }),
     ...(typeof approximatePrice === 'number' && { approximatePricePerVideo: approximatePrice }),
   };
@@ -284,6 +313,7 @@ export const normalizeMusicModel = async (
     getModelProperty<string>(model, 'description'),
     getModelProperty<number>(model, 'outputsPerRequest'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   return {
     abilities: (model.abilities || {}) as ModelAbilities,
@@ -293,6 +323,7 @@ export const normalizeMusicModel = async (
     releasedAt: model.releasedAt,
     ...(parameters && { parameters }),
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(pricing && { pricing }),
     ...(typeof outputsPerRequest === 'number' && { outputsPerRequest }),
   };

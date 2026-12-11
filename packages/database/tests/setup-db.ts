@@ -20,10 +20,14 @@ if (process.env.TEST_SERVER_DB === '1') {
   const { afterAll } = await import('vitest');
 
   afterAll(async () => {
-    const { getTestDB } = await import('../src/core/getTestDB');
+    const { getOpenedTestServerDB } = await import('../src/core/getTestDB');
+    // A file that never touched the database left nothing behind. Opening it here would create
+    // and migrate the worker's database inside this hook's timeout when the file runs first.
+    const db = getOpenedTestServerDB();
+    if (!db) return;
+
     const { agentOperations, environmentInstances, environments, projectEnvironments } =
       await import('../src/schemas');
-    const db = await getTestDB();
 
     await db.delete(projectEnvironments);
     await db.delete(environmentInstances);

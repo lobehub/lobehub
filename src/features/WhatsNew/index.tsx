@@ -3,6 +3,7 @@
 import { createModal } from '@lobehub/ui';
 import { memo, useEffect, useRef } from 'react';
 
+import { useBusinessWhatsNewItems } from '@/business/client/hooks/useBusinessWhatsNewItems';
 import { useUserStore } from '@/store/user';
 import { preferenceSelectors } from '@/store/user/selectors';
 
@@ -28,17 +29,38 @@ export const openWhatsNewModal = (items: WhatsNewItem[], onClosed: () => void) =
 const WhatsNew = memo(() => {
   const ready = useUserStore((s) => s.isUserStateInit);
   const hasConversation = useUserStore((s) => s.isUserHasConversation);
+  const createdAt = useUserStore((s) => s.userState?.createdAt);
   const seen = useUserStore(preferenceSelectors.seenWhatsNew);
   const updateGuideState = useUserStore((s) => s.updateGuideState);
+  const business = useBusinessWhatsNewItems();
   const handled = useRef(false);
 
   useEffect(() => {
     if (handled.current) return;
+    if (!ready || !business.ready) return;
+
+    const allItems: WhatsNewItem[] = [...WHATS_NEW_ITEMS, ...business.items];
     const state = useUserStore.getState();
     const relevant = Object.fromEntries(
-      WHATS_NEW_ITEMS.map((item) => [item.slug, item.isRelevant(state)]),
+      allItems.map((item) => [item.slug, item.isRelevant(state)]),
     );
-    const decision = decideWhatsNew({ hasConversation, ready, relevant, seen });
+    const includeNewUsers = Object.fromEntries(
+      allItems.filter((item) => item.includeNewUsers).map((item) => [item.slug, true]),
+    );
+    const registeredBefore = Object.fromEntries(
+      allItems
+        .filter((item) => item.registeredBefore !== undefined)
+        .map((item) => [item.slug, item.registeredBefore as number]),
+    );
+    const decision = decideWhatsNew({
+      createdAt,
+      hasConversation,
+      includeNewUsers,
+      ready: true,
+      registeredBefore,
+      relevant,
+      seen,
+    });
     if (decision.show.length === 0 && decision.markSeen.length === 0) return;
 
     handled.current = true;
@@ -50,9 +72,9 @@ const WhatsNew = memo(() => {
     if (decision.markSeen.length > 0) markSeen(decision.markSeen);
     if (decision.show.length === 0) return;
 
-    const items = WHATS_NEW_ITEMS.filter((item) => decision.show.includes(item.slug));
+    const items = allItems.filter((item) => decision.show.includes(item.slug));
     openWhatsNewModal(items, () => markSeen(decision.show));
-  }, [hasConversation, ready, seen, updateGuideState]);
+  }, [business.items, business.ready, createdAt, hasConversation, ready, seen, updateGuideState]);
 
   return null;
 });

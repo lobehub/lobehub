@@ -76,8 +76,15 @@ vi.mock('@/database/models/plugin', () => ({
 }));
 
 vi.mock('@/database/models/topic', () => ({
-  TopicModel: vi.fn().mockImplementation(function () {
+  TopicModel: vi.fn().mockImplementation(function (
+    _db: unknown,
+    _userId: string,
+    _workspaceId?: string,
+    _fts?: unknown,
+    options?: { includeShareVisitor?: boolean },
+  ) {
     return {
+      includesShareVisitors: options?.includeShareVisitor ?? false,
       resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
@@ -308,6 +315,27 @@ describe('AiAgentService.execAgent - topic history loading', () => {
       expect(mockCreateOperation).toHaveBeenCalled();
       // Authorized share run must opt into `allowShareVisitor` so it keeps
       // seeing its own transcript.
+      expect(mockMessageQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ topicId: 'topic-visitor' }),
+        expect.objectContaining({ allowShareVisitor: true }),
+      );
+    });
+
+    it('allows a server entry point that opted its models in to visitor topics', async () => {
+      // A Channel run of a personal Agent connected to a workspace group runs as
+      // the Agent's owner with the requester as `senderId`, and constructs the
+      // service with `includeShareVisitor`; the tRPC `execAgent` route never does.
+      const connectedService = new AiAgentService(mockDb, userId, { includeShareVisitor: true });
+      mockTopicFindById.mockResolvedValue(visitorTopic);
+      mockMessageQuery.mockResolvedValue([]);
+
+      await connectedService.execAgent({
+        agentId: 'agent-1',
+        appContext: { topicId: 'topic-visitor' },
+        prompt: 'hi',
+      });
+
+      expect(mockCreateOperation).toHaveBeenCalled();
       expect(mockMessageQuery).toHaveBeenCalledWith(
         expect.objectContaining({ topicId: 'topic-visitor' }),
         expect.objectContaining({ allowShareVisitor: true }),

@@ -427,7 +427,11 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
           <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 12 }}>
             <Icon icon={LockIcon} style={{ color: cssVar.colorTextTertiary }} />
             <Text fontSize={12} type={'secondary'}>
-              {t('workspaceSetting.devices.readonlyHint')}
+              {t(
+                isManagedCloudDevice(device)
+                  ? 'workspaceSetting.devices.readonlyHintManaged'
+                  : 'workspaceSetting.devices.readonlyHint',
+              )}
             </Text>
           </Flexbox>
         )}

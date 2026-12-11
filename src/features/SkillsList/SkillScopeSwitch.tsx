@@ -10,7 +10,7 @@ import { create } from 'zustand';
 export type SkillScope = 'agent' | 'all' | 'other';
 
 /** Each surface that lists skills remembers its own choice. */
-export type SkillScopeSurface = 'profile' | 'sidebar';
+export type SkillScopeSurface = 'profile';
 
 const SKILL_SCOPES = ['all', 'agent', 'other'] as const satisfies readonly SkillScope[];
 

@@ -45,14 +45,20 @@ export const MAIN_SIDEBAR_EXCLUDE_TRIGGERS: string[] = [
 ];
 
 /**
- * Sources the agent sidebar can narrow its topic list by. A topic's source is
- * its `trigger`, with untagged / interactive topics (`null`, `chat`,
- * share-link chats, …) all counting as `chat`.
+ * Sources the agent sidebar can show. A topic's source is its `trigger`, with
+ * untagged / interactive topics (`null`, `chat`, share-link chats, …) all
+ * counting as `chat`.
+ *
+ * `channel` is the exception: Channel run topics are not rows of the agent's
+ * topic list (they may be other members' runs, read through their own query),
+ * so picking it appends `# channel` groups after the list instead of widening
+ * the list's own query.
  */
-export type SidebarTopicSource = 'chat' | 'bot' | 'webhook' | 'api' | 'task' | 'eval';
+export type SidebarTopicSource = 'chat' | 'channel' | 'bot' | 'webhook' | 'api' | 'task' | 'eval';
 
 export const SIDEBAR_TOPIC_SOURCES: SidebarTopicSource[] = [
   'chat',
+  'channel',
   'bot',
   'webhook',
   'api',
@@ -76,15 +82,24 @@ export const SIDEBAR_HIDDEN_TRIGGERS: string[] = [
   TopicTrigger.Onboarding,
 ];
 
-/** Selectable sources that map one-to-one to a `topic.trigger` value. */
-const TRIGGER_SOURCES: SidebarTopicSource[] = SIDEBAR_TOPIC_SOURCES.filter((s) => s !== 'chat');
+/** Whether a source narrows the agent's topic list (every source but `channel`). */
+export const isTopicListSource = (source: SidebarTopicSource): boolean => source !== 'channel';
 
-/** Keep known sources only, dropping unknown values persisted by older clients. */
+/** Selectable sources that map one-to-one to a `topic.trigger` value of a listed topic. */
+const TRIGGER_SOURCES: SidebarTopicSource[] = SIDEBAR_TOPIC_SOURCES.filter(
+  (s) => s !== 'chat' && isTopicListSource(s),
+);
+
+/**
+ * Keep known sources only, dropping unknown values persisted by older clients.
+ * At least one source must narrow the topic list, so a selection without one
+ * falls back to the default.
+ */
 export const normalizeSidebarTopicSources = (
   sources: readonly string[] | undefined,
 ): SidebarTopicSource[] => {
   const picked = SIDEBAR_TOPIC_SOURCES.filter((source) => sources?.includes(source));
-  return picked.length > 0 ? picked : DEFAULT_SIDEBAR_TOPIC_SOURCES;
+  return picked.some(isTopicListSource) ? picked : DEFAULT_SIDEBAR_TOPIC_SOURCES;
 };
 
 /**

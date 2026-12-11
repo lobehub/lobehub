@@ -2,7 +2,8 @@ import type { AgentSignalRuntimeService } from '@lobechat/builtin-tool-agent-sig
 
 import type { LobeChatDatabase } from '@/database/type';
 import { runMemoryActionAgent } from '@/server/services/agentSignal/policies/analyzeIntent/actions/userMemory';
-import type { SkillManagementDocumentService } from '@/server/services/skillManagement';
+import type { SkillManagementService } from '@/server/services/skillManagement';
+import { getSkillWriteForbiddenReason } from '@/server/services/skillManagement/SkillManagementService';
 
 import { createSelfReviewProposalPreflightService } from '../review/proposalPreflight';
 import { createSelfReviewProposalSnapshotService } from '../review/proposalSnapshot';
@@ -21,7 +22,7 @@ export interface ResourceRuntimePrimitiveDeps {
   memoryReason: (evidenceCount: number) => string;
   /** Agent runtime operation id, when the tool context exposes it. */
   operationId?: string;
-  skillDocumentService: SkillManagementDocumentService;
+  skillDocumentService: SkillManagementService;
   /** Agent Signal source id that started the self-iteration run. */
   sourceId?: string;
   /** Topic id associated with the tool execution, when available. */
@@ -45,10 +46,33 @@ export const createResourceRuntimePrimitives = ({
   agentId,
   db,
   memoryReason,
+  operationId,
   skillDocumentService,
   userId,
   workspaceId,
 }: ResourceRuntimePrimitiveDeps): AgentSignalRuntimeService => {
+  const origin = {
+    agentId,
+    kind: 'system' as const,
+    ...(operationId ? { operationId } : {}),
+  };
+  /**
+   * A run's user that cannot manage the agent (not its creator or a workspace
+   * owner) may not write its registry skills: skip the write instead of
+   * failing the run.
+   */
+  const skipForbiddenSkillWrite = (error: unknown, resourceId?: string) => {
+    const reason = getSkillWriteForbiddenReason(error);
+    if (!reason) throw error;
+
+    console.warn('[AgentSignal] Skipped skill write for agent %s: %s', agentId, reason);
+
+    return {
+      ...(resourceId ? { resourceId } : {}),
+      status: 'skipped_unsupported',
+      summary: `Skipped skill write: ${reason}`,
+    };
+  };
   const isSkillNameAvailable = async ({
     agentId: targetAgentId,
     name,
@@ -79,6 +103,8 @@ export const createResourceRuntimePrimitives = ({
         bodyMarkdown: input.bodyMarkdown ?? '',
         description: input.description ?? 'Agent Signal managed skill.',
         name: input.name ?? input.title ?? 'agent-signal-skill',
+        note: 'Created by Agent Signal self-iteration.',
+        origin,
         title: input.title ?? input.name ?? 'Agent Signal skill',
       });
 
@@ -99,6 +125,8 @@ export const createResourceRuntimePrimitives = ({
         agentDocumentId: input.skillDocumentId,
         agentId,
         bodyMarkdown: input.bodyMarkdown ?? '',
+        origin,
+        updateReason: 'Refined by Agent Signal self-iteration.',
       });
 
       if (!result) throw new Error('Skill target not found');
@@ -109,6 +137,9 @@ export const createResourceRuntimePrimitives = ({
         expectedCurrentDocumentUpdatedAt: result.expectedCurrentDocumentUpdatedAt,
         historyId: result.preMutationHistoryId,
         skillDocumentId: result.bundle.agentDocumentId,
+        ...(result.store === 'registry' && result.version
+          ? { skillId: result.bundle.agentDocumentId, skillVersion: result.version }
+          : {}),
         summary: `Refined managed skill ${result.name}.`,
         target: {
           agentDocumentId: result.bundle.agentDocumentId,
@@ -124,11 +155,16 @@ export const createResourceRuntimePrimitives = ({
   return {
     createSkillIfAbsent: async (rawInput) => {
       const input = rawInput as unknown as CreateSkillIfAbsentInput;
-      const result = await skillService.createSkill({
-        evidenceRefs: [],
-        idempotencyKey: input.idempotencyKey,
-        input,
-      });
+      let result: Awaited<ReturnType<typeof skillService.createSkill>>;
+      try {
+        result = await skillService.createSkill({
+          evidenceRefs: [],
+          idempotencyKey: input.idempotencyKey,
+          input,
+        });
+      } catch (error) {
+        return skipForbiddenSkillWrite(error);
+      }
 
       return {
         resourceId: result.skillDocumentId,
@@ -201,11 +237,16 @@ export const createResourceRuntimePrimitives = ({
         };
       }
 
-      const result = await skillService.refineSkill({
-        evidenceRefs: [],
-        idempotencyKey: enriched.idempotencyKey,
-        input: enriched,
-      });
+      let result: Awaited<ReturnType<typeof skillService.refineSkill>>;
+      try {
+        result = await skillService.refineSkill({
+          evidenceRefs: [],
+          idempotencyKey: enriched.idempotencyKey,
+          input: enriched,
+        });
+      } catch (error) {
+        return skipForbiddenSkillWrite(error, enriched.skillDocumentId);
+      }
 
       return {
         resourceId: result.skillDocumentId,
@@ -217,6 +258,7 @@ export const createResourceRuntimePrimitives = ({
           ? { expectedCurrentDocumentUpdatedAt: result.expectedCurrentDocumentUpdatedAt }
           : {}),
         ...(result.historyId ? { historyId: result.historyId } : {}),
+        ...(result.skillId ? { skillId: result.skillId, skillVersion: result.skillVersion } : {}),
       };
     },
     writeMemory: async (rawInput) => {

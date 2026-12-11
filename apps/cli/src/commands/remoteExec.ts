@@ -60,6 +60,8 @@ export async function executeRemoteDeviceCommand(params: {
   deviceId: string;
   env: Record<string, string>;
   gateway?: string;
+  /** Called once the device has answered, i.e. the id reached a live machine. */
+  onConnected?: () => void;
   tty?: boolean;
   workspaceId?: string;
 }): Promise<void> {
@@ -83,6 +85,7 @@ export async function executeRemoteDeviceCommand(params: {
       deviceId: params.deviceId,
       env: params.env,
       gatewayUrl: gw.endpoint.url,
+      onConnected: params.onConnected,
       token: auth.token,
       tty: params.tty,
       workspaceId: params.workspaceId,

@@ -38,11 +38,17 @@ interface WithRequestKey {
   requestKey: string;
 }
 
-/** Text an Agent posts as itself where it is not answering. */
+/** Text an Agent posts as itself where it is not answering, or a progress update where it is. */
 export interface ChannelCliPostParams {
   /** Another Channel the Agent is a member of; omit for the Channel it is answering in. */
   channelId?: string;
   content: string;
+  /**
+   * A progress update where the Agent is answering, posted while long work runs: `update` is a
+   * status line, `action` asks the person to act now and notifies them. Not with `channelId`,
+   * `threadId` or `userId`.
+   */
+  progress?: 'action' | 'update';
   /** A Thread of that Channel; omit for its main timeline. */
   threadId?: string;
   /**
@@ -91,10 +97,30 @@ export interface ChannelCliApi {
     ChannelRequestCredentialParams & WithRequestKey,
     ChannelCredentialRequestResult
   >;
+  /**
+   * Posts a card asking the run's requester for a secret one of their devices types once. The
+   * value never reaches the server or the Agent; the Agent later gets a handle. Absent on a server
+   * without the device secret channel.
+   */
+  requestDeviceSecret?: Mutation<
+    {
+      deviceId: string;
+      label: string;
+      reason?: string;
+      target: 'secure-field' | 'terminal';
+      terminalId?: string;
+    } & WithRequestKey,
+    { expiresAt: number; messageId: string; requestId: string }
+  >;
   sendMessage: Mutation<ChannelSendMessageParams & WithRequestKey, ChannelSentMessage>;
   /**
    * Opens a Thread with a request the Agent answers there in a run of its own. Not
    * `createThread`, the person's procedure that opens an empty Thread under a typed name.
    */
   startThread: Mutation<ChannelCreateThreadParams & WithRequestKey, ChannelCreatedThread>;
+  /** Has the device type a secret it holds, by handle. Absent without the secret channel. */
+  typeDeviceSecret?: Mutation<
+    { deviceId: string; handle: string; terminalId?: string },
+    { message: string; ok: boolean }
+  >;
 }
