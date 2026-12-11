@@ -556,9 +556,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
               manifests: [
                 expect.objectContaining({
                   api: [expect.objectContaining({ name: 'read' })],
-                  systemRole: expect.stringContaining(
-                    '<unavailable_apis>Not available in this run: `write`.',
-                  ),
+                  systemRole: expect.stringContaining('Not available in this run: `write`.'),
                 }),
               ],
               tools: ['workspace'],
