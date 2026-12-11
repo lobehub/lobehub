@@ -253,4 +253,17 @@ describe('AgentSkillRegistryModel', () => {
     expect((await theirs.listOwned(agentA))[0].visibility).toBe('public');
     expect((await mine.listOwned(agentA))[0]?.visibility).toBe('public');
   });
+
+  it('finds an agent-owned skill by id alone, never a library row', async () => {
+    const own = await registry.createOwned(owned(agentA, 'by-id'));
+    const [libRow] = await serverDB.insert(agentSkills).values(library('by-id-lib')).returning();
+
+    // No agent context is needed: the caller already knows which owned skill it means.
+    expect(await registry.findOwnedById(own.id)).toMatchObject({
+      id: own.id,
+      ownerAgentId: agentA,
+    });
+    // A library skill has no owning agent, so it is not an agent-owned row.
+    await expect(registry.findOwnedById(libRow.id)).resolves.toBeUndefined();
+  });
 });
