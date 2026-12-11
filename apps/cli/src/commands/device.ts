@@ -9,13 +9,13 @@ import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
 import { resolveWorkspaceRef } from '../api/workspaceRef';
 import { resolveToken } from '../auth/resolveToken';
+import { renderAgentFiles, resolveAgentFilesSessionKey } from '../device/execAgentFiles';
 import {
   createExecSocketBridge,
   createExecTcpBridge,
   type ExecBridgeRelaySource,
   runExecStdioBridge,
 } from '../device/execBridge';
-import { renderAgentFiles, resolveAgentFilesSessionKey } from '../device/execAgentFiles';
 import { handleExecSessionOpen, runRemoteDeviceContext } from '../device/execRelay';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
 import {
@@ -29,6 +29,7 @@ import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
 import { registerDeviceSecretCommand } from './deviceSecret';
+import { registerDeviceWakeCommand } from './deviceWake';
 import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
@@ -335,6 +336,7 @@ export function registerDeviceCommand(program: Command) {
   );
 
   registerDeviceSecretCommand(device);
+  registerDeviceWakeCommand(device);
 
   // ── use ───────────────────────────────────────────────
 
