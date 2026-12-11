@@ -1,13 +1,18 @@
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
-import { type WebSocket, WebSocketServer } from 'ws';
+import { createRootResolver, ExecutorServer } from 'boxide';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import WebSocketClient, { type WebSocket, WebSocketServer } from 'ws';
 
 import {
   buildExecRelayWebSocketOptions,
   handleExecSessionOpen,
   openDirectExecRelayConnection,
+  runRemoteDeviceContext,
   runRemoteDeviceExec,
 } from './execRelay';
 
@@ -74,6 +79,7 @@ async function startMockExecRelay() {
     res.writeHead(404).end();
   });
 
+  const textFrames: { from: string; text: string }[] = [];
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -97,11 +103,12 @@ async function startMockExecRelay() {
         sess.device = ws;
         for (const msg of sess.pendingForDevice.splice(0)) ws.send(msg, { binary: true });
       }
-      ws.on('message', (data) => {
+      ws.on('message', (data, isBinary) => {
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
+        if (!isBinary) textFrames.push({ from: role, text: buf.toString('utf8') });
         const peer = role === 'client' ? sess.device : sess.client;
         if (peer && peer.readyState === peer.OPEN) {
-          peer.send(buf, { binary: true });
+          peer.send(buf, { binary: isBinary });
         } else if (role === 'client') {
           sess.pendingForDevice.push(buf);
         } else {
@@ -126,6 +133,7 @@ async function startMockExecRelay() {
     setOnOpen: (fn: NonNullable<typeof onOpen>) => {
       onOpen = fn;
     },
+    textFrames,
     url: `http://127.0.0.1:${port}`,
   };
 }
@@ -259,6 +267,159 @@ describe('execRelay end-to-end (client <-> relay <-> device)', () => {
       else process.env.no_proxy = prevNoProxyLower;
       await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
       await new Promise<void>((resolve) => wss.close(() => resolve()));
+    }
+  });
+});
+
+describe('execRelay native RBEP extensions & openFs context', () => {
+  let base: string;
+  let stderr: string;
+
+  beforeEach(async () => {
+    base = await realpath(await mkdtemp(path.join(os.tmpdir(), 'exec-agent-files-rbep-')));
+    vi.spyOn(os, 'homedir').mockReturnValue(path.join(base, 'home'));
+    stderr = '';
+    vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown, ...rest: unknown[]) => {
+      stderr += String(chunk);
+      const done = rest.find((arg) => typeof arg === 'function') as (() => void) | undefined;
+      done?.();
+      return true;
+    }) as never);
+    // An agent captures stderr; a person at a terminal is never sent agent files.
+    Object.defineProperty(process.stderr, 'isTTY', { configurable: true, value: false });
+    vi.stubEnv('LOBEHUB_TOPIC_ID', 'tpc_rbep_e2e');
+
+    const repo = path.join(base, 'repo');
+    await mkdir(path.join(repo, '.git'), { recursive: true });
+    await writeFile(path.join(repo, 'AGENTS.md'), 'root rules: use pnpm');
+    await mkdir(path.join(repo, 'pkg', '.agents', 'skills', 'deploy'), { recursive: true });
+    await mkdir(path.join(repo, 'pkg', '.claude', 'skills', 'review'), { recursive: true });
+    await writeFile(path.join(repo, 'pkg', 'AGENTS.md'), 'pkg rules: run vitest');
+    await writeFile(path.join(repo, 'pkg', 'AGENTS.override.md'), 'pkg override: skip e2e');
+    await writeFile(
+      path.join(repo, 'pkg', '.agents', 'skills', 'deploy', 'SKILL.md'),
+      '---\nname: deploy\ndescription: Deploy the package\n---\nSteps\n',
+    );
+    await writeFile(
+      path.join(repo, 'pkg', '.claude', 'skills', 'review', 'SKILL.md'),
+      '---\nname: review\ndescription: Review PR changes\n---\nChecklist\n',
+    );
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await rm(base, { force: true, recursive: true });
+  });
+
+  it('delivers agent files via native RBEP extension (zero WebSocket text frames) and deduplicates per conversation', async () => {
+    const relay = await startMockExecRelay();
+    try {
+      relay.setOnOpen((msg) => {
+        handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} }, [base]);
+      });
+      const run = () =>
+        runRemoteDeviceExec({
+          argv: ['/bin/sh', '-c', `cd ${path.join(base, 'repo', 'pkg')} && true`],
+          deviceId: 'test-dev',
+          gatewayUrl: relay.url,
+          token: 'fake-jwt',
+          tty: false,
+        });
+
+      expect(await run()).toBe(0);
+      expect(relay.textFrames).toEqual([]);
+      expect(stderr).toContain('<device_agent_files device="test-dev">');
+      expect(stderr).toContain('root rules: use pnpm');
+      expect(stderr).toContain('pkg rules: run vitest');
+      expect(stderr).toContain('pkg override: skip e2e');
+      expect(stderr).toContain('<skill name="deploy"');
+      expect(stderr).toContain('>Deploy the package</skill>');
+      expect(stderr).toContain('<skill name="review"');
+      expect(stderr).toContain('>Review PR changes</skill>');
+
+      stderr = '';
+      expect(await run()).toBe(0);
+      expect(relay.textFrames).toEqual([]);
+      expect(stderr).not.toContain('pkg rules: run vitest');
+      expect(stderr).toContain('<already_shown>');
+    } finally {
+      await relay.close();
+    }
+  });
+
+  it('remains backward compatible with a device that does not advertise extensions', async () => {
+    const relay = await startMockExecRelay();
+    try {
+      relay.setOnOpen((msg) => {
+        const server = new ExecutorServer({
+          checkToken: () => true,
+          exec: { termGraceMs: 2000 },
+          fs: { resolveRoot: createRootResolver([base]), resumeMs: 30_000 },
+          implementation: { name: '@lobehub/cli', version: '0.0.0' },
+        });
+        const ws = new WebSocketClient(
+          `${relay.url.replace('http', 'ws')}${msg.relayPath}?role=device`,
+          {
+            headers: { Authorization: `Bearer ${msg.deviceToken}` },
+          },
+        );
+        let session: ReturnType<ExecutorServer['session']> | undefined;
+        ws.on('open', () => {
+          session = server.session({
+            end: () => ws.close(1000),
+            write: (bytes) => ws.send(bytes, { binary: true }),
+          });
+        });
+        ws.on('message', (data) => session?.message(new Uint8Array(data as Buffer)));
+        ws.on('close', () => session?.transportEnded());
+      });
+
+      const code = await runRemoteDeviceExec({
+        argv: ['/bin/sh', '-c', `cd ${path.join(base, 'repo')} && exit 3`],
+        deviceId: 'test-dev',
+        gatewayUrl: relay.url,
+        token: 'fake-jwt',
+        tty: false,
+      });
+
+      expect(code).toBe(3);
+      expect(relay.textFrames).toEqual([]);
+      expect(stderr).not.toContain('device_agent_files');
+    } finally {
+      await relay.close();
+    }
+  });
+
+  it('prefetches remote agent files via RBEP openFs without spawning any shell', async () => {
+    const relay = await startMockExecRelay();
+    try {
+      relay.setOnOpen((msg) => {
+        handleExecSessionOpen(relay.url, msg, { error: () => {}, info: () => {} }, [base]);
+      });
+
+      const pkgDir = path.join(base, 'repo', 'pkg');
+      const result = await runRemoteDeviceContext({
+        deviceId: 'test-dev',
+        gatewayUrl: relay.url,
+        path: pkgDir,
+        token: 'fake-jwt',
+      });
+
+      expect(result.method).toBe('rbep-openFs');
+      expect(result.dirs).toEqual([pkgDir, path.join(base, 'repo')]);
+      expect(result.instructions.map((item) => [item.source, item.content])).toEqual([
+        ['AGENTS.md', 'root rules: use pnpm'],
+        ['AGENTS.md', 'pkg rules: run vitest'],
+        ['AGENTS.override.md', 'pkg override: skip e2e'],
+      ]);
+      expect(result.skills.map((skill) => [skill.name, skill.description])).toEqual([
+        ['deploy', 'Deploy the package'],
+        ['review', 'Review PR changes'],
+      ]);
+      expect(relay.textFrames).toEqual([]);
+    } finally {
+      await relay.close();
     }
   });
 });
