@@ -5,6 +5,8 @@ import type {
   ChannelAskInput,
   ChannelAuditDetails,
   ChannelConfig,
+  ChannelCredentialGrantRevokeReason,
+  ChannelCredentialGrantScope,
   ChannelExecutionConfig,
   ChannelInputManifest,
   ChannelJobBlockCode,
@@ -411,6 +413,94 @@ export const channelAgentGrants = pgTable(
   ],
 );
 
+/**
+ * A Channel member authorizing an Agent's credential request with a private key from their own
+ * vault. The value never leaves the grantor's vault: runs resolve it at run time with the grantor
+ * as vault owner. One row per key. `scope` picks the reach (`ChannelCredentialGrantScope`):
+ * `once` covers only the runs answering the card's continue message, `thread` / `channel` cover
+ * this Agent there for any member, `agent` covers this Agent in any Channel the grantor is in.
+ * Revoked rows stay as history; deleting or rotating the credential revokes its grants.
+ */
+export const channelCredentialGrants = pgTable(
+  'channel_credential_grants',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    /** Member whose private vault holds the key, and who can revoke. */
+    grantorId: text('grantor_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    agentId: text('agent_id')
+      .references(() => agents.id, { onDelete: 'cascade' })
+      .notNull(),
+    /** Credential key the Agent asked for. */
+    key: text('key').notNull(),
+    /** Market credential id granted; a different id at run time means it was replaced. */
+    credentialId: integer('credential_id').notNull(),
+    scope: text('scope').$type<ChannelCredentialGrantScope>().notNull(),
+    /** Empty only for `agent` scope. */
+    channelId: text('channel_id').references(() => channels.id, { onDelete: 'cascade' }),
+    /** Set for `thread` scope (and for a `once` grant asked from a Thread). */
+    threadId: text('thread_id'),
+    /** The credential request card the grant answered. */
+    sourceMessageId: uuid('source_message_id'),
+    /** Person whose run asked for the key. */
+    requesterId: text('requester_id').references(() => users.id, { onDelete: 'set null' }),
+    /** Continue message posted for the requester after granting; a `once` grant covers its runs. */
+    continueMessageId: uuid('continue_message_id'),
+
+    expiresAt: timestamptz('expires_at'),
+    revokedAt: timestamptz('revoked_at'),
+    revokeReason: text('revoke_reason').$type<ChannelCredentialGrantRevokeReason>(),
+    lastUsedAt: timestamptz('last_used_at'),
+    /** Requester of the run that last used the grant. */
+    lastUsedBy: text('last_used_by').references(() => users.id, { onDelete: 'set null' }),
+    lastOperationId: text('last_operation_id'),
+    useCount: integer('use_count').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // One live grant per scope; granting the same scope again replaces or extends it.
+    uniqueIndex('channel_credential_grants_live_scope_unique')
+      .on(
+        t.grantorId,
+        t.agentId,
+        t.key,
+        t.scope,
+        sql`coalesce(${t.channelId}, '')`,
+        sql`coalesce(${t.threadId}, '')`,
+      )
+      .where(sql`${t.revokedAt} IS NULL AND ${t.scope} <> 'once'`),
+    index('channel_credential_grants_grantor_created_idx').on(t.grantorId, t.createdAt),
+    index('channel_credential_grants_grantor_credential_idx').on(t.grantorId, t.credentialId),
+    index('channel_credential_grants_agent_key_idx').on(t.agentId, t.key),
+    index('channel_credential_grants_channel_thread_idx').on(t.channelId, t.threadId),
+    index('channel_credential_grants_source_message_idx').on(t.sourceMessageId),
+    check(
+      'channel_credential_grants_agent_scope_check',
+      sql`${t.scope} <> 'agent' OR (${t.channelId} IS NULL AND ${t.threadId} IS NULL)`,
+    ),
+    check(
+      'channel_credential_grants_channel_scope_check',
+      sql`${t.scope} NOT IN ('channel', 'thread') OR ${t.channelId} IS NOT NULL`,
+    ),
+    check(
+      'channel_credential_grants_thread_scope_check',
+      sql`${t.scope} <> 'thread' OR ${t.threadId} IS NOT NULL`,
+    ),
+    check(
+      'channel_credential_grants_once_expiry_check',
+      sql`${t.scope} <> 'once' OR ${t.expiresAt} IS NULL`,
+    ),
+    foreignKey({
+      columns: [t.channelId, t.threadId],
+      foreignColumns: [channelThreads.channelId, channelThreads.id],
+      name: 'channel_credential_grants_thread_fk',
+    }).onDelete('cascade'),
+  ],
+);
+
 export const channelAudit = pgTable(
   'channel_audit',
   {
@@ -774,6 +864,8 @@ export type NewChannelMember = typeof channelMembers.$inferInsert;
 export type ChannelMemberGrantItem = typeof channelMemberGrants.$inferSelect;
 export type ChannelAgentGrantItem = typeof channelAgentGrants.$inferSelect;
 export type NewChannelAgentGrant = typeof channelAgentGrants.$inferInsert;
+export type ChannelCredentialGrantItem = typeof channelCredentialGrants.$inferSelect;
+export type NewChannelCredentialGrant = typeof channelCredentialGrants.$inferInsert;
 export type ChannelThreadItem = typeof channelThreads.$inferSelect;
 export type ChannelMessageItem = typeof channelMessages.$inferSelect;
 export type NewChannelMessage = typeof channelMessages.$inferInsert;
