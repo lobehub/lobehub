@@ -1,8 +1,10 @@
 import type { Command } from 'commander';
+import { decodeJwt } from 'jose';
 
 import { resolveToken } from '../auth/resolveToken';
 import { runRemoteDeviceExec } from '../device/execRelay';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import { mintWorkspaceConnectToken } from '../device/register';
 import { log } from '../utils/logger';
 
 export interface RemoteExecCliOptions {
@@ -50,6 +52,15 @@ export function parseEnvEntries(entries: string[]): Record<string, string> | nul
   return envMap;
 }
 
+/** Whether `token` is a JWT whose `workspace_id` claim already names `workspaceId`. */
+function carriesWorkspaceClaim(token: string, workspaceId: string): boolean {
+  try {
+    return decodeJwt(token).workspace_id === workspaceId;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolves the caller's auth token and device gateway, runs a remote command on
  * `deviceId`, and exits with the remote command's exit code (or 1 on failure).
@@ -78,6 +89,23 @@ export async function executeRemoteDeviceCommand(params: {
     return;
   }
 
+  // The gateway routes a workspace exec to the `workspace:<id>` principal only
+  // when the token's signed `workspace_id` claim matches the requested
+  // workspace. A personal login token (`lh login`, API key) has no such claim,
+  // so exchange it for a workspace token first — the same exchange
+  // `lh connect --workspace` uses. A token that already carries the claim
+  // (e.g. a workspace `LOBEHUB_JWT`) is used as-is.
+  let execToken = auth.token;
+  if (params.workspaceId && !carriesWorkspaceClaim(auth.token, params.workspaceId)) {
+    try {
+      execToken = (await mintWorkspaceConnectToken(auth, params.workspaceId)).token;
+    } catch (err) {
+      log.error(`Could not get a workspace token for remote exec: ${(err as Error).message}`);
+      process.exit(1);
+      return;
+    }
+  }
+
   try {
     const code = await runRemoteDeviceExec({
       argv: params.argv,
@@ -86,7 +114,7 @@ export async function executeRemoteDeviceCommand(params: {
       env: params.env,
       gatewayUrl: gw.endpoint.url,
       onConnected: params.onConnected,
-      token: auth.token,
+      token: execToken,
       tty: params.tty,
       workspaceId: params.workspaceId,
     });
