@@ -212,17 +212,18 @@ const HeteroControlBar = memo<HeteroControlBarProps>(({ deviceWaking }) => {
         providerType={heteroProvider.type}
       />
     ) : null;
-  // Runs the deployment pays for with its own allowance show that allowance, not the device login's.
-  const deploymentQuotaMenu = useHeteroQuotaMenu({
-    agentId,
-    executionTarget,
-    providerType: heteroProvider?.type,
-  });
-  const poolQuotaMenu = accountPoolQuotaMenu ?? (isSubscriptionAuth ? deploymentQuotaMenu : null);
   // An explicit bound device (including web's device-upgraded "local" pick)
   // samples quota through the gateway; `auto` has no concrete device to ask
   // and the cloud sandbox has no sampler, so both stay quota-less.
   const quotaDeviceId = executionTarget === 'device' ? agencyConfig?.boundDeviceId : undefined;
+  // Runs the deployment pays for with its own allowance show that allowance, not the device login's.
+  const deploymentQuotaMenu = useHeteroQuotaMenu({
+    agentId,
+    deviceId: quotaDeviceId,
+    executionTarget,
+    providerType: heteroProvider?.type,
+  });
+  const poolQuotaMenu = accountPoolQuotaMenu ?? (isSubscriptionAuth ? deploymentQuotaMenu : null);
   const shouldShowClaudeQuota =
     !poolQuotaMenu &&
     isSubscriptionAuth &&
