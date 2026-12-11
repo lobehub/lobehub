@@ -1,4 +1,5 @@
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
+import { delay } from 'es-toolkit';
 
 /**
  * Server verdict on one batch. `accepted: false` means the server took the
@@ -77,8 +78,6 @@ export class IngestRejectedError extends IngestTerminalError {
     this.name = 'IngestRejectedError';
   }
 }
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Sends ordered event batches with bounded retries. A temporary outage leaves
@@ -214,7 +213,7 @@ export class BatchIngester {
   }
 
   private async sendWithRetry(batch: AgentStreamEvent[]): Promise<void> {
-    let delay = 500;
+    let retryDelayMs = 500;
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       if (this.fatalError) throw this.fatalError;
       try {
@@ -233,8 +232,8 @@ export class BatchIngester {
           throw error;
         }
         if (attempt === MAX_RETRIES) throw error;
-        await sleep(delay);
-        delay = Math.min(delay * 2, 8_000);
+        await delay(retryDelayMs);
+        retryDelayMs = Math.min(retryDelayMs * 2, 8_000);
       }
     }
   }

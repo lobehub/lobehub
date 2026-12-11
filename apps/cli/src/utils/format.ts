@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline';
 
+import { pick } from 'es-toolkit';
 import pc from 'picocolors';
 
 export function timeAgo(date: Date | string): string {
@@ -265,11 +266,7 @@ export function printBoxTable(columns: BoxTableColumn[], rows: BoxTableRow[], ti
 }
 
 export function pickFields(obj: Record<string, any>, fields: string[]): Record<string, any> {
-  const result: Record<string, any> = {};
-  for (const f of fields) {
-    if (f in obj) result[f] = obj[f];
-  }
-  return result;
+  return pick(obj, fields);
 }
 
 export function outputJson(data: unknown, fields?: boolean | string) {
