@@ -1,0 +1,44 @@
+---
+title: Using Vuto 2 in LobeHub
+description: >-
+  Learn how to configure Vuto 2 (vuto-2, 524k context) as an OpenAI-compatible
+  provider in LobeHub.
+tags:
+  - LobeHub
+  - Vuto
+  - API Key
+  - Web UI
+---
+
+# Using Vuto 2 in LobeHub
+
+[Vuto](https://vuto.ai/developers) serves `vuto-2` (524,288 context window, vision, prompt caching, and tool calling) through a standard OpenAI-compatible API at `https://vuto.ai/v2`.
+
+This guide walks through connecting Vuto 2 to LobeHub using an OpenAI-compatible custom provider.
+
+<Steps>
+  ### Step 1: Create a Vuto API Key
+
+  - Sign in to the [Vuto Console](https://vuto.ai/console/keys).
+  - Create a new API key and copy your `VUTO_API_KEY`.
+
+  ### Step 2: Add Vuto in LobeHub
+
+  - Open **App Settings -> AI Service Providers** and click **Add Custom Provider** (OpenAI-compatible).
+  - Set the **API Proxy URL** to `https://vuto.ai/v2`.
+  - Paste your `VUTO_API_KEY` into the **API Key** field.
+  - Add model `vuto-2` (context window `524288`, max output `16384`, vision and function calling enabled).
+  - Click **Check** to confirm the connection and start chatting with `vuto-2`.
+</Steps>
+
+## Self-Hosted Environment Variables
+
+If you self-host LobeHub, you can also configure Vuto via environment variables:
+
+```bash
+OPENAI_PROXY_URL=https://vuto.ai/v2
+OPENAI_API_KEY=your-vuto-api-key
+OPENAI_MODEL_LIST=vuto-2
+```
+
+For full API specifications and pricing, see [vuto.ai/developers](https://vuto.ai/developers) and [vuto.ai/pricing](https://vuto.ai/pricing).
