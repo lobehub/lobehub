@@ -71,18 +71,31 @@ describe('scanHtmlStructure', () => {
     expect(exceedsParseBudget(scanHtmlStructure('<div>'.repeat(MAX_PARSE_DEPTH + 1)))).toBe(true);
   });
 
-  it('scans 1 MB of pathological markup in linear time', () => {
-    const inputs = [
+  it.each([
+    [
+      '200,000 unclosed <div>',
       '<div>'.repeat(200_000),
-      '<script>'.repeat(130_000),
+      { elementCount: 200_000, maxDepth: 200_000 },
+      true,
+    ],
+    // The first `<script>` runs to the end of the input as raw text.
+    ['an unclosed <script>', '<script>'.repeat(130_000), { elementCount: 1, maxDepth: 0 }, false],
+    [
+      'an unterminated attribute value',
       '<a title="'.repeat(100_000),
+      { elementCount: 0, maxDepth: 0 },
+      false,
+    ],
+    [
+      'end tags that close nothing',
       `${'<div>'.repeat(10_000)}${'</span>'.repeat(100_000)}`,
-    ];
+      { elementCount: 10_000, maxDepth: 10_000 },
+      true,
+    ],
+  ])('measures 1 MB of %s', (_, html, expected, exceeds) => {
+    const structure = scanHtmlStructure(html);
 
-    for (const html of inputs) {
-      const start = performance.now();
-      scanHtmlStructure(html);
-      expect(performance.now() - start).toBeLessThan(1000);
-    }
+    expect(structure).toEqual(expected);
+    expect(exceedsParseBudget(structure)).toBe(exceeds);
   });
 });

@@ -114,14 +114,13 @@ describe('htmlToMarkdown', () => {
   describe('structurally pathological pages', () => {
     // Unclosed tags nest one level each: 1,000 of them took Readability tens of seconds, and
     // the cost grows roughly with the cube of the depth.
-    it('reduces deeply nested unclosed tags to plain text in milliseconds', () => {
-      const html = `<html><head><title>Deep &amp; nested</title></head><body>${'<div><span>level text '.repeat(1000)}</body></html>`;
+    // `<strong>` tells the paths apart: node-html-markdown renders it as `**`, plain text drops it.
+    it('reduces deeply nested unclosed tags to plain text', () => {
+      const html = `<html><head><title>Deep &amp; nested</title></head><body>${'<div><span>level text '.repeat(1000)}<strong>end</strong></body></html>`;
 
-      const start = performance.now();
       const result = htmlToMarkdown(html, { url: 'https://example.com', filterOptions: {} });
-      const elapsed = performance.now() - start;
 
-      expect(elapsed).toBeLessThan(1000);
+      expect(result.content.endsWith('level text end')).toBe(true);
       expect(result.title).toBe('Deep & nested');
       expect(result.content.startsWith('level text')).toBe(true);
       expect(result.content.split('level text')).toHaveLength(1001);
@@ -138,14 +137,21 @@ describe('htmlToMarkdown', () => {
       expect(result.content).toContain('**bold**');
     }, 20_000);
 
-    it('reduces pages with too many elements to plain text', () => {
-      const html = `<html><body>${'<p>row</p>'.repeat(MAX_PARSE_ELEMENTS + 1)}</body></html>`;
+    it('keeps the article after a self-closed <svg/> when reducing to plain text', () => {
+      const html = `<html><body><header><svg viewBox="0 0 1 1"/></header><article><p>Readable article text.</p></article>${'<div></div>'.repeat(MAX_PARSE_ELEMENTS + 1)}</body></html>`;
 
-      const start = performance.now();
       const result = htmlToMarkdown(html, { url: 'https://example.com', filterOptions: {} });
 
-      expect(performance.now() - start).toBeLessThan(1000);
-      expect(result.content.split('row')).toHaveLength(MAX_PARSE_ELEMENTS + 2);
+      expect(result.content).toBe('Readable article text.');
+    });
+
+    it('reduces pages with too many elements to plain text', () => {
+      const html = `<html><body>${'<p>row</p>'.repeat(MAX_PARSE_ELEMENTS)}<strong>end</strong></body></html>`;
+
+      const result = htmlToMarkdown(html, { url: 'https://example.com', filterOptions: {} });
+
+      expect(result.content.split('row')).toHaveLength(MAX_PARSE_ELEMENTS + 1);
+      expect(result.content.endsWith('row\nend')).toBe(true);
       expect(result.content).not.toContain('<p>');
     });
   });

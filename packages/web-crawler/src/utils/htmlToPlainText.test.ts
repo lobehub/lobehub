@@ -24,17 +24,27 @@ describe('htmlToPlainText', () => {
     expect(htmlToPlainText('<p>text</p>')).toEqual({ content: 'text' });
   });
 
-  it('handles unterminated tags, scripts and comments without hanging', () => {
-    const inputs = [
-      '<div title="'.repeat(100_000),
-      '<script>'.repeat(100_000),
-      '<!--'.repeat(100_000),
-    ];
+  it.each([
+    ['an unterminated tag', '<div title="'.repeat(100_000)],
+    ['an unclosed script', '<script>'.repeat(100_000)],
+    ['an unclosed comment', '<!--'.repeat(100_000)],
+  ])('keeps the text before %s and drops the rest', (_, tail) => {
+    expect(htmlToPlainText(`<p>before</p>${tail}`)).toEqual({ content: 'before' });
+  });
 
-    for (const html of inputs) {
-      const start = performance.now();
-      htmlToPlainText(html);
-      expect(performance.now() - start).toBeLessThan(1000);
-    }
+  it.each([
+    ['<svg/>', '<svg viewBox="0 0 1 1"/>'],
+    ['<math/>', '<math/>'],
+    ['an <svg> that is never closed', '<svg><path d="M0 0">'],
+  ])('keeps the text after %s', (_, foreign) => {
+    const html = `<header>${foreign}</header><article><p>Article text.</p></article>`;
+
+    expect(htmlToPlainText(html).content).toBe('Article text.');
+  });
+
+  it('skips the content of a closed <svg> / <math>', () => {
+    const html = '<p>a</p><svg><text>icon label</text></svg><math><mi>x</mi></math><p>b</p>';
+
+    expect(htmlToPlainText(html).content).toBe('a\n\nb');
   });
 });

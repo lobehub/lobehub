@@ -13,6 +13,12 @@ import { indexOfEndTag, walkHtml } from './htmlTokenizer';
 /** Skipped together with their content. */
 const SKIPPED_ELEMENTS = new Set(['noscript', 'script', 'style', 'template', 'svg', 'math']);
 
+/**
+ * Foreign (SVG / MathML) elements: `/>` closes them, so a self-closed one has no content to skip,
+ * and one that is never closed is not skipped either, so the text after it is kept.
+ */
+const FOREIGN_ELEMENTS = new Set(['math', 'svg']);
+
 /** Tags that start a new line in the extracted text. */
 const BLOCK_ELEMENTS = new Set([
   'address',
@@ -113,11 +119,16 @@ export const htmlToPlainText = (html: string): PlainTextResult => {
     onEndTag: (name) => {
       if (BLOCK_ELEMENTS.has(name)) parts.push('\n');
     },
-    onStartTag: (name, _selfClosed, end) => {
+    onStartTag: (name, selfClosed, end) => {
       if (name === 'title') {
         const close = indexOfEndTag(html, name, end);
         title ??= normalizeWhitespace(decodeEntities(html.slice(end, close))).replaceAll('\n', ' ');
         return close;
+      }
+      if (FOREIGN_ELEMENTS.has(name)) {
+        if (selfClosed) return;
+        const close = indexOfEndTag(html, name, end);
+        return close < html.length ? close : undefined;
       }
       if (SKIPPED_ELEMENTS.has(name)) return indexOfEndTag(html, name, end);
       if (BLOCK_ELEMENTS.has(name)) parts.push('\n');
