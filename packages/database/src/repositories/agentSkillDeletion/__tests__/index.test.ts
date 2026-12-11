@@ -3,10 +3,10 @@ import type { SkillManifest } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { getTestDB } from '../../core/getTestDB';
-import { agents, agentSkills, users, workspaces } from '../../schemas';
-import type { LobeChatDatabase } from '../../type';
-import { AgentSkillModel } from '../agentSkill';
+import { getTestDB } from '../../../core/getTestDB';
+import { agents, agentSkills, users, workspaces } from '../../../schemas';
+import type { LobeChatDatabase } from '../../../type';
+import { AgentSkillDeletionRepository } from '../index';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
@@ -46,6 +46,9 @@ const addAgent = async (userId: string, plugins: unknown[], workspace?: string) 
   return row;
 };
 
+const deleteSkill = (userId: string, id: string, workspace?: string) =>
+  new AgentSkillDeletionRepository(serverDB, userId, workspace).deleteSkill(id);
+
 const pluginsOf = async (id: string) =>
   (await serverDB.query.agents.findFirst({ where: eq(agents.id, id) }))?.plugins;
 
@@ -61,7 +64,7 @@ afterEach(async () => {
   await serverDB.delete(users);
 });
 
-describe('AgentSkillModel.delete clears agent settings for the skill', () => {
+describe('AgentSkillDeletionRepository.deleteSkill clears agent settings for the skill', () => {
   it("removes the skill from the owner's agents, in either entry form, and keeps the rest", async () => {
     const id = await addSkill(owner, 'user.removed', 'Removed');
     const agent = await addAgent(owner, [
@@ -71,9 +74,7 @@ describe('AgentSkillModel.delete clears agent settings for the skill', () => {
     ]);
     const othersAgent = await addAgent(teammate, [{ identifier: 'user.removed', mode: 'auto' }]);
 
-    await expect(new AgentSkillModel(serverDB, owner).delete(id)).resolves.toEqual({
-      success: true,
-    });
+    await expect(deleteSkill(owner, id)).resolves.toEqual({ success: true });
 
     expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'web-search', mode: 'pinned' }]);
     // Another user's agent is outside the scope.
@@ -93,10 +94,10 @@ describe('AgentSkillModel.delete clears agent settings for the skill', () => {
     );
     const personal = await addAgent(owner, [{ identifier: 'market.shared', mode: 'auto' }]);
 
-    await new AgentSkillModel(serverDB, owner, workspaceId).delete(ownersCopy);
+    await deleteSkill(owner, ownersCopy, workspaceId);
     expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'market.shared', mode: 'auto' }]);
 
-    await new AgentSkillModel(serverDB, teammate, workspaceId).delete(teammatesCopy);
+    await deleteSkill(teammate, teammatesCopy, workspaceId);
     expect(await pluginsOf(agent.id)).toEqual([]);
     // The owner's personal space is a different scope.
     expect(await pluginsOf(personal.id)).toEqual([{ identifier: 'market.shared', mode: 'auto' }]);
@@ -105,24 +106,27 @@ describe('AgentSkillModel.delete clears agent settings for the skill', () => {
   it("keeps the settings while an agent's own skill with the identifier remains", async () => {
     const agent = await addAgent(owner, [{ identifier: 'user.both', mode: 'auto' }]);
     const librarySkill = await addSkill(owner, 'user.both', 'Both');
-    const ownSkill = await addSkill(owner, 'user.both', 'Both', undefined, agent.id);
+    await addSkill(owner, 'user.both', 'Both', undefined, agent.id);
 
-    await new AgentSkillModel(serverDB, owner).delete(librarySkill);
+    await expect(deleteSkill(owner, librarySkill)).resolves.toEqual({ success: true });
     expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'user.both', mode: 'auto' }]);
+  });
 
-    await expect(
-      new AgentSkillModel(serverDB, owner, undefined, agent.id).delete(ownSkill),
-    ).resolves.toEqual({ success: true });
-    expect(await pluginsOf(agent.id)).toEqual([]);
+  it('keeps the settings while a trashed copy can still be restored', async () => {
+    const agent = await addAgent(owner, [{ identifier: 'user.trashed', mode: 'auto' }]);
+    const live = await addSkill(owner, 'user.trashed', 'Live');
+    const trashed = await addSkill(owner, 'user.trashed', 'Trashed');
+    await serverDB.update(agentSkills).set({ isDeleted: true }).where(eq(agentSkills.id, trashed));
+
+    await expect(deleteSkill(owner, live)).resolves.toEqual({ success: true });
+    expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'user.trashed', mode: 'auto' }]);
   });
 
   it('changes nothing when the skill is not in scope', async () => {
     const id = await addSkill(teammate, 'user.not-mine', 'Not mine');
     const agent = await addAgent(teammate, [{ identifier: 'user.not-mine', mode: 'auto' }]);
 
-    await expect(new AgentSkillModel(serverDB, owner).delete(id)).resolves.toEqual({
-      success: false,
-    });
+    await expect(deleteSkill(owner, id)).resolves.toEqual({ success: false });
     expect(await pluginsOf(agent.id)).toEqual([{ identifier: 'user.not-mine', mode: 'auto' }]);
   });
 });

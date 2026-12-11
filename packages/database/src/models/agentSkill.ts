@@ -3,8 +3,8 @@ import { merge } from '@lobechat/utils';
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import type { NewAgentSkill } from '../schemas';
-import { agents, agentSkills } from '../schemas';
-import type { LobeChatDatabase, Transaction } from '../type';
+import { agentSkills } from '../schemas';
+import type { LobeChatDatabase } from '../type';
 import {
   buildWorkspacePayload,
   buildWorkspaceWhere,
@@ -256,58 +256,37 @@ export class AgentSkillModel {
   // ========== Delete ==========
 
   /**
-   * Deleting a skill also clears every agent's setting for it once no skill with that identifier is
-   * left in the library's scope, so a later install starts from the default instead of switching
-   * itself back on where it was enabled before. A workspace can hold several members' copies of one
-   * market skill; while one remains, the agents keep their settings.
+   * Deletes one skill in the caller's scope. Returns its identifier so a caller can tidy what
+   * referenced it (see `AgentSkillDeletionRepository`).
    */
-  delete = async (id: string): Promise<{ success: boolean }> =>
-    this.db.transaction(async (tx) => {
-      const [deleted] = await tx
-        .delete(agentSkills)
-        .where(and(eq(agentSkills.id, id), this.scopeWhere()))
-        .returning({ identifier: agentSkills.identifier });
-      if (!deleted) return { success: false };
+  delete = async (id: string): Promise<{ identifier?: string; success: boolean }> => {
+    const [deleted] = await this.db
+      .delete(agentSkills)
+      .where(and(eq(agentSkills.id, id), this.scopeWhere()))
+      .returning({ identifier: agentSkills.identifier });
 
-      await this.clearAgentSettings(tx, deleted.identifier);
-      return { success: true };
-    });
+    return deleted ? { identifier: deleted.identifier, success: true } : { success: false };
+  };
 
-  private clearAgentSettings = async (tx: Transaction, identifier: string) => {
+  /**
+   * Whether the library still holds a skill with this identifier: any row of the workspace, or of
+   * the personal library outside one, whatever its visibility, owner agent or trash state, since a
+   * skill that can still come back keeps the agents' settings for it.
+   */
+  existsInLibrary = async (identifier: string): Promise<boolean> => {
     const workspaceId = normalizeWorkspaceId(this.workspaceId);
-    // Every row of the library, whatever its visibility or owner agent: while any copy with this
-    // identifier remains, the agents keep their settings for it.
-    const inScope = (table: typeof agents | typeof agentSkills) =>
-      workspaceId
-        ? eq(table.workspaceId, workspaceId)
-        : and(isNull(table.workspaceId), eq(table.userId, this.userId));
-
-    const [remaining] = await tx
+    const [row] = await this.db
       .select({ id: agentSkills.id })
       .from(agentSkills)
-      .where(and(eq(agentSkills.identifier, identifier), inScope(agentSkills)))
-      .limit(1);
-    if (remaining) return;
-
-    // An entry is the bare identifier (legacy) or `{ identifier, mode }`.
-    const entryIdentifier = sql`coalesce(entry ->> 'identifier', entry #>> '{}')`;
-    await tx
-      .update(agents)
-      .set({
-        plugins: sql`coalesce(
-          (select jsonb_agg(entry) from jsonb_array_elements(${agents.plugins}) entry
-            where ${entryIdentifier} is distinct from ${identifier}),
-          '[]'::jsonb)`,
-        // Clearing a reference is not an edit of the agent: keep its place in recent lists.
-        updatedAt: sql`${agents.updatedAt}`,
-      })
       .where(
         and(
-          inScope(agents),
-          sql`case when jsonb_typeof(${agents.plugins}) = 'array' then exists (
-            select 1 from jsonb_array_elements(${agents.plugins}) entry
-            where ${entryIdentifier} = ${identifier}) else false end`,
+          eq(agentSkills.identifier, identifier),
+          workspaceId
+            ? eq(agentSkills.workspaceId, workspaceId)
+            : and(isNull(agentSkills.workspaceId), eq(agentSkills.userId, this.userId)),
         ),
-      );
+      )
+      .limit(1);
+    return !!row;
   };
 }
