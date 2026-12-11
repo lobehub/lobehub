@@ -493,6 +493,28 @@ describe('topic guards with topic visibility', () => {
   });
 });
 
+describe('createConversationViewFilter with topic rows', () => {
+  it("decides a topic search hit by the topic's own visibility before its agent", async () => {
+    canPerformActionMock.mockResolvedValue(true);
+    const secret = { agentId: 'agent-1', topic: topicRow({ visibility: 'private' }) };
+    const published = {
+      agentId: 'agent-hidden',
+      topic: topicRow({ agentId: 'agent-hidden', visibility: 'public' }),
+    };
+    const plain = { agentId: 'agent-1', topic: topicRow() };
+
+    const visible = await createConversationViewFilter(baseCtx(createDb([])), [
+      secret,
+      published,
+      plain,
+    ]);
+
+    expect(visible(secret)).toBe(false);
+    expect(visible(published)).toBe(true);
+    expect(visible(plain)).toBe(true);
+  });
+});
+
 describe('canViewTopic', () => {
   it("is false for a topic under another member's private agent", async () => {
     assertActionMock.mockRejectedValue(new TRPCError({ code: 'FORBIDDEN' }));

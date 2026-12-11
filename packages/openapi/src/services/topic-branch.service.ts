@@ -397,8 +397,10 @@ export class TopicBranchService extends BaseService {
       // An unscoped search spans every member's topics, so ownership is not
       // authorization: keep only the matches whose owning conversation the
       // caller may `view`, before the page is cut from the ranking.
-      const visible = await createConversationViewFilter(this.guardCtx, rows);
-      const eligible = rows.filter((row) => visible(row));
+      // Each row is its own topic, so its visibility decides before its agent / group.
+      const refOf = (row: (typeof rows)[number]) => ({ ...row, topic: row });
+      const visible = await createConversationViewFilter(this.guardCtx, rows.map(refOf));
+      const eligible = rows.filter((row) => visible(refOf(row)));
 
       // The model ranks every match at once; the page is cut from that ranking.
       const window = resolvePagination({ cursor, limit });

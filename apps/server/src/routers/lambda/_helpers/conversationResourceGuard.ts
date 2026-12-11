@@ -471,6 +471,11 @@ export const filterUserIdsByTopicViewAccess = async (
 
 /** A conversation reference for {@link createConversationViewFilter}. */
 export interface ConversationVisibilityRef extends ConversationTarget {
+  /**
+   * The hit's topic row when the caller already holds it (topic search). Its
+   * own visibility then decides before the conversation, at no extra query.
+   */
+  topic?: Pick<TopicAccessRow, 'userId' | 'visibility' | 'workspaceId'> | null;
   /** Fallback owner when the row carries no direct `agentId` / `groupId`. */
   topicId?: string | null;
 }
@@ -493,9 +498,11 @@ const conversationVisibilityKey = (ref: ConversationVisibilityRef): string =>
  * member reads every member's rows, so a hit must additionally carry `view` on
  * the agent/group that owns it.
  *
- * A ref keyed by its topic alone honors that topic's own visibility first. A
- * ref carrying `agentId` / `groupId` is decided per conversation and does not
- * read its topic, so a page costs no extra query per topic.
+ * A topic's own visibility decides first whenever it is at hand: a ref keyed by
+ * its topic alone loads it, and a ref that carries its `topic` row is decided
+ * from that row. A ref with only `agentId` / `groupId` (a message hit) is
+ * decided per conversation and does not read its topic, so a page costs no
+ * extra query per topic.
  *
  * Refs resolving to no resource of this workspace are a vacuous pass, matching
  * {@link assertCanViewTopicTargets}: a topic backed by no agent, group or
@@ -568,7 +575,17 @@ export const createConversationViewFilter = async (
     verdicts.set(key, verdict);
   }
 
-  return (ref) => verdicts.get(conversationVisibilityKey(ref)) ?? true;
+  return (ref) => {
+    if (ref.topic) {
+      const topicVerdict = decideTopicVisibility(
+        ref.topic,
+        { userId: ctx.userId, workspaceId },
+        'view',
+      );
+      if (topicVerdict !== 'inherit') return topicVerdict === 'allow';
+    }
+    return verdicts.get(conversationVisibilityKey(ref)) ?? true;
+  };
 };
 
 /**
