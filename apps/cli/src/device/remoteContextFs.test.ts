@@ -50,7 +50,7 @@ describe('readRemoteAgentFilesViaFs cross-OS path handling', () => {
         const isRepoRoot = root === 'C:\\Users\\Alice\\repo';
         return {
           close: vi.fn(),
-          mounted: Promise.resolve({ maxIoBytes: 65_536, root: { ino: 1n } }),
+          mounted: Promise.resolve({ capabilities: [], maxIoBytes: 65_536, root: { ino: 1n } }),
           request: vi.fn(async (req: { case: string; value: { name?: Uint8Array } }) => {
             if (req.case === 'lookup') {
               const name = req.value.name ? decoder.decode(req.value.name) : '';
@@ -58,7 +58,7 @@ describe('readRemoteAgentFilesViaFs cross-OS path handling', () => {
                 return { case: 'entry', value: { attr: { ino: 2n, kind: FsFileType.DIRECTORY } } };
               }
             }
-            return { case: 'error', value: { code: 2 } };
+            return { case: 'error', value: { errno: 2 } };
           }),
         };
       }),

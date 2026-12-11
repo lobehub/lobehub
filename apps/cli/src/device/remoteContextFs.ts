@@ -1,12 +1,6 @@
 import path from 'node:path';
 
-import {
-  type ClientSession,
-  FsFileType,
-  FsLockMode,
-  type FsStreamHandle,
-  StatusCode,
-} from 'boxide';
+import { type ClientSession, openRemoteFs, type RemoteFs } from 'boxide';
 import matter from 'gray-matter';
 
 import type {
@@ -14,9 +8,6 @@ import type {
   AgentFilesResponse,
   AgentFilesSkill,
 } from './execAgentFiles';
-
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 const INSTRUCTION_FILENAMES = ['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md'] as const;
 const SKILL_SOURCE_PARTS: readonly [string, string][] = [
@@ -55,79 +46,30 @@ export const parseFrontmatterFields = (
   }
 };
 
-const lookupChild = async (
-  fs: FsStreamHandle,
-  parentIno: bigint,
-  name: string,
-): Promise<{ ino: bigint; kind: FsFileType } | undefined> => {
-  const res = await fs.request({
-    case: 'lookup',
-    value: { name: encoder.encode(name), parent: parentIno },
-  });
-  if (res.case !== 'entry' || !res.value.attr) return undefined;
-  return { ino: res.value.attr.ino, kind: res.value.attr.kind };
-};
-
-const readInodeUtf8 = async (
-  fs: FsStreamHandle,
-  ino: bigint,
-  maxIoBytes: number,
-  maxBytes = MAX_FILE_BYTES,
-): Promise<string | undefined> => {
-  const opened = await fs.request({
-    case: 'open',
-    value: { flags: 0, ino, writeback: false },
-  });
-  if (opened.case !== 'opened') return undefined;
-  const fh = opened.value.fh;
-  try {
-    const chunks: Uint8Array[] = [];
-    let offset = 0;
-    const chunkSize = Math.max(4096, Math.min(maxIoBytes || 65_536, maxBytes));
-    while (offset < maxBytes) {
-      const size = Math.min(chunkSize, maxBytes - offset);
-      const readRes = await fs.request({
-        case: 'read',
-        value: { fh, ino, offset: BigInt(offset), size },
-      });
-      if (readRes.case !== 'data') break;
-      const buf = readRes.value.data;
-      if (buf.length > 0) {
-        chunks.push(buf);
-        offset += buf.length;
-      }
-      if (readRes.value.eof || buf.length === 0) break;
-    }
-    return decoder.decode(Buffer.concat(chunks));
-  } finally {
-    await fs
-      .request({ case: 'release', value: { fh, ino, lockOwner: 0n } })
-      .catch(() => {});
-  }
-};
-
 interface DirScanResult {
   hasGit: boolean;
   instructions: AgentFilesInstruction[];
   skills: AgentFilesSkill[];
 }
 
+const readTextOrUndefined = async (fs: RemoteFs, relPath: string): Promise<string | undefined> => {
+  try {
+    return await fs.readFile(relPath, { encoding: 'utf8', maxBytes: MAX_FILE_BYTES });
+  } catch {
+    return undefined;
+  }
+};
+
 const scanMountedDir = async (
-  fs: FsStreamHandle,
+  fs: RemoteFs,
   dirPath: string,
-  rootIno: bigint,
-  maxIoBytes: number,
   remotePath: typeof path.posix | typeof path.win32,
 ): Promise<DirScanResult> => {
-  const [gitEntry, instructionEntries, skillLists] = await Promise.all([
-    lookupChild(fs, rootIno, '.git'),
+  const [hasGit, instructionEntries, skillLists] = await Promise.all([
+    fs.exists('.git'),
     Promise.all(
       INSTRUCTION_FILENAMES.map(async (filename): Promise<AgentFilesInstruction | undefined> => {
-        const entry = await lookupChild(fs, rootIno, filename);
-        if (!entry || (entry.kind !== FsFileType.REGULAR && entry.kind !== FsFileType.SYMLINK)) {
-          return undefined;
-        }
-        const content = await readInodeUtf8(fs, entry.ino, maxIoBytes);
+        const content = await readTextOrUndefined(fs, filename);
         if (content === undefined) return undefined;
         return {
           content,
@@ -138,44 +80,28 @@ const scanMountedDir = async (
     ),
     Promise.all(
       SKILL_SOURCE_PARTS.map(async ([dotDir, skillsDir]): Promise<AgentFilesSkill[]> => {
-        const dotEntry = await lookupChild(fs, rootIno, dotDir);
-        if (!dotEntry || dotEntry.kind !== FsFileType.DIRECTORY) return [];
-        const skillsEntry = await lookupChild(fs, dotEntry.ino, skillsDir);
-        if (!skillsEntry || skillsEntry.kind !== FsFileType.DIRECTORY) return [];
-        const listRes = await fs.request({
-          case: 'readdirplus',
-          value: { ino: skillsEntry.ino, maxEntries: MAX_SKILLS_PER_SOURCE, offset: 0n },
-        });
-        if (listRes.case !== 'readdirplus') return [];
+        const sourceRel = `${dotDir}/${skillsDir}`;
+        const entries = await fs
+          .readdir(sourceRel, { maxEntries: MAX_SKILLS_PER_SOURCE, withFileTypes: true })
+          .catch(() => []);
         const skills = await Promise.all(
-          listRes.value.entries
-            .filter((entry) => {
-              const name = decoder.decode(entry.name);
-              return (
-                name &&
-                !name.startsWith('.') &&
-                entry.attr &&
-                (entry.attr.kind === FsFileType.DIRECTORY || entry.attr.kind === FsFileType.SYMLINK)
-              );
-            })
+          entries
+            .filter(
+              (entry) =>
+                entry.name &&
+                !entry.name.startsWith('.') &&
+                (entry.isDirectory() || entry.isSymbolicLink()),
+            )
             .map(async (entry): Promise<AgentFilesSkill | undefined> => {
-              const name = decoder.decode(entry.name);
-              const skillFile = await lookupChild(fs, entry.ino, 'SKILL.md');
-              if (
-                !skillFile ||
-                (skillFile.kind !== FsFileType.REGULAR && skillFile.kind !== FsFileType.SYMLINK)
-              ) {
-                return undefined;
-              }
-              const raw = await readInodeUtf8(fs, skillFile.ino, maxIoBytes);
+              const raw = await readTextOrUndefined(fs, `${sourceRel}/${entry.name}/SKILL.md`);
               if (raw === undefined) return undefined;
               const fields = parseFrontmatterFields(raw);
               const description = fields.description?.trim();
               if (!description || fields.disableModelInvocation) return undefined;
               return {
                 description,
-                name: fields.name || name,
-                path: remotePath.join(dirPath, dotDir, skillsDir, name, 'SKILL.md'),
+                name: fields.name || entry.name,
+                path: remotePath.join(dirPath, dotDir, skillsDir, entry.name, 'SKILL.md'),
               };
             }),
         );
@@ -185,7 +111,7 @@ const scanMountedDir = async (
   ]);
 
   return {
-    hasGit: Boolean(gitEntry),
+    hasGit,
     instructions: instructionEntries.filter((i): i is AgentFilesInstruction => Boolean(i)),
     skills: skillLists.flat(),
   };
@@ -199,7 +125,7 @@ export interface RemoteAgentFilesViaFsResult extends AgentFilesResponse {
 }
 
 /**
- * Turn-0 remote context discovery over RBEP `ClientSession.openFs()`:
+ * Turn-0 remote context discovery over `boxide` `openRemoteFs()`:
  * reads `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, and `SKILL.md` files
  * without spawning any remote shell process (cross-OS, zero shell startup cost).
  *
@@ -216,29 +142,22 @@ export const readRemoteAgentFilesViaFs = async (
   let current = startDir;
 
   for (let depth = 0; depth < MAX_ANCESTOR_DEPTH; depth += 1) {
-    const fs = client.openFs({
-      lockMode: FsLockMode.LOCAL,
-      readOnly: true,
-      root: encoder.encode(current),
-    });
+    let fs: RemoteFs;
     try {
-      const mounted = await fs.mounted;
-      const rootIno = mounted.root?.ino;
-      if (rootIno === undefined) break;
-      const result = await scanMountedDir(
-        fs,
-        current || '.',
-        rootIno,
-        mounted.maxIoBytes,
-        remotePath,
-      );
-      scanned.push({ dir: current || '.', result });
-      if (result.hasGit || !current) break;
+      fs = await openRemoteFs(client, current, { readOnly: true });
     } catch {
       // Ancestor outside allowed roots or unreadable: stop walking upward.
       break;
+    }
+
+    try {
+      const result = await scanMountedDir(fs, current || '.', remotePath);
+      scanned.push({ dir: current || '.', result });
+      if (result.hasGit || !current) break;
+    } catch {
+      break;
     } finally {
-      fs.close(StatusCode.OK, 'done');
+      fs.close();
     }
 
     const parent = remotePath.dirname(current);
