@@ -53,6 +53,14 @@ import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 // keep importing the guard from '@/features/Conversation/Error'.
 export { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
 
+const providerCredentialErrorTypes = new Set<unknown>([
+  AgentRuntimeErrorType.InvalidProviderAPIKey,
+  AgentRuntimeErrorType.InvalidBedrockCredentials,
+  AgentRuntimeErrorType.InvalidVertexCredentials,
+  AgentRuntimeErrorType.InvalidGithubToken,
+  AgentRuntimeErrorType.InvalidGithubCopilotToken,
+]);
+
 interface ErrorMessageData {
   error?: ChatMessageError | null;
   id: string;
@@ -651,12 +659,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           );
         }
 
-        case AgentRuntimeErrorType.NoOpenAIAPIKey:
-        case AgentRuntimeErrorType.InvalidProviderAPIKey:
-        case AgentRuntimeErrorType.InvalidBedrockCredentials:
-        case AgentRuntimeErrorType.InvalidVertexCredentials:
-        case AgentRuntimeErrorType.InvalidGithubToken:
-        case AgentRuntimeErrorType.InvalidGithubCopilotToken: {
+        case AgentRuntimeErrorType.NoOpenAIAPIKey: {
           return <ChatInvalidAPIKey id={data.id} provider={data.error?.body?.provider} />;
         }
 
@@ -671,6 +674,10 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       ? renderDedicatedCard(error.type)
       : undefined;
     if (dedicatedCard) return dedicatedCard;
+
+    if (providerCredentialErrorTypes.has(error?.type)) {
+      return <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />;
+    }
 
     // Show a report action for unknown or fallback-bucket traceable errors.
     // Specific known error types keep their dedicated localized message below.
