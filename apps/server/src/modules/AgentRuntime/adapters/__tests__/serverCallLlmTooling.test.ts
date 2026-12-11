@@ -308,19 +308,42 @@ describe('resolveServerCallLlmTooling', () => {
   });
 
   describe('runs that cannot wait for a person', () => {
-    const credsActivated = (userIntervention?: AgentState['userInterventionConfig']) =>
+    const channel = {
+      api: [
+        { description: 'Post a credential card', name: 'requestCredential', parameters: {} },
+        { description: 'Read the conversation', name: 'readMessages', parameters: {} },
+      ],
+      identifier: 'lobe-channel',
+      meta: { title: 'Channel' },
+      systemRole: 'Channel guide',
+      type: 'builtin',
+    } as unknown as NonNullable<AgentState['toolManifestMap']>[string];
+
+    const credsActivated = (
+      userIntervention?: AgentState['userInterventionConfig'],
+      { inChannel = false }: { inChannel?: boolean } = {},
+    ) =>
       ({
         activatedStepTools: [
           { activatedAtStep: 0, id: CredsIdentifier, manifest: CredsManifest, source: 'discovery' },
         ],
         operationToolSet: {
-          enabledToolIds: [LobeActivatorManifest.identifier],
+          enabledToolIds: [
+            LobeActivatorManifest.identifier,
+            ...(inChannel ? ['lobe-channel'] : []),
+          ],
           manifestMap: {
             [LobeActivatorManifest.identifier]: LobeActivatorManifest,
             [CredsIdentifier]: CredsManifest,
+            ...(inChannel && { 'lobe-channel': channel }),
           },
           sourceMap: {},
-          tools: [],
+          tools: inChannel
+            ? channel.api.map((api) => ({
+                function: { name: `lobe-channel____${api.name}` },
+                type: 'function',
+              }))
+            : [],
         },
         ...(userIntervention && { principal: { policy: { userIntervention } } }),
       }) as unknown as AgentState;
@@ -349,7 +372,27 @@ describe('resolveServerCallLlmTooling', () => {
       expect(names.some((name) => name.endsWith('____injectCredsToSandbox'))).toBe(true);
       const creds = result.resolved.promptManifestMap[CredsIdentifier];
       expect(creds.api.map((api) => api.name)).not.toContain('requestCredsInput');
-      expect(creds.systemRole).toBeUndefined();
+      // The instructions carry the saved credential list; without them the run guesses keys.
+      expect(creds.systemRole).toContain('{{CREDS_LIST}}');
+      // lobe-creds rewrites its own instructions for the run, so nothing points at the form.
+      expect(creds.systemRole).not.toContain('requestCredsInput');
+      expect(creds.systemRole).not.toContain('<unavailable_apis>');
+      expect(creds.systemRole).toContain("LobeHub's credential settings");
+    });
+
+    it("points a Channel run at the Channel's credential card instead of the form", () => {
+      const result = resolveServerCallLlmTooling(
+        { operationId: 'op-1', stepIndex: 1 },
+        credsActivated({ approvalMode: 'headless' }, { inChannel: true }),
+      );
+      expect(toolNames(result)).toContain('lobe-channel____requestCredential');
+      expect(toolNames(result).some((name) => name.endsWith('____requestCredsInput'))).toBe(false);
+
+      const creds = result.resolved.promptManifestMap[CredsIdentifier];
+      expect(creds.systemRole).toContain('{{CREDS_LIST}}');
+      expect(creds.systemRole).toContain("the Channel's credential card (`requestCredential`)");
+      expect(creds.systemRole).not.toContain('requestCredsInput');
+      expect(creds.systemRole).not.toContain('<unavailable_apis>');
     });
 
     it('keeps them when a person can answer', () => {
