@@ -38,6 +38,7 @@ import {
 import {
   assertCanUseTopicTargets,
   assertCanViewTopicTargets,
+  decideTopicVisibility,
 } from './_helpers/conversationResourceGuard';
 import { batchResolveAgentIdFromSessions } from './_helpers/resolveContext';
 
@@ -521,10 +522,21 @@ export const workRouter = router({
     const guardCtx = topicGuardCtx(ctx);
     const accessByTarget = new Map<string, Promise<boolean>>();
     const canView = (topic: (typeof topics)[number]) => {
+      const row = { ...topic, id: topic.topicId };
+      // A topic's own visibility differs from topic to topic, so it is decided
+      // per topic; only the agent / group verdict is shared between topics.
+      if (ctx.workspaceId) {
+        const own = decideTopicVisibility(
+          row,
+          { userId: ctx.userId, workspaceId: ctx.workspaceId },
+          'view',
+        );
+        if (own !== 'inherit') return Promise.resolve(own === 'allow');
+      }
       const key = JSON.stringify([topic.agentId, topic.groupId, topic.sessionId]);
       const cached = accessByTarget.get(key);
       if (cached) return cached;
-      const access = assertCanViewTopicTargets(guardCtx, [topic.topicId]).then(
+      const access = assertCanViewTopicTargets(guardCtx, [row]).then(
         () => true,
         (error: unknown) => {
           if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;
@@ -552,9 +564,11 @@ export const workRouter = router({
       ctx.workspaceId ?? undefined,
     );
     return {
-      data: visible.map(({ sessionId, ...topic }) => ({
-        ...topic,
-        agentId: topic.agentId ?? (sessionId && sessionAgentIds.get(sessionId)) ?? null,
+      data: visible.map(({ agentId, groupId, sessionId, title, topicId }) => ({
+        agentId: agentId ?? (sessionId && sessionAgentIds.get(sessionId)) ?? null,
+        groupId,
+        title,
+        topicId,
       })),
       success: true,
     };

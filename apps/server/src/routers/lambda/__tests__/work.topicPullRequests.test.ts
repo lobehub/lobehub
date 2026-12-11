@@ -19,7 +19,9 @@ vi.mock('@/database/core/db-adaptor', () => ({
 vi.mock('@/business/server/trpc-middlewares/rbacPermission', () => ({
   withScopedPermission: () => (opts: { next: () => unknown }) => opts.next(),
 }));
-vi.mock('../_helpers/conversationResourceGuard', () => ({
+vi.mock('../_helpers/conversationResourceGuard', async (importOriginal) => ({
+  // The pure visibility verdict stays real; only the DB-backed guards are mocked.
+  decideTopicVisibility: (await importOriginal<any>()).decideTopicVisibility,
   assertCanUseTopicTargets: mocks.assertCanUseTopicTargets,
   assertCanViewTopicTargets: mocks.assertCanViewTopicTargets,
 }));
@@ -45,7 +47,10 @@ const caller = () =>
   workRouter.createCaller({ serverDB: {}, userId: 'user-1', workspaceId: 'ws-1' } as any);
 
 describe('workRouter — topic PR links honour conversation access', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.assertCanViewTopicTargets.mockReset();
+  });
 
   it('refuses to link or remove a PR on a topic the caller cannot use', async () => {
     mocks.assertCanUseTopicTargets.mockRejectedValue(new Error('FORBIDDEN'));
@@ -97,8 +102,8 @@ describe('workRouter — topic PR links honour conversation access', () => {
       { agentId: 'agent-1', groupId: null, sessionId: null, title: 'Visible', topicId: 'visible' },
       { agentId: 'agent-2', groupId: null, sessionId: null, title: 'Hidden', topicId: 'hidden' },
     ]);
-    mocks.assertCanViewTopicTargets.mockImplementation(async (_ctx, [topicId]) => {
-      if (topicId === 'hidden') throw new TRPCError({ code: 'FORBIDDEN' });
+    mocks.assertCanViewTopicTargets.mockImplementation(async (_ctx, [topic]) => {
+      if (topic.id === 'hidden') throw new TRPCError({ code: 'FORBIDDEN' });
       return [];
     });
 
@@ -109,6 +114,42 @@ describe('workRouter — topic PR links honour conversation access', () => {
       success: true,
     });
     expect(mocks.listTopicsByPullRequest).toHaveBeenCalledWith('a/b#1');
+  });
+
+  it("decides each topic's own visibility instead of reusing its conversation's cached verdict", async () => {
+    const topic = (topicId: string, visibility: 'private' | 'public' | null, userId = 'other') => ({
+      agentId: 'agent-private',
+      groupId: null,
+      sessionId: null,
+      title: topicId,
+      topicId,
+      userId,
+      visibility,
+      workspaceId: 'ws-1',
+    });
+    mocks.listTopicsByPullRequest.mockResolvedValue([
+      topic('published', 'public'),
+      topic('follows-agent', null),
+      topic('someone-private', 'private'),
+      topic('my-private', 'private', 'user-1'),
+    ]);
+    // The shared agent is private to someone else.
+    mocks.assertCanViewTopicTargets.mockRejectedValue(new TRPCError({ code: 'FORBIDDEN' }));
+
+    const result = await caller().lookupPullRequest({ url: 'https://github.com/a/b/pull/1' });
+
+    expect(result.data.map(({ topicId }) => topicId)).toEqual(['published', 'my-private']);
+    expect(result.data[0]).toEqual({
+      agentId: 'agent-private',
+      groupId: null,
+      title: 'published',
+      topicId: 'published',
+    });
+    // Only the topic that follows its agent asked the guard, with its loaded row.
+    expect(mocks.assertCanViewTopicTargets).toHaveBeenCalledTimes(1);
+    expect(mocks.assertCanViewTopicTargets).toHaveBeenCalledWith(expect.anything(), [
+      expect.objectContaining({ id: 'follows-agent' }),
+    ]);
   });
 
   it('bounds concurrent permission checks while returning every visible conversation in order', async () => {

@@ -1,3 +1,5 @@
+import type { TopicVisibility } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { inArray } from 'drizzle-orm';
 
 import { RbacModel } from '@/database/models/rbac';
@@ -12,7 +14,7 @@ import { resolveWorkspaceGrantedPermissions } from '@/server/services/workspaceP
 
 import { getWorkspaceAgentParentGroupIds } from './workspaceAgentGuard';
 
-interface ConversationGuardCtx {
+export interface ConversationGuardCtx {
   db: LobeChatDatabase;
   grantedPermissions?: readonly string[];
   userId: string;
@@ -196,16 +198,96 @@ export const assertCanViewMessageTargets = async (
   }
 };
 
-const resolveTopicTargets = async (
-  ctx: Pick<ConversationGuardCtx, 'db' | 'workspaceId'>,
-  topicIds: string[],
-): Promise<ResolvedConversationTarget[]> => {
-  if (!ctx.workspaceId || topicIds.length === 0) return [];
+/**
+ * The `topics` columns every topic access decision reads. A caller that already
+ * loaded the row — a by-id read — passes it to the guards instead of an id, so
+ * the topic is never read twice.
+ */
+export interface TopicAccessRow {
+  agentId: string | null;
+  groupId: string | null;
+  id: string;
+  sessionId: string | null;
+  userId: string;
+  visibility: TopicVisibility | null;
+  workspaceId: string | null;
+}
 
-  const rows = await ctx.db
-    .select({ agentId: topics.agentId, groupId: topics.groupId, sessionId: topics.sessionId })
+/** A topic id for the guard to look up, or the row the caller already loaded. */
+export type TopicAccessRef = string | TopicAccessRow;
+
+const loadTopicAccessRows = async (
+  db: LobeChatDatabase,
+  refs: readonly TopicAccessRef[],
+): Promise<TopicAccessRow[]> => {
+  const loaded: TopicAccessRow[] = [];
+  const ids: string[] = [];
+  for (const ref of refs) {
+    if (typeof ref === 'string') ids.push(ref);
+    else loaded.push(ref);
+  }
+  if (ids.length === 0) return loaded;
+
+  const rows = await db
+    .select({
+      agentId: topics.agentId,
+      groupId: topics.groupId,
+      id: topics.id,
+      sessionId: topics.sessionId,
+      userId: topics.userId,
+      visibility: topics.visibility,
+      workspaceId: topics.workspaceId,
+    })
     .from(topics)
-    .where(inArray(topics.id, topicIds));
+    .where(inArray(topics.id, ids));
+
+  return [...loaded, ...rows];
+};
+
+/**
+ * The topic's own visibility, when it is the one that decides: set, and on a
+ * topic of the caller's workspace. `null` — every topic until something sets
+ * it — means the topic follows its agent / group. Visibility is a workspace
+ * concept, so personal and foreign rows never get here.
+ */
+const ownTopicVisibility = (
+  row: Pick<TopicAccessRow, 'visibility' | 'workspaceId'>,
+  workspaceId: string,
+): TopicVisibility | null =>
+  row.workspaceId === workspaceId && (row.visibility === 'private' || row.visibility === 'public')
+    ? row.visibility
+    : null;
+
+/**
+ * What a topic's own visibility says about one caller, before its agent /
+ * group's access is consulted:
+ *
+ * - `deny`: a private topic of somebody else.
+ * - `allow`: reading a public topic, or one's own private topic.
+ * - `inherit`: decide by the agent / group, as for every topic whose
+ *   visibility is `null`. Writing (`use`) always lands here when the topic is
+ *   not denied — a write runs the agent, so it keeps needing that agent's
+ *   `use` access whatever the topic's visibility.
+ *
+ * Pure: it reads the row only, so it costs no query.
+ */
+export const decideTopicVisibility = (
+  row: Pick<TopicAccessRow, 'userId' | 'visibility' | 'workspaceId'>,
+  viewer: { userId: string; workspaceId: string },
+  action: 'use' | 'view',
+): 'allow' | 'deny' | 'inherit' => {
+  const visibility = ownTopicVisibility(row, viewer.workspaceId);
+  if (!visibility) return 'inherit';
+  if (visibility === 'private' && row.userId !== viewer.userId) return 'deny';
+  return action === 'view' ? 'allow' : 'inherit';
+};
+
+/** Resolve topics that follow their agent / group to the resources that gate them. */
+const resolveTopicRowTargets = async (
+  ctx: Pick<ConversationGuardCtx, 'db' | 'workspaceId'>,
+  rows: TopicAccessRow[],
+): Promise<ResolvedConversationTarget[]> => {
+  if (!ctx.workspaceId || rows.length === 0) return [];
 
   // Backwards-compatible topics may carry only `sessionId` — resolve those
   // through `agentsToSessions`, otherwise a session-backed topic would pass an
@@ -230,13 +312,26 @@ const resolveTopicTargets = async (
 
 const assertCanAccessTopicTargets = async (
   ctx: ConversationGuardCtx,
-  topicIds: string[],
+  refs: readonly TopicAccessRef[],
   action: 'use' | 'view',
 ): Promise<ResolvedConversationTarget[]> => {
   const workspaceId = ctx.workspaceId ?? undefined;
-  if (!workspaceId) return [];
+  if (!workspaceId || refs.length === 0) return [];
 
-  const resolved = await resolveTopicTargets(ctx, topicIds);
+  const rows = await loadTopicAccessRows(ctx.db, refs);
+  const inherited: TopicAccessRow[] = [];
+  for (const row of rows) {
+    const verdict = decideTopicVisibility(row, { userId: ctx.userId, workspaceId }, action);
+    if (verdict === 'deny') {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: `You do not have permission to ${action} this topic`,
+      });
+    }
+    if (verdict === 'inherit') inherited.push(row);
+  }
+
+  const resolved = await resolveTopicRowTargets(ctx, inherited);
   for (const { meta, resourceId, resourceType } of resolved) {
     await assertCanPerformResourceAction({
       action,
@@ -254,7 +349,11 @@ const assertCanAccessTopicTargets = async (
 };
 
 /**
- * Resolve topic ids to their owning agent/group and assert `use` access.
+ * Assert `use` access to topics: the topic's own visibility first (a private
+ * topic of somebody else is refused), then the owning agent/group's `use`.
+ *
+ * Pass the loaded row instead of the id when the caller already holds it, so
+ * the topic is not read again.
  *
  * Returns the conversation resources it actually checked. An EMPTY result is
  * not an approval: a topic with no agent, group or resolvable session backs no
@@ -264,19 +363,56 @@ const assertCanAccessTopicTargets = async (
  */
 export const assertCanUseTopicTargets = async (
   ctx: ConversationGuardCtx,
-  topicIds: string[],
-): Promise<ResolvedConversationTarget[]> => assertCanAccessTopicTargets(ctx, topicIds, 'use');
+  topicRefs: readonly TopicAccessRef[],
+): Promise<ResolvedConversationTarget[]> => assertCanAccessTopicTargets(ctx, topicRefs, 'use');
 
-/** Resolve topic ids to their owning agent/group and assert `view` access. */
+/**
+ * Assert `view` access to topics: the topic's own visibility decides when it
+ * is set, otherwise the owning agent/group's `view`. Pass the loaded row instead
+ * of the id when the caller already holds it.
+ */
 export const assertCanViewTopicTargets = async (
   ctx: ConversationGuardCtx,
-  topicIds: string[],
-): Promise<ResolvedConversationTarget[]> => assertCanAccessTopicTargets(ctx, topicIds, 'view');
+  topicRefs: readonly TopicAccessRef[],
+): Promise<ResolvedConversationTarget[]> => assertCanAccessTopicTargets(ctx, topicRefs, 'view');
+
+/**
+ * Whether the caller may view a topic it loaded by a caller-supplied id — the
+ * check every by-id topic read (detail, transcript, context, `<refer_topic>`)
+ * goes through before returning anything from it.
+ *
+ * The decision runs in the topic's OWN scope, not the caller's: a workspace run
+ * may be handed one of the user's personal topic ids (`TopicReferenceService`
+ * falls back to the personal scope), and a personal topic must not be read as a
+ * workspace one. Such a row was only reachable through the personal ownership
+ * WHERE, so it passes. A topic of a workspace other than the caller's fails
+ * closed — the caller's grants say nothing about it.
+ *
+ * Reads the given row; it never re-reads the topic.
+ */
+export const canViewTopic = async (
+  ctx: ConversationGuardCtx,
+  topic: TopicAccessRow,
+): Promise<boolean> => {
+  if (!topic.workspaceId) return true;
+  if (topic.workspaceId !== ctx.workspaceId) return false;
+
+  try {
+    await assertCanViewTopicTargets(ctx, [topic]);
+    return true;
+  } catch (error) {
+    if (error instanceof TRPCError && (error.code === 'FORBIDDEN' || error.code === 'NOT_FOUND')) {
+      return false;
+    }
+    throw error;
+  }
+};
 
 /**
  * Resolve one set of topic resources, then evaluate every active recipient
  * against that shared metadata. `view` is the minimum resource access level,
  * so supplying it avoids re-reading the same General-access row per user.
+ * A topic's own visibility decides without any further read.
  */
 export const filterUserIdsByTopicViewAccess = async (
   ctx: Pick<ConversationGuardCtx, 'db' | 'workspaceId'>,
@@ -287,8 +423,8 @@ export const filterUserIdsByTopicViewAccess = async (
   const uniqueUserIds = [...new Set(userIds)];
   if (!workspaceId || uniqueUserIds.length === 0) return [];
 
-  const [resolvedTargets, permissionsByUserId] = await Promise.all([
-    resolveTopicTargets(ctx, topicIds),
+  const [rows, permissionsByUserId] = await Promise.all([
+    loadTopicAccessRows(ctx.db, topicIds),
     RbacModel.getWorkspaceUsersPermissions({
       db: ctx.db,
       requireMembership: true,
@@ -296,9 +432,20 @@ export const filterUserIdsByTopicViewAccess = async (
       workspaceId,
     }),
   ]);
+  // Rows with their own visibility never consult the agent / group for `view`.
+  const governed = rows.filter((row) => ownTopicVisibility(row, workspaceId));
+  const resolvedTargets = await resolveTopicRowTargets(
+    ctx,
+    rows.filter((row) => !ownTopicVisibility(row, workspaceId)),
+  );
   const activeUserIds = uniqueUserIds.filter((userId) => permissionsByUserId.has(userId));
   const access = await Promise.all(
     activeUserIds.map(async (userId) => {
+      const refused = governed.some(
+        (row) => decideTopicVisibility(row, { userId, workspaceId }, 'view') === 'deny',
+      );
+      if (refused) return false;
+
       const grantedPermissions = permissionsByUserId.get(userId)!;
       const checks = await Promise.all(
         resolvedTargets.map(({ meta, resourceId, resourceType }) =>
@@ -324,9 +471,31 @@ export const filterUserIdsByTopicViewAccess = async (
 
 /** A conversation reference for {@link createConversationViewFilter}. */
 export interface ConversationVisibilityRef extends ConversationTarget {
+  /**
+   * The hit's topic row when the caller already holds it (topic search). Its
+   * own visibility then decides before the conversation, at no extra query.
+   */
+  topic?: Pick<TopicAccessRow, 'userId' | 'visibility' | 'workspaceId'> | null;
   /** Fallback owner when the row carries no direct `agentId` / `groupId`. */
   topicId?: string | null;
 }
+
+/**
+ * The {@link createConversationViewFilter} ref of a topic row the caller
+ * already loaded. The row travels with the ref, so its own visibility is
+ * decided without re-reading it, and its agent / group is resolved once per
+ * conversation for the whole page.
+ *
+ * Only a legacy topic linked through nothing but its `sessionId` is keyed by
+ * its id: the filter resolves the session through that topic. A topic with no
+ * agent, group or session backs no resource, so only its own visibility decides.
+ */
+export const topicViewRef = (topic: TopicAccessRow): ConversationVisibilityRef => {
+  if (topic.agentId || topic.groupId) {
+    return { agentId: topic.agentId, groupId: topic.groupId, topic };
+  }
+  return topic.sessionId ? { topic, topicId: topic.id } : { topic };
+};
 
 const conversationVisibilityKey = (ref: ConversationVisibilityRef): string =>
   ref.agentId || ref.groupId
@@ -345,6 +514,12 @@ const conversationVisibilityKey = (ref: ConversationVisibilityRef): string =>
  * Ownership alone (`buildWorkspaceWhere`) is not authorization: a workspace
  * member reads every member's rows, so a hit must additionally carry `view` on
  * the agent/group that owns it.
+ *
+ * A topic's own visibility decides first whenever it is at hand: a ref keyed by
+ * its topic alone loads it, and a ref that carries its `topic` row is decided
+ * from that row. A ref with only `agentId` / `groupId` (a message hit) is
+ * decided per conversation and does not read its topic, so a page costs no
+ * extra query per topic.
  *
  * Refs resolving to no resource of this workspace are a vacuous pass, matching
  * {@link assertCanViewTopicTargets}: a topic backed by no agent, group or
@@ -390,12 +565,22 @@ export const createConversationViewFilter = async (
 
   const verdicts = new Map<string, boolean>();
   for (const [key, ref] of distinct) {
-    const resolved =
-      ref.agentId || ref.groupId
-        ? await resolveConversationTargets(ctx, [{ agentId: ref.agentId, groupId: ref.groupId }])
-        : ref.topicId
-          ? await resolveTopicTargets(ctx, [ref.topicId])
-          : [];
+    let resolved: ResolvedConversationTarget[] = [];
+    if (ref.agentId || ref.groupId) {
+      resolved = await resolveConversationTargets(ctx, [
+        { agentId: ref.agentId, groupId: ref.groupId },
+      ]);
+    } else if (ref.topicId) {
+      const [row] = await loadTopicAccessRows(ctx.db, [ref.topicId]);
+      const topicVerdict = row
+        ? decideTopicVisibility(row, { userId: ctx.userId, workspaceId }, 'view')
+        : 'inherit';
+      if (topicVerdict !== 'inherit') {
+        verdicts.set(key, topicVerdict === 'allow');
+        continue;
+      }
+      resolved = row ? await resolveTopicRowTargets(ctx, [row]) : [];
+    }
 
     let verdict = true;
     for (const target of resolved) {
@@ -407,7 +592,17 @@ export const createConversationViewFilter = async (
     verdicts.set(key, verdict);
   }
 
-  return (ref) => verdicts.get(conversationVisibilityKey(ref)) ?? true;
+  return (ref) => {
+    if (ref.topic) {
+      const topicVerdict = decideTopicVisibility(
+        ref.topic,
+        { userId: ctx.userId, workspaceId },
+        'view',
+      );
+      if (topicVerdict !== 'inherit') return topicVerdict === 'allow';
+    }
+    return verdicts.get(conversationVisibilityKey(ref)) ?? true;
+  };
 };
 
 /**

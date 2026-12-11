@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { router } from '@/libs/trpc/lambda';
 
+import { assertCanViewTopicTargets } from '../_helpers/conversationResourceGuard';
 import { assertCanManageTopicShare, recordTopicShareAudit } from '../_helpers/topicShareGuard';
-import { topicProcedure } from './procedures';
+import { guardCtx, topicProcedure } from './procedures';
 
 export const shareRouter = router({
   /**
@@ -59,6 +60,8 @@ export const shareRouter = router({
   getShareInfo: topicProcedure
     .input(z.object({ topicId: z.string() }))
     .query(async ({ input, ctx }) => {
+      // The share row's id is the public link token of a `link` share.
+      await assertCanViewTopicTargets(guardCtx(ctx), [input.topicId]);
       return ctx.topicShareModel.getByTopicId(input.topicId);
     }),
   /**
