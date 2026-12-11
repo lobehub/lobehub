@@ -484,6 +484,8 @@ export interface UserInitializationState {
   avatar?: string;
   canEnablePWAGuide?: boolean;
   canEnableTrace?: boolean;
+  /** Account creation time in ms since epoch. */
+  createdAt?: number;
   email?: string;
   firstName?: string;
   fullName?: string;

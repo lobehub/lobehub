@@ -26,6 +26,11 @@ export interface WhatsNewItem<Slug extends string = string> {
   includeNewUsers?: boolean;
   isRelevant: (state: UserStore) => boolean;
   Motion?: WhatsNewMotionComponent;
+  /**
+   * Only accounts created before this time (ms) see the item; later accounts acknowledge it
+   * silently, since they never knew the behavior it announces.
+   */
+  registeredBefore?: number;
   slug: Slug;
   useCopy: () => WhatsNewCopy;
   useToggle?: () => WhatsNewToggle;
