@@ -956,6 +956,12 @@ importers:
       '@types/semver':
         specifier: ^7.7.1
         version: 7.8.0
+      '@types/shell-quote':
+        specifier: ^1.7.5
+        version: 1.7.5
+      '@types/write-file-atomic':
+        specifier: ^4.0.3
+        version: 4.0.3
       '@types/ws':
         specifier: ^8.18.1
         version: 8.18.2
@@ -966,8 +972,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       boxide:
-        specifier: ^0.1.9
-        version: 0.1.9
+        specifier: ^0.1.11
+        version: 0.1.11
       commander:
         specifier: ^13.1.0
         version: 13.1.0
@@ -986,6 +992,9 @@ importers:
       fast-glob:
         specifier: ^3.3.3
         version: 3.3.3
+      gray-matter:
+        specifier: ^4.0.3
+        version: 4.0.3
       ignore:
         specifier: ^7.0.5
         version: 7.0.11
@@ -998,6 +1007,9 @@ importers:
       semver:
         specifier: ^7.8.5
         version: 7.8.5
+      shell-quote:
+        specifier: ^1.8.3
+        version: 1.12.0
       superjson:
         specifier: ^2.2.6
         version: 2.2.6
@@ -1019,6 +1031,15 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.1)(happy-dom@21.0.4)(vite@8.4.0(@types/node@24.19.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      write-file-atomic:
+        specifier: ^6.0.0
+        version: 6.0.0
+      xast-util-to-xml:
+        specifier: ^4.0.0
+        version: 4.0.0
+      xastscript:
+        specifier: ^4.0.0
+        version: 4.0.1
       zod:
         specifier: 4.6.5
         version: 4.6.5
@@ -1339,48 +1360,48 @@ packages:
   '@borewit/text-codec@0.2.2':
     resolution: {integrity: sha512-DDaRehssg1aNrH4+2hnj1B7vnUGEjU6OIlyRdkMd0aUdIUvKXrJfXsy8LVtXAy7DRvYVluWbMspsRhz2lcW0mQ==}
 
-  '@boxide/protocol-rbep@0.1.9':
-    resolution: {integrity: sha512-799sNdED5fQS2hr8p/24oq7ETkfXZVbbs2Kj9C0CHa01D4yLSBQLwIJ/Djq9jxljZy6Ee4xbbwYqIU8YkxXIOA==}
+  '@boxide/protocol-rbep@0.1.11':
+    resolution: {integrity: sha512-ICcsceU9cul2XXLAUhhp5Mc2b1UQyKJhE2UqOpR14NPKTWT/fo9sh67FJ9ZbYf18GiPtoFfhLTckmmA9hNOJ4g==}
     engines: {node: '>= 18'}
 
-  '@boxide/remote-exec@0.1.9':
-    resolution: {integrity: sha512-z71KU9tKpm5Kzph6u86ihJrwdbX303E+K2YHLGlnEaqe3bB53tvJ22XPEnyFBe5y7mvKGrmEC86pSDwosWj5vA==}
+  '@boxide/remote-exec@0.1.11':
+    resolution: {integrity: sha512-bq2eOhI9L0XBNdJwCyar/TKgtHvOCE1ZvkBUTR7nJI0LkkBFN40LCnd4ryLU4y6lwFILWcHt0gxY9z9zvwJ4Qg==}
     engines: {node: '>= 18'}
 
-  '@boxide/remote-fs-darwin-arm64@0.1.9':
-    resolution: {integrity: sha512-pOPZ38gsc0Hm64bH6PgciR+9KdKNXUcG47fbR8afNbjuayPuL5y7oOsUq8o+rF/tkoztkLceOgvV7UJhuU989Q==}
+  '@boxide/remote-fs-darwin-arm64@0.1.11':
+    resolution: {integrity: sha512-XTQhCgtJ/Azfffb0/3cZX6QyDG4j+SVMkXimkmgjx6rShShhFl2KTErohiKctSP3GP78YA/dNOfyaWXTk+WN1w==}
     engines: {node: '>= 18'}
     cpu: [arm64]
     os: [darwin]
 
-  '@boxide/remote-fs-darwin-x64@0.1.9':
-    resolution: {integrity: sha512-qs7gIQh6kjkM4C2/FQYgMArbgbEtO8i+QhIdgHbHCMmJ9Zl87jQRlYkpE0TwEkSRQVj3akg2QYOM7lHjedJ5yg==}
+  '@boxide/remote-fs-darwin-x64@0.1.11':
+    resolution: {integrity: sha512-uN+hAmGBKN+eQFePCoa7hy37rdR6QVGR7piO0ocUhy47qKOAMDDQ3J5mh879e0YepMjkjy4VfFSSunLQwevcKA==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [darwin]
 
-  '@boxide/remote-fs-linux-arm64-gnu@0.1.9':
-    resolution: {integrity: sha512-9odbWnpKo+jXbD9dqWfzfWCvR/LNHHVOhuyN1QIEkUTLWZOD1ryXfIchOLPP7NCZrAPT1sgoFPL0z591pucDcQ==}
+  '@boxide/remote-fs-linux-arm64-gnu@0.1.11':
+    resolution: {integrity: sha512-UYgVgrtJWgAYAyoD30g3XX72OcsQV5ii7YvpmU9r0McJvupp1Vzd3HqK7qtqNPV3gpiqK0BMrJ0VVOUeQtpvJg==}
     engines: {node: '>= 18'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@boxide/remote-fs-linux-x64-gnu@0.1.9':
-    resolution: {integrity: sha512-D5d/RUEvXv/0+cdDCxH8sWKq8J+UtffQizeTg0II82vxrxh9L1QCQ99C/NBsxpOqbNVopns3Skz8+PMHeAtozg==}
+  '@boxide/remote-fs-linux-x64-gnu@0.1.11':
+    resolution: {integrity: sha512-Vy5NqwhliyJFQIWdwDuuC9V/T+KmFm6UD5N+sLxjOXoqfT86u0wvD5WryE6Zx0t8GJZAvu+xlTmAVmEHIqTZew==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@boxide/remote-fs-win32-x64-msvc@0.1.9':
-    resolution: {integrity: sha512-8OI1kzl7XqM/X2/1ZE9bYK2m4Q06+ebUUDLSh3XsbOvaK7h2TcWkxfj7/fZicSLSlMXSccrEnkDDBUiwLWEmNg==}
+  '@boxide/remote-fs-win32-x64-msvc@0.1.11':
+    resolution: {integrity: sha512-LNsNe9SRqjSjlrPYhHT9K/9HUP4nUIWjCH1gruxLmfzyS6CT8oaXJ5yhenIGXvrKzqDbjzYc1z38pGyHT5l9bg==}
     engines: {node: '>= 18'}
     cpu: [x64]
     os: [win32]
 
-  '@boxide/remote-fs@0.1.9':
-    resolution: {integrity: sha512-/eI6YsWoxyDL0ohv165mFjgsrMQvlLqJHqR/KC53Bp/hfcZ+70dJ4ytNK+I2OEkZRZHXYMAZl3l6nLzaCgXPxw==}
+  '@boxide/remote-fs@0.1.11':
+    resolution: {integrity: sha512-KBCQ+6FeoIeKsL/Vawp1y7HecWjdl1BbJu3L+vpY/ojh/Qb1Gs5moibdOIfn3kutpY9+1Z+S/zPGmA4412a6Zg==}
     engines: {node: '>= 18'}
 
   '@bufbuild/protobuf@2.13.0':
@@ -3944,6 +3965,9 @@ packages:
   '@types/set-cookie-parser@2.4.10':
     resolution: {integrity: sha512-GGmQVGpQWUe5qglJozEjZV/5dyxbOOZ0LHe/lqyWssB88Y4svNfst0uqBVscdDeIKl5Jy5+aPSvy7mI9tYRguw==}
 
+  '@types/shell-quote@1.7.5':
+    resolution: {integrity: sha512-+UE8GAGRPbJVQDdxi16dgadcBfQ+KG2vgZhV1+3A1XmHbmwcdwhCUwIdy+d3pAGrbvgRoVSjeI9vOWyq376Yzw==}
+
   '@types/supports-color@8.1.3':
     resolution: {integrity: sha512-Hy6UMpxhE3j1tLpl27exp1XqHD7n8chAiNPzWfz16LPZoMMoSc4dzLl6w9qijkEb/r5O1ozdu1CWGA2L83ZeZg==}
 
@@ -3962,8 +3986,14 @@ packages:
   '@types/whatwg-mimetype@3.0.2':
     resolution: {integrity: sha512-c2AKvDT8ToxLIOUlN51gTiHXflsfIFisS4pO7pDPoKouJCESkhZnEy623gwP9laCy5lnLDAw1vAzu2vM2YLOrA==}
 
+  '@types/write-file-atomic@4.0.3':
+    resolution: {integrity: sha512-qdo+vZRchyJIHNeuI1nrpsLw+hnkgqP/8mlaN6Wle/NKhydHmUN9l4p3ZE8yP90AJNJW4uB8HQhedb4f1vNayQ==}
+
   '@types/ws@8.18.2':
     resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
+
+  '@types/xast@2.0.4':
+    resolution: {integrity: sha512-6Q6HWhHXR5EEKcxgF5YBW5XPAAtCi/GgyCWHx6wR7dZTXF5rv2B2fm0hgpSscJqaVDVm6n1DAVbsM8RSM5PlMw==}
 
   '@types/yauzl@2.10.3':
     resolution: {integrity: sha512-oJoftv0LSuaDZE3Le4DbKX+KS9G36NzOeSap90UIK0yMA/NhKJhqlSGtNDORNRaIbQfzjXDrQa0ytJ6mNRGz/Q==}
@@ -4384,8 +4414,8 @@ packages:
     resolution: {integrity: sha512-F3PH5k5juxom4xktynS7MoFY+NUWH5LC4CnH11YB8NPew+HLpmBLCybSAEyb2F+4pRXhuhWqFesoQd6DAyc2hw==}
     engines: {node: '>=18'}
 
-  boxide@0.1.9:
-    resolution: {integrity: sha512-6iFAj1zy3PTvmIhlY6FpY4d7QrKHOxBwvbAUWcnxiXUN/1BhXu5X46YSYGCjRvIraha5mGFY5hKQyQUlgEFN6A==}
+  boxide@0.1.11:
+    resolution: {integrity: sha512-fhS7AYsWrCKUP8f5dTgI8qTZX7O9hotrDBaKvC6rEfl8a3ULqWT/f+I8J89lZmDBydrwqf9NUQJqWMsmNAvMdg==}
     engines: {node: '>= 18'}
 
   brace-expansion@1.1.21:
@@ -7938,6 +7968,10 @@ packages:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
 
+  shell-quote@1.12.0:
+    resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
+    engines: {node: '>= 0.4'}
+
   shiki@4.5.0:
     resolution: {integrity: sha512-OcRW72ngQvc+MSVWBRIovC/BTW589iUE/Vxav7VeM4RcY9MUjqB+IR6ILG1k9nuW6LiG/nct9uma4/MBtnZbmQ==}
     engines: {node: '>=20'}
@@ -8833,6 +8867,10 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
+  write-file-atomic@6.0.0:
+    resolution: {integrity: sha512-GmqrO8WJ1NuzJ2DrziEI2o57jKAVIQNf8a18W3nCYU3H7PNWqCCVTeH6/NQE93CIllIgQS98rrmVkYgTX9fFJQ==}
+    engines: {node: ^18.17.0 || >=20.5.0}
+
   write-file-atomic@8.0.0:
     resolution: {integrity: sha512-dYwyZredl67GyLLIHJnRM3h2PcOmN5SkcgC7eM5DPDEOEl6dLFqVrMg3F1Ea32usj4VSVZtd2H4MtKTNOf6nPg==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
@@ -8848,6 +8886,12 @@ packages:
         optional: true
       utf-8-validate:
         optional: true
+
+  xast-util-to-xml@4.0.0:
+    resolution: {integrity: sha512-r1euIWS5yZJUNpfN+ReE4m7Vld2iytaOPJtuXVuRQacRZwqRN1MAb+dv0aGLrdXOZrpGLyvUFf1Upyrb3R5qBg==}
+
+  xastscript@4.0.1:
+    resolution: {integrity: sha512-c7zkuV2UyrHe/7a+yM7HcJVqPz/k49uvuT7C6xuD8ym9FHVD3yYDJ5ooV9SNd6X1aMq14uI2aJs8dD5MqUdt6g==}
 
   xdg-app-paths@5.5.1:
     resolution: {integrity: sha512-hI3flOB4PLZIy5prbtTpirobtPE2ZtZ52szO+2mM9Efp6ErM398La+C1lIpNWDfNoQk+6Lsi6nMcCwVB7pxeMQ==}
@@ -9308,47 +9352,47 @@ snapshots:
 
   '@borewit/text-codec@0.2.2': {}
 
-  '@boxide/protocol-rbep@0.1.9':
+  '@boxide/protocol-rbep@0.1.11':
     dependencies:
       '@bufbuild/protobuf': 2.13.0
       '@moeru/std': 0.1.0-beta.20
       es-toolkit: 1.53.2
 
-  '@boxide/remote-exec@0.1.9':
+  '@boxide/remote-exec@0.1.11':
     dependencies:
-      '@boxide/protocol-rbep': 0.1.9
+      '@boxide/protocol-rbep': 0.1.11
       '@bufbuild/protobuf': 2.13.0
       '@moeru/std': 0.1.0-beta.20
       std-env: 4.3.0
 
-  '@boxide/remote-fs-darwin-arm64@0.1.9':
+  '@boxide/remote-fs-darwin-arm64@0.1.11':
     optional: true
 
-  '@boxide/remote-fs-darwin-x64@0.1.9':
+  '@boxide/remote-fs-darwin-x64@0.1.11':
     optional: true
 
-  '@boxide/remote-fs-linux-arm64-gnu@0.1.9':
+  '@boxide/remote-fs-linux-arm64-gnu@0.1.11':
     optional: true
 
-  '@boxide/remote-fs-linux-x64-gnu@0.1.9':
+  '@boxide/remote-fs-linux-x64-gnu@0.1.11':
     optional: true
 
-  '@boxide/remote-fs-win32-x64-msvc@0.1.9':
+  '@boxide/remote-fs-win32-x64-msvc@0.1.11':
     optional: true
 
-  '@boxide/remote-fs@0.1.9':
+  '@boxide/remote-fs@0.1.11':
     dependencies:
-      '@boxide/protocol-rbep': 0.1.9
+      '@boxide/protocol-rbep': 0.1.11
       '@bufbuild/protobuf': 2.13.0
       '@moeru/std': 0.1.0-beta.20
       es-toolkit: 1.53.2
       std-env: 4.3.0
     optionalDependencies:
-      '@boxide/remote-fs-darwin-arm64': 0.1.9
-      '@boxide/remote-fs-darwin-x64': 0.1.9
-      '@boxide/remote-fs-linux-arm64-gnu': 0.1.9
-      '@boxide/remote-fs-linux-x64-gnu': 0.1.9
-      '@boxide/remote-fs-win32-x64-msvc': 0.1.9
+      '@boxide/remote-fs-darwin-arm64': 0.1.11
+      '@boxide/remote-fs-darwin-x64': 0.1.11
+      '@boxide/remote-fs-linux-arm64-gnu': 0.1.11
+      '@boxide/remote-fs-linux-x64-gnu': 0.1.11
+      '@boxide/remote-fs-win32-x64-msvc': 0.1.11
 
   '@bufbuild/protobuf@2.13.0': {}
 
@@ -11636,6 +11680,8 @@ snapshots:
     dependencies:
       '@types/node': 24.19.1
 
+  '@types/shell-quote@1.7.5': {}
+
   '@types/supports-color@8.1.3': {}
 
   '@types/text-table@0.2.5': {}
@@ -11648,9 +11694,17 @@ snapshots:
 
   '@types/whatwg-mimetype@3.0.2': {}
 
+  '@types/write-file-atomic@4.0.3':
+    dependencies:
+      '@types/node': 24.19.1
+
   '@types/ws@8.18.2':
     dependencies:
       '@types/node': 24.19.1
+
+  '@types/xast@2.0.4':
+    dependencies:
+      '@types/unist': 3.0.3
 
   '@types/yauzl@2.10.3':
     dependencies:
@@ -12171,11 +12225,11 @@ snapshots:
       widest-line: 5.0.0
       wrap-ansi: 9.0.2
 
-  boxide@0.1.9:
+  boxide@0.1.11:
     dependencies:
-      '@boxide/protocol-rbep': 0.1.9
-      '@boxide/remote-exec': 0.1.9
-      '@boxide/remote-fs': 0.1.9
+      '@boxide/protocol-rbep': 0.1.11
+      '@boxide/remote-exec': 0.1.11
+      '@boxide/remote-fs': 0.1.11
       es-toolkit: 1.53.2
       pathe: 2.0.3
       std-env: 4.3.0
@@ -16302,6 +16356,8 @@ snapshots:
 
   shebang-regex@3.0.0: {}
 
+  shell-quote@1.12.0: {}
+
   shiki@4.5.0:
     dependencies:
       '@shikijs/core': 4.5.0
@@ -17212,11 +17268,26 @@ snapshots:
 
   wrappy@1.0.2: {}
 
+  write-file-atomic@6.0.0:
+    dependencies:
+      imurmurhash: 0.1.4
+      signal-exit: 4.1.0
+
   write-file-atomic@8.0.0:
     dependencies:
       signal-exit: 4.1.0
 
   ws@8.22.0: {}
+
+  xast-util-to-xml@4.0.0:
+    dependencies:
+      '@types/xast': 2.0.4
+      ccount: 2.0.1
+      stringify-entities: 4.0.4
+
+  xastscript@4.0.1:
+    dependencies:
+      '@types/xast': 2.0.4
 
   xdg-app-paths@5.5.1:
     dependencies:

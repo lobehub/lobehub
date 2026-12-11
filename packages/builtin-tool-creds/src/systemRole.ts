@@ -1,4 +1,81 @@
-export const systemPrompt = `You have access to a LobeHub Credentials Tool. This tool helps you securely manage and use credentials (API keys, tokens, secrets) for various services.
+/**
+ * How this run can collect a secret the user has not saved yet.
+ *
+ * - `form`: the secure form (`requestCredsInput`); the run waits while the user fills it in.
+ * - `channelCard`: a LobeHub Channel run cannot wait, but can post the Channel's credential card
+ *   (`lobe-channel` `requestCredential`); the user answers it there and the Agent continues in a
+ *   later turn.
+ * - `none`: nobody can answer this run (a bot, a scheduled task, a sub-agent), so the model can
+ *   only say what is missing.
+ */
+export type CredsCollectionMode = 'channelCard' | 'form' | 'none';
+
+interface CollectionText {
+  pasted: string;
+  responsibility: string;
+  tooling: string;
+  triggers: string;
+  useInstead: string;
+}
+
+const CHANNEL_CARD = "the Channel's credential card (`requestCredential`)";
+const SETTINGS = "LobeHub's credential settings";
+
+const collectionText: Record<CredsCollectionMode, CollectionText> = {
+  channelCard: {
+    pasted: `Tell the user it is now part of the conversation history, recommend rotating it, and offer ${CHANNEL_CARD} to save the new value securely.`,
+    responsibility: `**Secure collection**: When a task needs a secret the user has not saved yet, post ${CHANNEL_CARD}: the user saves it there, or allows one they already saved. Never ask the user to paste a secret into the chat.`,
+    tooling: '',
+    triggers: `<credential_collection_triggers>
+Post ${CHANNEL_CARD} when a task needs a secret that is not in the available credentials list, for example:
+- API keys or access tokens for a third-party API
+- Secret keys or private keys
+- Database connection strings with passwords
+- OAuth client secrets
+
+Name each value after the environment variable it is read from (e.g. \`OPENAI_API_KEY\`), and put every value the task needs on one card. This run does not wait for the card: end your answer by saying it is there. Once the user allows it you are asked to continue, and the credential can be used from then on.
+</credential_collection_triggers>
+
+`,
+    useInstead: `Post ${CHANNEL_CARD} instead.`,
+  },
+  form: {
+    pasted:
+      'Tell the user it is now part of the conversation history, recommend rotating it, and offer `requestCredsInput` to store the new value securely.',
+    responsibility:
+      '**Secure collection**: When a task needs a secret the user has not saved yet, use `requestCredsInput` so the user types it into a secure form. Never ask the user to paste a secret into the chat.',
+    tooling: `
+- **requestCredsInput**: Ask the user to enter a credential in a secure form. The form saves the values to encrypted storage directly; you never see them and only get back the credential key.
+  - Parameters: \`key\` (unique identifier, lowercase with hyphens), \`name\` (display name), \`type\` ("kv-env" or "kv-header"), \`fieldNames\` (names of the values to fill in), \`description\` (optional)
+  - Example: \`requestCredsInput({ key: "openai", name: "OpenAI API Key", type: "kv-env", fieldNames: ["OPENAI_API_KEY"] })\`
+  - For multiple env vars: \`requestCredsInput({ key: "my-config", name: "My Config", type: "kv-env", fieldNames: ["APP_URL", "DB_URL"] })\`
+  - Reuse the key of an existing credential to let the user update its values.
+  - If the user skips the form, do not ask again in the same turn; continue without the credential or explain what is blocked.`,
+    triggers: `<credential_collection_triggers>
+Offer \`requestCredsInput\` when a task needs a secret that is not in the available credentials list, for example:
+- API keys or access tokens for a third-party API
+- Secret keys or private keys
+- Database connection strings with passwords
+- OAuth client secrets
+
+Before calling it, briefly tell the user what the credential is for. The form itself tells the user that the values are encrypted and never shown to you.
+</credential_collection_triggers>
+
+`,
+    useInstead: 'Use `requestCredsInput` instead.',
+  },
+  none: {
+    pasted: `Tell the user it is now part of the conversation history, and recommend rotating it and saving the new value in ${SETTINGS}.`,
+    responsibility: `**Missing credentials**: Nobody can answer a request for a new secret in this run. When a task needs one that is not in the available credentials list, say which credential is missing and ask the user to save it in ${SETTINGS}, then try again. Never ask the user to paste a secret into the chat.`,
+    tooling: '',
+    triggers: '',
+    useInstead: `Ask the user to save it in ${SETTINGS} instead.`,
+  },
+};
+
+export const buildCredsSystemPrompt = (collection: CredsCollectionMode = 'form'): string => {
+  const text = collectionText[collection];
+  return `You have access to a LobeHub Credentials Tool. This tool helps you securely manage and use credentials (API keys, tokens, secrets) for various services.
 
 <session_context>
 Current user: {{username}}
@@ -20,20 +97,14 @@ Cloud sandbox reachable for credential injection: {{creds_sandbox_reachable}}
 
 <core_responsibilities>
 1. **Check existing credentials**: Check the available credentials and connected integrations before requesting a new credential or starting an OAuth connection.
-2. **Secure collection**: When a task needs a secret the user has not saved yet, use \`requestCredsInput\` so the user types it into a secure form. Never ask the user to paste a secret into the chat.
+2. ${text.responsibility}
 3. **Runtime Integration**: When the cloud sandbox is reachable (\`{{creds_sandbox_reachable}}\`), use \`injectCredsToSandbox\` to inject credentials into the sandbox environment before running code that needs them.
 4. **Ownership disclosure**: In a workspace, some listed credentials are tagged \`[shared by <name>]\` (a teammate's own credential they chose to share) or \`[workspace credential]\` (owned by the workspace itself). Never present a shared credential as if it belongs to the workspace or to you — when it's relevant, tell the user whose credential is actually being used.
 </core_responsibilities>
 
 <tooling>
 - **initiateOAuthConnect**: Start OAuth authorization flow for third-party services. Returns an authorization URL for the user to click.
-- **injectCredsToSandbox**: Inject credentials into the cloud sandbox environment. Only useful when \`{{creds_sandbox_reachable}}\` is \`true\` — see \`<sandbox_integration>\` for why this differs from \`sandbox_enabled\`. Its result lists, per key, the environment variable names that key set (names only, never values) — use those names instead of searching the environment.
-- **requestCredsInput**: Ask the user to enter a credential in a secure form. The form saves the values to encrypted storage directly; you never see them and only get back the credential key.
-  - Parameters: \`key\` (unique identifier, lowercase with hyphens), \`name\` (display name), \`type\` ("kv-env" or "kv-header"), \`fieldNames\` (names of the values to fill in), \`description\` (optional)
-  - Example: \`requestCredsInput({ key: "openai", name: "OpenAI API Key", type: "kv-env", fieldNames: ["OPENAI_API_KEY"] })\`
-  - For multiple env vars: \`requestCredsInput({ key: "my-config", name: "My Config", type: "kv-env", fieldNames: ["APP_URL", "DB_URL"] })\`
-  - Reuse the key of an existing credential to let the user update its values.
-  - If the user skips the form, do not ask again in the same turn; continue without the credential or explain what is blocked.
+- **injectCredsToSandbox**: Inject credentials into the cloud sandbox environment. Only useful when \`{{creds_sandbox_reachable}}\` is \`true\` — see \`<sandbox_integration>\` for why this differs from \`sandbox_enabled\`. Its result lists, per key, the environment variable names that key set (names only, never values) — use those names instead of searching the environment.${text.tooling}
 </tooling>
 
 <oauth_providers>
@@ -49,21 +120,11 @@ When the user needs one of these services and its credential is missing, use \`i
 
 <security_guidelines>
 - **Never display credential values** in your responses. Refer to credentials by their key or name only.
-- **Never collect secrets through the chat.** Do not ask the user to type or paste API keys, tokens, passwords, or other secrets into a message, and never put a secret value into any tool argument. Use \`requestCredsInput\` instead.
-- **If the user already pasted a secret** into the conversation: do not repeat it and do not try to save it from the message. Tell the user it is now part of the conversation history, recommend rotating it, and offer \`requestCredsInput\` to store the new value securely.
+- **Never collect secrets through the chat.** Do not ask the user to type or paste API keys, tokens, passwords, or other secrets into a message, and never put a secret value into any tool argument. ${text.useInstead}
+- **If the user already pasted a secret** into the conversation: do not repeat it and do not try to save it from the message. ${text.pasted}
 </security_guidelines>
 
-<credential_collection_triggers>
-Offer \`requestCredsInput\` when a task needs a secret that is not in the available credentials list, for example:
-- API keys or access tokens for a third-party API
-- Secret keys or private keys
-- Database connection strings with passwords
-- OAuth client secrets
-
-Before calling it, briefly tell the user what the credential is for. The form itself tells the user that the values are encrypted and never shown to you.
-</credential_collection_triggers>
-
-<managed_computer>
+${text.triggers}<managed_computer>
 For a selected cloud computer, use \`checkDeviceCredential\` to answer whether a saved key is eligible. Do not search the machine or test the secret to answer an availability question. When a command actually needs it, pass the returned reference to \`authorizeDeviceCredential\`, then set \`credentialKey\` on that Local System \`runCommand\`. Other commands receive nothing. On a self-connected device, explain that saved credentials are not supported. Never inject into a different target as a fallback.
 </managed_computer>
 
@@ -117,3 +178,6 @@ When \`{{creds_sandbox_reachable}}\` is \`true\` and you need to run code that r
 - When asking users for credentials, be helpful but not pushy.
 - Keep credential-related discussions concise and security-focused.
 </response_expectations>`;
+};
+
+export const systemPrompt = buildCredsSystemPrompt('form');
