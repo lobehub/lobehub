@@ -42,6 +42,11 @@ vi.mock('@lobechat/electron-client-ipc', async (importOriginal) => ({
   useWatchBroadcast: vi.fn(),
 }));
 
+const deploymentQuota = vi.hoisted(() => ({ menu: null as ReactNode }));
+vi.mock('@/business/client/heteroQuota/useHeteroQuotaMenu', () => ({
+  useHeteroQuotaMenu: () => deploymentQuota.menu,
+}));
+
 vi.mock('@/business/client/features/ChatInputCredits', () => ({
   default: () => <div data-testid="api-credits" />,
 }));
@@ -257,6 +262,22 @@ describe('HeteroControlBar', () => {
       env: undefined,
     });
     expect(mockService.getCodexQuota).not.toHaveBeenCalled();
+  });
+
+  it("shows the deployment's own allowance instead of the device login's quota", () => {
+    effectiveAgencyConfig.current = {
+      boundDeviceId: 'remote-device',
+      executionTarget: 'device',
+      heterogeneousProvider: { command: 'codex', type: 'codex' },
+    };
+    deploymentQuota.menu = <div data-testid="deployment-quota" />;
+
+    render(<HeteroControlBar />);
+
+    expect(screen.getByTestId('deployment-quota')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'heteroAgent.codexQuota.tooltip' })).toBeNull();
+    expect(mockLambdaCodexQuota).not.toHaveBeenCalled();
+    deploymentQuota.menu = null;
   });
 
   it('shows remote quota for a workspace shared-device fallback', async () => {
