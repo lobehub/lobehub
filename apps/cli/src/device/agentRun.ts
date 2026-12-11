@@ -137,8 +137,7 @@ export function spawnHeteroAgentRun(
         logger?.error?.(`hetero exec rejected (op=${params.operationId}): ${credential.reason}`);
         return { reason: credential.reason, status: 'rejected' as const };
       }
-      const source =
-        params.runCredential && params.agentType === 'claude-code' ? 'run' : 'installed';
+      const source = params.runCredential?.provider === params.agentType ? 'run' : 'installed';
       logger?.info?.(
         `hetero exec uses the ${source} ${params.agentType} credential (op=${params.operationId})`,
       );
