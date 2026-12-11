@@ -491,6 +491,7 @@ ignores = [
   "**/__tests__/**",
   "**/__mocks__/**",
   "apps/server/src/routers/lambda/_helpers/conversationResourceGuard.ts",
+  "apps/server/src/routers/lambda/_helpers/messageReadGuard.ts",
 ]
 [config.group.plugins]
 lobehub = "./packages/alint/rules"
