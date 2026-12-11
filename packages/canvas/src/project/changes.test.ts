@@ -52,6 +52,32 @@ describe('applyCanvasChanges', () => {
     ).toMatchObject({ ok: false });
   });
 
+  // Regression: with empty oldText, countOccurrences never terminated because
+  // `indexOf('', n)` returns text.length instead of -1 at the end of the file.
+  it('rejects an edit with an empty oldText instead of hanging', () => {
+    for (const content of ['', '<h1>Old title</h1>']) {
+      const files = new Map([['index.html', { content, path: 'index.html' }]]);
+      expect(
+        applyCanvasChanges(files, {
+          edits: [{ newText: 'replacement', oldText: '', path: 'index.html' }],
+        }),
+      ).toEqual({
+        error:
+          'edits[0] has an empty "oldText" (it would match every position); use "writes" to replace the whole file.',
+        ok: false,
+      });
+    }
+  });
+
+  it('lets an empty newText delete the matched text', () => {
+    const result = applyCanvasChanges(base, {
+      edits: [{ newText: '', oldText: 'Old title', path: 'index.html' }],
+    });
+
+    expect(result.ok).toBe(true);
+    expect(textOf(result, 'index.html')).toBe('<h1></h1><p>body</p>');
+  });
+
   it('rejects edits of binary files', () => {
     const binary = new Map([['a.png', { content: new Uint8Array([1]), path: 'a.png' }]]);
     expect(
@@ -67,7 +93,8 @@ describe('applyCanvasChanges', () => {
     });
 
     expect(result).toEqual({
-      error: 'edits[0] is missing "path": every edit must name the file it targets, e.g. "index.html".',
+      error:
+        'edits[0] is missing "path": every edit must name the file it targets, e.g. "index.html".',
       ok: false,
     });
   });
@@ -94,7 +121,8 @@ describe('applyCanvasChanges', () => {
 
   it('names the missing field when a write has no path', () => {
     expect(applyCanvasChanges(base, { writes: [{ content: 'body{}' } as any] })).toEqual({
-      error: 'writes[0] is missing "path": every write must name the file it targets, e.g. "index.html".',
+      error:
+        'writes[0] is missing "path": every write must name the file it targets, e.g. "index.html".',
       ok: false,
     });
   });
@@ -163,8 +191,6 @@ describe('collectCanvasFileRefs', () => {
   });
 
   it('skips a fileRef write without a path instead of crashing', () => {
-    expect(
-      collectCanvasFileRefs({ writes: [{ fileRef: 'msg_abc.image_1' } as any] }),
-    ).toEqual([]);
+    expect(collectCanvasFileRefs({ writes: [{ fileRef: 'msg_abc.image_1' } as any] })).toEqual([]);
   });
 });
