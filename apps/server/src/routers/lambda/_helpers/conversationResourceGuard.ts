@@ -14,7 +14,7 @@ import { resolveWorkspaceGrantedPermissions } from '@/server/services/workspaceP
 
 import { getWorkspaceAgentParentGroupIds } from './workspaceAgentGuard';
 
-interface ConversationGuardCtx {
+export interface ConversationGuardCtx {
   db: LobeChatDatabase;
   grantedPermissions?: readonly string[];
   userId: string;
@@ -479,6 +479,23 @@ export interface ConversationVisibilityRef extends ConversationTarget {
   /** Fallback owner when the row carries no direct `agentId` / `groupId`. */
   topicId?: string | null;
 }
+
+/**
+ * The {@link createConversationViewFilter} ref of a topic row the caller
+ * already loaded. The row travels with the ref, so its own visibility is
+ * decided without re-reading it, and its agent / group is resolved once per
+ * conversation for the whole page.
+ *
+ * Only a legacy topic linked through nothing but its `sessionId` is keyed by
+ * its id: the filter resolves the session through that topic. A topic with no
+ * agent, group or session backs no resource, so only its own visibility decides.
+ */
+export const topicViewRef = (topic: TopicAccessRow): ConversationVisibilityRef => {
+  if (topic.agentId || topic.groupId) {
+    return { agentId: topic.agentId, groupId: topic.groupId, topic };
+  }
+  return topic.sessionId ? { topic, topicId: topic.id } : { topic };
+};
 
 const conversationVisibilityKey = (ref: ConversationVisibilityRef): string =>
   ref.agentId || ref.groupId
