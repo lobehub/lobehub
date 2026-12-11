@@ -5,6 +5,7 @@ import {
   type AgentPluginMode,
   type AgentRankItem,
   type LobeAgentConfig,
+  type SharedExecutionTarget,
 } from '@lobechat/types';
 import { type PartialDeep } from 'type-fest';
 
@@ -300,6 +301,22 @@ class AgentService {
         replaceWorkingDirDeviceIds,
         value: config,
       },
+      { context: { showNotification: false }, signal },
+    );
+  };
+
+  /**
+   * Set a public Workspace Agent's one shared execution target (applies to
+   * every member). Narrower than {@link updateAgentConfig}: members may call it
+   * under the `member` selection policy without edit access to the agent.
+   */
+  updateAgentExecutionTarget = async (
+    agentId: string,
+    target: { boundDeviceId?: string; executionTarget: SharedExecutionTarget },
+    signal?: AbortSignal,
+  ) => {
+    return lambdaClient.agent.updateAgentExecutionTarget.mutate(
+      { agentId, ...target },
       { context: { showNotification: false }, signal },
     );
   };

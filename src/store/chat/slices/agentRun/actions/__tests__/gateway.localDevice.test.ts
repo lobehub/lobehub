@@ -339,7 +339,28 @@ describe('GatewayActionImpl · local device activation (本机)', () => {
       );
     });
 
-    it('uses a workspace member local override instead of the shared remote device', async () => {
+    it("uses a private workspace agent owner's local override instead of the shared remote device", async () => {
+      mockEnv.isDesktop = true;
+      mockGateway.getDeviceInfo.mockResolvedValue({ deviceId: 'device-local-member' });
+      mockAgentStore.state.agentMap['agent-1'] = {
+        agencyConfig: { boundDeviceId: 'workspace-device', executionTarget: 'device' },
+        userId: 'workspace-owner',
+        visibility: 'private',
+        workspaceId: 'workspace-1',
+      };
+      mockUserState.workspaceUserPreference.agentDeviceOverrides['agent-1'] = {
+        boundDeviceId: 'device-local-member',
+        executionTarget: 'local',
+      };
+
+      await send();
+
+      expect(aiAgentService.execAgentTask).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: 'device-local-member' }),
+      );
+    });
+
+    it("ignores a public workspace member's local override: the shared device applies", async () => {
       mockEnv.isDesktop = true;
       mockGateway.getDeviceInfo.mockResolvedValue({ deviceId: 'device-local-member' });
       mockAgentStore.state.agentMap['agent-1'] = {
@@ -355,9 +376,8 @@ describe('GatewayActionImpl · local device activation (本机)', () => {
 
       await send();
 
-      expect(aiAgentService.execAgentTask).toHaveBeenCalledWith(
-        expect.objectContaining({ deviceId: 'device-local-member' }),
-      );
+      const request = vi.mocked(aiAgentService.execAgentTask).mock.calls.at(-1)?.[0];
+      expect(request?.deviceId).not.toBe('device-local-member');
     });
 
     it('does not preset this desktop for a workspace member remote override', async () => {

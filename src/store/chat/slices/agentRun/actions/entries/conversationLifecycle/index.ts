@@ -12,6 +12,7 @@ import type {
   SendMessageServerResponse,
 } from '@lobechat/types';
 import {
+  applicableAgentDeviceOverride,
   applyTopicModelToHeterogeneousProvider,
   resolveAgentAgencyConfig,
   toComposerUserMessage,
@@ -407,12 +408,13 @@ export class ConversationLifecycleActionImpl {
     });
     const usesWorkspaceMemberSelection =
       !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-    // Every workspace caller's override matters — a manager's / private owner's
-    // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-    // never reference a personal device); `resolveAgentAgencyConfig` decides
-    // how it applies per role.
+    // Only a private workspace agent's owner has a personal device pick; a
+    // public workspace agent's target is the one shared row.
     const deviceOverride = agent?.workspaceId
-      ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+      ? applicableAgentDeviceOverride(
+          getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
+          agent,
+        )
       : undefined;
     // Runtime selection uses the switcher's per-user device override (a private
     // workspace-local pick is safe to run in-process on this member's desktop);

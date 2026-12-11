@@ -113,6 +113,12 @@ const styles = stylex.create({
     color: { 'default': cssVar.colorTextQuaternary, ':hover': cssVar.colorTextSecondary },
     transition: 'color 0.2s',
   },
+  sharedNotice: {
+    paddingBlockEnd: '4px',
+    paddingInline: '8px',
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+  },
   empty: {
     paddingBlock: densityTokens['--lobe-density-space-sm'],
     paddingInline: '8px',
@@ -479,20 +485,28 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   const privateDevices = isWorkspaceAgent
     ? privateWorkspace.filter((d) => !isManagedCloudDevice(d))
     : [];
-  // A manager's pick on a published fixed Agent writes the shared contract,
-  // which the server only accepts with a public device
-  // (`FixedAgentRequiresPublicWorkspaceDevice`): say so on the rows rather
+  // A published Workspace Agent has one execution target for everyone, and
+  // any pick here writes it — so a private device (and this computer's plain
+  // `local`) cannot be chosen: every member's requests would go to one
+  // person's machine, and the server rejects it. Say so on the rows rather
   // than after a failed save. A private Agent's owner may pick any of them —
   // its policy is dormant until publication.
-  const privateDeviceBlockedReason =
-    getPrivateDeviceBlock({
-      canManageAgent,
-      isWorkspaceAgent,
-      selectionPolicy: sharedSelectionPolicy,
-      visibility: agentVisibility,
-    }) === 'fixed'
-      ? t('setting:settingAgent.devicePolicy.privateDeviceFixed')
-      : undefined;
+  const sharesExecutionTarget = isWorkspaceAgent && agentVisibility !== 'private';
+  const privateDeviceBlock = getPrivateDeviceBlock({
+    isWorkspaceAgent,
+    selectionPolicy: sharedSelectionPolicy,
+    visibility: agentVisibility,
+  });
+  const privateDeviceBlockedReason = privateDeviceBlock
+    ? t(
+        privateDeviceBlock === 'fixed'
+          ? 'setting:settingAgent.devicePolicy.privateDeviceFixed'
+          : 'setting:settingAgent.devicePolicy.privateDevicePublicAgent',
+      )
+    : undefined;
+  const sharedLocalUnavailable = sharesExecutionTarget
+    ? t('heteroAgent.executionTarget.sharedLocalUnavailable')
+    : undefined;
   const workspaceDevices = isWorkspaceAgent ? workspace : [];
   const workspaceCloudDevices = isWorkspaceAgent
     ? [...privateWorkspace, ...workspace].filter(isManagedCloudDevice)
@@ -699,18 +713,25 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           </a>
         )}
       </div>
+      {sharesExecutionTarget ? (
+        <div {...stylex.props(styles.sharedNotice)}>
+          {t('heteroAgent.executionTarget.sharedNotice')}
+        </div>
+      ) : null}
       {/* This computer, alone at the top: on desktop the default is to run
           right here, so it is not one more machine in a remote list. `local`
-          pins this desktop's personal `deviceId`; a workspace-agent `local`
-          pick lands in `users.preference.agentDeviceOverrides` — my per-user
-          override — so it never binds the workspace-shared `agencyConfig` or
-          coerces any other member's dispatch. Once this machine has its own
+          pins this desktop's personal `deviceId`, so it is only a choice for
+          personal and private agents: a published Workspace Agent's target is
+          shared by every member, and this computer cannot be shared (publish it
+          to the workspace instead). Once this machine has its own
           workspace row, that row stands in for it (through the gateway) and the
           plain row stays only while it is still the active pick. */}
       {showLocalRow ? (
         <OptionRow
           compact
           active={isActive('local')}
+          desc={sharedLocalUnavailable}
+          disabled={!!sharedLocalUnavailable}
           icon={<ExecutionTargetIcon target={'local'} />}
           label={t('heteroAgent.executionTarget.local')}
           tags={tagsFor(isActive('local'))}
@@ -720,7 +741,15 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       {/* Next to the plain row (a bound personal row, or a workspace row while
           `local` is still the pick) it keeps its machine name, so two rows
           never both read "This computer". */}
-      {thisComputerDevices.map((d) => renderDeviceRow(d, { thisComputer: !showLocalRow }))}
+      {thisComputerDevices.map((d) =>
+        renderDeviceRow(d, {
+          blockedReason:
+            d.scope === 'workspace' && d.visibility === 'private'
+              ? privateDeviceBlockedReason
+              : undefined,
+          thisComputer: !showLocalRow,
+        }),
+      )}
       {/* The first level is one plain list with no section labels: the choices
           that run nowhere in particular (no device, auto), the sandboxes, then
           a row per device group whose choices open beside it. A
@@ -787,12 +816,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         <OptionRow
           compact
           active={isLocalSandboxActive}
-          disabled={!canUseLocalSandbox}
+          disabled={!canUseLocalSandbox || !!sharedLocalUnavailable}
           icon={<Icon icon={ShieldCheckIcon} size={ICON_SIZE.xs} />}
           label={t('heteroAgent.executionTarget.localSandbox')}
           tags={tagsFor(isLocalSandboxActive)}
           desc={
-            canUseLocalSandbox
+            sharedLocalUnavailable ??
+            (canUseLocalSandbox
               ? t(
                   localSandboxNetwork
                     ? 'heteroAgent.executionTarget.localSandboxDescNetwork'
@@ -803,10 +833,10 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
                 (sandboxCapability?.instructions ??
                 t('heteroAgent.executionTarget.localSandboxUnavailable', {
                   reason: sandboxCapability?.reason ?? '',
-                }))
+                })))
           }
           extra={
-            canUseLocalSandbox ? (
+            sharedLocalUnavailable ? undefined : canUseLocalSandbox ? (
               <>
                 <InstantSwitch
                   enabled={localSandboxNetwork}

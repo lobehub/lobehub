@@ -4,6 +4,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { type AgentConfigSnapshot, resolveAgentConfig } from '@lobechat/mecha';
 import type { AgentModelOverride, LobeAgentAgencyConfig, MessageMapScope } from '@lobechat/types';
 import {
+  applicableAgentDeviceOverride,
   applyTopicModelToHeterogeneousProvider,
   getAutoPluginIds,
   getBuiltinOverrides,
@@ -391,7 +392,12 @@ export const resolveRunAgentConfig = async (
     conversationAgentId,
     disabledPluginIds,
     isPublicWorkspaceAgent,
-    memberDeviceOverride: overrides.device,
+    // Only a private workspace agent's owner still routes by a personal pick;
+    // a public Workspace Agent has one shared target for everyone.
+    memberDeviceOverride: applicableAgentDeviceOverride(overrides.device, {
+      visibility: row.visibility,
+      workspaceId: agentWorkspaceId,
+    }),
     persistAgentId,
     resolvedAgentId,
   };

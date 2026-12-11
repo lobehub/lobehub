@@ -42,6 +42,28 @@ vi.mock('@/server/services/agent/resolveReference', async (importOriginal) => ({
 }));
 
 vi.mock('@/server/services/resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
+
+const { assertCanUseConversationTargetsMock, findWorkspaceDeviceByIdMock, resolveCanManageMock } =
+  vi.hoisted(() => ({
+    assertCanUseConversationTargetsMock: vi.fn(),
+    findWorkspaceDeviceByIdMock: vi.fn(),
+    resolveCanManageMock: vi.fn(),
+  }));
+vi.mock('../_helpers/conversationResourceGuard', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  assertCanUseConversationTargets: assertCanUseConversationTargetsMock,
+}));
+vi.mock('@/server/services/aiAgent/pipeline/resolveRunAgentConfig', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveCanManage: resolveCanManageMock,
+}));
+vi.mock('@/database/models/device', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  DeviceModel: class {
+    findWorkspaceDeviceById = findWorkspaceDeviceByIdMock;
+  },
+}));
+
 vi.mock('../_helpers/workspaceAgentGuard', () => ({
   getWorkspaceAgentParentGroupIds: vi.fn().mockResolvedValue([]),
 }));
@@ -882,6 +904,134 @@ describe('agentRouter', () => {
         'view',
         userId,
       );
+    });
+  });
+
+  describe('updateAgentExecutionTarget', () => {
+    const sharedAgent = (agencyConfig: Record<string, unknown> = {}) => ({
+      agencyConfig,
+      userId: 'creator-1',
+      visibility: 'public' as const,
+      workspaceId: 'ws-1',
+    });
+    const wsCtx = () => ({ ...mockCtx, workspaceId: 'ws-1' });
+
+    beforeEach(() => {
+      assertCanUseConversationTargetsMock.mockResolvedValue([]);
+      findWorkspaceDeviceByIdMock.mockResolvedValue({
+        deviceId: 'ws-device',
+        visibility: 'public',
+      });
+      resolveCanManageMock.mockResolvedValue(false);
+      agentModelMock.getAgentToolPolicy = vi.fn().mockResolvedValue(sharedAgent());
+      agentServiceMock.updateAgentConfig = vi.fn().mockResolvedValue({ success: true });
+    });
+
+    it("writes a member's pick to the shared config without edit access", async () => {
+      await agentRouter.createCaller(wsCtx()).updateAgentExecutionTarget({
+        agentId: 'agent-1',
+        boundDeviceId: 'ws-device',
+        executionTarget: 'device',
+      });
+
+      expect(assertCanUseConversationTargetsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ userId, workspaceId: 'ws-1' }),
+        [{ agentId: 'agent-1' }],
+      );
+      expect(assertCanEditResource).not.toHaveBeenCalled();
+      expect(agentServiceMock.updateAgentConfig).toHaveBeenCalledWith('agent-1', {
+        agencyConfig: { boundDeviceId: 'ws-device', executionTarget: 'device' },
+      });
+    });
+
+    it('drops a stale bound device when switching to a non-device target', async () => {
+      await agentRouter.createCaller(wsCtx()).updateAgentExecutionTarget({
+        agentId: 'agent-1',
+        boundDeviceId: 'ws-device',
+        executionTarget: 'sandbox',
+      });
+
+      expect(agentServiceMock.updateAgentConfig).toHaveBeenCalledWith('agent-1', {
+        agencyConfig: { executionTarget: 'sandbox' },
+      });
+    });
+
+    it("rejects 'local': this computer cannot be every member's target", async () => {
+      await expect(
+        agentRouter
+          .createCaller(wsCtx())
+          .updateAgentExecutionTarget({ agentId: 'agent-1', executionTarget: 'local' as never }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+      expect(agentServiceMock.updateAgentConfig).not.toHaveBeenCalled();
+    });
+
+    it('rejects a private or foreign device', async () => {
+      findWorkspaceDeviceByIdMock.mockResolvedValue({
+        deviceId: 'my-laptop',
+        visibility: 'private',
+      });
+
+      await expect(
+        agentRouter.createCaller(wsCtx()).updateAgentExecutionTarget({
+          agentId: 'agent-1',
+          boundDeviceId: 'my-laptop',
+          executionTarget: 'device',
+        }),
+      ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+      findWorkspaceDeviceByIdMock.mockResolvedValue(undefined);
+      await expect(
+        agentRouter.createCaller(wsCtx()).updateAgentExecutionTarget({
+          agentId: 'agent-1',
+          boundDeviceId: 'elsewhere',
+          executionTarget: 'device',
+        }),
+      ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+      expect(agentServiceMock.updateAgentConfig).not.toHaveBeenCalled();
+    });
+
+    it('locks a fixed agent to its author or a Workspace admin', async () => {
+      agentModelMock.getAgentToolPolicy.mockResolvedValue(
+        sharedAgent({ executionTargetSelectionPolicy: 'fixed' }),
+      );
+
+      await expect(
+        agentRouter
+          .createCaller(wsCtx())
+          .updateAgentExecutionTarget({ agentId: 'agent-1', executionTarget: 'sandbox' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      resolveCanManageMock.mockResolvedValue(true);
+      await agentRouter
+        .createCaller(wsCtx())
+        .updateAgentExecutionTarget({ agentId: 'agent-1', executionTarget: 'sandbox' });
+      expect(agentServiceMock.updateAgentConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses an agent without a shared target (private or personal)', async () => {
+      agentModelMock.getAgentToolPolicy.mockResolvedValue({
+        ...sharedAgent(),
+        visibility: 'private',
+      });
+
+      await expect(
+        agentRouter
+          .createCaller(wsCtx())
+          .updateAgentExecutionTarget({ agentId: 'agent-1', executionTarget: 'sandbox' }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    });
+
+    it('refuses a caller who cannot use the agent', async () => {
+      assertCanUseConversationTargetsMock.mockRejectedValue(
+        new TRPCError({ code: 'FORBIDDEN', message: 'no access' }),
+      );
+
+      await expect(
+        agentRouter
+          .createCaller(wsCtx())
+          .updateAgentExecutionTarget({ agentId: 'agent-1', executionTarget: 'sandbox' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(agentServiceMock.updateAgentConfig).not.toHaveBeenCalled();
     });
   });
 

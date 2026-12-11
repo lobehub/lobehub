@@ -874,7 +874,7 @@ describe('ConversationControl actions', () => {
     });
 
     describe('server-mode branch', () => {
-      it("uses a workspace member's effective device override to choose the resume transport", async () => {
+      it("uses a private workspace agent owner's device override to choose the resume transport", async () => {
         const { result } = renderHook(() => useChatStore());
         const agentId = 'workspace-agent';
         const topicId = 'workspace-topic';
@@ -899,7 +899,7 @@ describe('ConversationControl actions', () => {
           () => () =>
             ({
               userId: 'workspace-owner',
-              visibility: 'public',
+              visibility: 'private',
               workspaceId: 'workspace-1',
             }) as any,
         );
