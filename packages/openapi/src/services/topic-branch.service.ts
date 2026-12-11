@@ -147,7 +147,7 @@ export class TopicBranchService extends BaseService {
         topicId,
         title,
       );
-      return this.topics().getTopicById(topic.id);
+      return this.topics().getWrittenTopic(topic.id);
     } catch (error) {
       this.fail(error, 'Clone topic');
     }
@@ -162,7 +162,7 @@ export class TopicBranchService extends BaseService {
         title,
         { upToMessageId: messageId },
       );
-      return this.topics().getTopicById(topic.id);
+      return this.topics().getWrittenTopic(topic.id);
     } catch (error) {
       this.fail(error, 'Fork topic');
     }
@@ -180,7 +180,7 @@ export class TopicBranchService extends BaseService {
 
       return {
         messageId: branch.messageId,
-        topic: await this.topics().getTopicById(branch.topic.id),
+        topic: await this.topics().getWrittenTopic(branch.topic.id),
       };
     } catch (error) {
       this.fail(error, 'Branch topic');
@@ -191,8 +191,8 @@ export class TopicBranchService extends BaseService {
 
   async transcript(topicId: string, query: TopicTranscriptQuery): Promise<TopicTranscript> {
     try {
-      await this.findTopic(topicId, 'TOPIC_READ');
-      await assertCanViewTopicTargets(this.guardCtx, [topicId]);
+      const found = await this.findTopic(topicId, 'TOPIC_READ');
+      await assertCanViewTopicTargets(this.guardCtx, [found]);
 
       // A transcript page may exceed the shared list maximum, so the window is resolved here.
       const limit = Math.min(query.limit ?? DEFAULT_TRANSCRIPT_LIMIT, MAX_TRANSCRIPT_LIMIT);
@@ -250,7 +250,7 @@ export class TopicBranchService extends BaseService {
   async export(topicId: string): Promise<ExportedTopicPayload> {
     try {
       const topic = await this.findTopic(topicId, 'TOPIC_READ');
-      await assertCanViewTopicTargets(this.guardCtx, [topicId]);
+      await assertCanViewTopicTargets(this.guardCtx, [topic]);
 
       const rows = await this.db
         .select({
@@ -362,7 +362,7 @@ export class TopicBranchService extends BaseService {
 
       return {
         messageCount: result.messageCount,
-        topic: await this.topics().getTopicById(result.topicId),
+        topic: await this.topics().getWrittenTopic(result.topicId),
       };
     } catch (error) {
       this.fail(error, 'Import topic');
