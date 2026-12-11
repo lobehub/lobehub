@@ -1,7 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import os from 'node:os';
 
-import type { ExecSessionOpenMessage } from '@lobechat/device-gateway-client';
+import {
+  createWebSocketProxyAgent,
+  type ExecSessionOpenMessage,
+} from '@lobechat/device-gateway-client';
 import {
   ClientSession,
   createRootResolver,
@@ -10,8 +13,9 @@ import {
   SessionClosed,
   signalToExitCode,
   StatusCode,
-} from 'boxide-js';
+} from 'boxide';
 import WebSocket from 'ws';
+import { z } from 'zod';
 
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
@@ -68,12 +72,30 @@ const attachWebSocketSession = (
   });
 };
 
+const normalizeRelayWebSocketUrl = (relayUrl: string): string => {
+  const parsed = new URL(relayUrl);
+  if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
+  else if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
+  return parsed.toString();
+};
+
+export const buildExecRelayWebSocketOptions = (
+  url: string,
+  bearerToken: string,
+  timeoutMs: number,
+  env: Record<string, string | undefined> = process.env,
+): WebSocket.ClientOptions => {
+  const agent = createWebSocketProxyAgent(url, env);
+  return {
+    ...(agent ? { agent } : {}),
+    handshakeTimeout: timeoutMs,
+    headers: { Authorization: `Bearer ${bearerToken}` },
+  };
+};
+
 const openWebSocket = (url: string, bearerToken: string, timeoutMs: number): Promise<WebSocket> =>
   new Promise((resolve, reject) => {
-    const ws = new WebSocket(url, {
-      handshakeTimeout: timeoutMs,
-      headers: { Authorization: `Bearer ${bearerToken}` },
-    });
+    const ws = new WebSocket(url, buildExecRelayWebSocketOptions(url, bearerToken, timeoutMs));
     ws.binaryType = 'nodebuffer';
 
     let settled = false;
@@ -232,10 +254,10 @@ export function handleExecSessionOpen(
     implementation: { name: '@lobehub/cli', version: cliVersion },
   });
 
-  const ws = new WebSocket(url, {
-    handshakeTimeout: RELAY_CONNECT_TIMEOUT_MS,
-    headers: { Authorization: `Bearer ${msg.deviceToken}` },
-  });
+  const ws = new WebSocket(
+    url,
+    buildExecRelayWebSocketOptions(url, msg.deviceToken, RELAY_CONNECT_TIMEOUT_MS),
+  );
   ws.binaryType = 'nodebuffer';
 
   let session: ReturnType<ExecutorServer['session']> | undefined;
@@ -254,6 +276,24 @@ export function handleExecSessionOpen(
   return new Promise<void>((resolve) => {
     ws.once('close', () => resolve());
   });
+}
+
+export interface DirectExecRelayOptions {
+  clientToken: string;
+  relayUrl: string;
+  sessionToken: string;
+}
+
+/**
+ * Opens a client-side binary WebSocket directly to a pre-issued `ExecRelayDO`
+ * URL (`wss://` or `https://`), bypassing `POST /api/exec/open` and user JWT auth.
+ */
+export async function openDirectExecRelayConnection(
+  options: DirectExecRelayOptions,
+): Promise<{ sessionToken: string; ws: WebSocket }> {
+  const wsUrl = normalizeRelayWebSocketUrl(options.relayUrl);
+  const ws = await openWebSocket(wsUrl, options.clientToken, RELAY_CONNECT_TIMEOUT_MS);
+  return { sessionToken: options.sessionToken, ws };
 }
 
 export interface OpenExecRelayOptions {
@@ -292,11 +332,13 @@ export async function openExecRelayConnection(
     );
   }
 
-  const { clientToken, relayPath, sessionToken } = (await openRes.json()) as {
-    clientToken: string;
-    relayPath: string;
-    sessionToken: string;
-  };
+  const { clientToken, relayPath, sessionToken } = z
+    .object({
+      clientToken: z.string().min(1),
+      relayPath: z.string().min(1),
+      sessionToken: z.string().min(1),
+    })
+    .parse(await openRes.json());
 
   const wsUrl = toWebSocketRelayUrl(options.gatewayUrl, relayPath, 'client');
   const ws = await openWebSocket(wsUrl, clientToken, RELAY_CONNECT_TIMEOUT_MS);
