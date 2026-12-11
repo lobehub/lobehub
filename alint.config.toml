@@ -816,3 +816,23 @@ files = [ "packages/alint/fixtures/reuse-signal-and-lifecycle-wrappers/**" ]
 lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/reuse-signal-and-lifecycle-wrappers" = "warn"
+
+# Docker images: stable layers (runtime, system binaries such as ffmpeg, dependencies) come
+# before the app layers and stay reproducible, so a code change re-uploads only the app
+# (lobehub#24874, lobehub#24875). Starts at `warn`.
+[[config.group]]
+files = [ "**/Dockerfile", "**/Dockerfile.*", "**/*.Dockerfile" ]
+ignores = [ "**/*.dockerignore", ".agents/**", "packages/alint/fixtures/**" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/docker-layer-cache" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/docker-layer-cache/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/docker-layer-cache" = "warn"
