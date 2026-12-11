@@ -47,6 +47,11 @@ interface TopicSubGroupItemProps {
   /** Sits in the parent row's icon column, so the section title lines up with it. */
   icon?: ReactNode;
   onStartInDirectory?: (projectWorkingDirectoryId: string) => void;
+  /**
+   * Starts a topic in a section no project directory stands for (e.g. a plain
+   * folder on one device). Called with the section id; `startDirectoryId` wins.
+   */
+  onStartSection?: (sectionId: string) => void;
   startDirectoryId?: string;
   suppressAgentAvatar?: boolean;
   /** Tells apart sections whose titles match, e.g. one machine's two device identities. */
@@ -57,7 +62,7 @@ interface TopicSubGroupItemProps {
 /**
  * The second level of a sidebar topic group: a foldable section with its own
  * collapsed indicators and an optional "+" that starts a topic in one project
- * directory.
+ * directory (or, via `onStartSection`, in whatever the section stands for).
  */
 const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
   ({
@@ -65,6 +70,7 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
     group,
     icon,
     onStartInDirectory,
+    onStartSection,
     startDirectoryId,
     suppressAgentAvatar,
     tag,
@@ -76,6 +82,11 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
     // A folded section keeps the parent row's running / awaiting / failed
     // counts and unread dot, so it still says how much it does.
     const { hasIndicators, indicators } = useCollapsedIndicators(group.children, expanded);
+    const start = startDirectoryId
+      ? () => onStartInDirectory?.(startDirectoryId)
+      : onStartSection
+        ? () => onStartSection(group.id)
+        : undefined;
 
     return (
       <AccordionItem value={group.id}>
@@ -113,7 +124,7 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
               )}
             </Flexbox>
           </AccordionTrigger>
-          {(startDirectoryId || hasIndicators) && (
+          {(start || hasIndicators) && (
             <div
               className={cx(
                 'accordion-action',
@@ -124,7 +135,7 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
             >
               <Flexbox horizontal align={'center'} gap={4}>
                 {indicators}
-                {startDirectoryId && (
+                {start && (
                   <span className={indicatorStyles.hoverActions}>
                     <ActionIcon
                       icon={PlusIcon}
@@ -132,7 +143,7 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
                       title={tProject('directories.start')}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onStartInDirectory?.(startDirectoryId);
+                        start();
                       }}
                     />
                   </span>
@@ -143,12 +154,9 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
         </AccordionHeader>
         <AccordionPanel contentStyle={{ padding: 0 }}>
           <Flexbox gap={1} paddingBlock={1}>
-            {group.children.length === 0 && startDirectoryId ? (
+            {group.children.length === 0 && start ? (
               // A section listed before any topic ran in it starts one in place.
-              <EmptyNavItem
-                title={t('actions.addNewTopic')}
-                onClick={() => onStartInDirectory?.(startDirectoryId)}
-              />
+              <EmptyNavItem title={t('actions.addNewTopic')} onClick={start} />
             ) : (
               group.children.map((topic) => renderSubGroupTopic(topic, suppressAgentAvatar))
             )}

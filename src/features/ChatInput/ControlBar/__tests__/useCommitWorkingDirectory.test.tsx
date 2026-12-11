@@ -396,6 +396,33 @@ describe('useCommitWorkingDirectory — commitAgentDefault', () => {
     expect(startTopic).not.toHaveBeenCalled();
   });
 
+  it('writes an explicitly named device, not the stale resolved target', async () => {
+    // The sidebar "+" moves the agent to another device in the same action;
+    // the resolved target still names this machine when the folder is written.
+    const { result } = renderHook(() => useCommitWorkingDirectory('agent-id', null));
+
+    await result.current.commitAgentDefault('/repo', { deviceId: 'device-b', rethrow: true });
+
+    expect(testState.agent.updateAgentConfigById).toHaveBeenCalledWith(
+      'agent-id',
+      { agencyConfig: { workingDirByDevice: { 'device-b': '/repo' } } },
+      { replaceWorkingDirDeviceIds: ['device-b'], rethrow: true },
+    );
+  });
+
+  it("keeps a workspace agent's folder on this machine in the per-user slot", async () => {
+    testState.agent.agentMap = { 'agent-id': { workspaceId: 'ws-1' } };
+
+    const { result } = renderHook(() => useCommitWorkingDirectory('agent-id', null));
+
+    await result.current.commitAgentDefault('/repo', { deviceId: 'this-machine' });
+
+    expect(testState.agent.updateAgentConfigById).not.toHaveBeenCalled();
+    expect(testState.agent.updateAgentRuntimeEnvConfigById).toHaveBeenCalledWith('agent-id', {
+      workingDirectory: '/repo',
+    });
+  });
+
   it('exposes the workspace preference loading state for writers to wait on', () => {
     testState.effective = { ...testState.effective, isPreferenceLoading: true };
 

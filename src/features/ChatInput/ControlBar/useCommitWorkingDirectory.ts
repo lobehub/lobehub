@@ -361,20 +361,31 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
    * write the same high-precedence slot the picker uses for new topics
    * (`workingDirByDevice`), not the legacy per-agent fallback. The new topic
    * bakes this value into its own `metadata.workingDirectory` on first send.
+   *
+   * `deviceId` names the device explicitly, for a caller that moves the agent
+   * to that device in the same action: the resolved target still describes the
+   * previous device at that point.
    */
   const commitAgentDefault = useCallback(
-    async (newPath: string, options?: CommitAgentDefaultOptions) => {
+    async (newPath: string, options?: CommitAgentDefaultOptions & { deviceId?: string }) => {
       const path = newPath.trim();
       if (!path) return;
-      if (targetDeviceId && !isPersonalDeviceTarget) {
+      const { deviceId: explicitDeviceId, ...saveOptions } = options ?? {};
+      const writeDeviceId = explicitDeviceId ?? targetDeviceId;
+      // A workspace agent on this member's own machine keeps the path in the
+      // per-user slot, same rule as `isPersonalDeviceTarget`.
+      const writePersonalSlot = explicitDeviceId
+        ? isWorkspaceAgent && !workspaceScoped && explicitDeviceId === currentDeviceId
+        : isPersonalDeviceTarget;
+      if (writeDeviceId && !writePersonalSlot) {
         await updateAgentConfigById(
           agentId,
           {
             agencyConfig: {
-              workingDirByDevice: { [targetDeviceId]: path },
+              workingDirByDevice: { [writeDeviceId]: path },
             },
           },
-          { ...options, replaceWorkingDirDeviceIds: [targetDeviceId] },
+          { ...saveOptions, replaceWorkingDirDeviceIds: [writeDeviceId] },
         );
       } else {
         // No resolvable device (e.g. gateway id unavailable), or a workspace
@@ -386,10 +397,13 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
     },
     [
       agentId,
+      currentDeviceId,
       isPersonalDeviceTarget,
+      isWorkspaceAgent,
       targetDeviceId,
       updateAgentConfigById,
       updateAgentRuntimeEnvConfigById,
+      workspaceScoped,
     ],
   );
 
