@@ -3,14 +3,12 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import debug from 'debug';
 import type { Configuration, CookiesSetOptions, KoaContextWithOIDC } from 'oidc-provider';
 import Provider, { errors } from 'oidc-provider';
-import urlJoin from 'url-join';
 
 import { businessClientIdMetadataDocument } from '@/business/server/oidcResources';
 import { UserModel } from '@/database/models/user';
-import { appEnv } from '@/envs/app';
 import { reusableGrantId } from '@/libs/oidc-provider/grantReuse';
 import { getJWKS } from '@/libs/oidc-provider/jwt';
-import { OIDC_ISSUER_PATH, OIDC_ROUTES } from '@/libs/oidc-provider/routes';
+import { OIDC_ROUTES } from '@/libs/oidc-provider/routes';
 import { normalizeLocale } from '@/locales/resources';
 import { findSiteForOrigin } from '@/server/services/projectReview/sites';
 
@@ -32,6 +30,7 @@ import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
 import { createInteractionPolicy } from './interaction-policy';
+import { oidcIssuerUrl } from './issuer';
 import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
@@ -451,7 +450,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
   };
 
   // Create provider instance
-  const baseUrl = urlJoin(appEnv.APP_URL!, OIDC_ISSUER_PATH);
+  const baseUrl = oidcIssuerUrl();
 
   const provider = new Provider(baseUrl, configuration);
   provider.proxy = true;
