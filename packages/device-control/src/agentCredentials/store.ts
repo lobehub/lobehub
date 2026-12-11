@@ -442,5 +442,20 @@ export const prepareClaudeCredentialConfigDir = async (rootDir: string): Promise
   return paths.claudeConfigDir;
 };
 
+/**
+ * Create (owner-only) and return the `CODEX_HOME` that Codex runs on a relay
+ * credential use. Kept apart from the installed credential's home, which holds
+ * an `auth.json`; this one holds no secret (the run token stays in the child's
+ * env), only the relay provider and the user's own settings.
+ */
+export const prepareCodexRelayHome = async (rootDir: string): Promise<string> => {
+  const dir = path.join(rootDir, 'codex-relay');
+  const home = path.join(dir, 'home');
+  await ensurePrivateDir(rootDir);
+  await ensurePrivateDir(dir);
+  await ensurePrivateDir(home);
+  return home;
+};
+
 export const isAgentCredentialExpired = (expiresAt: string, now: number) =>
   Date.parse(expiresAt) <= now;
