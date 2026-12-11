@@ -27,6 +27,7 @@ import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
+import { registerDeviceSecretCommand } from './deviceSecret';
 import {
   addRemoteExecOptions,
   executeRemoteDeviceCommand,
@@ -331,6 +332,8 @@ export function registerDeviceCommand(program: Command) {
       });
     },
   );
+
+  registerDeviceSecretCommand(device);
 
   // ── use ───────────────────────────────────────────────
 

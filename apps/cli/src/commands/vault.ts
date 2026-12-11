@@ -20,7 +20,7 @@ export function registerVaultCommand(program: Command) {
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .addHelpText(
       'after',
-      '\n<names> are the environment variables you need, for example GITHUB_TOKEN. Name every credential the task needs together to put them on one card: lh vault request S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY',
+      '\n<names> are the environment variables you need, for example GITHUB_TOKEN. Name every credential the task needs together to put them on one card: lh vault request S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY\n\nFor a one-time password a device types into a terminal prompt (sudo, ssh) or a password field, use `lh device secret ask` instead: nothing is saved and you never see it.',
     )
     .action(
       async (
