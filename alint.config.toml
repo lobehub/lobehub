@@ -849,7 +849,8 @@ lobehub = "./packages/alint/rules"
 # before the app layers and stay reproducible, so a code change re-uploads only the app
 # (lobehub#24874, lobehub#24875). Starts at `warn`.
 [[config.group]]
-files = [ "**/Dockerfile", "**/Dockerfile.*", "**/*.Dockerfile" ]
+# alint plans no job for a `*.Dockerfile` name, so the fixtures carry no extension.
+files = [ "**/Dockerfile", "**/Dockerfile.*" ]
 ignores = [ "**/*.dockerignore", ".agents/**", "packages/alint/fixtures/**" ]
 
 [config.group.plugins]
