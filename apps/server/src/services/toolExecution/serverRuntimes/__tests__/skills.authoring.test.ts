@@ -151,6 +151,7 @@ vi.mock('../resolveWorkspaceScope', () => ({
 
 const { registry, SkillRegistryService } = vi.hoisted(() => {
   const registry = {
+    buildSkillPageUrl: vi.fn(async () => undefined),
     createAgentSkill: vi.fn(),
     getAgentSkill: vi.fn(),
     listAgentSkills: vi.fn(),

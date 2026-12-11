@@ -22,6 +22,7 @@ import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import ResourceHomeSkeleton from '@/components/Skeleton/ResourceHome';
 import { createResourcePermissionSkeleton } from '@/components/Skeleton/ResourcePermission';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import { skillPageRouteMeta } from '@/features/AgentOwnedSkillModal/routeMeta';
 import { artboardPageRouteMeta } from '@/features/Artboard/Library/routeMeta';
 import ResourceCategorySkeleton from '@/features/ResourceHome/Skeleton';
 import {
@@ -296,6 +297,20 @@ export const resourceRoute: RouteObject = {
  * (`/resource/artboards`), where a bare `/artboards` lands. Shared by the
  * root, workspace and mobile route trees.
  */
+/** An agent-owned skill's own page (`/skills/:id`), the link skill authoring hands out. */
+export const skillPageRoute: RouteObject = {
+  children: [
+    {
+      element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
+      handle: { meta: skillPageRouteMeta },
+      path: ':id',
+    },
+  ],
+  errorElement: <ErrorBoundary />,
+  handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('detail') }) },
+  path: 'skills',
+};
+
 export const artboardRoute: RouteObject = {
   children: [
     {

@@ -1,3 +1,4 @@
+import { buildSkillUrl } from '@lobechat/builtin-tool-skills';
 import { buildAgentSkillIdentifier } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { agents, workspaceMembers } from '@lobechat/database/schemas';
@@ -12,7 +13,9 @@ import {
   type SkillPackage,
   type SkillVersionSummary,
 } from '@/database/models/agentSkillRegistry';
+import { WorkspaceModel } from '@/database/models/workspace';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
+import { appEnv } from '@/envs/app';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
@@ -239,6 +242,43 @@ export class SkillRegistryService {
   };
 
   /** Creates an agent's own skill, `SKILL.md` and files together, at version 1. */
+  /**
+   * The skill's own page, `/:workspaceSlug?/skills/:id`. Best effort: without
+   * the app origin, or a workspace whose slug cannot be read, there is none.
+   */
+  buildSkillPageUrl = async (id: string): Promise<string | undefined> => {
+    let origin: string | undefined;
+    try {
+      origin = appEnv.APP_URL;
+    } catch {
+      origin = process.env.APP_URL;
+    }
+    if (!origin) return undefined;
+    if (!this.workspaceId) return buildSkillUrl(origin, id);
+
+    try {
+      const workspace = await new WorkspaceModel(this.db, this.userId).findById(this.workspaceId);
+      return workspace?.slug
+        ? buildSkillUrl(origin, id, { workspaceSlug: workspace.slug })
+        : undefined;
+    } catch (error) {
+      console.error('[SkillRegistryService] Failed to resolve workspace slug:', error);
+      return undefined;
+    }
+  };
+
+  /**
+   * Finds which agent owns a skill, for links that carry only the skill id
+   * (`/skills/:id`). Reading it takes reading that agent, as {@link getAgentSkill}.
+   */
+  locateAgentSkill = async (id: string): Promise<{ agentId: string; id: string; name: string }> => {
+    const skill = await this.model.findOwnedById(id);
+    if (!skill?.ownerAgentId)
+      throw new SkillRegistryError('NOT_FOUND', `No agent owns a skill ${id}.`);
+    await this.resolveAgent(skill.ownerAgentId);
+    return { agentId: skill.ownerAgentId, id: skill.id, name: skill.name };
+  };
+
   createAgentSkill = async (params: {
     agentId: string;
     body: string;
