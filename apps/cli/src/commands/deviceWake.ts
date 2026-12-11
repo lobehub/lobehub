@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { isManagedCloudDevice, type ManagedDevicePhase } from '@lobechat/types';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
@@ -52,8 +54,6 @@ const parseTimeout = (value: string): number => {
   }
   return seconds;
 };
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const fail = (message: string) => {
   log.error(message);

@@ -25,6 +25,12 @@ vi.mock('../api/client', () => ({
   getPersonalTrpcClient: vi.fn(async () => mockPersonalClient),
   getTrpcClient: vi.fn(async () => mockClient),
 }));
+// Each poll's wait moves the fake clock instead of waiting for real.
+vi.mock('node:timers/promises', () => ({
+  setTimeout: vi.fn(async (ms: number) => {
+    vi.advanceTimersByTime(ms);
+  }),
+}));
 vi.mock('../api/workspaceRef', () => ({
   resolveWorkspaceRef: vi.fn(async (ref?: string) => (ref ? `ws-${ref}` : undefined)),
 }));
@@ -79,13 +85,12 @@ describe('device wake', () => {
       .mockResolvedValueOnce([cloudRow({ managedPhase: 'waking' })])
       .mockResolvedValueOnce([cloudRow({ managedPhase: 'running', online: true })]);
 
-    const done = run('cloud-1');
-    await vi.advanceTimersByTimeAsync(WAKE_POLL_INTERVAL_MS * 2);
-    await done;
+    await run('cloud-1');
 
     expect(mockClient.device.wakeManagedDevice.mutate).toHaveBeenCalledWith({
       deviceId: 'cloud-1',
     });
+    expect(mockClient.device.listDevices.query).toHaveBeenCalledTimes(3);
     expect(printed()).toContain('is online');
     expect(exitSpy).not.toHaveBeenCalled();
   });
@@ -107,10 +112,12 @@ describe('device wake', () => {
     vi.useFakeTimers();
     mockClient.device.listDevices.query.mockResolvedValue([cloudRow({ managedPhase: 'waking' })]);
 
-    const done = run('cloud-1', '--timeout', '6');
-    await vi.advanceTimersByTimeAsync(6000);
-    await done;
+    await run('cloud-1', '--timeout', '6');
 
+    // Two polls fit in six seconds.
+    expect(mockClient.device.listDevices.query).toHaveBeenCalledTimes(
+      1 + 6000 / WAKE_POLL_INTERVAL_MS,
+    );
     expect(errors()).toContain('not online after 6s');
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
