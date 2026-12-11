@@ -1694,6 +1694,13 @@
       "when": 1796807984619,
       "tag": "0241_channel_member_names_message_favorites",
       "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1796979281477,
+      "tag": "0242_channel_messages_not_deleted_stats",
+      "breakpoints": true
     }
   ],
   "version": "6"
