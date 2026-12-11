@@ -539,8 +539,23 @@ export const createConversationViewFilter = async (
   const workspaceId = ctx.workspaceId ?? undefined;
   if (!workspaceId || refs.length === 0) return () => true;
 
+  const viewer = { userId: ctx.userId, workspaceId };
+  const carriedVerdict = (ref: ConversationVisibilityRef) =>
+    ref.topic ? decideTopicVisibility(ref.topic, viewer, 'view') : 'inherit';
+
+  // A ref whose carried topic already decides never reaches its agent / group.
   const distinct = new Map<string, ConversationVisibilityRef>();
-  for (const ref of refs) distinct.set(conversationVisibilityKey(ref), ref);
+  for (const ref of refs) {
+    if (carriedVerdict(ref) === 'inherit') distinct.set(conversationVisibilityKey(ref), ref);
+  }
+
+  const verdicts = new Map<string, boolean>();
+  const isVisible = (ref: ConversationVisibilityRef) => {
+    const topicVerdict = carriedVerdict(ref);
+    if (topicVerdict !== 'inherit') return topicVerdict === 'allow';
+    return verdicts.get(conversationVisibilityKey(ref)) ?? true;
+  };
+  if (distinct.size === 0) return isVisible;
 
   // One read for the whole page; every verdict below is a comparison on the
   // same grants plus the resource's own General-access row.
@@ -584,7 +599,6 @@ export const createConversationViewFilter = async (
     topicRows.set(row.id, row);
   }
 
-  const verdicts = new Map<string, boolean>();
   for (const [key, ref] of distinct) {
     let resolved: ResolvedConversationTarget[] = [];
     if (ref.agentId || ref.groupId) {
@@ -593,9 +607,7 @@ export const createConversationViewFilter = async (
       ]);
     } else if (ref.topicId) {
       const row = topicRows.get(ref.topicId);
-      const topicVerdict = row
-        ? decideTopicVisibility(row, { userId: ctx.userId, workspaceId }, 'view')
-        : 'inherit';
+      const topicVerdict = row ? decideTopicVisibility(row, viewer, 'view') : 'inherit';
       if (topicVerdict !== 'inherit') {
         verdicts.set(key, topicVerdict === 'allow');
         continue;
@@ -613,17 +625,7 @@ export const createConversationViewFilter = async (
     verdicts.set(key, verdict);
   }
 
-  return (ref) => {
-    if (ref.topic) {
-      const topicVerdict = decideTopicVisibility(
-        ref.topic,
-        { userId: ctx.userId, workspaceId },
-        'view',
-      );
-      if (topicVerdict !== 'inherit') return topicVerdict === 'allow';
-    }
-    return verdicts.get(conversationVisibilityKey(ref)) ?? true;
-  };
+  return isVisible;
 };
 
 /**

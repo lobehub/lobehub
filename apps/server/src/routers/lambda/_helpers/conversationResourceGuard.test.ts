@@ -518,6 +518,41 @@ describe('createConversationViewFilter with topic rows', () => {
     expect(visible(plain)).toBe(true);
   });
 
+  it('resolves only the agents of refs whose topic inherits access', async () => {
+    canPerformActionMock.mockResolvedValue(true);
+    const decided = [
+      {
+        agentId: 'agent-public',
+        topic: topicRow({ agentId: 'agent-public', visibility: 'public' }),
+      },
+      {
+        agentId: 'agent-private',
+        topic: topicRow({ agentId: 'agent-private', visibility: 'private' }),
+      },
+    ];
+    const inherited = { agentId: 'agent-1', topic: topicRow() };
+
+    const visible = await createConversationViewFilter(baseCtx(createDb([])), [
+      ...decided,
+      inherited,
+    ]);
+
+    expect(getResourceMetaMock.mock.calls.map(([, , id]) => id)).toEqual(['agent-1']);
+    expect(visible(decided[0])).toBe(true);
+    expect(visible(decided[1])).toBe(false);
+    expect(visible(inherited)).toBe(true);
+  });
+
+  it('reads no grants when every ref is decided by its own topic', async () => {
+    const ref = { agentId: 'agent-1', topic: topicRow({ visibility: 'public' }) };
+
+    const visible = await createConversationViewFilter(baseCtx(createDb([])), [ref]);
+
+    expect(resolveGrantsMock).not.toHaveBeenCalled();
+    expect(getResourceMetaMock).not.toHaveBeenCalled();
+    expect(visible(ref)).toBe(true);
+  });
+
   it('uses the row a session-only topic ref carries instead of reading the topic again', async () => {
     canPerformActionMock.mockResolvedValue(true);
     const readTables: unknown[] = [];
