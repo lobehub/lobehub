@@ -53,6 +53,14 @@ import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 // keep importing the guard from '@/features/Conversation/Error'.
 export { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
 
+const providerCredentialErrorTypes = new Set<unknown>([
+  AgentRuntimeErrorType.InvalidProviderAPIKey,
+  AgentRuntimeErrorType.InvalidBedrockCredentials,
+  AgentRuntimeErrorType.InvalidVertexCredentials,
+  AgentRuntimeErrorType.InvalidGithubToken,
+  AgentRuntimeErrorType.InvalidGithubCopilotToken,
+]);
+
 interface ErrorMessageData {
   error?: ChatMessageError | null;
   id: string;
@@ -667,8 +675,8 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       : undefined;
     if (dedicatedCard) return dedicatedCard;
 
-    if (error?.type?.toString().includes('Invalid')) {
-      return <ChatInvalidAPIKey id={data.id} provider={data.error?.body?.provider} />;
+    if (providerCredentialErrorTypes.has(error?.type)) {
+      return <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />;
     }
 
     // Show a report action for unknown or fallback-bucket traceable errors.

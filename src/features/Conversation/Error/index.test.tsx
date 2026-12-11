@@ -216,6 +216,36 @@ const getErrorDetails = (pattern: RegExp) =>
   );
 
 describe('ErrorMessageExtra', () => {
+  it('shows the request format error without prompting the user to change credentials', () => {
+    render(
+      <ErrorMessageWithContent
+        data={{
+          error: { body: { provider: 'openai' }, type: AgentRuntimeErrorType.InvalidRequestFormat },
+          id: 'msg-invalid-format',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('modelRuntime:InvalidRequestFormat')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'unlock.goToSettings' })).not.toBeInTheDocument();
+  });
+
+  it('still lets the user open provider settings when the model API key is invalid', () => {
+    render(
+      <ErrorMessageWithContent
+        data={{
+          error: {
+            body: { provider: 'openai' },
+            type: AgentRuntimeErrorType.InvalidProviderAPIKey,
+          },
+          id: 'msg-invalid-key',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'unlock.goToSettings' })).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     dynamicComponentPropsMock.mockClear();
     detectHeterogeneousAgentCommandMock.mockReset();
