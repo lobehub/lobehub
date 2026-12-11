@@ -116,10 +116,22 @@ RUN pnpm exec esbuild scripts/pgSearchCleanup/index.ts --bundle --platform=node 
 # Preserve SWC helpers referenced through pnpm virtual-store symlinks by Next.js.
 RUN mkdir -p /runtime-deps && cp -a node_modules/.pnpm/@swc+helpers@* /runtime-deps/
 
-## Application image, copy all the files for production
-FROM busybox:latest AS app
+## Runtime filesystem: busybox, node with its libraries and certificates, and the app user. It
+## changes only when a base image does, so it ships as its own layer and stays cached.
+FROM busybox:latest AS runtime
 
 COPY --from=base /distroless/ /
+
+# Write the user and group directly: adduser stamps the account in /etc/shadow with the current
+# day, which would change this layer every day.
+RUN set -e && \
+    echo 'nodejs:x:1001:nextjs' >> /etc/group && \
+    echo 'nextjs:x:1001:1001::/app:/bin/false' >> /etc/passwd && \
+    echo 'nextjs:!::0:99999:7:::' >> /etc/shadow && \
+    chown nextjs:nodejs /etc/proxychains4.conf
+
+## Application files, copy all the files for production
+FROM runtime AS app
 
 # Automatically leverage output traces to reduce image size
 # https://nextjs.org/docs/advanced-features/output-file-tracing
@@ -154,20 +166,21 @@ COPY --from=builder /app/scripts/_shared /app/scripts/_shared
 # command. Creating it here lets a Docker named volume mounted on it inherit nextjs ownership so
 # the one-off Compose service can write checkpoints without running as root.
 RUN set -e && \
-    addgroup -S -g 1001 nodejs && \
-    adduser -D -G nodejs -H -S -h /app -u 1001 nextjs && \
     mkdir -p /app/.elasticsearch-reindex && \
-    chown -R nextjs:nodejs /app /etc/proxychains4.conf
+    chown -R nextjs:nodejs /app
 
 ## Production image, copy all the files and run next
+## Layers go from the least to the most often changed, so a release re-uploads only the app layer:
+## the runtime and ffmpeg layers keep their digests while their content is unchanged.
 FROM scratch
 
-# System ffmpeg for video generation (FFMPEG_PATH below). The app files below form a single layer
-# that every code change replaces, so ffmpeg gets its own layer first and stays cached.
+COPY --from=runtime / /
+
+# System ffmpeg for video generation (FFMPEG_PATH below)
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 
-# Copy all the files from app, set the correct permission for prerender cache
-COPY --from=app / /
+# Copy the app files, owned by nextjs for the prerender cache
+COPY --from=app /app /app
 
 ENV NODE_ENV="production" \
     NODE_OPTIONS="--dns-result-order=ipv4first --use-openssl-ca" \
