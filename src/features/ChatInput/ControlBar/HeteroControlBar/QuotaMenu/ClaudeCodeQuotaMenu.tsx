@@ -5,11 +5,18 @@ import type { ClaudeCodeQuotaSnapshot } from '@lobechat/electron-client-ipc';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import {
+  AccountChannelPicker,
+  AccountChannelQuotaMenu,
+} from '@/business/client/features/AccountChannelQuota';
+import { useAccountPoolRouted } from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useSingleton } from '@/hooks/useSingleton';
 import { agentQuotaService } from '@/services/agentQuota';
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
 import { fetchClaudeCodeQuotaSnapshot } from '@/services/heteroAgentQuota';
+import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { getAgentQuotaStoreState } from '@/store/agentQuota';
 import { getElectronStoreState } from '@/store/electron';
 
@@ -93,7 +100,7 @@ interface ClaudeCodeQuotaMenuProps {
   env?: Record<string, string>;
 }
 
-const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) => {
+const LoginQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) => {
   const { t } = useTranslation('chat');
   const agentId = useAgentId();
   const selectedModel = useSelectedHeteroModel();
@@ -329,6 +336,7 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
     <QuotaMenu
       // The account manager is where accounts are added and switched, and an
       // account with no readings yet is exactly when it is needed.
+      alwaysRenderFooter
       alwaysRenderHeader
       autoRefreshMs={QUOTA_REFRESH_MS}
       createErrorSnapshot={createErrorSnapshot}
@@ -341,6 +349,7 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       sourceKey={sourceKey}
       title={t('heteroAgent.claudeQuota.title')}
       tooltip={t('heteroAgent.claudeQuota.tooltip')}
+      renderFooter={() => (agentId ? <AccountChannelPicker agentId={agentId} /> : null)}
       renderHeader={(quota) => (
         <QuotaAccountSwitcher
           deviceId={deviceId}
@@ -351,6 +360,24 @@ const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>(({ deviceId, env }) =
       )}
     />
   );
+});
+
+LoginQuotaMenu.displayName = 'ClaudeCodeLoginQuotaMenu';
+
+/**
+ * An agent bound to an account channel runs on whichever channel account has
+ * quota, not on this login: its chip speaks for the channel instead.
+ */
+const ClaudeCodeQuotaMenu = memo<ClaudeCodeQuotaMenuProps>((props) => {
+  const agentId = useAgentId();
+  const channelRouted = useAccountPoolRouted(
+    useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId ?? '')),
+  );
+
+  if (agentId && channelRouted)
+    return <AccountChannelQuotaMenu agentId={agentId} deviceId={props.deviceId} />;
+
+  return <LoginQuotaMenu {...props} />;
 });
 
 ClaudeCodeQuotaMenu.displayName = 'ClaudeCodeQuotaMenu';

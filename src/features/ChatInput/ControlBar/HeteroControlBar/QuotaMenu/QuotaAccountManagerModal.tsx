@@ -53,8 +53,6 @@ import {
 import { useElectronStore } from '@/store/electron';
 import { electronGatewaySelectors } from '@/store/electron/selectors';
 
-import AccountPoolBinding from './AccountPoolBinding';
-
 const styles = stylex.create({
   footer: {
     marginBlockStart: '4px',
@@ -448,16 +446,17 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     event.stopPropagation();
   }, []);
 
+  // The account channel picks this agent's account and device; it is chosen and
+  // shown in the quota panel itself, so there is nothing to manage here.
   if (poolBound)
     return (
-      <Flexbox gap={2}>
-        <AccountPoolBinding agentId={agentId} />
-      </Flexbox>
+      <Text className={stylex.props(styles.hint).className}>
+        {t('heteroAgent.claudeQuota.manage.pool.boundHint')}
+      </Text>
     );
 
   return (
     <Flexbox gap={2}>
-      <AccountPoolBinding agentId={agentId} />
       {accounts.map((a) => (
         <AccountReadingsSync accountId={a.id} key={a.id} />
       ))}
