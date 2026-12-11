@@ -3,7 +3,11 @@ import debug from 'debug';
 import { and, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 
 import { AgentInterventionModel } from '@/database/models/agentIntervention';
-import { HumanApprovalAlreadyResolvedError, MessageModel } from '@/database/models/message';
+import {
+  HumanApprovalAlreadyResolvedError,
+  HumanApprovalTargetNotFoundError,
+  MessageModel,
+} from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { LIVE_OPERATION_STATUSES } from '@/database/models/topic/runningOperation';
 import {
@@ -47,6 +51,16 @@ export const EXPIRED_TOOL_CONTENT =
 /** Statuses meaning a v2 answer is already in flight; such a batch is left alone. */
 const ANSWERING_INTERVENTION_STATUSES: AgentInterventionStatus[] = ['resolving', 'published'];
 
+/**
+ * This is a system sweep acting for the run's owner, so it reads every row of
+ * the run, share-visitor turns included: a run started for an agent-share
+ * visitor or a workspace member chatting with a personal agent keeps its rows
+ * under the owner's `userId` with the asker in `topics.sender_id`, and the
+ * default scope hides them. Without this the card write-back below finds
+ * nothing and the topic is never released.
+ */
+const SWEEP_SCOPE = { includeShareVisitor: true } as const;
+
 export interface ExpireParkedInterventionsParams {
   limit?: number;
   ttlMs?: number;
@@ -82,7 +96,8 @@ type Candidate = Awaited<ReturnType<ParkedInterventionExpiry['listExpired']>>[nu
  *
  * Every step is idempotent and the operation is claimed last, so a tick that
  * fails halfway leaves the row `waiting_for_human` and the next tick finishes
- * it. A user answering at the same moment wins: their claim makes the card
+ * it. A card that cannot be found is the exception: that never heals, so the
+ * run is ended without the card write-back instead of failing every tick. A user answering at the same moment wins: their claim makes the card
  * update throw `HumanApprovalAlreadyResolvedError`, and the run is left to the
  * continuation.
  *
@@ -174,7 +189,13 @@ export class ParkedInterventionExpiry {
       if (answeredByUser && !(await this.hasLaterOperation(candidate))) return 'answered';
 
       try {
-        await new MessageModel(this.db, userId, workspaceId).resolveHumanApproval(
+        await new MessageModel(
+          this.db,
+          userId,
+          workspaceId,
+          undefined,
+          SWEEP_SCOPE,
+        ).resolveHumanApproval(
           pendingIds.map((id) => ({
             content: EXPIRED_TOOL_CONTENT,
             id,
@@ -184,7 +205,15 @@ export class ParkedInterventionExpiry {
         );
       } catch (error) {
         if (error instanceof HumanApprovalAlreadyResolvedError) return 'answered';
-        throw error;
+        // A card row that cannot be found now never will be, and retrying
+        // would fail on every tick forever. End the run without the
+        // card write-back; nobody can see a card that is not there.
+        if (!(error instanceof HumanApprovalTargetNotFoundError)) throw error;
+        console.warn(
+          '[ParkedInterventionExpiry] %s: %s; ending the run without updating its cards',
+          operationId,
+          error.message,
+        );
       }
     }
 
@@ -267,11 +296,13 @@ export class ParkedInterventionExpiry {
    * only moves a `running` topic), so it is flipped here.
    */
   private async releaseTopic({ id, topicId, userId, workspaceId }: Candidate) {
-    await new TopicModel(this.db, userId, workspaceId ?? undefined).settleRunningOperation(
-      topicId!,
-      id,
-      'active',
-    );
+    await new TopicModel(
+      this.db,
+      userId,
+      workspaceId ?? undefined,
+      undefined,
+      SWEEP_SCOPE,
+    ).settleRunningOperation(topicId!, id, 'active');
 
     // Any other live run keeps the topic, older ones included: an expired
     // child must not release a topic its live root still owns.
@@ -306,6 +337,7 @@ export class ParkedInterventionExpiry {
    */
   private async reportToSupervisor({ id, userId, workspaceId }: Candidate) {
     const runtime = new AgentRuntimeService(this.db, userId, {
+      ...SWEEP_SCOPE,
       workspaceId: workspaceId ?? undefined,
     });
     const member = await runtime.loadGroupMemberBridge(id);
