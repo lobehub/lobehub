@@ -97,8 +97,8 @@ RUN set -e && \
     pnpm add pg drizzle-orm @neondatabase/serverless
 
 # Fail the build when ffmpeg cannot run on this platform
-COPY --from=ffmpeg /ffmpeg /ffmpeg/ffmpeg
-RUN /ffmpeg/ffmpeg -hide_banner -version > /dev/null
+RUN --mount=type=bind,from=ffmpeg,source=/ffmpeg,target=/tmp/ffmpeg \
+    /tmp/ffmpeg -hide_banner -version > /dev/null
 
 COPY . .
 
@@ -146,9 +146,6 @@ COPY --from=builder /runtime-deps/ /app/node_modules/.pnpm/
 COPY --from=builder /deps/node_modules/drizzle-orm /app/node_modules/drizzle-orm
 COPY --from=builder /deps/node_modules/@neondatabase /app/node_modules/@neondatabase
 
-# System ffmpeg for video generation (FFMPEG_PATH below)
-COPY --from=builder /ffmpeg/ffmpeg /usr/local/bin/ffmpeg
-
 # Copy server launcher and shared scripts
 COPY --from=builder /app/scripts/serverLauncher/startServer.js /app/startServer.js
 COPY --from=builder /app/scripts/_shared /app/scripts/_shared
@@ -164,6 +161,10 @@ RUN set -e && \
 
 ## Production image, copy all the files and run next
 FROM scratch
+
+# System ffmpeg for video generation (FFMPEG_PATH below). The app files below form a single layer
+# that every code change replaces, so ffmpeg gets its own layer first and stays cached.
+COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 
 # Copy all the files from app, set the correct permission for prerender cache
 COPY --from=app / /
