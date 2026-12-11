@@ -696,6 +696,27 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-redis-blob-for-field" = "warn"
 
+# Expected business outcomes (out of credits, state conflict, not found, bad
+# input) answer a 4xx, not a 500: tRPC procedures, the services they call and
+# business server modules. Workflows and Hono workers are out of scope; their
+# status drives QStash retries (#24818). Starts at warn until calibrated.
+[[config.group]]
+files = [ "apps/server/src/routers/**/*.ts", "apps/server/src/services/**/*.ts", "src/business/server/**/*.ts" ]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/*TestUtils.ts" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-business-error-as-500" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-business-error-as-500/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-business-error-as-500" = "warn"
+
 [[config.group]]
 files = [ "src/**/*.ts", "src/**/*.tsx", "apps/desktop/src/main/**/*.ts" ]
 ignores = [ "**/*.test.ts", "**/*.test.tsx", "**/__tests__/**", "**/__mocks__/**", "**/*.stories.tsx" ]
