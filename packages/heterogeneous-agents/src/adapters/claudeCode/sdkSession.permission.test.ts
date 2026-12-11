@@ -54,6 +54,17 @@ describe('ClaudeAgentSdkSession permission modes', () => {
     expect(options.allowedTools).toBeUndefined();
   });
 
+  it('bypasses every prompt in a picked bypass, with no canUseTool', async () => {
+    // Claude Code still asks for its own safety checks in bypass; a card there
+    // would hold an unattended run until someone noticed.
+    const options = await optionsFor({
+      askUserBridge: new AskUserBridge('op'),
+      permissionMode: 'bypassPermissions',
+    });
+    expect(options.permissionMode).toBe('bypassPermissions');
+    expect(options.canUseTool).toBeUndefined();
+  });
+
   it('starts in the picked mode and asks through canUseTool', async () => {
     const options = await optionsFor({
       askUserBridge: new AskUserBridge('op'),
@@ -157,5 +168,36 @@ describe('ClaudeAgentSdkSession permission modes', () => {
     release();
     await running;
     await expect(session.setPermissionMode('plan')).rejects.toThrow('no longer running');
+  });
+
+  it('refuses a switch to a mode that asks when it launched in bypass, without canUseTool', async () => {
+    const setPermissionMode = vi.fn();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sdkQueryMock.mockImplementation(() => ({
+      async *[Symbol.asyncIterator]() {
+        await held;
+        yield* [];
+      },
+      close: vi.fn(),
+      setPermissionMode,
+    }));
+    const session = new ClaudeAgentSdkSession(
+      baseOptions({ askUserBridge: new AskUserBridge('op'), permissionMode: 'bypassPermissions' }),
+    );
+    const running = session.run();
+    await vi.waitFor(() => expect(sdkQueryMock).toHaveBeenCalled());
+
+    await expect(session.setPermissionMode('default')).rejects.toThrow(
+      'cannot switch to a mode that asks',
+    );
+    expect(setPermissionMode).not.toHaveBeenCalled();
+    await session.setPermissionMode('bypassPermissions');
+    expect(setPermissionMode).toHaveBeenCalledWith('bypassPermissions');
+
+    release();
+    await running;
   });
 });

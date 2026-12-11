@@ -19,6 +19,7 @@ import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
   denyToolPermissions,
+  guardPromptlessModeSwitches,
   isRunningAsRoot,
   PermissionModeReporter,
   resolveClaudeCodePermissionMode,
@@ -571,6 +572,8 @@ const spawnCliAgent = async (
     void exit.then(removeJwtFile, removeJwtFile);
   }
 
+  // A bypass pick launches without prompts (`buildClaudeCodePermissionArgs`).
+  if (claudeLive) guardPromptlessModeSwitches(claudeLive, permissionMode);
   if (claudeLive && permissionMode && permissionPrompts && options.askUserBridge) {
     const bridge = options.askUserBridge;
     const isRoot = isRunningAsRoot();
