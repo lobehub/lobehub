@@ -4,6 +4,11 @@ export interface HeteroQuotaMenuParams {
   agentId?: string;
   /** Where the agent's runs execute: `device`, `local`, `sandbox`, or `auto`. */
   executionTarget?: string;
+  /**
+   * The device the agent's runs execute on, when it is a bound device: a deployment that pays
+   * per device shows that device's allowance.
+   */
+  deviceId?: string;
   /** The agent's heterogeneous provider type, e.g. `claude-code`. */
   providerType?: string;
 }

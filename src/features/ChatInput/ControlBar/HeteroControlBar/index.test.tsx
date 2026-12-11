@@ -42,9 +42,15 @@ vi.mock('@lobechat/electron-client-ipc', async (importOriginal) => ({
   useWatchBroadcast: vi.fn(),
 }));
 
-const deploymentQuota = vi.hoisted(() => ({ menu: null as ReactNode }));
+const deploymentQuota = vi.hoisted(() => ({
+  menu: null as ReactNode,
+  params: undefined as unknown,
+}));
 vi.mock('@/business/client/heteroQuota/useHeteroQuotaMenu', () => ({
-  useHeteroQuotaMenu: () => deploymentQuota.menu,
+  useHeteroQuotaMenu: (params: unknown) => {
+    deploymentQuota.params = params;
+    return deploymentQuota.menu;
+  },
 }));
 
 vi.mock('@/business/client/features/ChatInputCredits', () => ({
@@ -275,6 +281,12 @@ describe('HeteroControlBar', () => {
     render(<HeteroControlBar />);
 
     expect(screen.getByTestId('deployment-quota')).toBeTruthy();
+    // The deployment is told which device the runs execute on: its allowance may be per device.
+    expect(deploymentQuota.params).toMatchObject({
+      deviceId: 'remote-device',
+      executionTarget: 'device',
+      providerType: 'codex',
+    });
     expect(screen.queryByRole('button', { name: 'heteroAgent.codexQuota.tooltip' })).toBeNull();
     expect(mockLambdaCodexQuota).not.toHaveBeenCalled();
     deploymentQuota.menu = null;
