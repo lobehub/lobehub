@@ -2,17 +2,11 @@
 ## Set global build ENV
 ARG NODEJS_VERSION="24"
 
-## ffmpeg for video generation: the static build (ffmpeg 7.0.2) of ffmpeg-static release b6.1.1,
-## pinned per platform by checksum. TARGETARCH selects the stage; the other one is never fetched.
-FROM scratch AS ffmpeg-amd64
-ADD --checksum=sha256:bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa \
-    https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz /ffmpeg.gz
+## ffmpeg for video generation: a static FFmpeg 9.1 build that needs no shared libraries.
+## The index digest of mwader/static-ffmpeg:9.1-1 pins both amd64 and arm64.
+ARG FFMPEG_IMAGE="mwader/static-ffmpeg:9.1-1@sha256:52d9dd0ea1d6521e6205634f27bb187860b1c5a4bb8f7f1279aded27184ae138"
 
-FROM scratch AS ffmpeg-arm64
-ADD --checksum=sha256:754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0 \
-    https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-arm64.gz /ffmpeg.gz
-
-FROM ffmpeg-${TARGETARCH} AS ffmpeg-download
+FROM ${FFMPEG_IMAGE} AS ffmpeg
 
 ## Base image for all building stages
 FROM node:${NODEJS_VERSION}-slim AS base
@@ -102,13 +96,9 @@ RUN set -e && \
     echo '{"name":"deps","private":true}' > package.json && \
     pnpm add pg drizzle-orm @neondatabase/serverless
 
-# Unpack ffmpeg and fail the build when it cannot run on this platform
-COPY --from=ffmpeg-download /ffmpeg.gz /tmp/ffmpeg.gz
-RUN mkdir -p /ffmpeg && \
-    gunzip -c /tmp/ffmpeg.gz > /ffmpeg/ffmpeg && \
-    rm /tmp/ffmpeg.gz && \
-    chmod 755 /ffmpeg/ffmpeg && \
-    /ffmpeg/ffmpeg -hide_banner -version > /dev/null
+# Fail the build when ffmpeg cannot run on this platform
+COPY --from=ffmpeg /ffmpeg /ffmpeg/ffmpeg
+RUN /ffmpeg/ffmpeg -hide_banner -version > /dev/null
 
 COPY . .
 
