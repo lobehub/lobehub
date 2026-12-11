@@ -37,9 +37,10 @@ import {
 import { memo, type MouseEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAccountPoolBinding from '@/business/client/accountPool/AgentAccountPoolBinding';
+import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
-import { useAccountPoolRouted } from '@/features/AgentAccountPool/useAccountPoolFeatures';
 import { cacheScope } from '@/libs/replica';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -52,8 +53,6 @@ import {
 } from '@/store/agentQuota';
 import { useElectronStore } from '@/store/electron';
 import { electronGatewaySelectors } from '@/store/electron/selectors';
-
-import AccountPoolBinding from './AccountPoolBinding';
 
 const styles = stylex.create({
   footer: {
@@ -175,7 +174,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   useFetchQuotaBindings(agentId);
   // A pool-bound agent's runs pick their own account and device.
   // An env that picks its own login keeps the normal controls: the pool is skipped then.
-  const poolBound = useAccountPoolRouted(
+  const { routed: poolBound } = useAccountPoolRouting(
     useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId)),
   );
   // Only the desktop runs Claude Code locally, so only it has logins to show —
@@ -451,13 +450,13 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   if (poolBound)
     return (
       <Flexbox gap={2}>
-        <AccountPoolBinding agentId={agentId} />
+        <AgentAccountPoolBinding agentId={agentId} />
       </Flexbox>
     );
 
   return (
     <Flexbox gap={2}>
-      <AccountPoolBinding agentId={agentId} />
+      <AgentAccountPoolBinding agentId={agentId} />
       {accounts.map((a) => (
         <AccountReadingsSync accountId={a.id} key={a.id} />
       ))}

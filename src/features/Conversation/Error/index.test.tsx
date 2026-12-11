@@ -74,6 +74,20 @@ vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
 }));
 
+// A build with account pools: it reads the pool context off the error body.
+vi.mock('@/business/client/accountPool/AccountPoolUnavailableCard', () => ({
+  default: () => null,
+  readAccountPoolUnavailable: (error?: { body?: any; type?: string }) =>
+    error?.type === 'AccountPoolUnavailable' && error.body?.code === 'ACCOUNT_POOL_UNAVAILABLE'
+      ? {
+          code: error.body.code,
+          poolId: error.body.poolId,
+          reason: error.body.reason,
+          resetsAt: error.body.resetsAt,
+        }
+      : undefined,
+}));
+
 vi.mock('@/business/client/hooks/useBusinessErrorAlertConfig', () => ({
   default: () => undefined,
 }));
@@ -553,7 +567,7 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
 
-  it('renders the account pool card, not the generic JSON error, when a pool has no account', () => {
+  it('renders the account pool slot card, not the generic JSON error, when a pool has no account', () => {
     serverConfigMock.enableBusinessFeatures = true;
     const body = {
       code: 'ACCOUNT_POOL_UNAVAILABLE',

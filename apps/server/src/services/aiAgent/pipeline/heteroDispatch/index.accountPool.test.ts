@@ -95,14 +95,13 @@ vi.mock('@/server/services/agentQuota', () => ({
   }),
 }));
 
-vi.mock('@/server/services/agentQuota/accountPool', () => ({
-  AgentAccountPoolService: vi.fn(function () {
-    return { schedule: mocks.poolSchedule };
-  }),
-}));
-
-vi.mock('@/server/services/agentQuota/poolFeatures', () => ({
-  getAccountPoolFeatures: vi.fn().mockResolvedValue({ enabled: true, reorder: false }),
+// A build with account pools: every pool-bound run goes to `mocks.poolSchedule`.
+vi.mock('@/business/server/accountPool', () => ({
+  scheduleAccountPoolRun: (
+    _scope: unknown,
+    params: { agencyConfig?: { accountPoolId?: string } },
+  ) => (params.agencyConfig?.accountPoolId ? mocks.poolSchedule() : undefined),
+  withoutClosedAccountPool: async (_scope: unknown, agentConfig: unknown) => agentConfig,
 }));
 
 vi.mock('@/server/services/deviceGateway', () => ({
@@ -386,7 +385,11 @@ describe('dispatchHeteroAgent — account pool runs', () => {
   });
 
   it('fails a pool-bound run with the pool reason when no account can take it', async () => {
-    mocks.poolSchedule.mockResolvedValueOnce({ ok: false, poolId: 'pool-1', reason: 'offline' });
+    mocks.poolSchedule.mockResolvedValueOnce({
+      detail: 'No device signed in to an account with quota left in the pool is online.',
+      errorData: { code: 'ACCOUNT_POOL_UNAVAILABLE', poolId: 'pool-1', reason: 'offline' },
+      ok: false,
+    });
     const { deps } = createDeps();
 
     const result = await dispatchHeteroAgent(
