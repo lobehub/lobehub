@@ -13,7 +13,6 @@ import type {
 } from '@lobechat/types';
 import { CODEX_ACCOUNT_ROUTING_RUNTIME } from '@lobechat/types';
 import { baseDeviceName, labelDevices } from '@lobechat/utils/deviceLabel';
-import debug from 'debug';
 import pMap from 'p-map';
 
 import { AgentAccountPoolModel } from '@/database/models/agentAccountPool';
@@ -27,10 +26,12 @@ import type { LobeChatDatabase } from '@/database/type';
 import { QuotaCredentialMode } from '@/database/types/agentQuota';
 import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import {
+  findWakeableManagedDevices,
+  type ManagedDeviceTarget,
+} from '@/server/services/deviceGateway/managedDeviceWake';
 
 import { AgentQuotaService } from './index';
-
-const log = debug('lobe-server:agent-quota');
 
 /** Where a pool run goes: the account and a device signed in to it. */
 export interface PoolAssignment {
@@ -46,6 +47,11 @@ export interface PoolAssignment {
   poolId: string;
   /** What the device is told to sign in with. */
   routed: RoutedSubscriptionAccount;
+  /**
+   * Set when `deviceId` is a managed cloud device that is asleep: the run
+   * wakes it and waits for it to connect before dispatching.
+   */
+  wake?: ManagedDeviceTarget;
 }
 
 export type PoolScheduleResult =
@@ -88,6 +94,12 @@ const CAPABILITY_PROBE_TIMEOUT_MS = 12_000;
 const CAPABILITY_PROBE_CONCURRENCY = 8;
 
 /**
+ * How many times the gateway's online-device list is read before the pool
+ * gives up on it. A failed read must not read as "every device is offline".
+ */
+const DEVICE_LIST_ATTEMPTS = 2;
+
+/**
  * Whether a device can take a pool run, as far as its client is concerned:
  * `unknown` when it did not answer, which reads as offline; `outdated` when it
  * answered without the capability (including clients that predate the field).
@@ -111,11 +123,18 @@ const REQUIRED_RUNTIME: Partial<Record<string, string>> = {
  * pool priority), then an online device that holds a login for it. An account
  * whose devices are all offline is skipped for the next one.
  *
+ * When no account has an online device, the best-ranked account signed in on
+ * an asleep managed cloud device takes the run: that device is woken, the same
+ * way a run bound to it directly wakes it. Managed devices sleep when idle, so
+ * without this an account whose only device is one would be unusable whenever
+ * it sleeps.
+ *
  * Only devices the caller may dispatch to count: the workspace's visible
  * devices in a workspace, the caller's own devices in personal scope.
  */
 export class AgentAccountPoolService {
   private accounts: AgentProviderAccountModel;
+  private db: LobeChatDatabase;
   private devices: DeviceModel;
   private logins: AgentProviderAccountLoginModel;
   private pools: AgentAccountPoolModel;
@@ -124,6 +143,7 @@ export class AgentAccountPoolService {
   private workspaceId?: string;
 
   constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
+    this.db = db;
     this.userId = userId;
     this.workspaceId = workspaceId;
     this.accounts = new AgentProviderAccountModel(db, userId, workspaceId);
@@ -145,17 +165,25 @@ export class AgentAccountPoolService {
     }
     const computed = await this.computeStatus(poolId, options);
     if (!computed) return { ok: false, poolId, reason: 'not-found' };
-    const { routing, status } = computed;
+    const { gatewayFailed, routing, status, wake } = computed;
     if (status.next) {
       const routed = await this.routedOf(status.next.accountId);
       const target = routing.get(status.next.deviceId);
       const clientKinds = target?.kind === 'eligible' ? target.clientKinds : undefined;
       if (routed)
         return {
-          assignment: { ...status.next, ...(clientKinds && { clientKinds }), poolId, routed },
+          assignment: {
+            ...status.next,
+            ...(clientKinds && { clientKinds }),
+            poolId,
+            routed,
+            ...(wake && { wake }),
+          },
           ok: true,
         };
     }
+    // The gateway never said which devices are online: "offline" would be a guess.
+    if (gatewayFailed) return { ok: false, poolId, reason: 'error' };
 
     const reasons = new Set(status.accounts.map((a) => a.skipReason));
     // Accounts with quota are only online on clients too old to route them.
@@ -184,11 +212,20 @@ export class AgentAccountPoolService {
   ): Promise<AccountPoolStatus | null> =>
     (await this.computeStatus(poolId, options))?.status ?? null;
 
-  /** `getStatus`, plus what each online device's client can route. */
+  /**
+   * `getStatus`, plus what each online device's client can route, the asleep
+   * managed device to wake for the picked account, and whether the gateway's
+   * online list could not be read.
+   */
   private computeStatus = async (
     poolId: string,
     options: ScheduleOptions,
-  ): Promise<{ routing: Map<string, DeviceRouting>; status: AccountPoolStatus } | null> => {
+  ): Promise<{
+    gatewayFailed: boolean;
+    routing: Map<string, DeviceRouting>;
+    status: AccountPoolStatus;
+    wake?: ManagedDeviceTarget;
+  } | null> => {
     const pool = await this.pools.findById(poolId);
     if (!pool) return null;
     const now = options.now ?? Date.now();
@@ -203,7 +240,7 @@ export class AgentAccountPoolService {
       return true;
     });
 
-    const [loads, devicesByAccount] = await Promise.all([
+    const [loads, { byAccount: devicesByAccount, gatewayFailed, onlineIds }] = await Promise.all([
       this.quota.resolveAccountLoads(
         members.map((m) => m.accountId),
         now,
@@ -261,6 +298,27 @@ export class AgentAccountPoolService {
       if (preferred && !next) next = { accountId: load.accountId, deviceId: preferred.deviceId };
     }
     next ??= runnable[0];
+
+    // Nothing online: wake an asleep managed device of the best account that has one.
+    let wake: ManagedDeviceTarget | undefined;
+    if (!next && !gatewayFailed && !REQUIRED_RUNTIME[pool.provider]) {
+      const picked = await this.pickWakeable(
+        ranked
+          .filter((load) => skipOf.get(load.accountId) === 'offline')
+          .map((load) => ({
+            accountId: load.accountId,
+            devices: devicesByAccount.get(load.accountId) ?? [],
+          })),
+        onlineIds,
+        options.preferDeviceId,
+      );
+      if (picked) {
+        next = { accountId: picked.accountId, deviceId: picked.target.deviceId };
+        wake = picked.target;
+        skipOf.delete(picked.accountId);
+        rankOf.set(picked.accountId, 0);
+      }
+    }
     // The picked account leads the order the view shows.
     if (next && rankOf.get(next.accountId) !== 0) {
       const picked = rankOf.get(next.accountId)!;
@@ -304,7 +362,7 @@ export class AgentAccountPoolService {
       })
       .sort((a, b) => order(a.accountId) - order(b.accountId));
 
-    if (next) return { routing, status: { accounts, next } };
+    if (next) return { gatewayFailed, routing, status: { accounts, next }, ...(wake && { wake }) };
 
     // Nothing runnable: when every account with a device is only benched by
     // its limits, say when the first one comes back.
@@ -312,27 +370,93 @@ export class AgentAccountPoolService {
       withPriority.filter((l) => (devicesByAccount.get(l.accountId) ?? []).length > 0),
       { modelScope: options.modelScope, now },
     );
-    return { routing, status: { accounts, ...(resetsAt !== undefined && { resetsAt }) } };
+    return {
+      gatewayFailed,
+      routing,
+      status: { accounts, ...(resetsAt !== undefined && { resetsAt }) },
+    };
   };
 
-  /** The devices each account is signed in on that the caller may dispatch to. */
+  /**
+   * The first of `candidates` (in the order given) signed in on an offline
+   * managed cloud device that can be woken. The conversation's own device
+   * wins while one of the candidates can use it, as for an online pick.
+   */
+  private pickWakeable = async (
+    candidates: { accountId: string; devices: AccountPoolDevice[] }[],
+    onlineIds: Set<string>,
+    preferDeviceId?: string,
+  ): Promise<{ accountId: string; target: ManagedDeviceTarget } | undefined> => {
+    const deviceIds = candidates.flatMap(({ devices }) =>
+      devices.filter((d) => !d.online).map((d) => d.deviceId),
+    );
+    if (deviceIds.length === 0) return;
+    const wakeable = new Map(
+      (
+        await findWakeableManagedDevices(
+          { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+          deviceIds,
+          [...onlineIds],
+        )
+      ).map((target) => [target.deviceId, target]),
+    );
+    if (wakeable.size === 0) return;
+
+    if (preferDeviceId && wakeable.has(preferDeviceId)) {
+      const preferred = candidates.find(({ devices }) =>
+        devices.some((d) => d.deviceId === preferDeviceId),
+      );
+      if (preferred)
+        return { accountId: preferred.accountId, target: wakeable.get(preferDeviceId)! };
+    }
+    for (const { accountId, devices } of candidates) {
+      const device = devices.find((d) => wakeable.has(d.deviceId));
+      if (device) return { accountId, target: wakeable.get(device.deviceId)! };
+    }
+    return;
+  };
+
+  /**
+   * The gateway ids of the caller's online devices, read again once on a
+   * failure. `undefined` when no read succeeded.
+   */
+  private readOnlineDeviceIds = async (): Promise<Set<string> | undefined> => {
+    for (let attempt = 1; attempt <= DEVICE_LIST_ATTEMPTS; attempt += 1) {
+      try {
+        const list = await deviceGateway.queryDeviceList(this.userId, this.workspaceId);
+        return new Set(list.map((d) => d.deviceId));
+      } catch (error) {
+        console.warn('[AccountPool] device gateway list failed', {
+          attempt,
+          error: error instanceof Error ? error.message : String(error),
+          workspaceId: this.workspaceId,
+        });
+      }
+    }
+    return;
+  };
+
+  /**
+   * The devices each account is signed in on that the caller may dispatch to,
+   * the online ones among all of them, and whether the online list could not
+   * be read (every device then reads offline, which is not what it is).
+   */
   private devicesByAccount = async (
     accountIds: string[],
-  ): Promise<Map<string, AccountPoolDevice[]>> => {
+  ): Promise<{
+    byAccount: Map<string, AccountPoolDevice[]>;
+    gatewayFailed: boolean;
+    onlineIds: Set<string>;
+  }> => {
     const result = new Map<string, AccountPoolDevice[]>();
-    if (accountIds.length === 0) return result;
+    if (accountIds.length === 0)
+      return { byAccount: result, gatewayFailed: false, onlineIds: new Set() };
 
-    const [rows, online] = await Promise.all([
+    const [rows, onlineRead] = await Promise.all([
       this.workspaceId ? this.devices.queryWorkspaceDevices() : this.devices.queryPersonal(),
-      deviceGateway
-        .queryDeviceList(this.userId, this.workspaceId)
-        .then((list) => new Set(list.map((d) => d.deviceId)))
-        .catch((error) => {
-          // Every device then reads offline, which is what the run will see too.
-          log('account pool: device gateway list failed: %O', error);
-          return new Set<string>();
-        }),
+      this.readOnlineDeviceIds(),
     ]);
+    const online = onlineRead ?? new Set<string>();
     const deviceByRowId = new Map(rows.map((row) => [row.id, row]));
 
     const logins = await this.logins.listByAccounts(accountIds);
@@ -366,7 +490,7 @@ export class AgentAccountPoolService {
     for (const list of result.values()) {
       for (const device of list) device.name = labels.get(device.deviceId) ?? device.name;
     }
-    return result;
+    return { byAccount: result, gatewayFailed: !onlineRead, onlineIds: online };
   };
 
   /**

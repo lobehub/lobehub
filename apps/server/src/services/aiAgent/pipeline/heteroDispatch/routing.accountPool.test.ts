@@ -87,6 +87,28 @@ describe('resolveHeteroRouting — account pool', () => {
     expect(routing.poolFailure).toBeUndefined();
   });
 
+  it('wakes the asleep managed device the pool picked, keeping the pool’s account', async () => {
+    const wake = { deviceId: 'pool-cloud', scope: 'workspace', workspaceId: 'ws' };
+    const asleep = { ...assignment, deviceId: 'pool-cloud', wake };
+    schedule.mockResolvedValue({ assignment: asleep, ok: true });
+    resolveDeviceWorkspaceId.mockResolvedValue('ws');
+
+    const routing = await resolveHeteroRouting(
+      deps,
+      { agentConfig: poolAgent, canUseDevice: true, deviceAccessReason: 'first-party' },
+      input,
+    );
+
+    expect(routing.deviceHeteroPlan).toEqual({
+      deviceId: 'pool-cloud',
+      kind: 'device-wakeable',
+      target: 'device',
+    });
+    expect(routing.cliDeviceId).toBe('pool-cloud');
+    expect(routing.wakeableCliDevices).toEqual([wake]);
+    expect(routing.poolAssignment).toEqual(asleep);
+  });
+
   it('leaves the run unrouted with the pool’s reason when nothing is available', async () => {
     const failure = { ok: false, reason: 'exhausted', resetsAt: 1_800_000_000_000 };
     schedule.mockResolvedValue(failure);

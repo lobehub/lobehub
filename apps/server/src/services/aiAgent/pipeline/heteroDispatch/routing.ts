@@ -150,7 +150,9 @@ export const resolveHeteroRouting = async (
   // An agent bound to an account pool names no device: the pool picks the
   // account first, then a device signed in to it. The pick replaces the
   // device binding for this run; with no account and device available the run
-  // stays unrouted and fails with the pool's reason. A sender denied device
+  // stays unrouted and fails with the pool's reason. A pick on an asleep
+  // managed cloud device is `device-wakeable`: the dispatch wakes it and waits
+  // for it, as for an agent bound to that device. A sender denied device
   // access never reaches the pool's machines, and one granted only the
   // agent's device (a share visitor, a bot channel) keeps that device.
   const poolSchedule =
@@ -175,7 +177,11 @@ export const resolveHeteroRouting = async (
   if (poolSchedule) {
     const poolAssignment = poolSchedule.ok ? poolSchedule.assignment : undefined;
     const deviceHeteroPlan: ExecutionPlan = poolAssignment
-      ? { deviceId: poolAssignment.deviceId, kind: 'device', target: 'device' }
+      ? {
+          deviceId: poolAssignment.deviceId,
+          kind: poolAssignment.wake ? 'device-wakeable' : 'device',
+          target: 'device',
+        }
       : { kind: 'device-unrouted', reason: 'no-bound-device', target: 'device' };
     return {
       cliDeviceId: poolAssignment?.deviceId,
@@ -189,7 +195,7 @@ export const resolveHeteroRouting = async (
       remoteDeviceId,
       remoteDeviceUserId,
       remoteDeviceWorkspaceId,
-      wakeableCliDevices: [],
+      wakeableCliDevices: poolAssignment?.wake ? [poolAssignment.wake] : [],
     };
   }
 
