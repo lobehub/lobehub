@@ -477,6 +477,33 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-unscoped-resource-mutation" = "warn"
 
+# Security: no-unguarded-topic-read (T-15570). Workspace topic reads by a
+# caller-supplied id go through the shared topic view check.
+[[config.group]]
+files = [
+  "apps/server/src/routers/**/*.ts",
+  "apps/server/src/services/**/*.ts",
+  "apps/server/src/modules/**/*.ts",
+  "packages/openapi/src/**/*.ts",
+]
+ignores = [
+  "**/*.test.ts",
+  "**/__tests__/**",
+  "**/__mocks__/**",
+  "apps/server/src/routers/lambda/_helpers/conversationResourceGuard.ts",
+]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-unguarded-topic-read" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-unguarded-topic-read/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-unguarded-topic-read" = "warn"
+
 # Security: no-untrusted-path-io.
 [[config.group]]
 files = [ "apps/server/src/**/*.ts", "apps/desktop/src/main/**/*.ts" ]
