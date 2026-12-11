@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import type { DiscoverAgentFilesParams, DiscoverAgentFilesResult } from '@lobechat/device-control';
 import { extractCommandFileTargets } from '@lobechat/tool-runtime';
+import { toXml } from 'xast-util-to-xml';
+import { x } from 'xastscript';
 
 import { resolveCliDirName } from '../constants/identity';
 import { pruneStale } from './sessionDevice';
@@ -213,8 +215,6 @@ const writeShown = (key: string, shown: Record<string, number>) => {
 const digest = (...parts: string[]) =>
   createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 32);
 
-const escapeAttr = (value: string) => value.replaceAll('"', '&quot;');
-
 /**
  * Local side: what to print for `response`, or `''` when nothing was found.
  * Files and skills this conversation was shown in the last
@@ -251,13 +251,6 @@ export const renderAgentFiles = (
   ];
   if (instructions.length === 0 && skills.length === 0 && repeated.length === 0) return '';
 
-  const parts = [`<device_agent_files device="${escapeAttr(deviceId)}">`];
-  if (instructions.length > 0 || skills.length > 0) {
-    parts.push(
-      'Agent files on the device for the directories this command worked in. Follow them for work under their directories; the more specific file wins where they disagree.',
-    );
-  }
-
   // Files come root first; the budget is spent nearest first so a long
   // parent file cannot crowd out the most specific one.
   let remaining = MAX_INSTRUCTION_CHARS;
@@ -270,27 +263,50 @@ export const renderAgentFiles = (
       return take;
     })
     .reverse();
+
+  const children: Array<ReturnType<typeof x> | string> = [];
+  if (instructions.length > 0 || skills.length > 0) {
+    children.push(
+      '\n',
+      'Agent files on the device for the directories this command worked in. Follow them for work under their directories; the more specific file wins where they disagree.',
+    );
+  }
+
   for (const [index, item] of instructions.entries()) {
     const text = item.content.slice(0, shownLengths[index]);
     const note =
       text.length === item.content.length
         ? ''
         : `\n[Truncated. Read ${item.path} on the device for the rest.]`;
-    parts.push(
-      `<project_instructions source="${escapeAttr(item.source)}" path="${escapeAttr(item.path)}">\n${text}${note}\n</project_instructions>`,
+    children.push(
+      '\n',
+      x('project_instructions', { path: item.path, source: item.source }, `\n${text}${note}\n`),
     );
   }
 
   if (skills.length > 0) {
-    parts.push(
-      'Skills under these directories (to use one, read its SKILL.md on the device and follow it):',
-      ...skills.map((skill) => `- ${skill.name}: ${skill.description} (${skill.path})`),
+    children.push(
+      '\n',
+      x(
+        'skills',
+        { hint: 'to use one, read its SKILL.md on the device and follow it' },
+        [
+          ...skills.flatMap((skill) => [
+            '\n',
+            x('skill', { name: skill.name, path: skill.path }, skill.description),
+          ]),
+          '\n',
+        ],
+      ),
     );
   }
+
   if (repeated.length > 0) {
-    parts.push(`Already shown earlier in this conversation: ${repeated.join(', ')}`);
+    children.push('\n', x('already_shown', repeated.join(', ')));
   }
-  parts.push('</device_agent_files>');
+
+  children.push('\n');
+  const xml = toXml(x('device_agent_files', { device: deviceId }, children));
 
   if (sessionKey && (instructions.length > 0 || skills.length > 0)) {
     const next: Record<string, number> = {};
@@ -304,5 +320,5 @@ export const renderAgentFiles = (
     writeShown(sessionKey, next);
   }
 
-  return `${parts.join('\n')}\n`;
+  return `${xml}\n`;
 };

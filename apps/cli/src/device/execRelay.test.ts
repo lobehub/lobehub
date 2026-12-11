@@ -333,14 +333,16 @@ describe('execRelay native RBEP extensions & openFs context', () => {
       expect(stderr).toContain('root rules: use pnpm');
       expect(stderr).toContain('pkg rules: run vitest');
       expect(stderr).toContain('pkg override: skip e2e');
-      expect(stderr).toContain('- deploy: Deploy the package');
-      expect(stderr).toContain('- review: Review PR changes');
+      expect(stderr).toContain('<skill name="deploy"');
+      expect(stderr).toContain('>Deploy the package</skill>');
+      expect(stderr).toContain('<skill name="review"');
+      expect(stderr).toContain('>Review PR changes</skill>');
 
       stderr = '';
       expect(await run()).toBe(0);
       expect(relay.textFrames).toEqual([]);
       expect(stderr).not.toContain('pkg rules: run vitest');
-      expect(stderr).toContain('Already shown earlier in this conversation');
+      expect(stderr).toContain('<already_shown>');
     } finally {
       await relay.close();
     }

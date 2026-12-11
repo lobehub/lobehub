@@ -176,17 +176,19 @@ describe('renderAgentFiles', () => {
   it('shows files once per conversation, then a reminder until they change or expire', () => {
     const first = renderAgentFiles(response, { deviceId: 'dev1', now: 0, sessionKey: 's1' });
     expect(first).toContain(
-      '<project_instructions source="AGENTS.md" path="/repo/AGENTS.md">\nroot rules',
+      '<project_instructions path="/repo/AGENTS.md" source="AGENTS.md">\nroot rules\n</project_instructions>',
     );
     expect(first).toContain(
-      '<project_instructions source="AGENTS.override.md" path="/repo/AGENTS.override.md">\nlocal override',
+      '<project_instructions path="/repo/AGENTS.override.md" source="AGENTS.override.md">\nlocal override\n</project_instructions>',
     );
-    expect(first).toContain('- deploy: Deploy it (/repo/.agents/skills/deploy/SKILL.md)');
+    expect(first).toContain(
+      '<skill name="deploy" path="/repo/.agents/skills/deploy/SKILL.md">Deploy it</skill>',
+    );
 
     const again = renderAgentFiles(response, { deviceId: 'dev1', now: 1000, sessionKey: 's1' });
     expect(again).not.toContain('root rules');
     expect(again).toContain(
-      'Already shown earlier in this conversation: /repo/AGENTS.md, /repo/AGENTS.override.md, 1 skill',
+      '<already_shown>/repo/AGENTS.md, /repo/AGENTS.override.md, 1 skill</already_shown>',
     );
 
     // Another conversation, a changed file, or an expired entry shows it again.
@@ -223,6 +225,25 @@ describe('renderAgentFiles', () => {
     );
     expect(text).toContain('pkg rules');
     expect(text).toContain('[Truncated. Read /repo/AGENTS.md on the device for the rest.]');
+  });
+
+  it('escapes XML special characters in attributes and instruction content via xast', () => {
+    const text = renderAgentFiles(
+      {
+        instructions: [
+          {
+            content: 'Use a < b & avoid </project_instructions>',
+            path: '/repo/a&b"c/AGENTS.md',
+            source: 'AGENTS.md',
+          },
+        ],
+        skills: [],
+      },
+      { deviceId: 'dev<"1"&>' },
+    );
+    expect(text).toContain('<device_agent_files device="dev&#x3C;&#x22;1&#x22;&#x26;>">');
+    expect(text).toContain('path="/repo/a&#x26;b&#x22;c/AGENTS.md"');
+    expect(text).toContain('Use a &#x3C; b &#x26; avoid &#x3C;/project_instructions>');
   });
 });
 
