@@ -13,16 +13,21 @@ import type { ManagedCredentialRunInput } from '@/server/services/redis/managedC
 
 import { lookupManagedCredential, resolveManagedCredentialEnv } from './market';
 import { attachedCredentialKeys } from './policy';
+import { credentialSource } from './source';
 
 /**
  * The credentials an external agent's run may have in its environment: those its requester
  * attached or allowed for it, and only when they typed every request it answers. Read again at
  * redemption, so text that joined the run in between ends it.
  */
-const runCredentialKeys = async (db: LobeChatDatabase, input: ManagedCredentialRunInput) => {
+const runCredentials = async (
+  db: LobeChatDatabase,
+  input: ManagedCredentialRunInput,
+): Promise<{ keys: string[]; metadata?: Record<string, unknown> | null }> => {
   const { deviceId, operationId, runWorkspaceId, userId, workspaceId } = input;
   // A device of another workspace is never this run's.
-  if (workspaceId && workspaceId !== runWorkspaceId) return [];
+  const none = { keys: [] };
+  if (workspaceId && workspaceId !== runWorkspaceId) return none;
   const operation = await new AgentOperationModel(db, userId, runWorkspaceId).findOwnOperationById(
     operationId,
   );
@@ -36,7 +41,7 @@ const runCredentialKeys = async (db: LobeChatDatabase, input: ManagedCredentialR
     !readChannelRun(operation.metadata)?.requesterAuthored ||
     !(await managedDeviceProvider.isAvailable())
   )
-    return [];
+    return none;
 
   const devices = new DeviceModel(db, userId, workspaceId);
   const [device, member] = await Promise.all([
@@ -49,8 +54,8 @@ const runCredentialKeys = async (db: LobeChatDatabase, input: ManagedCredentialR
     device &&
     isManagedCloudDevice(device) &&
     device.workspaceId === (workspaceId ?? null)
-    ? keys
-    : [];
+    ? { keys, metadata: operation.metadata }
+    : none;
 };
 
 /**
@@ -62,7 +67,7 @@ export const issueRunCredentialTicket = async (
   input: ManagedCredentialRunInput,
 ): Promise<string | undefined> => {
   try {
-    const keys = await runCredentialKeys(db, input);
+    const { keys } = await runCredentials(db, input);
     if (keys.length === 0) return;
     return (await redisService.managedCredentialRun.issue(input)) ?? undefined;
   } catch {
@@ -79,21 +84,32 @@ export const redeemRunCredentials = async (
     const grant = await redisService.managedCredentialRun.consume(ticket, principal);
     if (!grant) return null;
     const { expiresAt, ...input } = grant;
-    const keys = await runCredentialKeys(await getServerDB(), input);
-    const { runWorkspaceId, userId } = input;
+    const { keys, metadata } = await runCredentials(await getServerDB(), input);
+    const { operationId, runWorkspaceId, userId } = input;
     const resolved = await pMap(
       keys,
       async (key) => {
         // One credential that is gone or unreadable does not take the others with it.
         try {
-          const scope = { includePrivate: true };
-          const found = await lookupManagedCredential(userId, runWorkspaceId, key, scope);
-          if (!found) return null;
+          const source = await credentialSource(metadata, {
+            key,
+            operationId,
+            record: true,
+            userId,
+            workspaceId: runWorkspaceId,
+          });
+          if (!source) return null;
+          // The vault's own scope: private credentials only when it opts into them.
+          const scope = source.includePrivate ? { includePrivate: true as const } : {};
+          const found = await lookupManagedCredential(source.userId, runWorkspaceId, key, scope);
+          // A vault pinned to one credential resolves to that credential and no other.
+          if (!found || (source.credentialId !== undefined && found.id !== source.credentialId))
+            return null;
           return await resolveManagedCredentialEnv({
             ...scope,
             credentialId: found.id,
             key,
-            userId,
+            userId: source.userId,
             workspaceId: runWorkspaceId,
           });
         } catch {
