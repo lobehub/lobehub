@@ -21,6 +21,20 @@ import type { OnboardingTaskRecommendationSession } from '../user/onboardingTask
 import type { TopicPullRequestsMeta } from '../work';
 
 export type ShareVisibility = 'private' | 'link';
+
+/**
+ * Who in a team workspace may view a topic, stored on `topics.visibility`.
+ *
+ * - `null` is a business value, not a missing one: the topic follows its
+ *   agent / group's view access. Every existing row carries it and the column
+ *   has no default, so a topic only leaves that behavior when something sets it.
+ * - `'private'`: only the topic's creator may view it.
+ * - `'public'`: every member of the topic's workspace may view it.
+ *
+ * Only meaningful for workspace topics; personal topics ignore it.
+ */
+export const TOPIC_VISIBILITIES = ['private', 'public'] as const;
+export type TopicVisibility = (typeof TOPIC_VISIBILITIES)[number];
 export type TimeGroupId =
   'today' | 'yesterday' | 'week' | 'month' | `${number}-${string}` | `${number}`;
 

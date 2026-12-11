@@ -1694,6 +1694,13 @@
       "when": 1796807984619,
       "tag": "0241_channel_member_names_message_favorites",
       "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1797016375694,
+      "tag": "0242_topics_add_visibility",
+      "breakpoints": true
     }
   ],
   "version": "6"
