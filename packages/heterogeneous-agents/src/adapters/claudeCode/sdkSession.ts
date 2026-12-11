@@ -440,7 +440,9 @@ export class ClaudeAgentSdkSession {
   }
 
   /**
-   * Lab off: every action allowed, as before. Lab on: start in the picked mode
+   * No mode, or `bypassPermissions` off root: every action allowed, as before
+   * the permission layer, with no `canUseTool`, so Claude Code's own safety
+   * asks never become a card. Otherwise: start in the picked mode
    * (`acceptEdits` as root, which cannot bypass) and ask through `canUseTool`.
    * Skipping permissions stays allowed off root so a later switch to
    * `bypassPermissions` takes (see `buildClaudeCodePermissionArgs`).
@@ -450,7 +452,12 @@ export class ClaudeAgentSdkSession {
     'allowDangerouslySkipPermissions' | 'allowedTools' | 'canUseTool' | 'permissionMode'
   > {
     const bridge = this.options.askUserBridge;
-    if (!this.permissionPrompts || !bridge) {
+    if (
+      !this.permissionPrompts ||
+      !bridge ||
+      resolveClaudeCodePermissionMode(this.options.permissionMode!, this.isRoot).mode ===
+        'bypassPermissions'
+    ) {
       return { allowDangerouslySkipPermissions: true, permissionMode: 'bypassPermissions' };
     }
 

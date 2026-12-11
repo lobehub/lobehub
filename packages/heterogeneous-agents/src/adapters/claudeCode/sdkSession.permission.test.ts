@@ -54,6 +54,17 @@ describe('ClaudeAgentSdkSession permission modes', () => {
     expect(options.allowedTools).toBeUndefined();
   });
 
+  it('bypasses every prompt in a picked bypass, with no canUseTool', async () => {
+    // Claude Code still asks for its own safety checks in bypass; a card there
+    // would hold an unattended run until someone noticed.
+    const options = await optionsFor({
+      askUserBridge: new AskUserBridge('op'),
+      permissionMode: 'bypassPermissions',
+    });
+    expect(options.permissionMode).toBe('bypassPermissions');
+    expect(options.canUseTool).toBeUndefined();
+  });
+
   it('starts in the picked mode and asks through canUseTool', async () => {
     const options = await optionsFor({
       askUserBridge: new AskUserBridge('op'),
