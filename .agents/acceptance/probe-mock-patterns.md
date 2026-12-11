@@ -110,8 +110,8 @@ drive / probe / capture / publish. Skip a row only when its surface AND runtime 
 | P86 | electron, cli | any             | env, auth      | A session spawned by the desktop hetero runtime inherits `LOBEHUB_JWT` (production) and `ELECTRON_RUN_AS_NODE=1` — strip both before local Electron/CLI work |
 | P90 | any           | gateway         | env, fixture   | Closed loop through a local device-gateway with desktop + `lh connect` on ONE device: gateway worktree + `.dev.vars`, `--device-id`, Responses stub          |
 | P91 | any           | any             | env, probe     | A server-side before/after needs a dev-server restart after the file swap; never install `apps/desktop` / `apps/cli` deps while the server runs              |
-| P92 | any           | any             | env            | Next 16 allows one `next dev` per checkout; a second topology (`dev:hono`) needs its own worktree                                                        |
-| P93 | web           | any             | drive          | `agent-browser cookies set --curl` takes a one-line `Cookie:` header file, not a curl jar                                                                |
+| P92 | any           | any             | env            | Next 16 allows one `next dev` per checkout; a second topology (`dev:hono`) needs its own worktree                                                            |
+| P93 | web           | any             | drive          | `agent-browser cookies set --curl` takes a one-line `Cookie:` header file, not a curl jar                                                                    |
 
 ## Choose the least invasive mechanism
 

@@ -292,9 +292,17 @@ export function defineConfig(config: CustomNextConfig) {
     }),
     reactStrictMode: true,
     // Old clients keep their image URLs; App routes take precedence over this fallback.
-    rewrites: async () => ({
-      fallback: [{ destination: '/static/app-images/:path*', source: '/app-images/:path*' }],
-    }),
+    rewrites: async () => {
+      const appImagesFallback = [
+        { destination: '/static/app-images/:path*', source: '/app-images/:path*' },
+      ];
+      const custom = await config.rewrites?.();
+
+      if (!custom) return { fallback: appImagesFallback };
+      if (Array.isArray(custom)) return { afterFiles: custom, fallback: appImagesFallback };
+
+      return { ...custom, fallback: [...(custom.fallback ?? []), ...appImagesFallback] };
+    },
     redirects: async () => [
       // Sitemap generation lives on the landing site; keep legacy app sitemap URLs crawlable.
       {
@@ -389,7 +397,6 @@ export function defineConfig(config: CustomNextConfig) {
       },
       ...(config.redirects ?? []),
     ],
-    rewrites: config.rewrites,
     // when external packages in dev mode with turbopack, this config will lead to bundle error
     serverExternalPackages: config.serverExternalPackages ?? [
       'pdfkit',
