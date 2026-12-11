@@ -41,6 +41,8 @@ This is Phase 0: the rule set is a private workspace package (`@lobechat/alint`)
 | `no-unbounded-refetch`             | warn     | `src/`, Electron main                                         | client polls stop, dedupe and coalesce (invocations + DB, #23745)       |
 | `no-duplicate-persisted-payload`   | warn     | tool runtimes, builtin tools, hetero adapters, agent runtime  | persist each large tool payload once (#23860, #23170)                   |
 | `no-volatile-prompt-prefix`        | warn     | context engine, prompts, server Mecha                         | the cached prompt prefix stays byte-identical across steps (#22965)     |
+| `prefer-stdlib-and-vetted-libs`    | warn     | `apps/cli/**/*.ts`, `packages/**/*.ts`                        | prefer workspace deps, Node/Web stdlib, and vetted community libs over hand-rolled solved infrastructure (#24730) |
+| `reuse-signal-and-lifecycle-wrappers` | warn  | `apps/cli/**/*.ts`, `packages/**/*.ts`                        | prefer shared `SIGINT`/`SIGTERM` lifecycle wrappers over ad-hoc inline abort or wait-for-signal cleanup (#24730) |
 
 Package-level rules, kept next to the package they describe:
 
