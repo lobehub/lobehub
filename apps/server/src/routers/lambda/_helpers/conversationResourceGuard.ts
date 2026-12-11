@@ -474,8 +474,9 @@ export interface ConversationVisibilityRef extends ConversationTarget {
   /**
    * The hit's topic row when the caller already holds it (topic search). Its
    * own visibility then decides before the conversation, at no extra query.
+   * A full {@link TopicAccessRow} also spares a topic-keyed ref its lookup.
    */
-  topic?: Pick<TopicAccessRow, 'userId' | 'visibility' | 'workspaceId'> | null;
+  topic?: Pick<TopicAccessRow, 'userId' | 'visibility' | 'workspaceId'> | TopicAccessRow | null;
   /** Fallback owner when the row carries no direct `agentId` / `groupId`. */
   topicId?: string | null;
 }
@@ -497,6 +498,10 @@ export const topicViewRef = (topic: TopicAccessRow): ConversationVisibilityRef =
   return topic.sessionId ? { topic, topicId: topic.id } : { topic };
 };
 
+const isTopicAccessRow = (
+  topic: NonNullable<ConversationVisibilityRef['topic']>,
+): topic is TopicAccessRow => 'id' in topic && 'sessionId' in topic;
+
 const conversationVisibilityKey = (ref: ConversationVisibilityRef): string =>
   ref.agentId || ref.groupId
     ? `conversation:${ref.agentId ?? ''}:${ref.groupId ?? ''}`
@@ -515,11 +520,12 @@ const conversationVisibilityKey = (ref: ConversationVisibilityRef): string =>
  * member reads every member's rows, so a hit must additionally carry `view` on
  * the agent/group that owns it.
  *
- * A topic's own visibility decides first whenever it is at hand: a ref keyed by
- * its topic alone loads it, and a ref that carries its `topic` row is decided
- * from that row. A ref with only `agentId` / `groupId` (a message hit) is
- * decided per conversation and does not read its topic, so a page costs no
- * extra query per topic.
+ * A topic's own visibility decides first whenever it is at hand: a ref that
+ * carries its `topic` row is decided from that row, and the topic-keyed refs
+ * that carry none are read together in one query. A message hit must carry its
+ * topic row for a private topic to be refused: one with only `agentId` /
+ * `groupId` is decided per conversation, so pass the topic the hit was read
+ * with (a join, never a query per hit).
  *
  * Refs resolving to no resource of this workspace are a vacuous pass, matching
  * {@link assertCanViewTopicTargets}: a topic backed by no agent, group or
@@ -563,6 +569,21 @@ export const createConversationViewFilter = async (
     return verdict;
   };
 
+  // Topic-keyed refs: use the row the caller holds, and read the rest at once.
+  const topicRows = new Map<string, TopicAccessRow>();
+  const unloadedTopicIds: string[] = [];
+  for (const ref of distinct.values()) {
+    if (ref.agentId || ref.groupId || !ref.topicId) continue;
+    if (ref.topic && isTopicAccessRow(ref.topic) && ref.topic.id === ref.topicId) {
+      topicRows.set(ref.topicId, ref.topic);
+    } else {
+      unloadedTopicIds.push(ref.topicId);
+    }
+  }
+  for (const row of await loadTopicAccessRows(ctx.db, unloadedTopicIds)) {
+    topicRows.set(row.id, row);
+  }
+
   const verdicts = new Map<string, boolean>();
   for (const [key, ref] of distinct) {
     let resolved: ResolvedConversationTarget[] = [];
@@ -571,7 +592,7 @@ export const createConversationViewFilter = async (
         { agentId: ref.agentId, groupId: ref.groupId },
       ]);
     } else if (ref.topicId) {
-      const [row] = await loadTopicAccessRows(ctx.db, [ref.topicId]);
+      const row = topicRows.get(ref.topicId);
       const topicVerdict = row
         ? decideTopicVisibility(row, { userId: ctx.userId, workspaceId }, 'view')
         : 'inherit';

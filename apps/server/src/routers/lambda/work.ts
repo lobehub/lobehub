@@ -7,7 +7,6 @@ import {
   type WorkVersionCumulativeUsage,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
-import pMap from 'p-map';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -37,8 +36,8 @@ import {
 
 import {
   assertCanUseTopicTargets,
-  assertCanViewTopicTargets,
-  decideTopicVisibility,
+  createConversationViewFilter,
+  topicViewRef,
 } from './_helpers/conversationResourceGuard';
 import { batchResolveAgentIdFromSessions } from './_helpers/resolveContext';
 
@@ -519,40 +518,11 @@ export const workRouter = router({
     }
 
     const topics = await ctx.workModel.listTopicsByPullRequest(pr.identifier);
-    const guardCtx = topicGuardCtx(ctx);
-    const accessByTarget = new Map<string, Promise<boolean>>();
-    const canView = (topic: (typeof topics)[number]) => {
-      const row = { ...topic, id: topic.topicId };
-      // A topic's own visibility differs from topic to topic, so it is decided
-      // per topic; only the agent / group verdict is shared between topics.
-      if (ctx.workspaceId) {
-        const own = decideTopicVisibility(
-          row,
-          { userId: ctx.userId, workspaceId: ctx.workspaceId },
-          'view',
-        );
-        if (own !== 'inherit') return Promise.resolve(own === 'allow');
-      }
-      const key = JSON.stringify([topic.agentId, topic.groupId, topic.sessionId]);
-      const cached = accessByTarget.get(key);
-      if (cached) return cached;
-      const access = assertCanViewTopicTargets(guardCtx, [row]).then(
-        () => true,
-        (error: unknown) => {
-          if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;
-          throw error;
-        },
-      );
-      accessByTarget.set(key, access);
-      return access;
-    };
-    const visible = ctx.workspaceId
-      ? (
-          await pMap(topics, async (topic) => ((await canView(topic)) ? [topic] : []), {
-            concurrency: 10,
-          })
-        ).flat()
-      : topics;
+    // One verdict per agent / group for the whole list; each topic's own
+    // visibility is decided from its row, with no further topic read.
+    const refs = topics.map((topic) => topicViewRef({ ...topic, id: topic.topicId }));
+    const isVisible = await createConversationViewFilter(topicGuardCtx(ctx), refs);
+    const visible = topics.filter((_, index) => isVisible(refs[index]));
 
     const legacySessionIds = visible.flatMap(({ agentId, groupId, sessionId }) =>
       !agentId && !groupId && sessionId ? [sessionId] : [],
