@@ -66,10 +66,11 @@ export const GenerationItem = memo<GenerationItemProps>(
 
     const layers =
       generation.asset && 'layers' in generation.asset ? generation.asset.layers : undefined;
+    const compositeUrl = generation.asset?.url;
     const handleOpenLayers = useCallback(() => {
-      if (!layers?.length) return;
-      openLayersModal({ fileBaseName, layers });
-    }, [fileBaseName, layers]);
+      if (!layers?.length || !compositeUrl) return;
+      openLayersModal({ compositeUrl, fileBaseName, layers });
+    }, [compositeUrl, fileBaseName, layers]);
 
     const handleCopySeed = useCallback(async () => {
       if (!generation.seed) return;
