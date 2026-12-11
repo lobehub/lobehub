@@ -22,8 +22,10 @@ const { client, upload } = vi.hoisted(() => ({
       'emoji.favorites': { query: vi.fn() },
       'emoji.packs': { query: vi.fn() },
       'emoji.remove': { mutate: vi.fn() },
+      'emoji.renamePack': { mutate: vi.fn() },
       'emoji.resolve': { query: vi.fn() },
       'emoji.save': { mutate: vi.fn() },
+      'emoji.update': { mutate: vi.fn() },
     },
     generation: { getGenerationStatus: { query: vi.fn() } },
     generationTopic: { createTopic: { mutate: vi.fn() } },
@@ -203,7 +205,10 @@ describe('lh emoji', () => {
 
     expect(client.channel['emoji.createPack'].mutate).toHaveBeenCalledWith({ title: '是土豆' });
     // Uploads run side by side, so only which files went up is fixed, not in what order.
-    expect(upload.mock.calls.map(([, image]) => image.fileName).sort()).toEqual(['01.webp', '02.png']);
+    expect(upload.mock.calls.map(([, image]) => image.fileName).sort()).toEqual([
+      '01.webp',
+      '02.png',
+    ]);
     expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input)).toEqual([
       {
         boundEmojis: ['🫡'],
@@ -308,7 +313,9 @@ describe('lh emoji', () => {
 
     const outcomes = JSON.parse(output.mock.calls[0][0]);
     expect(outcomes).toHaveLength(121);
-    expect(outcomes.slice(0, 120).every((item: { error?: string }) => item.error === 'fetch failed')).toBe(true);
+    expect(
+      outcomes.slice(0, 120).every((item: { error?: string }) => item.error === 'fetch failed'),
+    ).toBe(true);
     expect(outcomes[120]).toMatchObject({ name: 'last', source: files[120] });
     expect(exit).toHaveBeenCalledWith(1);
   });
@@ -331,9 +338,9 @@ describe('lh emoji', () => {
 
     await run('add', ...files);
 
-    expect(
-      client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.fileId),
-    ).toEqual(['file_a.png', 'file_b.png']);
+    expect(client.channel['emoji.create'].mutate.mock.calls.map(([input]) => input.fileId)).toEqual(
+      ['file_a.png', 'file_b.png'],
+    );
     expect(exit).not.toHaveBeenCalled();
   });
 
@@ -561,6 +568,45 @@ describe('lh emoji', () => {
       { error: 'moderated', source: 'sleeping' },
     ]);
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('renames an emoji by its id, with new keywords when given', async () => {
+    client.channel['emoji.update'].mutate.mockResolvedValue({
+      data: { id: 'emj_aaaaaaaaaaaa', keywords: ['收到', '敬礼'], name: '收到' },
+    });
+
+    await run('rename', 'emj_aaaaaaaaaaaa', '收到', '--keywords', '收到，敬礼');
+
+    expect(client.channel['emoji.update'].mutate).toHaveBeenCalledWith({
+      emojiId: 'emj_aaaaaaaaaaaa',
+      keywords: ['收到', '敬礼'],
+      name: '收到',
+    });
+    expect(output.mock.calls.flat().join('\n')).toContain('<:收到:emj_aaaaaaaaaaaa> 收到/敬礼');
+  });
+
+  it('renames a pack you made by its title, and refuses one you only added', async () => {
+    client.channel['emoji.packs'].query.mockResolvedValue({
+      data: [
+        { emojis: [], id: 'epk_added', owned: false, title: 'Cats' },
+        { emojis: [], id: 'epk_mine', owned: true, title: '表情图' },
+      ],
+    });
+    client.channel['emoji.renamePack'].mutate.mockResolvedValue({
+      data: { emojis: [], id: 'epk_mine', owned: true, title: 'LobeHub' },
+    });
+
+    await run('rename', '表情图', 'LobeHub');
+    expect(client.channel['emoji.renamePack'].mutate).toHaveBeenCalledWith({
+      packId: 'epk_mine',
+      title: 'LobeHub',
+    });
+    expect(output.mock.calls.flat().join('\n')).toContain('Renamed pack "表情图" to "LobeHub"');
+
+    await run('rename', 'Cats', 'Dogs');
+    expect(errors).toHaveBeenCalledWith('You made no pack named "Cats"');
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(client.channel['emoji.renamePack'].mutate).toHaveBeenCalledTimes(1);
   });
 
   it('draws nothing when the server cannot save emojis', async () => {
