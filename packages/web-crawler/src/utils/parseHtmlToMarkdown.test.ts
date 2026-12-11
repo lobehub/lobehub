@@ -7,13 +7,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { buildFileParseWorker } from '../../../../scripts/buildFileParseWorker.mjs';
 import { HtmlParseTimeoutError } from './errorType';
+import { HTML_PARSE_WORKER_PATH_ENV } from './htmlParseWorkerArtifact';
 import { MAX_PARSE_ELEMENTS } from './htmlStructure';
 import { htmlToMarkdown } from './htmlToMarkdown';
-import {
-  HTML_PARSE_MAX_CONCURRENCY,
-  HTML_PARSE_WORKER_PATH_ENV,
-  parseHtmlToMarkdown,
-} from './parseHtmlToMarkdown';
+import { HTML_PARSE_MAX_CONCURRENCY, parseHtmlToMarkdown } from './parseHtmlToMarkdown';
 
 // The real build artifact in real threads: this is what a deployment runs.
 let dir: string;

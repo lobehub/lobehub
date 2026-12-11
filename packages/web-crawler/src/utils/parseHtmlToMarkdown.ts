@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import { HtmlParseError, HtmlParseTimeoutError } from './errorType';
+import { HTML_PARSE_WORKER_PATH_ENV, resolveHtmlParseWorkerPath } from './htmlParseWorkerArtifact';
 import type { HtmlToMarkdownOptions, HtmlToMarkdownOutput } from './htmlToMarkdown';
 import { htmlToMarkdown, MAX_HTML_SIZE } from './htmlToMarkdown';
 
@@ -25,27 +25,6 @@ export const HTML_PARSE_MAX_CONCURRENCY = 4;
 
 /** Heap limit of one conversion thread; a 1 MB page needs well under 200 MB. */
 const HTML_PARSE_MAX_OLD_GENERATION_MB = 512;
-
-/** Explicit path of the built worker (`htmlToMarkdownWorker.mjs`). */
-export const HTML_PARSE_WORKER_PATH_ENV = 'CRAWLER_HTML_PARSE_WORKER_PATH';
-
-/**
- * The worker is built by `build:file-parse-worker` next to the file-parse worker, so it travels with
- * it: same output directory, same `outputFileTracingIncludes` entry, same `FILE_PARSE_WORKER_PATH`
- * override when the working directory is not the app root.
- */
-const WORKER_FILENAME = 'htmlToMarkdownWorker.mjs';
-const DEFAULT_WORKER_DIR = 'dist/file-parse-worker';
-
-const resolveHtmlParseWorkerPath = (): string => {
-  const explicit = process.env[HTML_PARSE_WORKER_PATH_ENV];
-  if (explicit) return explicit;
-
-  const fileParseWorker = process.env.FILE_PARSE_WORKER_PATH;
-  if (fileParseWorker) return path.join(path.dirname(fileParseWorker), WORKER_FILENAME);
-
-  return path.join(/* turbopackIgnore: true */ process.cwd(), DEFAULT_WORKER_DIR, WORKER_FILENAME);
-};
 
 export type HtmlParseWorkerMessage =
   | { type: 'result'; value: HtmlToMarkdownOutput }
