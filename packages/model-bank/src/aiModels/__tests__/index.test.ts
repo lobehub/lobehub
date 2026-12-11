@@ -118,7 +118,7 @@ describe('ChatGPT subscription models', () => {
       (model) => model.providerId === ModelProvider.ChatGPT,
     );
 
-    expect(models).toHaveLength(11);
+    expect(models).toHaveLength(12);
     expect(
       models.every((model) => model.settings?.extendParams?.includes('preserveThinking')),
     ).toBe(true);
@@ -328,6 +328,19 @@ describe('recent direct-provider models', () => {
   it.each([
     {
       cutoff: '2026-05',
+      generation: 'gpt-6.3',
+      id: 'gpt-6.3-astra',
+      rates: [
+        [8, 16],
+        [0.4, 0.8],
+        [10, 20],
+        [40, 60],
+      ],
+      releasedAt: '2026-12-11',
+    },
+    {
+      cutoff: '2026-05',
+      generation: 'gpt-6.2',
       id: 'gpt-6.2-astra',
       rates: [
         [8, 16],
@@ -335,9 +348,11 @@ describe('recent direct-provider models', () => {
         [10, 20],
         [40, 60],
       ],
+      releasedAt: '2026-11-17',
     },
     {
       cutoff: '2026-06',
+      generation: 'gpt-6.2',
       id: 'gpt-6.2-sol',
       rates: [
         [2, 4],
@@ -345,49 +360,53 @@ describe('recent direct-provider models', () => {
         [2.5, 5],
         [10, 15],
       ],
-    },
-  ])('registers OpenAI $id with its published limits and rates', ({ cutoff, id, rates }) => {
-    const model = LOBE_DEFAULT_MODEL_LIST.find(
-      (entry) => entry.providerId === ModelProvider.OpenAI && entry.id === id,
-    );
-
-    expect(model).toMatchObject({
-      abilities: {
-        functionCall: true,
-        reasoning: true,
-        search: true,
-        structuredOutput: true,
-        vision: true,
-      },
-      contextWindowTokens: 1_050_000,
-      enabled: true,
-      family: 'gpt',
-      generation: 'gpt-6.2',
-      isOfficial: true,
-      knowledgeCutoff: cutoff,
-      maxOutput: 128_000,
       releasedAt: '2026-11-17',
-      settings: {
-        extendParams: ['textVerbosity'],
-        reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
-        searchImpl: 'params',
-      },
-      type: 'chat',
-    });
-    expect(model?.pricing?.units).toEqual(
-      ['textInput', 'textInput_cacheRead', 'textInput_cacheWrite', 'textOutput'].map(
-        (name, index) => ({
-          name,
-          strategy: 'tiered',
-          tiers: [
-            { rate: rates[index][0], upTo: 272_000 },
-            { rate: rates[index][1], upTo: 'infinity' },
-          ],
-          unit: 'millionTokens',
-        }),
-      ),
-    );
-  });
+    },
+  ])(
+    'registers OpenAI $id with its published limits and rates',
+    ({ cutoff, generation, id, rates, releasedAt }) => {
+      const model = LOBE_DEFAULT_MODEL_LIST.find(
+        (entry) => entry.providerId === ModelProvider.OpenAI && entry.id === id,
+      );
+
+      expect(model).toMatchObject({
+        abilities: {
+          functionCall: true,
+          reasoning: true,
+          search: true,
+          structuredOutput: true,
+          vision: true,
+        },
+        contextWindowTokens: 1_050_000,
+        enabled: true,
+        family: 'gpt',
+        generation,
+        isOfficial: true,
+        knowledgeCutoff: cutoff,
+        maxOutput: 128_000,
+        releasedAt,
+        settings: {
+          extendParams: ['textVerbosity'],
+          reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+          searchImpl: 'params',
+        },
+        type: 'chat',
+      });
+      expect(model?.pricing?.units).toEqual(
+        ['textInput', 'textInput_cacheRead', 'textInput_cacheWrite', 'textOutput'].map(
+          (name, index) => ({
+            name,
+            strategy: 'tiered',
+            tiers: [
+              { rate: rates[index][0], upTo: 272_000 },
+              { rate: rates[index][1], upTo: 'infinity' },
+            ],
+            unit: 'millionTokens',
+          }),
+        ),
+      );
+    },
+  );
 
   it('registers GPT-6.1 Sol with its published limits, pricing, and reasoning controls', () => {
     const model = LOBE_DEFAULT_MODEL_LIST.find(
@@ -574,6 +593,7 @@ describe('Gemini 4 Carbon OpenRouter pricing', () => {
 
 describe('subscription model catalogs', () => {
   it.each([
+    ['chatgpt', 'gpt-6.3-astra', 'medium'],
     ['chatgpt', 'gpt-6.2-astra', 'medium'],
     ['chatgpt', 'gpt-6.2-sol', 'medium'],
     ['chatgpt', 'gpt-6-astra', 'medium'],
@@ -589,7 +609,7 @@ describe('subscription model catalogs', () => {
     expect(model?.settings?.reasoningEffort?.default).toBe(defaultEffort);
   });
 
-  it.each(['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'])(
+  it.each(['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
     'keeps the ChatGPT context cap and thinking preservation for %s',
     (id) => {
       const model = LOBE_DEFAULT_MODEL_LIST.find(

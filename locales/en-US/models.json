@@ -721,6 +721,7 @@
   "gpt-6.1-terra.description": "GPT-6.1 Terra is a fast, efficient model for visual reasoning, precise computer use, and clear, natural writing.",
   "gpt-6.2-astra.description": "GPT-6.2 Astra is built for demanding projects in software development, computer use, and professional documents.",
   "gpt-6.2-sol.description": "GPT-6.2 Sol is an efficient model for everyday work, from coding to running agent workflows at scale.",
+  "gpt-6.3-astra.description": "GPT-6.3 Astra is a flagship reasoning model for complex coding, visual design, and research. It follows project conventions, checks its own work, and tries a different approach when a check fails.",
   "gpt-audio.description": "GPT Audio is a general chat model for audio input/output, supported in the Chat Completions API.",
   "gpt-image-1-mini.description": "A lower-cost GPT Image 1 variant with native text and image input and image output.",
   "gpt-image-1.5.description": "An enhanced GPT Image 1 model with 4× faster generation, more precise editing, and improved text rendering.",
