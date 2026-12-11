@@ -22,6 +22,7 @@ import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import ResourceHomeSkeleton from '@/components/Skeleton/ResourceHome';
 import { createResourcePermissionSkeleton } from '@/components/Skeleton/ResourcePermission';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import { skillPageRouteMeta } from '@/features/AgentOwnedSkillModal/routeMeta';
 import { artboardPageRouteMeta } from '@/features/Artboard/Library/routeMeta';
 import ResourceCategorySkeleton from '@/features/ResourceHome/Skeleton';
 import {
@@ -301,6 +302,7 @@ export const skillPageRoute: RouteObject = {
   children: [
     {
       element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
+      handle: { meta: skillPageRouteMeta },
       path: ':id',
     },
   ],
