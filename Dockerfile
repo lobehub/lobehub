@@ -1,5 +1,18 @@
+# syntax=docker/dockerfile:1
 ## Set global build ENV
 ARG NODEJS_VERSION="24"
+
+## ffmpeg for video generation: the static build (ffmpeg 7.0.2) of ffmpeg-static release b6.1.1,
+## pinned per platform by checksum. TARGETARCH selects the stage; the other one is never fetched.
+FROM scratch AS ffmpeg-amd64
+ADD --checksum=sha256:bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa \
+    https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz /ffmpeg.gz
+
+FROM scratch AS ffmpeg-arm64
+ADD --checksum=sha256:754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0 \
+    https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-arm64.gz /ffmpeg.gz
+
+FROM ffmpeg-${TARGETARCH} AS ffmpeg-download
 
 ## Base image for all building stages
 FROM node:${NODEJS_VERSION}-slim AS base
@@ -89,6 +102,14 @@ RUN set -e && \
     echo '{"name":"deps","private":true}' > package.json && \
     pnpm add pg drizzle-orm @neondatabase/serverless
 
+# Unpack ffmpeg and fail the build when it cannot run on this platform
+COPY --from=ffmpeg-download /ffmpeg.gz /tmp/ffmpeg.gz
+RUN mkdir -p /ffmpeg && \
+    gunzip -c /tmp/ffmpeg.gz > /ffmpeg/ffmpeg && \
+    rm /tmp/ffmpeg.gz && \
+    chmod 755 /ffmpeg/ffmpeg && \
+    /ffmpeg/ffmpeg -hide_banner -version > /dev/null
+
 COPY . .
 
 # Prebuild: env checks (checkDeprecatedAuth, checkRequiredEnvVars, printEnvInfo) then remove desktop-only code
@@ -135,6 +156,9 @@ COPY --from=builder /runtime-deps/ /app/node_modules/.pnpm/
 COPY --from=builder /deps/node_modules/drizzle-orm /app/node_modules/drizzle-orm
 COPY --from=builder /deps/node_modules/@neondatabase /app/node_modules/@neondatabase
 
+# System ffmpeg for video generation (FFMPEG_PATH below)
+COPY --from=builder /ffmpeg/ffmpeg /usr/local/bin/ffmpeg
+
 # Copy server launcher and shared scripts
 COPY --from=builder /app/scripts/serverLauncher/startServer.js /app/startServer.js
 COPY --from=builder /app/scripts/_shared /app/scripts/_shared
@@ -167,6 +191,9 @@ ENV MIDDLEWARE_REWRITE_THROUGH_LOCAL="1"
 # set hostname to localhost
 ENV HOSTNAME="0.0.0.0" \
     PORT="3210"
+
+# The image sets no PATH, so point video generation at the system ffmpeg directly
+ENV FFMPEG_PATH="/usr/local/bin/ffmpeg"
 
 # General Variables
 ENV APP_URL="" \
