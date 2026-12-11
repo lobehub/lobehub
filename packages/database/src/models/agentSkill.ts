@@ -3,9 +3,13 @@ import { merge } from '@lobechat/utils';
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import type { NewAgentSkill } from '../schemas';
-import { agentSkills } from '../schemas';
-import type { LobeChatDatabase } from '../type';
-import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+import { agents, agentSkills } from '../schemas';
+import type { LobeChatDatabase, Transaction } from '../type';
+import {
+  buildWorkspacePayload,
+  buildWorkspaceWhere,
+  normalizeWorkspaceId,
+} from '../utils/workspace';
 
 const skillItemColumns = {
   content: agentSkills.content,
@@ -251,11 +255,59 @@ export class AgentSkillModel {
 
   // ========== Delete ==========
 
-  delete = async (id: string): Promise<{ success: boolean }> => {
-    const result = await this.db
-      .delete(agentSkills)
-      .where(and(eq(agentSkills.id, id), this.scopeWhere()));
+  /**
+   * Deleting a skill also clears every agent's setting for it once no skill with that identifier is
+   * left in the library's scope, so a later install starts from the default instead of switching
+   * itself back on where it was enabled before. A workspace can hold several members' copies of one
+   * market skill; while one remains, the agents keep their settings.
+   */
+  delete = async (id: string): Promise<{ success: boolean }> =>
+    this.db.transaction(async (tx) => {
+      const [deleted] = await tx
+        .delete(agentSkills)
+        .where(and(eq(agentSkills.id, id), this.scopeWhere()))
+        .returning({ identifier: agentSkills.identifier });
+      if (!deleted) return { success: false };
 
-    return { success: (result.rowCount ?? 0) > 0 };
+      await this.clearAgentSettings(tx, deleted.identifier);
+      return { success: true };
+    });
+
+  private clearAgentSettings = async (tx: Transaction, identifier: string) => {
+    const workspaceId = normalizeWorkspaceId(this.workspaceId);
+    // Every row of the library, whatever its visibility or owner agent: while any copy with this
+    // identifier remains, the agents keep their settings for it.
+    const inScope = (table: typeof agents | typeof agentSkills) =>
+      workspaceId
+        ? eq(table.workspaceId, workspaceId)
+        : and(isNull(table.workspaceId), eq(table.userId, this.userId));
+
+    const [remaining] = await tx
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(and(eq(agentSkills.identifier, identifier), inScope(agentSkills)))
+      .limit(1);
+    if (remaining) return;
+
+    // An entry is the bare identifier (legacy) or `{ identifier, mode }`.
+    const entryIdentifier = sql`coalesce(entry ->> 'identifier', entry #>> '{}')`;
+    await tx
+      .update(agents)
+      .set({
+        plugins: sql`coalesce(
+          (select jsonb_agg(entry) from jsonb_array_elements(${agents.plugins}) entry
+            where ${entryIdentifier} is distinct from ${identifier}),
+          '[]'::jsonb)`,
+        // Clearing a reference is not an edit of the agent: keep its place in recent lists.
+        updatedAt: sql`${agents.updatedAt}`,
+      })
+      .where(
+        and(
+          inScope(agents),
+          sql`case when jsonb_typeof(${agents.plugins}) = 'array' then exists (
+            select 1 from jsonb_array_elements(${agents.plugins}) entry
+            where ${entryIdentifier} = ${identifier}) else false end`,
+        ),
+      );
   };
 }
