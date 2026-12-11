@@ -304,6 +304,17 @@ MULTIMODAL_UNDERSTANDING_IMAGE_FORMATS=png,jpeg,webp
 
 此环境变量允许管理员为其部署自定义默认图片生成数量。值必须在 1 到 20 之间。如果未设置，默认为 2。用户仍可在个人设置中调整此值。
 
+## AI 视频
+
+### `FFMPEG_PATH`
+
+- 类型：可选
+- 描述：处理生成视频（读取尺寸和帧数、截取封面）所用的 ffmpeg 可执行文件路径。未设置时从 `PATH` 中查找 `ffmpeg`。
+- 默认值：`ffmpeg`（Docker 镜像中为 `/usr/local/bin/ffmpeg`）
+- 示例：`/usr/bin/ffmpeg`
+
+Docker 镜像自带 ffmpeg 并已设置此变量。自行运行服务端的其他部署方式需要自行安装 ffmpeg。Vercel 部署无法运行 ffmpeg，视频生成会失败并提示改用 Docker 部署。
+
 ## 插件服务
 
 ### `TOOL_NAME_MAX_LENGTH`

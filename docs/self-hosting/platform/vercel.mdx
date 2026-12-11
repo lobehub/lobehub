@@ -368,6 +368,8 @@ Long-running AI requests may timeout on the Hobby plan. Streaming responses (ena
 
 **File size limits** — Deployment size: 250 MB (compressed). Function size: 50 MB.
 
+**No video generation** — Generated videos are processed with ffmpeg (size, frame count, cover image), and Vercel deployments do not include it. A video generation fails with a message asking you to deploy with Docker. Use the [Docker image](/docs/self-hosting/platform/docker), which ships ffmpeg, if you need video generation.
+
 ## Keeping Updated
 
 <Callout type={'warning'}>
