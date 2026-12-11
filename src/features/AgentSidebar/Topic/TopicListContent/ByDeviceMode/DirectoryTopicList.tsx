@@ -41,14 +41,21 @@ const DirectoryTopicList = memo<DirectoryTopicListProps>(({ topics }) => {
   const { agentId, openDraft, startInDirectory } = useStartTopicInDirectory();
   const fixedDeviceId = useAgentFixedDeviceId(agentId);
   // A plain folder starts a topic on the device it ran on, in that folder —
-  // unless the agent is fixed to another device.
-  const startOnDevicePath = useStartTopicOnDevicePath({ agentId, openDraft });
-  const canStartOnPath = (section: DirectorySection) =>
+  // unless the agent is fixed to another device, or the folder has nowhere it
+  // may be saved for this agent.
+  const { t: tSetting } = useTranslation('setting');
+  const { getAvailability, startOnDevicePath } = useStartTopicOnDevicePath({
+    agentId,
+    openDraft,
+  });
+  const pathStartAvailability = (section: DirectorySection) =>
     !!agentId &&
     !section.directoryId &&
     !!section.path &&
     !!section.deviceId &&
-    (fixedDeviceId === undefined || fixedDeviceId === section.deviceId);
+    (fixedDeviceId === undefined || fixedDeviceId === section.deviceId)
+      ? getAvailability(section.deviceId)
+      : 'unavailable';
   const handleStartSection = useCallback(
     (sectionId: string) => {
       const section = sections?.find((item) => item.id === sectionId);
@@ -85,6 +92,7 @@ const DirectoryTopicList = memo<DirectoryTopicListProps>(({ topics }) => {
           : undefined;
         const startable = !!agentId && !!directory && canStageDraftOn(directory, fixedDeviceId);
         const duplicated = titles.filter((title) => title === titles[index]).length > 1;
+        const pathStart = pathStartAvailability(section);
 
         return (
           <TopicSubGroupItem
@@ -110,8 +118,11 @@ const DirectoryTopicList = memo<DirectoryTopicListProps>(({ topics }) => {
                 />
               )
             }
+            startDisabledReason={
+              pathStart === 'noEditAccess' ? tSetting('permission.accessTag.useOnlyTip') : undefined
+            }
             onStartInDirectory={startInDirectory}
-            onStartSection={canStartOnPath(section) ? handleStartSection : undefined}
+            onStartSection={pathStart === 'unavailable' ? undefined : handleStartSection}
           />
         );
       })}

@@ -11,6 +11,7 @@ import {
   Flexbox,
   Tag,
   Text,
+  Tooltip,
 } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { PlusIcon } from 'lucide-react';
@@ -53,6 +54,8 @@ interface TopicSubGroupItemProps {
    */
   onStartSection?: (sectionId: string) => void;
   startDirectoryId?: string;
+  /** Shows the "+" disabled, with this explanation, instead of starting a topic. */
+  startDisabledReason?: string;
   suppressAgentAvatar?: boolean;
   /** Tells apart sections whose titles match, e.g. one machine's two device identities. */
   tag?: string;
@@ -72,6 +75,7 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
     onStartInDirectory,
     onStartSection,
     startDirectoryId,
+    startDisabledReason,
     suppressAgentAvatar,
     tag,
     title,
@@ -137,15 +141,30 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
                 {indicators}
                 {start && (
                   <span className={indicatorStyles.hoverActions}>
-                    <ActionIcon
-                      icon={PlusIcon}
-                      size={'small'}
-                      title={tProject('directories.start')}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        start();
-                      }}
-                    />
+                    {startDisabledReason ? (
+                      // A disabled button takes no hover, so the wrapper
+                      // carries the explanation.
+                      <Tooltip title={startDisabledReason}>
+                        <span style={{ display: 'inline-flex' }}>
+                          <ActionIcon
+                            disabled
+                            aria-label={tProject('directories.start')}
+                            icon={PlusIcon}
+                            size={'small'}
+                          />
+                        </span>
+                      </Tooltip>
+                    ) : (
+                      <ActionIcon
+                        icon={PlusIcon}
+                        size={'small'}
+                        title={tProject('directories.start')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          start();
+                        }}
+                      />
+                    )}
                   </span>
                 )}
               </Flexbox>
@@ -154,7 +173,7 @@ const TopicSubGroupItem = memo<TopicSubGroupItemProps>(
         </AccordionHeader>
         <AccordionPanel contentStyle={{ padding: 0 }}>
           <Flexbox gap={1} paddingBlock={1}>
-            {group.children.length === 0 && start ? (
+            {group.children.length === 0 && start && !startDisabledReason ? (
               // A section listed before any topic ran in it starts one in place.
               <EmptyNavItem title={t('actions.addNewTopic')} onClick={start} />
             ) : (

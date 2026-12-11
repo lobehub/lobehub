@@ -372,10 +372,12 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
       if (!path) return;
       const { deviceId: explicitDeviceId, ...saveOptions } = options ?? {};
       const writeDeviceId = explicitDeviceId ?? targetDeviceId;
-      // A workspace agent on this member's own machine keeps the path in the
-      // per-user slot, same rule as `isPersonalDeviceTarget`.
+      // A workspace agent's folder on this member's own machine stays in the
+      // per-user slot. Decided by the named device alone: the caller may have
+      // just moved off a workspace-scoped target, which `workspaceScoped`
+      // still describes, and the shared row never takes a personal device.
       const writePersonalSlot = explicitDeviceId
-        ? isWorkspaceAgent && !workspaceScoped && explicitDeviceId === currentDeviceId
+        ? isWorkspaceAgent && explicitDeviceId === currentDeviceId
         : isPersonalDeviceTarget;
       if (writeDeviceId && !writePersonalSlot) {
         await updateAgentConfigById(
@@ -403,7 +405,6 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
       targetDeviceId,
       updateAgentConfigById,
       updateAgentRuntimeEnvConfigById,
-      workspaceScoped,
     ],
   );
 

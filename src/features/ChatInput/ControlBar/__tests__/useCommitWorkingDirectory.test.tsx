@@ -412,6 +412,9 @@ describe('useCommitWorkingDirectory — commitAgentDefault', () => {
 
   it("keeps a workspace agent's folder on this machine in the per-user slot", async () => {
     testState.agent.agentMap = { 'agent-id': { workspaceId: 'ws-1' } };
+    // A public-workspace member who had no personal target yet: the resolved
+    // scope is still the shared one when the "+" moves them to this machine.
+    testState.effective = { ...testState.effective, workspaceScoped: true };
 
     const { result } = renderHook(() => useCommitWorkingDirectory('agent-id', null));
 
