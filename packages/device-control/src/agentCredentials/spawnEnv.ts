@@ -294,7 +294,7 @@ export const resolveRunCredentialSpawnEnv = async (
   const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
   if (parsed.type === 'openai-relay') {
     try {
-      const codexHome = await prepareCodexRelayHome(options.rootDir);
+      const codexHome = await prepareCodexRelayHome(options.rootDir, parsed.secret.baseUrl);
       await seedCodexProfile(codexHome, seed, {
         baseUrl: parsed.secret.baseUrl,
         envKey: CODEX_RELAY_TOKEN_ENV,

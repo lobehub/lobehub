@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -284,7 +285,13 @@ const codexRelayCredential = (
   }) as AgentRunCredential;
 
 describe('resolveRunCredentialSpawnEnv (openai-relay for Codex)', () => {
-  const relayHome = () => path.join(rootDir, 'codex-relay', 'home');
+  const relayHome = (baseUrl = CODEX_RELAY_BASE_URL) =>
+    path.join(
+      rootDir,
+      'codex-relay',
+      createHash('sha256').update(baseUrl).digest('hex').slice(0, 16),
+      'home',
+    );
 
   it('points Codex at the relay through its own CODEX_HOME, the token only in env', async () => {
     const result = await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
@@ -326,6 +333,25 @@ describe('resolveRunCredentialSpawnEnv (openai-relay for Codex)', () => {
     expect(config).toContain('[mcp_servers.docs]');
     expect(config).not.toContain('mine');
     expect(config.match(/^model_provider = /gm)).toHaveLength(1);
+  });
+
+  it('gives each relay its own CODEX_HOME, so runs started together never swap relays', async () => {
+    const other = 'https://other-relay.example.com/v1';
+    const first = await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+    const second = await resolveRunCredentialSpawnEnv(
+      'codex',
+      codexRelayCredential({ baseUrl: other }),
+      options(),
+    );
+
+    expect(first.kind === 'spawn' && first.env.CODEX_HOME).toBe(relayHome());
+    expect(second.kind === 'spawn' && second.env.CODEX_HOME).toBe(relayHome(other));
+    expect(await readFile(path.join(relayHome(), 'config.toml'), 'utf8')).toContain(
+      `base_url = "${CODEX_RELAY_BASE_URL}"`,
+    );
+    expect(await readFile(path.join(relayHome(other), 'config.toml'), 'utf8')).toContain(
+      `base_url = "${other}"`,
+    );
   });
 
   it('is not used by Claude Code, and a Claude Code credential is not used by Codex', async () => {

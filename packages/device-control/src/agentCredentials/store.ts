@@ -447,12 +447,18 @@ export const prepareClaudeCredentialConfigDir = async (rootDir: string): Promise
  * credential use. Kept apart from the installed credential's home, which holds
  * an `auth.json`; this one holds no secret (the run token stays in the child's
  * env), only the relay provider and the user's own settings.
+ *
+ * One home per relay base URL: its `config.toml` names the relay, so runs on
+ * different relays started together must never read each other's. Runs on the
+ * same relay write the same provider and can share it (and its sessions).
  */
-export const prepareCodexRelayHome = async (rootDir: string): Promise<string> => {
+export const prepareCodexRelayHome = async (rootDir: string, baseUrl: string): Promise<string> => {
   const dir = path.join(rootDir, 'codex-relay');
-  const home = path.join(dir, 'home');
+  const relayDir = path.join(dir, createHash('sha256').update(baseUrl).digest('hex').slice(0, 16));
+  const home = path.join(relayDir, 'home');
   await ensurePrivateDir(rootDir);
   await ensurePrivateDir(dir);
+  await ensurePrivateDir(relayDir);
   await ensurePrivateDir(home);
   return home;
 };
