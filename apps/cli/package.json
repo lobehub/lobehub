@@ -61,7 +61,7 @@
     "@types/ws": "^8.18.1",
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
-    "boxide": "^0.1.10",
+    "boxide": "^0.1.11",
     "commander": "^13.1.0",
     "dayjs": "^1.11.21",
     "debug": "^4.4.3",
