@@ -1598,7 +1598,6 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "해당 계정은 아직 이 기기에 로그인되어 있지 않습니다. 먼저 해당 기기에서 로그인하세요.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "새 대화는 할당량이 가장 많이 남은 풀 계정으로, 해당 계정에 로그인된 기기에서 실행됩니다. 이후 턴은 계정이 소진될 때까지 그 기기에 유지됩니다. 에이전트 자체의 기기 및 계정 선택은 사용되지 않습니다.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "이 에이전트의 환경은 자체 로그인(구성 디렉터리 또는 API 키)을 사용하므로 해당 실행은 풀을 사용하지 않습니다.",
-  "heteroAgent.claudeQuota.manage.pool.hint": "풀을 바인딩하면 각 실행이 할당량이 있는 계정과 해당 계정에 로그인된 기기를 선택합니다.",
   "heteroAgent.claudeQuota.manage.pool.label": "계정 풀",
   "heteroAgent.claudeQuota.manage.pool.missing": "삭제된 풀",
   "heteroAgent.claudeQuota.manage.pool.none": "바인딩되지 않음",

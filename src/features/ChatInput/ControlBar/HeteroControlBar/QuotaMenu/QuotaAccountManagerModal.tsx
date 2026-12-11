@@ -37,7 +37,6 @@ import {
 import { memo, type MouseEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import AgentAccountPoolBinding from '@/business/client/accountPool/AgentAccountPoolBinding';
 import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
@@ -447,16 +446,16 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     event.stopPropagation();
   }, []);
 
+  // A pool-bound agent's runs pick their own account and device: nothing here applies.
   if (poolBound)
     return (
-      <Flexbox gap={2}>
-        <AgentAccountPoolBinding agentId={agentId} />
-      </Flexbox>
+      <Text style={{ fontSize: 12 }} type={'secondary'}>
+        {t('heteroAgent.claudeQuota.manage.pool.boundHint')}
+      </Text>
     );
 
   return (
     <Flexbox gap={2}>
-      <AgentAccountPoolBinding agentId={agentId} />
       {accounts.map((a) => (
         <AccountReadingsSync accountId={a.id} key={a.id} />
       ))}

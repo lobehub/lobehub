@@ -1598,7 +1598,6 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Эта учетная запись еще не выполнила вход на этом устройстве. Сначала войдите в нее там.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Новая беседа выполняется на аккаунте пула с наибольшим остатком квоты, на устройстве, авторизованном в нем; последующие ходы остаются на этом устройстве, пока его аккаунты не закончатся. Собственные настройки устройства и аккаунта агента не используются.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "Среда этого агента выбирает собственный вход (каталог конфигурации или API-ключ), поэтому его выполнения не используют пул.",
-  "heteroAgent.claudeQuota.manage.pool.hint": "Привяжите пул, чтобы каждое выполнение выбирало аккаунт с квотой и устройство, авторизованное в нем.",
   "heteroAgent.claudeQuota.manage.pool.label": "Пул аккаунтов",
   "heteroAgent.claudeQuota.manage.pool.missing": "Удаленный пул",
   "heteroAgent.claudeQuota.manage.pool.none": "Не привязан",

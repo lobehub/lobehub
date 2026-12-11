@@ -1598,7 +1598,6 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "To konto nie jest jeszcze zalogowane na tym urządzeniu. Najpierw zaloguj się tam.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Nowa rozmowa uruchamia się na koncie z puli z największym pozostałym limitem, na urządzeniu zalogowanym na nie; kolejne tury pozostają na tym urządzeniu, aż wyczerpią się jego konta. Własne wybory urządzenia i konta agenta nie są używane.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "Środowisko tego agenta wybiera własne logowanie (katalog konfiguracji lub klucz API), więc jego uruchomienia nie korzystają z puli.",
-  "heteroAgent.claudeQuota.manage.pool.hint": "Powiąż pulę, aby każde uruchomienie wybierało konto z limitem i urządzenie zalogowane na nie.",
   "heteroAgent.claudeQuota.manage.pool.label": "Pula kont",
   "heteroAgent.claudeQuota.manage.pool.missing": "Usunięta pula",
   "heteroAgent.claudeQuota.manage.pool.none": "Niepowiązana",

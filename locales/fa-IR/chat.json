@@ -1598,7 +1598,6 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "آن حساب هنوز در این دستگاه وارد نشده است. ابتدا در آنجا وارد شوید.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "گفت‌وگوی جدید روی حسابی از استخر که بیشترین سهمیه را دارد و روی دستگاهی که به آن وارد شده است اجرا می‌شود؛ نوبت‌های بعدی تا تمام شدن حساب‌های آن دستگاه روی همان دستگاه می‌مانند. انتخاب‌های دستگاه و حساب خود عامل استفاده نمی‌شوند.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "محیط این عامل ورود خودش را انتخاب می‌کند (پوشه پیکربندی یا کلید API)، بنابراین اجراهای آن از استخر استفاده نمی‌کنند.",
-  "heteroAgent.claudeQuota.manage.pool.hint": "یک استخر متصل کنید تا هر اجرا حسابی با سهمیه و دستگاهی که به آن وارد شده است انتخاب کند.",
   "heteroAgent.claudeQuota.manage.pool.label": "استخر حساب",
   "heteroAgent.claudeQuota.manage.pool.missing": "استخر حذف‌شده",
   "heteroAgent.claudeQuota.manage.pool.none": "متصل نشده",

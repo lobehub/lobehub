@@ -1598,7 +1598,6 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Този акаунт все още не е вписан на това устройство. Първо влезте в него там.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Нов разговор се изпълнява с акаунта от пула с най-много останала квота, на устройство, вписано в него; следващите ходове остават на това устройство, докато акаунтите му се изчерпят. Собствените избори на устройство и акаунт на агента не се използват.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "Средата на този агент избира собствен вход (конфигурационна директория или API ключ), затова изпълненията му не използват пула.",
-  "heteroAgent.claudeQuota.manage.pool.hint": "Свържете пул, за да може всяко изпълнение да избира акаунт с квота и устройство, вписано в него.",
   "heteroAgent.claudeQuota.manage.pool.label": "Пул от акаунти",
   "heteroAgent.claudeQuota.manage.pool.missing": "Изтрит пул",
   "heteroAgent.claudeQuota.manage.pool.none": "Не е свързан",

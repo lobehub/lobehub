@@ -1598,7 +1598,6 @@
   "heteroAgent.claudeQuota.manage.notSignedInOnDevice": "Questo account non ha ancora effettuato l'accesso su questo dispositivo. Accedi prima da lì.",
   "heteroAgent.claudeQuota.manage.pool.boundHint": "Una nuova conversazione viene eseguita sull'account del pool con più quota residua, su un dispositivo con sessione attiva; i turni successivi restano su quel dispositivo finché i suoi account non si esauriscono. Le scelte di dispositivo e account dell'agente non vengono usate.",
   "heteroAgent.claudeQuota.manage.pool.envOverride": "L'ambiente di questo agente sceglie un proprio accesso (una directory di configurazione o una chiave API), quindi le sue esecuzioni non usano il pool.",
-  "heteroAgent.claudeQuota.manage.pool.hint": "Collega un pool per consentire a ogni esecuzione di scegliere un account con quota e un dispositivo con sessione attiva.",
   "heteroAgent.claudeQuota.manage.pool.label": "Pool di account",
   "heteroAgent.claudeQuota.manage.pool.missing": "Pool eliminato",
   "heteroAgent.claudeQuota.manage.pool.none": "Non collegato",
