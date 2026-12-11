@@ -6,6 +6,7 @@ export const honoNativeExternals = [
   'bufferutil',
   'canvas',
   'ffmpeg-static',
+  'kerberos',
   'pg-native',
   'sharp',
   'utf-8-validate',
