@@ -13,6 +13,16 @@ export const isChoiceSubmitBlocked = (choice: ApprovalChoice, approveDisabled = 
   approveDisabled && choice !== 'reject';
 
 /**
+ * Whether clicking a choice's row submits it, rather than only selecting it.
+ * An approve row has nothing left to fill in, so the click is the decision:
+ * `approve` starts highlighted, and a click that merely selected it looked
+ * like an approval while the run kept waiting. Reject still only selects, so
+ * the user can type a reason first. A held approval never submits.
+ */
+export const submitsOnRowClick = (choice: ApprovalChoice, approveDisabled = false) =>
+  choice !== 'reject' && !isChoiceSubmitBlocked(choice, approveDisabled);
+
+/**
  * Whether "approve, and don't ask again" can take effect for a call through
  * the allow-list (the generic remember step): the runtime skips approval for
  * allow-listed tools in manual and allow-list modes, but never for calls
