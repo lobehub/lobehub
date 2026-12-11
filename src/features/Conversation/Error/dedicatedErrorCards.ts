@@ -21,6 +21,11 @@ export const DEDICATED_ERROR_CARD_TYPES = [
   AgentRuntimeErrorType.ExceededContextWindow,
   AgentRuntimeErrorType.RequestBodyTooLarge,
   AgentRuntimeErrorType.NoOpenAIAPIKey,
+  AgentRuntimeErrorType.InvalidProviderAPIKey,
+  AgentRuntimeErrorType.InvalidBedrockCredentials,
+  AgentRuntimeErrorType.InvalidVertexCredentials,
+  AgentRuntimeErrorType.InvalidGithubToken,
+  AgentRuntimeErrorType.InvalidGithubCopilotToken,
 ] as const;
 
 export type DedicatedErrorCardType = (typeof DEDICATED_ERROR_CARD_TYPES)[number];

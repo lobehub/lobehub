@@ -651,7 +651,12 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
           );
         }
 
-        case AgentRuntimeErrorType.NoOpenAIAPIKey: {
+        case AgentRuntimeErrorType.NoOpenAIAPIKey:
+        case AgentRuntimeErrorType.InvalidProviderAPIKey:
+        case AgentRuntimeErrorType.InvalidBedrockCredentials:
+        case AgentRuntimeErrorType.InvalidVertexCredentials:
+        case AgentRuntimeErrorType.InvalidGithubToken:
+        case AgentRuntimeErrorType.InvalidGithubCopilotToken: {
           return <ChatInvalidAPIKey id={data.id} provider={data.error?.body?.provider} />;
         }
 
@@ -666,10 +671,6 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       ? renderDedicatedCard(error.type)
       : undefined;
     if (dedicatedCard) return dedicatedCard;
-
-    if (error?.type?.toString().includes('Invalid')) {
-      return <ChatInvalidAPIKey id={data.id} provider={data.error?.body?.provider} />;
-    }
 
     // Show a report action for unknown or fallback-bucket traceable errors.
     // Specific known error types keep their dedicated localized message below.
