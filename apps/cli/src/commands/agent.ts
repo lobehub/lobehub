@@ -61,7 +61,11 @@ interface AgentListOptions {
 }
 
 export function registerAgentCommand(program: Command) {
-  const agent = program.command('agent').description('Manage agents');
+  const agent = program
+    .command('agent')
+    .description(
+      "Manage agents, including each agent's own mail address (open one with `agent account provision`, read it with `agent inbox`)",
+    );
   registerAgentSpaceFsCommand(agent);
   registerAgentAccountCommand(agent);
   registerAgentInboxCommand(agent);

@@ -304,6 +304,53 @@ describe('ShellCommandCtr (thin wrapper)', () => {
       expect(mockChildProcess.kill).not.toHaveBeenCalled();
     });
 
+    it.each([
+      'which lh; echo "---"; lh --version',
+      'echo "=== vault ==="; lh vault list',
+      "bash -lc 'lh whoami'",
+      'cd /repo && FOO=1 lobehub agent list',
+      'timeout 60 lh status',
+    ])('gives lh the app sign-in when it is not the first word: %s', async (command) => {
+      exitWith(0);
+
+      await ctr.handleRunCommand({ command, env: { LOBEHUB_OPERATION_ID: 'op-1' } });
+
+      expect(mockCliCtr.buildCliEnv).toHaveBeenCalledWith({ LOBEHUB_OPERATION_ID: 'op-1' });
+      expect(mockSpawn.mock.calls[0][2].env).toMatchObject({
+        LOBEHUB_JWT: 'jwt-token',
+        LOBEHUB_OPERATION_ID: 'op-1',
+      });
+    });
+
+    it.each(['ls -lh /tmp', 'dig +short MX lobe.id', 'cat lh.txt'])(
+      'leaves commands that never run lh alone: %s',
+      async (command) => {
+        exitWith(0);
+
+        await ctr.handleRunCommand({ command });
+
+        expect(mockCliCtr.buildCliEnv).not.toHaveBeenCalled();
+        expect(mockSpawn.mock.calls[0][2].env?.LOBEHUB_JWT).not.toBe('jwt-token');
+      },
+    );
+
+    it('keeps the sign-in out of a sandboxed compound command', async () => {
+      mockProbeSandboxCapability.mockResolvedValue(createAvailableSandboxCapability());
+      mockCreateSandboxLaunchPlan.mockResolvedValue({
+        args: ['-c', 'echo x; lh status'],
+        capability: createAvailableSandboxCapability(),
+        cmd: '/usr/bin/sandbox-exec',
+        env: {},
+        release: vi.fn(),
+        sandboxed: true,
+      });
+      exitWith(0);
+
+      await ctr.handleRunCommand({ command: 'echo x; lh status', cwd: '/repo', sandbox: true });
+
+      expect(mockCliCtr.buildCliEnv).not.toHaveBeenCalled();
+    });
+
     it('keeps lh out of the sandbox so the injected credentials still reach it', async () => {
       exitWith(0);
 
