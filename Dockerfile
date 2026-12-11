@@ -165,9 +165,7 @@ COPY --from=builder /app/scripts/_shared /app/scripts/_shared
 # /app/.elasticsearch-reindex is the default checkpoint directory of the Elasticsearch reindex
 # command. Creating it here lets a Docker named volume mounted on it inherit nextjs ownership so
 # the one-off Compose service can write checkpoints without running as root.
-RUN set -e && \
-    mkdir -p /app/.elasticsearch-reindex && \
-    chown -R nextjs:nodejs /app
+RUN mkdir -p /app/.elasticsearch-reindex
 
 ## Production image, copy all the files and run next
 ## Layers go from the least to the most often changed, so a release re-uploads only the app layer:
@@ -179,8 +177,9 @@ COPY --from=runtime / /
 # System ffmpeg for video generation (FFMPEG_PATH below)
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 
-# Copy the app files, owned by nextjs for the prerender cache
-COPY --from=app /app /app
+# Copy the app files, owned by nextjs (uid/gid 1001) for the prerender cache. --chown also covers
+# /app itself, which a plain COPY would leave to root.
+COPY --from=app --chown=1001:1001 /app /app
 
 ENV NODE_ENV="production" \
     NODE_OPTIONS="--dns-result-order=ipv4first --use-openssl-ca" \
