@@ -23,6 +23,14 @@ const toWriteResult = (skill: RegistrySkill): AgentSkillWriteResult => ({
   files: filePaths(skill),
 });
 
+const withUrl = async (
+  service: SkillRegistryService,
+  skill: RegistrySkill,
+): Promise<AgentSkillWriteResult> => {
+  const url = await service.buildSkillPageUrl(skill.id);
+  return { ...toWriteResult(skill), ...(url ? { url } : {}) };
+};
+
 const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
   ...toSummary(skill),
   body: skill.content ?? '',
@@ -45,7 +53,8 @@ export const createSkillAuthoringService = (
   service: SkillRegistryService,
 ): SkillAuthoringService => ({
   createSkill: async ({ agentId, body, description, files, name, note, origin }) =>
-    toWriteResult(
+    withUrl(
+      service,
       await service.createAgentSkill({ agentId, body, description, files, name, note, origin }),
     ),
   getSkill: async ({ agentId, id, name }) =>
@@ -58,7 +67,8 @@ export const createSkillAuthoringService = (
     ),
   listSkills: async ({ agentId }) => (await service.listAgentSkills(agentId)).map(toSummary),
   updateSkill: async ({ agentId, baseVersion, body, description, files, id, name, note, origin }) =>
-    toWriteResult(
+    withUrl(
+      service,
       await service.updateAgentSkill({
         agentId,
         baseVersion,

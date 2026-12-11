@@ -296,6 +296,19 @@ export const resourceRoute: RouteObject = {
  * (`/resource/artboards`), where a bare `/artboards` lands. Shared by the
  * root, workspace and mobile route trees.
  */
+/** An agent-owned skill's own page (`/skills/:id`), the link skill authoring hands out. */
+export const skillPageRoute: RouteObject = {
+  children: [
+    {
+      element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
+      path: ':id',
+    },
+  ],
+  errorElement: <ErrorBoundary />,
+  handle: { meta: routeMeta({ Skeleton: createSurfaceSkeleton('detail') }) },
+  path: 'skills',
+};
+
 export const artboardRoute: RouteObject = {
   children: [
     {

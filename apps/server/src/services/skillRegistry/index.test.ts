@@ -118,6 +118,26 @@ describe('SkillRegistryService', () => {
     expect(detail.versions?.map((v) => v.version)).toEqual([1]);
   });
 
+  it('finds the agent that owns a skill from its id alone', async () => {
+    const skill = await createBom();
+
+    expect(await service().locateAgentSkill(skill.id)).toEqual({
+      agentId,
+      id: skill.id,
+      name: 'bom-dedupe',
+    });
+  });
+
+  it('does not locate a skill outside the caller scope', async () => {
+    const skill = await createBom();
+    const otherUser = 'skill-registry-service-other';
+    await serverDB.insert(users).values({ id: otherUser }).onConflictDoNothing();
+
+    await expect(
+      new SkillRegistryService(serverDB, otherUser).locateAgentSkill(skill.id),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   it('publishes a new version with file edits applied to the current package', async () => {
     await createBom();
 

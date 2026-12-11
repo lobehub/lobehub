@@ -38,3 +38,4 @@ export {
   type UpdateSkillArgs,
   type UpdateSkillState,
 } from './types';
+export { buildSkillUrl, type BuildSkillUrlOptions } from './url';

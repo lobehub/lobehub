@@ -316,6 +316,17 @@ export const agentSkillsRouter = router({
       }
     }),
 
+  /** Which agent owns a skill, for links that carry only the skill id (`/skills/:id`). */
+  locateAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        return await ctx.skillRegistryService.locateAgentSkill(input.id);
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
   /** The skills one agent owns, metadata only. */
   listAgentOwned: agentOwnedSkillProcedure
     .input(z.object({ agentId: z.string() }))
