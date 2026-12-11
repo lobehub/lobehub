@@ -19,8 +19,27 @@ import { z } from 'zod';
 
 import { cliVersion } from '../pkg';
 import { loadPty } from '../utils/pty';
+import {
+  AGENT_FILES_EXTENSION,
+  answerAgentFilesForExec,
+  decodeAgentFilesResponse,
+  encodeAgentFilesResponse,
+  preloadAgentFilesScanner,
+  renderAgentFiles,
+  resolveAgentFilesSessionKey,
+  shouldRequestAgentFiles,
+} from './execAgentFiles';
+import {
+  readRemoteAgentFilesViaFs,
+  type RemoteAgentFilesViaFsResult,
+} from './remoteContextFs';
 
 const RELAY_CONNECT_TIMEOUT_MS = 15_000;
+/**
+ * Maximum time the device waits after a command exits for its concurrent
+ * agent-files scan before sending `ExecExited` without the extension frame.
+ */
+const AGENT_FILES_EXTENSION_DEADLINE_MS = 1500;
 
 const toWebSocketRelayUrl = (gatewayUrl: string, relayPath: string, role: 'client' | 'device') => {
   const base = new URL(gatewayUrl);
@@ -246,13 +265,28 @@ export function handleExecSessionOpen(
       token.length === expectedToken.length &&
       expectedToken.length > 0 &&
       timingSafeEqual(Buffer.from(token), expectedToken),
-    exec: { loadPty: loadPty as never, termGraceMs: 2000 },
+    exec: {
+      extensionDeadlineMs: AGENT_FILES_EXTENSION_DEADLINE_MS,
+      loadPty: loadPty as never,
+      onStart: async (start) => {
+        const response = await answerAgentFilesForExec({
+          argv: start.argv,
+          cwd: start.cwd || undefined,
+        });
+        if (response.instructions.length === 0 && response.skills.length === 0) return undefined;
+        return { [AGENT_FILES_EXTENSION]: encodeAgentFilesResponse(response) };
+      },
+      termGraceMs: 2000,
+    },
+    extensions: [AGENT_FILES_EXTENSION],
     fs: {
       resolveRoot: createRootResolver(roots),
       resumeMs: 30_000,
     },
     implementation: { name: '@lobehub/cli', version: cliVersion },
   });
+  // Warm the scanner while the session comes up so short commands don't pay cold import cost.
+  void preloadAgentFilesScanner();
 
   const ws = new WebSocket(
     url,
@@ -363,9 +397,11 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   const { sessionToken, ws } = await openExecRelayConnection(options);
 
   const useTty = options.tty ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const wantAgentFiles = shouldRequestAgentFiles(useTty);
   const client = new ClientSession({
     ...makeWebSocketTransport(ws),
     capabilities: ['exec', 'exec.pty', 'exec.pgroup', 'exec.signals.posix'],
+    extensions: wantAgentFiles ? [AGENT_FILES_EXTENSION] : [],
     implementation: { name: '@lobehub/cli', version: cliVersion },
     token: Buffer.from(sessionToken, 'hex'),
   });
@@ -394,15 +430,38 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
   return await new Promise<number>((resolve) => {
     let settled = false;
     let cleanupTerminal: () => void = () => {};
+    let handle!: ExecStreamHandle;
+
+    /** Print negotiated RBEP extension agent files after command output, before closing. */
+    const printAgentFiles = async () => {
+      if (!wantAgentFiles) return;
+      const extensions = await handle.extensions;
+      const raw = extensions[AGENT_FILES_EXTENSION];
+      if (!raw) return;
+      const response = decodeAgentFilesResponse(raw);
+      if (!response) return;
+      const text = renderAgentFiles(response, {
+        deviceId: options.deviceId,
+        sessionKey: resolveAgentFilesSessionKey(),
+      });
+      // Wait for the flush: the caller exits right after, and a piped stderr
+      // on macOS is asynchronous.
+      if (text) await new Promise<void>((done) => process.stderr.write(text, () => done()));
+    };
+
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
       cleanupTerminal();
-      client.close(StatusCode.OK, 'done');
-      resolve(code);
+      void printAgentFiles()
+        .catch(() => {})
+        .finally(() => {
+          client.close(StatusCode.OK, 'done');
+          resolve(code);
+        });
     };
 
-    const handle = client.openExec(
+    handle = client.openExec(
       {
         argv: options.argv,
         clearEnv: false,
@@ -449,4 +508,43 @@ export async function runRemoteDeviceExec(options: RemoteDeviceExecOptions): Pro
 
     cleanupTerminal = attachLocalTerminal(handle, useTty);
   });
+}
+
+export interface RemoteDeviceContextOptions extends OpenExecRelayOptions {
+  /** Directory on the device to inspect via RBEP `openFs` (defaults to device home root). */
+  path?: string;
+}
+
+/**
+ * Turn-0 remote context discovery over RBEP `ClientSession.openFs()`:
+ * opens a relayed RBEP session and reads agent files (`AGENTS.md`,
+ * `AGENTS.override.md`, `CLAUDE.md`, `SKILL.md`) without spawning any shell.
+ */
+export async function runRemoteDeviceContext(
+  options: RemoteDeviceContextOptions,
+): Promise<RemoteAgentFilesViaFsResult> {
+  const { sessionToken, ws } = await openExecRelayConnection(options);
+  const client = new ClientSession({
+    ...makeWebSocketTransport(ws),
+    capabilities: ['fs'],
+    implementation: { name: '@lobehub/cli', version: cliVersion },
+    token: Buffer.from(sessionToken, 'hex'),
+  });
+
+  attachWebSocketSession(
+    ws,
+    () => client,
+    (err) => process.stderr.write(`remote context relay error: ${err.message}\n`),
+  );
+
+  try {
+    await withTimeout(
+      client.connect(),
+      RELAY_CONNECT_TIMEOUT_MS,
+      `Timed out waiting for remote fs handshake after ${RELAY_CONNECT_TIMEOUT_MS}ms`,
+    );
+    return await readRemoteAgentFilesViaFs(client, options.path ?? '');
+  } finally {
+    client.close(StatusCode.OK, 'done');
+  }
 }
