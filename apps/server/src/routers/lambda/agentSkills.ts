@@ -353,6 +353,18 @@ export const agentSkillsRouter = router({
     }),
 
   /**
+   * Every agent-owned skill the caller can see, across agents, with the agent
+   * that owns each: the skill page's sidebar lists them grouped by agent.
+   */
+  listAllAgentOwned: agentOwnedSkillProcedure.query(async ({ ctx }) => {
+    try {
+      return await ctx.skillRegistryService.listAllAgentSkills();
+    } catch (error) {
+      return handleSkillRegistryError(error);
+    }
+  }),
+
+  /**
    * Moves an agent's own skill into the library; the agent keeps it through a
    * binding. Visibility is ignored in personal mode, so it is stored private.
    */

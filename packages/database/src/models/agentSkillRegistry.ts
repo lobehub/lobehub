@@ -64,6 +64,19 @@ export type RegistrySkill = {
   [K in keyof typeof skillColumns]: (typeof agentSkills.$inferSelect)[K];
 };
 
+/** An agent-owned skill's metadata with the agent that owns it, for cross-agent lists. */
+export interface OwnedSkillWithAgent {
+  agentAvatar: string | null;
+  agentBackgroundColor: string | null;
+  agentId: string;
+  agentName: string | null;
+  agentTitle: string | null;
+  description: string;
+  id: string;
+  name: string;
+  updatedAt: Date;
+}
+
 /** Version metadata without the package, for history lists. */
 export type SkillVersionSummary = Pick<
   AgentSkillVersionItem,
@@ -138,6 +151,33 @@ export class AgentSkillRegistryModel {
       .limit(1);
     return row;
   };
+
+  /**
+   * Every agent-owned skill the caller can see, across agents, with its owner:
+   * the skills of the agents the caller can read. Metadata only, grouped by
+   * agent (by display name), then by skill name.
+   */
+  listAllOwned = async (): Promise<OwnedSkillWithAgent[]> =>
+    this.db
+      .select({
+        agentAvatar: agents.avatar,
+        agentBackgroundColor: agents.backgroundColor,
+        agentId: agents.id,
+        agentName: agents.name,
+        agentTitle: agents.title,
+        description: agentSkills.description,
+        id: agentSkills.id,
+        name: agentSkills.name,
+        updatedAt: agentSkills.updatedAt,
+      })
+      .from(agentSkills)
+      .innerJoin(agents, eq(agents.id, agentSkills.ownerAgentId))
+      .where(and(this.skillScope(), buildWorkspaceWhere(this.ctx(), agents)))
+      .orderBy(
+        sql`coalesce(nullif(${agents.name}, ''), ${agents.title}) asc nulls last`,
+        asc(agents.id),
+        asc(agentSkills.name),
+      );
 
   /** Creates an agent's own skill at version 1. */
   createOwned = async (input: CreateOwnedSkillInput): Promise<RegistrySkill> =>
