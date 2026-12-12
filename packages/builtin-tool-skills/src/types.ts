@@ -318,7 +318,12 @@ export interface UpdateSkillArgs extends AgentSkillTarget {
     /** Files to add or replace, by path. */
     upsert?: AgentSkillFile[];
   };
-  note?: string;
+  /**
+   * Required: one line on why this version exists, shown in the version
+   * history. Writes inside one operation revise that operation's version, so
+   * the note says what this write adds to it.
+   */
+  note: string;
 }
 
 export type UpdateSkillState = AgentSkillWriteState;

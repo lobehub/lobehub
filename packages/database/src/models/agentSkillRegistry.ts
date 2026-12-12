@@ -84,6 +84,17 @@ export type SkillVersionSummary = Pick<
 >;
 
 /**
+ * The note of a version revised several times inside one operation: every
+ * reason its writes gave, oldest first, without repeating one.
+ */
+const mergeVersionNotes = (existing?: string | null, incoming?: string): string | null => {
+  const next = incoming?.trim();
+  if (!existing) return next || null;
+  if (!next || existing.includes(next)) return existing;
+  return `${existing} · ${next}`;
+};
+
+/**
  * Writes of the skill registry that `AgentSkillModel` (the library reader)
  * does not cover: an agent's own skills, published versions and bindings.
  *
@@ -209,6 +220,14 @@ export class AgentSkillRegistryModel {
    * `baseVersion`. Returns `'stale'` when another write published since
    * `baseVersion`, and undefined when the skill is not in the caller's scope.
    * A skill written before versions existed has no version: its base is 0.
+   *
+   * One operation publishes one version. A write from the same agent in the
+   * same operation as the version it is based on revises that version in place
+   * (package, note) instead of publishing another, so a run that rewrites a
+   * skill three times on its way to the final package still leaves one version
+   * behind — the number it reports is the version the operation is building,
+   * not a count of calls. A pinned version is a contract with a reader and is
+   * never revised; that write publishes the next one.
    */
   publishVersion = async (
     skillId: string,
@@ -218,20 +237,29 @@ export class AgentSkillRegistryModel {
     this.db.transaction(async (tx) => {
       const where = and(eq(agentSkills.id, skillId), this.skillScope());
       const [current] = await tx
-        .select({ latestVersion: agentSkills.latestVersion })
+        .select({
+          latestVersion: agentSkills.latestVersion,
+          ownerAgentId: agentSkills.ownerAgentId,
+        })
         .from(agentSkills)
         .where(where)
         .for('update');
       if (!current) return undefined;
       if ((current.latestVersion ?? 0) !== baseVersion) return 'stale';
 
-      const version = baseVersion + 1;
+      const revising = await this.revisesPublishedVersion(tx, {
+        baseVersion,
+        origin: input.origin,
+        ownerAgentId: current.ownerAgentId,
+        skillId,
+      });
+      const version = revising ? baseVersion : baseVersion + 1;
       const [row] = await tx
         .update(agentSkills)
         .set({
           content: input.content,
           description: input.description,
-          latestVersion: version,
+          ...(revising ? {} : { latestVersion: version }),
           manifest: input.manifest,
           resources: input.resources,
           updatedAt: new Date(),
@@ -239,9 +267,82 @@ export class AgentSkillRegistryModel {
         })
         .where(where)
         .returning(skillColumns);
-      await this.insertVersion(tx, skillId, version, input);
+      if (revising) await this.reviseVersion(tx, skillId, version, input);
+      else await this.insertVersion(tx, skillId, version, input);
       return row;
     });
+
+  /**
+   * Whether this write belongs in the version just published instead of a new
+   * one: the same agent writing again inside the same operation, on the agent's
+   * own skill, and that version not pinned by a binding.
+   */
+  private revisesPublishedVersion = async (
+    tx: Transaction,
+    params: {
+      baseVersion: number;
+      origin?: SkillVersionOrigin;
+      ownerAgentId: string | null;
+      skillId: string;
+    },
+  ): Promise<boolean> => {
+    if (!params.ownerAgentId || !params.origin?.operationId) return false;
+
+    const [published] = await tx
+      .select({ origin: agentSkillVersions.origin })
+      .from(agentSkillVersions)
+      .where(
+        and(
+          eq(agentSkillVersions.skillId, params.skillId),
+          eq(agentSkillVersions.version, params.baseVersion),
+        ),
+      )
+      .limit(1);
+    if (
+      published?.origin?.kind !== 'agent' ||
+      published.origin.operationId !== params.origin.operationId ||
+      published.origin.agentId !== params.origin.agentId
+    )
+      return false;
+
+    const [pinned] = await tx
+      .select({ id: agentSkillBindings.id })
+      .from(agentSkillBindings)
+      .where(
+        and(
+          eq(agentSkillBindings.skillId, params.skillId),
+          eq(agentSkillBindings.pinnedVersion, params.baseVersion),
+        ),
+      )
+      .limit(1);
+    return !pinned;
+  };
+
+  /** Rewrites a version published earlier in the same operation, keeping its number. */
+  private reviseVersion = async (
+    tx: Transaction,
+    skillId: string,
+    version: number,
+    input: PublishVersionInput,
+  ) => {
+    const [published] = await tx
+      .select({ note: agentSkillVersions.note })
+      .from(agentSkillVersions)
+      .where(and(eq(agentSkillVersions.skillId, skillId), eq(agentSkillVersions.version, version)))
+      .limit(1);
+
+    await tx
+      .update(agentSkillVersions)
+      .set({
+        content: input.content,
+        manifest: input.manifest,
+        note: mergeVersionNotes(published?.note, input.note),
+        origin: input.origin ?? null,
+        resources: input.resources,
+        zipFileHash: input.zipFileHash ?? null,
+      })
+      .where(and(eq(agentSkillVersions.skillId, skillId), eq(agentSkillVersions.version, version)));
+  };
 
   private insertVersion = async (
     tx: Transaction,

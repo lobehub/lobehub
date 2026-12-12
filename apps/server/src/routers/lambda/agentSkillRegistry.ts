@@ -115,7 +115,7 @@ export const agentSkillRegistryRouter = router({
             upsert: z.array(fileSchema).optional(),
           })
           .optional(),
-        note: z.string().optional(),
+        note: z.string().trim().min(1),
         operationId: z.string().optional(),
       }),
     )

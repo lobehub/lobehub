@@ -367,6 +367,13 @@ export class SkillRegistryService {
         'INVALID',
         'Nothing to update: pass body, description or files.',
       );
+    // A write from a conversation must say why the version exists: the history
+    // is where the next run learns what changed and why.
+    if (params.origin?.kind === 'agent' && !params.note?.trim())
+      throw new SkillRegistryError(
+        'INVALID',
+        'A skill update needs a note: one line on why this version exists.',
+      );
 
     const upserts = params.files?.upsert ?? [];
     assertFiles(upserts);

@@ -111,6 +111,74 @@ describe('AgentSkillRegistryModel', () => {
     expect((await registry.findVersion(skill.id, 1))?.content).toBe('# bom');
   });
 
+  it('keeps one version per operation, revising it in place', async () => {
+    const operation = { agentId: agentA, kind: 'agent' as const, operationId: 'op-1' };
+    const skill = await registry.createOwned(
+      owned(agentA, 'bom', { note: 'first', origin: operation }),
+    );
+
+    const first = await registry.publishVersion(skill.id, 1, {
+      content: '# v1 edited',
+      description: 'd',
+      manifest: { description: 'd', name: 'bom' },
+      note: 'add the collector',
+      origin: operation,
+      resources: {},
+    });
+    const second = await registry.publishVersion(skill.id, 1, {
+      content: '# v1 final',
+      description: 'd',
+      manifest: { description: 'd', name: 'bom' },
+      note: 'drop the collector',
+      origin: operation,
+      resources: {},
+    });
+
+    expect(first).toMatchObject({ latestVersion: 1 });
+    expect(second).toMatchObject({ latestVersion: 1 });
+
+    const versions = await registry.listVersions(skill.id);
+    expect(versions.map((v) => v.version)).toEqual([1]);
+    expect(versions[0].note).toBe('first · add the collector · drop the collector');
+    expect((await registry.findVersion(skill.id, 1))?.content).toBe('# v1 final');
+  });
+
+  it('publishes a new version when another operation writes', async () => {
+    const skill = await registry.createOwned(
+      owned(agentA, 'bom', {
+        note: 'first',
+        origin: { agentId: agentA, kind: 'agent', operationId: 'op-1' },
+      }),
+    );
+
+    const next = await registry.publishVersion(skill.id, 1, {
+      content: '# v2',
+      description: 'd',
+      manifest: { description: 'd', name: 'bom' },
+      note: 'next run',
+      origin: { agentId: agentA, kind: 'agent', operationId: 'op-2' },
+      resources: {},
+    });
+
+    expect(next).toMatchObject({ latestVersion: 2 });
+    expect((await registry.findVersion(skill.id, 1))?.content).toBe('# bom');
+  });
+
+  it('publishes a new version when the write names no operation', async () => {
+    const skill = await registry.createOwned(owned(agentA, 'bom'));
+
+    const next = await registry.publishVersion(skill.id, 1, {
+      content: '# v2',
+      description: 'd',
+      manifest: { description: 'd', name: 'bom' },
+      note: 'no operation',
+      origin: { agentId: agentA, kind: 'agent' },
+      resources: {},
+    });
+
+    expect(next).toMatchObject({ latestVersion: 2 });
+  });
+
   it('refuses a write built from an older version', async () => {
     const skill = await registry.createOwned(owned(agentA, 'bom'));
     const pkg = {
