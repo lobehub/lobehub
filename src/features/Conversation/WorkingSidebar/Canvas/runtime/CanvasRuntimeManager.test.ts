@@ -27,7 +27,12 @@ const source = (load: () => Promise<CanvasRuntimeBundle>): CanvasRuntimeSource =
 };
 
 const bundle = (): CanvasRuntimeBundle => ({
-  entries: { runtime: 'entry.js', highlight: 'highlight.js', mermaid: 'mermaid.js' },
+  entries: {
+    runtime: 'entry.js',
+    highlight: 'highlight.js',
+    math: 'math.js',
+    mermaid: 'mermaid.js',
+  },
   modules: [
     {
       id: 'entry.js',

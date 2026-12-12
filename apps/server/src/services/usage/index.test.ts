@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { agentOperations, agents, messages } from '@/database/schemas';
 import { type LobeChatDatabase } from '@/database/type';
 import { type MessageMetadata } from '@/types/message';
 
@@ -40,7 +41,10 @@ describe('UsageRecordService', () => {
       whereArgs.push(arg);
       return { orderBy: mockOrderBy };
     });
-    const mockFrom = vi.fn().mockReturnValue({ where: mockWhere });
+    const mockFrom = vi.fn().mockImplementation((table: unknown) => ({
+      where:
+        table === agents || table === agentOperations ? vi.fn().mockResolvedValue([]) : mockWhere,
+    }));
     mockDb.select = vi.fn().mockReturnValue({ from: mockFrom });
     return { whereArgs };
   };
@@ -57,6 +61,115 @@ describe('UsageRecordService', () => {
     } as unknown as LobeChatDatabase;
 
     service = new UsageRecordService(mockDb, userId);
+  });
+
+  it('uses the native Claude total once across the operation and keeps its token counts', async () => {
+    const common = {
+      createdAt: new Date('2026-12-01T12:00:00'),
+      model: 'claude-opus-4-8',
+      provider: 'claude-code',
+      usage: { totalInputTokens: 100, totalOutputTokens: 40, totalTokens: 140 },
+    };
+    const inRange = { ...common, metadata: { operationId: 'run-a' } };
+    const outOfRange = {
+      ...common,
+      createdAt: new Date('2026-11-30T12:00:00'),
+      metadata: { heteroRunCostUsd: 0.03, operationId: 'run-a' },
+    };
+    const operationWhere = vi.fn().mockResolvedValue([{ id: 'run-a', metadata: {} }]);
+    const messagesOrderBy = vi
+      .fn()
+      .mockResolvedValueOnce([inRange])
+      .mockResolvedValueOnce([outOfRange, inRange]);
+    const from = vi.fn((table: unknown) => {
+      if (table === agents) {
+        return {
+          where: vi
+            .fn()
+            .mockResolvedValue([
+              { agencyConfig: { heterogeneousProvider: { type: 'claude-code' } } },
+            ]),
+        };
+      }
+      if (table === agentOperations) return { where: operationWhere };
+      expect(table).toBe(messages);
+      return { where: vi.fn().mockReturnValue({ orderBy: messagesOrderBy }) };
+    });
+    mockDb.select = vi.fn().mockReturnValue({ from });
+
+    const stats = await service.getAgentUsageStats('agent', '2026-12-01', '2026-12-02');
+
+    expect(stats.summary.totalTokens).toBe(140);
+    expect(stats.sources.subscription?.totalCost).toBeCloseTo(0.015);
+    expect(stats.byModel[0]).toMatchObject({ billing: 'subscription', totalTokens: 140 });
+    expect(stats.byModel[0].cost).toBeCloseTo(0.015);
+    expect(deepIncludes(operationWhere.mock.calls[0][0], userId)).toBe(true);
+    expect(deepIncludes(operationWhere.mock.calls[0][0], 'run-a')).toBe(true);
+  });
+
+  describe('relay charges without messages in range', () => {
+    const relayRun = {
+      createdAt: new Date('2026-12-01T23:50:00'),
+      id: 'run-b',
+      metadata: {
+        serverDefaultHeterogeneous: true,
+        serverDefaultRelayUsage: { calls: 1, costUsd: 0.02, totalTokens: 100 },
+      },
+      model: 'lobehub/fixture-model',
+      provider: 'claude-code',
+    };
+    const setup = (attributedElsewhere: { operationId: string }[]) => {
+      const relayWhere = vi.fn().mockResolvedValue([relayRun]);
+      const distinctWhere = vi.fn().mockResolvedValue(attributedElsewhere);
+      const from = vi.fn((table: unknown) => {
+        if (table === agents) {
+          return {
+            where: vi
+              .fn()
+              .mockResolvedValue([
+                { agencyConfig: { heterogeneousProvider: { type: 'claude-code' } } },
+              ]),
+          };
+        }
+        if (table === agentOperations) return { where: relayWhere };
+        return { where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) }) };
+      });
+      mockDb.select = vi.fn().mockReturnValue({ from });
+      mockDb.selectDistinct = vi
+        .fn()
+        .mockReturnValue({ from: vi.fn().mockReturnValue({ where: distinctWhere }) });
+      return { relayWhere };
+    };
+
+    it('counts a run that never got an attributed message', async () => {
+      setup([]);
+      const stats = await service.getAgentUsageStats('agent', '2026-12-01', '2026-12-01');
+
+      expect(stats.sources.system?.totalCost).toBeCloseTo(0.02);
+    });
+
+    it('leaves a run to its messages when they fall outside the range', async () => {
+      setup([{ operationId: 'run-b' }]);
+      const stats = await service.getAgentUsageStats('agent', '2026-12-01', '2026-12-01');
+
+      expect(stats.sources.system).toBeUndefined();
+    });
+
+    it('skips runs whose topic is in the recycle bin, like their messages', async () => {
+      const { relayWhere } = setup([]);
+      await service.getAgentUsageStats('agent', '2026-12-01', '2026-12-01');
+
+      expect(deepIncludes(relayWhere.mock.calls[0][0], 'topic_id')).toBe(true);
+      expect(deepIncludes(relayWhere.mock.calls[0][0], 'is_deleted')).toBe(true);
+    });
+
+    it('scopes operations to the active workspace like the messages', async () => {
+      service = new UsageRecordService(mockDb, userId, 'workspace-1');
+      const { relayWhere } = setup([]);
+      await service.getAgentUsageStats('agent', '2026-12-01', '2026-12-01');
+
+      expect(deepIncludes(relayWhere.mock.calls[0][0], 'workspace-1')).toBe(true);
+    });
   });
 
   describe('findByMonth', () => {
@@ -178,6 +291,56 @@ describe('UsageRecordService', () => {
         totalTokens: 0,
         tps: 0,
         ttft: 0,
+      });
+    });
+
+    it('selects only the metadata keys the totals read, never the whole column', async () => {
+      setupQueryChainMock([]);
+
+      await service.findByDateRange('2024-01-01', '2024-01-31');
+
+      const selection = vi.mocked(mockDb.select).mock.calls[0][0] as Record<string, unknown>;
+      expect(Object.values(selection)).not.toContain(messages.metadata);
+      expect(deepIncludes(selection.metadata, 'jsonb_build_object')).toBe(true);
+      for (const key of [
+        'cost',
+        'performance',
+        'totalInputTokens',
+        'totalOutputTokens',
+        'tps',
+        'ttft',
+        'usage',
+      ]) {
+        expect(deepIncludes(selection.metadata, `'${key}'`)).toBe(true);
+      }
+    });
+
+    it('does not return message metadata on the records', async () => {
+      setupQueryChainMock([
+        {
+          id: 'msg-1',
+          userId,
+          role: 'assistant',
+          provider: 'openai',
+          model: 'gpt-4',
+          createdAt: new Date(),
+          metadata: {
+            performance: { tps: 12, ttft: 300 },
+            usage: { cost: 0.05, totalInputTokens: 100, totalOutputTokens: 50 },
+          } as MessageMetadata,
+        },
+      ]);
+
+      const [record] = await service.findByMonth();
+
+      expect(record).not.toHaveProperty('metadata');
+      expect(record).toMatchObject({
+        spend: 0.05,
+        totalInputTokens: 100,
+        totalOutputTokens: 50,
+        totalTokens: 150,
+        tps: 12,
+        ttft: 300,
       });
     });
 
@@ -339,6 +502,48 @@ describe('UsageRecordService', () => {
         expect(dayLog.totalTokens).toBe(240); // (100+50) + (60+30)
         expect(dayLog.totalRequests).toBe(2);
         expect(dayLog.records).toHaveLength(2);
+      }
+    });
+
+    it('keeps per-day totals while dropping metadata from the grouped records', async () => {
+      const row = (id: string, createdAt: string, metadata: MessageMetadata) => ({
+        createdAt: new Date(createdAt),
+        id,
+        metadata,
+        model: 'gpt-4',
+        provider: 'openai',
+        role: 'assistant',
+        userId,
+      });
+      setupQueryChainMock([
+        row('msg-3', '2024-01-05T12:00:00Z', {
+          usage: { cost: 0.02, totalInputTokens: 10, totalOutputTokens: 5 },
+        } as MessageMetadata),
+        row('msg-2', '2024-01-03T12:00:00Z', {
+          cost: 0.03,
+          totalInputTokens: 60,
+          totalOutputTokens: 30,
+        } as MessageMetadata),
+        row('msg-1', '2024-01-03T11:00:00Z', {
+          usage: { cost: 0.05, totalInputTokens: 100, totalOutputTokens: 50 },
+        } as MessageMetadata),
+      ]);
+
+      const result = await service.findAndGroupByDay('2024-01');
+      const activeDays = result.filter((log) => log.totalRequests > 0);
+
+      expect(
+        activeDays.map(({ totalRequests, totalSpend, totalTokens }) => ({
+          totalRequests,
+          totalSpend,
+          totalTokens,
+        })),
+      ).toEqual([
+        { totalRequests: 2, totalSpend: 0.08, totalTokens: 240 },
+        { totalRequests: 1, totalSpend: 0.02, totalTokens: 15 },
+      ]);
+      for (const record of activeDays.flatMap((log) => log.records)) {
+        expect(record).not.toHaveProperty('metadata');
       }
     });
 

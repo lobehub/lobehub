@@ -30,7 +30,7 @@ const MarketAgentAction = memo<{ id: string; onAdded?: () => void; title: string
     if (added)
       return (
         <span {...stylex.props(styles.added)}>
-          <Icon icon={CheckIcon} size={14} />
+          <Icon icon={CheckIcon} />
           {t('marketplaceAgents.added')}
         </span>
       );

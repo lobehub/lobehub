@@ -5,6 +5,8 @@ import { appEnv } from '@/envs/app';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { isDev } from '@/utils/env';
 
+import { buildCliShimCommand, shellSingleQuote } from './cliShim';
+
 const log = debug('lobe-server:lh-command');
 
 /** Error surfaced when an Agent Share visitor's sandbox command tries to invoke the `lh` CLI. */
@@ -115,38 +117,6 @@ const LH_SHIM_EOF = '__LOBEHUB_LH_SHIM__';
 const LH_WRAPPER_MAX_SECONDS = 5 * 60;
 
 /**
- * Detached watcher: removes the wrapper once every listed job has exited, or
- * after {@link LH_WRAPPER_MAX_SECONDS}. A finished job counts as exited even
- * while it lingers as a zombie — the Market sandbox's PID 1 (a Python server)
- * never reaps orphans, so `kill -0` alone would keep the watcher, and with it
- * the `runCommand`, alive forever.
- */
-const lhWrapperWatcher = (dir: string) =>
-  `(n=0; while read -r p; do ` +
-  `while [ "$n" -lt ${LH_WRAPPER_MAX_SECONDS} ] && kill -0 "$p" 2>/dev/null; do ` +
-  `case "$(cat /proc/"$p"/stat 2>/dev/null)" in *") Z "*) break ;; esac; ` +
-  `sleep 1; n=$((n + 1)); done; done < ${dir}/.jobs; rm -rf ${dir}) >/dev/null 2>&1 </dev/null &`;
-
-/**
- * Writes every pid of every job the shell still tracks to `<dir>/.jobs`, one
- * per line. `jobs -p` lists only one pid per job, so a background pipeline
- * whose first member exits early (`printf x | { sleep 1; lh …; } &`) would lose
- * the wrapper under a later member. `jobs -l` lists each pipeline member on its
- * own line in both bash (`[1]+ 123 Running …` / `     124 Running …`) and dash
- * (`[1] + 123 …` / `      124`); the job marker is stripped and the leading pid
- * kept. `jobs` goes through a file rather than a pipe because dash forgets its
- * jobs in a pipeline subshell. Runs inside a single-quoted `trap`, so it must
- * not contain single quotes.
- */
-const recordJobPids = (dir: string) =>
-  `jobs -l > ${dir}/.jobs; ` +
-  String.raw`sed -n "s/^[[][0-9]*[]][ +-]*//; s/^ *\([0-9][0-9]*\).*/\1/p" ` +
-  `${dir}/.jobs > ${dir}/.pids; mv ${dir}/.pids ${dir}/.jobs`;
-
-/** POSIX single-quoting, safe for any value including quotes and newlines. */
-const shellSingleQuote = (value: string): string => `'${value.replaceAll("'", String.raw`'\''`)}'`;
-
-/**
  * Detect and prepare `lh` CLI commands for execution in the cloud sandbox.
  *
  * Instead of rewriting every `lh` occurrence (which can only ever cover the
@@ -252,46 +222,18 @@ export const preprocessLhCommand = async (
       ...(operationId ? [`LOBEHUB_OPERATION_ID=${shellSingleQuote(operationId)}`] : []),
     ].join(' ');
 
-    const dir = `"$${LH_SHIM_DIR_VAR}"`;
-    // Newline-separated (not `;`-separated) so a command whose first line is a
-    // comment or a shebang cannot swallow the shim. The heredoc delimiter is
-    // quoted, so the wrapper body is written verbatim.
-    const finalCommand = [
-      [
-        `${LH_SHIM_DIR_VAR}=$(mktemp -d)`,
-        // Skipped when a watcher (below) owns the removal.
-        `trap '[ -s ${dir}/.jobs ] || rm -rf ${dir}' EXIT`,
-        // A trapped signal would otherwise resume the script; exiting runs the
-        // EXIT cleanup above.
-        `trap 'exit 129' HUP`,
-        `trap 'exit 130' INT`,
-        `trap 'exit 143' TERM`,
-        `cat > ${dir}/lh <<'${LH_SHIM_EOF}'`,
-        `chmod 700 ${dir}/lh`,
-        `export PATH=${dir}:"$PATH"`,
-      ].join(' && ') +
-        // Without the wrapper an `lh` would silently run unauthenticated, so
-        // stop before any of the command runs.
-        ` || { echo 'lh: could not set up LobeHub CLI credentials' >&2; exit 1; }`,
-      '#!/bin/sh',
-      `${envAssignments} exec npx -y @lobehub/cli "$@"`,
-      LH_SHIM_EOF,
-      // A subshell, so the command's own `trap … EXIT` or `exit` cannot skip the
-      // outer cleanup, and it exits with the command's own status. Jobs it left
-      // in the background may still exec `lh`, so instead of joining them (which
-      // would block on a long-lived server) a detached watcher removes the
-      // wrapper once they have all exited. That hand-off runs from the
-      // subshell's EXIT trap so an `exit` or `set -e` in the command cannot skip
-      // it; a command that replaces this trap only loses the hand-off, never the
-      // cleanup.
-      '(',
-      `trap '${recordJobPids(dir)}; if [ -s ${dir}/.jobs ]; then ${lhWrapperWatcher(dir)} fi' EXIT`,
+    const finalCommand = buildCliShimCommand({
+      command,
+      dirVar: LH_SHIM_DIR_VAR,
+      eofMarker: LH_SHIM_EOF,
+      failureMessage: 'lh: could not set up LobeHub CLI credentials',
       // Functions resolve before PATH, so an inline `PATH=… lh` still reaches
       // the wrapper; everything run as a program finds it on PATH instead.
-      `lh() { ${dir}/lh "$@"; }`,
-      command,
-      ')',
-    ].join('\n');
+      functionShim: true,
+      maxWrapperSeconds: LH_WRAPPER_MAX_SECONDS,
+      name: 'lh',
+      wrapperBody: `${envAssignments} exec npx -y @lobehub/cli "$@"`,
+    });
 
     log(
       'Intercepted lh command for user %s (workspace %s), shim injected',

@@ -1,5 +1,5 @@
 import { isDesktop } from '@lobechat/const';
-import type { DeviceListItem } from '@lobechat/types';
+import { type DeviceListItem, isWakeableManagedDevice } from '@lobechat/types';
 import { useMemo } from 'react';
 
 import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
@@ -48,9 +48,12 @@ export const isCurrentMachineDevice = (device: DeviceListItem, machine: CurrentM
   machine.ids.includes(device.deviceId) ||
   (!!machine.hostname && device.online && device.hostname === machine.hostname);
 
-/** A device that is known to be offline — not one still waiting on its first presence check. */
+/**
+ * A device that is known to be unreachable — not one still waiting on its first
+ * presence check, and not a sleeping managed cloud machine that wakes on demand.
+ */
 export const isDeviceOffline = (device: DeviceListItem): boolean =>
-  !device.online && !isDevicePresenceUnknown(device);
+  !device.online && !isDevicePresenceUnknown(device) && !isWakeableManagedDevice(device);
 
 export interface PickerDevices {
   /** Online (or still being checked) devices, this machine first. */

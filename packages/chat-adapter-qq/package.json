@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@lobechat/ssrf-safe-fetch": "workspace:*",
     "chat": "~4.38.0",
     "mime": "^4.1.0"
   },

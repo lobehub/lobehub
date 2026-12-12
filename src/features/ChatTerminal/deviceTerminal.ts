@@ -1,4 +1,4 @@
-import type { DeviceClient } from '@lobechat/types';
+import type { DeviceClient, DeviceScope } from '@lobechat/types';
 import debug from 'debug';
 
 import { deviceService } from '@/services/device';
@@ -28,6 +28,16 @@ export const TERMINAL_POLL_INTERVAL_MS = 300;
  */
 export const TERMINAL_RETRY_MAX_MS = 5000;
 
+/**
+ * How often a terminal nobody is looking at (its page hidden) reads.
+ *
+ * Not a pause: the device's idle sweep counts reads as activity, so a shell
+ * left unread in a background tab would be reaped. One read every 30s keeps
+ * it alive while cutting the traffic of a forgotten tab about a hundredfold;
+ * output in between waits in the device's buffer.
+ */
+export const TERMINAL_BACKGROUND_POLL_MS = 30_000;
+
 /** Device RPC payloads carry bytes as base64; PTY output is not always valid UTF-8. */
 const encodeBase64 = (text: string): string => {
   const bytes = new TextEncoder().encode(text);
@@ -41,6 +51,12 @@ const decodeBase64 = (base64: string): string => {
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
   return new TextDecoder().decode(bytes);
 };
+
+type UnloadCloser = (input: {
+  client?: DeviceClient;
+  deviceId: string;
+  id: string;
+}) => Promise<unknown>;
 
 interface DeviceTerminalInfo {
   /** The device client hosting the shell; every later call is kept on it. */
@@ -67,7 +83,12 @@ export class DeviceTerminalSession {
   private exited = false;
   /** Consecutive failed reads, which is what widens the retry delay. */
   private failures = 0;
+  private retryListeners = new Set<(retrying: boolean) => void>();
   private timer?: ReturnType<typeof setTimeout>;
+  /** Set while nobody can see the terminal: reads slow down. */
+  private background = false;
+  /** A read is in flight; a second one must not start alongside it. */
+  private polling = false;
 
   /**
    * Keystrokes waiting to be sent.
@@ -84,6 +105,10 @@ export class DeviceTerminalSession {
   private constructor(
     readonly deviceId: string,
     readonly info: DeviceTerminalInfo,
+    /** Pins every call to the device's scope; absent follows the active workspace. */
+    private readonly scope?: DeviceScope,
+    /** Ends the shell from `pagehide` (see {@link disposeOnUnload}); absent if it failed to prepare. */
+    private readonly closeOnUnload?: UnloadCloser,
   ) {}
 
   /**
@@ -94,12 +119,23 @@ export class DeviceTerminalSession {
   static async open(
     deviceId: string,
     params: { cols: number; cwd?: string; rows: number },
+    options: { scope?: DeviceScope } = {},
   ): Promise<DeviceTerminalSession> {
-    const info = (await deviceService.createTerminalSession({
-      ...params,
-      deviceId,
-    })) as DeviceTerminalInfo;
-    const session = new DeviceTerminalSession(deviceId, info);
+    // The unload closer is prepared alongside the shell and the session is only
+    // handed out once both are ready, so a page closed right after the shell
+    // opens still ends it. A closer that fails to prepare is not fatal:
+    // `disposeOnUnload` then falls back to an ordinary close.
+    const [info, closeOnUnload] = await Promise.all([
+      deviceService.createTerminalSession(
+        { ...params, deviceId },
+        options.scope,
+      ) as Promise<DeviceTerminalInfo>,
+      deviceService.prepareCloseTerminalOnUnload(options.scope).catch((error): undefined => {
+        log('preparing the unload close failed: %O', error);
+        return undefined;
+      }),
+    ]);
+    const session = new DeviceTerminalSession(deviceId, info, options.scope, closeOnUnload);
     // Registered before the first poll so input typed during the initial read
     // is not dropped.
     xtermManager.setSessionSink(info.id, session.sink);
@@ -109,6 +145,19 @@ export class DeviceTerminalSession {
 
   get sessionId() {
     return this.info.id;
+  }
+
+  /** Whether the last read failed and the session is retrying on a backoff. */
+  get retrying() {
+    return this.failures > 0;
+  }
+
+  /** Follow {@link retrying} as reads start failing and recover. */
+  onRetryingChange(listener: (retrying: boolean) => void) {
+    this.retryListeners.add(listener);
+    return () => {
+      this.retryListeners.delete(listener);
+    };
   }
 
   /**
@@ -127,7 +176,7 @@ export class DeviceTerminalSession {
     },
     resize: (sessionId, cols, rows) => {
       void deviceService
-        .resizeTerminal({ ...this.target, cols, id: sessionId, rows })
+        .resizeTerminal({ ...this.target, cols, id: sessionId, rows }, this.scope)
         .catch((error) => log('resizeTerminal %s failed: %O', sessionId, error));
     },
     write: (sessionId, data) => {
@@ -147,11 +196,10 @@ export class DeviceTerminalSession {
       while (this.pendingInput) {
         const batch = this.pendingInput;
         this.pendingInput = '';
-        await deviceService.writeTerminal({
-          ...this.target,
-          data: encodeBase64(batch),
-          id: sessionId,
-        });
+        await deviceService.writeTerminal(
+          { ...this.target, data: encodeBase64(batch), id: sessionId },
+          this.scope,
+        );
       }
     } catch (error) {
       // The batch is dropped rather than retried: a persistent failure here
@@ -165,31 +213,77 @@ export class DeviceTerminalSession {
 
   /** Stop polling and end the shell on the device. Safe to call twice. */
   async dispose(): Promise<void> {
-    if (this.disposed) return;
-    this.disposed = true;
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = undefined;
-    }
+    if (!this.stop()) return;
     try {
-      await deviceService.closeTerminal({ ...this.target, id: this.info.id });
+      await deviceService.closeTerminal(
+        { ...this.target, id: this.info.id },
+        { scope: this.scope },
+      );
     } catch (error) {
       log('closeTerminal %s failed: %O', this.info.id, error);
     }
   }
 
+  /**
+   * End the shell while the page itself is going away (`pagehide`). The close
+   * goes out as a keepalive request, which the browser still delivers after the
+   * tab closes; an ordinary one is cancelled with the page, and the shell would
+   * live on until the device's idle sweep. Must be called synchronously from the
+   * event: the request has to start before the page is torn down. Safe to call
+   * after `dispose`.
+   */
+  disposeOnUnload(): void {
+    if (!this.stop()) return;
+    const input = { ...this.target, id: this.info.id };
+    // Without a prepared closer the ordinary close is the best left: it may
+    // still go out before the page is gone.
+    const request = this.closeOnUnload
+      ? this.closeOnUnload(input)
+      : deviceService.closeTerminal(input, { scope: this.scope });
+    void request.catch((error) =>
+      log('closeTerminal %s on unload failed: %O', this.info.id, error),
+    );
+  }
+
+  /**
+   * Slow reads down while the terminal cannot be seen, and catch up at once
+   * when it can again.
+   */
+  setBackground(background: boolean) {
+    if (this.background === background) return;
+    this.background = background;
+    if (background || this.polling || this.disposed || this.exited) return;
+    // Back in view: read now instead of waiting out the slow interval.
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    void this.poll();
+  }
+
+  /** Stop polling; `false` when the session was already stopped. */
+  private stop(): boolean {
+    if (this.disposed) return false;
+    this.disposed = true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    return true;
+  }
+
   private async poll(): Promise<void> {
-    if (this.disposed || this.exited) return;
+    if (this.disposed || this.exited || this.polling) return;
+    this.polling = true;
+    this.timer = undefined;
+    const wasRetrying = this.retrying;
 
     try {
       // Drain until the device has nothing left rather than returning one chunk
       // per interval, so a burst (a build log) is not paced by the poll.
       for (;;) {
-        const result = await deviceService.readTerminal({
-          ...this.target,
-          cursor: this.cursor,
-          id: this.info.id,
-        });
+        const result = await deviceService.readTerminal(
+          { ...this.target, cursor: this.cursor, id: this.info.id },
+          this.scope,
+        );
 
         this.cursor = result.nextCursor;
         if (result.chunk) {
@@ -217,10 +311,18 @@ export class DeviceTerminalSession {
       log('readTerminal %s failed (%d in a row): %O', this.info.id, this.failures, error);
     }
 
+    if (this.retrying !== wasRetrying) {
+      for (const listener of this.retryListeners) listener(this.retrying);
+    }
+
+    this.polling = false;
     if (this.disposed || this.exited) return;
-    const delay = this.failures
-      ? Math.min(TERMINAL_POLL_INTERVAL_MS * 2 ** this.failures, TERMINAL_RETRY_MAX_MS)
-      : TERMINAL_POLL_INTERVAL_MS;
-    this.timer = setTimeout(() => void this.poll(), delay);
+    this.timer = setTimeout(() => void this.poll(), this.nextDelay());
+  }
+
+  private nextDelay(): number {
+    if (this.background) return TERMINAL_BACKGROUND_POLL_MS;
+    if (!this.failures) return TERMINAL_POLL_INTERVAL_MS;
+    return Math.min(TERMINAL_POLL_INTERVAL_MS * 2 ** this.failures, TERMINAL_RETRY_MAX_MS);
   }
 }

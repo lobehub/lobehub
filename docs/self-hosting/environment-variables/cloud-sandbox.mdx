@@ -34,6 +34,13 @@ Supported values:
 - Default: `https://market.lobehub.com`
 - Example: `https://market.example.com`
 
+### `MARKET_INTERNAL_URL`
+
+- Type: Optional
+- Description: Address the LobeHub server uses for its own requests to the Market service, such as a private network address that skips the public CDN and proxies. Sign-in and URLs returned to the browser keep using `MARKET_BASE_URL`. When unset, server requests use `MARKET_BASE_URL`.
+- Default: -
+- Example: `http://market:3000`
+
 ### `MARKET_TRUSTED_CLIENT_ID`
 
 - Type: Optional

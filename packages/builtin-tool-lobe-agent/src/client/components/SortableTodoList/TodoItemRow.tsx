@@ -1,8 +1,17 @@
 'use client';
 
-import { Flexbox, Icon, SortableList } from '@lobehub/ui';
-import { ActionIcon, Checkbox, Input } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from '@lobehub/ui';
+import { ICON_SIZE } from '@lobechat/const/iconSize';
+import {
+  ActionIcon,
+  Checkbox,
+  createStaticStyles,
+  cssVar,
+  cx,
+  Flexbox,
+  Icon,
+  Input,
+  SortableList,
+} from '@lobehub/ui';
 import { CircleArrowRight, Trash2 } from 'lucide-react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import { memo, useCallback, useEffect, useRef } from 'react';
@@ -125,7 +134,7 @@ const TodoItemRow = memo<TodoItemRowProps>(({ id, placeholder }) => {
       {isProcessing ? (
         <Icon
           icon={CircleArrowRight}
-          size={16}
+          size={ICON_SIZE.md}
           style={{ color: cssVar.colorInfo, cursor: 'pointer', flexShrink: 0 }}
           onClick={handleToggle}
         />

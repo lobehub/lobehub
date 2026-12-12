@@ -1,8 +1,4 @@
-import {
-  type AgentTemplate,
-  MarketplaceCategory,
-} from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
-
+import { type AgentTemplate, MarketplaceCategory } from '@/types/agentTemplate';
 import type { DiscoverAssistantItem } from '@/types/discover';
 
 /** What an assistant row or card shows; LobeHub's picks and community agents both map onto it. */

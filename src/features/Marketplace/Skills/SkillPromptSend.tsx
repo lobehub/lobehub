@@ -5,9 +5,9 @@ import { ArrowRight, Copy } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { openDirectAndSend } from '@/business/client/channel/actions';
 import AgentAvatar from '@/components/AgentAvatar';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import { channelActions } from '@/store/channel';
 
 import type { SkillAgent } from './useSkillAgents';
 
@@ -36,17 +36,11 @@ const SkillPromptSend = memo<SkillPromptSendProps>(({ agents, identifier, name }
   const send = async (agentId: string) => {
     setPending(true);
     try {
-      const channelId = await channelActions.openDirect(agentId);
+      const channelId = await openDirectAndSend(agentId, content);
       if (!channelId) {
         toast.error(t('openDirect.unavailable', { ns: 'channel' }));
         return;
       }
-      await channelActions.send({
-        channelId,
-        content,
-        mentions: [],
-        requestKey: crypto.randomUUID(),
-      });
       navigate(CHANNEL_URL(channelId));
     } catch (error) {
       console.error('[Market] Failed to send the skill prompt', error);

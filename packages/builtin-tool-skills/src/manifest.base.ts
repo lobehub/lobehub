@@ -1,6 +1,6 @@
 import type { LobeChatPluginApi } from '@lobechat/types';
 
-import { SkillsApiName } from './types';
+import { SKILL_CHANGE_TYPES, SkillsApiName } from './types';
 
 export const activateSkillApi: LobeChatPluginApi = {
   description:
@@ -96,8 +96,174 @@ export const execScriptBaseParams = {
   },
 };
 
+/**
+ * `execScript.command` on a routed device: it runs through Local System
+ * `runCommand` in the device's default shell, which may be PowerShell, cmd.exe,
+ * Git Bash or a POSIX shell — the `/bin/sh` note above only holds in the sandbox.
+ */
+export const execScriptDeviceCommandDescription =
+  "The shell command to execute. It runs in the device's default shell (the shell named in the Local System instructions, e.g. PowerShell, cmd.exe or a POSIX shell); write that shell's syntax.";
+
+// ==================== Skill authoring ====================
+
+const targetProperties = {
+  id: {
+    description: 'Skill id, as returned by listSkills / createSkill. Pass this or name.',
+    type: 'string',
+  },
+  name: {
+    description: 'Skill name, e.g. "weekly-report". Pass this or id.',
+    type: 'string',
+  },
+} as const;
+
+const fileSchema = {
+  additionalProperties: false,
+  properties: {
+    content: {
+      description: 'Full UTF-8 text of the file. Never a placeholder or an excerpt.',
+      type: 'string',
+    },
+    path: {
+      description:
+        'Relative path inside the skill, e.g. "scripts/check.py", "references/api.md", "templates/report.md". Not "SKILL.md", not absolute, no "..".',
+      type: 'string',
+    },
+  },
+  required: ['path', 'content'],
+  type: 'object',
+} as const;
+
+const noteProperty = {
+  description: 'One short line on why this version exists, shown in the version history.',
+  type: 'string',
+} as const;
+
+const requiredNoteProperty = {
+  description:
+    'Required. One short line on why this version exists, shown in the version history — what this write adds, e.g. "add the catch-all endpoint probe to recon.sh".',
+  type: 'string',
+} as const;
+
+/**
+ * The authoring APIs: the conversation's agent creates and versions its own
+ * skills. Offered wherever a normal agent run sees the skills tool, never in
+ * the Agent Share projection (`AGENT_SHARE_SKILL_API_NAMES`).
+ */
+export const skillAuthoringApis: LobeChatPluginApi[] = [
+  {
+    description:
+      "List this agent's own skills: name, id, latest version and description. Check it before creating a skill so you update an existing one instead of adding a near-duplicate.",
+    name: SkillsApiName.listSkills,
+    parameters: {
+      additionalProperties: false,
+      properties: {},
+      type: 'object',
+    },
+  },
+  {
+    description:
+      "Read one of this agent's skills by name or id: the SKILL.md body, the full content of every file and the version history. Read before updateSkill and pass the returned version as baseVersion.",
+    name: SkillsApiName.getSkill,
+    parameters: {
+      additionalProperties: false,
+      properties: targetProperties,
+      type: 'object',
+    },
+  },
+  {
+    description: [
+      'Create a new skill for this agent in one call: the SKILL.md instructions as body plus every script, reference or template as files. Publishes version 1. Fails if the agent already has a skill with this name — then update that skill instead.',
+      'Before creating, classify what you are writing: an instance of scope an existing skill already covers (update that skill and record the case as an example), a refinement of an existing skill (update it, rewriting the rule so it covers both the old and the new case), or genuinely new. A new skill is the exception — most of what an agent learns is an instance, and that is the normal, correct outcome.',
+      'body must end with a "## Self-update" section answering four questions in order: when this skill should change (the observable trigger), where the change is recorded (learnings/LOG.md, seeded for you when you do not pass one), which layer it lands in (structure > lint > rule > style — the strongest one that is actually checkable, never style once the case has occurred twice), and how the change is verified (the script or reference to re-run).',
+    ].join('\n\n'),
+    name: SkillsApiName.createSkill,
+    parameters: {
+      additionalProperties: false,
+      properties: {
+        body: {
+          description:
+            'SKILL.md body in Markdown, WITHOUT YAML frontmatter (name and description are rendered from their own arguments). Instructions for a future agent: when to use the skill, the steps, and how to use each file.',
+          type: 'string',
+        },
+        description: {
+          description: 'One line: what the skill does and when to use it.',
+          type: 'string',
+        },
+        files: {
+          description:
+            'Every file the instructions use, in this same call. Omit only when the skill is instructions alone.',
+          items: fileSchema,
+          type: 'array',
+        },
+        name: {
+          description:
+            'Stable skill name: lowercase letters, digits and hyphens, at most 80 characters, e.g. "weekly-report".',
+          type: 'string',
+        },
+        note: noteProperty,
+      },
+      required: ['name', 'description', 'body'],
+      type: 'object',
+    },
+  },
+  {
+    description: [
+      "Publish the next version of one of this agent's skills (by name or id). Send only what changes: a new body and/or description, files.upsert to add or replace files, files.remove to delete them; everything else is kept. Pass baseVersion from getSkill; if the skill changed since, the call fails as stale and you must read it again.",
+      'Say which change this is in changeType: generalizing is the default when a rule fired wrong, appending an example is right when the rule already covers the case. An update that only appends a rule without reshaping the old one should be rare — when the rule count keeps growing while hits stay flat, the skill is enumerating cases instead of learning a judgment.',
+      'One operation publishes one version: a write based on the version this same operation just published revises that version instead of adding another, so a run that fixes a skill three times leaves one version, not three. note is required on every write — it is the reason the version exists, and the next run reads it.',
+    ].join('\n\n'),
+    name: SkillsApiName.updateSkill,
+    parameters: {
+      additionalProperties: false,
+      properties: {
+        ...targetProperties,
+        baseVersion: {
+          description:
+            'The version your change is based on (from getSkill). The update is refused if a newer version exists.',
+          type: 'integer',
+        },
+        body: {
+          description:
+            'New SKILL.md body (Markdown, no frontmatter). Omit to keep the current one.',
+          type: 'string',
+        },
+        changeType: {
+          description:
+            'Which change this is. generalize: rewrite a rule so it covers both the old and the new case — the default when a rule fired wrong. example: append a case an existing rule already covers, adding no rule. correct: fix instructions that were wrong or unverifiable. Recorded in the version note; not enforced.',
+          enum: [...SKILL_CHANGE_TYPES],
+          type: 'string',
+        },
+        description: {
+          description: 'New one-line description. Omit to keep the current one.',
+          type: 'string',
+        },
+        files: {
+          additionalProperties: false,
+          properties: {
+            remove: {
+              description: 'Paths of existing files to delete.',
+              items: { type: 'string' },
+              type: 'array',
+            },
+            upsert: {
+              description: 'Files to add, or to replace by path, with their full content.',
+              items: fileSchema,
+              type: 'array',
+            },
+          },
+          type: 'object',
+        },
+        note: requiredNoteProperty,
+      },
+      required: ['note'],
+      type: 'object',
+    },
+  },
+];
+
 export const manifestMeta = {
   avatar: '🛠️',
-  description: 'Activate and use reusable skill packages',
+  description: "Activate and use reusable skill packages, and write this agent's own skills",
   title: 'Skills',
 };

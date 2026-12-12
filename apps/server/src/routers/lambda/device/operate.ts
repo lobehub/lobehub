@@ -5,7 +5,12 @@ import { z } from 'zod';
 import { router } from '@/libs/trpc/lambda';
 import { signTunnelAccessToken } from '@/libs/trpc/utils/internalJwt';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { requestManagedDeviceWake } from '@/server/services/deviceGateway/managedDeviceWake';
+import {
+  getManagedDeviceWakeRefusal,
+  isDeviceUnreachableResult,
+  MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES,
+  requestManagedDeviceWake,
+} from '@/server/services/deviceGateway/managedDeviceWake';
 import { deviceTunnels, TUNNEL_MAX_TTL_SECONDS } from '@/server/services/deviceGateway/tunnels';
 
 import { assertDeviceOperable } from './guards';
@@ -28,17 +33,37 @@ const MAX_TERMINAL_WRITE_CHARS = 65_536;
 const terminalClientSchema = z.enum(['cli', 'desktop']).optional();
 
 /**
+ * The device is online but no connected client can host the shell (e.g. only
+ * the desktop app while the CLI is needed). The gateway body carries
+ * `NO_CAPABLE_CONNECTION`; `DEVICE_NO_CAPABLE_CLIENT` is the normalized code.
+ */
+const NO_CAPABLE_CLIENT = /NO_CAPABLE_CONNECTION|DEVICE_NO_CAPABLE_CLIENT/;
+
+/**
+ * Whether a terminal relay failed only because the device has no usable
+ * connection right now — an expected state while a device is asleep or
+ * reconnecting, not a server or gateway fault.
+ */
+const isTerminalDeviceUnreachable = (message: string) =>
+  isDeviceUnreachableResult({ error: message, success: false }) || NO_CAPABLE_CLIENT.test(message);
+
+/**
  * Relay a terminal call, surfacing the device's own reason. A device that is
  * offline — or a client without PTY support — answers with a message the user
  * needs to read; a bare 500 would make it look like a LobeHub bug.
+ *
+ * An unreachable device answers 412: an open panel keeps re-reading until the
+ * device comes back, and a 5xx per read would flood the error-rate metrics
+ * that are meant to catch real gateway faults. Those stay 502.
  */
 const relayTerminal = async <T>(run: () => Promise<T>): Promise<T> => {
   try {
     return await run();
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     throw new TRPCError({
-      code: 'BAD_GATEWAY',
-      message: error instanceof Error ? error.message : String(error),
+      code: isTerminalDeviceUnreachable(message) ? 'PRECONDITION_FAILED' : 'BAD_GATEWAY',
+      message,
     });
   }
 };
@@ -157,7 +182,7 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'open a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'open a terminal');
       return relayTerminal(() =>
         deviceGateway.createTerminalSession({
           cols: input.cols,
@@ -180,7 +205,7 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
       return relayTerminal(() =>
         deviceGateway.writeTerminal({
           client: input.client,
@@ -202,7 +227,7 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
       return relayTerminal(() =>
         deviceGateway.readTerminal({
           client: input.client,
@@ -225,7 +250,7 @@ export const operateRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
       return relayTerminal(() =>
         deviceGateway.resizeTerminal({
           client: input.client,
@@ -241,7 +266,7 @@ export const operateRouter = router({
   closeTerminal: deviceProcedure
     .input(z.object({ client: terminalClientSchema, deviceId: z.string(), id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal on');
+      await assertDeviceOperable(ctx, input.deviceId, 'use a terminal');
       return relayTerminal(() =>
         deviceGateway.closeTerminal({
           client: input.client,
@@ -345,6 +370,15 @@ export const operateRouter = router({
           input.deviceId,
         );
       } catch (error) {
+        // A refusal the user can act on (no running slot, no device time) gets its own code.
+        const refusal = getManagedDeviceWakeRefusal(error);
+        if (refusal) {
+          throw new TRPCError({
+            cause: error,
+            code: 'FORBIDDEN',
+            message: MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES[refusal],
+          });
+        }
         console.warn('[device] Managed device wake failed', {
           deviceId: input.deviceId,
           error: error instanceof Error ? error.message : String(error),

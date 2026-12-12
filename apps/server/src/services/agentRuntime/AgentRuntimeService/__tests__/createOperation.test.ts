@@ -206,6 +206,35 @@ describe('AgentRuntimeService', () => {
       expect(savedState.usage.llm.apiCalls).toBe(7);
     });
 
+    it('keeps the caller context on the state, even an empty one', async () => {
+      const additionalContexts = [
+        {
+          content: { text: 'boards', type: 'text' },
+          placement: 'virtual_tail',
+          presentation: 'tool_result',
+          wrapper: { tag: 'canvas_snapshot' },
+        },
+      ] as const;
+      await service.createOperation({
+        ...mockParams,
+        additionalContexts: [...additionalContexts],
+        autoStart: false,
+      });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1].additionalContexts).toEqual(
+        additionalContexts,
+      );
+
+      mockCoordinator.saveAgentState.mockClear();
+      await service.createOperation({ ...mockParams, additionalContexts: [], autoStart: false });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1].additionalContexts).toEqual([]);
+
+      mockCoordinator.saveAgentState.mockClear();
+      await service.createOperation({ ...mockParams, autoStart: false });
+      expect(mockCoordinator.saveAgentState.mock.calls[0][1]).not.toHaveProperty(
+        'additionalContexts',
+      );
+    });
+
     it('leaves usage absent when the run carries no baseline', async () => {
       await service.createOperation({ ...mockParams, autoStart: false });
 
@@ -238,6 +267,74 @@ describe('AgentRuntimeService', () => {
         expect(mockCoordinator.saveAgentState.mock.calls[0][1].host.acceptsArtboardWorks).toBe(
           true,
         );
+      });
+    });
+
+    describe('run-tree root agent (origin.lineage.rootAgentId)', () => {
+      const spawner = { topicId: 'tpc-spawner', userId: mockParams.userId };
+      const createWith = async (overrides: Partial<OperationCreationParams>) => {
+        mockCoordinator.saveAgentState.mockClear();
+        await service.createOperation({ ...mockParams, autoStart: false, ...overrides });
+        return mockCoordinator.saveAgentState.mock.calls[0][1].origin.lineage.rootAgentId;
+      };
+
+      it('makes a root run its own root', async () => {
+        expect(await createWith({ appContext: { agentId: 'agt_public' } })).toBe('agt_public');
+      });
+
+      it("inherits the parent's root through nested children", async () => {
+        await mockCoordinator.saveAgentState('root-op', {
+          origin: { ...spawner, agentId: 'agt_public', lineage: { rootAgentId: 'agt_public' } },
+        });
+        await mockCoordinator.saveAgentState('child-op', {
+          origin: {
+            ...spawner,
+            agentId: 'agt_child',
+            lineage: { parentOperationId: 'root-op', rootAgentId: 'agt_public' },
+          },
+        });
+
+        expect(
+          await createWith({
+            appContext: { agentId: 'agt_grandchild', topicId: spawner.topicId },
+            parentOperationId: 'child-op',
+          }),
+        ).toBe('agt_public');
+      });
+
+      it('falls back to the parent agent for a parent created before roots were recorded', async () => {
+        await mockCoordinator.saveAgentState('legacy-root-op', {
+          origin: { ...spawner, agentId: 'agt_public', lineage: {} },
+        });
+
+        expect(
+          await createWith({
+            appContext: { agentId: 'agt_child', topicId: spawner.topicId },
+            parentOperationId: 'legacy-root-op',
+          }),
+        ).toBe('agt_public');
+      });
+
+      it.each([
+        ['another user', { topicId: 'tpc-spawner', userId: 'user-other' }],
+        ['another topic', { topicId: 'tpc-other', userId: 'user-123' }],
+      ])('does not inherit the root of a run by %s', async (_label, parentScope) => {
+        await mockCoordinator.saveAgentState('foreign-op', {
+          origin: { ...parentScope, agentId: 'agt_public', lineage: { rootAgentId: 'agt_public' } },
+        });
+
+        expect(
+          await createWith({
+            appContext: { agentId: 'agt_child', topicId: spawner.topicId },
+            parentOperationId: 'foreign-op',
+          }),
+        ).toBeUndefined();
+      });
+
+      it('records no root when the parent state is gone', async () => {
+        expect(
+          await createWith({ appContext: { agentId: 'agt_child' }, parentOperationId: 'gone-op' }),
+        ).toBeUndefined();
       });
     });
 

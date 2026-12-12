@@ -5,12 +5,14 @@ import {
   FileUserIcon,
   GitBranchIcon,
   GraduationCapIcon,
+  InboxIcon,
   LibraryBigIcon,
   MailIcon,
   MessageSquare,
   MessageSquareHeartIcon,
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
+  PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
@@ -94,6 +96,11 @@ const ChannelDynamicMeta = lazy(() =>
     default: module.ChannelDynamicMeta,
   })),
 );
+const DeliveriesDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.DeliveriesDynamicMeta,
+  })),
+);
 const StatisticsDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.StatisticsDynamicMeta,
@@ -140,6 +147,11 @@ const AutomationsDynamicMeta = lazy(() =>
     default: module.AutomationsDynamicMeta,
   })),
 );
+const InboxDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.InboxDynamicMeta,
+  })),
+);
 const WebhookDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.WebhookDynamicMeta,
@@ -168,6 +180,9 @@ export const agentShareVisitorTopicRouteMeta = routeMeta({
   Skeleton: ReadOnlyConversationSkeleton,
   titleKey: 'navigation.topics',
 });
+
+/** A Channel run topic, read-only beside the Agent sidebar; titled like a visitor topic. */
+export const agentChannelRunTopicRouteMeta = agentShareVisitorTopicRouteMeta;
 
 export const topicsRouteMeta = routeMeta({
   DynamicMeta: TopicsDynamicMeta,
@@ -232,6 +247,13 @@ export const agentMailRouteMeta = routeMeta({
   titleKey: 'navigation.mail',
 });
 
+export const agentInboxRouteMeta = routeMeta({
+  DynamicMeta: InboxDynamicMeta,
+  icon: InboxIcon,
+  Skeleton: createSurfaceSkeleton('list'),
+  titleKey: 'navigation.inbox',
+});
+
 export const agentAutomationsRouteMeta = routeMeta({
   DynamicMeta: AutomationsDynamicMeta,
   icon: ZapIcon,
@@ -257,6 +279,13 @@ export const agentChannelRouteMeta = routeMeta({
 export const agentChannelDetailRouteMeta = routeMeta({
   ...agentChannelRouteMeta,
   Skeleton: AgentChannelDetailSkeleton,
+});
+
+export const agentDeliveriesRouteMeta = routeMeta({
+  DynamicMeta: DeliveriesDynamicMeta,
+  icon: PackageCheckIcon,
+  Skeleton: createSurfaceSkeleton('list'),
+  titleKey: 'navigation.deliveries',
 });
 
 export const agentStatisticsRouteMeta = routeMeta({

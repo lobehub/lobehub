@@ -74,6 +74,7 @@ const styles = createStaticStyles(({ css }) => ({
     padding: 0;
     border: none;
 
+    font-size: ${densityVars.fontSize};
     color: inherit;
     text-align: start;
 
@@ -226,7 +227,6 @@ const LevelRow = memo<LevelRowProps>(
             aria-label={t(LEVEL_LABEL_KEY[state] as any)}
             color={levelColor(state)}
             icon={LEVEL_GLYPH[state]}
-            size={16}
             style={{ flex: 'none' }}
           />
           {seq && <span className={styles.seq}>{seq}</span>}
@@ -235,12 +235,7 @@ const LevelRow = memo<LevelRowProps>(
           <span className={styles.spacer} />
           {meta && <span className={styles.meta}>{meta}</span>}
           {onOpen && (
-            <Icon
-              color={cssVar.colorTextQuaternary}
-              icon={ChevronRight}
-              size={15}
-              style={{ flex: 'none' }}
-            />
+            <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} style={{ flex: 'none' }} />
           )}
         </div>
       </div>
@@ -306,7 +301,12 @@ const GoalAcceptanceHierarchy = memo<GoalAcceptanceHierarchyProps>(
 
     const groupActions =
       canReview && awaiting.length > 0 ? (
-        <Button icon={<Icon icon={CheckCheck} />} size={'small'} type={'text'} onClick={acceptAll}>
+        <Button
+          icon={<Icon icon={CheckCheck} />}
+          size={'small'}
+          variant={'ghost'}
+          onClick={acceptAll}
+        >
           {t('goalProcess.acceptanceHierarchy.acceptAll')}
         </Button>
       ) : undefined;
@@ -338,7 +338,7 @@ const GoalAcceptanceHierarchy = memo<GoalAcceptanceHierarchyProps>(
                         icon={<Icon icon={BadgeCheck} />}
                         loading={pendingKey === level.key}
                         size={'small'}
-                        type={'text'}
+                        variant={'ghost'}
                         // The sign-off sits inside the row's own open target;
                         // acting on it must not also open the report.
                         onClick={(event) => {

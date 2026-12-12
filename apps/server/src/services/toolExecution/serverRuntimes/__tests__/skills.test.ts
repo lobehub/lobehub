@@ -202,7 +202,7 @@ describe('skillsRuntime', () => {
           apiName: api,
           arguments: '{}',
           id: 'refusal',
-          identifier: 'lobe-skills',
+          identifier: 'builtin-skills',
           type: 'builtin',
         },
         { toolManifestMap: {} },
@@ -278,7 +278,7 @@ describe('skillsRuntime', () => {
               apiName: api,
               arguments: '{}',
               id: 'side-effect',
-              identifier: 'lobe-skills',
+              identifier: 'builtin-skills',
               type: 'builtin',
             },
             { toolManifestMap: {} },
@@ -1267,7 +1267,7 @@ describe('skillsRuntime', () => {
       const result = await runtime.exportFile({ filename: 'out.csv', path: '/tmp/out.csv' });
 
       expect(result.success).toBe(false);
-      expect(result.content).toContain("already on the user's machine");
+      expect(result.content).toContain('not enabled for this device run');
       expect(mocks.sandboxService.exportAndUploadFile).not.toHaveBeenCalled();
     });
   });

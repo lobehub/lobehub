@@ -55,7 +55,7 @@ const Footer = memo(() => {
       </Text>
       <Button
         loading={loading}
-        type={'primary'}
+        variant={'primary'}
         style={{
           marginTop: 16,
         }}

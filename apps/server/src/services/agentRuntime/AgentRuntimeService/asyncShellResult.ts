@@ -1,5 +1,10 @@
 import type { ToolRunResult } from '@lobechat/agent-runtime';
 import type { LobeChatDatabase } from '@lobechat/database';
+import {
+  observeCommandOutput,
+  settleShellBackgroundTask,
+  type ShellBackgroundTask,
+} from '@lobechat/tool-runtime';
 import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
@@ -78,6 +83,7 @@ interface AsyncShellPluginState {
     startedAt?: string;
     timeoutMs?: number;
   };
+  backgroundTask?: ShellBackgroundTask;
   status?: string;
 }
 
@@ -211,6 +217,13 @@ export async function completeDeferredShell(
       exitCode,
       finishedAt: new Date().toISOString(),
       status: failed ? 'error' : 'completed',
+      ...(pluginState.backgroundTask &&
+        !timedOut && {
+          backgroundTask: settleShellBackgroundTask(pluginState.backgroundTask, {
+            ...observeCommandOutput({ ...result.state, error: result.error?.message }),
+            running: false,
+          }),
+        }),
     },
     success: !failed,
   };

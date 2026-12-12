@@ -76,6 +76,17 @@ export const FeatureFlagsSchema = z.object({
   agent_runtime_slim_state: FeatureFlagValue.optional(),
 
   /**
+   * Store the parts of the agent state blob that stay fixed across steps (the
+   * tool set, `world`, `initialContext`, the pinned `binding` snapshots) once
+   * under the hash of their content, so a step rewrites only what changed and
+   * operations with an identical part share one copy. Turn it on only after
+   * every instance can load that layout. Server only;
+   * `AGENT_RUNTIME_STATE_PARTS=0|1` overrides it. Array values are user ids
+   * (the operation's owner).
+   */
+  agent_runtime_state_parts: FeatureFlagValue.optional(),
+
+  /**
    * Dashboards: monitoring widgets built by the `builtin-dashboard` agent tool,
    * the home / project dashboard pages, the widget Portal and in-chat widget
    * previews. Off: none of it is reachable and the tool is never offered;
@@ -130,10 +141,49 @@ export const FeatureFlagsSchema = z.object({
    */
   managed_cloud_device: FeatureFlagValue.optional(),
 
+  /**
+   * Optional business settings tab, read by the server for personal settings. Off: hidden.
+   * Array values are user ids.
+   */
+  cloud_device_bundle: FeatureFlagValue.optional(),
+  /**
+   * Workspace ids whose settings list the optional business settings tab. Membership is checked
+   * on the server. Empty or unset: no workspace lists it.
+   */
+  cloud_device_bundle_workspaces: z.array(z.string()).optional(),
+  /**
+   * Optional business rollout scoped to workspaces, read by the server. `true`: every workspace;
+   * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  workspace_unified_plans: FeatureFlagValue.optional(),
+
+  /**
+   * Master gate for subscription account pools in a personal scope: the pool settings, the
+   * agent's pool binding, and routing runs through a pool. Array values are user ids (or
+   * `rollout:<n>`). Unset or false: off — pools are hidden, their API refuses the call, and a
+   * bound agent runs on its own device as if unbound.
+   */
+  account_pool: FeatureFlagValue.optional(),
+  /**
+   * The same gate for workspace pools. `true`: every workspace; an array lists workspace ids
+   * (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  account_pool_workspaces: FeatureFlagValue.optional(),
+  /**
+   * Rollout gate for setting an account pool's priority order by drag and drop, in a personal
+   * scope. Array values are user ids (or `rollout:<n>`). Off: the pool keeps the priority number
+   * field, and the reorder API refuses the call.
+   */
+  account_pool_reorder: FeatureFlagValue.optional(),
+  /**
+   * The same gate for workspace pools. `true`: every workspace; an array lists workspace ids
+   * (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  account_pool_reorder_workspaces: FeatureFlagValue.optional(),
+
   topic_preview: FeatureFlagValue.optional(),
 
   // internal flag
-  agent_onboarding: FeatureFlagValue.optional(),
   dev_dock: FeatureFlagValue.optional(),
   dev_dock_workspaces: z.array(z.string()).optional(),
   // Cloud feature flag. Keep here until cloud owns a separate runtime flag domain.
@@ -142,6 +192,7 @@ export const FeatureFlagsSchema = z.object({
   onboarding_v2: FeatureFlagValue.optional(),
   mobile_new_tier_sales: FeatureFlagValue.optional(),
   mobile_sandbox_grant: FeatureFlagValue.optional(),
+  mobile_purchase_lock_release: FeatureFlagValue.optional(),
 
   // the flags below can only be used with commercial license
   // if you want to use it in the commercial usage
@@ -229,6 +280,7 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   agent_deferred_init: false,
   agent_deferred_hetero_dispatch: false,
   agent_runtime_slim_state: false,
+  agent_runtime_state_parts: false,
 
   // Off until an admin publishes a user allowlist or flips it to true.
   dashboard: false,
@@ -247,10 +299,12 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // Off until an admin publishes a user allowlist or flips it to true.
   managed_cloud_device: false,
 
+  // Off until an admin publishes a user allowlist or flips it to true.
+  cloud_device_bundle: false,
+
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
 
-  agent_onboarding: isDev,
   dev_dock: isDev,
   auth_captcha: true,
   cloud_promotion: false,
@@ -261,6 +315,10 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   // Server-only: Cloud lets a store sandbox purchase grant entitlement only for user IDs listed
   // explicitly; `true` and percentage rollout count as off, and it never reaches the client state.
   mobile_sandbox_grant: false,
+  // Server-only: Cloud releases an unpaid Mobile purchase lock after its grace period for user IDs
+  // listed explicitly, or for everyone when `true`; percentage rollout counts as off, and it never
+  // reaches the client state.
+  mobile_purchase_lock_release: false,
 
   market: true,
   speech_to_text: true,
@@ -303,6 +361,11 @@ export const mapFeatureFlagsEnvToState = (
       userId,
       'agent_runtime_slim_state',
     ),
+    enableAgentStateParts: evaluateFeatureFlag(
+      config.agent_runtime_state_parts,
+      userId,
+      'agent_runtime_state_parts',
+    ),
     enableDashboard: evaluateFeatureFlag(config.dashboard, userId, 'dashboard'),
     enableMcpApps: evaluateFeatureFlag(config.mcp_apps, userId, 'mcp_apps'),
     enableWebhook: evaluateFeatureFlag(config.webhook, userId, 'webhook'),
@@ -333,7 +396,6 @@ export const mapFeatureFlagsEnvToState = (
 
     enableKnowledgeBase: evaluateFeatureFlag(config.knowledge_base, userId, 'knowledge_base'),
     enableRAGEval: evaluateFeatureFlag(config.rag_eval, userId, 'rag_eval'),
-    enableAgentOnboarding: evaluateFeatureFlag(config.agent_onboarding, userId, 'agent_onboarding'),
     enableDevDock: evaluateFeatureFlag(config.dev_dock, userId, 'dev_dock'),
     enableAuthCaptcha: evaluateFeatureFlag(config.auth_captcha, userId, 'auth_captcha'),
     enableOnboardingV2: evaluateFeatureFlag(config.onboarding_v2, userId, 'onboarding_v2'),

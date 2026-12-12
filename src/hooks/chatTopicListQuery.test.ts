@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAIN_SIDEBAR_EXCLUDE_TRIGGERS } from '@/const/topic';
+import {
+  MAIN_SIDEBAR_EXCLUDE_TRIGGERS,
+  normalizeSidebarTopicSources,
+  type SidebarTopicSource,
+  sidebarTopicTriggerFilter,
+} from '@/const/topic';
 
 import { deriveSidebarTopicListQuery, getSidebarTopicListParams } from './chatTopicListQuery';
 
@@ -51,6 +56,7 @@ vi.mock('@/store/user/selectors', () => ({
   preferenceSelectors: {
     topicGroupMode: (s: typeof userStateMock) => s.topicGroupMode,
     topicIncludeCompleted: (s: typeof userStateMock) => s.topicIncludeCompleted,
+    topicSources: () => ['chat', 'bot'],
   },
 }));
 
@@ -61,13 +67,63 @@ describe('deriveSidebarTopicListQuery', () => {
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: false,
+        sources: ['chat', 'bot'],
         topicGroupMode: 'byTime',
       }),
     ).toEqual({
       excludeStatuses: ['completed'],
-      excludeTriggers: MAIN_SIDEBAR_EXCLUDE_TRIGGERS,
+      excludeTriggers: [
+        'channel',
+        'cron',
+        'document',
+        'goal_supervision',
+        'onboarding',
+        'webhook',
+        'api',
+        'task',
+        'eval',
+      ],
       sortBy: undefined,
     });
+  });
+
+  it('lists exactly the picked triggers once chat is not picked', () => {
+    expect(
+      deriveSidebarTopicListQuery({
+        includeCompleted: false,
+        isGroupSession: false,
+        onlyMine: false,
+        sources: ['bot', 'webhook'],
+        topicGroupMode: 'byTime',
+      }),
+    ).toMatchObject({ includeTriggers: ['bot', 'webhook'] });
+  });
+
+  it('leaves the topic list query unchanged when the Channel source is picked', () => {
+    const query = (sources: SidebarTopicSource[]) =>
+      deriveSidebarTopicListQuery({
+        includeCompleted: false,
+        isGroupSession: false,
+        onlyMine: false,
+        sources,
+        topicGroupMode: 'byTime',
+      });
+
+    // Channel runs are read through their own query, never as topic rows.
+    expect(query(['chat', 'channel', 'bot'])).toEqual(query(['chat', 'bot']));
+    expect(query(['channel', 'bot'])).toMatchObject({ includeTriggers: ['bot'] });
+  });
+
+  it('keeps the system trigger filter for a group session whatever sources are picked', () => {
+    expect(
+      deriveSidebarTopicListQuery({
+        includeCompleted: false,
+        isGroupSession: true,
+        onlyMine: false,
+        sources: ['bot'],
+        topicGroupMode: 'byTime',
+      }).excludeTriggers,
+    ).toEqual(MAIN_SIDEBAR_EXCLUDE_TRIGGERS);
   });
 
   it('drops the completed filter when the preference includes them', () => {
@@ -76,6 +132,7 @@ describe('deriveSidebarTopicListQuery', () => {
         includeCompleted: true,
         isGroupSession: false,
         onlyMine: false,
+        sources: ['chat', 'bot'],
         topicGroupMode: 'byTime',
       }).excludeStatuses,
     ).toBeUndefined();
@@ -87,6 +144,7 @@ describe('deriveSidebarTopicListQuery', () => {
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: false,
+        sources: ['chat', 'bot'],
         topicGroupMode: 'byStatus',
       }).sortBy,
     ).toBe('status');
@@ -96,6 +154,7 @@ describe('deriveSidebarTopicListQuery', () => {
         includeCompleted: false,
         isGroupSession: true,
         onlyMine: false,
+        sources: ['chat', 'bot'],
         topicGroupMode: 'byStatus',
       }).sortBy,
     ).toBeUndefined();
@@ -107,6 +166,7 @@ describe('deriveSidebarTopicListQuery', () => {
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: true,
+        sources: ['chat', 'bot'],
         topicGroupMode: 'byTime',
       }).onlyMine,
     ).toBe(true);
@@ -116,6 +176,7 @@ describe('deriveSidebarTopicListQuery', () => {
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: false,
+        sources: ['chat', 'bot'],
         topicGroupMode: 'byTime',
       }).onlyMine,
     ).toBeUndefined();
@@ -141,7 +202,7 @@ describe('getSidebarTopicListParams', () => {
     expect(getSidebarTopicListParams({ agentId: 'agent-7' })).toEqual({
       agentId: 'agent-7',
       excludeStatuses: ['completed'],
-      excludeTriggers: MAIN_SIDEBAR_EXCLUDE_TRIGGERS,
+      excludeTriggers: sidebarTopicTriggerFilter(['chat', 'bot']).excludeTriggers,
       isInbox: false,
       pageSize: 20,
     });
@@ -161,6 +222,18 @@ describe('getSidebarTopicListParams', () => {
     agentStateMock.agentMap['agent-7'] = { chatConfig: { topicGroupMode: 'byStatus' } };
 
     expect(getSidebarTopicListParams({ agentId: 'agent-7' })?.sortBy).toBe('status');
+  });
+
+  it("asks for the route agent's own topic sources, not another agent's", () => {
+    agentStateMock.activeAgentId = 'some-other-agent';
+    agentStateMock.agentMap['agent-7'] = { chatConfig: { topicSources: ['bot', 'webhook'] } };
+
+    expect(getSidebarTopicListParams({ agentId: 'agent-7' })).toMatchObject({
+      includeTriggers: ['bot', 'webhook'],
+    });
+    expect(getSidebarTopicListParams({ agentId: 'agent-8' })?.excludeTriggers).toEqual(
+      sidebarTopicTriggerFilter(['chat', 'bot']).excludeTriggers,
+    );
   });
 
   it("carries the route agent's own only-mine choice into the pre-paint request", () => {
@@ -194,5 +267,15 @@ describe('getSidebarTopicListParams', () => {
       isInbox: false,
       pageSize: 20,
     });
+  });
+});
+
+describe('normalizeSidebarTopicSources', () => {
+  it('keeps the Channel source next to a topic-list source', () => {
+    expect(normalizeSidebarTopicSources(['bot', 'channel'])).toEqual(['channel', 'bot']);
+  });
+
+  it('falls back to the default when only the Channel source is stored', () => {
+    expect(normalizeSidebarTopicSources(['channel'])).toEqual(['chat', 'bot']);
   });
 });

@@ -96,6 +96,11 @@ describe('localSystemRuntime', () => {
       expect(result.error).toMatchObject({ code: 'NO_ACTIVE_DEVICE' });
       expect(result.content).toContain('locked to a specific device');
       expect(result.content).not.toContain('activateDevice');
+      // A retry in the same run can never attach the device: the recovery is
+      // a new message (or a device switch), and the result says so.
+      expect(result.content).toContain('send a new message');
+      expect(result.content).toContain("composer's device switcher");
+      expect(result.content).not.toMatch(/then retry/);
     });
 
     it('should create a proxy with a function for each API in LocalSystemManifest', () => {

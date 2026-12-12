@@ -12,6 +12,7 @@ import { VList } from 'virtua';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncError from '@/components/AsyncError';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { TransferRequestItem } from '@/features/ResourceTransferRequest';
 import type { PendingTransferRequest } from '@/services/resourceTransferRequest';
@@ -214,7 +215,11 @@ const Content = memo<ContentProps>(
       return (
         <Flexbox height="100%">
           <Flexbox align="center" gap={12} justify="center" paddingBlock={48}>
-            <Icon color={cssVar.colorTextQuaternary} icon={BellOffIcon} size={40} />
+            <Icon
+              color={cssVar.colorTextQuaternary}
+              icon={BellOffIcon}
+              size={ICON_DISPLAY_SIZE.md}
+            />
             <Text type="secondary">
               {t(
                 isRead === undefined

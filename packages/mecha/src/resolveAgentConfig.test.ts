@@ -18,6 +18,31 @@ const snapshot = (overrides: Partial<AgentConfigSnapshot> = {}): AgentConfigSnap
 });
 
 describe('resolveAgentConfig without a host', () => {
+  it('keeps the topic mode over a shared workspace member preference', () => {
+    const resolved = resolveAgentConfig(
+      { agentId: 'agt_1' },
+      snapshot({
+        agent: { visibility: 'public', workspaceId: 'ws' },
+        canManage: false,
+        chatConfig: { enableAgentMode: true },
+        conversationMode: 'chat',
+        memberModeOverride: true,
+      }),
+    );
+    expect(resolved.chatConfig.enableAgentMode).toBe(false);
+    expect(resolved.chatConfig.toolMode).toBe('chat');
+  });
+
+  it('preserves a focused custom toolset when the parent topic is Agent', () => {
+    const resolved = resolveAgentConfig(
+      { agentId: 'agt_1', isSubAgent: true },
+      snapshot({
+        chatConfig: { toolMode: 'custom' },
+        conversationMode: 'agent',
+      }),
+    );
+    expect(resolved.chatConfig.toolMode).toBe('custom');
+  });
   it('resolves a regular agent from a hand-built snapshot', () => {
     const resolved = resolveAgentConfig({ agentId: 'agt_1' }, snapshot());
 
@@ -196,6 +221,79 @@ describe('resolveAgentConfig without a host', () => {
     // Model is pinned by the call; provider still comes from the member pick.
     expect(resolved.agentConfig.model).toBe('pinned-model');
     expect(resolved.agentConfig.provider).toBe('anthropic');
+  });
+
+  describe('heterogeneous agents', () => {
+    const heteroSnapshot = (overrides: Partial<AgentConfigSnapshot> = {}) =>
+      snapshot({
+        agent: { visibility: 'public', workspaceId: 'ws_1' },
+        agentConfig: {
+          agencyConfig: {
+            heterogeneousProvider: { effort: 'high', model: 'opus', type: 'claude-code' },
+          },
+          model: 'claude-code',
+          provider: 'claude-code',
+        } as never,
+        canManage: false,
+        ...overrides,
+      });
+
+    it('applies a member model pick to the CLI model and keeps the runtime wrapper', () => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1' },
+        heteroSnapshot({ memberModelOverride: { model: 'sonnet', provider: 'claude-code' } }),
+      );
+
+      // The wrapper model routes the run to the CLI; replacing it with `sonnet`
+      // would make the run look like an ordinary chat model.
+      expect(resolved.agentConfig.model).toBe('claude-code');
+      expect(resolved.agentConfig.agencyConfig?.heterogeneousProvider).toMatchObject({
+        effort: 'high',
+        model: 'sonnet',
+        type: 'claude-code',
+      });
+    });
+
+    it('keeps the shared CLI model for a manager', () => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1' },
+        heteroSnapshot({
+          canManage: true,
+          memberModelOverride: { model: 'sonnet', provider: 'claude-code' },
+        }),
+      );
+
+      expect(resolved.agentConfig.agencyConfig?.heterogeneousProvider?.model).toBe('opus');
+    });
+
+    it('keeps the shared CLI model under a fixed policy', () => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1' },
+        heteroSnapshot({
+          agentConfig: {
+            agencyConfig: {
+              heterogeneousProvider: { model: 'opus', type: 'claude-code' },
+              modelSelectionPolicy: 'fixed',
+            },
+            model: 'claude-code',
+            provider: 'claude-code',
+          } as never,
+          memberModelOverride: { model: 'sonnet', provider: 'claude-code' },
+        }),
+      );
+
+      expect(resolved.agentConfig.agencyConfig?.heterogeneousProvider?.model).toBe('opus');
+    });
+
+    it('ignores a member pick made for another runtime', () => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1' },
+        heteroSnapshot({ memberModelOverride: { model: 'gpt-5', provider: 'openai' } }),
+      );
+
+      expect(resolved.agentConfig.model).toBe('claude-code');
+      expect(resolved.agentConfig.agencyConfig?.heterogeneousProvider?.model).toBe('opus');
+    });
   });
 
   it('keeps a user-customized system role on a builtin row over the runtime one', () => {

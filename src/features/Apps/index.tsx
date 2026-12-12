@@ -48,7 +48,7 @@ const AppsPage = () => {
                 <div style={{ alignItems: 'center', display: 'flex', gap: 10 }}>
                   <h2 className={styles.cardTitle}>{t('apps.desktop.title')}</h2>
                   {isDesktop && (
-                    <Tag icon={<Check size={12} />} size="small">
+                    <Tag icon={<Check size="1em" />} size="small">
                       {t('apps.desktop.inUse')}
                     </Tag>
                   )}
@@ -67,7 +67,7 @@ const AppsPage = () => {
                 </ul>
                 {!isDesktop && (
                   <div className={styles.ctaRow}>
-                    <Button type="primary" onClick={() => openExternal(DOWNLOAD_URL.default)}>
+                    <Button variant="primary" onClick={() => openExternal(DOWNLOAD_URL.default)}>
                       {t('apps.desktop.cta')}
                     </Button>
                   </div>

@@ -105,6 +105,11 @@ export interface AsyncTaskStructuredErrorItem {
 export interface AsyncTaskErrorBody {
   detail: string;
   extractErrors?: AsyncTaskStructuredErrorItem[];
+  /**
+   * Display name of the model family a cooldown pauses, set when the pause covers only that
+   * family, so the message can point the user at other models.
+   */
+  pausedModelGroup?: string;
   persistErrors?: AsyncTaskStructuredErrorItem[];
   progressErrors?: AsyncTaskStructuredErrorItem[];
   retrievalErrors?: AsyncTaskStructuredErrorItem[];

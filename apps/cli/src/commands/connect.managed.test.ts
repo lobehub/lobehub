@@ -3,6 +3,7 @@ import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ApiClientModule from '../api/client';
 import { resolveToken } from '../auth/resolveToken';
 import { appendLog } from '../daemon/manager';
 import type * as DeviceRegister from '../device/register';
@@ -23,6 +24,16 @@ vi.mock('../device/systemInfo', async (importOriginal) => ({
 }));
 
 const registerDeviceMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+// Reporting the Codex login would sample the machine's real Codex install.
+const codexLoginReporter = vi.hoisted(() => ({
+  forget: vi.fn(),
+  report: vi.fn(async () => undefined),
+  stop: vi.fn(),
+}));
+const createCodexLoginReporterMock = vi.hoisted(() => vi.fn(() => codexLoginReporter));
+vi.mock('../device/codexLogins', () => ({
+  createCodexLoginReporter: createCodexLoginReporterMock,
+}));
 vi.mock('../device/register', async (importOriginal) => ({
   ...(await importOriginal<typeof DeviceRegister>()),
   registerDevice: registerDeviceMock,
@@ -92,6 +103,16 @@ vi.mock('@lobechat/device-control', async (importOriginal) => ({
       stop: vi.fn().mockResolvedValue(undefined),
     };
   }),
+}));
+
+// The managed token only opens the gateway: nothing may call the lambda API with it.
+const drainWorktreeCleanups = vi.hoisted(() => vi.fn(async () => ({ scheduled: true })));
+const createLambdaClientMock = vi.hoisted(() =>
+  vi.fn(() => ({ device: { drainWorktreeCleanups: { mutate: drainWorktreeCleanups } } })),
+);
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiClientModule>()),
+  createLambdaClient: createLambdaClientMock,
 }));
 
 let handlers: Record<string, (...args: any[]) => any> = {};
@@ -347,6 +368,49 @@ describe('connect --managed', () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
+  it('redeems only a ticket at the configured server path with the current managed token', async () => {
+    process.env.LOBEHUB_SERVER = 'https://app.example.com/lobehub/';
+    const refreshed = jwt({ sub: 'user-1', v: 3 });
+    fetchMock
+      .mockResolvedValueOnce(tokenResponse(PERSONAL_TOKEN))
+      .mockResolvedValueOnce(tokenResponse(refreshed));
+    await run();
+    await handlers.auth_expired();
+    process.env.LOBEHUB_SERVER = 'https://ignored.example';
+    const rpc = { method: 'runManagedCredentialCommand', requestId: 'r1' };
+    await handlers.rpc_request({
+      ...rpc,
+      params: { ticket: 'fixture-ticket', command: 'ignored' },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+      requestId: 'r1',
+      result: { success: false, error: 'Invalid managed command request' },
+    });
+
+    fetchMock.mockResolvedValueOnce(new Response('private-fixture', { status: 403 }));
+    await handlers.rpc_request({ ...rpc, params: { ticket: 'fixture-ticket' } });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'https://app.example.com/lobehub/api/device/managed/credential-command',
+      expect.objectContaining({
+        body: JSON.stringify({ ticket: 'fixture-ticket' }),
+        headers: { 'Authorization': `Bearer ${refreshed}`, 'Content-Type': 'application/json' },
+        method: 'POST',
+        redirect: 'error',
+      }),
+    );
+    expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+      requestId: 'r1',
+      result: {
+        data: { error: 'Managed credential command unavailable', success: false },
+        success: true,
+      },
+    });
+    expect(
+      JSON.stringify([vi.mocked(log.info).mock.calls, vi.mocked(log.error).mock.calls]),
+    ).not.toMatch(/fixture-ticket|private-fixture/);
+  });
+
   it('gets a new token and reconnects when the gateway expires the token', async () => {
     const refreshed = jwt({ sub: 'user-1', v: 2 });
     fetchMock
@@ -393,6 +457,21 @@ describe('connect --managed', () => {
     expect(activity.options.isBusy()).toBe(false);
     client.activeTunnelCount = 1;
     expect(activity.options.isBusy()).toBe(true);
+  });
+
+  it('does not drain worktree cleanups over the gateway-only managed token', async () => {
+    await run();
+
+    handlers.connected();
+    handlers.connected();
+
+    expect(drainWorktreeCleanups).not.toHaveBeenCalled();
+    expect(createLambdaClientMock).not.toHaveBeenCalled();
+  });
+
+  it('does not report Codex logins over the gateway-only managed token', async () => {
+    await run();
+    expect(createCodexLoginReporterMock).not.toHaveBeenCalled();
   });
 
   it('does not create an activity hook without the variable', async () => {

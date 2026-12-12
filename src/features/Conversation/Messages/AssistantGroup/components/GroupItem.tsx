@@ -29,6 +29,7 @@ const GroupItem = memo<GroupItemProps>(
       >
         <ContentBlock
           {...item}
+          showLatestReasoningLine
           assistantId={assistantId}
           disableEditing={disableEditing}
           error={error}
@@ -37,6 +38,7 @@ const GroupItem = memo<GroupItemProps>(
     ) : (
       <ContentBlock
         {...item}
+        showLatestReasoningLine
         assistantId={assistantId}
         disableEditing={disableEditing}
         error={error}

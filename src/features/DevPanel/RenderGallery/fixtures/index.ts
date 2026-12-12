@@ -32,7 +32,6 @@ import lobeTask from './lobe-task';
 import lobeUserInteraction from './lobe-user-interaction';
 import lobeUserMemory from './lobe-user-memory';
 import lobeWebBrowsing from './lobe-web-browsing';
-import lobeWebOnboarding from './lobe-web-onboarding';
 import { lobeAuv } from './lobeAuv';
 
 export type { ToolRenderFixture, ToolRenderFixtureVariant } from '../lifecycleMode';
@@ -111,7 +110,6 @@ const toolsetModules: ToolsetFixtureModule[] = [
   lobeUserInteraction,
   lobeUserMemory,
   lobeWebBrowsing,
-  lobeWebOnboarding,
 ];
 
 const fixtureRegistry = new Map<string, ToolRenderFixture>();

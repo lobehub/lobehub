@@ -1,7 +1,7 @@
 // cspell:ignore tokenx
 import { filesPrompts } from '@lobechat/prompts';
+import { estimateSerializableTokens } from '@lobechat/token-estimator';
 import type { AssistantContentBlock, UIChatMessage } from '@lobechat/types';
-import { estimateTokenCount } from 'tokenx';
 
 import { DEFAULT_TEMPLATE, formatTaskMessage } from '../processors/TaskMessage';
 import type {
@@ -16,6 +16,29 @@ export * from './attachmentTokenBuckets';
 
 export const DEFAULT_DRIFT_MULTIPLIER = 1.25;
 
+/**
+ * Drop an assistant message's recorded output usage, so {@link countContextTokens}
+ * estimates its content, tool calls and reasoning field by field instead of
+ * taking the provider count.
+ *
+ * Use when:
+ * - The counts must stay on one estimator, e.g. before scaling them with
+ *   `resolveInputTokenRatio`: a provider count is already in the model's tokens
+ *   and would be scaled twice.
+ *
+ * Expects:
+ * - A flat DB message. Container messages (`assistantGroup`, `supervisor`) keep
+ *   the usage of their `children` / `members`.
+ */
+export const withoutRecordedOutputUsage = (message: UIChatMessage): UIChatMessage =>
+  message.usage || message.metadata?.usage
+    ? {
+        ...message,
+        metadata: message.metadata && { ...message.metadata, usage: undefined },
+        usage: undefined,
+      }
+    : message;
+
 const ZERO_BY_SOURCE = (): Record<TokenSourceType, number> => ({
   content: 0,
   fileContext: 0,
@@ -26,11 +49,7 @@ const ZERO_BY_SOURCE = (): Record<TokenSourceType, number> => ({
   toolDefinition: 0,
 });
 
-const estimate = (value: unknown): number => {
-  if (value == null) return 0;
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return text ? estimateTokenCount(text) : 0;
-};
+const estimate = estimateSerializableTokens;
 
 const bumpSource = (
   bySource: Partial<Record<TokenSourceType, number>>,

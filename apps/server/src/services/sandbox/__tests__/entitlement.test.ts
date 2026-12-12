@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const access = vi.hoisted(() => vi.fn());
+vi.mock('@/business/server/sandboxStorageAccess', () => ({ getSandboxStorageAccess: access }));
+
 const resolveSandboxStorageEntitlement = vi.fn();
 
 vi.mock('@/business/server/sandboxStorage', () => ({
@@ -18,8 +21,26 @@ const resolve = (overrides: Record<string, unknown> = {}) =>
 
 describe('resolveSandboxStorageClaim', () => {
   beforeEach(() => {
+    access.mockReset();
     resolveSandboxStorageEntitlement.mockReset();
     resolveSandboxStorageEntitlement.mockResolvedValue({ quotaBytes: 2048 });
+  });
+
+  it('preserves export for legacy drives after expiry independently of billing', async () => {
+    access.mockReturnValue({ quotaBytes: 50, readOnly: true });
+    await expect(resolve()).resolves.toBeNull();
+    await expect(resolve({ forExport: true })).resolves.toEqual({
+      key: 'ws-user_1',
+      quotaBytes: 50,
+    });
+    await expect(resolve({ forExport: true, isShareVisitorRun: true })).resolves.toBeNull();
+    expect(resolveSandboxStorageEntitlement).not.toHaveBeenCalled();
+  });
+
+  it('denies a new drive even to paying customers', async () => {
+    access.mockReturnValue({ quotaBytes: null, readOnly: false });
+    await expect(resolve({ forExport: true })).resolves.toBeNull();
+    await expect(resolve()).resolves.toBeNull();
   });
 
   it('pairs the derived key with the plan quota', async () => {

@@ -103,7 +103,7 @@ const ServerVersionOutdatedAlert = () => {
 
           <Flexbox horizontal gap={8} justify="flex-end" style={{ marginTop: 8 }}>
             <a href={MANUAL_UPGRADE_URL} rel="noreferrer" target="_blank">
-              <Button size="small" type="primary">
+              <Button size="small" variant="primary">
                 {t('serverVersionOutdated.upgrade')}
               </Button>
             </a>

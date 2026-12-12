@@ -2,7 +2,7 @@ import type { ModelProviderCard } from '../types';
 
 const Anthropic: ModelProviderCard = {
   chatModels: [],
-  checkModel: 'claude-opus-4-5-20251101',
+  checkModel: 'claude-haiku-5-5',
   description:
     'Anthropic builds advanced language models like Claude 3.5 Sonnet, Claude 3 Sonnet, Claude 3 Opus, and Claude 3 Haiku, balancing intelligence, speed, and cost for workloads from enterprise to rapid-response use cases.',
   enabled: true,

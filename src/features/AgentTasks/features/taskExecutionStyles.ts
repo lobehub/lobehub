@@ -22,11 +22,23 @@ export const taskExecutionStyles = createStaticStyles(({ css }) => ({
 
     height: 24px;
     padding-block: 3px;
-    padding-inline: 8px;
+    padding-inline: ${densityVars.spaceSm};
 
     font-size: 12px;
     color: ${cssVar.colorTextSecondary};
     white-space: nowrap;
+
+    html[data-density='compact'] & {
+      height: 22px;
+    }
+  `,
+  iconSlot: css`
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+
+    width: 16px;
   `,
   chipLabel: css`
     overflow: hidden;

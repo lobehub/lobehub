@@ -4,7 +4,7 @@ import type {
   BuiltinToolResult,
 } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
-import type { AiModelForSelect, AiProviderModelListItem } from 'model-bank';
+import type { AiModelForSelect, AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
 import { aiModelService } from '@/services/aiModel';
 import { aiProviderService } from '@/services/aiProvider';
@@ -43,7 +43,8 @@ const normalizeRawModel = (model: AiProviderModelListItem): ImageGenerationModel
   description: model.description,
   displayName: model.displayName,
   id: model.id,
-  parameters: model.parameters,
+  // Listed with `type: 'image'`, so `parameters` is the image schema, not a chat card's.
+  parameters: model.parameters as ModelParamsSchema | undefined,
   pricing: model.pricing,
   releasedAt: model.releasedAt,
 });

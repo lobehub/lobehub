@@ -15,6 +15,8 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: flex-start;
 
     min-width: 0;
+
+    font-size: ${densityVars.fontSize};
   `,
   optionDesc: css`
     font-size: 12px;
@@ -93,7 +95,7 @@ const PolicySelectInner = <Value extends string>({
         label: (
           <span className={styles.option}>
             <span aria-hidden className={styles.optionIcon}>
-              <Icon icon={option.icon} size={16} />
+              <Icon icon={option.icon} />
             </span>
             <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
               <span className={styles.optionLabel}>{option.label}</span>
@@ -115,7 +117,7 @@ const PolicySelectInner = <Value extends string>({
       return (
         <span className={styles.trigger}>
           <span aria-hidden className={styles.optionIcon}>
-            <Icon icon={option.icon} size={16} />
+            <Icon icon={option.icon} />
           </span>
           <span className={styles.triggerLabel}>{option.label}</span>
         </span>

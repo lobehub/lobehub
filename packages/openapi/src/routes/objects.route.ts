@@ -56,6 +56,13 @@ ObjectRoutes.post(
       model: 'deepseek-flash',
       object: { name: 'Peg hook', steps: ['Sketch the side profile', 'Extrude 40 mm', 'Fillet'] },
       provider: 'lobehub',
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 96,
+        outputTokens: 31,
+        reasoningTokens: 0,
+        totalTokens: 127,
+      },
     },
     summary: 'Generate a JSON object',
     tags: ['objects'],

@@ -17,7 +17,7 @@ tags:
 There are two ways to run an Agent over the public API:
 
 - **`POST /responses`** (available): one request in, one reply out, optionally streamed. It follows the OpenResponses format, so OpenAI Responses clients work with small changes.
-- **`/runs`** (coming soon, [#23253](https://github.com/lobehub/lobehub/pull/23253)): start a run in the background, then read its status and event stream, cancel or steer it, approve tool calls, and supply your own tool results.
+- **`/runs`** (available): start a run in the background, then read its status and event stream, cancel it or queue messages behind it, approve tool calls, and supply your own tool results.
 
 Both stream with [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html): `Content-Type: text/event-stream`, one `event:` line naming the type and one `data:` line of JSON per event.
 
@@ -72,36 +72,72 @@ Every event has `type` and `sequence_number`.
 | `response.function_call_arguments.delta` / `.done`                                                         | `delta` / `arguments`, `item_id`, `output_index`    |
 | `response.reasoning_summary_text.delta` / `.done`                                                          | `delta` / `text`, `item_id`, `output_index`         |
 
-The stream ends after `response.completed`, `response.failed`, or `response.incomplete`. A `/responses` stream has no event ids and cannot be resumed, and there is no read endpoint for a finished response: re-sending with `previous_response_id` **starts a new Agent turn** on the same topic, so it repeats tool side effects instead of replaying the dropped output. If the connection drops, the run still finishes on the server and its reply lands in the Agent's topic, which you can open in the app. A replayable stream arrives with `/runs` ([#23253](https://github.com/lobehub/lobehub/pull/23253)): `GET /runs/{id}/events` serves stored events, each with an `id` you can resume after.
+The stream ends after `response.completed`, `response.failed`, or `response.incomplete`. A `/responses` stream has no event ids and cannot be resumed, and there is no read endpoint for a finished response: re-sending with `previous_response_id` **starts a new Agent turn** on the same topic, so it repeats tool side effects instead of replaying the dropped output. If the connection drops, the run still finishes on the server and its reply lands in the Agent's topic, which you can open in the app. For a replayable stream, use `/runs`: `GET /runs/{id}/events` serves stored events, each with an `id` you can resume after.
 
 When the model calls one of your function tools, the response ends with a `function_call` output item. Run the tool yourself, then send a new request with `previous_response_id` and a `function_call_output` item carrying the same `call_id`.
 
 ## Agent Runs
 
-<Callout type="info">
-  **Coming soon** ([#23253](https://github.com/lobehub/lobehub/pull/23253)). The endpoints, events,
-  and fields below come from that pull request and can change before release. They need the new
-  `run:read` / `run:write` scopes; starting a run or resuming one also needs `model:invoke`.
-</Callout>
+A run is one Agent operation. `POST /runs` starts it in the background and answers `202` with its id; follow it with `GET /runs/{id}` or the event stream, and steer it with the sub-resources below. The run id is the same `operationId` that `POST /tasks/{id}/runs` and `/im/messages` return, so these endpoints also follow runs started there.
 
-Today you can already start a **task** run with `POST /api/v1/tasks/{id}/runs` (`202`, returns `operationId` and `topicId`) and list past runs with `GET /api/v1/tasks/{id}/runs`.
+Reads need the `run:read` scope and control needs `run:write`. Anything that makes the model run (starting a run, resuming it after an intervention or tool results, queuing a message) also needs `model:invoke`.
 
 ### Endpoints
 
-| Method and path                                  | Purpose                                                                                                                           |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /runs`                                     | Start a run of an Agent (`agentId`) or group (`groupId`). Returns `202` with the run `id` and `status: "queued"` or `"scheduled"` |
-| `GET /runs/{id}`                                 | Read a run: `status`, `result`, `usage`, `cost`, `pendingToolCalls`, `continuedByRunId`, …                                        |
-| `GET /runs/{id}/events`                          | Event stream (SSE)                                                                                                                |
-| `POST /runs/{id}/cancel`                         | Cancel a run                                                                                                                      |
-| `GET /runs/{id}/interventions`                   | Tool calls waiting for a person                                                                                                   |
-| `POST /runs/{id}/interventions/{interventionId}` | Approve, reject, answer, or skip one                                                                                              |
-| `POST /runs/{id}/tool-results`                   | Return results for your own function tools                                                                                        |
-| `POST /runs/{id}/messages`                       | Steer a running Agent with an extra message                                                                                       |
+| Method and path                                  | Scopes                      | Purpose                                                                         |
+| ------------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------- |
+| `POST /runs`                                     | `run:write`, `model:invoke` | Start (or schedule) a run of an Agent or group. Returns `202`                   |
+| `GET /runs/{id}`                                 | `run:read`                  | Read a run: status, steps, usage, cost, result, and what a waiting run waits on |
+| `GET /runs/{id}/events`                          | `run:read`                  | Event stream (SSE)                                                              |
+| `POST /runs/{id}/cancel`                         | `run:write`                 | Cancel a running run, or one waiting on an intervention                         |
+| `GET /runs/{id}/interventions`                   | `run:read`                  | Tool approvals and questions the run waits on                                   |
+| `POST /runs/{id}/interventions/{interventionId}` | `run:write`, `model:invoke` | Approve, reject, answer, or skip one                                            |
+| `POST /runs/{id}/tool-results`                   | `run:write`, `model:invoke` | Return results for your own function tools                                      |
+| `PUT /runs/{id}/context`                         | `run:write`                 | Replace the run's [contexts](#run-contexts)                                     |
+| `GET /runs/{id}/messages`                        | `run:read`                  | List your [queued messages](#queued-messages) the run has not answered yet      |
+| `POST /runs/{id}/messages`                       | `run:write`, `model:invoke` | Queue a message behind the running turn. Returns `202`                          |
+| `DELETE /runs/{id}/messages/{messageId}`         | `run:write`                 | Withdraw a queued message                                                       |
 
-`POST /runs` takes `input`, `agentId` or `groupId`, and optionally `topicId`, `fileIds`, `tools` (your function tools), `approvalMode` (`headless` by default, `manual`, `allow-list`, or `auto-run`), `allowList`, and `scheduledAt`.
+### Starting a Run
 
-Run statuses: `scheduled`, `queued`, `running`, `waiting_for_human`, `waiting_for_tool_results`, `waiting_for_async_tool`, and the final `completed`, `failed`, `cancelled`, `abandoned`.
+```bash
+curl -X POST https://app.lobehub.com/api/v1/runs \
+  -H "Authorization: Bearer $LOBEHUB_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"agentId":"agt_xxx","input":"Summarize the open issues labelled bug."}'
+```
+
+| Field                | Notes                                                                                                                                                                                                                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `input`              | Required. The user message that starts the run                                                                                                                                                                                                                               |
+| `agentId`, `groupId` | One is required. `groupId` runs a group turn orchestrated by the group's supervisor; with both, `agentId` names a member of that group                                                                                                                                       |
+| `topicId`            | Continue an existing conversation instead of starting a new one                                                                                                                                                                                                              |
+| `fileIds`            | Up to 50 already-uploaded files attached to the input                                                                                                                                                                                                                        |
+| `model`, `provider`  | Run on this model instead of the Agent's own. Give both, for example `"provider": "openai"`                                                                                                                                                                                  |
+| `tools`              | Up to 64 function tools you execute yourself: `{ "type": "function", "name", "description", "parameters" }`, where `name` is letters, digits, `_` or `-` (at most 64) and `parameters` is a JSON Schema. See [Client Tool Results](#client-tool-results)                     |
+| `approvalMode`       | `headless` (default), `auto-run`, `manual`, or `allow-list`. See [Human Approval](#human-approval)                                                                                                                                                                           |
+| `allowList`          | With `approvalMode: "allow-list"` only: up to 200 tools that run without approval, as `<identifier>/<apiName>`                                                                                                                                                               |
+| `contexts`           | Context for every model call of the run, never written to the conversation. See [Run Contexts](#run-contexts)                                                                                                                                                                |
+| `runtimePrompt`      | `default`, or `none` to send the model only the Agent's system role, the conversation, `contexts`, and `tools`: no built-in LobeHub tools and none of the runtime context LobeHub adds (Agent identity, model info, date, workspace links, memory, skills, Agent management) |
+| `scheduledAt`        | Start later: a future UTC time ending in `Z`. Nothing runs until then, and the response has `status: "scheduled"` and `id: null`                                                                                                                                             |
+
+Group runs do not take `tools`, `contexts`, `approvalMode`, `model`, or `runtimePrompt`. A scheduled run always starts a new conversation, so it takes no `topicId`, `tools`, `contexts`, or `runtimePrompt`.
+
+The response is `{ id, status: "queued" | "scheduled", topicId, userMessageId, scheduledAt }`. It answers `404` when the Agent, group, or topic is not found, and `409` when the conversation is busy.
+
+### Reading a Run
+
+`GET /runs/{id}` returns `id`, `status`, `agentId`, `groupId`, `topicId`, `threadId`, `taskId`, `parentRunId`, `trigger`, `model`, `provider`, `stepCount` (LLM calls so far), `maxSteps`, `usage` (`inputTokens`, `outputTokens`, `totalTokens`, `cachedInputTokens`, `llmCalls`, `toolCalls`), `cost` (`currency`, `total`), `result` (`{ content, messageId }` of a finished run), `error` (`{ message, type }`), `completionReason`, `pendingInterventionCount`, `pendingToolCalls`, `continuedByRunId`, `createdAt`, `startedAt`, and `completedAt`.
+
+Run statuses:
+
+- `scheduled`, `queued`, `running`
+- `waiting_for_human`: parked on [interventions](#human-approval)
+- `waiting_for_tool_results`: parked on your [function tools](#client-tool-results)
+- `waiting_for_async_tool`: waiting on LobeHub's own tools, which resume it under the same id
+- Final: `completed`, `failed`, `cancelled`, `abandoned`
+
+`POST /runs/{id}/cancel` returns `{ id, status, cancelled }`. A run that has already finished is left as it is, with `cancelled: false`. A `409` means the runtime could not confirm the stop; retry.
 
 ### Run Events
 
@@ -117,21 +153,62 @@ Each SSE frame has `event: <type>`, `data: <json>`, and an `id:` when the event 
 | `tool_call.completed`              | `{ toolCall, content, isSuccess }`                              |
 | `intervention.requested`           | `{ interventions }`                                             |
 | `tool_results.required`            | `{ toolCalls }`                                                 |
-| `run.error`                        | `{ error }`, a step failed                                      |
+| `run.error`                        | `{ error: { message, type } }`, a step failed                   |
 | `run.waiting`                      | `{ status: "waiting_for_human" \| "waiting_for_tool_results" }` |
 | `run.completed`                    | `{ result: { content, messageId } \| null }`                    |
 | `run.failed`                       | `{ error: { message, type } }`                                  |
 | `run.cancelled`                    | `{}`                                                            |
 
-- The server closes the stream after `run.completed`, `run.failed`, `run.cancelled`, or `run.waiting`.
-- **Resume** after a drop with the `Last-Event-ID` header (or `?after=<id>`), set to the last `id` you received. Without it the stream replays from the first event.
+A tool call's `name` is `<identifier>____<apiName>` for built-in tools and the bare name for yours; `arguments` is the JSON-encoded string the model produced.
+
+- The server closes the stream after `run.completed`, `run.failed`, `run.cancelled`, or `run.waiting`. An `abandoned` run ends with `run.failed` and `error.type: "abandoned"`. A run in `waiting_for_async_tool` keeps its stream open.
+- `intervention.requested` and `tool_results.required` are built from the run's settled state and carry no `id`.
+- **Resume** after a drop with the `Last-Event-ID` header (or `?after=<id>`; the header wins), set to the last `id` you received. Without it the stream replays from the first event. A `Last-Event-ID` that is not an event id of the stream answers `400`.
 - A stream also closes after 5 minutes; reconnect with `Last-Event-ID` to continue. During quiet periods the server sends a `: ping` comment every 15 seconds.
+
+### Run Contexts
+
+`contexts` is information for the model that is never written to the conversation, such as what the user is looking at in your app. Pass it on `POST /runs`, replace it while the run is live with `PUT /runs/{id}/context`, or send it with `POST /runs/{id}/tool-results`. Every replacement is wholesale: send the full list each time. Group runs do not support contexts.
+
+```bash
+curl -X PUT https://app.lobehub.com/api/v1/runs/$RUN_ID/context \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"contexts":[{"name":"canvas_snapshot","content":[{"tag":"boards","value":[{"id":"b1","title":"Front view"}]}]}]}'
+```
+
+Up to 16 contexts, at most 256 KB in total. Each context has:
+
+| Field          | Notes                                                                                                                                                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | Required. The wrapping tag (letters, digits, `_` or `-`, at most 64)                                                                                                                                                                                                                      |
+| `content`      | Required. Plain text, or 1 to 32 tagged sections `{ tag, value, format }` rendered in order. `format` is `json` (default, indented), `compact_json`, or `text`                                                                                                                            |
+| `attributes`   | String attributes on the wrapping tag, for example `{ "project": "p1" }`                                                                                                                                                                                                                  |
+| `placement`    | `tail` (default): after the conversation, re-rendered on every model call, for state that changes. `prefix`: before the first message, for background that stays fixed; changing it invalidates the prompt cache of the whole conversation                                                |
+| `presentation` | For `tail` contexts: `tool_result` (default) delivers it as the result of a synthetic call to a function named `name`, so it reads as environment state rather than something the user said; `message` appends it to a synthetic last user message. `prefix` contexts are always messages |
+
+`PUT /runs/{id}/context` returns `{ id, state: "next_call" }`: the run reads the new contexts at its next model call, so a step already talking to the model finishes with the previous ones. A continuation started by resolving an intervention inherits them. It answers `409` when the run has finished or is a group run, and `503` when the context store is unavailable.
+
+### Queued Messages
+
+`POST /runs/{id}/messages` queues a user message behind the running turn. The Agent picks it up at its next decision point and answers it as the next turn.
+
+```bash
+curl -X POST https://app.lobehub.com/api/v1/runs/$RUN_ID/messages \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"content":"Also include issues labelled regression.","id":"msg-001"}'
+```
+
+- The body is `{ content, fileIds, id }`: up to 50 already-uploaded `fileIds`, and an optional client-minted `id` (letters, digits, `_` or `-`, at most 64). Retrying with the same `id` queues the message at most once, so retry with it when the outcome is unknown.
+- The response is `{ id, length, state }`, where `length` counts the messages waiting behind the run, this one included. `state` is `queued`, or `delivering` / `taken` for a retry of a message the run already picked up.
+- It answers `409` when the run is no longer running (or another run now drives its conversation; start a new run instead) or when 20 messages are already queued, and `503` when the queue store is unavailable.
+- `GET /runs/{id}/messages` lists the messages the run has not answered yet, oldest first: `{ items: [{ id, content, fileIds, createdAt, delivering }] }`. A `delivering` message was picked up and can no longer be withdrawn.
+- `DELETE /runs/{id}/messages/{messageId}` withdraws one and returns `{ id, removed, state }`. `state` is `removed`, or why not: `delivering` (the run picked it up), `taken` (delivered), `absent` (never queued), or `queued` (the removal lost a race; retry).
 
 ## Human Approval
 
-When a run uses `approvalMode: "manual"`, or `allow-list` and the tool is not on the list, the Agent stops before calling the tool and asks a person. `auto-run` also stops for calls that always need a person, such as a question to the user or a call flagged by the security check.
+When a run uses `approvalMode: "manual"`, or `allow-list` and the tool is not on the list, the Agent stops before calling a tool that asks for approval and asks a person. `auto-run` runs those tools without asking, but stops for calls that always need a person, such as a question to the user or a command caught by the security check. In the default `headless` mode the run never waits: tools that normally ask for approval run without asking, and calls that always need a person are refused so the Agent carries on.
 
-1. The stream sends `intervention.requested`, then `run.waiting` with `status: "waiting_for_human"`, and closes. A webhook subscriber also receives `run.intervention_requested`.
+1. The stream sends `intervention.requested`, then `run.waiting` with `status: "waiting_for_human"`, and closes.
 
 2. Read what is waiting:
 
@@ -139,7 +216,7 @@ When a run uses `approvalMode: "manual"`, or `allow-list` and the tool is not on
    curl https://app.lobehub.com/api/v1/runs/$RUN_ID/interventions -H "Authorization: Bearer $KEY"
    ```
 
-   Each item is `{ id, type: "approval" | "question", tool: { identifier, apiName, arguments } }`.
+   The response is `{ items }`. Each item is `{ id, type: "approval" | "question", tool: { identifier, apiName, arguments } }`; the `id` is the pending tool call's id. For a `question`, `arguments` carries the questions to answer.
 
 3. Resolve it. The body is one of:
 
@@ -149,6 +226,8 @@ When a run uses `approvalMode: "manual"`, or `allow-list` and the tool is not on
    { "action": "answer", "content": "Use the EU region" }
    { "action": "skip" }
    ```
+
+   `reason` is at most 2000 characters. `continue: true` on `reject` lets the Agent carry on without the tool instead of ending the run. `answer` also takes an optional `answers` object keyed by question id (a string or an array of strings) for multi-question prompts. A body that does not fit the intervention answers `400`, and one already resolved answers `409`.
 
    ```bash
    curl -X POST https://app.lobehub.com/api/v1/runs/$RUN_ID/interventions/$INTERVENTION_ID \
@@ -164,7 +243,7 @@ If you pass your own `tools` to `POST /runs`, the run pauses when the model call
 
 1. The stream sends `tool_results.required` with `toolCalls`, then `run.waiting` with `status: "waiting_for_tool_results"`.
 
-2. Run the tools and send one result per pending call:
+2. Run the tools and send one result per pending call (`pendingToolCalls` on `GET /runs/{id}` lists them too):
 
    ```bash
    curl -X POST https://app.lobehub.com/api/v1/runs/$RUN_ID/tool-results \
@@ -172,4 +251,6 @@ If you pass your own `tools` to `POST /runs`, the run pauses when the model call
      -d '{"results":[{"callId":"call_abc","output":"{\"temperature\":21}"}]}'
    ```
 
-3. The run resumes under the **same** id. Reconnect to its event stream with `Last-Event-ID`.
+   Each result is `{ callId, output, fileIds }`, with 1 to 64 results per request. `fileIds` attaches up to 8 already-uploaded images to a result, such as a screenshot the tool took; a vision model sees them with the output. The body can also carry `contexts`, which replace the run's [contexts](#run-contexts) before it resumes.
+
+3. The response is `{ id, callIds, state }`. With `state: "resumed"` the run continues under the **same** id; reconnect to its event stream with `Last-Event-ID`. With `state: "held"` your results are saved, but LobeHub's own tools from the same batch are still running, and the last of them resumes the run. A `409` means the run is not waiting for these results.

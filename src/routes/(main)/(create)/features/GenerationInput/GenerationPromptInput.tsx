@@ -5,6 +5,8 @@ import { createStaticStyles, Flexbox, TextArea } from '@lobehub/ui';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { memo } from 'react';
 
+import { useDensityTokens } from '@/styles/density';
+
 interface GenerationPromptInputProps {
   /** Extra inputs rendered under the prompt, inside the input box */
   bottomContent?: ReactNode;
@@ -64,6 +66,7 @@ const GenerationPromptInput = memo<GenerationPromptInputProps>(
     maxRows = 6,
   }) => {
     // Enter ignores a whitespace-only prompt; the button keeps its original non-empty check
+    const { controlHeight: sendButtonSize, spaceSm: bodyPadding } = useDensityTokens();
     const hasInput = canSubmit ?? !!value?.trim();
     const canClickGenerate = canSubmit ?? !!value;
 
@@ -97,7 +100,7 @@ const GenerationPromptInput = memo<GenerationPromptInputProps>(
       <ChatInput
         className={className}
         header={header}
-        styles={{ body: { padding: 8 } }}
+        styles={{ body: { padding: bodyPadding } }}
         footer={
           centerActions ? (
             <Flexbox horizontal align={'center'} gap={4} padding={4} width={'100%'}>
@@ -124,6 +127,7 @@ const GenerationPromptInput = memo<GenerationPromptInputProps>(
                 <SendButton
                   disabled={disabled || disableGenerate || !canClickGenerate}
                   loading={isCreating}
+                  size={sendButtonSize}
                   title={isCreating ? generatingLabel : generateLabel}
                   onClick={() => {
                     if (disabled) return;
@@ -142,6 +146,7 @@ const GenerationPromptInput = memo<GenerationPromptInputProps>(
                   <SendButton
                     disabled={disabled || disableGenerate || !canClickGenerate}
                     loading={isCreating}
+                    size={sendButtonSize}
                     title={isCreating ? generatingLabel : generateLabel}
                     onClick={() => {
                       if (disabled) return;

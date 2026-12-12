@@ -1,13 +1,15 @@
 import { ENABLE_TOOL_CHANNEL_SETTINGS } from '@lobechat/business-const';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   AppWindowIcon,
   Brain,
   BrainCircuit,
+  Cable,
   ChartColumnBigIcon,
   ChartPieIcon,
+  CodeXmlIcon,
   CreditCard,
   Database,
-  EllipsisIcon,
   Gift,
   Info,
   KeyIcon,
@@ -22,7 +24,12 @@ import {
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
 import { type CellProps } from '@/components/Cell';
+import {
+  MARKETPLACE_INSTALLED_MCP_PATH,
+  MARKETPLACE_INSTALLED_SKILLS_PATH,
+} from '@/features/Marketplace/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { SettingsTabs } from '@/store/global/initialState';
 import {
@@ -53,11 +60,10 @@ export interface CategoryGroup {
 
 export const useCategory = (): CategoryGroup[] => {
   const navigate = useWorkspaceAwareNavigate();
-  const { t } = useTranslation(['setting', 'auth', 'subscription']);
+  const { t } = useTranslation(['setting', 'auth', 'discover', 'subscription']);
   const { hideDocs, showApiKeyManage, showProvider } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  // Advanced only holds gateway mode on mobile; without it the page is empty.
-  const enableGatewayMode = useServerConfigStore(serverConfigSelectors.enableGatewayMode);
+  const codingPlansTab = useCodingPlansTab();
   const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
 
   return useMemo(() => {
@@ -82,6 +88,14 @@ export const useCategory = (): CategoryGroup[] => {
     const subscription: CategoryItem[] = enableBusinessFeatures
       ? [
           makeItem({ icon: Map, key: SettingsTabs.Plans, label: t('subscription:tab.plans') }),
+          // An optional business tab, sold alongside the subscription: listed
+          // only where its slot supplies a label.
+          codingPlansTab &&
+            makeItem({
+              icon: CodeXmlIcon,
+              key: SettingsTabs.CodingPlans,
+              label: codingPlansTab.label,
+            }),
           makeItem({
             icon: ChartPieIcon,
             key: SettingsTabs.Usage,
@@ -97,7 +111,7 @@ export const useCategory = (): CategoryGroup[] => {
             key: SettingsTabs.Referral,
             label: t('subscription:tab.referral'),
           }),
-        ]
+        ].filter((item): item is CategoryItem => Boolean(item))
       : [];
 
     const agent: CategoryItem[] = [
@@ -110,6 +124,12 @@ export const useCategory = (): CategoryGroup[] => {
         key: SettingsTabs.ServiceModel,
         label: t('setting:tab.serviceModel'),
       }),
+      {
+        icon: SkillsIcon,
+        key: SettingsTabs.Skill,
+        label: t('setting:tab.skill'),
+        onClick: () => navigate(MARKETPLACE_INSTALLED_SKILLS_PATH),
+      },
       makeItem({ icon: TagIcon, key: SettingsTabs.Labels, label: t('setting:tab.labels') }),
       makeItem({ icon: BrainCircuit, key: SettingsTabs.Memory, label: t('setting:tab.memory') }),
       ENABLE_TOOL_CHANNEL_SETTINGS &&
@@ -117,17 +137,17 @@ export const useCategory = (): CategoryGroup[] => {
     ].filter((item): item is CategoryItem => Boolean(item));
 
     const connection: CategoryItem[] = [
+      {
+        icon: Cable,
+        key: SettingsTabs.Mcp,
+        label: t('discover:tab.mcp'),
+        onClick: () => navigate(MARKETPLACE_INSTALLED_MCP_PATH),
+      },
       makeItem({ icon: KeyRound, key: SettingsTabs.Creds, label: t('setting:tab.creds') }),
     ];
 
     const system: CategoryItem[] = [
       makeItem({ icon: Database, key: SettingsTabs.Storage, label: t('setting:tab.storage') }),
-      enableGatewayMode &&
-        makeItem({
-          icon: EllipsisIcon,
-          key: SettingsTabs.Advanced,
-          label: t('setting:tab.advanced'),
-        }),
       showApiKeyManage &&
         makeItem({ icon: KeyIcon, key: SettingsTabs.APIKey, label: t('auth:tab.apikey') }),
       enableOAuthApps &&
@@ -153,11 +173,11 @@ export const useCategory = (): CategoryGroup[] => {
   }, [
     t,
     enableBusinessFeatures,
+    codingPlansTab,
     hideDocs,
     showApiKeyManage,
     showProvider,
     enableOAuthApps,
-    enableGatewayMode,
     navigate,
   ]);
 };

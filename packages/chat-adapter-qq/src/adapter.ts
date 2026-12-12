@@ -1,3 +1,4 @@
+import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
 import type {
   Adapter,
   AdapterPostableMessage,
@@ -17,7 +18,7 @@ import { Message, parseMarkdown } from 'chat';
 import mime from 'mime';
 
 import { QQApiClient } from './api';
-import { signWebhookResponse } from './crypto';
+import { signWebhookResponse, verifyWebhookRequest } from './crypto';
 import { isQQActiveRateLimited, isQQDuplicateReply, isQQPassiveExpired } from './errors';
 import { QQFormatConverter } from './format-converter';
 import { QQGatewayConnection } from './gateway';
@@ -33,8 +34,8 @@ import type {
   QQAdapterConfig,
   QQAttachment,
   QQRawMessage,
-  QQThreadId,
   QQSendMessageResponse,
+  QQThreadId,
   QQWebhookEventData,
   QQWebhookPayload,
 } from './types';
@@ -111,11 +112,11 @@ export class QQAdapter implements Adapter<QQThreadId, QQRawMessage> {
   // ------------------------------------------------------------------
 
   async handleWebhook(request: Request, options?: WebhookOptions): Promise<Response> {
-    const bodyText = await request.text();
+    const body = Buffer.from(await request.arrayBuffer());
 
     let payload: QQWebhookPayload;
     try {
-      payload = JSON.parse(bodyText);
+      payload = JSON.parse(body.toString('utf8'));
     } catch {
       return new Response('Invalid JSON', { status: 400 });
     }
@@ -123,7 +124,13 @@ export class QQAdapter implements Adapter<QQThreadId, QQRawMessage> {
     // Handle webhook verification (op: 13)
     if (payload.op === QQ_OP_CODES.VERIFY) {
       const verifyData = payload.d as { event_ts: string; plain_token: string };
-      if (verifyData.plain_token && verifyData.event_ts) {
+      // A challenge and an event share the signing key. Only sign an opaque token.
+      if (
+        typeof verifyData?.plain_token === 'string' &&
+        /^[A-Za-z0-9_+/=.-]+$/.test(verifyData.plain_token) &&
+        typeof verifyData.event_ts === 'string' &&
+        /^\d+$/.test(verifyData.event_ts)
+      ) {
         const signature = signWebhookResponse(
           verifyData.event_ts,
           verifyData.plain_token,
@@ -140,6 +147,10 @@ export class QQAdapter implements Adapter<QQThreadId, QQRawMessage> {
     // Handle dispatch events (op: 0)
     if (payload.op !== QQ_OP_CODES.DISPATCH) {
       return Response.json({ ok: true });
+    }
+
+    if (!verifyWebhookRequest(request.headers, body, this.clientSecret)) {
+      return new Response('Invalid signature', { status: 401 });
     }
 
     const eventType = payload.t;
@@ -648,7 +659,11 @@ export class QQAdapter implements Adapter<QQThreadId, QQRawMessage> {
   }
 
   private async fetchAttachmentData(url: string): Promise<Buffer> {
-    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    const response = await ssrfSafeFetch(
+      url,
+      { signal: AbortSignal.timeout(30_000) },
+      { allowPrivateIPAddress: false },
+    );
     if (!response.ok) {
       throw new Error(`Failed to fetch QQ attachment: ${response.status}`);
     }

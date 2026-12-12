@@ -2,7 +2,15 @@
 
 import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import type { InboundWebhookDeliveryItem, InboundWebhookDeliveryPage } from '@lobechat/types';
-import { ActionIcon, Button, Flexbox, Tag, Text } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Button,
+  createModal,
+  Flexbox,
+  type ModalInstance,
+  Tag,
+  Text,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
@@ -17,6 +25,7 @@ import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useClientDataSWR } from '@/libs/swr';
 import { inboundWebhookService } from '@/services/inboundWebhook';
 
+import CloseOnNavigate from './CloseOnNavigate';
 import { type OlderDeliveryPages, visibleDeliveries } from './deliveryPages';
 
 dayjs.extend(relativeTime);
@@ -205,7 +214,7 @@ const DeliveryLog = memo<{ agentId: string; webhookId: string }>(({ agentId, web
           tableLayout={'fixed'}
         />
         {nextCursor && (
-          <Button loading={loadingMore} size={'small'} type={'text'} onClick={loadMore}>
+          <Button loading={loadingMore} size={'small'} variant={'ghost'} onClick={loadMore}>
             {t('webhook.deliveries.loadMore')}
           </Button>
         )}
@@ -215,5 +224,23 @@ const DeliveryLog = memo<{ agentId: string; webhookId: string }>(({ agentId, web
 });
 
 DeliveryLog.displayName = 'AgentWebhookDeliveryLog';
+
+/** A webhook's recent calls in a modal, opened from its row on the list. */
+export const openWebhookDeliveriesModal = (props: {
+  agentId: string;
+  title: string;
+  webhookId: string;
+}): ModalInstance =>
+  createModal({
+    content: (
+      <CloseOnNavigate>
+        <DeliveryLog agentId={props.agentId} webhookId={props.webhookId} />
+      </CloseOnNavigate>
+    ),
+    footer: null,
+    styles: { content: { paddingBlock: 16, paddingInline: 24 } },
+    title: props.title,
+    width: 'min(90vw, 880px)',
+  });
 
 export default DeliveryLog;

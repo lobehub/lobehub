@@ -5,6 +5,7 @@ import { toRecord } from '@lobechat/utils/object';
 
 import type { TrpcClient } from '../api/client';
 import { resolveServerUrl } from '../settings';
+import { resolveWebUrl } from '../settings/webUrl';
 import {
   type ArtifactBinding,
   createIdempotencyKey,
@@ -146,7 +147,7 @@ export const publishCanvasArtifact = async (
     id: published.deploymentId,
     publicUrl: published.url,
     publishedVersion: published.publishedVersion,
-    shareUrl: artifactShareUrl(resolveServerUrl(), published.deploymentId),
+    shareUrl: artifactShareUrl(resolveWebUrl(), published.deploymentId),
     subdomainLabel: published.subdomainLabel,
   };
 };

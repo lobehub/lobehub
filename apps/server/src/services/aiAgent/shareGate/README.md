@@ -77,6 +77,9 @@ tool does not ship):
   (personal contacts, or the workspace's members and external contacts),
   including people added later; `allowlist` admits only visitors named in
   `deviceAllowUserIds`, and only while they are still in that address book.
+  A listed visitor the owner admitted by approving their request to use the
+  Agent (a live `request` share grant) is admitted outside the book, under
+  either setting, until the grant is revoked.
   `everyone` admits every signed-in visitor holding the link, set only
   after the creator confirms that it reaches strangers; a legacy stored `all`
   stays denied. The explicit creator choice is resolved once per gate by `resolveShareVisitorDeviceAccess` into
@@ -90,9 +93,6 @@ tool does not ship):
   even under the grant. The same grant lets the visitor run a heterogeneous
   Agent that runs locally (Claude Code, Codex and the other local CLIs) on that device; without it the run is refused,
   and a share run never falls back to the cloud sandbox.
-
-- `lobe-web-onboarding`: reads and WRITES the creator's own onboarding
-  `SOUL.md` document and persona.
 
 - `lobe-self-feedback-intent` / `agent-signal-reflection` /
   `agent-signal-feedback-intent`: hidden, system-only self-iteration tools
@@ -150,7 +150,7 @@ absence of a known exploit.
   kept activator gets the share-visitor `systemRole`
   (`getSystemPromptForShareVisitor`), which omits the default prompt's push
   to activate `lobe-skill-store` first and keeps its `activateSkill` lines
-  only when `lobe-skills` itself survived the gate. Credential discovery
+  only when `builtin-skills` itself survived the gate. Credential discovery
   lives in the `lobe-creds` manifest, which the gate excludes.
 
   1. What it can see. `<available_tools>` is the operation's `manifestMap`
@@ -183,7 +183,8 @@ absence of a known exploit.
      skills runtime enforces, so it cannot reach a skill the share did not
      grant.
 
-- `lobe-skills`: the tool DOES resolve skills out of the creator's personal
+- `builtin-skills` (legacy id `lobe-skills`, which both dispatch gates
+  normalize to the current one before any check): the tool DOES resolve skills out of the creator's personal
   catalog — that is what it is for, and it was denied for exactly that reason
   until the catalog stopped being the unit of authorization. What changed is
   that the creator now names individual skills (`shareConfig.skillGrants`),
@@ -203,7 +204,13 @@ absence of a known exploit.
      (`AGENT_SHARE_SKILL_API_NAMES`, enforced by the rule above): both are
      pure reads of granted skill content. The exec-class APIs, which are what
      would turn a granted skill into arbitrary code running as the creator,
-     stay blocked.
+     stay blocked, and so do the authoring APIs (`listSkills` / `getSkill` /
+     `createSkill` / `updateSkill`): they would read the shared agent's whole
+     skill registry or publish new versions of its skills under the
+     creator's account, rewriting what the agent does in every later
+     conversation. The skills server runtime also builds no authoring service
+     for a run with `agentShareVisitor`, so a call that got past the gate is
+     still refused.
 
   The grant deliberately carries whatever the granted skill itself does —
   a creator who opens a skill opens that skill's instructions, and that is

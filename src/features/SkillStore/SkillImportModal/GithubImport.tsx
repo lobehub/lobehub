@@ -72,7 +72,12 @@ export const GithubImport = ({ state }: { state: ReturnType<typeof useGithubSkil
         variant="inline"
         action={
           scan && failure.stage !== 'refresh' ? (
-            <Button disabled={loading || !canCreate} size="small" type="text" onClick={discover}>
+            <Button
+              disabled={loading || !canCreate}
+              size="small"
+              variant="ghost"
+              onClick={discover}
+            >
               {t('agentSkillModal.github.rescan')}
             </Button>
           ) : undefined
@@ -106,7 +111,7 @@ export const GithubImport = ({ state }: { state: ReturnType<typeof useGithubSkil
           <Button
             disabled={!canCreate || !url.trim()}
             loading={loading}
-            type="primary"
+            variant="primary"
             onClick={discover}
           >
             {t(loading ? 'agentSkillModal.github.finding' : 'agentSkillModal.github.find')}
@@ -193,7 +198,7 @@ export const GithubImport = ({ state }: { state: ReturnType<typeof useGithubSkil
             <Button
               disabled={loading || (hasRetryableFailures && !canCreate)}
               loading={hasRetryableFailures && pending === 'import'}
-              type="primary"
+              variant="primary"
               onClick={hasRetryableFailures ? () => install(failed) : close}
             >
               {t(hasRetryableFailures ? 'agentSkillModal.github.retry' : 'agentSkillModal.done')}
@@ -214,7 +219,7 @@ export const GithubImport = ({ state }: { state: ReturnType<typeof useGithubSkil
             <Button
               disabled={!canCreate || loading || !chosen.length}
               loading={pending === 'import'}
-              type="primary"
+              variant="primary"
               onClick={() => install(selected)}
             >
               {t(

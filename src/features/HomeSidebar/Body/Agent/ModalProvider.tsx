@@ -16,6 +16,7 @@ import {
 } from 'react';
 
 import type { OpenCreateAgentIdentityModalOptions } from '@/features/AgentIdentityModal';
+import { resolveCreatedAgentPath } from '@/features/AgentIdentityModal/createDevice';
 import EditingPopover from '@/features/EditingPopover';
 import type {
   CreateAgentModalSubmitOptions,
@@ -59,7 +60,7 @@ interface AgentModalContextValue {
   closeCreateGroupModal: () => void;
   closeGroupWizardModal: () => void;
   closeMemberSelectionModal: () => void;
-  openConfigGroupModal: (scope?: 'private' | 'public') => void;
+  openConfigGroupModal: () => void;
   openCreateGroupModal: (sessionId?: string, visibility?: 'private' | 'public') => void;
   /**
    * Create an agent label from anywhere in the list (e.g. the Labels
@@ -172,8 +173,9 @@ interface CreateAgentIdentityRendererProps {
 }
 
 /**
- * New agents start from the identity form (avatar, name, role, description,
- * slug) and land on their profile page, where the rest is configured.
+ * New agents start from the identity form (avatar, name, role, device) and
+ * land on their chat, or on their profile page when they have no device to
+ * run on.
  */
 const CreateAgentIdentityRenderer = memo<CreateAgentIdentityRendererProps>(
   ({ groupId, onClose, visibility }) => {
@@ -183,7 +185,7 @@ const CreateAgentIdentityRenderer = memo<CreateAgentIdentityRendererProps>(
     openArgsRef.current = {
       groupId,
       onClosed: onClose,
-      onCreated: (agentId) => navigate(`/agent/${agentId}/profile`),
+      onCreated: (agentId, { device }) => navigate(resolveCreatedAgentPath(agentId, device)),
       visibility,
     };
 
@@ -215,9 +217,6 @@ export const AgentModalProvider = memo<AgentModalProviderProps>(({ children }) =
 
   // ConfigGroupModal state
   const [configGroupModalOpen, setConfigGroupModalOpen] = useState(false);
-  const [configGroupModalScope, setConfigGroupModalScope] = useState<'private' | 'public'>(
-    'public',
-  );
 
   // GroupWizard state
   const [groupWizardOpen, setGroupWizardOpen] = useState(false);
@@ -250,10 +249,7 @@ export const AgentModalProvider = memo<AgentModalProviderProps>(({ children }) =
       closeCreateGroupModal: () => createGroupModalRef.current?.close(),
       closeGroupWizardModal: () => setGroupWizardOpen(false),
       closeMemberSelectionModal: () => setMemberSelectionOpen(false),
-      openConfigGroupModal: (scope?: 'private' | 'public') => {
-        setConfigGroupModalScope(scope ?? 'public');
-        setConfigGroupModalOpen(true);
-      },
+      openConfigGroupModal: () => setConfigGroupModalOpen(true),
       openCreateGroupModal: (sessionId?: string, visibility?: 'private' | 'public') => {
         createGroupModalRef.current = openCreateGroupModal({ id: sessionId, visibility });
       },
@@ -299,7 +295,6 @@ export const AgentModalProvider = memo<AgentModalProviderProps>(({ children }) =
 
       <ConfigGroupModal
         open={configGroupModalOpen}
-        scope={configGroupModalScope}
         onCancel={() => setConfigGroupModalOpen(false)}
       />
 

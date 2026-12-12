@@ -2,9 +2,7 @@
 
 import type { MoveFilesState } from '@lobechat/tool-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
+import { cssVar, cx, Icon, Text } from '@lobehub/ui';
 import { Check, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -47,9 +45,9 @@ export const createMoveLocalFilesInspector = (translationKey: string) => {
           {!isLoading && successCount !== undefined && (
             <span style={{ marginInlineStart: 4 }}>
               {allSucceeded ? (
-                <Icon color={cssVar.colorSuccess} icon={Check} size={14} />
+                <Icon color={cssVar.colorSuccess} icon={Check} />
               ) : (
-                <Icon color={cssVar.colorError} icon={X} size={14} />
+                <Icon color={cssVar.colorError} icon={X} />
               )}
             </span>
           )}

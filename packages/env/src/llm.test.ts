@@ -33,6 +33,18 @@ describe('fal credentials', () => {
   });
 });
 
+describe('LobeBase enablement', () => {
+  it.each([undefined, '', '1'])('is on by default (ENABLED_LOBEBASE=%s)', (value) => {
+    vi.stubEnv('ENABLED_LOBEBASE', value);
+    expect(getLLMConfig().ENABLED_LOBEBASE).toBe(true);
+  });
+
+  it('is off when ENABLED_LOBEBASE=0', () => {
+    vi.stubEnv('ENABLED_LOBEBASE', '0');
+    expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
+  });
+});
+
 describe('Ace Data Cloud deployment credentials', () => {
   it('exposes an explicit Ace application key through the generic provider binding', () => {
     vi.stubEnv('ACEDATACLOUD_API_KEY', 'dummy-ace-key');

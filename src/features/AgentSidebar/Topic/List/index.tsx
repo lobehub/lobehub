@@ -4,6 +4,8 @@ import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import AsyncError from '@/components/AsyncError';
+import ChannelRunTopicListGroups from '@/features/ChannelRunTopics/TopicListGroups';
 import EmptyNavItem from '@/features/NavPanel/components/EmptyNavItem';
 import { useFetchActiveTopicDetail } from '@/hooks/useFetchActiveTopicDetail';
 import { useFetchChatTopics } from '@/hooks/useFetchChatTopics';
@@ -14,6 +16,7 @@ import { topicSelectors } from '@/store/chat/selectors';
 
 import AllTopicsDrawer from '../AllTopicsDrawer';
 import { useAgentTopicGroupMode } from '../hooks/useAgentTopicGroupMode';
+import { useSidebarChannelRunTopics } from '../hooks/useSidebarChannelRunTopics';
 import ByAgentMode from '../TopicListContent/ByAgentMode';
 import ByDeviceMode from '../TopicListContent/ByDeviceMode';
 import ByProjectMode from '../TopicListContent/ByProjectMode';
@@ -36,6 +39,7 @@ const TopicList = memo(() => {
   ]);
 
   const { topicGroupMode } = useAgentTopicGroupMode();
+  const channelRunTopics = useSidebarChannelRunTopics();
 
   useFetchChatTopics();
   useFetchActiveTopicDetail();
@@ -71,6 +75,18 @@ const TopicList = memo(() => {
       ) : (
         <ByTimeMode />
       )}
+      {agentId && channelRunTopics.placement === 'groups' && (
+        <ChannelRunTopicListGroups agentId={agentId} />
+      )}
+      {channelRunTopics.placement === 'inline' &&
+        channelRunTopics.error &&
+        channelRunTopics.topics.length === 0 && (
+          <AsyncError
+            error={channelRunTopics.error}
+            variant={'inline'}
+            onRetry={channelRunTopics.retry}
+          />
+        )}
       <AllTopicsDrawer open={allTopicsDrawerOpen} onClose={closeAllTopicsDrawer} />
     </>
   );

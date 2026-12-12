@@ -8,6 +8,7 @@ import { CircleAlertIcon, CircleCheckIcon, CircleStopIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { linearService } from '@/services/linear';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -113,11 +114,11 @@ const SyncJobs = memo<SyncJobsProps>(({ canStop, jobs, onChanged, projectId, rul
               {isActiveLinearSyncJob(job) ? (
                 <Spin size={'small'} />
               ) : isStopped(job) ? (
-                <Icon color={cssVar.colorTextSecondary} icon={CircleStopIcon} size={16} />
+                <Icon color={cssVar.colorTextSecondary} icon={CircleStopIcon} size={ICON_SIZE.md} />
               ) : job.status === 'error' ? (
-                <Icon color={cssVar.colorError} icon={CircleAlertIcon} size={16} />
+                <Icon color={cssVar.colorError} icon={CircleAlertIcon} size={ICON_SIZE.md} />
               ) : (
-                <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} size={16} />
+                <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} size={ICON_SIZE.md} />
               )}
             </Flexbox>
             <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>

@@ -12,14 +12,18 @@ import { type LobeToolManifest } from '@lobechat/context-engine';
 import {
   type AgentModelConfig,
   type AgentModelOverride,
+  applyMemberModelOverrideToHeterogeneousProvider,
   type ChatCompletionTool,
+  type ConversationMode,
   getActivePluginIds,
   getOptedInPluginIds,
   type LobeAgentChatConfig,
   type LobeAgentConfig,
   type MessageMapScope,
   resolveAgentModelConfig,
+  resolveEffectiveMemberModelOverride,
   resolveToolMode,
+  withConversationMode,
 } from '@lobechat/types';
 import debug from 'debug';
 import { produce } from 'immer';
@@ -111,6 +115,8 @@ export interface AgentConfigSnapshot {
   canManage: boolean;
   /** The agent's stored chat config. */
   chatConfig: LobeAgentChatConfig;
+  /** Committed topic intent, applied after personal preferences. */
+  conversationMode?: ConversationMode;
   /** The group named by `groupId`, when the caller is running in group scope. */
   group?: {
     agents?: unknown[];
@@ -307,27 +313,41 @@ export const resolveAgentConfig = (
       ? snapshot.memberModelOverride
       : undefined;
   const memberModeOverride = usesWorkspaceMemberSelection ? snapshot.memberModeOverride : undefined;
-  const agentConfig = {
+  const sharedModelConfig = {
     ...sharedAgentConfig,
-    ...resolveAgentModelConfig(
-      {
-        ...sharedAgentConfig,
-        canManage,
-        personalModelSelection,
-        visibility: agent?.visibility,
-        workspaceId: agent?.workspaceId,
-      },
-      memberModelOverride,
-      modelOverride,
-    ),
+    canManage,
+    personalModelSelection,
+    visibility: agent?.visibility,
+    workspaceId: agent?.workspaceId,
   };
+  // A heterogeneous Agent's row model is a runtime wrapper (e.g. `claude-code`);
+  // the CLI model lives in `heterogeneousProvider`. A member's choice for it
+  // names a CLI model, so it lands there and never replaces the wrapper.
+  const sharedHeterogeneousProvider = sharedAgentConfig?.agencyConfig?.heterogeneousProvider;
+  const agentConfig = sharedHeterogeneousProvider
+    ? {
+        ...sharedAgentConfig,
+        ...resolveAgentModelConfig(sharedModelConfig, undefined, modelOverride),
+        agencyConfig: {
+          ...sharedAgentConfig.agencyConfig,
+          heterogeneousProvider: applyMemberModelOverrideToHeterogeneousProvider(
+            sharedHeterogeneousProvider,
+            resolveEffectiveMemberModelOverride(sharedModelConfig, memberModelOverride),
+          ),
+        },
+      }
+    : {
+        ...sharedAgentConfig,
+        ...resolveAgentModelConfig(sharedModelConfig, memberModelOverride, modelOverride),
+      };
   // Runtime templates render `{{model}}` for the model the run will actually use.
   const model = ctx.model ?? agentConfig.model;
   const sharedChatConfig = snapshot.chatConfig;
-  const chatConfig =
+  const preferredChatConfig =
     memberModeOverride === undefined
       ? sharedChatConfig
       : { ...sharedChatConfig, enableAgentMode: memberModeOverride };
+  const chatConfig = withConversationMode(preferredChatConfig, snapshot.conversationMode);
 
   // Base plugins from agent config: Agent mode loads on-demand builtins and `auto`
   // entries through the activator; Chat and Custom modes have no activator by default,
@@ -555,10 +575,13 @@ export const resolveAgentConfig = (
       : basePlugins;
 
   // Merge chatConfig: runtime chatConfig overrides base chatConfig
-  let resolvedChatConfig: LobeAgentChatConfig = {
-    ...chatConfig,
-    ...runtimeConfig?.chatConfig,
-  };
+  let resolvedChatConfig: LobeAgentChatConfig = withConversationMode(
+    {
+      ...chatConfig,
+      ...runtimeConfig?.chatConfig,
+    },
+    snapshot.conversationMode,
+  );
   const resolvedAgencyConfig = runtimeConfig?.agencyConfig
     ? {
         ...agentConfig.agencyConfig,

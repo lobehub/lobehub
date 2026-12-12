@@ -1,4 +1,8 @@
-import { LobeAgentIdentifier, MAX_MEDIA_URLS } from '@lobechat/builtin-tool-lobe-agent';
+import {
+  DEFAULT_SUB_AGENT_TIMEOUT_MS,
+  LobeAgentIdentifier,
+  MAX_MEDIA_URLS,
+} from '@lobechat/builtin-tool-lobe-agent';
 import { createMediaFileRef } from '@lobechat/const/mediaRef';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -460,6 +464,24 @@ describe('lobeAgentRuntime', () => {
     });
     expect(result.content).toContain('Either refs or urls is required');
     expect(mockMessageModelQueryByIds).not.toHaveBeenCalled();
+  });
+
+  it('bills media analysis to the root agent, or to the share for a share visitor', async () => {
+    const ids = { agentId: 'agt_shared', shareId: 'shr_1', visitorUserId: 'visitor-1' };
+    const analyze = (origin: object) =>
+      lobeAgentRuntime
+        .factory({ ...baseContext, ...origin } as any)
+        .analyzeMedia({ question: 'q', urls: ['https://example.com/a.png'] });
+
+    await analyze({ billingAgentId: 'agt_public' });
+    await analyze({ agentShareVisitor: ids, billingAgentId: 'agt_shared' });
+
+    const [ordinary, share] = mockChat.mock.calls.slice(-2).map(([, options]) => options.metadata);
+    expect(ordinary).toMatchObject({
+      billingAgentId: 'agt_public',
+      trigger: RequestTrigger.MultimodalAnalysis,
+    });
+    expect(share).toEqual({ agentShare: ids, trigger: RequestTrigger.AgentShare });
   });
 
   it('should analyze direct media urls without querying message refs', async () => {
@@ -949,7 +971,7 @@ describe('lobeAgentRuntime', () => {
         .mockResolvedValue({ started: true, subOperationId: 'sub-op-1', threadId: 'thread-1' });
 
       const result = await runtime.callSubAgent(
-        { description: 'Research', instruction: 'Find the answer', timeout: 1000 },
+        { description: 'Research', instruction: 'Find the answer', timeout: 120_000 },
         { ...baseContext, subAgent: { run } } as ToolExecutionContext,
       );
 
@@ -957,7 +979,7 @@ describe('lobeAgentRuntime', () => {
         background: false,
         description: 'Research',
         instruction: 'Find the answer',
-        timeout: 1000,
+        timeout: 120_000,
       });
       expect(result).toMatchObject({
         content: '',
@@ -1080,7 +1102,7 @@ describe('lobeAgentRuntime', () => {
         description: 'Research',
         instruction: 'Find the answer',
         subAgentId: undefined,
-        timeout: undefined,
+        timeout: DEFAULT_SUB_AGENT_TIMEOUT_MS,
       });
       expect(result).toMatchObject({ deferred: true, success: true });
     });
@@ -1161,6 +1183,16 @@ describe('lobeAgentRuntime', () => {
 
       expect(result.state.todos.items).toHaveLength(4);
       expect(result.state.todos.items[3].text).toBe('publish report');
+    });
+
+    it('forwards ctx.todoCallStreak so a todo-only loop gets paused', async () => {
+      const loopingContext = { ...todoContext, todoCallStreak: 10 };
+      const runtime = lobeAgentRuntime.factory(loopingContext);
+
+      const result = await runtime.createTodos({ adds: ['publish report'] }, loopingContext);
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('Todo tools paused');
     });
   });
 });

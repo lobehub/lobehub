@@ -3,6 +3,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { type UploadFileItem } from '@/types/files/upload';
 
 const styles = stylex.create({
@@ -39,7 +40,7 @@ const Content = memo<UploadFileItem>(({ file, previewUrl }) => {
     return <video {...stylex.props(styles.video)} src={previewUrl} />;
   }
 
-  return <FileIcon fileName={file.name} fileType={file.type} size={16} />;
+  return <FileIcon fileName={file.name} fileType={file.type} size={ICON_SIZE.md} />;
 });
 
 export default Content;
