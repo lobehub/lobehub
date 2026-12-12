@@ -1,11 +1,10 @@
-import { randomUUID } from 'node:crypto';
-
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getChannelApi } from '../api/channel';
 import { outputJson } from '../utils/format';
 import { log } from '../utils/logger';
+import { defaultRequestKey } from '../utils/requestKey';
 
 export function registerVaultCommand(program: Command) {
   const vault = program.command('vault').description('Keys and tokens saved in your LobeHub vault');
@@ -16,7 +15,10 @@ export function registerVaultCommand(program: Command) {
       'Inside a Channel run: post a card where the person saves keys or tokens for you, or allows ones they saved. You never see them in the chat',
     )
     .option('--reason <text>', 'One short sentence on what you will do with it, shown on the card')
-    .option('--request-key <key>', 'Reuse to retry without posting twice')
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and what you send, so repeating the same command in a run posts once',
+    )
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .addHelpText(
       'after',
@@ -37,7 +39,9 @@ export function registerVaultCommand(program: Command) {
             key: keys[0],
             ...(keys.length > 1 && { keys }),
             reason: options.reason,
-            requestKey: options.requestKey ?? randomUUID(),
+            requestKey:
+              options.requestKey ??
+              defaultRequestKey('vault.request', { keys, reason: options.reason }),
           });
           if (options.json !== undefined) {
             outputJson(result, typeof options.json === 'string' ? options.json : undefined);

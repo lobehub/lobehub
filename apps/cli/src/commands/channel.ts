@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { projectChannelHistory } from '@lobechat/prompts/channel';
 import type { Command } from 'commander';
 
@@ -11,6 +9,7 @@ import {
   readOwnHistory,
 } from '../api/channelUser';
 import { outputJson } from '../utils/format';
+import { defaultRequestKey } from '../utils/requestKey';
 import { hasOperationToken } from './goal/reads';
 
 const numberOption = (value: string) => {
@@ -241,7 +240,10 @@ export const registerChannelCommand = (program: Command) => {
       'The request, self-contained: the run in the Thread sees the Thread and the Channel up to its root, not your conversation',
     )
     .option('--agent <agentId>', 'An Agent member of this Channel to answer; defaults to you')
-    .option('--request-key <key>', 'Reuse to retry without opening the Thread twice')
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and what you send, so repeating the same command in a run opens the Thread once',
+    )
     .option('--json', 'Print structured JSON')
     .action(
       async (options: { agent?: string; content: string; requestKey?: string; title: string }) => {
@@ -251,7 +253,13 @@ export const registerChannelCommand = (program: Command) => {
           await channel.startThread.mutate({
             agentId: options.agent,
             content: options.content,
-            requestKey: options.requestKey ?? randomUUID(),
+            requestKey:
+              options.requestKey ??
+              defaultRequestKey('channel.create-thread', {
+                agentId: options.agent,
+                content: options.content,
+                title: options.title,
+              }),
             title: options.title,
           }),
         );
@@ -283,7 +291,10 @@ export const registerChannelCommand = (program: Command) => {
       '--needs-action',
       'With --progress: the person must act now (a login, an approval, a link to open), so they are notified',
     )
-    .option('--request-key <key>', 'Reuse to retry without posting twice')
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and what you send, so repeating the same command in a run posts once',
+    )
     .option('--json', 'Print structured JSON')
     .action(
       async (options: {
@@ -307,14 +318,19 @@ export const registerChannelCommand = (program: Command) => {
           );
         if (!hasOperationToken()) throw new Error(NO_RUN_POST);
         const channel = await getChannelApi();
+        const input = {
+          channelId: options.channel,
+          content: options.content,
+          ...(options.progress && {
+            progress: options.needsAction ? ('action' as const) : ('update' as const),
+          }),
+          threadId: options.thread,
+          userId: options.user,
+        };
         outputJson(
           await channel.postMessage.mutate({
-            channelId: options.channel,
-            content: options.content,
-            ...(options.progress && { progress: options.needsAction ? 'action' : 'update' }),
-            requestKey: options.requestKey ?? randomUUID(),
-            threadId: options.thread,
-            userId: options.user,
+            ...input,
+            requestKey: options.requestKey ?? defaultRequestKey('channel.post', input),
           }),
         );
       },
@@ -326,7 +342,10 @@ export const registerChannelCommand = (program: Command) => {
     )
     .requiredOption('--agent <agentId>', 'Agent to ask')
     .requiredOption('-c, --content <text>', 'The message, self-contained')
-    .option('--request-key <key>', 'Reuse to retry without posting twice')
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and what you send, so repeating the same command in a run posts once',
+    )
     .option('--json', 'Print structured JSON')
     .action(
       async (
@@ -339,7 +358,13 @@ export const registerChannelCommand = (program: Command) => {
             agentIds: [options.agent],
             channelId,
             content: options.content,
-            requestKey: options.requestKey ?? randomUUID(),
+            requestKey:
+              options.requestKey ??
+              defaultRequestKey('channel.send', {
+                agentId: options.agent,
+                channelId,
+                content: options.content,
+              }),
           }),
         );
       },

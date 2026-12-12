@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { isLocalOrPrivateUrl } from '@lobechat/utils/url';
 import type { Command } from 'commander';
 import pc from 'picocolors';
@@ -11,6 +9,7 @@ import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import type { LocalMcpParams } from '../utils/localMcp';
 import { listLocalMcpTools } from '../utils/localMcp';
 import { log } from '../utils/logger';
+import { defaultRequestKey } from '../utils/requestKey';
 import type { StdioLaunch } from '../utils/stdioTrust';
 import { hashStdioLaunch, isStdioLaunchTrusted, trustStdioLaunch } from '../utils/stdioTrust';
 
@@ -520,7 +519,10 @@ export function registerConnectorCommand(program: Command) {
     .option('--name <name>', 'Display name, with --url')
     .option('--auth <none|oauth>', 'How the --url server authorizes (default oauth)')
     .option('--reason <text>', 'One short sentence on what you will do with it, shown on the card')
-    .option('--request-key <key>', 'Reuse to retry without posting twice')
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and what you send, so repeating the same command in a run posts once',
+    )
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
       async (
@@ -546,7 +548,15 @@ export function registerConnectorCommand(program: Command) {
             identifier,
             name: options.name,
             reason: options.reason,
-            requestKey: options.requestKey ?? randomUUID(),
+            requestKey:
+              options.requestKey ??
+              defaultRequestKey('connector.request', {
+                auth: options.auth,
+                identifier,
+                name: options.name,
+                reason: options.reason,
+                url: options.url,
+              }),
             url: options.url,
           });
         } catch (error) {
