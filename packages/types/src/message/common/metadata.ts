@@ -214,6 +214,7 @@ export const ModelUsageSchema = z.object({
 
   // Cost
   cost: z.number().optional(),
+  costIncomplete: z.boolean().optional(),
 
   // Provider-native subscription credits (e.g. Qoder), separate from USD cost
   credits: z.number().optional(),
@@ -588,6 +589,8 @@ export interface ModelUsage extends ModelTokensUsage {
    * dollar
    */
   cost?: number;
+  /** True when the price schedule could not cover all reported usage. */
+  costIncomplete?: boolean;
   /**
    * Provider-native subscription credits consumed (e.g. Qoder), for runs whose
    * CLI reports credits instead of token counts. Not USD — separate from

@@ -2135,6 +2135,8 @@
   "messages.modelCard.pricing.inputTokens": "输入 ${{amount}}/M",
   "messages.modelCard.pricing.outputTokens": "输出 ${{amount}}/M",
   "messages.modelCard.pricing.writeCacheInputTokens": "缓存写入 ${{amount}}/M",
+  "messages.tokenDetails.incompleteCost.title": "费用估算不完整",
+  "messages.tokenDetails.incompleteCost.tooltip": "部分用量未能计价，费用估算可能偏低。",
   "messages.tokenDetails.average": "平均单价（每百万 token）",
   "messages.tokenDetails.cacheRate": "缓存率",
   "messages.tokenDetails.cliCredits.title": "{{value}} Credits",

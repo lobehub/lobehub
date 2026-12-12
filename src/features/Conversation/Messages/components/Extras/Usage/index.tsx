@@ -170,7 +170,12 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
           </Tooltip>
         )}
         {/* The `$` already says what the number is, so no coin icon beside it */}
-        {!isShowCredit && !hideCost && !!usage?.cost && usage.cost >= MIN_DISPLAY_COST && (
+        {!isShowCredit && !hideCost && usage?.costIncomplete && (
+          <Tooltip title={t('messages.tokenDetails.incompleteCost.tooltip')}>
+            <span>{t('messages.tokenDetails.incompleteCost.title')}</span>
+          </Tooltip>
+        )}
+        {!isShowCredit && !hideCost && !usage?.costIncomplete && !!usage?.cost && usage.cost >= MIN_DISPLAY_COST && (
           <span>{formatUsd(usage.cost)}</span>
         )}
       </Center>

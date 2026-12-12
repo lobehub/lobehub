@@ -1464,6 +1464,8 @@ export default {
   'messages.modelCard.pricing.inputTokens': 'Input ${{amount}}/M',
   'messages.modelCard.pricing.outputTokens': 'Output ${{amount}}/M',
   'messages.modelCard.pricing.writeCacheInputTokens': 'Cache write ${{amount}}/M',
+  'messages.tokenDetails.incompleteCost.title': 'Incomplete cost estimate',
+  'messages.tokenDetails.incompleteCost.tooltip': 'Some usage could not be priced. This estimate may be too low.',
   'messages.tokenDetails.average': 'Average price per 1M tokens',
   'messages.tokenDetails.cliCredits.title': '{{value}} credits',
   'messages.tokenDetails.cliCredits.tooltip':

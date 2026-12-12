@@ -144,6 +144,9 @@ export const chatViaResponses = async (
     debugPayload(requestPayload);
   }
 
+  // Resolve optional pricing metadata before dispatch so a resolver failure cannot discard a response.
+  const pricingOptions = await factory.chatCompletion?.getPricingOptions?.(payload, requestPayload);
+
   log('sending responses.create request');
 
   const responsePromise = runtime.client.responses.create(requestPayload, {
@@ -167,6 +170,7 @@ export const chatViaResponses = async (
       apiMode: 'responses',
       model: usageModel,
       pricing: await getModelPricing(usageModel, runtime.id, options?.pricingContext),
+      pricingOptions,
       provider: runtime.id,
       reasoningSignatureScope,
     },
