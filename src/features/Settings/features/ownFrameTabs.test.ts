@@ -14,7 +14,8 @@ describe('getSettingsContainerMaxWidth', () => {
     expect(SETTINGS_PLANS_MAX_WIDTH).toBeGreaterThan(SETTINGS_CONTAINER_MAX_WIDTH);
   });
 
-  it('lets the subscription account list span the pane, as on the workspace page', () => {
+  it('lets devices and the subscription account list span the pane, as on the workspace page', () => {
+    expect(getSettingsContainerMaxWidth(SettingsTabs.Devices)).toBe('100%');
     expect(getSettingsContainerMaxWidth(SettingsTabs.SubscriptionAccounts)).toBe('100%');
   });
 
