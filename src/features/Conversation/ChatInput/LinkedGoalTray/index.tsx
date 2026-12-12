@@ -7,6 +7,7 @@ import { ChevronRight, CircleAlert, CircleDashed } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { goalStatusKey } from '@/features/AgentGoals/goalPresentation';
 import GoalStatusGlyph from '@/features/AgentGoals/GoalStatusGlyph';
 import type { GoalListItem } from '@/services/goal';
@@ -85,11 +86,11 @@ const LinkedGoalRow = memo<{
       }}
     >
       {confirmed ? (
-        <GoalStatusGlyph size={14} status={goal.status} />
+        <GoalStatusGlyph size={ICON_SIZE.xs} status={goal.status} />
       ) : failed ? (
-        <Icon color={cssVar.colorWarning} icon={CircleAlert} size={14} />
+        <Icon color={cssVar.colorWarning} icon={CircleAlert} size={ICON_SIZE.xs} />
       ) : (
-        <Icon color={cssVar.colorTextQuaternary} icon={CircleDashed} size={14} />
+        <Icon color={cssVar.colorTextQuaternary} icon={CircleDashed} size={ICON_SIZE.xs} />
       )}
       <Text ellipsis fontSize={12} style={{ flex: 1, minWidth: 0 }} weight={500}>
         {goal.title}
@@ -120,7 +121,7 @@ const LinkedGoalRow = memo<{
             ? t('goalTask.status.planning')
             : t(goalStatusKey(goal.status))}
       </Text>
-      <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} size={14} />
+      <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} size={ICON_SIZE.xs} />
     </Flexbox>
   );
 });

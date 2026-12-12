@@ -1,0 +1,166 @@
+---
+title: LobeHub API Text, Object, Image, Video, and Audio Generation
+description: >-
+  Call a model once through the LobeHub public API: generate text, JSON objects
+  that match a schema, images, videos, speech, and transcriptions.
+tags:
+  - LobeHub
+  - REST API
+  - Text Generation
+  - Structured Output
+  - Image Generation
+  - Video Generation
+  - Text to Speech
+---
+
+# LobeHub API Text, Object, Image, Video, and Audio Generation
+
+These endpoints call a model once, without an Agent, tools, or a conversation. To run an Agent, use [`POST /responses` or `/runs`](/docs/development/api/streaming) instead.
+
+| Endpoint                     | Returns                                                | Scopes             |
+| ---------------------------- | ------------------------------------------------------ | ------------------ |
+| `POST /text/generations`     | Text from one completion                               | `generation:write` |
+| `POST /objects/generations`  | A JSON object that matches your JSON Schema            | `generation:write` |
+| `POST /images/generations`   | Images, waiting for them by default                    | `generation:write` |
+| `POST /videos/generations`   | `202` and a generation to poll                         | `generation:write` |
+| `GET /generations`, `/{id}`  | Image and video generations, with status and file URLs | `generation:read`  |
+| `DELETE /generations/{id}`   | Removes a generation record                            | `generation:write` |
+| `POST /audio/speech`         | Audio bytes (OpenAI-compatible text to speech)         | `generation:write` |
+| `POST /audio/transcriptions` | `{ text }` (OpenAI-compatible speech to text)          | `generation:write` |
+
+Each call is billed like the matching feature in the app: the Image and Video pages, chat, and voice input. A key that holds `model:invoke` but not `generation:write` can still call text, object, and speech generation. Paths are relative to `/api/v1`.
+
+## Text
+
+```bash
+curl https://app.lobehub.com/api/v1/text/generations \
+  -H "Authorization: Bearer $LOBEHUB_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"system":"Answer in one short sentence.","prompt":"Name three uses for a pegboard."}'
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "text": "Hanging hand tools, organising cables and storing small parts bins.",
+    "reasoning": null,
+    "finishReason": "stop",
+    "model": "deepseek-flash",
+    "provider": "lobehub",
+    "usage": {
+      "inputTokens": 24,
+      "cachedInputTokens": null,
+      "outputTokens": 14,
+      "reasoningTokens": null,
+      "totalTokens": 38
+    }
+  },
+  "timestamp": "2026-12-01T08:00:00.000Z"
+}
+```
+
+| Field                      | Notes                                                                                                                                         |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`, `system`         | The user prompt and an optional system prompt                                                                                                 |
+| `messages`                 | A conversation to complete instead of, or before, `prompt`. User messages can carry `image_url` parts (an http(s) URL or a `data:image/` URL) |
+| `model`, `provider`        | Pick the model. Omit both for the platform's default chat model                                                                               |
+| `temperature`, `maxTokens` | Sampling temperature (0–2) and output limit                                                                                                   |
+| `stream`                   | `true` to answer as Server-Sent Events, see [below](#long-generations-and-proxies)                                                            |
+
+A reasoning model's reasoning comes back in `reasoning`, never inside `text`. `usage.cachedInputTokens` counts input tokens the provider served from its cache; they are already included in `inputTokens`.
+
+## JSON Objects
+
+`POST /objects/generations` takes the same fields plus a JSON Schema, and answers with `object`, which is valid for that schema.
+
+```json
+{
+  "prompt": "A pegboard headphone hanger, 3D printed in PETG.",
+  "schemaName": "concept",
+  "strict": true,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" },
+      "steps": { "type": "array", "items": { "type": "string" } }
+    },
+    "required": ["name", "steps"],
+    "additionalProperties": false
+  }
+}
+```
+
+- The root of `schema` must be `type: "object"`. Supported root keywords are `properties`, `required`, `additionalProperties`, `$defs`, `title`, and `description`; anything else, such as `allOf`, is rejected with `400`.
+- `strict: true` asks providers that support it to enforce the schema exactly: every property required and `additionalProperties: false`.
+- `schemaName` (default `response`) and `schemaDescription` are sent to the model with the schema.
+- A reply that is not a JSON object for the schema answers `422` `unprocessable_entity`.
+- The response carries `usage` in the same shape as text generation.
+
+## Long Generations and Proxies
+
+A slow model can take longer than a proxy waits for the first byte; Cloudflare, for example, answers `524` after about 100 seconds. Send `"stream": true` on a text or object generation to avoid it. The response is then `text/event-stream`: the headers go out at once, a `: keepalive` comment follows every 15 seconds, and the result arrives as a single event.
+
+```text
+: keepalive
+
+event: generation.completed
+data: {"success":true,"data":{"text":"…","model":"…","provider":"…","usage":{…}},"timestamp":"…"}
+```
+
+On failure the single event is `error`, and its data is the usual [`ApiError`](/docs/development/api/conventions) body. The text is not streamed token by token.
+
+## Images
+
+`POST /images/generations` takes `prompt` and optionally `model` and `provider` (the account's default image model when omitted), `n` (1–8), `width`, `height`, `seed`, `steps`, `cfg`, `imageUrls` for image-to-image models, and `params` for model-specific options such as `quality`. Options the model does not declare are rejected with `400`.
+
+By default the request waits for the images, up to `waitTimeoutSeconds` (1–120, default 60), and answers with `{ batchId, topicId, generations }`. Each finished generation has `status: "success"` and `asset.url`. Any still running come back with `pending` or `processing`; poll them as described below. Send `wait: false` to answer as soon as the work is queued.
+
+Each request is added to `topicId`, or to a new generation topic, and appears on the Image page. A request your plan or credits refuse is recorded as generations that already failed: `status: "error"` with the reason in `error`.
+
+## Videos
+
+`POST /videos/generations` needs `prompt`, `model`, and `provider`. Optional fields include `duration`, `aspectRatio`, `resolution`, `imageUrl` (first frame), `endImageUrl` (last frame), `generateAudio`, `cameraFixed`, `seed`, `params`, and `previousGenerationId` to edit an earlier video on models that support it. Videos take minutes, so the request answers `202` at once with the generation in `pending`.
+
+## Following a Generation
+
+`GET /generations/{id}` reports one generation. `status` moves from `pending` to `processing` to one of the final states `success` or `error`. Once it succeeded, `asset` holds the URLs and `fileId` names the file saved to the Library.
+
+```ts
+const { data } = await lobehub.videos.generate({
+  body: { model: 'seedance-1-0-pro', prompt: 'Waves at sunset, slow pan', provider: 'volcengine' },
+});
+const video = await lobehub.generations.wait(data!.data.generations[0].id);
+console.log(video.status, video.asset?.url);
+```
+
+`generations.wait` in the TypeScript SDK polls until the status is final. Without the SDK, poll every few seconds.
+
+`GET /generations` lists image, video, and music generations newest first; filter with `type` and page with `cursor` and `limit`. `DELETE /generations/{id}` removes the record and its thumbnail but keeps the Library file. In a Workspace only the creator or an owner can delete it.
+
+## Speech
+
+`POST /audio/speech` follows OpenAI's `audio.speech.create`, so an OpenAI SDK pointed at `https://app.lobehub.com/api/v1` works:
+
+```ts
+import OpenAI from 'openai';
+
+const openai = new OpenAI({
+  apiKey: process.env.LOBEHUB_API_KEY,
+  baseURL: 'https://app.lobehub.com/api/v1',
+});
+const audio = await openai.audio.speech.create({
+  input: 'Your report is ready.',
+  model: 'lobehub/speech-2.8-hd',
+});
+```
+
+- `model` is `provider/model` or a bare model id. `provider` and `params` (`emotion`, `pitch`, `volume`, `sampleRate`) are LobeHub extensions.
+- `input` is at most 4096 characters, and `speed` is 0.25–4.
+- `response_format` can be `mp3`, `opus`, or `aac`; the other OpenAI formats and `stream_format: "sse"` answer `400`.
+- The body is the audio. `X-LobeHub-Provider`, `X-LobeHub-Audio-Format`, `X-LobeHub-Usage-Characters`, `X-LobeHub-Usage-Tokens`, and `X-LobeHub-Cost` report what was used.
+- Synthesis errors use OpenAI's `{ error: { message, type, code, param } }` body. Authentication and permission errors use the usual `ApiError` body.
+
+## Transcription
+
+`POST /audio/transcriptions` follows OpenAI's `audio.transcriptions.create`. Send `multipart/form-data` with `model` (for example `whisper-1`) and either `file` (up to 3 MB) or `fileId`, the id of a file you already uploaded (the key then also needs `file:read`). Optional fields are `language`, `prompt`, and `provider` (default `openai`). The answer is always JSON `{ text }`, whatever `response_format` you send.

@@ -24,6 +24,7 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
@@ -95,7 +96,7 @@ const BenchmarkList = memo<BenchmarkListProps>(({ activeKey, itemKey }) => {
                 <NavItem
                   active={activeKey === `bench-${b.id}`}
                   icon={getSystemIcon(b.id)}
-                  iconSize={16}
+                  iconSize={ICON_SIZE.sm}
                   title={b.name}
                 />
               </WorkspaceLink>

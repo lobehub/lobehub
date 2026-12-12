@@ -382,7 +382,7 @@ const CreateDomainPage = memo(() => {
           disabled={!!refiningTarget && !isRefining}
           icon={SparklesIcon}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
         >
           {t('create.adjust.blockAction')}
         </Button>
@@ -431,7 +431,7 @@ const CreateDomainPage = memo(() => {
                     <Button
                       icon={ArrowLeftIcon}
                       size={'small'}
-                      type={'text'}
+                      variant={'ghost'}
                       onClick={returnToOverview}
                     >
                       {t('create.back')}
@@ -505,7 +505,7 @@ const CreateDomainPage = memo(() => {
                         <Button
                           disabled={!brief.trim()}
                           icon={SparklesIcon}
-                          type={'primary'}
+                          variant={'primary'}
                           onClick={() => void generate()}
                         >
                           {t('create.generate')}
@@ -594,8 +594,8 @@ const CreateDomainPage = memo(() => {
 
                 <Flexbox className={styles.reviewSection} gap={10}>
                   <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-                    <Flexbox horizontal align={'center'} gap={8}>
-                      <Icon color={cssVar.colorTextTertiary} icon={AnchorIcon} size={16} />
+                    <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                      <Icon color={cssVar.colorTextTertiary} icon={AnchorIcon} />
                       <Text fontSize={13} weight={600}>
                         {t('create.anchor.canon')}
                       </Text>
@@ -608,7 +608,7 @@ const CreateDomainPage = memo(() => {
                       <Button
                         icon={PlusIcon}
                         size={'small'}
-                        type={'text'}
+                        variant={'ghost'}
                         onClick={() =>
                           patch({
                             canonEntries: [
@@ -696,8 +696,8 @@ const CreateDomainPage = memo(() => {
                 </Flexbox>
                 <Flexbox className={styles.reviewSection} gap={10}>
                   <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-                    <Flexbox horizontal align={'center'} gap={8}>
-                      <Icon color={cssVar.colorTextTertiary} icon={LayersIcon} size={16} />
+                    <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                      <Icon color={cssVar.colorTextTertiary} icon={LayersIcon} />
                       <Text fontSize={13} weight={600}>
                         {t('create.anchor.layers')}
                       </Text>
@@ -712,7 +712,7 @@ const CreateDomainPage = memo(() => {
                       <Button
                         icon={PlusIcon}
                         size={'small'}
-                        type={'text'}
+                        variant={'ghost'}
                         onClick={() =>
                           patch({
                             layers: [
@@ -787,7 +787,7 @@ const CreateDomainPage = memo(() => {
                   <Button
                     disabled={!!refiningTarget || !canCreate}
                     loading={creating}
-                    type={'primary'}
+                    variant={'primary'}
                     onClick={() => void primaryRef.current?.()}
                   >
                     {t('create.confirm')}

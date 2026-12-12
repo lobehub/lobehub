@@ -28,6 +28,12 @@ export interface InputAction {
   commitScheduledSend: (message: string, files?: { id: string }[]) => Promise<boolean>;
 
   /**
+   * Close the prompt-cache notice until a newer reply arrives or the cache is lost for another
+   * reason; `key` comes from `toIdleCacheNoticeKey`.
+   */
+  dismissIdleCacheNotice: (key: string) => void;
+
+  /**
    * Fill the composer with editable text and move focus to the editor.
    */
   fillInputMessage: (message: string) => void;
@@ -42,6 +48,12 @@ export interface InputAction {
    * Set the editor instance
    */
   setEditor: (editor: any) => void;
+
+  /**
+   * Replace the agent tools recorded per reply; the composer builds the map with
+   * `recordToolsBaseline`. See `promptCacheToolsBaselines`.
+   */
+  setPromptCacheToolsBaselines: (baselines: Readonly<Record<string, string>>) => void;
 
   /** Arm (or, with `undefined`, disarm) a deferred send. */
   setScheduledSendAt: (runAt?: string) => void;
@@ -109,6 +121,13 @@ export const inputSlice: StateCreator<State & InputAction, [], [], InputAction> 
     return true;
   },
 
+  dismissIdleCacheNotice: (key) => {
+    // A handful of replies and reasons: older ones belong to conversations long left behind.
+    set((s) => ({
+      dismissedIdleCacheNoticeKeys: [...s.dismissedIdleCacheNoticeKeys, key].slice(-20),
+    }));
+  },
+
   fillInputMessage: (message) => {
     const { editor } = get();
 
@@ -128,6 +147,10 @@ export const inputSlice: StateCreator<State & InputAction, [], [], InputAction> 
     set({ editor });
     // Sync to ChatStore's mainInputEditor for error recovery in sendMessage
     useChatStore.setState({ mainInputEditor: editor });
+  },
+
+  setPromptCacheToolsBaselines: (baselines) => {
+    set({ promptCacheToolsBaselines: baselines });
   },
 
   setScheduledSendAt: (runAt) => {

@@ -221,10 +221,9 @@ const StorageCleanup = memo<StorageCleanupProps>(({ drive, onBack }) => {
                 : t('drive.cleanup.selectHint')}
             </Text>
             <Button
-              danger
               disabled={chosen.length === 0}
               icon={<Icon icon={Trash2Icon} />}
-              type={'primary'}
+              variant={'destructive'}
               onClick={deleteChosen}
             >
               {t('drive.cleanup.delete')}

@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { goalsAndTasksTabPath, resolveGoalsAndTasksTabAction } from './AgentGoalsAndTasksTabs';
+import {
+  goalsAndTasksTabPath,
+  goalsAndTasksTabs,
+  resolveGoalsAndTasksTabAction,
+} from './AgentGoalsAndTasksTabs';
+
+describe('goalsAndTasksTabs', () => {
+  it('leaves scheduled tasks to their own sidebar entry on an agent', () => {
+    expect(goalsAndTasksTabs({ agentId: 'agt_1' })).toEqual(['tasks', 'goals']);
+  });
+
+  it('keeps the scheduled tab on the global pages', () => {
+    expect(goalsAndTasksTabs()).toEqual(['tasks', 'goals', 'scheduled']);
+    expect(goalsAndTasksTabs({ showMine: true })).toEqual(['mine', 'tasks', 'goals', 'scheduled']);
+  });
+});
 
 describe('goalsAndTasksTabPath', () => {
   it('addresses scheduled tasks as a collection of the tasks route', () => {

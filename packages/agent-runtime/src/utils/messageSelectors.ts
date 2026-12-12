@@ -4,14 +4,27 @@ import { isNonEmptyString, isPlainRecord } from './object';
 
 /**
  * Wire-format tool identifiers that carry skill activations in their
- * pluginState. Literal copies of `SkillsIdentifier`
+ * pluginState. Literal copies of `SkillsIdentifier` / `LegacySkillsIdentifier`
  * (@lobechat/builtin-tool-skills) and `LobeActivatorIdentifier`
- * (@lobechat/builtin-tool-activator) — both are frozen, persisted in DB
- * message rows, and not importable here without adding tool-package deps to
- * the runtime core.
+ * (@lobechat/builtin-tool-activator) — persisted in DB message rows, and not
+ * importable here without adding tool-package deps to the runtime core. Rows
+ * written before the skills tool's rename carry `lobe-skills`.
  */
-const SKILLS_IDENTIFIER = 'lobe-skills';
+const SKILLS_IDENTIFIERS: ReadonlySet<string | undefined> = new Set([
+  'builtin-skills',
+  'lobe-skills',
+]);
 const ACTIVATOR_IDENTIFIER = 'lobe-activator';
+
+/**
+ * Literal copies of `LobeAgentIdentifier` and its todo-mutating API names
+ * (@lobechat/builtin-tool-lobe-agent), frozen for the same reason as above.
+ */
+const LOBE_AGENT_IDENTIFIER = 'lobe-agent';
+const TODO_MUTATION_APIS = new Set(['clearTodos', 'createTodos', 'updateTodos']);
+
+export const isTodoMutationCall = (identifier?: string, apiName?: string) =>
+  identifier === LOBE_AGENT_IDENTIFIER && !!apiName && TODO_MUTATION_APIS.has(apiName);
 
 /**
  * Options for message visitor traversal
@@ -207,6 +220,40 @@ export const extractTodosFromMessages = (
 };
 
 /**
+ * Count the todo-mutating calls at the end of the conversation with no other
+ * tool call in between, stopping at the latest user message. Text-only
+ * assistant output does not reset the count: a model stuck re-managing its list
+ * keeps announcing that it will stop while it keeps calling (production: ~490
+ * todo calls in one 33-minute run).
+ */
+export const countTrailingTodoCalls = (
+  messages: UIChatMessage[],
+  /**
+   * Calls of the batch being executed. Its assistant is already persisted with
+   * these calls (and, on an approval resume, their placeholder rows), so they
+   * would otherwise count as history.
+   */
+  pendingToolCallIds: ReadonlySet<string>,
+): number => {
+  let count = 0;
+
+  for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex--) {
+    const message = messages[messageIndex];
+    if (message.role === 'user') return count;
+
+    const invocations = collectToolInvocations(message);
+    for (let invocationIndex = invocations.length - 1; invocationIndex >= 0; invocationIndex--) {
+      const { apiName, identifier, toolCallId } = invocations[invocationIndex];
+      if (toolCallId && pendingToolCallIds.has(toolCallId)) continue;
+      if (!isTodoMutationCall(identifier, apiName)) return count;
+      count++;
+    }
+  }
+
+  return count;
+};
+
+/**
  * Accumulate activated skills from all activateSkill / activateTools tool
  * messages. Skills once activated remain active for the rest of the
  * conversation; the skill id (or name, for filesystem/builtin activations that
@@ -229,7 +276,7 @@ export const extractActivatedSkillsFromMessages = (
   for (const msg of messages) {
     for (const invocation of collectToolInvocations(msg)) {
       if (!(
-        invocation.identifier === SKILLS_IDENTIFIER ||
+        SKILLS_IDENTIFIERS.has(invocation.identifier) ||
         invocation.identifier === ACTIVATOR_IDENTIFIER
       ))
         continue;
@@ -379,7 +426,7 @@ const messageHasToolInvocation = (
  * Covers flat DB rows (`role='tool'` and `role='assistant'` with `tools` /
  * `tool_calls`), grouped `assistantGroup` / `supervisor` nodes, and nested
  * `compressedGroup` entries. Used to keep the APIs of a deferred tool (such as
- * the skill APIs of `lobe-skills`) declared when earlier turns already called
+ * the skill APIs of `builtin-skills`) declared when earlier turns already called
  * them: a provider rejects a history that calls a function the request no
  * longer declares.
  */

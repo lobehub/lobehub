@@ -54,6 +54,7 @@ import {
 import EmojiPicker from '@/components/EmojiPicker';
 import SettingCard from '@/components/SettingCard';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
@@ -313,7 +314,7 @@ const CommunityWorkspaceSettings = memo(() => {
 
   const renderHeader = () => (
     <Flexbox horizontal align="center" gap={8}>
-      <Button icon={ArrowLeft} type="text" onClick={handleBack}>
+      <Button icon={ArrowLeft} variant="ghost" onClick={handleBack}>
         {t('user.workspaceProfile.settings.back')}
       </Button>
     </Flexbox>
@@ -366,7 +367,7 @@ const CommunityWorkspaceSettings = memo(() => {
       <Button
         disabled={!canEdit || disabled || isLoading}
         loading={savingField === field}
-        type="primary"
+        variant="primary"
         onClick={onClick}
       >
         {t('user.workspaceProfile.save')}
@@ -477,12 +478,12 @@ const CommunityWorkspaceSettings = memo(() => {
         activeKey={activeTab}
         items={[
           {
-            icon: <Icon icon={Settings} size={16} />,
+            icon: <Icon icon={Settings} />,
             key: 'profile',
             label: t('user.workspaceProfile.settings.tabs.profile'),
           },
           {
-            icon: <Icon icon={Users} size={16} />,
+            icon: <Icon icon={Users} />,
             key: 'members',
             label: t('user.workspaceProfile.settings.tabs.members'),
           },
@@ -643,7 +644,7 @@ const CommunityWorkspaceSettings = memo(() => {
               <Flexbox horizontal align="center" gap={4}>
                 {t('user.workspaceProfile.fields.bannerUrl')}
                 <Tooltip title={t('user.workspaceProfile.fields.bannerUrl.tooltip')}>
-                  <CircleHelp size={14} style={{ cursor: 'help', opacity: 0.5 }} />
+                  <CircleHelp size="1em" style={{ cursor: 'help', opacity: 0.5 }} />
                 </Tooltip>
               </Flexbox>
             }
@@ -688,7 +689,7 @@ const CommunityWorkspaceSettings = memo(() => {
                   >
                     <Flexbox align="center" gap={8}>
                       <ImagePlus
-                        size={24}
+                        size={ICON_SIZE.xxl}
                         style={{ color: bannerUrl ? '#fff' : cssVar.colorTextSecondary }}
                       />
                       <Text
@@ -714,9 +715,9 @@ const CommunityWorkspaceSettings = memo(() => {
                 <Flexbox horizontal align="center" gap={8} justify="flex-start">
                   <Button
                     danger
-                    icon={<Trash2 size={12} />}
+                    icon={<Trash2 size="1em" />}
                     size="small"
-                    type="text"
+                    variant="ghost"
                     onClick={() => setBannerUrl(null)}
                   >
                     {t('user.workspaceProfile.fields.bannerUrl.remove')}

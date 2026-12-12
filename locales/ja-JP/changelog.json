@@ -10,5 +10,15 @@
   "readDetails": "詳細を読む",
   "title": "更新ログ",
   "versionDetails": "バージョンの詳細",
-  "welcomeBack": "お帰りなさい!"
+  "welcomeBack": "お帰りなさい!",
+  "whatsNew.compactDensity.desc": "リスト、メニュー、パネルの間隔が狭くなり、より多くの情報を画面に表示できるようになりました。設定 › 外観からいつでも元に戻せます。",
+  "whatsNew.compactDensity.setting": "コンパクトなインターフェース",
+  "whatsNew.compactDensity.settingHint": "オフにすると、ゆとりのある間隔に戻ります",
+  "whatsNew.compactDensity.title": "デフォルトでよりコンパクトなインターフェース",
+  "whatsNew.done": "了解しました",
+  "whatsNew.eyebrow": "新機能",
+  "whatsNew.eyebrowStep": "新機能 · {{current}} / {{total}}",
+  "whatsNew.next": "次へ",
+  "whatsNew.prev": "戻る",
+  "whatsNew.skip": "スキップ"
 }

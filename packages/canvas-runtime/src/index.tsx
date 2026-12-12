@@ -8,12 +8,29 @@ import { defineCanvasElement } from './element';
 import { type CanvasHostRoot, createHostRoot } from './host';
 import { wrapCanvasTree } from './providers';
 import { startThemeSync } from './theme';
-import { baseViews } from './views/base';
 import { chartViews } from './views/charts';
 import { codeViews } from './views/code';
+import { contentViews } from './views/content';
+import { controlViews } from './views/controls';
+import { dataViews } from './views/data';
+import { layoutViews } from './views/layout';
+import { mathViews } from './views/math';
 import { mermaidViews } from './views/mermaid';
+import { recordViews } from './views/records';
+import { textViews } from './views/text';
 
-const views = { ...baseViews, ...chartViews, ...codeViews, ...mermaidViews };
+const views = {
+  ...layoutViews,
+  ...textViews,
+  ...contentViews,
+  ...dataViews,
+  ...recordViews,
+  ...controlViews,
+  ...chartViews,
+  ...codeViews,
+  ...mathViews,
+  ...mermaidViews,
+};
 
 const reportError = (error: unknown, host: HTMLElement) => {
   console.error('[lobe-canvas]', error);

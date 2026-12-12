@@ -19,8 +19,8 @@ import { createQuotaSourceKey } from './QuotaMenu';
 import { claudeSnapshot, codexSnapshot, isolateQuotaReplica, kimiCodeSnapshot } from './testUtils';
 
 const mockService = vi.hoisted(() => ({
-  getAntigravityQuota: vi.fn(),
   consumeCodexRateLimitResetCredit: vi.fn(),
+  getAntigravityQuota: vi.fn(),
   getClaudeCodeQuota: vi.fn(),
   getCodexQuota: vi.fn(),
   getKimiCodeQuota: vi.fn(),
@@ -202,8 +202,8 @@ beforeEach(() => {
   isolateQuotaReplica();
   confirmModalMock.mockReset();
   mockService.consumeCodexRateLimitResetCredit.mockReset();
-  mockService.getClaudeCodeQuota.mockReset();
   mockService.getAntigravityQuota.mockReset();
+  mockService.getClaudeCodeQuota.mockReset();
   mockService.getCodexQuota.mockReset();
   mockService.getKimiCodeQuota.mockReset();
   mockLambdaClaudeQuota.mockReset();
@@ -245,57 +245,76 @@ describe('quota panels sharing the account pool', () => {
   });
 });
 
-describe('KimiCodeQuotaMenu', () => {
-  it('renders native Antigravity groups, unknown buckets and a reset that needs confirmation', async () => {
+describe('AntigravityQuotaMenu', () => {
+  const bucket = (overrides: Record<string, unknown>) => ({
+    disabled: false,
+    id: 'gemini-weekly',
+    name: 'Weekly Limit Remaining',
+    remainingAmount: null,
+    remainingFraction: 1,
+    resetsAt: null,
+    window: 'weekly',
+    ...overrides,
+  });
+
+  it('shows each group on the trigger and treats a passed reset as refilled', async () => {
     const sample = {
       error: null,
+      groups: [
+        {
+          buckets: [
+            bucket({ remainingFraction: 0.6847, resetsAt: Date.now() + 86_400_000 }),
+            bucket({
+              id: 'gemini-5h',
+              name: 'Five Hour Limit Remaining',
+              remainingFraction: 0.078,
+              resetsAt: Date.now() - 1000,
+              window: '5h',
+            }),
+            bucket({ id: 'future', name: 'Dynamic limit', remainingFraction: null }),
+          ],
+          name: 'Gemini Models',
+        },
+        {
+          buckets: [bucket({ id: '3p-weekly', remainingFraction: 0.5 })],
+          name: 'Claude and GPT models',
+        },
+      ],
       provider: 'antigravity',
       status: 'ok',
       updatedAt: Date.now(),
-      groups: [
-        {
-          name: 'Gemini Models',
-          buckets: [
-            {
-              id: 'weekly',
-              name: 'Weekly',
-              remainingFraction: 0.939,
-              remainingAmount: null,
-              resetsAt: Date.now() - 1000,
-              disabled: false,
-              window: 'weekly',
-            },
-            {
-              id: 'future',
-              name: 'Dynamic limit',
-              remainingFraction: null,
-              remainingAmount: null,
-              resetsAt: null,
-              disabled: false,
-              window: 'dynamic',
-            },
-          ],
-        },
-      ],
     };
     mockService.getAntigravityQuota.mockResolvedValue(sample);
     render(<AntigravityQuotaMenu command="/custom/agy" />);
-    fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.antigravityQuota.tooltip' }));
-    expect(await screen.findByText('Gemini Models')).toBeTruthy();
-    expect(screen.getByText('93.9%')).toBeTruthy();
-    expect(screen.getByText('heteroAgent.antigravityQuota.unknown')).toBeTruthy();
-    expect(screen.getByText('heteroAgent.antigravityQuota.resetUnconfirmed')).toBeTruthy();
+
+    // Visible without opening the panel, like Claude Code and Codex.
+    const trigger = screen.getByRole('button', { name: 'heteroAgent.antigravityQuota.tooltip' });
+    await waitFor(() => expect(trigger.textContent).toContain('Gemini'));
+    expect(trigger.textContent).toContain('compactLeft:68');
+    expect(trigger.textContent).toContain('Claude/GPT');
+    expect(trigger.textContent).toContain('compactLeft:50');
     expect(mockService.getAntigravityQuota).toHaveBeenCalledWith({
       command: '/custom/agy',
       env: undefined,
       force: undefined,
     });
+
+    fireEvent.click(trigger);
+    expect(await screen.findByText('Gemini Models')).toBeTruthy();
+    expect(screen.getByText('68%')).toBeTruthy();
+    // The 5-hour bucket reset a second ago: refilled, not its last 7.8%.
+    expect(screen.getByText('100%')).toBeTruthy();
+    expect(screen.queryByText('8%')).toBeNull();
+    expect(screen.getByText('heteroAgent.antigravityQuota.unknown')).toBeTruthy();
+
     mockService.getAntigravityQuota.mockRejectedValue(new Error('offline'));
     fireEvent.click(screen.getByRole('button', { name: 'heteroAgent.quota.refresh' }));
     expect(await screen.findByText('heteroAgent.antigravityQuota.error')).toBeTruthy();
-    expect(screen.getByText('93.9%')).toBeTruthy();
+    expect(screen.getByText('68%')).toBeTruthy();
   });
+});
 
+describe('KimiCodeQuotaMenu', () => {
   it('renders all four windows and the Extra Usage footer from the snapshot', async () => {
     mockService.getKimiCodeQuota.mockResolvedValue(
       kimiCodeSnapshot({

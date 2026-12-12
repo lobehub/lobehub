@@ -206,14 +206,24 @@ export const buildSelfIterationReceipts = (
     const rollbackDocumentId = str(data.documentId);
     const rollbackExpectedCurrentDocumentUpdatedAt = str(data.expectedCurrentDocumentUpdatedAt);
     const rollbackHistoryId = str(data.historyId);
+    const rollbackSkillId = kind === 'skill' ? str(data.skillId) : undefined;
+    const rollbackSkillVersion =
+      typeof data.skillVersion === 'number' && Number.isInteger(data.skillVersion)
+        ? data.skillVersion
+        : undefined;
     const summaryText = str(data.summary);
     const targetTitle = str(target?.title);
     const title =
       targetTitle ?? summaryText ?? DEFAULT_TITLE_BY_API[apiName] ?? 'Agent Signal action';
+    const documentRollbackAvailable = Boolean(
+      rollbackDocumentId && rollbackExpectedCurrentDocumentUpdatedAt && rollbackHistoryId,
+    );
+    // A registry refine is undone by republishing the version before it (needs one).
+    const registryRollbackAvailable = Boolean(
+      rollbackSkillId && rollbackSkillVersion && rollbackSkillVersion > 1,
+    );
     const skillRollbackAvailable =
-      rollbackDocumentId &&
-      rollbackExpectedCurrentDocumentUpdatedAt &&
-      rollbackHistoryId &&
+      (documentRollbackAvailable || registryRollbackAvailable) &&
       status === 'applied' &&
       ROLLBACK_CAPABLE_APIS.has(apiName);
     // Undo deletes the memory the run created. Updates / removals have no prior snapshot to
@@ -240,6 +250,9 @@ export const buildSelfIterationReceipts = (
             ? { expectedCurrentDocumentUpdatedAt: rollbackExpectedCurrentDocumentUpdatedAt }
             : {}),
           ...(rollbackHistoryId ? { historyId: rollbackHistoryId } : {}),
+          ...(rollbackSkillId && rollbackSkillVersion
+            ? { skillId: rollbackSkillId, skillVersion: rollbackSkillVersion }
+            : {}),
           ...(marker.localDate ? { localDate: marker.localDate } : {}),
           ...(rollbackAvailable ? { rollbackStatus: 'available' as const } : {}),
           sourceType,

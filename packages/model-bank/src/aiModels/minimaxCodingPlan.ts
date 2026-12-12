@@ -12,6 +12,30 @@ const minimaxCodingPlanChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 1_000_000,
     description:
+      'MiniMax M4 is MiniMax’s flagship multimodal model for long-horizon coding and agentic work, with native image and video understanding and tunable thinking depth.',
+    displayName: 'MiniMax M4',
+    enabled: true,
+    family: 'minimax',
+    generation: 'minimax-m4',
+    id: 'MiniMax-M4',
+    maxOutput: 262_144,
+    organization: 'MiniMax',
+    releasedAt: '2026-12-03',
+    settings: {
+      disabledParams: ['temperature'],
+      reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
       'MiniMax M3.1 Flash is a fast, low-cost multimodal model with native image and video understanding and tunable thinking depth.',
     displayName: 'MiniMax M3.1 Flash',
     enabled: true,
@@ -23,7 +47,7 @@ const minimaxCodingPlanChatModels: AIChatModelCard[] = [
     releasedAt: '2026-10-19',
     settings: {
       disabledParams: ['temperature'],
-      extendParams: ['gpt6ReasoningEffort'],
+      reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
     },
     type: 'chat',
   },

@@ -41,10 +41,12 @@ import {
 } from '@/store/projectWorkingDirectory';
 import { filterTopics, type TopicListFilter } from '@/utils/client/topic';
 
-import { pickExecutionEnvironment } from './executionEnvironmentOrder';
+import { resolveAgentProjectRunner } from './agentProjectRunner';
 import { canStageDraftOn } from './startProjectTopicDraft';
 import { useAgentFixedDeviceId } from './useAgentFixedDeviceId';
+import { useAgentOwnDevice } from './useAgentOwnDevice';
 import {
+  isDeviceOnline,
   isExecutionDirectoryAvailable,
   useProjectExecutionEnvironments,
 } from './useProjectExecutionEnvironments';
@@ -105,6 +107,8 @@ function ProjectTopicList({ projectId, coordinatorAgentId, itemKey }: ProjectDir
   );
   const startTopic = useStartProjectTopic(projectId);
   const fixedDeviceId = useAgentFixedDeviceId(coordinatorAgentId);
+  // The "+" waits until the main agent's own device is known.
+  const { loading: ownDeviceLoading, ownDevice } = useAgentOwnDevice(coordinatorAgentId);
   const { ordered } = useProjectExecutionEnvironments(projectId);
   const { data: devices } = useDeviceList();
   return (
@@ -129,7 +133,7 @@ function ProjectTopicList({ projectId, coordinatorAgentId, itemKey }: ProjectDir
           <Filter />
           <ActionIcon
             aria-label={t('sidebar.newConversation')}
-            disabled={!directoriesRequest.hasData || !!directoriesRequest.error}
+            disabled={!directoriesRequest.hasData || !!directoriesRequest.error || ownDeviceLoading}
             icon={PlusIcon}
             size="small"
             title={t('sidebar.newConversation')}
@@ -138,14 +142,18 @@ function ProjectTopicList({ projectId, coordinatorAgentId, itemKey }: ProjectDir
               // conversation, in the project's first execution environment that
               // can take it now — a ready folder on an online device the agent
               // may use — or the cloud sandbox.
-              const picked = pickExecutionEnvironment(
-                ordered,
-                (directory) =>
+              // A heterogeneous main agent tries its own device first.
+              const { environment: picked } = resolveAgentProjectRunner(ordered, undefined, {
+                isAvailable: (directory) =>
                   canStageDraftOn(directory, fixedDeviceId) &&
                   isExecutionDirectoryAvailable(directory, devices),
-              );
+                isDeviceOnline: (deviceId) => isDeviceOnline(devices, deviceId),
+                isRunnable: (directory) => canStageDraftOn(directory, fixedDeviceId),
+                ownDevice,
+              });
               startTopic({
                 agentId: coordinatorAgentId,
+                auto: true,
                 directoryId: picked.kind === 'directory' ? picked.id : undefined,
               });
             }}
@@ -153,7 +161,7 @@ function ProjectTopicList({ projectId, coordinatorAgentId, itemKey }: ProjectDir
         </Flexbox>
       </AccordionHeader>
       <AccordionPanel contentStyle={{ padding: 0 }}>
-        <Flexbox gap={1} paddingBlock={1}>
+        <Flexbox data-topic-list-root="" gap={1} paddingBlock={1}>
           {request.error || directoriesRequest.error ? (
             <AsyncError
               error={request.error || directoriesRequest.error}
@@ -170,7 +178,7 @@ function ProjectTopicList({ projectId, coordinatorAgentId, itemKey }: ProjectDir
           ) : filteredEmpty ? (
             <Flexbox align="flex-start" gap={4} paddingInline={8}>
               <Text type="secondary">{tTopic('filter.emptyFiltered')}</Text>
-              <Button size="small" type="text" onClick={() => filterState?.setFilter({})}>
+              <Button size="small" variant="ghost" onClick={() => filterState?.setFilter({})}>
                 {tTopic('filter.clear')}
               </Button>
             </Flexbox>

@@ -28,7 +28,6 @@ export interface SandboxRunParams {
    * the CLI can pass it through the heteroIngest payload, removing the need for the server
    * to re-read topic.metadata.runningOperation on every cold Lambda start. */
   assistantMessageId: string;
-  /** Entrypoint name the agent asked Claude Code to report instead of its headless default. */
   claudeCodeEntrypoint?: string;
   cwd?: string;
   /** GitHub OAuth token for cloning private repos. */
@@ -67,6 +66,11 @@ export interface SandboxRunParams {
    * Passed via --input-json as a JSON content-block array — lh already supports this.
    */
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (Claude Code only): the agent's
+   * core instruction after LobeHub's rules. An older `lh` ignores it.
+   */
+  systemPrompt?: string;
   topicId: string;
   userId: string;
   /** Topic/run workspace — injected as `LOBEHUB_WORKSPACE_ID` for ingest. */
@@ -220,6 +224,7 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     prompt,
     resumeFallbackSystemContext: params.resumeFallbackSystemContext,
     systemContext: params.systemContext,
+    systemPrompt: params.systemPrompt,
   });
   const base64Payload = Buffer.from(stdinPayload).toString('base64');
 

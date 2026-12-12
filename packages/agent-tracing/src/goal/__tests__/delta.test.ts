@@ -21,6 +21,30 @@ describe('computeGraphDelta', () => {
     });
   });
 
+  it('treats an unchanged exploration config as unchanged, whatever its reference', () => {
+    // The previous state comes from a parsed partial, the next one from a
+    // fresh database read: equal content, never the same object.
+    const exploration = () => ({
+      checkpoint: { expiresAt: '2026-12-10T00:00:00Z', snapshot: 's', token: 't' },
+      instruction: 'x'.repeat(5000),
+      maxExperiments: 3,
+    });
+    const before = graph({ nodes: [node('a')] });
+    const withExploration = (exp: ReturnType<typeof exploration>) => ({
+      ...before,
+      goal: { ...before.goal, exploration: exp },
+    });
+
+    expect(
+      computeGraphDelta(withExploration(exploration()), withExploration(exploration())),
+    ).toBeUndefined();
+
+    const changed = { ...exploration(), maxExperiments: 4 };
+    expect(computeGraphDelta(withExploration(exploration()), withExploration(changed))).toEqual({
+      goal: { exploration: changed },
+    });
+  });
+
   it('records removals and goal-level changes', () => {
     const before = graph({ edges: [edge('e1', 'a', 'b')], nodes: [node('a')] });
     const after = graph({ goal: { ...before.goal, status: 'achieved' }, nodes: [] });

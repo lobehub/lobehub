@@ -126,12 +126,13 @@ describe('pendingSandboxSelection', () => {
       setSandboxDefaultSelection('agent-free');
     });
 
-    it('uses the cached answer without asking the server again', async () => {
+    it('confirms a cached drive before using it for a new topic', async () => {
       mocks.cachedEntitlement = { entitled: true };
+      mocks.getEntitlement.mockResolvedValue({ entitled: true });
       setSandboxDefaultSelection('agent-warm', root);
 
       await expect(resolvePendingSandboxSelection('agent-warm')).resolves.toEqual(root);
-      expect(mocks.getEntitlement).not.toHaveBeenCalled();
+      expect(mocks.getEntitlement).toHaveBeenCalledOnce();
 
       consumePendingSandboxSelection('agent-warm');
       setSandboxDefaultSelection('agent-warm');
@@ -149,6 +150,17 @@ describe('pendingSandboxSelection', () => {
 
       consumePendingSandboxSelection('agent-upgraded');
       setSandboxDefaultSelection('agent-upgraded');
+    });
+
+    it('clears a persisted pre-cutover pick before both topic creation and dispatch', async () => {
+      mocks.cachedEntitlement = { entitled: true };
+      mocks.getEntitlement.mockResolvedValue({ entitled: true, migration: { readOnly: false } });
+      seedPendingSandboxSelection('old-draft', { workingDirectory: 'old' });
+      await resolvePendingSandboxSelection('old-draft');
+      expect(toSandboxTopicMetadata(consumePendingSandboxSelection('old-draft'))).toMatchObject({
+        sandboxTemporary: true,
+        sandboxWorkingDirectory: undefined,
+      });
     });
 
     it('keeps an explicit pick, including the temporary sandbox', async () => {
@@ -193,6 +205,7 @@ describe('pendingSandboxSelection', () => {
 
     it('gives way to the drive default when the plan has a drive', async () => {
       mocks.cachedEntitlement = { entitled: true };
+      mocks.getEntitlement.mockResolvedValue({ entitled: true });
       setSandboxDefaultSelection('agent-drive', { workingDirectory: 'notes' });
       setSandboxTemporaryDefaultSelection('agent-drive', { environmentId: 'env_repo' });
 

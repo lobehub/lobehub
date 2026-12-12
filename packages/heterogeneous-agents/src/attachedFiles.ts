@@ -31,7 +31,7 @@ const singleLine = (value: string) => value.replaceAll(/\s+/g, ' ').trim();
  * NOT on the agent's disk — the block says so and hands over the download URL.
  */
 export const buildAttachedFilesPrompt = (files: HeteroAttachedFileRef[] = []) => {
-  const usable = files.filter((file) => file.url);
+  const usable = files.filter((file) => /^https?:\/\//i.test(file.url));
   if (usable.length === 0) return;
 
   const lines = usable.map((file) => {

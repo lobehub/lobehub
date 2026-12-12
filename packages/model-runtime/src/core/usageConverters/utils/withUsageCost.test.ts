@@ -50,6 +50,10 @@ describe('withUsageCost', () => {
     const result = withUsageCost(textUsage, fixedPricing);
 
     expect(result.cost).toBeCloseTo(1, 10);
+    expect(result.costIncomplete).toBeUndefined();
+    expect(withUsageCost({ ...textUsage, costIncomplete: true }, fixedPricing).costIncomplete).toBe(
+      false,
+    );
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -71,6 +75,7 @@ describe('withUsageCost', () => {
     const result = withUsageCost(writeUsage, pricing);
 
     expect(result.cost).toBe(0);
+    expect(result.costIncomplete).toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
     const serialized = String(warn.mock.calls[0][1]);
     expect(serialized).toContain('Missing lookup params');

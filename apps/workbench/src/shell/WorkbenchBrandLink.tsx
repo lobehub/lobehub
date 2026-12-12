@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_SIZE } from '@/const/iconSize';
 
 const styles = stylex.create({
   brand: {
@@ -38,7 +39,7 @@ const WorkbenchBrandLink = memo(() => {
   return (
     <>
       <a aria-label={label} {...stylex.props(styles.brand)} href={'/'} title={label}>
-        <ProductLogo size={22} />
+        <ProductLogo size={ICON_SIZE.xl} />
       </a>
       <div {...stylex.props(styles.divider)} />
     </>

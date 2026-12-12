@@ -190,8 +190,13 @@ export class TopicService {
     ) as unknown as ChatTopic[];
   };
 
-  updateTopic = async (id: string, data: Partial<ChatTopic>) => {
-    const result = await lambdaClient.topic.updateTopic.mutate({ id, value: data });
+  /** `runOperationId`: the run writing a status; the server drops it once that run settled. */
+  updateTopic = async (
+    id: string,
+    data: Partial<ChatTopic>,
+    options?: { runOperationId?: string },
+  ) => {
+    const result = await lambdaClient.topic.updateTopic.mutate({ id, value: data, ...options });
     // Archiving cleans up the worktree the app created for the topic.
     if (isRetiredTopicStatus(data.status)) afterTopicsRetired();
     return result;

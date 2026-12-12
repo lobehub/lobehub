@@ -20,8 +20,17 @@ export * from './auth';
 export * from './brief';
 export * from './channel';
 export * from './channelAsk';
+export * from './channelCli';
+export * from './channelCredential';
+export * from './channelDigest';
+export * from './channelMember';
 export * from './channelMessage';
 export * from './channelMessageCard';
+export * from './channelReaction';
+export * from './channelReport';
+export * from './channelRun';
+export * from './channelRunTopic';
+export * from './channelVoice';
 export * from './chunk';
 export * from './contact';
 export * from './conversation';
@@ -30,6 +39,7 @@ export * from './dashboard';
 export * from './dataExport';
 export * from './dbMigration';
 export * from './device';
+export * from './deviceAgentCredential';
 export * from './deviceFilePreviewFailure';
 export * from './deviceGatewayToken';
 export * from './deviceMetric';
@@ -44,6 +54,7 @@ export * from './eval';
 export * from './expertise';
 export * from './export';
 export * from './favorite';
+export * from './favoriteModel';
 export * from './fetch';
 export * from './files';
 export * from './fileShare';
@@ -65,6 +76,7 @@ export * from './knowledgeBase';
 export * from './linear';
 export * from './llm';
 export * from './managedDevice';
+export * from './mcpElicitation';
 export * from './meeting';
 export * from './message';
 export * from './meta';
@@ -120,6 +132,12 @@ export * from './ownedWorktree';
 export * from './subscription';
 export * from './trace';
 export * from './understanding';
+export type {
+  AgentUsageBilling,
+  AgentUsageSourceStats,
+  AgentUsageStats,
+  ServerDefaultRelayUsage,
+} from './usage/usageRecord';
 export * from './userMemory';
 export * from './util';
 export * from './worktreeMode';

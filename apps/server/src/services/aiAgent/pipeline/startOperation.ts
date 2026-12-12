@@ -6,6 +6,7 @@ import type { TopicModel } from '@/database/models/topic';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { isAbortError } from '@/server/services/agentRuntime/abort';
+import type { WebhookRouteGrant } from '@/server/services/inboundWebhook/routeGrant';
 
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ApprovalClaimState } from './approvalResume';
@@ -43,6 +44,8 @@ export interface StartOperationInput {
   acceptsFileWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
+  additionalContexts?: InternalExecAgentParams['additionalContexts'];
+  apiKeyId?: string;
   approvalClaim: ApprovalClaimState;
   approvalSourceOperationId?: string;
   approvalSourceToolMessageIds: string[];
@@ -70,6 +73,7 @@ export interface StartOperationInput {
   /** See InternalExecAgentParams.markTopicRunning. */
   markTopicRunning?: boolean;
   maxSteps?: number;
+  oauthClientId?: string;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];
   /**
    * Called once the first step is queued. A later startup failure (a marker
@@ -85,13 +89,17 @@ export interface StartOperationInput {
   queueRetryDelay?: string;
   /** See {@link InternalExecAgentParams.reservedOperationId}. */
   reservedOperation?: boolean;
+  runtimePrompt?: InternalExecAgentParams['runtimePrompt'];
   signal?: AbortSignal;
   stream?: boolean;
+  timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
+  toolChoice?: InternalExecAgentParams['toolChoice'];
   topicStartOwnerOperationId?: string;
   updateAbortedAssistantMessage: (errorMessage: string) => Promise<void>;
   userAgent?: string;
   userInterventionConfig: InternalExecAgentParams['userInterventionConfig'];
   userTimezone?: string;
+  webhookRouteGrant?: WebhookRouteGrant;
 }
 
 /**
@@ -128,6 +136,8 @@ export const startOperation = async (
     acceptsArtboardWorks,
     acceptsFileWorks,
     acceptsMemberRuntimeEnd,
+    apiKeyId,
+    oauthClientId,
     approvalClaim,
     approvalSourceOperationId,
     approvalSourceToolMessageIds,
@@ -139,14 +149,18 @@ export const startOperation = async (
     disabledPluginIds,
     discordContext,
     enableExpertise,
+    additionalContexts,
     evalContext,
     evalRuntime,
+    runtimePrompt,
+    toolChoice,
     hooks,
     init,
     initialLlmCalls,
     initialStepCount,
     maxSteps,
     operationId,
+    timeLimitMs,
     operationTaskId,
     parentOperationId,
     providedApprovalResolutionRequestId,
@@ -308,7 +322,9 @@ export const startOperation = async (
         // state.metadata (via the `...appContext` spread in createOperation) so
         // downstream LLM-call metadata can carry them for auditing and spend
         // attribution.
+        apiKeyId,
         clientIp,
+        oauthClientId,
         userAgent,
         // When scope === 'agent_builder', agentId stays as the builder builtin so
         // message ownership and queryUiMessages remain correct. editingAgentId
@@ -360,8 +376,11 @@ export const startOperation = async (
       botPlatformContext,
       deviceAccessPolicy: { canUseDevice, reason: deviceAccessReason },
       discordContext,
+      additionalContexts,
       evalContext,
       evalRuntime,
+      runtimePrompt,
+      toolChoice,
       enableExpertise,
       initialLlmCalls,
       initialStepCount,
@@ -382,6 +401,7 @@ export const startOperation = async (
           }
         : {}),
       maxSteps,
+      timeLimitMs,
       modelRuntimeConfig: { ...modelCapabilities, model, provider },
       hooks,
       operationId,
@@ -393,6 +413,7 @@ export const startOperation = async (
       stream,
       userId: deps.userId,
       userInterventionConfig,
+      webhookRouteGrant: input.webhookRouteGrant,
       workspaceId: deps.workspaceId,
     });
     approvalClaim.continuationStarted = true;

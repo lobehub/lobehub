@@ -3,11 +3,21 @@ import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mapFeatureFlagsEnvToState } from '@/config/featureFlags';
+import {
+  MARKETPLACE_INSTALLED_MCP_PATH,
+  MARKETPLACE_INSTALLED_SKILLS_PATH,
+} from '@/features/Marketplace/paths';
 import { SettingsTabs } from '@/store/global/initialState';
 import { initServerConfigStore, Provider } from '@/store/serverConfig/store';
 import { useUserStore } from '@/store/user';
 
 import { SettingsGroupKey, useCategory } from './useCategory';
+
+const mocks = vi.hoisted(() => ({ codingPlans: false }));
+
+vi.mock('@/business/client/hooks/useCodingPlansTab', () => ({
+  useCodingPlansTab: () => (mocks.codingPlans ? { label: 'Business tab' } : null),
+}));
 
 vi.hoisted(() => {
   Object.defineProperty(globalThis, 'localStorage', {
@@ -54,6 +64,7 @@ const initialUserStoreState = useUserStore.getState();
 
 afterEach(() => {
   cleanup();
+  mocks.codingPlans = false;
   useUserStore.setState(initialUserStoreState, true);
 });
 
@@ -68,11 +79,13 @@ describe('settings useCategory', () => {
 
     expect(result.current.map((group) => [group.key, group.scope])).toEqual([
       [SettingsGroupKey.Account, 'account'],
-      [SettingsGroupKey.System, 'account'],
       [SettingsGroupKey.Subscription, 'space'],
       [SettingsGroupKey.Agent, 'space'],
       [SettingsGroupKey.Resource, 'space'],
+      [SettingsGroupKey.Connection, 'space'],
       [SettingsGroupKey.Data, 'space'],
+      // Low-frequency, so it closes the personal sidebar's one list.
+      [SettingsGroupKey.System, 'account'],
     ]);
 
     // Account settings follow the user across spaces.
@@ -85,7 +98,7 @@ describe('settings useCategory', () => {
       SettingsTabs.Memory,
       SettingsTabs.Referral,
     ]);
-    // Advanced needs gateway mode or the desktop app.
+    // Diagnostics is desktop-only.
     expect(groupKeys(SettingsGroupKey.System)).toEqual([SettingsTabs.Labs, SettingsTabs.About]);
 
     // The personal subscription is the personal space's, like a workspace's.
@@ -94,8 +107,8 @@ describe('settings useCategory', () => {
       SettingsTabs.Usage,
       SettingsTabs.Billing,
     ]);
-    // Every Connection entry is behind the webhook flag, so the group is gone.
-    expect(groupKeys(SettingsGroupKey.Connection)).toBeUndefined();
+    // Connection keeps the MCP shortcut even when webhook-gated entries are hidden.
+    expect(groupKeys(SettingsGroupKey.Connection)).toEqual([SettingsTabs.Mcp]);
     expect(groupKeys(SettingsGroupKey.Data)).toEqual([
       SettingsTabs.Stats,
       SettingsTabs.Storage,
@@ -103,15 +116,24 @@ describe('settings useCategory', () => {
     ]);
 
     // Every tab has exactly one home.
-    const allKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
+    const allItems = result.current.flatMap((group) => group.items);
+    const allKeys = allItems.map((item) => item.key);
     expect(new Set(allKeys).size).toBe(allKeys.length);
 
-    // Entries that moved out of settings must not come back: skills and
-    // connectors live in Plugins, Messenger left settings, and credentials
-    // share the Environments page.
+    // Skills and MCP act as outbound shortcuts into Plugins.
+    expect(allItems.find((item) => item.key === SettingsTabs.Skill)).toMatchObject({
+      external: true,
+      href: MARKETPLACE_INSTALLED_SKILLS_PATH,
+    });
+    expect(allItems.find((item) => item.key === SettingsTabs.Mcp)).toMatchObject({
+      external: true,
+      href: MARKETPLACE_INSTALLED_MCP_PATH,
+    });
+
+    // Entries that moved out of settings must not come back as settings tabs:
+    // Messenger left settings, and credentials share the Environments page.
     for (const removed of ['messenger', 'integrations', SettingsTabs.Creds])
       expect(allKeys).not.toContain(removed);
-    expect(getItemKeys()).not.toContain(SettingsTabs.Skill);
     expect(getItemKeys()).not.toContain(SettingsTabs.Connector);
 
     // The sandbox drives moved to Docs → Sandbox Storage; settings keep only the
@@ -122,6 +144,34 @@ describe('settings useCategory', () => {
     // from and the secrets it reads.
     expect(keys).not.toContain(SettingsTabs.Creds);
     expect(keys).not.toContain('drive');
+  });
+
+  it('lists the business tab right after Plans, labelled by its slot, only where the slot supplies it', () => {
+    const groupItems = (key: SettingsGroupKey) =>
+      renderHook(() => useCategory(), { wrapper: createWrapper(true, true) }).result.current.find(
+        (group) => group.key === key,
+      )?.items;
+
+    expect(groupItems(SettingsGroupKey.Subscription)?.map((item) => item.key)).not.toContain(
+      SettingsTabs.CodingPlans,
+    );
+
+    mocks.codingPlans = true;
+    const items = groupItems(SettingsGroupKey.Subscription);
+    expect(items?.map((item) => item.key)).toEqual([
+      SettingsTabs.Plans,
+      SettingsTabs.CodingPlans,
+      SettingsTabs.Usage,
+      SettingsTabs.Billing,
+    ]);
+    expect(items?.find((item) => item.key === SettingsTabs.CodingPlans)?.label).toBe(
+      'Business tab',
+    );
+    expect(groupItems(SettingsGroupKey.Resource)?.map((item) => item.key)).toEqual([
+      SettingsTabs.Devices,
+      SettingsTabs.SubscriptionAccounts,
+      SettingsTabs.Environments,
+    ]);
   });
 
   it('keeps Provider and hides Messenger and OAuth Apps by default', () => {
@@ -172,8 +222,9 @@ describe('settings useCategory', () => {
     expect(renderWithApiKeyFlag(false)).not.toContain(SettingsTabs.APIKey);
   });
 
-  // With Advanced Tools gone, gateway mode is all Advanced holds on the web.
-  it('lists Advanced on the web only when gateway mode is available', () => {
+  // Diagnostics (route key `advanced`) holds only desktop rows; the global
+  // Gateway Mode switch moved to each agent, so the web never lists it.
+  it('does not list Diagnostics on the web, even when gateway mode is available', () => {
     const keysWithGateway = (enableGatewayMode: boolean) =>
       renderHook(() => useCategory(), {
         wrapper: ({ children }: { children: ReactNode }) => (
@@ -191,7 +242,7 @@ describe('settings useCategory', () => {
       }).result.current.flatMap((group) => group.items.map((item) => item.key));
 
     expect(keysWithGateway(false)).not.toContain(SettingsTabs.Advanced);
-    expect(keysWithGateway(true)).toContain(SettingsTabs.Advanced);
+    expect(keysWithGateway(true)).not.toContain(SettingsTabs.Advanced);
   });
 
   it('shows OAuth Apps when the Labs preference is enabled', () => {
@@ -231,6 +282,28 @@ describe('settings useCategory automations', () => {
       .find((group) => group.key === SettingsGroupKey.Connection)
       ?.items.map((item) => item.key);
   };
+
+  it('puts Runtime right under Agent, before Connection', () => {
+    const Wrapper = ({ children }: { children: ReactNode }) => (
+      <Provider
+        createStore={() =>
+          initServerConfigStore({
+            featureFlags: { ...mapFeatureFlagsEnvToState({}), enableWebhook: true },
+            serverConfig: { aiProvider: {}, telemetry: {} },
+          })
+        }
+      >
+        {children}
+      </Provider>
+    );
+    const keys = renderHook(() => useCategory(), { wrapper: Wrapper }).result.current.map(
+      (group) => group.key,
+    );
+    expect(keys.indexOf(SettingsGroupKey.Resource)).toBe(keys.indexOf(SettingsGroupKey.Agent) + 1);
+    expect(keys.indexOf(SettingsGroupKey.Connection)).toBe(
+      keys.indexOf(SettingsGroupKey.Resource) + 1,
+    );
+  });
 
   // Unreleased: the tab follows the `webhook` flag (LOBE-UX-015).
   it('hides Automations while MCP Events is off', () => {

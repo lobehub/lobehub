@@ -80,7 +80,7 @@ const ResultDetail = memo<{ detail?: string; hint: string }>(({ detail, hint }) 
   return (
     <Flexbox align={'flex-start'} gap={4}>
       <span>{hint}</span>
-      <Button size={'small'} type={'text'} onClick={() => setOpen((value) => !value)}>
+      <Button size={'small'} variant={'ghost'} onClick={() => setOpen((value) => !value)}>
         {open ? t('channel.resultDetail.hide') : t('channel.resultDetail.show')}
       </Button>
       {open && <span {...stylex.props(styles.resultDetail)}>{detail}</span>}
@@ -333,7 +333,7 @@ export const FooterActions = memo<FooterActionsProps>(
               <Button
                 danger
                 disabled={disabled || saving || connecting}
-                icon={<Trash2 size={16} />}
+                icon={<Trash2 size="1em" />}
                 onClick={onDelete}
               >
                 {t('channel.removeChannel')}
@@ -345,7 +345,7 @@ export const FooterActions = memo<FooterActionsProps>(
               {showConnectionActions && (
                 <Button
                   disabled={writeDisabled || saving || connecting}
-                  icon={<RefreshCw size={16} />}
+                  icon={<RefreshCw size="1em" />}
                   loading={testing}
                   onClick={onTestConnection}
                 >
@@ -361,7 +361,7 @@ export const FooterActions = memo<FooterActionsProps>(
                 <Button
                   disabled={writeDisabled}
                   loading={saving || connecting}
-                  type="primary"
+                  variant="primary"
                   onClick={onSave}
                 >
                   {connecting

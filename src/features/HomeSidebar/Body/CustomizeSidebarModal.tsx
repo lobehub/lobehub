@@ -42,7 +42,8 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { getRouteById } from '@/config/routes';
-import { useChannelsEnabled } from '@/features/Channels/useChannelsEnabled';
+import { ICON_SIZE } from '@/const/iconSize';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useGlobalStore } from '@/store/global';
 import { DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -52,7 +53,6 @@ import {
   setSidebarSectionHidden,
   SIDEBAR_ACCORDION_KEYS,
 } from '@/store/global/selectors/systemStatus';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { densityTokens } from '@/styles/density.stylex';
 
 // ---------------------------------------------------------------------------
@@ -72,7 +72,6 @@ export interface SidebarItemConfig {
 
 const ALL_SIDEBAR_ITEMS: SidebarItemConfig[] = [
   { id: 'tasks', labelKey: 'tab.goalsAndTasks', labelNs: 'chat', routeId: 'tasks' },
-  { id: 'dashboard', labelKey: 'tab.dashboard', routeId: 'dashboard' },
   { id: 'favorites', labelKey: 'favorite.section' },
   { id: 'recents', labelKey: 'recents' },
   { id: 'project', labelKey: 'tab.projects', routeId: 'project' },
@@ -85,16 +84,14 @@ const ALL_SIDEBAR_ITEMS: SidebarItemConfig[] = [
 
 interface SidebarItemAvailability {
   channelsEnabled?: boolean;
-  dashboardEnabled?: boolean;
 }
 
 export const getAvailableSidebarItems = (
   isWorkspaceMode: boolean,
-  { channelsEnabled = false, dashboardEnabled = false }: SidebarItemAvailability = {},
+  { channelsEnabled = false }: SidebarItemAvailability = {},
 ): SidebarItemConfig[] =>
   ALL_SIDEBAR_ITEMS.filter((item) => {
     if (item.id === 'channels' && !channelsEnabled) return false;
-    if (item.id === 'dashboard' && (!dashboardEnabled || isWorkspaceMode)) return false;
     return true;
   });
 
@@ -213,9 +210,13 @@ const SortableItem = memo<{
           style={{ cursor: isDragging ? 'grabbing' : 'grab', flexShrink: 0, touchAction: 'none' }}
           {...listeners}
         >
-          <Icon icon={GripVertical} size={14} style={{ color: cssVar.colorTextQuaternary }} />
+          <Icon
+            icon={GripVertical}
+            size={ICON_SIZE.sm}
+            style={{ color: cssVar.colorTextQuaternary }}
+          />
         </Flexbox>
-        {route?.icon && <Icon icon={route.icon} size={18} />}
+        {route?.icon && <Icon icon={route.icon} />}
         <Text>{t(labelKey as any, { ns: item.labelNs ?? 'common' })}</Text>
       </Flexbox>
       {item.alwaysVisible ? (
@@ -271,7 +272,11 @@ const OverlayItem = memo<{ id: string }>(({ id }) => {
         className={stylex.props(styles.overlay).className}
         gap={8}
       >
-        <Icon icon={GripVertical} size={14} style={{ color: cssVar.colorTextQuaternary }} />
+        <Icon
+          icon={GripVertical}
+          size={ICON_SIZE.sm}
+          style={{ color: cssVar.colorTextQuaternary }}
+        />
         <Text>{t(agentLabelKey as any)}</Text>
         <Text type={'secondary'}>+ {t('recents' as any)}</Text>
       </Flexbox>
@@ -286,8 +291,8 @@ const OverlayItem = memo<{ id: string }>(({ id }) => {
 
   return (
     <Flexbox horizontal align={'center'} className={stylex.props(styles.overlay).className} gap={8}>
-      <Icon icon={GripVertical} size={14} style={{ color: cssVar.colorTextQuaternary }} />
-      {route?.icon && <Icon icon={route.icon} size={18} />}
+      <Icon icon={GripVertical} size={ICON_SIZE.sm} style={{ color: cssVar.colorTextQuaternary }} />
+      {route?.icon && <Icon icon={route.icon} />}
       <Text>{t(labelKey as any, { ns: labelNs })}</Text>
     </Flexbox>
   );
@@ -311,15 +316,10 @@ const CustomizeSidebarContent = memo(() => {
   );
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
   const isWorkspaceMode = !!useActiveWorkspaceSlug();
-  const dashboardEnabled = useServerConfigStore(serverConfigSelectors.enableDashboard);
   const channelsEnabled = useChannelsEnabled();
   const sortableItemIds = useMemo(
-    () =>
-      getSortableSidebarItemIds(isWorkspaceMode, {
-        channelsEnabled,
-        dashboardEnabled,
-      }),
-    [isWorkspaceMode, channelsEnabled, dashboardEnabled],
+    () => getSortableSidebarItemIds(isWorkspaceMode, { channelsEnabled }),
+    [isWorkspaceMode, channelsEnabled],
   );
   const filteredStoreItems = useMemo(
     () => storeItems.filter((id) => sortableItemIds.has(id)),
@@ -488,12 +488,12 @@ const CustomizeSidebarContent = memo(() => {
         <Button
           block
           htmlType="button"
-          icon={<Icon icon={RotateCcw} size={14} />}
+          icon={<Icon icon={RotateCcw} />}
           onClick={handleResetDefault}
         >
           {commonT('navPanel.resetDefault')}
         </Button>
-        <Button block htmlType="button" type="primary" onClick={handleConfirm}>
+        <Button block htmlType="button" variant="primary" onClick={handleConfirm}>
           {commonT('confirm')}
         </Button>
       </div>

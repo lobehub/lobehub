@@ -28,6 +28,13 @@ const webBrowsingManifest: LobeToolManifest = {
 
 const userTurn = { content: 'Hello', id: 'u-1', role: 'user' } as UIChatMessage;
 const skillsTool = (apiName: string) => `${SkillsIdentifier}____${apiName}`;
+const authoringApis = [
+  SkillsApiName.listSkills,
+  SkillsApiName.getSkill,
+  SkillsApiName.createSkill,
+  SkillsApiName.updateSkill,
+];
+
 const skillsToolNames = (tools: { function: { name: string } }[] = []) =>
   tools.map((tool) => tool.function.name).filter((name) => name.startsWith(SkillsIdentifier));
 
@@ -77,7 +84,11 @@ describe('deferClientSkillsTool', () => {
 
     const deferred = await deferClientSkillsTool(run, { messages: [userTurn] });
 
-    const shellTools = [skillsTool(SkillsApiName.runCommand), skillsTool(SkillsApiName.exportFile)];
+    const shellTools = [
+      skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.exportFile),
+      ...authoringApis.map(skillsTool),
+    ];
     expect(deferred.agentConfig.enabledToolIds).toContain(SkillsIdentifier);
     expect(skillsToolNames(deferred.agentConfig.tools)).toEqual(shellTools);
     expect(skillsToolNames(deferred.state.operationToolSet!.tools)).toEqual(shellTools);
@@ -88,6 +99,7 @@ describe('deferClientSkillsTool', () => {
     expect(promptManifest.api.map((api) => api.name)).toEqual([
       SkillsApiName.runCommand,
       SkillsApiName.exportFile,
+      ...authoringApis,
     ]);
     expect(promptManifest.systemRole).not.toContain('activateSkill');
     expect(deferred.state.operationToolSet!.manifestMap[SkillsIdentifier]).toBe(promptManifest);
@@ -169,6 +181,7 @@ describe('deferClientSkillsTool', () => {
       expect(skillsToolNames(resumed.agentConfig.tools)).toEqual([
         skillsTool(SkillsApiName.runCommand),
         skillsTool(SkillsApiName.exportFile),
+        ...authoringApis.map(skillsTool),
       ]);
       // The state already carries the narrowed set and the deferred manifest.
       expect(resumed.state).toBe(started.state);

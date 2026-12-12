@@ -1,5 +1,5 @@
 import type { AiModelReasoningConfig } from 'model-bank';
-import { AiModelReasoningConfigSchema } from 'model-bank/aiModel';
+import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
@@ -21,6 +21,20 @@ import type { OnboardingTaskRecommendationSession } from '../user/onboardingTask
 import type { TopicPullRequestsMeta } from '../work';
 
 export type ShareVisibility = 'private' | 'link';
+
+/**
+ * Who in a team workspace may view a topic, stored on `topics.visibility`.
+ *
+ * - `null` is a business value, not a missing one: the topic follows its
+ *   agent / group's view access. Every existing row carries it and the column
+ *   has no default, so a topic only leaves that behavior when something sets it.
+ * - `'private'`: only the topic's creator may view it.
+ * - `'public'`: every member of the topic's workspace may view it.
+ *
+ * Only meaningful for workspace topics; personal topics ignore it.
+ */
+export const TOPIC_VISIBILITIES = ['private', 'public'] as const;
+export type TopicVisibility = (typeof TOPIC_VISIBILITIES)[number];
 export type TimeGroupId =
   'today' | 'yesterday' | 'week' | 'month' | `${number}-${string}` | `${number}`;
 
@@ -123,35 +137,17 @@ export interface ChatTopicBotContext {
   senderExternalUserId: string;
 }
 
-export interface OnboardingFeedbackEntry {
-  comment?: string;
-  rating: 'good' | 'bad';
-  submittedAt: string;
-}
-
-export interface OnboardingAgentMarketplacePickSnapshot {
-  categoryHints: string[];
-  installedAgentIds?: string[];
-  requestId: string;
-  resolvedAt: string;
-  selectedTemplateIds?: string[];
-  skippedAgentIds?: string[];
-  skipReason?: string;
-  status: 'cancelled' | 'skipped' | 'submitted';
-}
-
 export interface OnboardingSessionSnapshot {
-  agentIdentityCompletedAt?: string;
-  agentMarketplacePick?: OnboardingAgentMarketplacePickSnapshot;
-  discoveryCompletedAt?: string;
-  finalAgentNames?: string[];
   finishedAt?: string;
   lastActiveAt: string;
-  phase: 'agent_identity' | 'user_identity' | 'discovery' | 'summary';
+  /**
+   * Written by Cloud's diagnostic onboarding topics, read by nothing. Kept so
+   * Cloud type-checks against both sides of this change; remove once Cloud stops writing it.
+   */
+  phase?: string;
   startedAt: string;
   taskRecommendations?: OnboardingTaskRecommendationSession;
   understanding?: OnboardingUnderstandingSession;
-  userIdentityCompletedAt?: string;
   version: number;
 }
 
@@ -174,6 +170,8 @@ export interface TopicOpenedBy {
   topicId: string;
 }
 
+export type ConversationMode = 'agent' | 'chat';
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -191,11 +189,13 @@ export interface ChatTopicMetadata {
     version: number;
   };
   bot?: ChatTopicBotContext;
-
   botCreator?: BotSenderMetadata | null;
+
   boundDeviceId?: string;
   /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
   codexPlanDecision?: CodexPlanDecision | null;
+  /** Committed with the first user turn; later turns inherit this intent. */
+  conversationMode?: ConversationMode;
   cronJobId?: string;
   /**
    * The conversation's device was chosen explicitly for it (the composer's
@@ -357,10 +357,9 @@ export interface ChatTopicMetadata {
    */
   model?: string;
   /**
-   * Free-form feedback collected after agent onboarding completion.
-   * Comment text is stored only here (not analytics) and is length-capped server-side.
+   * Server-owned state of the personal onboarding topic: Understanding and task
+   * recommendations attach here, and `finishedAt` closes them.
    */
-  onboardingFeedback?: OnboardingFeedbackEntry;
   onboardingSession?: OnboardingSessionSnapshot;
   /**
    * The topic this one was opened from (its parent topic). Server-owned
@@ -376,6 +375,29 @@ export interface ChatTopicMetadata {
    * the client-writable metadata schema. See `./ownedWorktree`.
    */
   ownedWorktrees?: OwnedWorktree[];
+  /**
+   * A folder on the caller's own personal device this project conversation
+   * moves to when its next turn starts — set by the Project tool's
+   * `switchToPersonalDevice`. Unlike a project folder it is no project runner:
+   * the move only pins this conversation to the device and folder. Server-only;
+   * cleared once applied, and replaced by a later `switchRunner`. `userId` is
+   * the device's owner: the move waits for a turn that member starts, since
+   * the device is reachable only through their personal pool.
+   */
+  pendingPersonalDeviceMove?: { deviceId: string; path: string; userId: string };
+  /**
+   * A project folder this conversation moves to when its next turn starts —
+   * set by the Project tool's `switchRunner`, which runs inside a turn and so
+   * cannot move the conversation under it. Server-only; cleared once applied.
+   */
+  pendingProjectWorkingDirectoryId?: string;
+  /**
+   * A project conversation of a heterogeneous agent with a device of its own
+   * (Claude Code, Codex) whose first run found that device offline, so it runs
+   * in the cloud sandbox — and keeps running there, where its session lives.
+   * Written by the server on that run (`withProjectSandboxFallback`).
+   */
+  projectSandboxFallback?: boolean;
   /** Measured dominant provider by token volume — see {@link ChatTopicMetadata.model}. */
   provider?: string;
   /**
@@ -775,41 +797,9 @@ export const chatTopicMetadataUpdateSchema = z.object({
     .optional(),
   heteroSpeed: z.enum(['default', 'normal', 'fast', 'ultrafast']).optional(),
   model: z.string().optional(),
-  onboardingFeedback: z
-    .object({
-      comment: z.string().max(500).optional(),
-      rating: z.enum(['good', 'bad']),
-      submittedAt: z.string(),
-    })
-    .optional(),
-  onboardingSession: z
-    .object({
-      agentIdentityCompletedAt: z.string().optional(),
-      agentMarketplacePick: z
-        .object({
-          categoryHints: z.array(z.string()),
-          installedAgentIds: z.array(z.string()).optional(),
-          requestId: z.string(),
-          resolvedAt: z.string(),
-          selectedTemplateIds: z.array(z.string()).optional(),
-          skipReason: z.string().optional(),
-          skippedAgentIds: z.array(z.string()).optional(),
-          status: z.enum(['cancelled', 'skipped', 'submitted']),
-        })
-        .optional(),
-      discoveryCompletedAt: z.string().optional(),
-      finalAgentNames: z.array(z.string()).optional(),
-      finishedAt: z.string().optional(),
-      lastActiveAt: z.string().optional(),
-      phase: z.enum(['agent_identity', 'user_identity', 'discovery', 'summary']).optional(),
-      startedAt: z.string().optional(),
-      userIdentityCompletedAt: z.string().optional(),
-      version: z.number().optional(),
-    })
-    .optional(),
   provider: z.string().optional(),
   lastSettledOperationId: z.string().optional(),
-  reasoningConfig: AiModelReasoningConfigSchema.optional(),
+  reasoningConfig: AiModelReasoningConfigWriteSchema.optional(),
   repos: z.array(z.string()).optional(),
   // Runtime state and hooks are server-owned; clients may only clear a stale marker.
   runningOperation: z.null().optional(),
@@ -1051,9 +1041,9 @@ export interface QueryTopicParams {
   triggers?: string[];
   /**
    * When true, the response includes heavier card-detail fields
-   * (`firstUserMessage`, `messageCount`, `description`, `trigger`, plus mock
-   * `cost` / `tokenUsage`). Only the per-agent Topics management page opts
-   * in — sidebar paths stay lean.
+   * (`firstUserMessage`, `messageCount`, `description`, plus mock `cost` /
+   * `tokenUsage`). Only the per-agent Topics management page opts in —
+   * sidebar paths stay lean. `trigger` is returned either way.
    */
   withDetails?: boolean;
 }

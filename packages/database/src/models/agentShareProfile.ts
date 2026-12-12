@@ -14,7 +14,6 @@ import {
   eq,
   exists,
   inArray,
-  isNotNull,
   isNull,
   max,
   ne,
@@ -25,8 +24,18 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
-import { agentOperations, agents, documents, tasks, topics, works, workVersions } from '../schemas';
+import {
+  agentOperations,
+  agents,
+  documents,
+  tasks,
+  topics,
+  works,
+  workspaceMembers,
+  workVersions,
+} from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
 import { getTotalCostByWorkIds } from './work/cost';
 import { sanitizeExternalUrl } from './work/toolResultParsing';
 
@@ -47,6 +56,25 @@ const inAgentScope = (workspaceId: AnyColumn) =>
   sql`${workspaceId} is not distinct from ${agents.workspaceId}`;
 const outsideAgentScope = (workspaceId: AnyColumn) =>
   sql`${workspaceId} is distinct from ${agents.workspaceId}`;
+
+/**
+ * Which topics count as the creator's own delivery runs: the owner's own topics
+ * (`senderId` empty), plus a Channel run requested by a current member of the
+ * agent's own Workspace. A Channel request to someone else's agent runs as the
+ * owner with the requester as `senderId`, the same row a share-page visit writes,
+ * so `senderId` alone cannot tell a teammate from a visitor. Share-page visitors
+ * (no Channel trigger, or not a member) never qualify, and personal agents have
+ * no Workspace, so only the owner's own topics qualify there. Featuring stays an
+ * explicit creator choice in share settings, so teammates' Works are candidates
+ * there, not published automatically.
+ *
+ * Callers must join `agents` on the shared agent id.
+ */
+const isDeliveryTopic = (topic: { senderId: AnyColumn; trigger: AnyColumn }) =>
+  or(
+    isNull(topic.senderId),
+    sql`(${topic.trigger} = ${CHANNEL_TOPIC_TRIGGER} AND ${agents.workspaceId} IS NOT NULL AND EXISTS (SELECT 1 FROM ${workspaceMembers} WHERE ${workspaceMembers.workspaceId} = ${agents.workspaceId} AND ${workspaceMembers.userId} = ${topic.senderId} AND ${workspaceMembers.deletedAt} IS NULL))`,
+  )!;
 
 /**
  * The images of a collection Work, the only file links a share profile exposes:
@@ -117,12 +145,12 @@ export class AgentShareProfileModel {
           sql`${works.isDeleted} is not true`,
           eq(originTopics.userId, this.userId),
           inAgentScope(originTopics.workspaceId),
-          isNull(originTopics.senderId),
+          isDeliveryTopic(originTopics),
           isNull(originTopics.deletedAt),
           sql`${originTopics.isDeleted} is not true`,
           eq(currentTopics.userId, this.userId),
           inAgentScope(currentTopics.workspaceId),
-          isNull(currentTopics.senderId),
+          isDeliveryTopic(currentTopics),
           isNull(currentTopics.deletedAt),
           sql`${currentTopics.isDeleted} is not true`,
           /** Later creator edits can inherit text from a visitor version; reject mixed provenance. */
@@ -136,7 +164,8 @@ export class AgentShareProfileModel {
                   eq(historyVersions.workId, works.id),
                   or(
                     isNull(historyTopics.id),
-                    isNotNull(historyTopics.senderId),
+                    // coalesce: a NULL trigger must not let a visitor version slip through NOT.
+                    sql`NOT coalesce((${isDeliveryTopic(historyTopics)}), false)`,
                     ne(historyTopics.userId, this.userId),
                     outsideAgentScope(historyTopics.workspaceId),
                   ),
@@ -340,7 +369,7 @@ export class AgentShareProfileModel {
             inAgentScope(agentOperations.workspaceId),
             eq(topics.userId, this.userId),
             inAgentScope(topics.workspaceId),
-            isNull(topics.senderId),
+            isDeliveryTopic(topics),
             isNull(topics.deletedAt),
             sql`${topics.isDeleted} is not true`,
             inArray(agentOperations.status, ['done', 'error', 'interrupted', 'abandoned']),

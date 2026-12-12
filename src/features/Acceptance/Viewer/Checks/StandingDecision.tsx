@@ -85,7 +85,7 @@ const StandingDecision = memo<StandingDecisionProps>(
               decision === 'needsFix' && styles.needsFix,
             )}
           >
-            {DecisionIcon && <Icon icon={DecisionIcon} size={14} />}
+            {DecisionIcon && <Icon icon={DecisionIcon} />}
             {t(DECISION_LABEL_KEY[decision])}
           </span>
           <span {...stylex.props(styles.time)}>
@@ -99,10 +99,9 @@ const StandingDecision = memo<StandingDecisionProps>(
           <div {...stylex.props(styles.undo)}>
             {canReject && (
               <Button
-                outdent
                 disabled={reviewPending}
                 size={'small'}
-                type={'text'}
+                variant={'text'}
                 onClick={(event) => {
                   event.stopPropagation();
                   onReject?.();
@@ -113,11 +112,10 @@ const StandingDecision = memo<StandingDecisionProps>(
             )}
             {canAccept && (
               <Button
-                outdent
                 disabled={reviewPending && !accepting}
                 loading={accepting}
                 size={'small'}
-                type={'text'}
+                variant={'text'}
                 onClick={onAccept}
               >
                 {t('acceptance.review.revertToAccept')}

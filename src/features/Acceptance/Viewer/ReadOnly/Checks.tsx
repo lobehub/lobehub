@@ -94,7 +94,7 @@ const ReadCheck = ({
       onToggle={(event) => onToggle(event.currentTarget.open)}
     >
       <summary {...stylex.props(styles.summary)}>
-        <Icon color={meta.color} icon={meta.icon} size={16} />{' '}
+        <Icon color={meta.color} icon={meta.icon} />{' '}
         {checkDisplayTitle(check.title, t('acceptance.checks.holisticTitle'))}
         <Text fontSize={12} style={{ marginInlineStart: 8 }} type={'secondary'}>
           {t(`report.verdict.${check.state === 'not_executed' ? 'notExecuted' : check.state}`)}

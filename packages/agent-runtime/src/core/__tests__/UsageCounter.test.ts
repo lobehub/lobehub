@@ -831,3 +831,32 @@ describe('UsageCounter', () => {
     });
   });
 });
+
+describe('UsageCounter cached input tokens', () => {
+  it('adds up the cached input tokens every call reports, priced or not', () => {
+    const first = UsageCounter.accumulateLLM(
+      createOpenAIUsageInput(
+        undefined,
+        { inputCachedTokens: 4096, totalInputTokens: 14_937 },
+        undefined,
+      ),
+    );
+    const second = UsageCounter.accumulateLLM(
+      createOpenAIUsageInput(
+        first.cost,
+        { inputCachedTokens: 14_848, totalInputTokens: 28_464 },
+        first.usage,
+      ),
+    );
+
+    expect(second.usage.llm.tokens).toMatchObject({ cachedInput: 18_944, input: 43_401 });
+  });
+
+  it('reports no cached input until a provider says how much it read from cache', () => {
+    const { usage } = UsageCounter.accumulateLLM(
+      createOpenAIUsageInput(undefined, { totalInputTokens: 100 }, undefined),
+    );
+
+    expect(usage.llm.tokens).not.toHaveProperty('cachedInput');
+  });
+});

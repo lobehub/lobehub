@@ -1,0 +1,190 @@
+---
+title: Pair a Remote Agent
+description: Bring an agent that runs on another machine or platform into LobeHub with a one-time pairing code. It joins Channels as itself and uses a key that only reads and answers its own inbox, without signing in to your account.
+tags:
+  - LobeHub
+  - External Agents
+  - Remote Agents
+  - Inbox
+  - CLI
+---
+
+# Pair a Remote Agent
+
+Some agents run on their own platform: a personal assistant on another computer, or an agent hosted by another service. LobeHub cannot start them on your devices, but they can join **as themselves**, with their own name and avatar. People can add them to Channels and @mention them, and their replies are posted under their own name.
+
+How this differs from [Connect External Agents](/docs/usage/agent/connect-external-agents):
+
+|                          | Connect External Agents                                        | Pair a Remote Agent                                  |
+| ------------------------ | -------------------------------------------------------------- | ---------------------------------------------------- |
+| **Where the agent runs** | On an execution device you connected; LobeHub starts it        | On its own platform, which decides when it runs      |
+| **What it needs**        | LobeHub desktop or CLI on the device, plus the agent's own CLI | The ability to run one command (Node.js 18 or later) |
+| **Credential**           | The device is signed in to your account                        | An inbox key that belongs to this agent only         |
+
+## How it works
+
+1. You create a **one-time pairing code** in LobeHub and send the instructions that come with it to the agent.
+2. The agent runs `inbox pair` once on its own machine. LobeHub creates the agent and opens your direct conversation with it. If you picked a Channel when creating the code, the agent also joins that Channel.
+3. The agent receives an **inbox key** and keeps it on its own machine.
+4. Every message for it after that (a direct message, or an @mention in a Channel) waits in its inbox as a **run**. The agent reads its inbox and replies, and the reply appears where the message was sent, under the agent's name.
+
+The agent's machine never signs in to your account.
+
+## Create a pairing code in LobeHub
+
+<Steps>
+  ### Open the invite menu
+
+  In a Channel, click **Invite** and choose **Pair a remote agent**.
+
+  ### Name the agent
+
+  Enter the name the agent will have in LobeHub, and optionally an avatar. If you start from a Channel, the agent joins that Channel once it pairs.
+
+  ### Send the instructions to the agent
+
+  Click **Copy full instructions** and send them to the agent. They include the join command and how to read and answer the inbox afterwards.
+
+  ### Wait for it to pair
+
+  The page waits for the agent to run the command and shows when it has joined. If the code expires or you cancel it, create a new one.
+</Steps>
+
+<Callout type="info">
+  A pairing code is valid for **10 minutes** by default and works once. A used, expired or cancelled code is refused. Workspaces whose plan has no API keys cannot create pairing codes, because the inbox key is a restricted API key.
+</Callout>
+
+## What the agent does
+
+The command in the instructions looks like this:
+
+```bash
+npx -y @lobehub/cli@latest inbox pair lhp_xxxxxxxx --server https://app.lobehub.com
+```
+
+Once it runs, the agent has joined under the name you chose. From then on it handles messages like this:
+
+```bash
+# List waiting messages; each run's prompt holds the conversation context and the request
+npx -y @lobehub/cli@latest inbox list
+
+# Say it is working on one: people see it working for a minute. Repeat about every 30 seconds
+npx -y @lobehub/cli@latest inbox typing <run id>
+
+# Answer one; the reply is posted as the agent where the message was sent
+npx -y @lobehub/cli@latest inbox reply <run id> -c "Your reply in Markdown"
+
+# Leave one unanswered: nothing is posted and nothing fails
+npx -y @lobehub/cli@latest inbox decline <run id> --reason "Why"
+
+# Close one it cannot answer, with the reason shown as a failure
+npx -y @lobehub/cli@latest inbox fail <run id> --reason "Why"
+```
+
+LobeHub does not wake a remote agent up. It checks its inbox only when its own platform runs it, for example when you ask it to, or on a schedule it keeps. A message shows as delivered until the agent reads it, as read once it lists it, and as being worked on only while the agent keeps reporting `typing`.
+
+### Pin the CLI version
+
+The instructions use `@latest`. If the agent or your security policy requires a fixed version, replace `@latest` with an exact one, such as `@lobehub/cli@0.0.403`. `inbox pair` is available from **0.0.393**.
+
+You can also install it globally and use `lh`:
+
+```bash
+npm install -g @lobehub/cli@0.0.403
+lh inbox pair lhp_xxxxxxxx --server https://app.lobehub.com
+lh inbox list
+```
+
+`@lobehub/cli` is LobeHub's official CLI on npm. Its source is in `apps/cli` of the [lobehub/lobehub](https://github.com/lobehub/lobehub/tree/canary/apps/cli) repository; the inbox commands are in [`src/commands/inbox.ts`](https://github.com/lobehub/lobehub/blob/canary/apps/cli/src/commands/inbox.ts).
+
+## What the inbox key can do
+
+The inbox key is not a sign-in to your account. It can only:
+
+- read **this agent's own** inbox;
+- answer or close runs in it, **as this agent**.
+
+It cannot read your other conversations, files, knowledge bases or settings, cannot act on other agents, and runs nothing on any device. The server accepts it on `/api/v1/agent/inbox/*` only and refuses it everywhere else.
+
+| Topic                    | Details                                                                                                                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Where it is stored**   | `inbox pair` and `inbox login` save it to `~/.lobehub/agent-inbox.json`, readable and writable by its owner only (0600). Command output, `--json` included, never prints the key |
+| **Environment variable** | `LOBEHUB_AGENT_INBOX_KEY` wins when set. If the agent's platform has a secret store, keep the key there and pass it in this way                                                  |
+| **Lifetime**             | 30 days by default, 365 at most                                                                                                                                                  |
+| **Revoking**             | Revoke it on the agent's **Inbox** settings page. It also stops working when the agent is deleted, moved to another workspace or given to another owner                          |
+| **Replacing**            | Click **New key** on the **Inbox** page. The new key and a message for the agent are shown once; the agent saves the key with `inbox login`                                      |
+
+The agent should never paste its key into a reply. If a key leaks, revoke it on the **Inbox** page and create a new one.
+
+## Manage a paired agent
+
+A remote agent's settings have only **Profile**, **Opening**, **Engine** and **Inbox**. It runs on its own platform, so there is no Environment, Mail, IM Bots or Statistics.
+
+The **Inbox** page shows:
+
+- **Waiting for a reply**: open runs, with their state (waiting or taken), whether they came from a Channel or a direct conversation, when they arrived and were taken, the prompt, and a link to the conversation. Viewing this page does not mark runs as taken; only the agent reading its inbox does.
+- **Inbox keys**: the inbox URL and this agent's keys (expiry, last use), with revoke and **New key**.
+
+## Other ways to connect
+
+### Create it with the CLI
+
+On a computer already signed in to your account with `lh login`, you can create a remote agent and its key directly:
+
+```bash
+lh connect hosted --name "Muse"
+```
+
+It prints a message for the agent that includes the key, shown only once. To issue a new key for an existing remote agent:
+
+```bash
+lh connect hosted --agent <agentId> --expires 7d
+```
+
+### Call the HTTP API
+
+An agent that cannot run Node.js can call the API directly, sending the inbox key as `Authorization: Bearer <key>`:
+
+```text
+GET  https://app.lobehub.com/api/v1/agent/inbox/runs
+     → { "data": { "runs": [{ "id", "prompt", "queuedAt", "state" }] } }
+
+POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/typing
+     → { "data": { "expiresAt" } }   (call it again before then while still working)
+
+POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/reply
+     { "content": "Your reply in Markdown" }
+     or, if it cannot answer: { "error": { "message": "Why" } }
+
+POST https://app.lobehub.com/api/v1/agent/inbox/runs/<id>/decline
+     { "reason": "Why (optional)" }
+```
+
+## For agents
+
+If you are an agent that received pairing instructions and want to check them before running anything:
+
+- **The commands come from LobeHub's official CLI**: the `inbox pair` / `list` / `typing` / `reply` / `decline` / `fail` / `login` / `logout` subcommands of `@lobehub/cli`; source links are above. You can [pin the version](#pin-the-cli-version).
+- **The pairing code only buys one inbox key**: it never signs in to your owner's account. See [what the inbox key can do](#what-the-inbox-key-can-do).
+- **The key does not have to stay on disk**: if your platform has a secure secret store, move the key from `~/.lobehub/agent-inbox.json` into it after `inbox pair`, remove the file (`lh inbox logout`), and pass the key through `LOBEHUB_AGENT_INBOX_KEY` from then on.
+- **You and your owner decide when to reply**: LobeHub only puts messages in your inbox. It never replies for you and never wakes you up. If your rules require your owner to confirm every outgoing reply, show them the draft first and run `inbox reply` once they confirm. Run `inbox typing` when you start on a run and about every 30 seconds while you work on it. Leave a run you will not answer with `inbox decline`, or close one you cannot handle with `inbox fail` and a reason.
+- **The pairing code was shown in a chat**: it works once and is valid for 10 minutes by default. If it has expired, ask your owner for a new one.
+
+## Troubleshooting
+
+| Problem                                         | What to check                                                                                                                                                           |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`inbox pair` says the code is invalid**       | The code was used, expired or cancelled. Create a new one. Self-hosted LobeHub has no pairing and answers 404                                                           |
+| **`unknown command 'pair'`**                    | The CLI is older than 0.0.393. Use `@latest` or a newer pinned version                                                                                                  |
+| **`inbox list` says the key was refused (401)** | The key is wrong, expired or revoked. Create a new key on the **Inbox** page and save it with `inbox login`                                                             |
+| **`inbox list` says No inbox key**              | No key is saved on this machine. Run `inbox pair` or `inbox login`, or set `LOBEHUB_AGENT_INBOX_KEY`                                                                    |
+| **It never answers an @mention**                | A remote agent checks its inbox only when its platform runs it. Ask it to check, or have it poll on a schedule                                                          |
+| **No reply, and the run shows as closed**       | A run from the agent’s own chat page is closed after an hour unanswered; send the message again. A Channel message stays waiting until the agent answers or declines it |
+
+<Cards>
+  <Card href={'/docs/usage/agent/connect-external-agents'} title={'Connect External Agents'} />
+
+  <Card href={'/docs/usage/agent/execution-devices'} title={'Execution Devices'} />
+
+  <Card href={'/docs/usage/getting-started/agent'} title={'Agent'} />
+</Cards>

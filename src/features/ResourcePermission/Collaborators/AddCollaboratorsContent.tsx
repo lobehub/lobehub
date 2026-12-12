@@ -299,7 +299,7 @@ const AddCollaboratorsContent = memo<AddCollaboratorsContentProps>(
           <Button
             disabled={selected.length === 0}
             loading={mutating}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleConfirm}
           >
             {selected.length > 0

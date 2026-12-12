@@ -629,6 +629,194 @@ describe('ProjectDirectoryRepository.moveTopic', () => {
   });
 });
 
+describe('ProjectDirectoryRepository pending topic move', () => {
+  const second = { ...base, deviceId: 'second-device', path: '/work/second' };
+  const topicIn = async (directoryId: string | null, metadata: Record<string, unknown> = {}) => {
+    await db.insert(topics).values({
+      id: 'switching',
+      agentId: 'repo-agent',
+      metadata: {
+        boundDeviceId: base.deviceId,
+        heteroSessionId: 'old-session',
+        workingDirectory: base.path,
+        ...metadata,
+      },
+      projectId: base.projectId,
+      projectWorkingDirectoryId: directoryId,
+      status: 'running',
+      userId,
+    });
+  };
+  const read = async () => (await db.select().from(topics).where(eq(topics.id, 'switching')))[0];
+  beforeEach(async () => {
+    await db
+      .insert(devices)
+      .values({ deviceId: second.deviceId, identitySource: 'fallback', platform: 'linux', userId });
+  });
+
+  it('records the move while the turn that asked for it is still running', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id);
+
+    await repo.requestTopicMove('switching', target.id);
+
+    const topic = await read();
+    expect(topic.projectWorkingDirectoryId).toBe(first.id);
+    expect(topic.metadata?.pendingProjectWorkingDirectoryId).toBe(target.id);
+  });
+
+  it('cancels a pending move when the current folder is chosen again', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id, { pendingProjectWorkingDirectoryId: target.id });
+
+    await repo.requestTopicMove('switching', first.id);
+
+    expect((await read()).metadata?.pendingProjectWorkingDirectoryId).toBeUndefined();
+  });
+
+  it("refuses another project's folder", async () => {
+    const first = await repo.bind(base);
+    await db.insert(agents).values({ id: 'other-coordinator', userId });
+    await db.insert(projects).values({
+      coordinatorAgentId: 'other-coordinator',
+      id: 'other-project',
+      identifier: 'OTH',
+      name: 'Other project',
+      userId,
+    });
+    const foreign = await repo.bind({ ...second, projectId: 'other-project' });
+    await topicIn(first.id);
+
+    await expect(repo.requestTopicMove('switching', foreign.id)).rejects.toThrow();
+    expect((await read()).metadata?.pendingProjectWorkingDirectoryId).toBeUndefined();
+  });
+
+  it('moves at the start of the next turn, under that turn’s own reservation', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id, {
+      pendingProjectWorkingDirectoryId: target.id,
+      taskCallbackReservation: { messageId: 'next-turn', reservedAt: new Date().toISOString() },
+    });
+    await db.update(topics).set({ status: 'active' }).where(eq(topics.id, 'switching'));
+
+    const moved = await repo.applyPendingTopicMove('switching');
+
+    expect(moved?.projectWorkingDirectoryId).toBe(target.id);
+    expect(moved?.metadata).toMatchObject({
+      boundDeviceId: second.deviceId,
+      workingDirectory: second.path,
+    });
+    expect(moved?.metadata?.pendingProjectWorkingDirectoryId).toBeUndefined();
+    expect(moved?.metadata?.heteroSessionId).toBeUndefined();
+  });
+
+  it('moves a conversation from the cloud sandbox to a device folder', async () => {
+    const target = await repo.bind(second);
+    await topicIn(null, { pendingProjectWorkingDirectoryId: target.id });
+    await db.update(topics).set({ status: 'active' }).where(eq(topics.id, 'switching'));
+
+    expect((await repo.applyPendingTopicMove('switching'))?.projectWorkingDirectoryId).toBe(
+      target.id,
+    );
+  });
+
+  it('keeps the move pending while a run is still live on the topic', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id, { pendingProjectWorkingDirectoryId: target.id });
+
+    await repo.applyPendingTopicMove('switching');
+
+    const topic = await read();
+    expect(topic.projectWorkingDirectoryId).toBe(first.id);
+    expect(topic.metadata?.pendingProjectWorkingDirectoryId).toBe(target.id);
+  });
+
+  it('drops a pending move whose folder was removed', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id, { pendingProjectWorkingDirectoryId: target.id });
+    await db.update(topics).set({ status: 'active' }).where(eq(topics.id, 'switching'));
+    await repo.remove(base.projectId, target.id);
+
+    const topic = await repo.applyPendingTopicMove('switching');
+
+    expect(topic?.projectWorkingDirectoryId).toBe(first.id);
+    expect(topic?.metadata?.pendingProjectWorkingDirectoryId).toBeUndefined();
+  });
+
+  it('records a personal-device move for the owner, replacing a pending folder move', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id, { pendingProjectWorkingDirectoryId: target.id });
+
+    await repo.requestTopicPersonalDeviceMove('switching', {
+      deviceId: 'my-mbp',
+      path: '/Users/me',
+    });
+
+    const topic = await read();
+    expect(topic.projectWorkingDirectoryId).toBe(first.id);
+    expect(topic.metadata?.pendingProjectWorkingDirectoryId).toBeUndefined();
+    expect(topic.metadata?.pendingPersonalDeviceMove).toEqual({
+      deviceId: 'my-mbp',
+      path: '/Users/me',
+      userId,
+    });
+  });
+
+  it('moves to the personal device as a pinned binding without a project folder', async () => {
+    const first = await repo.bind(base);
+    await topicIn(first.id, {
+      pendingPersonalDeviceMove: { deviceId: 'my-mbp', path: '/Users/me', userId },
+    });
+    await db.update(topics).set({ status: 'active' }).where(eq(topics.id, 'switching'));
+
+    const moved = await repo.applyPendingTopicMove('switching');
+
+    expect(moved?.projectWorkingDirectoryId).toBeNull();
+    expect(moved?.metadata).toMatchObject({
+      boundDeviceId: 'my-mbp',
+      deviceBindingPinned: true,
+      workingDirectory: '/Users/me',
+    });
+    expect(moved?.metadata?.pendingPersonalDeviceMove).toBeUndefined();
+    expect(moved?.metadata?.heteroSessionId).toBeUndefined();
+    // The folder is no project runner.
+    expect(await directoryModel.list(base.projectId)).toHaveLength(1);
+  });
+
+  it("leaves a personal-device move for its owner's own turn", async () => {
+    const first = await repo.bind(base);
+    await topicIn(first.id, {
+      pendingPersonalDeviceMove: { deviceId: 'my-mbp', path: '/Users/me', userId: 'someone-else' },
+    });
+    await db.update(topics).set({ status: 'active' }).where(eq(topics.id, 'switching'));
+
+    const topic = await repo.applyPendingTopicMove('switching');
+
+    expect(topic?.projectWorkingDirectoryId).toBe(first.id);
+    expect(topic?.metadata?.pendingPersonalDeviceMove).toMatchObject({ userId: 'someone-else' });
+  });
+
+  it('a later switchRunner replaces a pending personal-device move', async () => {
+    const first = await repo.bind(base);
+    const target = await repo.bind(second);
+    await topicIn(first.id, {
+      pendingPersonalDeviceMove: { deviceId: 'my-mbp', path: '/Users/me', userId },
+    });
+
+    await repo.requestTopicMove('switching', target.id);
+
+    const topic = await read();
+    expect(topic.metadata?.pendingPersonalDeviceMove).toBeUndefined();
+    expect(topic.metadata?.pendingProjectWorkingDirectoryId).toBe(target.id);
+  });
+});
+
 describe('ProjectDirectoryRepository.remove', () => {
   const seedTopic = async (directoryId: string, patch: Partial<typeof topics.$inferInsert> = {}) =>
     db.insert(topics).values({
@@ -890,6 +1078,22 @@ describe('ProjectDirectoryRepository execution order', () => {
         '00000000-0000-0000-0000-000000000000',
       ]),
     ).rejects.toThrow('Unknown project directory');
+  });
+
+  it('refuses an order that leaves a runner out or names one twice', async () => {
+    const first = await repo.bind(base);
+    const second = await repo.bind({ ...base, path: '/work/second' });
+
+    await expect(
+      repo.reorderExecutionEnvironments(base.projectId, ['sandbox', second.id]),
+    ).rejects.toThrow('exactly once');
+    await expect(
+      repo.reorderExecutionEnvironments(base.projectId, [second.id, first.id]),
+    ).rejects.toThrow('exactly once');
+    await expect(
+      repo.reorderExecutionEnvironments(base.projectId, ['sandbox', first.id, first.id, second.id]),
+    ).rejects.toThrow('exactly once');
+    expect(await order()).toEqual(['/work/repo', '/work/second', 'sandbox']);
   });
 
   it('lets only someone who may change the project reorder it', async () => {

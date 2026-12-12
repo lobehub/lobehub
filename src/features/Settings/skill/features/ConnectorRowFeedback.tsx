@@ -68,7 +68,7 @@ export const AskAdminButton = memo<AskAdminButtonProps>(({ name, variant = 'link
     <Button
       size={'small'}
       style={variant === 'link' ? { flex: 'none', height: 'auto', padding: 0 } : undefined}
-      type={variant}
+      variant={variant}
       onClick={handleAskAdmin}
     >
       {t('tools.connectorFeedback.askAdmin')}
@@ -98,7 +98,7 @@ export const DisabledConnect = memo<DisabledConnectProps>(({ size = 'small' }) =
           disabled
           icon={<Icon icon={SquareArrowOutUpRight} />}
           size={size}
-          type={size === 'small' ? 'text' : 'default'}
+          variant={size === 'small' ? 'ghost' : 'outline'}
         >
           {t('tools.composio.connect')}
         </Button>

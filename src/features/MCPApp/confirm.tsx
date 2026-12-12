@@ -35,7 +35,7 @@ const openModal = ({ cancelText, content, okText, signal, title }: ConfirmOption
       footer: (
         <Flexbox horizontal gap={8} justify={'flex-end'}>
           <Button onClick={() => settle(false)}>{cancelText}</Button>
-          <Button type={'primary'} onClick={() => settle(true)}>
+          <Button variant={'primary'} onClick={() => settle(true)}>
             {okText}
           </Button>
         </Flexbox>

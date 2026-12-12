@@ -42,7 +42,7 @@ export const AgentNotFound = memo<AgentNotFoundProps>(({ showAgentList }) => {
       title={t('agentNotFound.title')}
       extra={
         showAgentList ? (
-          <Button type={'primary'} onClick={() => navigate('/agents')}>
+          <Button variant={'primary'} onClick={() => navigate('/agents')}>
             {t('agentNotFound.viewAgents')}
           </Button>
         ) : (

@@ -106,6 +106,7 @@ export const parkAsyncShell = async (
   }
 
   const startedAt = new Date().toISOString();
+  const backgroundTask = (result.state as { backgroundTask?: unknown }).backgroundTask;
   const pluginState = {
     asyncShell: {
       // Everything the completion needs to size-limit the result the way this
@@ -121,6 +122,7 @@ export const parkAsyncShell = async (
       startedAt,
       timeoutMs: ASYNC_SHELL_TIMEOUT_MS,
     },
+    ...(backgroundTask ? { backgroundTask } : {}),
     status: 'pending',
   };
 

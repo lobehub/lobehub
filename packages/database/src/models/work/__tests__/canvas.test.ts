@@ -352,7 +352,7 @@ describe('WorkModel · canvas', () => {
   describe('version lookups for artboard sources', () => {
     it('finds the version row of a canvas and maps version rows back to their canvas', async () => {
       const owner = new WorkModel(serverDB, userId);
-      await owner.registerCanvas(params());
+      const work = await owner.registerCanvas(params());
       await owner.registerCanvas(params({ toolCallId: 'call-canvas-2', toolName: 'updateCanvas' }));
 
       const first = await owner.findCanvasVersionId('cvs_cost', 1);
@@ -365,6 +365,16 @@ describe('WorkModel · canvas', () => {
         [first!]: { canvasId: 'cvs_cost', version: 1 },
         [second!]: { canvasId: 'cvs_cost', version: 2 },
       });
+
+      // A version whose canvas Work lost its resourceId is not mapped.
+      await serverDB.update(works).set({ resourceId: null }).where(eq(works.id, work.id));
+      expect(await owner.findCanvasSourcesByVersionIds([first!, second!])).toEqual({});
+    });
+
+    it('resolves an empty id list without querying', async () => {
+      const owner = new WorkModel(serverDB, userId);
+
+      expect(await owner.findCanvasSourcesByVersionIds([])).toEqual({});
     });
 
     it('hides a canvas in the trash and a canvas of another user', async () => {

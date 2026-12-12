@@ -65,11 +65,11 @@ export const FocusCheckHeading = memo<FocusCheckHeadingProps>(
           gap={5}
           style={{ color: REVIEW_COLOR[states.review], fontSize: 12 }}
         >
-          <Icon icon={REVIEW_ICON[states.review]} size={14} />
+          <Icon icon={REVIEW_ICON[states.review]} />
           {t(`acceptance.focus.state.${states.review}`)}
           <Text style={{ color: cssVar.colorTextQuaternary }}>·</Text>
           <Flexbox horizontal align={'center'} gap={5} style={{ color: VERDICT_COLOR[verdict] }}>
-            <Icon icon={VERDICT_ICON[verdict]} size={14} />
+            <Icon icon={VERDICT_ICON[verdict]} />
             {t('acceptance.focus.judgeLabel')} · {t(`report.verdict.${verdict}`)}
           </Flexbox>
         </Flexbox>

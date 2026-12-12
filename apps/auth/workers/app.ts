@@ -1,11 +1,7 @@
 import { resolveRequestLocale } from '@/locales/requestLocale';
 
-import {
-  documentPathFor,
-  resolveDocumentLocale,
-  SPA_FALLBACK_DOCUMENT,
-} from '../app/lib/prerender';
-import { injectServerConfig, withDocumentLocale } from './document';
+import { documentPathFor, resolveDocumentLocale } from '../app/lib/prerender';
+import { injectServerConfig } from './document';
 
 interface Env {
   ASSETS: { fetch: (request: Request) => Promise<Response> };
@@ -69,9 +65,7 @@ const serveDocument = async (request: Request, env: Env, pathname: string) => {
 
   if (!document.ok) return document;
 
-  let html = injectServerConfig(await document.text(), serverConfig);
-
-  if (documentPath === SPA_FALLBACK_DOCUMENT) html = withDocumentLocale(html, locale);
+  const html = injectServerConfig(await document.text(), serverConfig);
 
   return new Response(html, {
     headers: {

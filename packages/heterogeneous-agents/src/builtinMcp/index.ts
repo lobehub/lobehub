@@ -11,3 +11,14 @@ export {
   type McpToolResult,
   type StartedServer,
 } from './LobeBuiltinMcpServer';
+export {
+  buildLobeHubMcpTools,
+  formatSearchResult,
+  LOBEHUB_EXEC_TOOL_NAME,
+  LOBEHUB_SEARCH_TOOL_NAME,
+  type LobeHubToolCategory,
+  type LobeHubToolEntry,
+  type LobeHubToolExecResult,
+  type LobeHubToolPort,
+  type LobeHubToolSearchResult,
+} from './lobehubTools';

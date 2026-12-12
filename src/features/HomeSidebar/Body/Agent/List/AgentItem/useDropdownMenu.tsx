@@ -43,7 +43,7 @@ import { getDeleteErrorMessageKey } from '@/utils/forbiddenError';
 import { useSidebarItemVisibility } from '../../useSidebarItemVisibility';
 import { useSidebarPinMenuItems } from '../../useSidebarPinMenuItems';
 
-interface UseAgentDropdownMenuParams {
+export interface UseAgentDropdownMenuParams {
   group: string | undefined;
   id: string;
   /** Labels currently applied to the agent (from the sidebar list payload). */
@@ -342,7 +342,7 @@ export const useAgentDropdownMenu = ({
                             width: 14,
                           }}
                         >
-                          {assignedLabelIds.has(label.id) ? <Icon icon={Check} size={14} /> : null}
+                          {assignedLabelIds.has(label.id) ? <Icon icon={Check} /> : null}
                         </span>
                         <span
                           style={{

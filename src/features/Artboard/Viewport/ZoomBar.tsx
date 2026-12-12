@@ -83,7 +83,7 @@ const ZoomBar = ({ k, onFit, onZoom }: ZoomBarProps) => {
       <DropdownMenu items={items} placement={'topLeft'}>
         <div {...stylex.props(floatStyles.trigger)}>
           <span {...stylex.props(styles.value)}>{formatZoom(k)}</span>
-          <Icon color={cssVar.colorTextTertiary} icon={ChevronDownIcon} size={14} />
+          <Icon color={cssVar.colorTextTertiary} icon={ChevronDownIcon} />
         </div>
       </DropdownMenu>
     </div>

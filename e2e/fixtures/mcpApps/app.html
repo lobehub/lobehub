@@ -117,6 +117,13 @@
         <button data-testid="ack-teardown" type="button" disabled>Acknowledge teardown</button>
       </section>
 
+      <section id="elicitation-panel" hidden>
+        <h2>View-originated elicitation</h2>
+        <p>Call the app-only tool. It asks in the conversation before it answers.</p>
+        <button data-testid="call-eliciting-tool" type="button">Ask before continuing</button>
+        <pre id="elicitation-result" data-testid="elicitation-result">Not called.</pre>
+      </section>
+
       <section aria-labelledby="status-heading">
         <h2 id="status-heading">Bridge status</h2>
         <p id="status" role="status" aria-live="polite">Waiting for ui/initialize…</p>
@@ -154,6 +161,7 @@
         document.querySelector('#fixture-title').textContent = fixture.label;
         document.querySelector('#resource-uri').textContent = fixture.resourceUri;
         document.querySelector('#legacy-csp').hidden = !fixture.legacyCsp;
+        document.querySelector('#elicitation-panel').hidden = !fixture.elicitationPanel;
 
         const log = (message) => {
           const item = document.createElement('li');
@@ -309,6 +317,24 @@
         document.querySelector('[data-testid="delayed-teardown"]').addEventListener('click', () => {
           statusNode.textContent = 'Teardown will be requested in 3 seconds…';
           setTimeout(() => sendNotification('ui/notifications/request-teardown'), 3000);
+        });
+        document.querySelector('[data-testid="call-eliciting-tool"]').addEventListener('click', async () => {
+          const resultNode = document.querySelector('#elicitation-result');
+          resultNode.textContent = 'Waiting for the conversation answer…';
+          statusNode.textContent = 'Waiting for the conversation answer…';
+          try {
+            const result = await sendRequest('tools/call', {
+              name: 'fixture_eliciting_app_action',
+              arguments: {},
+            });
+            resultNode.textContent = JSON.stringify(result, null, 2);
+            statusNode.textContent = 'Eliciting app action returned.';
+            log(`Eliciting app action returned: ${JSON.stringify(result)}`);
+          } catch (error) {
+            resultNode.textContent = `Call failed: ${error.message}`;
+            statusNode.textContent = `Eliciting app action failed: ${error.message}`;
+            log(`Eliciting app action failed: ${error.message}`);
+          }
         });
         document.querySelector('[data-testid="ack-teardown"]').addEventListener('click', () => {
           if (pendingTeardownId === undefined) return;

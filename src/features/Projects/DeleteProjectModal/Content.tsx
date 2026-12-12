@@ -86,10 +86,9 @@ const Content = memo<ContentProps>(({ project, onConfirm }) => {
           {t('cancel', { ns: 'common' })}
         </Button>
         <Button
-          danger
           disabled={!canContinue}
           loading={loading}
-          type="primary"
+          variant="destructive"
           onClick={() => void submit()}
         >
           {t('delete.confirm.continue')}

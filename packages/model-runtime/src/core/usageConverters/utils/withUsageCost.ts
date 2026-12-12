@@ -54,5 +54,11 @@ export const withUsageCost = (
     }
   }
 
-  return { ...usage, cost: pricingResult.totalCost };
+  return {
+    ...usage,
+    cost: pricingResult.totalCost,
+    ...(pricingResult.issues.length > 0 || usage.costIncomplete !== undefined
+      ? { costIncomplete: pricingResult.issues.length > 0 }
+      : {}),
+  };
 };

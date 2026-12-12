@@ -73,7 +73,7 @@ const ContentBlocksScroll = memo<ContentBlocksScrollProps>((props) => {
   }, [assistantIdFromProps, blocksFromProps, messagesList]);
 
   const list = (
-    <Flexbox gap={variant === 'workflow' ? (compact ? 2 : 8) : undefined}>
+    <Flexbox gap={variant === 'workflow' ? (compact ? 0 : 8) : undefined}>
       {leading}
       {blocks.map((block) => (
         <ContentBlock

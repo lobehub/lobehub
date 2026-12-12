@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { CodexRenderDisplayControls } from './codex/displayControls';
-import { getBuiltinRenderDisplayControl } from './displayControls';
+import {
+  getBuiltinRenderDisplayControl,
+  showsBuiltinStreamingWhilePending,
+} from './displayControls';
 
 vi.mock('@lobechat/builtin-tool-claude-code/client', () => ({
   ClaudeCodeIdentifier: 'claude-code',
@@ -86,5 +89,27 @@ describe('getBuiltinRenderDisplayControl', () => {
   it('returns undefined without an identifier or apiName', () => {
     expect(getBuiltinRenderDisplayControl(undefined, 'Read')).toBeUndefined();
     expect(getBuiltinRenderDisplayControl('claude-code', undefined)).toBeUndefined();
+  });
+});
+
+describe('showsBuiltinStreamingWhilePending', () => {
+  const planArgs = JSON.stringify({ claudeCodePermission: { kind: 'exitPlan', plan: '# Plan' } });
+
+  it('keeps a Claude Code plan approval in the conversation while the bar asks', () => {
+    expect(showsBuiltinStreamingWhilePending('claude-code', 'askUserQuestion', planArgs)).toBe(
+      true,
+    );
+    expect(showsBuiltinStreamingWhilePending('qoder', 'askUserQuestion', planArgs)).toBe(true);
+  });
+
+  it('leaves every other pending intervention to the bar alone', () => {
+    const questionArgs = JSON.stringify({ questions: [{ question: 'Which?' }] });
+    expect(showsBuiltinStreamingWhilePending('claude-code', 'askUserQuestion', questionArgs)).toBe(
+      false,
+    );
+    expect(showsBuiltinStreamingWhilePending('lobe-agent', 'askUserQuestion', planArgs)).toBe(
+      false,
+    );
+    expect(showsBuiltinStreamingWhilePending('claude-code', 'askUserQuestion')).toBe(false);
   });
 });

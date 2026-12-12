@@ -1,5 +1,5 @@
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -127,6 +127,43 @@ export const createAgentNotifyRouter = (
         messageId,
       } = input;
 
+      // An external agent run's own token (`agent:notify`) speaks for that run only: its topic,
+      // its agent, as the assistant, and never starts another turn. Everything below then
+      // treats the call as that operation's callback.
+      const operationScope = ctx.heteroOperationScope;
+      let scopedOperation: { agentId: string | null; createdAt: Date } | undefined;
+      if (operationScope) {
+        if (role !== 'assistant' || shouldContinue) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: "An agent run's token only posts that run's own reply",
+          });
+        }
+        if (input.operationId && input.operationId !== operationScope) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'This token belongs to another operation',
+          });
+        }
+        const operation = await new AgentOperationModel(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        ).findById(operationScope);
+        if (
+          !operation ||
+          operation.topicId !== topicId ||
+          (inputAgentId && inputAgentId !== operation.agentId)
+        ) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: "This token only posts into its own run's topic, as its agent",
+          });
+        }
+        input.operationId = operationScope;
+        scopedOperation = operation;
+      }
+
       // An error is itself a terminal signal — finalize the run even if the
       // remote agent didn't also set `done`.
       const isTerminal = done || !!terminalError || cancelled;
@@ -173,7 +210,7 @@ export const createAgentNotifyRouter = (
       // ambiguous and must use an operation-scoped client.
       if (role === 'assistant' && !input.operationId && marker?.childOperations?.length) {
         const remoteCandidates = [marker, ...(marker.childOperations ?? [])].filter((operation) =>
-          isRemoteHeterogeneousType(operation.heteroType),
+          isExternalAgentType(operation.heteroType),
         );
         if (remoteCandidates.length === 1) {
           [activeOperation] = remoteCandidates;
@@ -409,6 +446,21 @@ export const createAgentNotifyRouter = (
               throw new TRPCError({
                 code: 'FORBIDDEN',
                 message: 'Message does not belong to this topic',
+              });
+            }
+            // A run's own token rewrites only the reply that run is writing: its placeholder,
+            // or an assistant message its agent created since the run started — never a user's
+            // or another participant's message in the same topic.
+            if (
+              scopedOperation &&
+              resolvedMessageId !== placeholderMessageId &&
+              (existingMsg.role !== 'assistant' ||
+                existingMsg.agentId !== scopedOperation.agentId ||
+                new Date(existingMsg.createdAt) < new Date(scopedOperation.createdAt))
+            ) {
+              throw new TRPCError({
+                code: 'FORBIDDEN',
+                message: "This token only edits its own run's reply",
               });
             }
 

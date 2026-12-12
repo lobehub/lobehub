@@ -1,8 +1,8 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 
+import { reportWebhookRunToChannel } from '@/business/server/channel/runDelivery';
 import { getServerDB } from '@/database/core/db-adaptor';
-import { reportWebhookRunToChannel } from '@/server/services/inboundWebhook/channelDelivery';
 
 const payloadSchema = z.object({
   operationId: z.string().min(1),

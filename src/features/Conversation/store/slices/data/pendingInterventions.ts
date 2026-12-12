@@ -1,11 +1,14 @@
 import {
   type ChatToolPayloadWithResult,
   classifyToolInterventionPresentation,
+  isAbandonedRunError,
   isHeterogeneousInterventionExpired,
   readHeterogeneousInterventionDeadline,
   type ToolIntervention,
   type UIChatMessage,
 } from '@lobechat/types';
+
+import type { PendingMcpElicitation } from '@/services/mcpElicitation';
 
 export interface PendingIntervention {
   apiName: string;
@@ -29,6 +32,7 @@ export interface PendingIntervention {
   deadline?: number;
   identifier: string;
   intervention: ToolIntervention & { status: 'pending' };
+  mcpElicitation?: PendingMcpElicitation;
   operationId?: string;
   requestArgs: string;
   toolCallId: string;
@@ -48,6 +52,7 @@ export const isSamePendingInterventionList = (
   a.every(
     (item, i) =>
       item.toolCallId === b[i].toolCallId &&
+      item.batchId === b[i].batchId &&
       item.requestArgs === b[i].requestArgs &&
       item.deadline === b[i].deadline,
   );
@@ -56,18 +61,24 @@ export const getPendingInterventions = (
   displayMessages: UIChatMessage[],
 ): PendingIntervention[] => {
   const pending: PendingIntervention[] = [];
+  // Turns the platform abandoned: a card they left pending has no run to answer.
+  const abandonedTurnIds = new Set(
+    displayMessages.filter((msg) => isAbandonedRunError(msg.error)).map((msg) => msg.id),
+  );
 
   for (const msg of displayMessages) {
     // Standalone tool messages with pluginIntervention pending
     if (
       msg.role === 'tool' &&
       msg.pluginIntervention?.status === 'pending' &&
+      !msg.pluginState?.mcpElicitation &&
       msg.plugin &&
       !msg.id.startsWith('tmp_') &&
       // Past the producer's own deadline nobody is waiting for this answer.
       // Keeping it in the pending list would put an unanswerable card in front
       // of the user on every surface that reads this list.
-      !isHeterogeneousInterventionExpired(msg.pluginState)
+      !isHeterogeneousInterventionExpired(msg.pluginState) &&
+      !(msg.parentId && abandonedTurnIds.has(msg.parentId))
     ) {
       pending.push({
         apiName: msg.plugin.apiName,
@@ -140,7 +151,7 @@ export const getInterventionBatch = (
  * payloads and must be resolved card by card.
  */
 export const canApproveInterventionBatch = (batch: PendingIntervention[]): boolean => {
-  if (batch.length <= 1) return false;
+  if (batch.length <= 1 || batch.some((item) => item.mcpElicitation)) return false;
 
   const hasDurableMember = batch.some(({ batchId, operationId }) => batchId || operationId);
   if (
@@ -170,6 +181,7 @@ const collectPendingTools = (
   for (const tool of tools) {
     if (
       tool.intervention?.status === 'pending' &&
+      !tool.result?.state?.mcpElicitation &&
       tool.result_msg_id &&
       !tool.result_msg_id.startsWith('tmp_') &&
       // Same rule as the standalone tool row; the folded entry mirrors the
@@ -191,3 +203,12 @@ const collectPendingTools = (
     }
   }
 };
+
+/** Merge projections by their durable message, never by a reusable provider call id. */
+export function mergePendingInterventions(
+  selected: PendingIntervention[],
+  mcp: PendingIntervention[],
+) {
+  const messages = new Set(mcp.map((item) => item.toolMessageId));
+  return [...selected.filter((item) => !messages.has(item.toolMessageId)), ...mcp];
+}

@@ -13,9 +13,9 @@ const NewThreadHeader = () => {
   const [newThreadMode] = useChatStore((s) => [portalThreadSelectors.newThreadMode(s)]);
 
   return (
-    <Flexbox horizontal align={'center'} gap={8} style={{ marginInlineStart: 4 }}>
-      <Icon icon={GitBranch} size={18} />
-      <Text ellipsis className={oneLineEllipsis} style={{ fontSize: 14 }}>
+    <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14, marginInlineStart: 4 }}>
+      <Icon icon={GitBranch} />
+      <Text ellipsis className={oneLineEllipsis}>
         {t('newPortalThread.title')}
       </Text>
       <Flexbox horizontal align={'center'} gap={8}>

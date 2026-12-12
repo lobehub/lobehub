@@ -1,6 +1,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  CHANNELS_HIDDEN_BY_DEFAULT,
+  GENERATION_IN_MORE_BY_DEFAULT,
+} from '@/store/global/selectors/systemStatus';
+
 import Body from './index';
 
 interface MockGlobalState {
@@ -36,12 +41,17 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
       ...(await importOriginal<object>()),
       Flexbox: ({
         children,
+        gap,
         paddingInline,
       }: {
         children: React.ReactNode;
+        gap?: number;
         paddingInline?: number;
       }) => (
-        <div data-testid={paddingInline === undefined ? 'sidebar-sections' : 'sidebar-body'}>
+        <div
+          data-gap={gap}
+          data-testid={paddingInline === undefined ? 'sidebar-sections' : 'sidebar-body'}
+        >
           {children}
         </div>
       ),
@@ -52,12 +62,18 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
         children,
         value,
         onValueChange,
+        style,
       }: {
         children: React.ReactNode;
         onValueChange?: (keys: string[]) => void;
+        style?: React.CSSProperties;
         value?: string[];
       }) => (
-        <div data-expanded-keys={JSON.stringify(value)} data-testid="sidebar-accordion">
+        <div
+          data-expanded-keys={JSON.stringify(value)}
+          data-gap={style?.gap}
+          data-testid="sidebar-accordion"
+        >
           <button aria-label="collapse recents" onClick={() => onValueChange?.(['agent'])} />
           {children}
         </div>
@@ -101,16 +117,23 @@ vi.mock('@/features/Home/Recents', () => ({
   default: ({ itemKey }: { itemKey: string }) => <div data-testid={`sidebar-item-${itemKey}`} />,
 }));
 
-vi.mock('@/features/Channels/ChannelList', () => ({
+vi.mock('@/business/client/channel/ChannelList', () => ({
   default: () => <div data-testid="sidebar-channels" />,
 }));
 
-vi.mock('@/features/Channels/useChannelsEnabled', () => ({
+vi.mock('@/hooks/useChannelsEnabled', () => ({
   useChannelsEnabled: () => true,
 }));
 
 vi.mock('./Agent', () => ({
   default: ({ itemKey }: { itemKey: string }) => <div data-testid={`sidebar-item-${itemKey}`} />,
+}));
+
+vi.mock('./MoreNavItem', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  default: ({ items }: { items: MockNavItem[] }) => (
+    <div data-testid="sidebar-more">{items.map((item) => item.title).join(',')}</div>
+  ),
 }));
 
 vi.mock('./CustomizeSidebarModal', () => ({
@@ -130,7 +153,8 @@ beforeEach(() => {
   };
   mocks.globalState = {
     status: {
-      hiddenSidebarSections: [],
+      // Channels and Generation shown: the user turned them back on after the defaults moved them.
+      hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT, GENERATION_IN_MORE_BY_DEFAULT],
       sidebarExpandedKeys: ['recents', 'agent'],
       sidebarItems: ['recents', 'agent'],
     },
@@ -187,13 +211,14 @@ describe('Home sidebar body', () => {
 
     const children = Array.from(screen.getByTestId('sidebar-body').children);
     // A saved `__spacer__` no longer pushes the links after it to the bottom.
-    expect(children).toHaveLength(5);
+    expect(children).toHaveLength(6);
     expect(children[0]).toHaveTextContent('Pages');
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-agent'));
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-channels'));
     expect(children[2]).toHaveTextContent('Image');
     expect(children[3]).toHaveTextContent('Tasks');
     expect(children[4]).toHaveTextContent('Resource');
+    expect(children[5]).toHaveAttribute('data-testid', 'sidebar-more');
   });
 
   it('keeps a top item dragged below the sections in its new position', () => {
@@ -212,6 +237,45 @@ describe('Home sidebar body', () => {
     expect(children[0]).toContainElement(screen.getByTestId('sidebar-channels'));
     expect(children[1]).toHaveTextContent('Image');
     expect(children[2]).toHaveTextContent('Tasks');
+    expect(children[3]).toHaveAttribute('data-testid', 'sidebar-more');
+  });
+
+  it('moves hidden nav links into More, placed after the last nav link', () => {
+    mocks.navLayout = {
+      bottomMenuItems: [
+        { key: 'image', title: 'Generation', url: '/image' },
+        { key: 'community', title: 'Marketplace', url: '/community' },
+      ],
+      topNavItems: [{ key: 'tasks', title: 'Tasks', url: '/tasks' }],
+    };
+    mocks.globalState.status.sidebarItems = ['tasks', 'image', 'community', 'recents', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = [
+      CHANNELS_HIDDEN_BY_DEFAULT,
+      'image',
+      GENERATION_IN_MORE_BY_DEFAULT,
+    ];
+
+    render(<Body />);
+
+    const children = Array.from(screen.getByTestId('sidebar-body').children);
+
+    expect(children[0]).toHaveTextContent('Tasks');
+    expect(children[1]).toHaveTextContent('Marketplace');
+    expect(children[2]).toHaveAttribute('data-testid', 'sidebar-more');
+    expect(children[2]).toHaveTextContent('Generation');
+    expect(children[3]).toContainElement(screen.getByTestId('sidebar-item-agent'));
+    expect(screen.queryByText('Generation', { selector: '[data-active]' })).toBeNull();
+  });
+
+  it('moves Generation into More for a layout saved before the move', () => {
+    mocks.navLayout.bottomMenuItems = [{ key: 'image', title: 'Generation', url: '/image' }];
+    mocks.globalState.status.sidebarItems = ['image', 'recents', 'agent'];
+    mocks.globalState.status.hiddenSidebarSections = [CHANNELS_HIDDEN_BY_DEFAULT];
+
+    render(<Body />);
+
+    expect(screen.getByTestId('sidebar-more')).toHaveTextContent('Generation');
+    expect(screen.queryByText('Generation', { selector: '[data-active]' })).toBeNull();
   });
 
   it('keeps Channels between adjacent sections in the same spacing group with its own accordion', () => {
@@ -226,6 +290,18 @@ describe('Home sidebar body', () => {
     expect(children[2]).toContainElement(screen.getByTestId('sidebar-item-recents'));
   });
 
+  it('leaves collapsed section headers unspaced, like nav rows', () => {
+    mocks.globalState.status.sidebarExpandedKeys = [];
+    mocks.globalState.status.sidebarItems = ['recents', 'agent', 'channels'];
+
+    render(<Body />);
+
+    // Each expanded section spaces itself (`sectionItemClassName`); a group gap would
+    // also push apart collapsed headers.
+    expect(screen.getByTestId('sidebar-sections')).not.toHaveAttribute('data-gap');
+    expect(screen.getByTestId('sidebar-accordion')).not.toHaveAttribute('data-gap');
+  });
+
   it('places Channels where the saved order puts them', () => {
     mocks.globalState.status.sidebarItems = ['channels', 'recents', 'agent', 'favorites'];
 
@@ -236,6 +312,16 @@ describe('Home sidebar body', () => {
     expect(children[0]).toHaveAttribute('data-testid', 'sidebar-channels');
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-recents'));
     expect(children[1]).toContainElement(screen.getByTestId('sidebar-item-agent'));
+  });
+
+  it('leaves Channels out by default', () => {
+    mocks.globalState.status.sidebarItems = ['recents', 'agent', 'channels'];
+    mocks.globalState.status.hiddenSidebarSections = [];
+
+    render(<Body />);
+
+    expect(screen.queryByTestId('sidebar-channels')).toBeNull();
+    expect(screen.getByTestId('sidebar-item-agent')).toBeInTheDocument();
   });
 
   it('leaves Channels out once they are hidden', () => {

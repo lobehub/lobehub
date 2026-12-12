@@ -12,6 +12,8 @@ import {
   siteReviewFromResource,
 } from '@lobechat/const';
 
+import { APP_SIGN_IN_PATH, hasAppSignIn } from './appSignIn';
+
 export const isAcceptanceReviewClient = (clientId: string | undefined) =>
   clientId === ACCEPTANCE_CLIENT_ID;
 
@@ -42,10 +44,12 @@ export const extensionCorsDecision = (clientId: string | undefined, origin: stri
 // that was accepted for the acceptance:extension scope only.
 export const EXTENSION_SIGN_IN_PATH = '/oidc/extension-sign-in';
 
-export const interactionPathFor = (clientId: string | undefined, prompt: string, uid: string) =>
-  isAcceptanceExtensionClient(clientId) && prompt === 'login'
-    ? `${EXTENSION_SIGN_IN_PATH}/${uid}`
-    : `/oauth/consent/${uid}`;
+export const interactionPathFor = (clientId: string | undefined, prompt: string, uid: string) => {
+  if (isAcceptanceExtensionClient(clientId) && prompt === 'login')
+    return `${EXTENSION_SIGN_IN_PATH}/${uid}`;
+  if (hasAppSignIn(clientId)) return `${APP_SIGN_IN_PATH}/${uid}`;
+  return `/oauth/consent/${uid}`;
+};
 
 export const extensionGrantScopes = (clientId: string | undefined) =>
   isAcceptanceExtensionClient(clientId)
@@ -70,10 +74,19 @@ export const issuesRefreshToken = (
 export const expiresWithSession = (source: { clientId?: string; scopes: Set<string> }) =>
   !source.scopes.has('offline_access') && !isAcceptanceExtensionClient(source.clientId);
 
-// Without this the provider reuses whatever account its own session cookie holds, which can be a
-// different person than the one signed in to the web app.
+/**
+ * Whether this authorization must pass the login interaction even though the provider already has
+ * a session. Without it the provider reuses whatever account its own session cookie holds, which
+ * can be a different person than the one signed in to the web app.
+ *
+ * An app with sign-in pages of its own needs it too: its interaction route finishes a sign-in made
+ * for this authorization on the server and shows everyone else the confirmation page with the
+ * signed-in account and "Use another account". A remembered provider session plus a reused grant
+ * would skip that interaction entirely, so signing in to the app a second time (say, after
+ * signing out of it) would land in the last account without asking.
+ */
 export const needsWebSessionLogin = (clientId: string | undefined, loggedIn: boolean) =>
-  isAcceptanceExtensionClient(clientId) && !loggedIn;
+  (isAcceptanceExtensionClient(clientId) || hasAppSignIn(clientId)) && !loggedIn;
 
 export const defaultResourceFor = (clientId: string | undefined, fallback: string) =>
   isAcceptanceExtensionClient(clientId) ? ACCEPTANCE_EXTENSION_RESOURCE : fallback;

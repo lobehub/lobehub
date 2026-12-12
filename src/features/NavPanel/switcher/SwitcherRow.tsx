@@ -3,6 +3,7 @@ import { CheckIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 import { useNavItemMetrics } from '../density';
@@ -85,7 +86,7 @@ const SwitcherRow = memo<SwitcherRowProps>(({ active, item, kind, onSelect, priv
           {privateLabel}
         </Text>
       )}
-      {active && <Icon color={cssVar.colorText} icon={CheckIcon} size={14} />}
+      {active && <Icon color={cssVar.colorText} icon={CheckIcon} size={ICON_SIZE.sm} />}
     </Block>
   );
 });

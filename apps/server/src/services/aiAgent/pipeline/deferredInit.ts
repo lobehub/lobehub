@@ -177,6 +177,7 @@ export const runDeferredOperationInit = async (
     {
       autoSkillIds: ctx.autoSkillIds,
       chatConfig: ctx.agentConfig.chatConfig,
+      createdAt: ctx.agentConfig.createdAt,
       disabledPluginIds: ctx.disabledPluginIds,
       plugins: ctx.agentConfig.plugins,
     },

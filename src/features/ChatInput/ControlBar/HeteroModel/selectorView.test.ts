@@ -461,3 +461,67 @@ describe('what a pick persists', () => {
     });
   });
 });
+
+describe('selector for a member of a shared Workspace Agent', () => {
+  it('drops the Agent-level mode, leaving nothing to show for Amp', () => {
+    expect(resolveSelectorShape({ type: 'amp' }, true, { member: true }).kind).toBe('none');
+  });
+
+  it('wraps a locked catalog model in the menu instead of opening the picker', () => {
+    const shape = resolveSelectorShape({ type: 'cursor' }, true, { modelLocked: true });
+
+    expect(shape.kind).toBe('menu');
+  });
+
+  it('shows a locked model as one disabled entry carrying the reason', () => {
+    const view = buildSelectorView({
+      capability: selectorCapabilityOf('codex'),
+      modelLocked: 'fixed by the agent',
+      provider: { model: 'gpt-5.6', type: 'codex' },
+      t,
+    });
+    const model = view.dimensions.find((dimension) => dimension.key === 'model');
+
+    expect(view.isCatalogModel).toBe(false);
+    expect(model?.options).toEqual([
+      { desc: 'fixed by the agent', disabled: true, label: expect.any(String), value: 'gpt-5.6' },
+    ]);
+    // Effort stays the member's to pick.
+    expect(view.dimensions.some((dimension) => dimension.key === 'reasoning')).toBe(true);
+  });
+});
+
+describe('selector under API auth', () => {
+  const apiCodex: HeterogeneousProviderConfig = {
+    apiConfig: { model: 'gpt-5.6-sol', providerId: 'openai' },
+    authMode: 'api',
+    type: 'codex',
+  };
+
+  it('leaves the bound model out of the menu for a member', () => {
+    const shape = resolveSelectorShape(apiCodex, true, { member: true });
+
+    expect(shape.kind).toBe('menu');
+    expect(shape.kind === 'menu' && shape.capability.model).toBeUndefined();
+  });
+
+  it('shows nothing for a model-only runtime', () => {
+    expect(resolveSelectorShape({ authMode: 'api', type: 'cursor' }, true).kind).toBe('none');
+  });
+
+  it('offers the reasoning levels of the bound API model', () => {
+    const { model: _model, ...withoutModel } = selectorCapabilityOf('codex');
+    const view = buildSelectorView({
+      capability: withoutModel,
+      provider: {
+        apiConfig: { model: 'gpt-5.6-sol', providerId: 'openai' },
+        authMode: 'api',
+        type: 'codex',
+      },
+      t,
+    });
+    const reasoning = view.dimensions.find((dimension) => dimension.key === 'reasoning');
+
+    expect(reasoning?.options.map((option) => option.value)).toContain('ultra');
+  });
+});

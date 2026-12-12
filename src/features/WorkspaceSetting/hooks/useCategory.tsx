@@ -1,18 +1,20 @@
 import { isDesktop } from '@lobechat/const';
 import { Avatar } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   AppWindowIcon,
   BellIcon,
   Brain,
   BrainCircuit,
   Building2,
+  Cable,
   ChartColumnBigIcon,
   ChartPieIcon,
+  CodeXmlIcon,
   Coins,
   ContainerIcon,
   CreditCard,
   Database,
-  EllipsisIcon,
   EthernetPort,
   FlaskConical,
   GaugeIcon,
@@ -27,6 +29,7 @@ import {
   PaletteIcon,
   ScrollText,
   Sparkles,
+  Stethoscope,
   TagIcon,
   TerminalSquare,
   Trash2,
@@ -38,6 +41,12 @@ import {
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
+import {
+  MARKETPLACE_INSTALLED_MCP_PATH,
+  MARKETPLACE_INSTALLED_SKILLS_PATH,
+} from '@/features/Marketplace/paths';
 import { type SettingsScope } from '@/features/SettingsSwitch/settingsScope';
 import { usePermission } from '@/hooks/usePermission';
 import { useElectronStore } from '@/store/electron';
@@ -77,7 +86,9 @@ export type PersonalOnlyAccountTab =
   | SettingsTabs.SystemTools;
 
 export interface WorkspaceSettingCategoryItem {
-  /** Set for a personal-only account tab: the personal page it opens. */
+  /** Marks a link that leaves settings (e.g. Plugins); renders an outbound cue. */
+  external?: boolean;
+  /** Set for a personal-only account tab or outbound shortcut: the full path it opens. */
   href?: string;
   icon: any;
   key: WorkspaceSettingsTabs | PersonalOnlyAccountTab;
@@ -95,8 +106,10 @@ export interface WorkspaceSettingCategoryGroup {
 export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] => {
   const { t } = useTranslation('setting');
   const { t: tAuth } = useTranslation('auth');
+  const { t: tDiscover } = useTranslation('discover');
   const { t: tLabs } = useTranslation('labs');
   const { t: tSubscription } = useTranslation('subscription');
+  const slug = useActiveWorkspaceSlug();
   const { allowed: canManageWorkspace } = usePermission('manage_settings');
   const { allowed: canViewBilling } = usePermission('view_billing');
   // API keys act as the member who issued them, so the tab follows the same
@@ -108,6 +121,7 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
   const { hideDocs } = useServerConfigStore(featureFlagsSelectors);
   const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
+  const codingPlansTab = useCodingPlansTab();
   const [avatar, username] = useUserStore((s) => [
     userProfileSelectors.userAvatar(s),
     userProfileSelectors.nickName(s),
@@ -222,6 +236,13 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Plans,
               label: tSubscription('tab.plans'),
             },
+            // An optional business tab, sold alongside the subscription: listed
+            // only where its slot supplies a label.
+            codingPlansTab && {
+              icon: CodeXmlIcon,
+              key: WorkspaceSettingsTabs.CodingPlans,
+              label: codingPlansTab.label,
+            },
             {
               icon: ChartPieIcon,
               key: WorkspaceSettingsTabs.Usage,
@@ -268,6 +289,16 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.ServiceModel,
               label: t('tab.serviceModel'),
             },
+            // Shortcut into Plugins > Installed Skills for users used to finding it in Settings.
+            {
+              external: true,
+              href: slug
+                ? `/${slug}${MARKETPLACE_INSTALLED_SKILLS_PATH}`
+                : MARKETPLACE_INSTALLED_SKILLS_PATH,
+              icon: SkillsIcon,
+              key: WorkspaceSettingsTabs.Skill,
+              label: t('workspaceSetting.tab.skill'),
+            },
             // Label registry is readable by everyone; the page itself keeps
             // management actions behind the admin gate (disabled, not hidden).
             {
@@ -279,26 +310,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
           key: WorkspaceSettingsGroupKey.Agent,
           scope: 'space',
           title: t('workspaceSetting.group.agent'),
-        },
-        enableWebhook && {
-          items: [
-            // Every member sees the workspace's event subscriptions, so it is
-            // clear what fires the shared agents; managing one is per row.
-            {
-              icon: ZapIcon,
-              key: WorkspaceSettingsTabs.Automations,
-              label: t('tab.automations'),
-            },
-            // The workspace's agents' webhooks; made on each agent's page, managed here too.
-            {
-              icon: WebhookIcon,
-              key: WorkspaceSettingsTabs.Webhooks,
-              label: t('tab.webhooks'),
-            },
-          ] as WorkspaceSettingCategoryItem[],
-          key: WorkspaceSettingsGroupKey.Connection,
-          scope: 'space',
-          title: t('group.connection'),
         },
         // What the workspace's agents run on and spend: machines, coding-agent
         // subscriptions, code environments and the drive. Each item keeps its
@@ -329,6 +340,36 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
           key: WorkspaceSettingsGroupKey.Resource,
           scope: 'space',
           title: t('group.resource'),
+        },
+        {
+          items: [
+            // Shortcut into Plugins > Installed MCP servers for users used to finding it in Settings.
+            {
+              external: true,
+              href: slug
+                ? `/${slug}${MARKETPLACE_INSTALLED_MCP_PATH}`
+                : MARKETPLACE_INSTALLED_MCP_PATH,
+              icon: Cable,
+              key: WorkspaceSettingsTabs.Mcp,
+              label: tDiscover('tab.mcp'),
+            },
+            // Every member sees the workspace's event subscriptions, so it is
+            // clear what fires the shared agents; managing one is per row.
+            enableWebhook && {
+              icon: ZapIcon,
+              key: WorkspaceSettingsTabs.Automations,
+              label: t('tab.automations'),
+            },
+            // The workspace's agents' webhooks; made on each agent's page, managed here too.
+            enableWebhook && {
+              icon: WebhookIcon,
+              key: WorkspaceSettingsTabs.Webhooks,
+              label: t('tab.webhooks'),
+            },
+          ].filter(Boolean) as WorkspaceSettingCategoryItem[],
+          key: WorkspaceSettingsGroupKey.Connection,
+          scope: 'space',
+          title: t('group.connection'),
         },
         // The Admin group is available to Admin and Owner.
         canManageWorkspace && {
@@ -369,7 +410,7 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
           title: t('group.data'),
         },
         // App preferences of the account set — low-frequency, so the sidebar
-        // starts it collapsed. Advanced and Labs are user preferences; OAuth
+        // starts it collapsed. Diagnostics (desktop only) and Labs are user preferences; OAuth
         // apps keep their Labs gate.
         {
           items: [
@@ -385,10 +426,10 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: SettingsTabs.SystemTools,
               label: t('tab.systemTools'),
             },
-            {
-              icon: EllipsisIcon,
+            isDesktop && {
+              icon: Stethoscope,
               key: WorkspaceSettingsTabs.Advanced,
-              label: t('tab.advanced'),
+              label: t('tab.diagnostics'),
             },
             enableOAuthApps && {
               icon: AppWindowIcon,
@@ -414,8 +455,10 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
     [
       t,
       tAuth,
+      tDiscover,
       tLabs,
       tSubscription,
+      slug,
       enableOAuthApps,
       canManageWorkspace,
       canViewBilling,
@@ -423,6 +466,7 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
       hideDocs,
       enableWebhook,
       enableBusinessFeatures,
+      codingPlansTab,
       avatarUrl,
       username,
     ],

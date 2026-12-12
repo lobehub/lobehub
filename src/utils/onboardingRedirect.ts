@@ -1,3 +1,5 @@
+import { findAppSignInForAuthorization } from './oidcAppSignIn';
+
 const ONBOARDING_PATH = '/onboarding';
 const CALLBACK_STORAGE_KEY = 'onboarding-callback-url';
 
@@ -47,13 +49,16 @@ export const sanitizeRedirectPath = (url: string | null | undefined, fallback = 
 };
 
 /**
- * Build the first-hop URL for a freshly signed-up user. New users always land
- * on onboarding first; the original target (if any) is threaded through the
- * `callbackUrl` query param and restored when onboarding finishes.
+ * Build the first-hop URL for a freshly signed-up user. New users land on
+ * onboarding first; the original target (if any) is threaded through the
+ * `callbackUrl` query param and restored when onboarding finishes. Sign-ups
+ * coming from an app with its own sign-in pages skip onboarding and continue
+ * the authorization: such an app has its own first-run flow.
  */
 export const buildOnboardingRedirectUrl = (callbackUrl?: string | null): string => {
   const target = callbackUrl && toRelativePath(callbackUrl);
   if (!target || target === '/' || !isSafeRedirectPath(target)) return ONBOARDING_PATH;
+  if (findAppSignInForAuthorization(target)) return target;
   if (target.startsWith(ONBOARDING_PATH)) return target;
   return `${ONBOARDING_PATH}?callbackUrl=${encodeURIComponent(target)}`;
 };

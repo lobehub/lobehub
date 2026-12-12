@@ -5,6 +5,7 @@ import {
   canApproveInterventionBatch,
   getInterventionBatch,
   getPendingInterventions,
+  mergePendingInterventions,
 } from './pendingInterventions';
 
 const toolMessage = (
@@ -54,6 +55,34 @@ describe('getPendingInterventions', () => {
     // Without an owner, a bulk action cannot tell this call apart from one that
     // belongs to a different turn.
     expect(pending.assistantGroupId).toBe('assistant-1');
+  });
+
+  it('drops a standalone card whose turn the platform abandoned', () => {
+    const abandoned = {
+      error: {
+        message: 'Operation abandoned: inactivity_watchdog',
+        type: 'OperationInactivityTimeout',
+      },
+      id: 'assistant-1',
+      role: 'assistant',
+    } as any;
+
+    // Nobody is left to receive the answer, and a pending card hides the input.
+    expect(
+      getPendingInterventions([abandoned, toolMessage('msg-1', 'call-1', 'assistant-1')]),
+    ).toEqual([]);
+  });
+
+  it('keeps a standalone card whose turn failed for another reason', () => {
+    const failed = {
+      error: { type: 'ProviderBizError' },
+      id: 'assistant-1',
+      role: 'assistant',
+    } as any;
+
+    expect(
+      getPendingInterventions([failed, toolMessage('msg-1', 'call-1', 'assistant-1')]),
+    ).toHaveLength(1);
   });
 
   it('records the owning assistant for a folded assistantGroup', () => {
@@ -168,13 +197,6 @@ describe('canApproveInterventionBatch', () => {
       [
         pending('lobe-user-interaction', 'askUserQuestion', 1),
         pending('lobe-user-interaction', 'askUserQuestion', 2),
-      ],
-    ],
-    [
-      'marketplace',
-      [
-        pending('lobe-web-onboarding', 'showAgentMarketplace', 1),
-        pending('lobe-web-onboarding', 'showAgentMarketplace', 2),
       ],
     ],
     ['heterogeneous', [pending('claude-code', 'permission', 1), pending('qoder', 'plan', 2)]],
@@ -303,4 +325,16 @@ describe('canApproveInterventionBatch', () => {
       expect(getPendingInterventions([noDeadline])).toHaveLength(1);
     });
   });
+});
+
+it('keeps another assistant intervention when a provider reuses the MCP call id', () => {
+  const selected = getPendingInterventions([
+    toolMessage('old-row', 'call_1', 'assistant-one'),
+    toolMessage('mcp-row', 'call_1', 'assistant-two'),
+  ]);
+  const mcp = [{ ...selected[1], batchId: 'mcp-batch' }];
+  expect(mergePendingInterventions(selected, mcp).map((item) => item.toolMessageId)).toEqual([
+    'old-row',
+    'mcp-row',
+  ]);
 });
