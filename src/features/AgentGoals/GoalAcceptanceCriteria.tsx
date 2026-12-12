@@ -158,7 +158,7 @@ const GoalAcceptanceCriteria = memo<{ criteriaIds: string[]; goalId: string }>(
             <Button
               icon={<Icon icon={PlusIcon} />}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => openEdit()}
             >
               {t('goalAcceptance.add')}

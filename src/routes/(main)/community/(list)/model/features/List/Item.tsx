@@ -12,6 +12,7 @@ import urlJoin from 'url-join';
 import { ModelIcon, ProviderIcon } from '@/components/LobeIcons';
 import { ModelInfoTags } from '@/components/ModelSelect';
 import PublishedTime from '@/components/PublishedTime';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { densityTokens } from '@/styles/density.stylex';
@@ -84,7 +85,12 @@ const ModelItem = memo<DiscoverModelItem>(
               overflow: 'hidden',
             }}
           >
-            <ModelIcon model={identifier} size={40} style={{ flex: 'none' }} type={'avatar'} />
+            <ModelIcon
+              model={identifier}
+              size={ICON_DISPLAY_SIZE.md}
+              style={{ flex: 'none' }}
+              type={'avatar'}
+            />
             <Flexbox
               flex={1}
               gap={2}
@@ -144,7 +150,7 @@ const ModelItem = memo<DiscoverModelItem>(
             justify={'space-between'}
           >
             <Flexbox horizontal align={'center'} gap={4}>
-              <Icon icon={ClockIcon} size={14} />
+              <Icon icon={ClockIcon} />
               <PublishedTime
                 date={releasedAt || dayjs().toISOString()}
                 xstyle={styles.secondaryDesc}
@@ -161,14 +167,14 @@ const ModelItem = memo<DiscoverModelItem>(
                   }}
                 >
                   {providers.map((item) => (
-                    <ProviderIcon key={item} provider={item} size={24} />
+                    <ProviderIcon key={item} provider={item} size={ICON_SIZE.xxl} />
                   ))}
                 </Flexbox>
               }
             >
               <Flexbox horizontal align={'center'} gap={6}>
                 {providers.slice(0, 6).map((item) => (
-                  <ProviderIcon key={item} provider={item} size={14} type={'mono'} />
+                  <ProviderIcon key={item} provider={item} size={ICON_SIZE.sm} type={'mono'} />
                 ))}
                 {providers.length > 6 && <Tag size={'small'}>{providers.length}</Tag>}
               </Flexbox>

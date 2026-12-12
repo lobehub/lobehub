@@ -2,8 +2,11 @@ import { ArtboardIdentifier } from '@lobechat/builtin-tool-artboard';
 import { GoalIdentifier, hasUnfinishedGoalProposal } from '@lobechat/builtin-tool-goal';
 import { LobeAgentManifest } from '@lobechat/builtin-tool-lobe-agent';
 import { MessageToolIdentifier } from '@lobechat/builtin-tool-message';
+import { ProjectIdentifier } from '@lobechat/builtin-tool-project';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
 import type { AgentGroupConfig } from '@lobechat/context-engine';
+import type { CompressedToolSelection } from '@lobechat/types';
+import { isNonEmptyString } from '@lobechat/utils/object';
 import debug from 'debug';
 import type { ModelAbilities } from 'model-bank';
 
@@ -63,6 +66,7 @@ const extractEditorTurnToolIds = (
 export interface HistoryTurnSelectionMessage {
   agentId?: string | null;
   compressedMessages?: ReadonlyArray<HistoryTurnSelectionMessage> | null;
+  compressedToolSelections?: ReadonlyArray<CompressedToolSelection>;
   content?: unknown;
   editorData?: Record<string, any> | null;
   metadata?: {
@@ -77,8 +81,9 @@ export interface HistoryTurnSelectionMessage {
  * The tools the user selected or triggered via @-mentions anywhere in this
  * topic so far: earlier user turns' persisted `metadata.selectedToolIds`
  * (falling back to composer `editorData` action tags / agent mentions and
- * serialized `<mention id="agt_..." />` tags for legacy rows), plus this
- * turn's selection. Deduplicated, in first-selected order.
+ * serialized `<mention id="agt_..." />` tags for legacy rows), including
+ * persisted selections projected from omitted compression members, plus
+ * this turn's selection. Deduplicated, in first-selected order.
  *
  * Keeping turn-selected tools in the operation's initial invocation set on
  * follow-up turns preserves the system prompt and `<available_tools>` prefix
@@ -103,8 +108,18 @@ export const collectSelectedToolIds = (
 ): string[] => {
   const includeAgentMentions = !options?.isGroupConversation;
   const ids: string[] = [];
+  const resolvedAgentId = options?.resolvedAgentId;
+  const matchesAgent = (agentId: string | null | undefined) =>
+    !resolvedAgentId || !isNonEmptyString(agentId) || agentId === resolvedAgentId;
 
   const visitMessage = (message: HistoryTurnSelectionMessage) => {
+    if (message.role === 'compressedGroup') {
+      // The omitted members precede the hydrated slice.
+      for (const selection of message.compressedToolSelections ?? []) {
+        if (!matchesAgent(selection.agentId)) continue;
+        for (const id of selection.selectedToolIds) ids.push(id);
+      }
+    }
     if (Array.isArray(message.compressedMessages)) {
       for (const member of message.compressedMessages) {
         if (member && typeof member === 'object') visitMessage(member);
@@ -112,19 +127,12 @@ export const collectSelectedToolIds = (
     }
     if (message.role !== 'user') return;
     if (message.metadata?.botSender || message.metadata?.externalOrigin) return;
-    if (
-      options?.resolvedAgentId &&
-      typeof message.agentId === 'string' &&
-      message.agentId.length > 0 &&
-      message.agentId !== options.resolvedAgentId
-    ) {
-      return;
-    }
+    if (!matchesAgent(message.agentId)) return;
 
     const persisted = message.metadata?.selectedToolIds;
     if (Array.isArray(persisted)) {
       for (const id of persisted) {
-        if (typeof id === 'string' && id.length > 0) ids.push(id);
+        if (isNonEmptyString(id)) ids.push(id);
       }
     }
     if (message.editorData && typeof message.editorData === 'object') {
@@ -152,7 +160,7 @@ export const collectSelectedToolIds = (
   return [
     ...new Set([
       ...ids,
-      ...current.filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ...current.filter(isNonEmptyString),
       ...(includeAgentMentions && options?.hasMentionedAgents ? [AGENT_MANAGEMENT_IDENTIFIER] : []),
     ]),
   ];
@@ -166,8 +174,8 @@ export const collectSelectedToolIds = (
  * and the goal tool while the conversation's latest goal proposal has not
  * created a goal (rejected with feedback, pending, or failed), so the resumed
  * turn or a plain "try again" can revise and resubmit it without `/goal`.
- * The artboard tool belongs to project conversations only; this server-side
- * discovery is its only way in, since it has no client executor.
+ * The artboard and project tools belong to project conversations only; this
+ * server-side discovery is their only way in, since they have no client executor.
  */
 export const resolveTurnScopedPluginIds = async (params: {
   attachedFileTypes: string[];
@@ -219,7 +227,7 @@ export const resolveTurnScopedPluginIds = async (params: {
     ...(isBotConversation ? [MessageToolIdentifier] : []),
     ...(continuesGoalProposal ? [GoalIdentifier] : []),
     ...(isProjectCoordinator ? [TaskIdentifier] : []),
-    ...(isProjectConversation ? [ArtboardIdentifier] : []),
+    ...(isProjectConversation ? [ArtboardIdentifier, ProjectIdentifier] : []),
     ...(shouldEnableMultimodalUnderstanding ? [LobeAgentManifest.identifier] : []),
   ];
 };

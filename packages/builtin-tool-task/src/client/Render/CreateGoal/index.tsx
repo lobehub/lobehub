@@ -2,9 +2,7 @@
 
 import type { GoalStatus } from '@lobechat/const/goal';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import type { TFunction } from 'i18next';
 import {
   AlertTriangle,
@@ -164,13 +162,12 @@ const CreateGoalRender = memo<BuiltinRenderProps<CreateGoalParams, CreateGoalSta
           horizontal
           align={'center'}
           gap={8}
-          style={{ cursor: 'pointer' }}
+          style={{ cursor: 'pointer', fontSize: 13 }}
           onClick={openGoal}
         >
           <Icon
             color={meta.color}
             icon={meta.icon}
-            size={15}
             spin={phase === 'running' || phase === 'verifying' || phase === 'repairing'}
           />
           <Flexbox flex={1} gap={2}>

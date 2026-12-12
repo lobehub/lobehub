@@ -8,6 +8,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 
@@ -44,7 +45,7 @@ const DeviceDetailPage = memo<DeviceDetailPageProps>(({ deviceId, onBack, scope 
 
   const notFound = (
     <Flexbox align={'center'} gap={12} paddingBlock={64} style={{ textAlign: 'center' }}>
-      <Icon icon={MonitorXIcon} size={32} style={{ opacity: 0.45 }} />
+      <Icon icon={MonitorXIcon} size={ICON_DISPLAY_SIZE.sm} style={{ opacity: 0.45 }} />
       <Text fontSize={16} weight={600}>
         {t('devices.detail.notFound.title')}
       </Text>

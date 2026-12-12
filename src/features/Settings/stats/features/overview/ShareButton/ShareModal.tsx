@@ -57,7 +57,7 @@ const ShareModal = memo<ShareModalProps>(({ open, onCancel, mobile }) => {
       title={t('share', { ns: 'common' })}
       width={480}
       footer={
-        <Button block loading={loading} type={'primary'} onClick={onDownload}>
+        <Button block loading={loading} variant={'primary'} onClick={onDownload}>
           {t('shareModal.download')}
         </Button>
       }

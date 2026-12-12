@@ -3,6 +3,7 @@ import { type ComponentType, type CSSProperties } from 'react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { MORE_FILE_PREVIEW_REQUEST_URL } from '@/const/url';
 import { downloadFile } from '@/utils/client/downloadFile';
 
@@ -34,7 +35,7 @@ const NotSupport: ComponentType<NotSupportProps> = ({ fileName, url, style, tooL
     <Flexbox className={styles.page} id="not-support-renderer" style={style}>
       <Center height={'100%'}>
         <Flexbox align={'center'} gap={12}>
-          <FluentEmoji emoji={'👀'} size={64} />
+          <FluentEmoji emoji={'👀'} size={ICON_DISPLAY_SIZE.xl} />
           <Flexbox style={{ textAlign: 'center' }}>
             {tooLarge ? (
               t('preview.tooLarge')

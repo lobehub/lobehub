@@ -330,9 +330,10 @@ describe('hasValidAnswers', () => {
 });
 
 describe('hasValidCustomDetail', () => {
-  const agentDetail = {
-    agents: [{ id: 'a1', title: 'Agent' }],
-    kind: 'agent_marketplace' as const,
+  const mcpDetail = {
+    kind: 'mcp_elicitation' as const,
+    requests: '[]',
+    serverName: 'server',
   };
 
   it('treats a missing detail as valid', () => {
@@ -343,95 +344,19 @@ describe('hasValidCustomDetail', () => {
     expect(hasValidCustomDetail(request({ customDetail: [] } as never))).toBe(false);
   });
 
-  it('accepts a well-formed agent marketplace detail', () => {
-    expect(
-      hasValidCustomDetail(
-        request({
-          customDetail: {
-            ...agentDetail,
-            agents: [
-              {
-                avatar: 'https://example.com/a.png',
-                description: 'desc',
-                id: 'a1',
-                title: 'Agent',
-              },
-            ],
-            categoryHints: ['writing'],
-            requestId: 'req-1',
-            selectedIds: ['a1'],
-          },
-        } as never),
-      ),
-    ).toBe(true);
+  it('accepts a well-formed MCP elicitation detail', () => {
+    expect(hasValidCustomDetail(request({ customDetail: mcpDetail }))).toBe(true);
   });
 
-  it('rejects unknown keys and a wrong kind', () => {
+  it('rejects unknown keys and an unknown kind', () => {
     expect(
-      hasValidCustomDetail(request({ customDetail: { ...agentDetail, extra: 1 } } as never)),
-    ).toBe(false);
-    expect(
-      hasValidCustomDetail(request({ customDetail: { ...agentDetail, kind: 'other' } } as never)),
-    ).toBe(false);
-  });
-
-  it('rejects malformed agent entries', () => {
-    expect(
-      hasValidCustomDetail(request({ customDetail: { ...agentDetail, agents: 'a1' } } as never)),
+      hasValidCustomDetail(request({ customDetail: { ...mcpDetail, extra: 1 } } as never)),
     ).toBe(false);
     expect(
       hasValidCustomDetail(
-        request({
-          customDetail: {
-            ...agentDetail,
-            agents: Array.from({ length: 101 }, () => ({ id: 'a' })),
-          },
-        } as never),
+        request({ customDetail: { agents: [], kind: 'agent_marketplace' } } as never),
       ),
     ).toBe(false);
-    expect(
-      hasValidCustomDetail(
-        request({
-          customDetail: { ...agentDetail, agents: [{ id: 'a1' }, { id: 'a1' }] },
-        } as never),
-      ),
-    ).toBe(false);
-    expect(
-      hasValidCustomDetail(
-        request({ customDetail: { ...agentDetail, agents: [{ id: 'a1', title: '' }] } } as never),
-      ),
-    ).toBe(false);
-    expect(
-      hasValidCustomDetail(
-        request({
-          customDetail: { ...agentDetail, agents: [{ avatar: 1, id: 'a1', title: 'x' }] },
-        } as never),
-      ),
-    ).toBe(false);
-    expect(
-      hasValidCustomDetail(
-        request({
-          customDetail: { ...agentDetail, agents: [{ id: 'a1', title: 'x', description: 1 }] },
-        } as never),
-      ),
-    ).toBe(false);
-    expect(
-      hasValidCustomDetail(request({ customDetail: { ...agentDetail, agents: ['a1'] } } as never)),
-    ).toBe(false);
-  });
-
-  it('rejects malformed selectedIds, categoryHints and requestId', () => {
-    const withDetail = (patch: Record<string, unknown>) =>
-      request({ customDetail: { ...agentDetail, ...patch } } as never);
-
-    expect(hasValidCustomDetail(withDetail({ selectedIds: 'a1' }))).toBe(false);
-    expect(hasValidCustomDetail(withDetail({ selectedIds: ['missing'] }))).toBe(false);
-    expect(hasValidCustomDetail(withDetail({ selectedIds: ['a1', 'a1'] }))).toBe(false);
-    expect(hasValidCustomDetail(withDetail({ categoryHints: [''] }))).toBe(false);
-    expect(hasValidCustomDetail(withDetail({ categoryHints: [1] }))).toBe(false);
-    expect(hasValidCustomDetail(withDetail({ categoryHints: 'x' }))).toBe(false);
-    expect(hasValidCustomDetail(withDetail({ requestId: '' }))).toBe(false);
-    expect(hasValidCustomDetail(withDetail({ requestId: 1 }))).toBe(false);
   });
 });
 
@@ -444,16 +369,13 @@ describe('hasValidCustomResult', () => {
     expect(hasValidCustomResult(request({}), { any: 'thing' })).toBe(true);
   });
 
-  it('requires selectedIds to come from the declared agents', () => {
+  it('requires exactly the serialized MCP responses', () => {
     const withDetail = request({
-      customDetail: { agents: [{ id: 'a1', title: 'A' }], kind: 'agent_marketplace' },
-    } as never);
+      customDetail: { kind: 'mcp_elicitation', requests: '[]', serverName: 'server' },
+    });
 
-    expect(hasValidCustomResult(withDetail, { selectedIds: ['a1'] })).toBe(true);
-    expect(hasValidCustomResult(withDetail, { selectedIds: ['a2'] })).toBe(false);
-    expect(hasValidCustomResult(withDetail, { selectedIds: 'a1' })).toBe(false);
-    expect(hasValidCustomResult(withDetail, { other: [] })).toBe(false);
-    expect(hasValidCustomResult(withDetail, { selectedIds: ['a1', 'a1'] })).toBe(false);
+    expect(hasValidCustomResult(withDetail, { responses: '{}' })).toBe(true);
+    expect(hasValidCustomResult(withDetail, { responses: '{}', other: 'x' })).toBe(false);
   });
 
   it('rejects an unknown detail kind', () => {

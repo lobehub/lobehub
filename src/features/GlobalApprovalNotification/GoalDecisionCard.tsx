@@ -171,7 +171,7 @@ const GoalDecisionCard = ({ item, onCollapse, onDismiss }: GoalDecisionCardProps
           <Button
             size="small"
             title={t('globalApproval.dismissHint')}
-            type="text"
+            variant="ghost"
             onClick={onDismiss}
           >
             {t('globalApproval.dismiss')}
@@ -190,7 +190,7 @@ const GoalDecisionCard = ({ item, onCollapse, onDismiss }: GoalDecisionCardProps
               loading={pending === 'accept'}
               size="small"
               title={t('goalProcess.signOff.acceptEffect')}
-              type="primary"
+              variant="primary"
               onClick={accept}
             >
               {t('goalProcess.signOff.accept')}
@@ -198,7 +198,7 @@ const GoalDecisionCard = ({ item, onCollapse, onDismiss }: GoalDecisionCardProps
           </>
         ) : (
           reviewAcceptanceId && (
-            <Button size="small" type="primary" onClick={openReview}>
+            <Button size="small" variant="primary" onClick={openReview}>
               {t('goalProcess.gate.openReview')}
             </Button>
           )

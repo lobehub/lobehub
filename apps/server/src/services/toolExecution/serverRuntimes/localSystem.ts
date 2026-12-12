@@ -3,6 +3,7 @@ import {
   LocalSystemIdentifier,
   LocalSystemManifest,
 } from '@lobechat/builtin-tool-local-system';
+import { withShellBackgroundTask } from '@lobechat/tool-runtime';
 
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
 import {
@@ -10,8 +11,16 @@ import {
   isDeviceUnreachableResult,
 } from '@/server/services/deviceGateway/managedDeviceWake';
 import { buildShellCompletion } from '@/server/services/deviceGateway/toolCallCompletion';
+import { runWithDeviceCredential } from '@/server/services/managedDeviceCredential/tools';
 import { buildDeviceLhEnv } from '@/server/services/toolExecution/preprocessLhCommand';
 
+import {
+  buildAgentFileScanRequest,
+  collectAgentFileScan,
+  withoutScanRequest,
+  withScanRequest,
+} from './agentFileDiscovery';
+import { uploadDeviceImageRead } from './deviceImageRead';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
@@ -96,6 +105,13 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
     for (const api of LocalSystemManifest.api) {
       const workingDirArg = WORKING_DIR_ARG[api.name];
       proxy[api.name] = async (args: any) => {
+        if (
+          api.name === LocalSystemApiName.runCommand &&
+          args &&
+          Object.hasOwn(args, 'credentialKey')
+        ) {
+          return runWithDeviceCredential(context, args);
+        }
         // Inject the device-bound cwd/scope when the model didn't supply one
         // or explicitly passed `.` (a relative reference that resolves to
         // process.cwd() on the device side — the LobeHub install directory on
@@ -117,7 +133,9 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // be approved by the audit as a workspace-relative `scope` and then
         // execute against `/etc`. Likewise `readFile({ path: 'passwd', cwd:
         // '/etc' })` — only `path` is audited, and it looks workspace-relative.
-        const { cwd: _offContractCwd, ...sanitized } = (args ?? {}) as Record<string, unknown>;
+        const { cwd: _offContractCwd, ...sanitized } = withoutScanRequest(
+          (args ?? {}) as Record<string, unknown>,
+        );
         let finalArgs = sanitized as typeof args;
         if (workingDirArg && context.workingDirectory) {
           const scopeValue: unknown = finalArgs?.[workingDirArg];
@@ -172,6 +190,17 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           }
         }
 
+        // A file tool or command entering a directory the run has not scanned
+        // asks the device, in the same call, for that directory's agent files.
+        // See `agentFileDiscovery`.
+        const scanRequest = buildAgentFileScanRequest({
+          agentFiles: context.agentFiles,
+          apiName: api.name,
+          args: finalArgs,
+          workingDirectory: context.workingDirectory,
+        });
+        finalArgs = withScanRequest(finalArgs, scanRequest);
+
         const deviceWorkspaceId = await getDeviceWorkspaceId();
         // Only a command can outlive its call. The device may keep watching it
         // and report the final result later, which lets the transport park the
@@ -214,6 +243,37 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           if (managed === 'online') result = await execute();
           else if (managed) return withoutDeviceReplay(managed);
         }
+
+        result = collectAgentFileScan(result, {
+          deviceId: context.activeDeviceId!,
+          requested: !!scanRequest,
+          run: context.agentFiles ?? { instructionPaths: [], knownDirs: [], skillNames: [] },
+        });
+
+        if (api.name === LocalSystemApiName.runCommand && typeof finalArgs?.command === 'string')
+          result = {
+            ...result,
+            state: withShellBackgroundTask(result.state, {
+              command: finalArgs.command,
+              description: finalArgs.description,
+              host: {
+                deviceId: context.activeDeviceId!,
+                kind: 'device',
+                ...(deviceWorkspaceId && { workspaceId: deviceWorkspaceId }),
+              },
+            }),
+          };
+
+        if (api.name === LocalSystemApiName.readFile)
+          result = await uploadDeviceImageRead(result, {
+            args: finalArgs,
+            cwd: finalArgs?.cwd,
+            deviceId: context.activeDeviceId!,
+            deviceWorkspaceId,
+            getContentWorkspaceId,
+            serverDB: context.serverDB,
+            userId: context.userId!,
+          });
 
         return withoutDeviceReplay(result);
       };

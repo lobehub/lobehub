@@ -160,7 +160,7 @@ const LobeBenchDataset = memo(() => {
         <Flexbox horizontal gap={8} wrap={'wrap'}>
           <Button
             icon={ImportIcon}
-            type={count === 0 ? 'primary' : 'default'}
+            variant={count === 0 ? 'primary' : 'outline'}
             onClick={() => importDataset()}
           >
             {t('dataset.import.package.asNew')}

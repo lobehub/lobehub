@@ -116,7 +116,7 @@ export const BriefActionLink = memo<BriefActionLinkProps>(
           icon={icon}
           size={'small'}
           style={{ color: cssVar.colorTextSecondary }}
-          type={'text'}
+          variant={'ghost'}
           onClick={handleClick}
         >
           {children}
@@ -129,7 +129,7 @@ export const BriefActionLink = memo<BriefActionLinkProps>(
         className={className}
         href={url}
         shape={'round'}
-        type={primary ? 'primary' : 'default'}
+        variant={primary ? 'primary' : 'outline'}
         onClick={handleClick}
       >
         {children}

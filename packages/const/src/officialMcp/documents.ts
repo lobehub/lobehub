@@ -53,16 +53,6 @@ export const DOCUMENTS_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
-    author: 'Lark',
-    category: 'documents',
-    description: 'Work with Lark docs and team messages',
-    icon: favicon('larksuite.com'),
-    identifier: 'lark',
-    label: 'Lark',
-    url: 'https://mcp.larksuite.com/mcp',
-  },
-  {
-    auth: 'oauth',
     author: 'Mem',
     category: 'documents',
     description: 'Search and write notes in Mem',

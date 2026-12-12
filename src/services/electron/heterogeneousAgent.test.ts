@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const mockHeterogeneousAgent = vi.hoisted(() => ({
-  getAntigravityQuota: vi.fn(),
   cancelSession: vi.fn(),
   consumeCodexRateLimitResetCredit: vi.fn(),
+  getAntigravityQuota: vi.fn(),
   getClaudeCodeQuota: vi.fn(),
   getCodexQuota: vi.fn(),
   getSessionInfo: vi.fn(),

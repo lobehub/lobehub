@@ -1,4 +1,4 @@
-import { Flexbox, Icon, Tabs, Tooltip } from '@lobehub/ui';
+import { Flexbox, Icon, Tabs, Tag, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowDownToDot, ArrowUpFromDot, BookUp2Icon, CircleFadingArrowUp } from 'lucide-react';
@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 
@@ -25,13 +26,19 @@ export const styles = stylex.create({
 });
 
 interface ModelCardProps extends LobeDefaultAiModelListItem {
+  /**
+   * Hide the Token / cost switch and the per-token pricing, leaving token counts only.
+   * See `canShowUsageCost`.
+   */
+  hideCost?: boolean;
   provider: string;
 }
 
-const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) => {
+const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName, hideCost }) => {
   const { t } = useTranslation('chat');
 
-  const isShowCredit = useGlobalStore(systemStatusSelectors.isShowCredit) && !!pricing;
+  const canShowCost = !hideCost && !!pricing;
+  const isShowCredit = useGlobalStore(systemStatusSelectors.isShowCredit) && canShowCost;
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
 
   const prices = getPriceLabels(pricing);
@@ -47,7 +54,7 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) 
         justify={'space-between'}
       >
         <Flexbox horizontal align={'center'} gap={8}>
-          <ModelIcon model={id} size={22} />
+          <ModelIcon model={id} size={ICON_SIZE.xl} />
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8} style={{ lineHeight: '12px' }}>
               {displayName || id}
@@ -55,7 +62,7 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) 
             <span {...stylex.props(styles.desc)}>{provider}</span>
           </Flexbox>
         </Flexbox>
-        {!!pricing && (
+        {canShowCost && (
           <Flexbox>
             <Tabs
               activeKey={isShowCredit ? 'credit' : 'token'}
@@ -76,6 +83,12 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) 
               }}
             />
           </Flexbox>
+        )}
+        {/* Without the switch nothing else names the unit, and bare numbers could read as money */}
+        {hideCost && (
+          <Tag size={'small'} style={{ flex: 'none', margin: 0 }}>
+            {t('messages.tokenDetails.unit')}
+          </Tag>
         )}
       </Flexbox>
       {isShowCredit ? (
@@ -139,7 +152,8 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName }) 
           </Flexbox>
         </Flexbox>
       ) : (
-        <div style={{ height: 18 }} />
+        // Reserves the pricing row's height; a hidden-cost card never shows that row, so it skips the gap
+        !hideCost && <div style={{ height: 18 }} />
       )}
     </Flexbox>
   );

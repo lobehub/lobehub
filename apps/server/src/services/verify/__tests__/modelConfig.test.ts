@@ -1,6 +1,7 @@
 import {
+  CUSTOM_EXTERNAL_AGENT_TYPE,
+  EXTERNAL_AGENT_CONFIGS,
   LOCAL_HETEROGENEOUS_AGENT_TYPES,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
 } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -43,7 +44,8 @@ describe('resolveVerifyModelConfig', () => {
   it('recognizes heterogeneous providers that cannot run Verify LLM calls', () => {
     const heterogeneousProviders = [
       ...LOCAL_HETEROGENEOUS_AGENT_TYPES,
-      ...REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
+      ...EXTERNAL_AGENT_CONFIGS.map(({ type }) => type),
+      CUSTOM_EXTERNAL_AGENT_TYPE,
     ];
 
     for (const provider of heterogeneousProviders) {
@@ -133,6 +135,18 @@ describe('resolveVerifyModelConfig', () => {
         parentModel: 'gpt-5.4',
         parentProvider: 'openai',
       }),
+    ).resolves.toEqual(VERIFY_FALLBACK_MODEL_CONFIG);
+  });
+
+  it('skips a pinned verifier driven by a device-registered external agent', async () => {
+    // A driver switch to a registered agent writes `provider: 'external'` and keeps the model.
+    getAgentModelConfigMock.mockResolvedValueOnce({
+      model: 'deepseek-v4-pro',
+      provider: CUSTOM_EXTERNAL_AGENT_TYPE,
+    });
+
+    await expect(
+      resolveVerifyModelConfig(db, 'u', { verifierAgentId: 'agt-verifier' }),
     ).resolves.toEqual(VERIFY_FALLBACK_MODEL_CONFIG);
   });
 

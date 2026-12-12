@@ -8,6 +8,7 @@ import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useParams, useSearchParams } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { ShellTopBar } from '@/features/PageShell';
 import { RouteMetaBridge } from '@/features/RouteMeta';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -183,7 +184,7 @@ const AcceptanceWorkspace = memo<AcceptanceWorkspaceProps>(({ projectId }) => {
               type={'button'}
               onClick={() => panel.setExpand(true)}
             >
-              <Icon icon={PanelLeftOpen} size={16} />
+              <Icon icon={PanelLeftOpen} size={ICON_SIZE.md} />
             </button>
           )}
           <Outlet />

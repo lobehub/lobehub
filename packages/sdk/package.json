@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@hey-api/openapi-ts": "^0.99.0",
+    "@lobechat/openapi": "workspace:*",
     "tsdown": "^0.21.10",
     "typescript": "^6.0.3"
   }

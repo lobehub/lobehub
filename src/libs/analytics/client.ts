@@ -9,6 +9,8 @@ import type {
 import { BUSINESS_LINE } from '@/const/analytics';
 import { isDesktop } from '@/const/version';
 
+import { dropTextlessAutocaptureClick } from './posthogBeforeSend';
+
 export interface AnalyticsClientConfig {
   ga4: GoogleAnalyticsProviderConfig;
   posthog: PostHogProviderAnalyticsConfig;
@@ -35,6 +37,22 @@ const apply = (item: Pending) => {
   else manager.identify(item.userId, item.traits);
 };
 
+/**
+ * Prepends the event filters that keep PostHog billing down. Applied here, the
+ * only client-side place every provider config passes through, because a
+ * `before_send` function cannot be passed in from a Server Component.
+ * `@lobehub/analytics` forwards `before_send` (function or array) to
+ * `posthog.init()` and runs it before adding its business context.
+ */
+const withCostFilters = (
+  posthog: PostHogProviderAnalyticsConfig,
+): PostHogProviderAnalyticsConfig => {
+  const existing = posthog.before_send;
+  const rest = existing ? (Array.isArray(existing) ? existing : [existing]) : [];
+
+  return { ...posthog, before_send: [dropTextlessAutocaptureClick, ...rest] };
+};
+
 // @lobehub/analytics bundles posthog-js; loading it after first paint keeps it
 // off the first screen, and the queue keeps events fired before then.
 export const loadAnalytics = (config: AnalyticsClientConfig) => {
@@ -45,7 +63,7 @@ export const loadAnalytics = (config: AnalyticsClientConfig) => {
       const instance = createSingletonAnalytics({
         business: BUSINESS_LINE,
         debug: false,
-        providers: config,
+        providers: { ...config, posthog: withCostFilters(config.posthog) },
       });
       await instance.initialize();
 

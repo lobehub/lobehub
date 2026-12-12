@@ -9,12 +9,14 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityVars } from '@/styles/densityVars';
 import {
   getWorkspaceMemberName,
   getWorkspaceMemberSearchLabels,
@@ -41,7 +43,7 @@ type MemberOption =
 const styles = createStaticStyles(({ css, cssVar }) => ({
   searchInput: css`
     width: 100%;
-    padding-block: 6px;
+    padding-block: ${densityVars.spaceXs};
     padding-inline: 10px;
     border: none;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -58,7 +60,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   sectionHeader: css`
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: 8px;
 
     font-size: 12px;
@@ -250,7 +252,7 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
                   size={22}
                 />
               ) : (
-                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={18} />
+                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={ICON_SIZE.lg} />
               )
             }
             onClick={() => handleSelect(option)}
@@ -308,8 +310,8 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
               </Flexbox>
             ) : (
               <Flexbox
-                gap={4}
-                padding={8}
+                gap={densityVars.space2xs}
+                padding={densityVars.spaceSm}
                 ref={listRef}
                 style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%' }}
               >

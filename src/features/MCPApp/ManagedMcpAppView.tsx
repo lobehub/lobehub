@@ -57,7 +57,11 @@ export const ManagedMcpAppView = ({
       gap={8}
       style={location === 'fullscreen' ? { height: '100%', minHeight: 0 } : undefined}
     >
-      {supported ? <McpAppView {...props} presentation={presentation} /> : props.fallback}
+      {supported ? (
+        <McpAppView {...props} conversationScope={scope} presentation={presentation} />
+      ) : (
+        props.fallback
+      )}
     </Flexbox>
   );
 };

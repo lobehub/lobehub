@@ -65,9 +65,17 @@ export const chatViaResponses = async (
   // conversation are anchored.
   const toolAnchoringMode = responsesTools
     ? undefined
-    : factory.responses?.toolAnchoring?.({ baseURL: runtime.baseURL, model: requestModel });
+    : factory.responses?.toolAnchoring?.({
+        baseURL: runtime.baseURL,
+        model: requestModel,
+        options: runtime._options,
+      });
   const inputMessages = toolAnchoringMode
-    ? prepareAnchoredMessages(messages as OpenAIChatMessage[], tools, options?.toolActivationPlan)
+    ? await prepareAnchoredMessages(
+        messages as OpenAIChatMessage[],
+        tools,
+        options?.toolActivationPlan,
+      )
     : (messages as OpenAIChatMessage[]);
   const { anchored, requestTools } = toolAnchoringMode
     ? splitAnchoredTools(inputMessages, tools, { strictToolPairing: true })
@@ -102,6 +110,9 @@ export const chatViaResponses = async (
         }
       : {}),
     input,
+    ...(typeof res.tool_choice === 'object' && {
+      tool_choice: { name: res.tool_choice.function.name, type: 'function' },
+    }),
     ...(max_tokens && { max_output_tokens: max_tokens }),
     store: false,
     stream: isStreaming || undefined,

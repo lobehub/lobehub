@@ -185,12 +185,8 @@ const LessonDetail = memo(() => {
                         )}
                         {hit.subjectType === 'topic' && activeAgentId ? (
                           <Link to={urlJoin('/agent', activeAgentId, hit.subjectId)}>
-                            <Flexbox horizontal align={'center'} gap={5}>
-                              <Icon
-                                color={cssVar.colorTextSecondary}
-                                icon={MessagesSquare}
-                                size={13}
-                              />
+                            <Flexbox horizontal align={'center'} gap={5} style={{ fontSize: 12 }}>
+                              <Icon color={cssVar.colorTextSecondary} icon={MessagesSquare} />
                               <Text fontSize={12} type={'secondary'}>
                                 {hit.runTitle ?? `#${hit.runIndex}`}
                               </Text>

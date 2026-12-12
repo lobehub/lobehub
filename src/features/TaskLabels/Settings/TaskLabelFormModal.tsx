@@ -194,7 +194,7 @@ const TaskLabelFormContent = memo<TaskLabelFormModalOptions>(({ isGroup, label, 
       </Flexbox>
       <ModalFooter>
         <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
-        <Button disabled={!name.trim()} loading={loading} type={'primary'} onClick={handleSave}>
+        <Button disabled={!name.trim()} loading={loading} variant={'primary'} onClick={handleSave}>
           {t('ok', { defaultValue: 'OK', ns: 'common' })}
         </Button>
       </ModalFooter>

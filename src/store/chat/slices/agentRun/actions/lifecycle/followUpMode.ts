@@ -9,3 +9,10 @@ import { userGeneralSettingsSelectors } from '@/store/user/selectors';
  */
 export const getFollowUpMode = (): FollowUpBehavior =>
   userGeneralSettingsSelectors.followUpBehavior(getUserStoreState());
+
+/**
+ * Whether a follow-up that steers, sent behind a run that can't take messages
+ * mid-run, stops that run and restarts with it. Read at each decision.
+ */
+export const getRestartUnsteerableRun = (): boolean =>
+  userGeneralSettingsSelectors.restartUnsteerableRun(getUserStoreState());

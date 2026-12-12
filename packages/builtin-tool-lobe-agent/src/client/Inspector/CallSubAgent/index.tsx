@@ -75,7 +75,7 @@ export const CallSubAgentInspector = memo<
 
   return (
     <div className={cx(inspectorTextStyles.root, styles.root)}>
-      <GroupBotIcon className={styles.icon} size={14} />
+      <GroupBotIcon className={styles.icon} size="1em" />
       <span className={cx(styles.label, isShiny && shinyTextStyles.shinyText)}>
         {t('builtins.lobe-agent.apiName.callSubAgent')}
       </span>

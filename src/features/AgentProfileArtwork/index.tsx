@@ -27,6 +27,7 @@ import { useTranslation } from 'react-i18next';
 import AgentAvatar from '@/components/AgentAvatar';
 import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   openAgentArtworkStudio,
   styleReferencesForArtworkStyle,
@@ -395,7 +396,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                   <Button
                     className={styles.generationActions}
                     size={'small'}
-                    type={'fill'}
+                    variant={'secondary'}
                     onClick={() => void cancelAgentArtworkGeneration(agentId)}
                   >
                     {t('settingAgent.artwork.cancel')}
@@ -511,7 +512,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
               {
                 label: (
                   <Tooltip title={t('settingAgent.artwork.avatar.image')}>
-                    <Icon icon={ImageIcon} size={{ size: 20, strokeWidth: 2.5 }} />
+                    <Icon icon={ImageIcon} size={{ size: ICON_SIZE.xl, strokeWidth: 2.5 }} />
                   </Tooltip>
                 ),
                 render: () => (
@@ -527,7 +528,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                     </Center>
                     <Button
                       icon={WandSparkles}
-                      type={'primary'}
+                      variant={'primary'}
                       onClick={() => openAgentArtworkStudio(agentId)}
                     >
                       {t('settingAgent.artwork.studio.openAction')}

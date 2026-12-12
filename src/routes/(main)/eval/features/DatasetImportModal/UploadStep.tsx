@@ -6,6 +6,7 @@ import { CloudUpload, ImportIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 import { type DatasetPreset } from '../../config/datasetPresets';
@@ -139,7 +140,7 @@ const UploadStep = memo<UploadStepProps>(
             {/* Identity */}
             <Flexbox horizontal align="center" gap={12}>
               <Center className={styles.iconCenter} flex="none" height={40} width={40}>
-                <Icon icon={preset.icon} size={20} />
+                <Icon icon={preset.icon} size={ICON_SIZE.xl} />
               </Center>
               <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                 <div className={styles.presetName}>{preset.name}</div>
@@ -201,7 +202,7 @@ const UploadStep = memo<UploadStepProps>(
               <Icon
                 className={styles.icon}
                 icon={CloudUpload}
-                size={{ size: 44, strokeWidth: 1.5 }}
+                size={{ size: ICON_DISPLAY_SIZE.md, strokeWidth: 1.5 }}
               />
               <p className={styles.uploadText}>{t('dataset.import.uploading')}</p>
               {uploadProgress && (
@@ -215,7 +216,7 @@ const UploadStep = memo<UploadStepProps>(
               <Icon
                 className={styles.icon}
                 icon={ImportIcon}
-                size={{ size: 44, strokeWidth: 1.5 }}
+                size={{ size: ICON_DISPLAY_SIZE.md, strokeWidth: 1.5 }}
               />
               <p className={styles.uploadText}>{t('dataset.import.upload.text')}</p>
               <p className={styles.hintText}>

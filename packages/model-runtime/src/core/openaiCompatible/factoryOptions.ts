@@ -90,6 +90,17 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
     contextPreFlight?: AssertContextWithinWindowOptions & {
       models: AiFullModelCard[];
     };
+    /**
+     * Whether Chat Completions requests declare tools activated mid-conversation inside the
+     * activating tool result instead of the top-level `tools` list. Only for upstreams that
+     * accept calls to a function declared that way. A channel's `toolResultAnchoring` option
+     * takes precedence over this default.
+     */
+    anchorToolsInToolResults?: (context: {
+      baseURL?: string;
+      model: string;
+      options: ConstructorOptions<T>;
+    }) => boolean;
     excludeUsage?: boolean;
     forceImageBase64?: boolean;
     forceVideoBase64?: boolean;
@@ -216,6 +227,8 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
       baseURL?: string;
       /** Upstream model id, after `modelIdMapping`. */
       model: string;
+      /** Options the runtime was constructed with, including per-channel overrides. */
+      options: ConstructorOptions<T>;
     }) => ResponsesToolAnchoringMode | undefined;
   };
   videoGenerationCapabilities?:

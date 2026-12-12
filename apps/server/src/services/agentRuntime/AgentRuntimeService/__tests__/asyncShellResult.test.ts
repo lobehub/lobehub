@@ -305,3 +305,48 @@ describe('completeDeferredShell', () => {
     expect(tryResumeParentFromAsyncTool).not.toHaveBeenCalled();
   });
 });
+
+describe('completeDeferredShell background task snapshot', () => {
+  const runningTask = {
+    description: 'dev server',
+    host: { deviceId: 'device-1', kind: 'device' },
+    startedAt: 1,
+    status: 'running',
+    taskId: 'sh-1',
+    taskType: 'shell',
+    toolName: 'runCommand',
+  };
+  const pluginWithTask = {
+    ...POLL_PLUGIN,
+    state: { ...POLL_PLUGIN.state, backgroundTask: runningTask },
+  };
+
+  it.each([
+    ['completed', { exitCode: 0, running: false }],
+    ['failed', { exitCode: 1, running: false }],
+    ['stopped', { running: false, signal: 'SIGTERM' }],
+  ])('ends the task as %s with the device result', async (status, deviceState) => {
+    const { deps, updateToolMessage } = buildDeps(pluginWithTask);
+
+    await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      result: { content: 'done', state: deviceState, success: true, toolCallId: 'call_1' },
+    });
+
+    const written = (updateToolMessage.mock.calls[0] as any[])[1].pluginState.backgroundTask;
+    expect(written).toMatchObject({ endedAt: expect.any(Number), status, taskId: 'sh-1' });
+  });
+
+  it('leaves the task running when the wait expired without a result', async () => {
+    const { deps, updateToolMessage } = buildDeps(pluginWithTask);
+
+    await completeDeferredShell(deps, {
+      operationId: 'op_1',
+      reason: 'timeout',
+      result: { content: '', success: false, toolCallId: 'call_1' },
+    });
+
+    const written = (updateToolMessage.mock.calls[0] as any[])[1].pluginState.backgroundTask;
+    expect(written).toEqual(runningTask);
+  });
+});

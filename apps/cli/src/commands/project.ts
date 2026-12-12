@@ -6,6 +6,7 @@ import pc from 'picocolors';
 import { getTrpcClient } from '../api/client';
 import { confirm, outputJson, printTable, timeAgo, truncate } from '../utils/format';
 import { log } from '../utils/logger';
+import { registerProjectRunnerCommands } from './projectRunner';
 import { resolveUrlBuilder, resourcePath, withUrl, withUrls } from './resourceUrl';
 import { resolveAppUrlBuilder } from './task/url';
 
@@ -74,8 +75,10 @@ export function registerProjectCommand(program: Command) {
     .option('-d, --description <description>', 'Description')
     .option('--slug <slug>', 'Project slug')
     .option('--visibility <visibility>', `Visibility (${PROJECT_VISIBILITIES.join(', ')})`)
+    .option('--avatar <avatar>', 'Avatar image URL (e.g. from `lh file upload`) or emoji')
     .action(
       async (options: {
+        avatar?: string;
         description?: string;
         identifier?: string;
         name: string;
@@ -98,10 +101,12 @@ export function registerProjectCommand(program: Command) {
     .option('-d, --description <description>', 'Description')
     .option('--slug <slug>', 'Project slug')
     .option('--visibility <visibility>', `Visibility (${PROJECT_VISIBILITIES.join(', ')})`)
+    .option('--avatar <avatar>', 'Avatar image URL (e.g. from `lh file upload`) or emoji')
     .action(
       async (
         id: string,
         options: {
+          avatar?: string;
           description?: string;
           name?: string;
           slug?: string;
@@ -189,6 +194,8 @@ export function registerProjectCommand(program: Command) {
       console.log(`${pc.green('✓')} Removed knowledge base ${pc.bold(knowledgeBaseId)}`);
     },
   );
+
+  registerProjectRunnerCommands(project);
 
   const task = project.command('task').description('Manage project tasks');
   task

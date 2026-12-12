@@ -43,7 +43,7 @@ describe('AiGenerationService.generateObject', () => {
     expect(initSpy).toHaveBeenCalledWith({}, 'user-1', 'openai', undefined);
   });
 
-  it('forwards messages / model / schema / tools / thinking verbatim to the runtime', async () => {
+  it('forwards messages / model / schema / tools / thinking / effort verbatim to the runtime', async () => {
     generateObject.mockResolvedValue({ name: 'Atlas' });
     const schema = {
       name: 'Person',
@@ -60,6 +60,7 @@ describe('AiGenerationService.generateObject', () => {
         messages: [{ content: 'pick a name', role: 'user' }],
         model: 'gpt-4o',
         provider: 'openai',
+        reasoning_effort: 'low',
         schema,
         thinking: { type: 'disabled' },
       },
@@ -70,6 +71,7 @@ describe('AiGenerationService.generateObject', () => {
     expect(payload).toEqual({
       messages: [{ content: 'pick a name', role: 'user' }],
       model: 'gpt-4o',
+      reasoning_effort: 'low',
       schema,
       thinking: { type: 'disabled' },
       tools: undefined,
@@ -101,6 +103,18 @@ describe('AiGenerationService.generateObject', () => {
         scenario: 'input_completion',
       },
     });
+  });
+
+  it('hands the caller its usage callback, so the caller learns what the call used', async () => {
+    generateObject.mockResolvedValue({});
+    const onUsage = vi.fn();
+    const ai = new AiGenerationService({} as any, 'user-1');
+    await ai.generateObject(
+      { messages: [], model: 'gpt-4o', provider: 'openai' },
+      { metadata: { trigger: RequestTrigger.Chat }, onUsage },
+    );
+    const [, options] = generateObject.mock.calls[0];
+    expect(options.onUsage).toBe(onUsage);
   });
 
   it('returns the runtime result with the typed cast applied', async () => {

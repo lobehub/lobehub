@@ -6,7 +6,11 @@ import { BROWSER_IDENTIFIER } from '@lobechat/device-control/agent-browser';
 import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
 import type { DeviceSystemInfo } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
-import { CODEX_COLLABORATION_MODE_RUNTIME } from '@lobechat/types';
+import {
+  CODEX_ACCOUNT_ROUTING_RUNTIME,
+  CODEX_COLLABORATION_MODE_RUNTIME,
+  DENY_TOOL_PERMISSIONS_RUNTIME,
+} from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import { app } from 'electron';
 
@@ -63,7 +67,19 @@ export const collectGatewaySystemInfo = async (
   const { getShellInfo } = await import('@lobechat/local-file-shell/shell');
   return {
     supportedTools: [COMPUTER_USE_IDENTIFIER, BROWSER_IDENTIFIER],
-    supportedAgentRuntimes: await agentRuntimes.get(),
+    // This app checks a Codex run's routed account itself (`gatewayAgentRun`),
+    // whatever its bundled CLI supports. It also hands `denyToolPermissions` to
+    // its bundled `lh` (`spawnLhHeteroExec`), which is this build and honors it.
+    supportedAgentRuntimes: [
+      ...new Set([
+        ...(await agentRuntimes.get()),
+        CODEX_ACCOUNT_ROUTING_RUNTIME,
+        DENY_TOOL_PERMISSIONS_RUNTIME,
+      ]),
+    ],
+    // Tunneled MCP calls run with their MCP Apps options, and views are read
+    // here (`readMcpUiResource`), so the server keeps a result's view.
+    supportedMcpFeatures: ['apps'],
     arch: os.arch(),
     // Tell the server-side prompt builder which shell runCommand spawns here.
     defaultShell: (await getShellInfo()).displayName,

@@ -169,8 +169,8 @@ describe('createWakeClassify with a decision model (the default)', () => {
 
     expect(mockDecide.mock.calls[0][1].tracing).toMatchObject({
       agentId: 'agt',
-      promptVersion: 'decision-v4',
-      scenario: 'bot_wake_classifier',
+      promptVersion: 'v4',
+      scenario: 'bot_wake_decision',
       schemaName: 'bot_wake_decision',
     });
   });

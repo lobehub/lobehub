@@ -112,7 +112,7 @@ export default function AppCatalog() {
                   label={label}
                   onClick={() =>
                     navigate(
-                      inlineTool
+                      inlineTool || app.cliConnector
                         ? appUrl(home, {
                             [CONNECT_ON_OPEN_PARAM]: '1',
                           })
@@ -151,7 +151,7 @@ export default function AppCatalog() {
             <Button
               aria-pressed={connected}
               size={'small'}
-              type={connected ? 'primary' : 'default'}
+              variant={connected ? 'primary' : 'outline'}
               onClick={() => {
                 const next = new URLSearchParams(params);
                 if (connected) next.delete('view');

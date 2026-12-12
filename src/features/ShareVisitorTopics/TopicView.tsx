@@ -82,8 +82,14 @@ const ShareVisitorTopicView = () => {
         right={
           <Flexbox horizontal align={'center'} gap={12} style={NUMBER_STYLE}>
             {topic.totalTokens > 0 && (
-              <Flexbox horizontal align={'center'} gap={3} title={`${topic.totalTokens} tokens`}>
-                <Icon icon={CoinsIcon} size={12} />
+              <Flexbox
+                horizontal
+                align={'center'}
+                gap={3}
+                style={{ fontSize: 12 }}
+                title={`${topic.totalTokens} tokens`}
+              >
+                <Icon icon={CoinsIcon} />
                 <Text fontSize={12} type={'secondary'}>
                   {formatTokenNumber(topic.totalTokens)}
                 </Text>

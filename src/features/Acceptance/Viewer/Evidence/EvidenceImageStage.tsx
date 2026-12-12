@@ -7,6 +7,7 @@ import { Check, MoveHorizontal, MoveVertical } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
 import { useOptionalAcceptanceScope } from '../AcceptanceScope';
@@ -203,7 +204,7 @@ export const EvidenceImageStage = memo<EvidenceImageStageProps>(
                       onClick={() => toggleNote(index)}
                     >
                       {annotation.resolved ? (
-                        <Icon icon={Check} size={12} />
+                        <Icon icon={Check} size={ICON_SIZE.xs} />
                       ) : (
                         <AnnotationFace
                           name={annotation.authorName}

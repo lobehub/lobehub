@@ -23,7 +23,7 @@ const AddedToDashboard = memo<AddWidgetToDashboardState>(
     return (
       <Block padding={10} variant={'outlined'} width={'100%'}>
         <Flexbox horizontal align={'center'} gap={8}>
-          <Icon color={cssVar.colorTextSecondary} icon={LayoutDashboardIcon} size={16} />
+          <Icon color={cssVar.colorTextSecondary} icon={LayoutDashboardIcon} />
           <Text ellipsis style={{ flex: 1, minWidth: 0 }}>
             {t('chat.added', { title: dashboardTitle })}
           </Text>

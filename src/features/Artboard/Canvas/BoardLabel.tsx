@@ -55,7 +55,7 @@ const styles = stylex.create({
     flexGrow: 1,
   },
   star: {
-    color: artboardTokens.accent,
+    color: artboardTokens.recommendation,
     flexShrink: 0,
     marginBlockStart: 5,
     marginInlineStart: 5,
@@ -70,11 +70,11 @@ const styles = stylex.create({
     marginInlineStart: 6,
   },
   tag: {
-    borderColor: `color-mix(in srgb, ${artboardTokens.accent} 35%, transparent)`,
+    borderColor: `color-mix(in srgb, ${artboardTokens.recommendation} 35%, transparent)`,
     borderRadius: 4,
     borderStyle: 'solid',
     borderWidth: 1,
-    color: artboardTokens.accentStrong,
+    color: artboardTokens.recommendation,
     flexShrink: 0,
     fontSize: 10,
     lineHeight: '13px',
@@ -154,12 +154,11 @@ const BoardLabel = ({
           <Icon
             color={flowStateColor(state)}
             icon={stateIcon(state)}
-            size={12}
             {...stylex.props(styles.state)}
           />
         )}
         {choice && <ChoiceRadio {...choice} />}
-        {image && <ImageIcon size={12} {...stylex.props(styles.icon, styles.kind)} />}
+        {image && <ImageIcon size="1em" {...stylex.props(styles.icon, styles.kind)} />}
         <span title={board.title} {...stylex.props(styles.title, selected && styles.titleSelected)}>
           {board.title}
         </span>
@@ -168,7 +167,7 @@ const BoardLabel = ({
           <span aria-label={recommendedText} role="img" title={recommendedText}>
             <StarIcon
               fill="currentColor"
-              size={12}
+              size="1em"
               strokeWidth={1.5}
               {...stylex.props(styles.star)}
             />
@@ -177,7 +176,7 @@ const BoardLabel = ({
         <span {...stylex.props(styles.spacer)} />
         {locked && (
           <span title={t('artboard.board.locked')}>
-            <LockIcon size={12} {...stylex.props(styles.icon, styles.lock)} />
+            <LockIcon size="1em" {...stylex.props(styles.icon, styles.lock)} />
           </span>
         )}
         {statusTag && (

@@ -1,11 +1,13 @@
 import { type DeviceAttachment } from '@lobechat/builtin-tool-remote-device';
 import { type LobeChatDatabase } from '@lobechat/database';
-import { sortDevicesByActivity } from '@lobechat/types';
+import { isManagedCloudDevice, sortDevicesByActivity } from '@lobechat/types';
 import debug from 'debug';
 
 import { DeviceModel } from '@/database/models/device';
+import { UserModel } from '@/database/models/user';
 
 import { deviceGateway } from './index';
+import { recordDevicesSeen } from './lastSeen';
 import { filterAuthorizedDevicePresence } from './scopedDevicePresence';
 
 const log = debug('lobe-server:device-scope');
@@ -27,8 +29,9 @@ const log = debug('lobe-server:device-scope');
  *   `VM-6-209-ubuntu` and the user can't recognise which machine it is.
  *
  * Rows include offline DB devices (`online: false`); callers that only want live
- * devices filter on `online` (both `listOnlineDevices` and the systemRole
- * snapshot already do).
+ * devices filter on `online`. Managed cloud devices carry `managed: true`: the
+ * model-facing device tool treats them as always online (`toAvailableDevices`),
+ * while `online` stays the live gateway presence that routing reads.
  *
  * The **gateway is authoritative** for liveness, while the database is
  * authoritative for workspace enrollment and visibility. Personal lookups may
@@ -68,20 +71,43 @@ export const getScopedOnlineDevices = async (
     deviceGateway.queryDeviceList(userId, workspaceId),
   ]);
 
+  // Workspace rows another member enrolled carry that member's name, so the
+  // model can tell "my computer" from a colleague's public machine. One lookup
+  // for all of them; a failed lookup only drops the names, never ownership.
+  const otherOwnerIds = [...new Set(rows.map((row) => row.userId))].filter(
+    (id): id is string => !!id && id !== userId,
+  );
+  const ownerNames = new Map<string, string | null>();
+  if (otherOwnerIds.length > 0) {
+    try {
+      const owners = await UserModel.getDisplayInfoByIds(serverDB, otherOwnerIds);
+      for (const owner of owners) {
+        ownerNames.set(owner.id, owner.fullName || owner.username || null);
+      }
+    } catch (error) {
+      log('device owner lookup failed: %O', error);
+    }
+  }
+
   const registeredDeviceIds = new Set(rows.map((device) => device.deviceId));
   const authorizedOnline = filterAuthorizedDevicePresence(registeredDeviceIds, online, scope);
   const liveById = new Map(authorizedOnline.map((d) => [d.deviceId, d]));
+  await recordDevicesSeen(deviceModel, rows, new Set(liveById.keys()));
   const seen = new Set<string>();
   const fromDb = rows.map((row): DeviceAttachment => {
     seen.add(row.deviceId);
     const live = liveById.get(row.deviceId);
+    const ownedByCaller = row.userId === userId;
     return {
       channels: live?.channels,
       deviceId: row.deviceId,
       friendlyName: row.friendlyName ?? null,
       hostname: live?.hostname ?? row.hostname ?? '',
       lastSeen: live?.lastSeen ?? row.lastSeenAt.toISOString(),
+      ...(isManagedCloudDevice(row) && { managed: true }),
       online: !!live,
+      ownedByCaller,
+      ...(!ownedByCaller && { ownerName: ownerNames.get(row.userId) ?? null }),
       platform: live?.platform ?? row.platform ?? '',
       scope,
     };
@@ -93,10 +119,64 @@ export const getScopedOnlineDevices = async (
   // must never become visible or executable again.
   const transient = authorizedOnline
     .filter((d) => !seen.has(d.deviceId))
-    .map((d): DeviceAttachment => ({ ...d, friendlyName: null, scope }));
+    .map((d): DeviceAttachment => ({ ...d, friendlyName: null, ownedByCaller: true, scope }));
 
   // Online first, then most recently active — the same order the settings list
   // and the run-target picker render, so "the first device" means the same
   // thing to the model as it does to the user reading the picker.
   return sortDevicesByActivity([...fromDb, ...transient]);
+};
+
+/**
+ * Devices the MODEL may pick in one run: the run's scoped pool plus, for a
+ * workspace run, the caller's own personal devices.
+ *
+ * `getScopedOnlineDevices` keeps the two pools apart, and routing must keep
+ * using it as is. Picking is different: a member's own machine is theirs in
+ * every workspace they belong to, so asking them to share it into each
+ * workspace before their own conversation can use it is pure friction. Only
+ * the CALLER's personal devices are added; other members' personal devices
+ * and private workspace enrollments stay invisible.
+ *
+ * A personal device already shared into this workspace is listed once, as its
+ * workspace enrollment, so the model does not see the same machine twice.
+ * Personal entries keep `scope: 'personal'`; activating one makes the
+ * follow-up device calls address the personal pool (`resolveRunWorkspaceId`).
+ *
+ * Use when:
+ * - The remote-device tool lists or activates devices for a run
+ * - The device tool's system prompt lists the devices the model can pick
+ *
+ * Do not use for routing, authorization or share-visitor runs: they need the
+ * strict pool from `getScopedOnlineDevices`.
+ */
+export const getRunSelectableDevices = async (
+  serverDB: LobeChatDatabase,
+  userId: string,
+  workspaceId?: string,
+  /** The run's strict pool, when the caller already read it. */
+  scopedDevices?: DeviceAttachment[],
+): Promise<DeviceAttachment[]> => {
+  const scoped = scopedDevices ?? (await getScopedOnlineDevices(serverDB, userId, workspaceId));
+  if (!workspaceId) return scoped;
+
+  const [personal, workspaceRows] = await Promise.all([
+    getScopedOnlineDevices(serverDB, userId).catch((error) => {
+      log('personal device lookup for workspace run failed: %O', error);
+      return [] as DeviceAttachment[];
+    }),
+    new DeviceModel(serverDB, userId, workspaceId).queryWorkspaceDevices().catch((error) => {
+      log('workspace share lookup failed: %O', error);
+      return [] as Awaited<ReturnType<DeviceModel['queryWorkspaceDevices']>>;
+    }),
+  ]);
+
+  const listed = new Set(scoped.map((d) => d.deviceId));
+  for (const row of workspaceRows) {
+    if (row.sharedFromDeviceId) listed.add(row.sharedFromDeviceId);
+  }
+  const ownPersonal = personal.filter((d) => !listed.has(d.deviceId));
+  if (ownPersonal.length === 0) return scoped;
+
+  return sortDevicesByActivity([...scoped, ...ownPersonal]);
 };

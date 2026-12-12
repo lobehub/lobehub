@@ -282,8 +282,8 @@ describe('ChatService', () => {
 
     it('should keep the stored agent mode when the selected model lacks function calling', async () => {
       const contextEngineeringSpy = vi
-        .spyOn(mechaModule, 'contextEngineering')
-        .mockResolvedValue([]);
+        .spyOn(mechaModule, 'contextEngineeringDetailed')
+        .mockResolvedValue({ messages: [], metadata: {} } as any);
       vi.mocked(isCanUseFC).mockReturnValue(false);
       const messages = [{ content: 'Hello', role: 'user' }] as UIChatMessage[];
 
@@ -569,169 +569,6 @@ describe('ChatService', () => {
             thinking: {
               budget_tokens: 1024, // default value
               type: 'enabled',
-            },
-          }),
-          expect.anything(),
-        );
-      });
-
-      it('should set reasoning_effort when model supports reasoningEffort and user configures it', async () => {
-        const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
-        const messages = [{ content: 'Test reasoning effort', role: 'user' }] as UIChatMessage[];
-
-        // Mock aiModelSelectors for extend params support
-        vi.spyOn(aiModelSelectors, 'isModelHasExtendParams').mockReturnValue(() => true);
-        vi.spyOn(aiModelSelectors, 'modelExtendParams').mockReturnValue(() => ['reasoningEffort']);
-        // The user-level model-instance config supplies the effort; the legacy
-        // agent chatConfig value below must be ignored by the resolver
-        vi.spyOn(aiModelSelectors, 'modelReasoningConfig').mockReturnValue(() => ({
-          reasoningEffort: 'high',
-        }));
-
-        await chatService.createAssistantMessage({
-          messages,
-          model: 'test-model',
-          provider: 'test-provider',
-          resolvedAgentConfig: createMockResolvedConfig({
-            agentConfig: { model: 'test-model', provider: 'test-provider' },
-            chatConfig: { reasoningEffort: 'low' },
-          }),
-        });
-
-        expect(getChatCompletionSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            reasoning_effort: 'high',
-          }),
-          expect.anything(),
-        );
-      });
-
-      it('should map DeepSeek reasoning effort to enabled thinking', async () => {
-        const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
-        const messages = [
-          { content: 'Test DeepSeek reasoning effort', role: 'user' },
-        ] as UIChatMessage[];
-
-        vi.spyOn(aiModelSelectors, 'isModelHasExtendParams').mockReturnValue(() => true);
-        vi.spyOn(aiModelSelectors, 'modelExtendParams').mockReturnValue(() => [
-          'deepseekV4ReasoningEffort',
-        ]);
-        // Reasoning fields are user-level model-instance settings now — agent
-        // chatConfig values are ignored by the resolver
-        vi.spyOn(aiModelSelectors, 'modelReasoningConfig').mockReturnValue(() => ({
-          deepseekV4ReasoningEffort: 'max',
-        }));
-
-        await chatService.createAssistantMessage({
-          messages,
-          model: 'deepseek-v4-pro',
-          provider: 'deepseek',
-          resolvedAgentConfig: createMockResolvedConfig({
-            agentConfig: { model: 'deepseek-v4-pro', provider: 'deepseek' },
-          }),
-        });
-
-        expect(getChatCompletionSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            reasoning_effort: 'max',
-            thinking: {
-              type: 'enabled',
-            },
-          }),
-          expect.anything(),
-        );
-      });
-
-      it('should map DeepSeek reasoning effort none to disabled thinking', async () => {
-        const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
-        const messages = [
-          { content: 'Test DeepSeek reasoning disabled', role: 'user' },
-        ] as UIChatMessage[];
-
-        vi.spyOn(aiModelSelectors, 'isModelHasExtendParams').mockReturnValue(() => true);
-        vi.spyOn(aiModelSelectors, 'modelExtendParams').mockReturnValue(() => [
-          'deepseekV4ReasoningEffort',
-        ]);
-        vi.spyOn(aiModelSelectors, 'modelReasoningConfig').mockReturnValue(() => ({
-          deepseekV4ReasoningEffort: 'none',
-        }));
-
-        await chatService.createAssistantMessage({
-          messages,
-          model: 'deepseek-v4-pro',
-          provider: 'deepseek',
-          resolvedAgentConfig: createMockResolvedConfig({
-            agentConfig: { model: 'deepseek-v4-pro', provider: 'deepseek' },
-          }),
-        });
-
-        expect(getChatCompletionSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            thinking: {
-              type: 'disabled',
-            },
-          }),
-          expect.anything(),
-        );
-      });
-
-      it('should map Qwen3.8 Max reasoning effort to enabled thinking', async () => {
-        const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
-        const messages = [
-          { content: 'Test Qwen3.8 Max reasoning effort', role: 'user' },
-        ] as UIChatMessage[];
-
-        vi.spyOn(aiModelSelectors, 'isModelHasExtendParams').mockReturnValue(() => true);
-        vi.spyOn(aiModelSelectors, 'modelExtendParams').mockReturnValue(() => [
-          'qwen38ReasoningEffort',
-        ]);
-
-        await chatService.createAssistantMessage({
-          messages,
-          model: 'qwen3.8-max',
-          provider: 'qwen',
-          resolvedAgentConfig: createMockResolvedConfig({
-            agentConfig: { model: 'qwen3.8-max', provider: 'qwen' },
-            chatConfig: { qwen38ReasoningEffort: 'medium' },
-          }),
-        });
-
-        expect(getChatCompletionSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            reasoning_effort: 'medium',
-            thinking: {
-              type: 'enabled',
-            },
-          }),
-          expect.anything(),
-        );
-      });
-
-      it('should map Qwen3.8 Max reasoning effort none to disabled thinking', async () => {
-        const getChatCompletionSpy = vi.spyOn(chatService, 'getChatCompletion');
-        const messages = [
-          { content: 'Test Qwen3.8 Max reasoning disabled', role: 'user' },
-        ] as UIChatMessage[];
-
-        vi.spyOn(aiModelSelectors, 'isModelHasExtendParams').mockReturnValue(() => true);
-        vi.spyOn(aiModelSelectors, 'modelExtendParams').mockReturnValue(() => [
-          'qwen38ReasoningEffort',
-        ]);
-
-        await chatService.createAssistantMessage({
-          messages,
-          model: 'qwen3.8-max',
-          provider: 'qwen',
-          resolvedAgentConfig: createMockResolvedConfig({
-            agentConfig: { model: 'qwen3.8-max', provider: 'qwen' },
-            chatConfig: { qwen38ReasoningEffort: 'none' },
-          }),
-        });
-
-        expect(getChatCompletionSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            thinking: {
-              type: 'disabled',
             },
           }),
           expect.anything(),
@@ -1567,8 +1404,8 @@ describe('ChatService', () => {
     describe('memory enablement priority', () => {
       it('should respect agent-level memory disabled even when user-level memory is enabled', async () => {
         const contextEngineeringSpy = vi
-          .spyOn(mechaModule, 'contextEngineering')
-          .mockResolvedValue([]);
+          .spyOn(mechaModule, 'contextEngineeringDetailed')
+          .mockResolvedValue({ messages: [], metadata: {} } as any);
         // user-level memory is enabled
         vi.spyOn(settingsSelectors, 'memoryEnabled').mockReturnValue(true);
 
@@ -1589,8 +1426,8 @@ describe('ChatService', () => {
 
       it('should enable memory when agent-level is on even if user-level memory is disabled', async () => {
         const contextEngineeringSpy = vi
-          .spyOn(mechaModule, 'contextEngineering')
-          .mockResolvedValue([]);
+          .spyOn(mechaModule, 'contextEngineeringDetailed')
+          .mockResolvedValue({ messages: [], metadata: {} } as any);
         // user-level memory is disabled
         vi.spyOn(settingsSelectors, 'memoryEnabled').mockReturnValue(false);
 
@@ -1611,8 +1448,8 @@ describe('ChatService', () => {
 
       it('should fall back to user-level setting when agent-level memory is not configured', async () => {
         const contextEngineeringSpy = vi
-          .spyOn(mechaModule, 'contextEngineering')
-          .mockResolvedValue([]);
+          .spyOn(mechaModule, 'contextEngineeringDetailed')
+          .mockResolvedValue({ messages: [], metadata: {} } as any);
         // user-level memory is disabled
         vi.spyOn(settingsSelectors, 'memoryEnabled').mockReturnValue(false);
 
@@ -1635,8 +1472,8 @@ describe('ChatService', () => {
     describe('agent documents readiness', () => {
       it('should hand the agent builder run to context engineering without prefetching documents', async () => {
         const contextEngineeringSpy = vi
-          .spyOn(mechaModule, 'contextEngineering')
-          .mockResolvedValue([]);
+          .spyOn(mechaModule, 'contextEngineeringDetailed')
+          .mockResolvedValue({ messages: [], metadata: {} } as any);
         vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
         const getContextDocuments = vi.spyOn(agentDocumentService, 'getContextDocuments');
 
@@ -1652,7 +1489,7 @@ describe('ChatService', () => {
 
         // Which agent's documents to read (the edited one while the builder is
         // active) is decided by the shared context rules inside
-        // contextEngineering; the service no longer resolves it up front.
+        // contextEngineeringDetailed; the service no longer resolves it up front.
         expect(getContextDocuments).not.toHaveBeenCalled();
         expect(contextEngineeringSpy).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -2160,7 +1997,13 @@ describe('ChatService private methods', () => {
 
       // Mock aiModelSelectors for extend params support
       vi.spyOn(aiModelSelectors, 'isModelHasExtendParams').mockReturnValue(() => true);
-      vi.spyOn(aiModelSelectors, 'modelExtendParams').mockReturnValue(() => ['reasoningEffort']);
+      vi.spyOn(aiModelSelectors, 'modelExtendParams').mockReturnValue(() => []);
+      vi.spyOn(aiModelSelectors, 'getEnabledModelById').mockReturnValue(
+        () =>
+          ({
+            settings: { reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high'] } },
+          }) as any,
+      );
       // The user-level model-instance config supplies the effort; the legacy
       // agent chatConfig value below must be ignored by the resolver
       vi.spyOn(aiModelSelectors, 'modelReasoningConfig').mockReturnValue(() => ({

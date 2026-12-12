@@ -78,8 +78,13 @@ const runtime = (state: unknown = parkedState()) => {
   };
 };
 
-const resume = (agentRuntimeService: unknown, outputs = [{ call_id: 'call_1', output: 'sunny' }]) =>
+const resume = (
+  agentRuntimeService: unknown,
+  outputs = [{ call_id: 'call_1', output: 'sunny' }],
+  extra: { beforeResume?: () => Promise<void>; resumeInBackground?: boolean } = {},
+) =>
   resumeParkedClientTools({
+    ...extra,
     agentRuntimeService: agentRuntimeService as any,
     // Only the claim release writes through the db directly.
     db: { update: () => ({ set: () => ({ where: db.releaseClaim }) }) } as any,
@@ -213,6 +218,43 @@ describe('resumeParkedClientTools', () => {
 
     await expect(resume(runtime())).rejects.toThrow('db down');
     expect(db.releaseClaim).toHaveBeenCalledTimes(1);
+  });
+
+  describe('beforeResume', () => {
+    it('runs after the claim and the result rows, before the run can resume', async () => {
+      const service = runtime();
+      service.tryResumeParentFromAsyncTool.mockResolvedValue(true);
+      const beforeResume = vi.fn().mockResolvedValue(undefined);
+
+      await resume(service, undefined, { beforeResume, resumeInBackground: true });
+
+      const at = beforeResume.mock.invocationCallOrder[0];
+      expect(db.tryResume.mock.invocationCallOrder[0]).toBeLessThan(at);
+      expect(db.createMessage.mock.invocationCallOrder[0]).toBeLessThan(at);
+      expect(at).toBeLessThan(service.tryResumeParentFromAsyncTool.mock.invocationCallOrder[0]);
+    });
+
+    it('never runs for a delivery that is rejected or late', async () => {
+      const beforeResume = vi.fn();
+      await expect(resume(runtime(), [], { beforeResume })).rejects.toThrow(ClientToolResumeError);
+      db.tryResume.mockResolvedValue(false);
+      await expect(resume(runtime(), undefined, { beforeResume })).rejects.toThrow(
+        ClientToolResumeError,
+      );
+      expect(beforeResume).not.toHaveBeenCalled();
+    });
+
+    it('hands the park back when it fails', async () => {
+      const service = runtime();
+      await expect(
+        resume(service, undefined, {
+          beforeResume: () => Promise.reject(new Error('store down')),
+          resumeInBackground: true,
+        }),
+      ).rejects.toThrow('store down');
+      expect(db.releaseClaim).toHaveBeenCalledTimes(1);
+      expect(service.tryResumeParentFromAsyncTool).not.toHaveBeenCalled();
+    });
   });
 
   describe('a batch that also waits on server-side tools', () => {

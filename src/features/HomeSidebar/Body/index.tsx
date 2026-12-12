@@ -2,7 +2,7 @@
 
 import type { DropdownItem } from '@lobehub/ui';
 import { AccordionRoot, ActionIcon, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
-import { EyeOffIcon, MoreHorizontalIcon, SlidersHorizontalIcon } from 'lucide-react';
+import { CircleEllipsisIcon, MoreHorizontalIcon, SlidersHorizontalIcon } from 'lucide-react';
 import type { Key, ReactElement } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +27,7 @@ import Agent from './Agent';
 import Channels from './Channels';
 import { openCustomizeSidebarModal } from './CustomizeSidebarModal';
 import Favorites from './Favorites';
+import MoreNavItem, { isNavItemActive } from './MoreNavItem';
 import { useSyncWorkspaceSidebarPreference } from './useSyncWorkspaceSidebarPreference';
 
 export enum GroupKey {
@@ -75,7 +76,7 @@ const mergeSidebarExpandedKeys = (
 
 const Body = memo(() => {
   const { t } = useTranslation('common');
-  const { panelPaddingInline, sectionGap } = useNavItemMetrics();
+  const { panelPaddingInline } = useNavItemMetrics();
   const tab = useActiveTabKey();
   const navigate = useWorkspaceAwareNavigate();
   const { topNavItems, bottomMenuItems } = useNavLayout();
@@ -108,11 +109,11 @@ const Body = memo(() => {
     (key: string): DropdownItem[] => {
       const items: NativeContextMenuItem[] = [
         {
-          icon: <Icon icon={EyeOffIcon} />,
-          key: 'hideSection',
-          label: t('navPanel.hideSection'),
+          icon: <Icon icon={CircleEllipsisIcon} />,
+          key: 'moveToMore',
+          label: t('navPanel.moveToMore'),
           onClick: () => hideSection(key),
-          sfSymbol: 'eye.slash',
+          sfSymbol: 'ellipsis.circle',
         },
         { type: 'divider' as const },
         {
@@ -151,6 +152,17 @@ const Body = memo(() => {
     [sidebarItems, isVisible],
   );
 
+  // Hidden nav links stay reachable from the "More" row instead of disappearing.
+  const moreItems = useMemo(
+    () =>
+      sidebarItems.flatMap((key) => {
+        if (HEADER_KEYS.has(key) || isVisible(key)) return [];
+        const navItem = navLinkItems.get(key);
+        return navItem && !navItem.hidden && navItem.url ? [navItem] : [];
+      }),
+    [sidebarItems, isVisible, navLinkItems],
+  );
+
   const renderNavLink = useCallback(
     (key: string) => {
       const navItem = navLinkItems.get(key);
@@ -166,6 +178,7 @@ const Body = memo(() => {
           }}
         >
           <NavItem
+            active={isNavItemActive(navItem, tab)}
             contextMenuItems={getContextMenuItems(key)}
             icon={navItem.icon}
             title={navItem.title}
@@ -173,9 +186,6 @@ const Body = memo(() => {
               <DropdownMenu items={getContextMenuItems(key)}>
                 <ActionIcon icon={MoreHorizontalIcon} size={'small'} style={{ flex: 'none' }} />
               </DropdownMenu>
-            }
-            active={
-              tab === (navItem.activeTab ?? key) || navItem.additionalActiveTabs?.includes(tab)
             }
           />
         </WorkspaceLink>
@@ -197,12 +207,15 @@ const Body = memo(() => {
     [sidebarExpandedKeys, updateSystemStatus],
   );
 
-  // Consecutive sections share one spacing group, including Channels' independent
-  // accordion. Nav links keep their positions and compact spacing.
+  // Consecutive sections share one group, including Channels' independent accordion.
+  // Collapsed headers stack like nav rows; each expanded section adds its own gap below
+  // (`sectionItemClassName`), so the group itself sets no gap.
   const content = useMemo(() => {
     const elements: ReactElement[] = [];
     let accGroup: { element: ReactElement; key: string }[] = [];
     let sectionGroup: ReactElement[] = [];
+    // "More" follows the last visible nav link (or leads the list when none is visible).
+    let moreIndex = 0;
 
     const flushAccordion = () => {
       if (accGroup.length > 0) {
@@ -212,7 +225,6 @@ const Body = memo(() => {
           <AccordionRoot
             indicatorPlacement="inline"
             key={`acc-${sectionGroup.length}`}
-            style={{ gap: sectionGap }}
             value={sidebarExpandedKeys}
             onValueChange={(keys) => handleAccordionExpandedChange(accordionKeys, keys as string[])}
           >
@@ -226,11 +238,7 @@ const Body = memo(() => {
     const flushSections = () => {
       flushAccordion();
       if (sectionGroup.length > 0) {
-        elements.push(
-          <Flexbox gap={sectionGap} key={`sections-${elements.length}`}>
-            {sectionGroup}
-          </Flexbox>,
-        );
+        elements.push(<Flexbox key={`sections-${elements.length}`}>{sectionGroup}</Flexbox>);
         sectionGroup = [];
       }
     };
@@ -249,13 +257,28 @@ const Body = memo(() => {
         if (link) {
           flushSections();
           elements.push(link);
+          moreIndex = elements.length;
         }
       }
     }
     flushSections();
 
+    elements.splice(
+      moreIndex,
+      0,
+      <MoreNavItem items={moreItems} key={'more'} tab={tab} onNavigate={navigate} />,
+    );
+
     return elements;
-  }, [visibleKeys, renderNavLink, sidebarExpandedKeys, handleAccordionExpandedChange, sectionGap]);
+  }, [
+    visibleKeys,
+    renderNavLink,
+    sidebarExpandedKeys,
+    handleAccordionExpandedChange,
+    moreItems,
+    tab,
+    navigate,
+  ]);
 
   return (
     <Flexbox gap={1} paddingInline={panelPaddingInline}>

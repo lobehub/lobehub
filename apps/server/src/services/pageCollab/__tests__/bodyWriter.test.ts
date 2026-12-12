@@ -235,6 +235,22 @@ describe('updateDocumentThroughRoom', () => {
     expect(documents.updateDocument).not.toHaveBeenCalled();
   });
 
+  it('saves a title-only rename from an editor session that holds no body lease', async () => {
+    lock.heldByOther = true;
+    const documents = service();
+
+    await updateDocumentThroughRoom(
+      {} as any,
+      documents,
+      'doc_1',
+      { lockOwnerId: 'page:doc_1:b', metadata: { tag: 'x' }, title: 'Renamed' },
+      { userId: 'u1' },
+    );
+
+    expect(documents.assertCanWriteBody).not.toHaveBeenCalled();
+    expect(documents.updateDocument).toHaveBeenCalled();
+  });
+
   it('lets a writer without a lock session, like the CLI, merge into the room', async () => {
     lock.heldByOther = true;
     const documents = service();

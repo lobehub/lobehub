@@ -17,7 +17,7 @@ const UserLoginOrSignup = memo<{ onClick: () => void }>(({ onClick }) => {
     <>
       <UserInfo />
       <Flexbox paddingBlock={12} paddingInline={16} width={'100%'}>
-        <Button block type={'primary'} onClick={handleClick}>
+        <Button block variant={'primary'} onClick={handleClick}>
           {t('loginOrSignup')}
         </Button>
       </Flexbox>

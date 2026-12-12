@@ -15,9 +15,9 @@ const Title = memo(() => {
 
   return (
     // Hug the content so the shared `…` sits right after the title.
-    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-      <Icon color={cssVar.colorTextSecondary} icon={ChartNoAxesColumnIcon} size={16} />
-      <Text className={oneLineEllipsis} style={{ flex: '0 1 auto', fontSize: 14, minWidth: 0 }}>
+    <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14, minWidth: 0 }}>
+      <Icon color={cssVar.colorTextSecondary} icon={ChartNoAxesColumnIcon} />
+      <Text className={oneLineEllipsis} style={{ flex: '0 1 auto', minWidth: 0 }}>
         {widget?.title ?? t('portal.title')}
       </Text>
     </Flexbox>

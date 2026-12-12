@@ -81,6 +81,7 @@ const ToolRender = memo<ToolRenderProps>(
         content={resolvedContent}
         identifier={plugin?.identifier}
         messageId={messageId}
+        pluginState={unwrapMcpToolState(resolvedState)}
         requestArgs={plugin?.arguments}
         toolCallId={toolCallId}
       />
@@ -96,6 +97,8 @@ const ToolRender = memo<ToolRenderProps>(
           identifier={plugin.identifier}
           messageId={messageId}
           preferred={mcpApp.preferredModelDisplayMode}
+          relayDeviceId={mcpApp.relayDeviceId}
+          relayWorkspaceId={mcpApp.relayWorkspaceId}
           resourceUri={mcpApp.resourceUri}
           result={{ content: resolvedContent, state: unwrapMcpToolState(resolvedState) }}
           server={mcpApp.server}

@@ -5,6 +5,7 @@ import { ChevronRightIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { ExpertiseDomainItem } from '@/services/expertise';
 
 import { countTiers } from '../helpers';
@@ -65,7 +66,11 @@ const DomainList = memo<DomainListProps>(({ domains, onOpen }) => {
               <Text fontSize={12} type={'secondary'}>
                 {t('domains.meta', { habits: d.lessons.length, runs: d.runCount })}
               </Text>
-              <Icon icon={ChevronRightIcon} size={13} style={{ flex: 'none', opacity: 0.4 }} />
+              <Icon
+                icon={ChevronRightIcon}
+                size={ICON_SIZE.xs}
+                style={{ flex: 'none', opacity: 0.4 }}
+              />
             </Flexbox>
           );
         })}

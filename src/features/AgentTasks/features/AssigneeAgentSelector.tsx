@@ -15,6 +15,7 @@ import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { type SidebarAgentItem } from '@/database/repositories/home';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
@@ -25,6 +26,7 @@ import { useGlobalStore } from '@/store/global';
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 import {
   filterAssigneeSections,
@@ -75,7 +77,7 @@ const RECENT_SECTION_ID = 'recent';
 const styles = createStaticStyles(({ css, cssVar }) => ({
   searchInput: css`
     width: 100%;
-    padding-block: 6px;
+    padding-block: ${densityVars.spaceXs};
     padding-inline: 10px;
     border: none;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -92,7 +94,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   sectionHeader: css`
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: 8px;
 
     font-size: 12px;
@@ -107,7 +109,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
 
     width: 100%;
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: 4px 8px;
     border: none;
     border-radius: ${cssVar.borderRadiusSM};
@@ -460,9 +462,11 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
           ) : (
             <NavItem
               active={active}
-              icon={<Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={18} />}
               style={{ flexShrink: 0 }}
               title={unassignedLabel}
+              icon={
+                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={ICON_SIZE.lg} />
+              }
               onClick={() => handleSelect(option)}
             />
           )}
@@ -494,7 +498,7 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
           // Keep focus in the search box so the arrow keys still move the list.
           onMouseDown={(event) => event.preventDefault()}
         >
-          <Icon icon={row.collapsed ? ChevronRight : ChevronDown} size={14} />
+          <Icon icon={row.collapsed ? ChevronRight : ChevronDown} />
           <span className={styles.sectionToggleTitle}>{row.title}</span>
           {row.collapsed && <span>{row.count}</span>}
         </button>
@@ -549,8 +553,8 @@ const AssigneeAgentSelector = memo<AssigneeAgentSelectorProps>(
                   </Flexbox>
                 ) : (
                   <Flexbox
-                    gap={4}
-                    padding={8}
+                    gap={densityVars.space2xs}
+                    padding={densityVars.spaceSm}
                     ref={listRef}
                     style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%' }}
                   >

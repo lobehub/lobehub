@@ -63,7 +63,10 @@ export const clearCurrentOIDCSession = async (
  * Clears a stale OIDC session before Better Auth establishes a different user session.
  *
  * Only the session referenced by the current browser is removed. Sessions on other devices and
- * persistent grants remain untouched.
+ * persistent grants remain untouched. A session that belongs to nobody yet is kept: a browser
+ * that opens a device-code link before signing in holds the provider session carrying that form's
+ * xsrf secret, and the authorization it confirms after signing in needs it. The provider issues
+ * that session a new identifier once an account signs in through it.
  */
 export const clearMismatchedOIDCSession = async (
   db: LobeChatDatabase,
@@ -83,6 +86,7 @@ export const clearMismatchedOIDCSession = async (
     .limit(1);
 
   if (session?.userId === userId) return false;
+  if (session && !session.userId) return false;
 
   if (session) {
     await db.delete(oidcSessions).where(eq(oidcSessions.id, cookie.sessionId));

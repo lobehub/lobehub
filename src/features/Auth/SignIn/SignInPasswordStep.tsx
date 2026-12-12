@@ -74,7 +74,7 @@ export const SignInPasswordStep = ({
             style={{ padding: 6 }}
           />
         </Form.Field>
-        <Button block htmlType="submit" loading={loading} size="large" type="primary">
+        <Button block htmlType="submit" loading={loading} size="large" variant="primary">
           {t('betterAuth.signin.submit')}
         </Button>
       </Form>

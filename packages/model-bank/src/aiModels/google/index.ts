@@ -1,14 +1,11 @@
-import {
-  nanoBanana2LiteParameters,
-  nanoBanana2Parameters,
-  nanoBananaParameters,
-  nanoBananaProParameters,
-} from '../../const/imageParameters';
-import type { ModelParamsSchema } from '../../standard-parameters';
-import type { AIChatModelCard, AIImageModelCard } from '../../types';
+import { nanoBanana3Parameters } from '../../const/imageParameters';
+import type { AIChatModelCard } from '../../types';
 import { gemini25ChatModels } from './gemini25';
+import { googleImageModels } from './image';
 import { googleTTSModels } from './tts';
 import { googleVideoModels } from './video';
+
+export { imagenGenParameters } from './image';
 
 /**
  * gemini implicit caching not extra cost
@@ -65,7 +62,8 @@ const googleChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -109,7 +107,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -150,7 +149,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -178,18 +178,18 @@ const googleChatModels: AIChatModelCard[] = [
     id: 'gemini-4-carbon',
     isOfficial: true,
     maxOutput: 65_536,
-    /** Introductory rates through 2026-11-30; they double afterward ($4 input, $0.20 cached input,
-     * $20 output). Explicit caching is not supported, so there is no cache-write price.
+    /** Standard rates from 2026-12-01, after the $2 / $10 / $0.10 introductory period ended.
+     * Explicit caching is not supported, so there is no cache-write price.
      * @see https://ai.google.dev/gemini-api/docs/pricing
      */
     pricing: {
       units: [
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'videoInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'audioInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-11-10',
@@ -197,7 +197,8 @@ const googleChatModels: AIChatModelCard[] = [
     // https://ai.google.dev/gemini-api/docs/latest-model
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -244,7 +245,8 @@ const googleChatModels: AIChatModelCard[] = [
     // sampling parameters are ignored. https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-neon
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel5', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -274,18 +276,18 @@ const googleChatModels: AIChatModelCard[] = [
     isOfficial: true,
     knowledgeCutoff: '2026-03',
     maxOutput: 65_536,
-    /** Introductory rates through 2026-11-30; they double afterward ($4 input, $0.20 cached input,
-     * $20 output). Explicit caching is not supported, so there is no cache-write price.
+    /** Standard rates from 2026-12-01, after the $2 / $10 / $0.10 introductory period ended.
+     * Explicit caching is not supported, so there is no cache-write price.
      * @see https://ai.google.dev/gemini-api/docs/pricing
      */
     pricing: {
       units: [
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'videoInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'audioInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-10-13',
@@ -293,7 +295,57 @@ const googleChatModels: AIChatModelCard[] = [
     // https://ai.google.dev/gemini-api/docs/latest-model
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high'] },
+      searchImpl: 'params',
+      searchProvider: 'google',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      audio: true,
+      functionCall: true,
+      reasoning: true,
+      search: true,
+      structuredOutput: true,
+      video: true,
+      vision: true,
+    },
+    // Unified 1M window shared by input, thinking and output: 64K output per synchronous request,
+    // up to 1M with long decode.
+    // https://aistudio.google.com/docs/models/gemini-4-hydrogen
+    contextWindowTokens: 1_048_576,
+    description:
+      'Gemini 4 Hydrogen is the fastest and most affordable Gemini 4 model, built for everyday coding, agents and high-volume multimodal work at Flash speed.',
+    displayName: 'Gemini 4 Hydrogen',
+    enabled: true,
+    family: 'gemini',
+    generation: 'gemini-4',
+    id: 'gemini-4-hydrogen',
+    isOfficial: true,
+    maxOutput: 65_536,
+    /** One rate for every input modality, with no introductory period.
+     * Explicit caching is not supported, so there is no cache-write price.
+     * @see https://aistudio.google.com/docs/pricing
+     */
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'videoInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'audioInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-11-12',
+    // Thinking levels are low / medium / high / xhigh; the docs do not state a default, so the
+    // API default applies.
+    settings: {
+      disabledParams: ['temperature', 'top_p'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -342,7 +394,8 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-09-02',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -390,7 +443,8 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-08-13',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -438,7 +492,8 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-07-21',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -482,7 +537,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-19',
     settings: {
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -528,7 +584,48 @@ const googleChatModels: AIChatModelCard[] = [
     releasedAt: '2026-07-21',
     settings: {
       disabledParams: ['temperature', 'top_p'],
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'low', 'medium', 'high'] },
+      searchImpl: 'params',
+      searchProvider: 'google',
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      // no functionCall: the model does not support function calling
+      imageOutput: true,
+      reasoning: true,
+      search: true,
+      vision: true,
+    },
+    contextWindowTokens: 131_072 + 65_536,
+    description:
+      'Nano Banana 3 is Google’s most precise image model, editing a single object while keeping the rest of the scene intact, with transparent backgrounds, layer decomposition and stronger multi-turn consistency.',
+    displayName: 'Nano Banana 3',
+    enabled: true,
+    family: 'gemini',
+    id: 'gemini-nano-banana-3',
+    isOfficial: true,
+    maxOutput: 65_536,
+    // The chat `imageResolution` control offers the image page's 1K–8K from this list.
+    parameters: { resolution: nanoBanana3Parameters.resolution },
+    // https://aistudio.google.com/docs/models/gemini-nano-banana-3 ($0.0336 per 1K image).
+    // The per-image estimate adds ~550 thinking tokens measured at the default `medium` level.
+    pricing: {
+      approximatePricePerImage: 0.038,
+      units: [
+        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-08',
+    settings: {
+      // `imageResolution`, not `imageResolution2`: the API rejects `512` ("Image size 512 is not supported").
+      extendParams: ['imageAspectRatio2', 'imageResolution'],
+      reasoningEffort: { default: 'medium', levels: ['minimal', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -563,9 +660,9 @@ const googleChatModels: AIChatModelCard[] = [
       ],
     },
     releasedAt: '2026-10-06',
-    // Thinking levels are minimal / medium (default) / high, which no `thinkingLevel*` param covers.
     settings: {
       extendParams: ['imageAspectRatio2', 'imageResolution2'],
+      reasoningEffort: { default: 'medium', levels: ['minimal', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -600,7 +697,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-28',
     settings: {
-      extendParams: ['imageAspectRatio2', 'imageResolution2', 'thinkingLevel4'],
+      extendParams: ['imageAspectRatio2', 'imageResolution2'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -633,7 +731,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-26',
     settings: {
-      extendParams: ['imageAspectRatio2', 'imageResolution2', 'thinkingLevel4'],
+      extendParams: ['imageAspectRatio2', 'imageResolution2'],
+      reasoningEffort: { levels: ['minimal', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -761,7 +860,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-19',
     settings: {
-      extendParams: ['thinkingLevel3', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -800,7 +900,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-07',
     settings: {
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -837,7 +938,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-04',
     settings: {
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -880,7 +982,8 @@ const googleChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-12-17',
     settings: {
-      extendParams: ['thinkingLevel', 'urlContext'],
+      extendParams: ['urlContext'],
+      reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -942,7 +1045,7 @@ const googleChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['thinkingLevel4'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
@@ -970,143 +1073,13 @@ const googleChatModels: AIChatModelCard[] = [
       ],
     },
     settings: {
-      extendParams: ['thinkingLevel4'],
+      reasoningEffort: { default: 'minimal', levels: ['minimal', 'high'] },
       searchImpl: 'params',
       searchProvider: 'google',
     },
     type: 'chat',
   },
   ...gemini25ChatModels,
-];
-
-// Common parameters for Imagen models
-export const imagenGenParameters: ModelParamsSchema = {
-  aspectRatio: {
-    default: '1:1',
-    enum: ['1:1', '16:9', '9:16', '3:4', '4:3'],
-  },
-  prompt: { default: '' },
-};
-
-const googleImageModels: AIImageModelCard[] = [
-  {
-    displayName: 'Nano Banana 2.1',
-    id: 'gemini-nano-banana-2.1:image',
-    isOfficial: true,
-    type: 'image',
-    enabled: true,
-    description:
-      'Nano Banana 2.1 is an update to Nano Banana 2 with better visual quality, prompt adherence, multi-turn character consistency and text rendering across 1K, 2K and 4K output.',
-    releasedAt: '2026-10-06',
-    // Output resolutions are 1K / 2K / 4K only (no 512).
-    parameters: {
-      ...nanoBanana2Parameters,
-      resolution: { default: '1K', enum: ['1K', '2K', '4K'] },
-    },
-    pricing: {
-      approximatePricePerImage: 0.0336,
-      units: [
-        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    },
-  },
-  {
-    displayName: 'Nano Banana 2',
-    id: 'gemini-3.1-flash-image:image',
-    isOfficial: true,
-    type: 'image',
-    enabled: true,
-    description:
-      "Gemini 3.1 Flash Image (Nano Banana 2) is Google's fastest native image generation model with thinking support, conversational image generation and editing.",
-    releasedAt: '2026-05-28',
-    parameters: nanoBanana2Parameters,
-    pricing: {
-      approximatePricePerImage: 0.067,
-      units: [
-        { name: 'imageOutput', rate: 60, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    },
-  },
-  {
-    displayName: 'Nano Banana 2',
-    id: 'gemini-3.1-flash-image-preview:image',
-    type: 'image',
-    description:
-      "Gemini 3.1 Flash Image (Nano Banana 2) is Google's fastest native image generation model with thinking support, conversational image generation and editing.",
-    releasedAt: '2026-02-26',
-    parameters: nanoBanana2Parameters,
-    pricing: {
-      approximatePricePerImage: 0.067,
-      units: [
-        { name: 'imageOutput', rate: 60, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 0.25, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    },
-  },
-  {
-    displayName: 'Nano Banana 2 Lite',
-    id: 'gemini-3.1-flash-lite-image:image',
-    isOfficial: true,
-    type: 'image',
-    enabled: true,
-    description:
-      "Gemini 3.1 Flash Lite Image (Nano Banana 2 Lite) is Google's fastest and most cost-efficient image generation model, built for high-volume generation and editing.",
-    releasedAt: '2026-06-30',
-    parameters: nanoBanana2LiteParameters,
-    pricing: {
-      approximatePricePerImage: 0.034,
-      units: [
-        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 0.25, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageInput', rate: 0.25, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    },
-  },
-  {
-    displayName: 'Nano Banana Pro',
-    id: 'gemini-3-pro-image-preview:image',
-    isOfficial: true,
-    type: 'image',
-    enabled: true,
-    description:
-      'Gemini 3 Pro Image (Nano Banana Pro) is Google’s image generation model and also supports multimodal chat.',
-    releasedAt: '2025-11-18',
-    parameters: nanoBananaProParameters,
-    pricing: {
-      approximatePricePerImage: 0.134,
-      units: [
-        { name: 'imageOutput', rate: 120, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 12, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    },
-  },
-  {
-    displayName: 'Nano Banana',
-    id: 'gemini-2.5-flash-image:image',
-    isOfficial: true,
-    type: 'image',
-    description:
-      'Nano Banana is Google’s newest, fastest, and most efficient native multimodal model, enabling conversational image generation and editing.',
-    releasedAt: '2025-08-26',
-    parameters: nanoBananaParameters,
-    pricing: {
-      approximatePricePerImage: 0.039,
-      units: [
-        { name: 'textInput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 2.5, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    },
-  },
 ];
 
 export const allModels = [

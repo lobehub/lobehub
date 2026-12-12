@@ -23,12 +23,19 @@ describe('toggleScopeSelection', () => {
     expect(toggleScopeSelection(granted, 'agent:read', false)).toEqual(['chat:read']);
   });
 
+  it('treats agent transfer as an agent write that is dropped with it', () => {
+    const granted = toggleScopeSelection([], 'agent:transfer', true);
+    expect(sorted(granted)).toEqual(['agent:read', 'agent:transfer', 'agent:write']);
+    expect(toggleScopeSelection(granted, 'agent:write', false)).toEqual(['agent:read']);
+  });
+
   it('keeps write implying read, and a standalone scope standalone', () => {
     expect(sorted(toggleScopeSelection([], 'chat:write', true))).toEqual([
       'chat:read',
       'chat:write',
     ]);
     expect(toggleScopeSelection([], 'model:invoke', true)).toEqual(['model:invoke']);
+    expect(toggleScopeSelection([], 'tool:invoke', true)).toEqual(['tool:invoke']);
     expect(toggleScopeSelection(['agent:read', 'agent:write'], 'agent:write', false)).toEqual([
       'agent:read',
     ]);

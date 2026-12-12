@@ -11,7 +11,7 @@ const { filterAddressBookPeople, isChannelEnabled, requestGrantedUserIds } = vi.
   requestGrantedUserIds: vi.fn(),
 }));
 vi.mock('@/database/models/agentShare', () => ({ AgentShareModel: { requestGrantedUserIds } }));
-vi.mock('@/server/services/channel/featureGate', () => ({ isChannelEnabled }));
+vi.mock('@/business/server/channel/featureGate', () => ({ isChannelEnabled }));
 vi.mock('@/business/server/contact/addressBook', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getAddressBook: vi.fn(() => ({ filterAddressBookPeople })),

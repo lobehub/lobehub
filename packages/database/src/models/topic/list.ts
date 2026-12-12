@@ -132,9 +132,10 @@ export const query = async (
 
   // Heavier columns gated behind `withDetails` and used by the per-agent
   // Topics management page: real aggregates from the `messages` table
-  // (firstUserMessage + messageCount), plus the `description` / `trigger`
-  // columns that sidebar paths don't consume, and the topic's `cost` /
-  // `tokenUsage` totals.
+  // (firstUserMessage + messageCount), plus the `description` column that
+  // sidebar paths don't consume, and the topic's `cost` / `tokenUsage` totals.
+  // `trigger` is not one of them: it is a plain column, and the sidebar reads
+  // it to mark webhook-started topics, so every branch selects it.
   //
   // The two correlated subqueries are built with Drizzle's query builder
   // (not a raw `sql` template) so the inner `eq(messages.topicId,
@@ -178,7 +179,6 @@ export const query = async (
         ),
         messageCount: sql<number>`(${messageCountSubquery})`.as('message_count'),
         tokenUsage: topics.totalTokens,
-        trigger: topics.trigger,
       }
     : {};
 
@@ -319,6 +319,7 @@ export const query = async (
               runStartedAt: runStartedAtColumn,
               status: topics.status,
               title: topics.title,
+              trigger: topics.trigger,
               updatedAt: topics.updatedAt,
               // Sidebar sorts/groups topics client-side by this `sortUpdatedAt` — the
               // same `topicActivityAt` the ORDER BY uses (latest message time, COALESCE
@@ -407,6 +408,7 @@ export const query = async (
               runStartedAt: runStartedAtColumn,
               status: topics.status,
               title: topics.title,
+              trigger: topics.trigger,
               updatedAt: topics.updatedAt,
               // Sidebar sorts/groups topics client-side by this `sortUpdatedAt` — the
               // same `topicActivityAt` the ORDER BY uses (latest message time, COALESCE
@@ -485,6 +487,7 @@ export const query = async (
             sessionId: topics.sessionId,
             status: topics.status,
             title: topics.title,
+            trigger: topics.trigger,
             updatedAt: topics.updatedAt,
             // Sidebar sorts/groups topics client-side by this `sortUpdatedAt` — the
             // same `topicActivityAt` the ORDER BY uses (latest message time, COALESCE

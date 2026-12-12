@@ -161,12 +161,12 @@ const PullRequest = memo<PullRequestProps>(
             title={t('workingPanel.pr.ghMissing.title')}
             action={
               <Flexbox horizontal gap={6}>
-                <Button type={'primary'} onClick={() => void mutate()}>
+                <Button variant={'primary'} onClick={() => void mutate()}>
                   {t('workingPanel.pr.ghMissing.retry')}
                 </Button>
                 {externalUrl && (
                   <Button
-                    icon={<Icon icon={GlobeIcon} size={12} />}
+                    icon={<Icon icon={GlobeIcon} />}
                     onClick={() => openTrustedExternalUrl(externalUrl)}
                   >
                     {t('workingPanel.pr.ghMissing.open')}

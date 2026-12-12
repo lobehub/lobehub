@@ -5,16 +5,6 @@ import {
   UserInteractionApiName,
   UserInteractionIdentifier,
 } from '@lobechat/builtin-tool-user-interaction';
-import {
-  WebOnboardingApiName,
-  WebOnboardingIdentifier,
-} from '@lobechat/builtin-tool-web-onboarding';
-import { buildAgentMarketplaceToolResult } from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
-import type { OnboardingAgentMarketplacePickSnapshot } from '@lobechat/types';
-import { pickString } from '@lobechat/utils';
-
-import { installMarketplaceAgents } from '@/services/installMarketplaceAgents';
-import { topicService } from '@/services/topic';
 
 const COPILOT_IDENTIFIER = 'copilot';
 const CURSOR_IDENTIFIER = 'cursor';
@@ -34,20 +24,9 @@ interface CustomInteractionSubmitResult {
   payload: Record<string, unknown>;
 }
 
-interface CustomInteractionContext {
-  apiName?: string;
-  requestArgs?: Record<string, unknown>;
-  topicId?: string | null;
-  updateTopicMetadata?: typeof topicService.updateTopicMetadata;
-}
-
 type CustomInteractionSubmitHandler = (
   payload: Record<string, unknown>,
-  context?: CustomInteractionContext,
 ) => Promise<CustomInteractionSubmitResult | undefined>;
-
-export const isAgentMarketplaceCall = (identifier: string, apiName?: string) =>
-  identifier === WebOnboardingIdentifier && apiName === WebOnboardingApiName.showAgentMarketplace;
 
 const isLobeAgentAskUserQuestion = (identifier: string, apiName?: string) =>
   identifier === LobeAgentIdentifier && apiName === LobeAgentApiName.askUserQuestion;
@@ -56,86 +35,6 @@ const isAskUserQuestionCall = (identifier: string, apiName?: string) =>
   (identifier === UserInteractionIdentifier &&
     apiName === UserInteractionApiName.askUserQuestion) ||
   isLobeAgentAskUserQuestion(identifier, apiName);
-
-const isStringArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === 'string');
-
-const resolveMarketplacePickBase = (
-  payload: Record<string, unknown>,
-  requestArgs?: Record<string, unknown>,
-) => {
-  const requestId = pickString(payload.requestId) ?? pickString(requestArgs?.requestId);
-  if (!requestId) return;
-
-  const categoryHints = isStringArray(payload.categoryHints)
-    ? payload.categoryHints
-    : isStringArray(requestArgs?.categoryHints)
-      ? requestArgs.categoryHints
-      : [];
-
-  return { categoryHints, requestId };
-};
-
-const persistAgentMarketplacePick = async (
-  context: CustomInteractionContext | undefined,
-  agentMarketplacePick: OnboardingAgentMarketplacePickSnapshot,
-) => {
-  if (!context?.topicId) return;
-
-  try {
-    await (context.updateTopicMetadata ?? topicService.updateTopicMetadata)(context.topicId, {
-      onboardingSession: {
-        agentMarketplacePick,
-        lastActiveAt: agentMarketplacePick.resolvedAt,
-      },
-    });
-  } catch (error) {
-    console.error('[AgentMarketplace] failed to persist pick metadata', error);
-  }
-};
-
-const handleAgentMarketplaceSubmit: CustomInteractionSubmitHandler = async (payload, context) => {
-  const selectedAgentIds = payload.selectedTemplateIds;
-  if (!isStringArray(selectedAgentIds)) return;
-
-  const result = await installMarketplaceAgents(selectedAgentIds);
-  const pickBase = resolveMarketplacePickBase(payload, context?.requestArgs);
-
-  if (pickBase) {
-    await persistAgentMarketplacePick(context, {
-      ...pickBase,
-      installedAgentIds: result.installedAgentIds,
-      resolvedAt: new Date().toISOString(),
-      selectedTemplateIds: selectedAgentIds,
-      skippedAgentIds: result.skippedAgentIds,
-      status: 'submitted',
-    });
-  }
-
-  return {
-    options: {
-      createUserMessage: false,
-      pluginState: {
-        installedAgentIds: result.installedAgentIds,
-        requestId: pickBase?.requestId,
-        selectedAgentIds,
-        skippedAgentIds: result.skippedAgentIds,
-        summaries: result.summaries,
-      },
-      toolResultContent: buildAgentMarketplaceToolResult({
-        installedAgentIds: result.installedAgentIds,
-        selectedAgentIds,
-        skippedAgentIds: result.skippedAgentIds,
-        summaries: result.summaries,
-      }),
-    },
-    payload: {
-      ...payload,
-      installedAgentIds: result.installedAgentIds,
-      skippedAgentIds: result.skippedAgentIds,
-    },
-  };
-};
 
 const customInteractionSubmitHandlers: Array<{
   handler: CustomInteractionSubmitHandler;
@@ -152,10 +51,6 @@ const customInteractionSubmitHandlers: Array<{
       payload,
     }),
     match: isAskUserQuestionCall,
-  },
-  {
-    handler: handleAgentMarketplaceSubmit,
-    match: isAgentMarketplaceCall,
   },
 ];
 
@@ -225,30 +120,10 @@ export const isCustomInteractionIdentifier = (identifier: string, apiName?: stri
 export const prepareCustomInteractionSubmit = async (
   identifier: string,
   payload: Record<string, unknown>,
-  context?: CustomInteractionContext,
+  apiName?: string,
 ): Promise<CustomInteractionSubmitResult> => {
-  const handler = findCustomInteractionSubmitHandler(identifier, context?.apiName);
-  const result = await handler?.(payload, context);
+  const handler = findCustomInteractionSubmitHandler(identifier, apiName);
+  const result = await handler?.(payload);
 
   return result ?? { payload };
-};
-
-export const recordCustomInteractionResolution = async (
-  identifier: string,
-  status: 'cancelled' | 'skipped',
-  payload: Record<string, unknown> | undefined,
-  context?: CustomInteractionContext,
-  reason?: string,
-) => {
-  if (!isAgentMarketplaceCall(identifier, context?.apiName)) return;
-
-  const pickBase = resolveMarketplacePickBase(payload ?? {}, context?.requestArgs);
-  if (!pickBase) return;
-
-  await persistAgentMarketplacePick(context, {
-    ...pickBase,
-    resolvedAt: new Date().toISOString(),
-    ...(reason && { skipReason: reason }),
-    status,
-  });
 };

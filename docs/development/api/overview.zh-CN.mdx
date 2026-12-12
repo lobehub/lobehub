@@ -22,15 +22,16 @@ tags:
 
 ## 指南目录
 
-| 页面                                                   | 内容                                                       |
-| ---------------------------------------------------- | -------------------------------------------------------- |
-| [鉴权与 scope](/zh/docs/development/api/authentication) | API Key、OIDC 与 PKCE、OAuth 应用、`X-Workspace-Id` 以及 scope 表 |
-| [错误、分页、限流与重试](/zh/docs/development/api/conventions)  | 错误格式与错误码目录、分页、限流、`Idempotency-Key` 和重试建议                 |
-| [流式、运行与人工审批](/zh/docs/development/api/streaming)     | `POST /responses` 流式事件、Agent 运行事件、审批和客户端工具结果             |
-| [Webhook](/zh/docs/development/api/webhooks)         | 事件目录、投递格式和签名校验                                           |
-| [MCP 服务器](/zh/docs/development/api/mcp-server)       | 通过 MCP 将 Claude Code、Cursor 或 Codex 连接到 LobeHub          |
-| [SDK 与文件上传](/zh/docs/development/api/sdks)           | TypeScript 和 Python SDK 示例，以及文件上传                        |
-| [版本、弃用与变更日志](/zh/docs/development/api/versioning)    | 兼容性规则和 API 变更日志                                          |
+| 页面                                                      | 内容                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------- |
+| [鉴权与 scope](/zh/docs/development/api/authentication)    | API Key、OIDC 与 PKCE、OAuth 应用、`X-Workspace-Id` 以及 scope 表 |
+| [错误、分页、限流与重试](/zh/docs/development/api/conventions)     | 错误格式与错误码目录、分页、限流、`Idempotency-Key` 和重试建议                 |
+| [文本、对象、图像、视频与音频生成](/zh/docs/development/api/generation) | 单次模型调用：文本、JSON 对象、图像、视频、语音合成和语音转写                        |
+| [流式、运行与人工审批](/zh/docs/development/api/streaming)        | `POST /responses` 流式事件、Agent 运行事件、审批和客户端工具结果             |
+| [Webhook](/zh/docs/development/api/webhooks)            | 事件目录、投递格式和签名校验                                           |
+| [MCP 服务器](/zh/docs/development/api/mcp-server)          | 通过 MCP 将 Claude Code、Cursor 或 Codex 连接到 LobeHub          |
+| [SDK 与文件上传](/zh/docs/development/api/sdks)              | TypeScript 和 Python SDK 示例，以及文件上传                        |
+| [版本、弃用与变更日志](/zh/docs/development/api/versioning)       | 兼容性规则和 API 变更日志                                          |
 
 ## 可用性一览
 
@@ -40,9 +41,11 @@ tags:
 | API Key 与 OIDC Bearer 鉴权、`X-Workspace-Id`                      | 已可用  | `packages/openapi/src/middleware`                       |
 | TypeScript SDK `@lobehub/sdk`（`createLobeHub`、OAuth PKCE 辅助函数） | 已可用  | `packages/sdk`                                          |
 | `POST /responses` 流式、任务运行、multipart 文件上传                       | 已可用  | `packages/openapi/src/routes`                           |
-| 统一错误码、游标分页、限流、幂等                                               | 即将推出 | [#23231](https://github.com/lobehub/lobehub/pull/23231) |
-| SDK 重试、类型化错误、`paginate`、`responses.stream`、`workspaceId`       | 即将推出 | [#23246](https://github.com/lobehub/lobehub/pull/23246) |
-| 带事件流和人工审批的 Agent 运行 API                                        | 即将推出 | [#23253](https://github.com/lobehub/lobehub/pull/23253) |
+| 统一错误码、游标分页、限流、幂等                                               | 已可用  | [#23231](https://github.com/lobehub/lobehub/pull/23231) |
+| SDK 重试、类型化错误、`paginate`、`responses.stream`、`workspaceId`       | 已可用  | [#23246](https://github.com/lobehub/lobehub/pull/23246) |
+| 文本、对象、图像、视频、语音合成与转写生成                                          | 已可用  | [#23267](https://github.com/lobehub/lobehub/pull/23267) |
+| 带事件流、人工审批和运行上下文的 Agent 运行 API                                  | 已可用  | [#23253](https://github.com/lobehub/lobehub/pull/23253) |
+| 由规范生成、供 AI Agent 使用的 `llms.txt` 与 `llms-full.txt`              | 已可用  | `packages/openapi/src/llms.ts`                          |
 | 带 HMAC 签名的开发者 Webhook                                          | 即将推出 | [#23272](https://github.com/lobehub/lobehub/pull/23272) |
 | 位于 `/api/v1/mcp` 的 MCP 服务器                                     | 即将推出 | [#23318](https://github.com/lobehub/lobehub/pull/23318) |
 | OAuth 开放平台（动态注册、`client_credentials`、API scope）                | 即将推出 | [#23322](https://github.com/lobehub/lobehub/pull/23322) |
@@ -96,6 +99,7 @@ curl https://app.lobehub.com/api/v1/agents \
 - 交互式参考：`https://app.lobehub.com/api/v1/docs`
 - 机器可读规范：`https://app.lobehub.com/api/v1/openapi.json`
 - 仓库中的源规范：[`packages/openapi/openapi.yml`](https://github.com/lobehub/lobehub/blob/canary/packages/openapi/openapi.yml)
+- 供 AI Agent 与 LLM 使用：`https://app.lobehub.com/api/v1/llms.txt` 和 `https://app.lobehub.com/api/v1/llms-full.txt`，见[下文](#for-ai-agents-and-llms)
 
 应用内部路由（`/trpc/*`、`/webapi/*`）不属于公开 API，可能随时变更且不另行通知。
 
@@ -116,3 +120,18 @@ console.log(data.data.agents.map((agent) => agent.id));
 ```
 
 更多示例见 [SDK 与文件上传](/zh/docs/development/api/sdks)。
+
+<a id="for-ai-agents-and-llms" />
+
+## 供 AI Agent 与 LLM 使用
+
+每个部署都以 [llms.txt](https://llmstxt.org) 格式提供两个纯文本文件，供调用 API 的编程助手和 Agent 使用：
+
+| 文件                      | 内容                                                                 |
+| ----------------------- | ------------------------------------------------------------------ |
+| `/api/v1/llms.txt`      | 调用规则（鉴权、响应信封、错误码、scope、工作区、分页、重试）、本指南各页面的链接，以及每个端点的操作 id 和所需 scope |
+| `/api/v1/llms-full.txt` | 相同的规则，外加每个操作的说明、参数、请求体和响应数据（以 TypeScript 类型书写），以及它们引用的共享类型         |
+
+两个文件都由线上 OpenAPI 规范生成，因此始终与提供它们的部署一致，其中的链接也指向该部署自己的域名。访问它们不需要 API Key。
+
+要让助手了解完整的 API，把 `https://app.lobehub.com/api/v1/llms-full.txt` 加入它的上下文（约 210 KB）。上下文有限时，先给 `llms.txt`，再让助手按需读取指南页面或规范。

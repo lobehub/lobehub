@@ -1,7 +1,9 @@
-import type { ChannelListItem, GroupedTopic, ShareVisitorConversation } from '@lobechat/types';
+import type { ChannelRunTopic, GroupedTopic, ShareVisitorConversation } from '@lobechat/types';
 import {
+  getTimeGroupId,
   getTopicWorkingDirectoryEffectivePath,
   getTopicWorkingDirectorySourcePath,
+  sortTimeGroups,
 } from '@lobechat/utils/client/topic';
 import dayjs from 'dayjs';
 
@@ -103,54 +105,58 @@ export const matchesTimeRange = (
   }
 };
 
-/**
- * A Channel's status as the topic status tabs read it: archived Channels sit under the
- * Archived (`completed`) tab, and one with a reply under way also counts as running.
- */
-export const matchesChannelStatus = (channel: ChannelListItem, status: StatusFilter): boolean => {
-  switch (status) {
-    case 'all': {
-      return true;
-    }
-    case 'archived':
-    case 'completed': {
-      return channel.status === 'archived';
-    }
-    case 'running': {
-      return (
-        channel.status !== 'archived' &&
-        !!channel.replyJobs?.some((job) => job.status === 'running')
-      );
-    }
-    default: {
-      return channel.status !== 'archived';
-    }
-  }
-};
+/** A Channel run topic is named by its title, or the request that started it. */
+export const channelRunTopicTitle = (topic: ChannelRunTopic): string | null =>
+  topic.title?.trim() || topic.preview?.trim() || null;
 
 /**
- * Group Channels the Agent is an active member of. Its run topics there stay hidden from
- * topic lists (they carry other members' messages), so the page lists the Channels instead.
- * Direct conversations open from the Agent itself and are left out.
+ * A Channel run topic under the topic status tabs: it cannot be archived or completed, so it
+ * counts as active, like a visitor conversation.
  */
-export const agentGroupChannels = (
-  channels: ChannelListItem[] | undefined,
-  agentId: string,
-): ChannelListItem[] =>
-  channels?.filter((channel) => !channel.agentId && !!channel.agentIds?.includes(agentId)) ?? [];
+export const matchesChannelRunTopicStatus = (status: StatusFilter): boolean =>
+  status === 'all' || status === 'active';
 
-export const matchesChannelSearch = (channel: ChannelListItem, search: string): boolean => {
+/** Search matches the topic's title or request, its Channel or Thread, or who asked. */
+export const matchesChannelRunTopicSearch = (topic: ChannelRunTopic, search: string): boolean => {
   const keyword = search.trim().toLowerCase();
-  return !keyword || channel.title.toLowerCase().includes(keyword);
+  if (!keyword) return true;
+  return [
+    topic.title,
+    topic.preview,
+    topic.channel.title,
+    topic.thread?.title,
+    topic.requester?.name,
+  ].some((text) => text?.toLowerCase().includes(keyword));
 };
 
-export const sortChannelsBy = (channels: ChannelListItem[], sortBy: SortBy): ChannelListItem[] => {
-  const time = (value: Date | string | undefined) => (value ? new Date(value).getTime() : 0);
-  return [...channels].sort((a, b) => {
-    if (sortBy === 'title') return a.title.localeCompare(b.title);
+export const sortChannelRunTopicsBy = (
+  topics: ChannelRunTopic[],
+  sortBy: SortBy,
+): ChannelRunTopic[] => {
+  const time = (value: Date | string) => new Date(value).getTime();
+  return [...topics].sort((a, b) => {
+    if (sortBy === 'title')
+      return (channelRunTopicTitle(a) ?? '').localeCompare(channelRunTopicTitle(b) ?? '');
     if (sortBy === 'createdAt') return time(b.createdAt) - time(a.createdAt);
-    return time(b.updatedAt ?? b.createdAt) - time(a.updatedAt ?? a.createdAt);
+    return time(b.updatedAt) - time(a.updatedAt);
   });
+};
+
+/**
+ * Channel run topics in the same time buckets as the Agent's own topics (`groupTopicsByUpdatedTime`),
+ * newest bucket first, keeping the given order inside each bucket.
+ */
+export const groupChannelRunTopicsByTime = (
+  topics: ChannelRunTopic[],
+): Array<{ children: ChannelRunTopic[]; id: string }> => {
+  const groups = new Map<string, ChannelRunTopic[]>();
+  for (const topic of topics) {
+    const id = getTimeGroupId(new Date(topic.updatedAt).getTime());
+    const group = groups.get(id);
+    if (group) group.push(topic);
+    else groups.set(id, [topic]);
+  }
+  return sortTimeGroups([...groups].map(([id, children]) => ({ children, id })));
 };
 
 /**
@@ -312,18 +318,4 @@ export const getProjectGroupTitle = (group: GroupedTopic, t: LooseT): string => 
   const label = withPath ? getProjectFilterLabel(withPath) : undefined;
   if (label) return label;
   return group.id.replace(/^(project-id|project-directory|project):/, '');
-};
-
-/**
- * Whether the Channel list is still loading or failed. A failed first fetch leaves no list
- * behind, so it must surface as an error instead of loading forever; a failed refresh keeps
- * showing the list already loaded.
- */
-export const channelListState = (
-  enabled: boolean,
-  channels: readonly unknown[] | undefined,
-  error: unknown,
-): { error: unknown; loading: boolean } => {
-  if (!enabled || channels) return { error: undefined, loading: false };
-  return error ? { error, loading: false } : { error: undefined, loading: true };
 };

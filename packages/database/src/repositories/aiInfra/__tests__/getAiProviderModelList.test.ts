@@ -164,7 +164,7 @@ describe('AiInfraRepos', () => {
     it('should filter hidden builtin models before applying pagination', async () => {
       const providerId = 'lobehub';
       const builtinModels = [
-        { enabled: true, id: 'lobehub-onboarding-v1', type: 'chat', visible: false },
+        { enabled: true, id: 'hidden-chat-model', type: 'chat', visible: false },
         { enabled: true, id: 'deepseek-v4-pro', type: 'chat' },
         { enabled: true, id: 'gpt-5.5', type: 'chat' },
       ] as AiProviderModelListItem[];
