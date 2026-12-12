@@ -15,6 +15,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   inArray,
   isNull,
   lt,
@@ -440,6 +441,12 @@ export class TrashModel {
    * adds the topics the purge removes by id ({@link findChildrenOutsideAgents}).
    * Called while that agent is being purged: those resources are deleted, so
    * their rows would otherwise linger in the bin pointing at nothing.
+   *
+   * Starts from the caller's own roots and probes each one through the
+   * `topics` / `messages` primary keys (correlated EXISTS), so the cost follows
+   * the size of the caller's bin. `resource_id IN (SELECT … FROM messages
+   * WHERE agent_id IN … OR topic_id IN (SELECT …))` under an OR can be neither
+   * a semi-join nor a BitmapOr, and scanned the whole messages table.
    */
   removeRootsUnderAgents = async (
     parents: { agentIds: string[]; topicIds?: string[] },
@@ -450,10 +457,24 @@ export class TrashModel {
     const topicOwner = parents.topicIds?.length
       ? or(inArray(topics.agentId, parents.agentIds), inArray(topics.id, parents.topicIds))
       : inArray(topics.agentId, parents.agentIds);
-    const ownedTopicIds = db.select({ id: topics.id }).from(topics).where(topicOwner);
-    const messageOwner = or(
-      inArray(messages.agentId, parents.agentIds),
-      inArray(messages.topicId, ownedTopicIds),
+    // Built with the query builder so the correlated columns render qualified.
+    const ownedTopic = (topicId: AnyPgColumn) =>
+      exists(
+        db
+          .select({ value: sql`1` })
+          .from(topics)
+          .where(and(eq(topics.id, topicId), topicOwner)),
+      );
+    const ownedMessage = exists(
+      db
+        .select({ value: sql`1` })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.id, trashItems.resourceId),
+            or(inArray(messages.agentId, parents.agentIds), ownedTopic(messages.topicId)),
+          ),
+        ),
     );
 
     await db
@@ -463,17 +484,8 @@ export class TrashModel {
           this.ownership(),
           isNull(trashItems.rootId),
           or(
-            and(
-              eq(trashItems.resourceType, 'topic'),
-              inArray(trashItems.resourceId, ownedTopicIds),
-            ),
-            and(
-              eq(trashItems.resourceType, 'message'),
-              inArray(
-                trashItems.resourceId,
-                db.select({ id: messages.id }).from(messages).where(messageOwner),
-              ),
-            ),
+            and(eq(trashItems.resourceType, 'topic'), ownedTopic(trashItems.resourceId)),
+            and(eq(trashItems.resourceType, 'message'), ownedMessage),
           ),
         ),
       );
