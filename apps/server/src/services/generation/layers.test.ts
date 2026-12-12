@@ -56,8 +56,13 @@ describe('GenerationService.uploadLayersForGeneration', () => {
     ]);
 
     expect(layers).toHaveLength(2);
-    expect(layers.every((layer) => layer.width === 4 && layer.height === 4)).toBe(true);
-    expect(layers.every((layer) => layer.url && layer.thumbnailUrl)).toBe(true);
+    expect(layers.every(({ layer }) => layer.width === 4 && layer.height === 4)).toBe(true);
+    expect(layers.every(({ layer }) => layer.url && layer.thumbnailUrl)).toBe(true);
+    // Each layer carries what its files row needs, without holding on to the decoded buffer
+    expect(layers.map(({ image }) => image.mime)).toEqual(['image/png', 'image/png']);
+    expect(layers.every(({ image }) => image.hash && image.size > 0 && !('buffer' in image))).toBe(
+      true,
+    );
     // The foreground pixel covers the plate, transparent areas let the plate show through
     expect(await pixelAt(composite.image.buffer, 1, 2)).toEqual([0, 255, 0]);
     expect(await pixelAt(composite.image.buffer, 0, 0)).toEqual([255, 0, 0]);
