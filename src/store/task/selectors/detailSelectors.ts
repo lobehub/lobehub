@@ -1,4 +1,10 @@
-import type { TaskDetailData, TaskVerifyConfig } from '@lobechat/types';
+import { isHeterogeneousAgentModelId } from '@lobechat/const';
+import type {
+  HeterogeneousProviderConfig,
+  TaskDetailData,
+  TaskVerifyConfig,
+} from '@lobechat/types';
+import { isTaskArchiveBlocked, resolveHeterogeneousRuntimeConfig } from '@lobechat/types';
 
 import type { SaveStatus } from '@/types/saveState';
 
@@ -11,7 +17,8 @@ const activeTaskDetail = (s: TaskStoreState): TaskDetailData | undefined =>
 
 const activeTaskDatabaseId = (s: TaskStoreState) => activeTaskDetail(s)?.id;
 
-const taskDetailById = (id: string) => (s: TaskStoreState) => s.taskDetailMap[id];
+const taskDetailById = (ref: string) => (s: TaskStoreState) =>
+  s.taskDetailMap[s.taskRefIndex?.[ref] ?? ref];
 
 const isTaskDetailLoading = (s: TaskStoreState): boolean =>
   !s.activeTaskId || !s.taskDetailMap[s.activeTaskId];
@@ -22,10 +29,28 @@ const activeTaskStatus = (s: TaskStoreState) => activeTaskDetail(s)?.status;
 
 const activeTaskPriority = (s: TaskStoreState) => activeTaskDetail(s)?.priority ?? 0;
 
+const activeTaskProjectId = (s: TaskStoreState) => activeTaskDetail(s)?.projectId ?? null;
+
+const EMPTY_LABELS: NonNullable<TaskDetailData['labels']> = [];
+const activeTaskLabels = (s: TaskStoreState) => activeTaskDetail(s)?.labels ?? EMPTY_LABELS;
+
 const activeTaskVisibility = (s: TaskStoreState): 'private' | 'public' =>
   activeTaskDetail(s)?.visibility ?? 'public';
 
 const activeTaskCreatedByUserId = (s: TaskStoreState) => activeTaskDetail(s)?.createdByUserId;
+
+const activeTaskArchivedAt = (s: TaskStoreState) => activeTaskDetail(s)?.archivedAt;
+
+const isActiveTaskArchiveBlocked = (s: TaskStoreState) => {
+  const detail = activeTaskDetail(s);
+  if (!detail) return false;
+  return isTaskArchiveBlocked({
+    automationMode: detail.automationMode,
+    heartbeatInterval: detail.heartbeat?.interval,
+    schedulePattern: detail.schedule?.pattern,
+    status: detail.status,
+  });
+};
 
 const activeTaskInstruction = (s: TaskStoreState) => activeTaskDetail(s)?.instruction;
 
@@ -51,11 +76,44 @@ const activeTaskModel = (s: TaskStoreState) =>
 const activeTaskProvider = (s: TaskStoreState) =>
   activeTaskDetail(s)?.config?.provider as string | undefined;
 
+/**
+ * Selects the assignee's effective external runtime settings for the next Task run.
+ *
+ * Use when:
+ * - Rendering Task configuration in detail and portal surfaces.
+ *
+ * Expects:
+ * - The Task assignee's provider, rather than an unrelated active chat Agent.
+ *
+ * Returns:
+ * - Runtime, model, effort and speed with their sources; undefined for ordinary Agents.
+ */
+const activeTaskRuntimeConfig =
+  (provider: HeterogeneousProviderConfig | undefined) => (s: TaskStoreState) => {
+    if (!provider) return undefined;
+    const model = activeTaskModel(s);
+    // Task snapshots can identify the runtime (codex/openai) rather than its
+    // native model. Match dispatch's guard before constructing a model pin.
+    return resolveHeterogeneousRuntimeConfig(
+      provider,
+      isHeterogeneousAgentModelId(model) ? undefined : { model, provider: activeTaskProvider(s) },
+    );
+  };
+
 const activeTaskSubtasks = (s: TaskStoreState) => activeTaskDetail(s)?.subtasks ?? [];
+
+type SubtaskNode = NonNullable<TaskDetailData['subtasks']>[number];
+const countSubtasks = (nodes: SubtaskNode[] = []): number =>
+  nodes.reduce((total, node) => total + 1 + countSubtasks(node.children), 0);
+
+/** Subtasks of the active task at every depth that the caller can see. */
+const activeTaskSubtaskCount = (s: TaskStoreState) => countSubtasks(activeTaskDetail(s)?.subtasks);
 
 const activeTaskDependencies = (s: TaskStoreState) => activeTaskDetail(s)?.dependencies ?? [];
 
 const activeTaskParent = (s: TaskStoreState) => activeTaskDetail(s)?.parent;
+
+const activeTaskGoal = (s: TaskStoreState) => activeTaskDetail(s)?.goal;
 
 // Periodic execution interval (seconds); 0 or undefined means not configured
 const activeTaskPeriodicInterval = (s: TaskStoreState) =>
@@ -89,6 +147,15 @@ const activeTaskWorkspace = (s: TaskStoreState) => activeTaskDetail(s)?.workspac
 const activeTaskWorkspaceId = (s: TaskStoreState) => activeTaskDetail(s)?.workspaceId;
 
 const activeTaskError = (s: TaskStoreState) => activeTaskDetail(s)?.error;
+
+/**
+ * The failure-fuse pause of the active task, gated on the live status too: a resume updates the
+ * status optimistically before the detail refetch clears the server projection.
+ */
+const activeTaskFusePause = (s: TaskStoreState) => {
+  const detail = activeTaskDetail(s);
+  return detail?.status === 'paused' ? (detail.fusePause ?? null) : null;
+};
 
 const activeTaskTopicCount = (s: TaskStoreState) => activeTaskDetail(s)?.topicCount ?? 0;
 
@@ -126,11 +193,15 @@ const topicDrawerAgentId = (s: TaskStoreState) =>
 
 const topicDrawerTitle = (s: TaskStoreState) => s.activeTopicDrawerTitle;
 
+const topicDrawerFocusRequest = (s: TaskStoreState) => s.activeTopicDrawerFocusRequest;
+
 export const taskDetailSelectors = {
   activeTaskAgentId,
+  activeTaskLabels,
   activeTaskAssigneeUserId,
   activeTaskAutomationMode,
   activeTaskCheckpoint,
+  activeTaskArchivedAt,
   activeTaskCreatedByUserId,
   activeTaskDatabaseId,
   activeTaskModel,
@@ -140,18 +211,23 @@ export const taskDetailSelectors = {
   activeTaskEditorData,
   activeTaskError,
   activeTaskFiles,
+  activeTaskFusePause,
   activeTaskId,
   activeTaskInstruction,
   activeTaskInstructionRevision,
   activeTaskName,
+  activeTaskGoal,
   activeTaskParent,
   activeTaskPeriodicInterval,
   activeTaskPriority,
+  activeTaskProjectId,
   activeTaskProvider,
+  activeTaskRuntimeConfig,
   activeTaskScheduleMaxExecutions,
   activeTaskSchedulePattern,
   activeTaskScheduleTimezone,
   activeTaskStatus,
+  activeTaskSubtaskCount,
   activeTaskSubtasks,
   activeTaskTopicCount,
   activeTaskVerifyConfig,
@@ -160,11 +236,13 @@ export const taskDetailSelectors = {
   activeTaskWorkspaceId,
   activeTopicDrawerTopicId,
   canCancelActiveTask,
+  isActiveTaskArchiveBlocked,
   canPauseActiveTask,
   canRunActiveTask,
   isTaskDetailLoading,
   taskDetailById,
   taskSaveStatus,
   topicDrawerAgentId,
+  topicDrawerFocusRequest,
   topicDrawerTitle,
 };

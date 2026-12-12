@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildOnboardingRedirectUrl,
@@ -6,11 +6,23 @@ import {
   consumeOnboardingCallbackUrl,
   isSafeRedirectPath,
   peekOnboardingCallbackUrl,
-  POST_ONBOARDING_HOME_TASK_URL,
   resolvePostOnboardingTargetUrl,
   stashOnboardingCallbackUrl,
   toAbsoluteAuthCallbackUrl,
 } from './onboardingRedirect';
+
+/** An app with sign-in pages of its own; the open-source default lists none. */
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BUSINESS_OIDC_APP_SIGN_INS: [
+    {
+      appName: 'Example',
+      clientIds: ['example-desktop', 'example-mobile'],
+      signInPath: '/signin/example',
+      signUpPath: '/signup/example',
+    },
+  ],
+}));
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -73,6 +85,23 @@ describe('buildOnboardingRedirectUrl', () => {
     expect(buildOnboardingRedirectUrl('/onboarding/agent')).toBe('/onboarding/agent');
   });
 
+  it('should send sign-ups from an app with its own sign-in straight back to the authorization', () => {
+    const desktop = '/oidc/auth?client_id=example-desktop&response_type=code&state=s';
+    expect(buildOnboardingRedirectUrl(desktop)).toBe(desktop);
+    expect(buildOnboardingRedirectUrl(`${window.location.origin}${desktop}`)).toBe(desktop);
+    const mobile = '/oidc/auth?client_id=example-mobile&state=s';
+    expect(buildOnboardingRedirectUrl(mobile)).toBe(mobile);
+  });
+
+  it('should keep onboarding for other OIDC clients and unsafe app targets', () => {
+    expect(buildOnboardingRedirectUrl('/oidc/auth?client_id=lobehub-desktop')).toBe(
+      '/onboarding?callbackUrl=%2Foidc%2Fauth%3Fclient_id%3Dlobehub-desktop',
+    );
+    expect(buildOnboardingRedirectUrl('https://evil.com/oidc/auth?client_id=example-desktop')).toBe(
+      '/onboarding',
+    );
+  });
+
   it('should drop unsafe external targets', () => {
     expect(buildOnboardingRedirectUrl('https://evil.com')).toBe('/onboarding');
     expect(buildOnboardingRedirectUrl('//evil.com')).toBe('/onboarding');
@@ -122,6 +151,13 @@ describe('stash/peek/consumeOnboardingCallbackUrl', () => {
 });
 
 describe('resolvePostOnboardingTargetUrl', () => {
+  it('should preserve an explicit task-mode callback', () => {
+    stashOnboardingCallbackUrl('?callbackUrl=%2F%3Fonboarding%3Dtask');
+
+    expect(resolvePostOnboardingTargetUrl()).toBe('/?onboarding=task');
+    expect(peekOnboardingCallbackUrl()).toBeUndefined();
+  });
+
   it('should use the stashed callbackUrl when one exists', () => {
     stashOnboardingCallbackUrl('?callbackUrl=%2Fagent%2Fabc%3Fmessage%3Dhi');
 
@@ -129,8 +165,8 @@ describe('resolvePostOnboardingTargetUrl', () => {
     expect(peekOnboardingCallbackUrl()).toBeUndefined();
   });
 
-  it('should mark the home entry for task mode when no callbackUrl exists', () => {
-    expect(resolvePostOnboardingTargetUrl()).toBe(POST_ONBOARDING_HOME_TASK_URL);
+  it('should return the default home without opting into task mode when no callbackUrl exists', () => {
+    expect(resolvePostOnboardingTargetUrl()).toBe('/');
   });
 });
 

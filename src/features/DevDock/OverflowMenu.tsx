@@ -1,9 +1,10 @@
 'use client';
 
-import { type DropdownItem, DropdownMenu } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { createStaticStyles, cssVar, cx, type DropdownItem, DropdownMenu } from '@lobehub/ui';
 import { Ellipsis, Pin } from 'lucide-react';
 import { memo } from 'react';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 import {
   type DevDockItem,
@@ -106,7 +107,7 @@ const PinToggle = memo<{ item: DevDockItem }>(({ item }) => {
         setPinned(item.id, !pinned);
       }}
     >
-      <Pin fill={pinned ? 'currentColor' : 'none'} size={11} />
+      <Pin fill={pinned ? 'currentColor' : 'none'} size={ICON_SIZE.xxs} />
     </button>
   );
 });
@@ -221,7 +222,7 @@ const OverflowMenu = memo(() => {
       popupProps={{ className: styles.popup }}
     >
       <span className={styles.trigger} title={'More tools'}>
-        <Ellipsis size={13} />
+        <Ellipsis size={ICON_SIZE.xs} />
       </span>
     </DropdownMenu>
   );

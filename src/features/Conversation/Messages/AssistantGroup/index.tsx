@@ -1,8 +1,9 @@
 'use client';
 
+import { findLatestWorkRootOperationId } from '@lobechat/conversation-flow';
 import type { AssistantContentBlock, EmojiReaction, UISignalCallbacksBlock } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Tag } from '@lobehub/ui/base-ui';
+import { Flexbox, Tag } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { memo, Suspense, useCallback, useMemo } from 'react';
@@ -11,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES } from '@/const/messageActionPortal';
 import AgentGroupAvatar from '@/features/AgentGroupAvatar';
 import { ChatItem } from '@/features/Conversation/ChatItem';
+import { selectionStyles } from '@/features/Conversation/MessageForward/selectionStyles';
 import { useMessageCommentCount } from '@/features/TopicComment/hooks';
 import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useOpenChatSettings } from '@/hooks/useInterceptingRoutes';
@@ -22,6 +24,8 @@ import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 import { useGlobalStore } from '@/store/global';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { useDensity } from '@/styles/density';
+import { sx } from '@/styles/sx';
 
 import { ReactionDisplay } from '../../components/Reaction';
 import { useAgentMeta } from '../../hooks';
@@ -32,10 +36,12 @@ import {
   useConversationStore,
 } from '../../store';
 import type { SteerContinuation } from '../../store/slices/data/steerChains';
-import { getOperationFinalRootId } from '../../store/slices/data/workSummaries';
 import InterruptedHint from '../Assistant/components/InterruptedHint';
+import ActionRowSpacer from '../components/ActionRowSpacer';
 import Usage from '../components/Extras/Usage';
+import { usageModelVars } from '../components/Extras/Usage/vars.stylex';
 import MessageBranch from '../components/MessageBranch';
+import RefreshingIndicator from '../components/RefreshingIndicator';
 import {
   useSetMessageItemActionElementPortialContext,
   useSetMessageItemActionTypeContext,
@@ -50,33 +56,68 @@ import FileListViewer from '../User/components/FileListViewer';
 import Group from './components/Group';
 import { resolveWorkflowExpandLevel } from './components/segments';
 import type { WorkflowExpandLevelDefault } from './components/WorkflowCollapse';
+import { actionBarHolderMarker } from './markers.stylex';
 import { buildContinuationChains, collectSignalCallbacks } from './utils/continuations';
 
 const EditState = dynamic(() => import('./components/EditState'), {
   ssr: false,
 });
 
+// The usage row leads the action row only when the holder in front of it is
+// first and has no rendered bar: not hovered, or hovered while the group is
+// still generating, when the singleton bar's host div moves in but renders
+// nothing.
+const NO_ACTION_BAR = ':first-child:is(:empty, :has(> :empty:only-child))';
+
+const actionBarHolderStyles = stylex.create({
+  // Spacing the action bar from the usage row only while it renders keeps the
+  // usage row on the message's left edge otherwise. An empty host counts as no
+  // bar: without that the usage row, which is only visible on hover, sits 8px
+  // off the step icons above it.
+  holder: {
+    height: '28px',
+    marginInlineEnd: {
+      'default': '8px',
+      ':empty': 0,
+      ':has(> :empty:only-child)': 0,
+    },
+  },
+  // Leading the row, the usage sits right under the step rows, so its model
+  // mark takes their grid: centered on the status column (`StepStatusBox`,
+  // 16px compact / 24px loose), the name 6px after it like a step title, and
+  // the loose step trigger's 4px inset (`STEP_TRIGGER_STYLES`).
+  usageCompact: {
+    [usageModelVars.iconGap]: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '6px',
+    },
+    [usageModelVars.iconSlot]: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '16px',
+    },
+  },
+  usageLoose: {
+    paddingInlineStart: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '4px',
+    },
+    [usageModelVars.iconGap]: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '6px',
+    },
+    [usageModelVars.iconSlot]: {
+      default: null,
+      [stylex.when.siblingBefore(NO_ACTION_BAR, actionBarHolderMarker)]: '24px',
+    },
+  },
+});
+
 const actionBarHolder = (
   <div
     {...{ [MESSAGE_ACTION_BAR_PORTAL_ATTRIBUTES.assistantGroup]: '' }}
-    style={{ height: '28px' }}
+    {...sx(selectionStyles.hidden, actionBarHolderStyles.holder, actionBarHolderMarker)}
   />
 );
-
-const findLatestWorkRootOperationId = (
-  metadata?: { work?: { rootOperationId?: unknown } } | null,
-  children?: AssistantContentBlock[],
-  taskCompletions?: AssistantContentBlock[],
-) => {
-  const blocks = [...(children ?? []), ...(taskCompletions ?? [])];
-
-  for (let index = blocks.length - 1; index >= 0; index -= 1) {
-    const rootOperationId = getOperationFinalRootId(blocks[index]?.metadata);
-    if (rootOperationId) return rootOperationId;
-  }
-
-  return getOperationFinalRootId(metadata);
-};
 
 interface GroupMessageProps {
   /** Later turns steered onto this one, rendered as one continuous chain. */
@@ -108,15 +149,19 @@ const GroupMessage = memo<GroupMessageProps>(
       agentId,
       usage,
       createdAt,
-      children,
+      children: groupChildren,
       performance,
       model,
       provider,
       branch,
       metadata,
       signalCallbacks,
-      taskCompletions,
     } = item;
+    const children = useMemo(
+      () =>
+        item.role === 'assistant' ? [item as unknown as AssistantContentBlock] : groupChildren,
+      [groupChildren, item],
+    );
     const avatar = useAgentMeta(agentId);
     const continuationMessages = useConversationStore(
       (s) => continuations.map((c) => dataSelectors.getDisplayMessageById(c.groupId)(s)),
@@ -140,7 +185,6 @@ const GroupMessage = memo<GroupMessageProps>(
       () => [...(children ?? []), ...chains.flatMap((chain) => chain.blocks)],
       [chains, children],
     );
-
     // Supervisor messages render the GROUP's identity (avatar + name + 主管 badge)
     // rather than the supervisor agent's own bare meta (whose title is literally
     // "Supervisor" with no avatar). The flag is a persisted snapshot on the
@@ -169,8 +213,8 @@ const GroupMessage = memo<GroupMessageProps>(
       [allChildren],
     );
     const workRootOperationId = useMemo(
-      () => findLatestWorkRootOperationId(metadata, allChildren, taskCompletions),
-      [allChildren, metadata, taskCompletions],
+      () => findLatestWorkRootOperationId(metadata, allChildren),
+      [allChildren, metadata],
     );
     // Codex-style aggregate of files edited this round. Purely derived from the
     // group's tool calls (entity-format files are excluded — they surface as
@@ -187,7 +231,16 @@ const GroupMessage = memo<GroupMessageProps>(
       // (the work anchor marks them); without it the card keeps every entry.
       !!workRootOperationId,
     );
-    const operationGoals = useOperationGoals(isGroupGenerating ? undefined : allChildren);
+    const derivedGoals = useOperationGoals(allChildren);
+    // A goal a CLI agent creates with `lh` gets its card as soon as it exists:
+    // `/goal` keeps the same run going to plan it, and the card is how the user
+    // sees the goal while that happens. A builtin createGoal call already renders
+    // live inline, so its card stays a turn-end artifact like edited files.
+    const operationGoals = useMemo(
+      () =>
+        isGroupGenerating ? derivedGoals.filter((goal) => goal.source === 'command') : derivedGoals,
+      [derivedGoals, isGroupGenerating],
+    );
 
     const isInbox = useAgentStore(builtinAgentSelectors.isInboxAgent);
     const [toggleSystemRole] = useGlobalStore((s) => [s.toggleSystemRole]);
@@ -223,7 +276,8 @@ const GroupMessage = memo<GroupMessageProps>(
     );
     const interrupted = groupInterrupted || blockInterrupted;
 
-    const isDevMode = useUserStore((s) => userGeneralSettingsSelectors.config(s).isDevMode);
+    const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
+    const { compact } = useDensity();
     const addReaction = useConversationStore((s) => s.addReaction);
     const removeReaction = useConversationStore((s) => s.removeReaction);
     const userId = useUserStore(userProfileSelectors.userId)!;
@@ -285,11 +339,11 @@ const GroupMessage = memo<GroupMessageProps>(
         // The supervisor row is labelled by the group, not by the agent behind it —
         // drop `name` too, or the renderer's name-first resolution would surface the
         // agent's personal name over the group title.
+        agentId={agentId ?? null}
         avatar={isSupervisor ? { ...avatar, name: undefined, title: groupMeta.title } : avatar}
         id={id}
         placement={'left'}
         time={createdAt}
-        titleAddon={isSupervisor ? <Tag>{t('supervisor.label')}</Tag> : undefined}
         actionAddon={
           reactions.length > 0 || (commentCount > 0 && commentTopicId) ? (
             <>
@@ -308,9 +362,11 @@ const GroupMessage = memo<GroupMessageProps>(
         }
         actions={
           <>
-            {!disableEditing && (
+            {disableEditing ? (
+              <ActionRowSpacer />
+            ) : (
               <>
-                {isDevMode && branch && (
+                {branch && (
                   <MessageBranch
                     activeBranchIndex={branch.activeBranchIndex}
                     count={branch.count}
@@ -322,8 +378,14 @@ const GroupMessage = memo<GroupMessageProps>(
             )}
             {/* Model + token usage rides the action row instead of claiming a
                 band of its own between the answer and the round's artifacts. */}
-            {isDevMode && model && (
-              <Flexbox horizontal align={'center'} paddingInline={8}>
+            {showMessageUsage && model && (
+              <Flexbox
+                horizontal
+                align={'center'}
+                {...stylex.props(
+                  compact ? actionBarHolderStyles.usageCompact : actionBarHolderStyles.usageLoose,
+                )}
+              >
                 <Usage model={model} performance={performance} provider={provider!} usage={usage} />
               </Flexbox>
             )}
@@ -357,16 +419,21 @@ const GroupMessage = memo<GroupMessageProps>(
               )
             : undefined
         }
+        titleAddon={
+          <>
+            {isSupervisor && <Tag>{t('supervisor.label')}</Tag>}
+            <RefreshingIndicator messageId={id} />
+          </>
+        }
         onAvatarClick={onAvatarClick}
         onMouseEnter={onMouseEnter}
       >
         {/*
-          Wrap main chain + signal callbacks + post-task summary in a tight
-          flex stack so the SignalCallbacks accordion sits visually inside
-          the same "agent reply" block. The ChatItem body gap (16px) would
-          otherwise stretch them apart and the natural narrative — initial
-          reply → callbacks → summary — reads as three disconnected
-          sections ().
+          Wrap main chain + signal callbacks in a tight flex stack so the
+          SignalCallbacks accordion sits visually inside the same "agent
+          reply" block. The ChatItem body gap (16px) would otherwise stretch
+          them apart into disconnected sections. Wake-up turns are steps of
+          the main chain, each marked by its own task-completion notice.
         */}
         <Flexbox gap={4}>
           {children && children.length > 0 && (
@@ -388,16 +455,6 @@ const GroupMessage = memo<GroupMessageProps>(
           {allSignalCallbacks.map((block) => (
             <SignalCallbacks block={block} key={block.sourceToolMessageId} />
           ))}
-          {taskCompletions && taskCompletions.length > 0 && (
-            <Group
-              blocks={taskCompletions}
-              contentId={taskCompletions.at(-1)?.id}
-              defaultWorkflowExpandLevel={workflowExpandLevel}
-              disableEditing={disableEditing}
-              id={id}
-              messageIndex={index}
-            />
-          )}
         </Flexbox>
 
         {aggregatedFileList.length > 0 && (

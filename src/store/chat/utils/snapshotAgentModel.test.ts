@@ -2,7 +2,12 @@ import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL } from '@lobechat/const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { snapshotAgentModel, snapshotAgentReasoning } from './snapshotAgentModel';
+import { stageHeteroMemberPin, useHeteroMemberPinStore } from '../heteroMemberPin';
+import {
+  snapshotAgentModel,
+  snapshotAgentReasoning,
+  takeNewTopicModel,
+} from './snapshotAgentModel';
 
 const agentMap: Record<string, any> = {};
 
@@ -21,7 +26,7 @@ vi.mock('@/store/aiInfra', () => ({
 }));
 vi.mock('@/store/aiInfra/slices/aiModel/selectors', () => ({
   aiModelSelectors: {
-    isModelHasReasoningExtendParams: () => (s: typeof aiInfra.state) => s.reasoningParams,
+    isModelHasReasoningControls: () => (s: typeof aiInfra.state) => s.reasoningParams,
     isModelReasoningConfigLoaded: () => (s: typeof aiInfra.state) => s.loaded,
     modelReasoningConfig: () => (s: typeof aiInfra.state) => s.reasoningConfig,
   },
@@ -31,6 +36,45 @@ const seedAgent = (id: string, config: Record<string, any>) => {
   agentMap[id] = config;
   return id;
 };
+
+describe('takeNewTopicModel', () => {
+  const carried = { model: 'gemini-4-argon', provider: 'lobehub' };
+  const storeWith = (agentId: string) => {
+    const store = {
+      pendingNewTopicModel: { agentId, ...carried } as { agentId: string } & typeof carried,
+      setPendingNewTopicModel: vi.fn(),
+    };
+    return store;
+  };
+
+  it('pins the model a blank conversation carried over, and consumes it', () => {
+    const id = seedAgent('carry', { model: 'gpt-5.5', provider: 'openai' });
+    const store = storeWith(id);
+
+    // `pending` lets a send whose topic rolls back put the carried model back.
+    expect(takeNewTopicModel(store, id, true)).toEqual({
+      carried,
+      pending: { agentId: id, ...carried },
+      snapshot: carried,
+    });
+    expect(store.setPendingNewTopicModel).toHaveBeenCalledWith();
+  });
+
+  it("pins the agent's model when the carried one belongs to another agent", () => {
+    const id = seedAgent('carry-other', { model: 'gpt-5.5', provider: 'openai' });
+
+    expect(takeNewTopicModel(storeWith('another'), id, true)).toEqual({
+      snapshot: { model: 'gpt-5.5', provider: 'openai' },
+    });
+  });
+
+  it('leaves the carried model alone when the send creates no topic', () => {
+    const store = storeWith('carry');
+
+    expect(takeNewTopicModel(store, 'carry', false)).toEqual({});
+    expect(store.setPendingNewTopicModel).not.toHaveBeenCalled();
+  });
+});
 
 describe('snapshotAgentModel', () => {
   it('returns nothing without an agent', () => {
@@ -146,6 +190,34 @@ describe('snapshotAgentReasoning', () => {
 
     expect(await snapshotAgentReasoning(withEffort, {})).toEqual({ heteroEffort: 'high' });
     expect(await snapshotAgentReasoning(without, {})).toBeUndefined();
+
+    // A Workspace member's own pick replaces the shared default.
+    stageHeteroMemberPin(withEffort, { effort: 'low', speed: 'fast' });
+    expect(await snapshotAgentReasoning(withEffort, {})).toEqual({
+      heteroEffort: 'low',
+      heteroSpeed: 'fast',
+    });
+    useHeteroMemberPinStore.setState({ pins: {} });
+  });
+
+  it("pins a Codex agent's explicit speed only", async () => {
+    const fast = seedAgent('codex-fast', {
+      agencyConfig: {
+        heterogeneousProvider: { args: ['-c', 'service_tier="fast"'], type: 'codex' },
+      },
+    });
+    const standard = seedAgent('codex-standard', {
+      agencyConfig: { heterogeneousProvider: { speed: 'default', type: 'codex' } },
+    });
+    const unset = seedAgent('codex-unset', {
+      agencyConfig: { heterogeneousProvider: { type: 'codex' } },
+    });
+
+    expect(await snapshotAgentReasoning(fast, {})).toEqual({ heteroSpeed: 'fast' });
+    expect(await snapshotAgentReasoning(standard, {})).toEqual({ heteroSpeed: 'default' });
+    // No Agent speed means no CLI flag, so the CLI's own config decides; a
+    // Standard pin here would claim a choice that never reaches the CLI.
+    expect(await snapshotAgentReasoning(unset, {})).toBeUndefined();
   });
 
   it('skips models without reasoning extend params', async () => {
@@ -158,11 +230,11 @@ describe('snapshotAgentReasoning', () => {
     const id = seedAgent('reasoning', { model: 'gpt-5.5', provider: 'openai' });
     aiInfra.state = {
       loaded: true,
-      reasoningConfig: { gpt5_2ReasoningEffort: 'high' },
+      reasoningConfig: { reasoningEffort: 'high' },
       reasoningParams: true,
     };
     expect(await snapshotAgentReasoning(id, modelSnapshot)).toEqual({
-      reasoningConfig: { gpt5_2ReasoningEffort: 'high' },
+      reasoningConfig: { reasoningEffort: 'high' },
     });
 
     aiInfra.state = { loaded: true, reasoningConfig: undefined, reasoningParams: true };

@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Accordion, Tag } from '@lobehub/ui/base-ui';
+import { Accordion, Flexbox, Icon, Tag } from '@lobehub/ui';
 import { type LucideIcon } from 'lucide-react';
 import {
   ChartColumnBig,
@@ -107,7 +106,7 @@ const ParameterList = memo(() => {
           key: item.key,
           title: (
             <Flexbox horizontal align={'center'} gap={8}>
-              <Icon icon={item.icon} size={16} />
+              <Icon icon={item.icon} />
               {item.label}
               <Tag>{item.key}</Tag>
             </Flexbox>

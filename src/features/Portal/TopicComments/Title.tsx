@@ -1,5 +1,4 @@
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
+import { Flexbox, Icon, Text } from '@lobehub/ui';
 import { MessageCircle } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +12,7 @@ export const TopicCommentsTitle = memo(() => {
 
   return (
     <Flexbox horizontal align={'center'} gap={8}>
-      <Icon icon={MessageCircle} size={18} />
+      <Icon icon={MessageCircle} />
       <Text weight={500}>
         {view?.messageId ? t('topicComment.messageComments') : t('topicComment.title')}
       </Text>

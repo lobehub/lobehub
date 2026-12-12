@@ -6,12 +6,32 @@ export {
   convertOpenAIUsage,
 } from './openai';
 export {
+  convertOpenAISpeechTokenUsage,
+  convertTextToSpeechUsage,
+  countFishAudioBilledBytes,
+  countMiniMaxSpeechCharacters,
+  countTextToSpeechCharacters,
+  isFishAudioSpeechModel,
+  isFishAudioSpeechRoute,
+  isMiniMaxSpeechModel,
+  isTokenBilledTextToSpeech,
+  toFishAudioCatalogModel,
+} from './tts';
+export {
   computeChatCost,
   type ComputeChatCostOptions,
   type PricingComputationResult,
 } from './utils/computeChatCost';
 export { computeImageCost } from './utils/computeImageCost';
-export { computeVideoCost } from './utils/computeVideoCost';
+export {
+  computeVideoCost,
+  computeVideoRequestCost,
+  getVideoPricingParamNames,
+  getVideoReferenceImages,
+  needsVideoReferenceImageTokens,
+  type VideoGenerationParams,
+  type VideoRequestPricingInputs,
+} from './utils/computeVideoCost';
 export {
   type ChatCostEstimate,
   type ChatInputTokenEstimate,
@@ -22,6 +42,21 @@ export {
   estimateChatOutputTokens,
   estimateOpenAIChatInputTokens,
   type EstimateOpenAIChatInputTokensOptions,
+  type EstimatePromptCacheInput,
 } from './utils/estimateChatCost';
-export { resolveImageSinglePrice } from './utils/resolveImageSinglePrice';
+export {
+  type ImageSinglePriceParams,
+  resolveImageSinglePrice,
+} from './utils/resolveImageSinglePrice';
 export { resolveVideoSinglePrice } from './utils/resolveVideoSinglePrice';
+export {
+  countVideoOutputTokens,
+  getVideoOutputTokenParamNames,
+  meterVideoOutputTokens,
+  type VideoOutputFrames,
+  type VideoOutputTokenEstimate,
+} from './utils/videoOutputTokens';
+export {
+  countVideoReferenceImageTokens,
+  type ImageDimensions,
+} from './utils/videoReferenceImageTokens';

@@ -1,8 +1,6 @@
 'use client';
 
-import { Block, Empty, Flexbox } from '@lobehub/ui';
-import { Button, Checkbox, Tag, Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Block, Button, Checkbox, cssVar, Empty, Flexbox, Tag, Text } from '@lobehub/ui';
 import { MonitorCheck, Undo2Icon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -100,14 +98,14 @@ const KeepAwakeStep = memo<KeepAwakeStepProps>(({ onBack, onNext }) => {
           <Button
             icon={Undo2Icon}
             style={{ color: cssVar.colorTextDescription }}
-            type={'text'}
+            variant={'ghost'}
             onClick={onBack}
           >
             {t('back')}
           </Button>
         }
         right={
-          <Button type={'primary'} onClick={onNext}>
+          <Button variant={'primary'} onClick={onNext}>
             {t('next')}
           </Button>
         }

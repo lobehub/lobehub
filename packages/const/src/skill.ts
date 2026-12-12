@@ -18,6 +18,16 @@ export const SKILL_DRAG_MIME = 'application/x-lobe-skill';
  */
 export const AGENT_SKILLS_IDENTIFIER_PREFIX = 'agent-skills:';
 
+/**
+ * Identifier prefix for skills in the user's own library (`documents` bundles
+ * owned by the user and bound to no agent). Any run can activate one by this
+ * identifier; a run that lists it in its plugins gets it injected.
+ */
+export const USER_SKILLS_IDENTIFIER_PREFIX = 'user-skills:';
+
+export const buildUserSkillIdentifier = (name: string): string =>
+  `${USER_SKILLS_IDENTIFIER_PREFIX}${name}`;
+
 export const buildAgentSkillIdentifier = (filename: string): string =>
   `${AGENT_SKILLS_IDENTIFIER_PREFIX}${filename}`;
 
@@ -25,3 +35,12 @@ export const parseAgentSkillIdentifier = (identifier: string): string | undefine
   identifier.startsWith(AGENT_SKILLS_IDENTIFIER_PREFIX)
     ? identifier.slice(AGENT_SKILLS_IDENTIFIER_PREFIX.length)
     : undefined;
+
+/**
+ * Id prefix of skill registry rows (`agent_skills.id`). Legacy agent-document
+ * skills are addressed by `agent_documents.id` UUIDs instead, so the prefix
+ * tells which store a skill id names.
+ */
+export const SKILL_REGISTRY_ID_PREFIX = 'skl_';
+
+export const isSkillRegistryId = (id: string): boolean => id.startsWith(SKILL_REGISTRY_ID_PREFIX);

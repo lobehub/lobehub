@@ -1,5 +1,4 @@
-import { Flexbox, MaskShadow } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, MaskShadow } from '@lobehub/ui';
 import { useSize } from 'ahooks';
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from 'lucide-react';
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
@@ -61,7 +60,7 @@ const BriefCardSummary = memo<BriefCardSummaryProps>(({ summary }) => {
           icon={expanded ? ChevronsDownUpIcon : ChevronsUpDownIcon}
           iconPosition={'end'}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? t('brief.collapse') : t('brief.expandAll')}

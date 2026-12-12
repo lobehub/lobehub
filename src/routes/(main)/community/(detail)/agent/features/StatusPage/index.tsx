@@ -1,11 +1,11 @@
 'use client';
 
-import { ExclamationCircleOutlined, FolderOpenOutlined } from '@ant-design/icons';
-import { FluentEmoji } from '@lobehub/ui';
-import { Button, Result, Text } from '@lobehub/ui/base-ui';
+import { Button, FluentEmoji, Result, Text } from '@lobehub/ui';
+import { CircleAlertIcon, FolderOpenIcon } from 'lucide-react';
 import { memo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
 interface StatusPageProps {
@@ -17,7 +17,7 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
   const { t } = useTranslation('discover');
 
   const handleBackToMarket = () => {
-    navigate('/community/agent');
+    navigate('/marketplace/agent');
   };
 
   // Under review status
@@ -34,9 +34,9 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
         }}
       >
         <Result
-          icon={<FluentEmoji emoji={'⌛'} size={96} type={'anim'} />}
+          icon={<FluentEmoji emoji={'⌛'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
           extra={
-            <Button size={'large'} type="primary" onClick={handleBackToMarket}>
+            <Button size={'large'} variant="primary" onClick={handleBackToMarket}>
               {t('assistants.status.backToMarket')}
             </Button>
           }
@@ -65,9 +65,9 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
   const isArchived = status === 'archived';
   const statusKey = isArchived ? 'archived' : 'deprecated';
   const statusIcon = isArchived ? (
-    <FolderOpenOutlined style={{ color: '#8c8c8c' }} />
+    <FolderOpenIcon color={'#8c8c8c'} />
   ) : (
-    <ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />
+    <CircleAlertIcon color={'#ff4d4f'} />
   );
 
   return (
@@ -85,7 +85,7 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
         icon={statusIcon}
         title={t(`assistants.status.${statusKey}.title`)}
         extra={
-          <Button type="primary" onClick={handleBackToMarket}>
+          <Button variant="primary" onClick={handleBackToMarket}>
             {t('assistants.status.backToMarket')}
           </Button>
         }

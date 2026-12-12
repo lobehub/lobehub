@@ -1,5 +1,4 @@
-import { Flexbox, Icon, SearchBar } from '@lobehub/ui';
-import { Select } from '@lobehub/ui/base-ui';
+import { Flexbox, Icon, SearchBar, Select } from '@lobehub/ui';
 import { ArrowDownNarrowWide, Search } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +26,7 @@ const FilterBar = memo<FilterBarProps>(
           allowClear
           defaultValue={searchValue}
           placeholder={t('filter.search')}
-          prefix={<Search size={16} />}
+          prefix={<Search size="1em" />}
           style={{ flex: 1 }}
           onSearch={(v) => onSearch(v)}
           onInputChange={(v) => {

@@ -1,11 +1,16 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { NotificationModel } from '@/database/models/notification';
-import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import {
+  resolveNavigationCounts,
+  resolveUnreadCount,
+} from '@/server/services/notification/inboxCounts';
+import { notifyUsers } from '@/server/services/user/notify';
 
 const notificationProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -21,28 +26,17 @@ const notificationProcedure = wsCompatProcedure.use(serverDatabase).use(async (o
     },
   });
 });
-const notificationWriteProcedure = notificationProcedure.use(
-  withScopedPermission('message:create'),
-);
-
 /**
- * Live transfer requests rendered as inbox cards for this user — incoming
- * (recipient answers) AND outgoing (initiator may withdraw), matching what
- * `Content` renders from `listMine`. Empty in personal mode. Call this BEFORE
- * snapshotting any notification counts: `listPendingForUser` lazily expires
- * overdue transfers (settling their linked rows as read), so counting first
- * would preserve a ghost unread row for a request this very call just expired.
+ * Every inbox write tells the user's other tabs and devices to re-read their badge and inbox,
+ * so a notification read on the phone clears the desktop bell without waiting for a poll.
  */
-const listLiveTransferCards = async (ctx: {
-  serverDB: ConstructorParameters<typeof ResourceTransferRequestModel>[0];
-  userId: string;
-  workspaceId?: string | null;
-}) => {
-  if (!ctx.workspaceId) return [];
-
-  const transferModel = new ResourceTransferRequestModel(ctx.serverDB, ctx.workspaceId);
-  return transferModel.listPendingForUser(ctx.userId);
-};
+const notificationWriteProcedure = notificationProcedure
+  .use(withScopedPermission('message:create'))
+  .use(async (opts) => {
+    const result = await opts.next();
+    if (result.ok) await notifyUsers(REALTIME_USER_TOPICS.notifications, [opts.ctx.userId]);
+    return result;
+  });
 
 export const notificationRouter = router({
   archive: notificationWriteProcedure
@@ -56,42 +50,7 @@ export const notificationRouter = router({
   }),
 
   navigationCounts: notificationProcedure.query(async ({ ctx }) => {
-    // The pending category is action-driven, not read-driven: while a
-    // transfer request awaits the user, its count must keep prompting even
-    // after the linked inbox row was read. Swap the linked rows out of the
-    // row-based counts and count the live request cards themselves —
-    // outgoing (withdrawable) cards render in the unread view too, so they
-    // count the same as incoming ones.
-    const cards = await listLiveTransferCards(ctx);
-    const counts = await ctx.notificationModel.getNavigationCounts();
-    if (cards.length === 0) return counts;
-
-    const linked = await ctx.notificationModel.countLinkedToTransfers(
-      cards.map((request) => request.id),
-    );
-    // Each live request renders exactly one UNREAD card, replacing
-    // its linked row (when one exists) in every tally — a request whose
-    // linked row is missing or archived still shows a card, so it must still
-    // count, while a linked row that was read is suppressed by the card and
-    // must leave the read tally it would otherwise inflate.
-    const linkedRead = linked.total - linked.unread;
-    const unreadDelta = cards.length - linked.unread;
-    const totalDelta = cards.length - linked.total;
-    const pending = counts.find((item) => item.category === 'pending');
-    if (pending) {
-      pending.unreadCount = Math.max(0, pending.unreadCount + unreadDelta);
-      pending.readCount = Math.max(0, pending.readCount - linkedRead);
-      pending.totalCount = Math.max(0, pending.totalCount + totalDelta);
-    } else if (unreadDelta > 0 || totalDelta > 0) {
-      counts.push({
-        category: 'pending',
-        readCount: 0,
-        totalCount: Math.max(0, totalDelta),
-        unreadCount: Math.max(0, unreadDelta),
-      });
-    }
-
-    return counts;
+    return resolveNavigationCounts(ctx);
   }),
 
   list: notificationProcedure
@@ -119,17 +78,7 @@ export const notificationRouter = router({
     }),
 
   unreadCount: notificationProcedure.query(async ({ ctx }) => {
-    // The header bell must keep prompting while a transfer awaits the user —
-    // even if the linked row was read/archived or its delivery failed — so
-    // apply the same live-transfer reconciliation as `navigationCounts`.
-    const cards = await listLiveTransferCards(ctx);
-    const unread = await ctx.notificationModel.getUnreadCount();
-    if (cards.length === 0) return unread;
-
-    const linked = await ctx.notificationModel.countLinkedToTransfers(
-      cards.map((request) => request.id),
-    );
-    return Math.max(0, unread + cards.length - linked.unread);
+    return resolveUnreadCount(ctx);
   }),
 });
 

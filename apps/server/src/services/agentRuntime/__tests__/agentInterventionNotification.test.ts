@@ -1,13 +1,9 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { deriveAgentInterventionActivityKey } from '@/business/server/agent-run/agentInterventionIdentity';
 
 import { buildRuntimeInterventionNotification } from '../agentInterventionNotification';
-
-vi.mock('@/business/server/agent-run/executeCustomIntervention', () => ({
-  getAgentMarketplaceInterventionReview: vi.fn(async () => []),
-}));
 
 const binaryTool = {
   apiName: 'editFile',
@@ -114,6 +110,23 @@ describe('buildRuntimeInterventionNotification', () => {
     expect(result?.batch.allowedActions).toEqual(['approve_tool', 'reject_continue', 'stop']);
   });
 
+  it("marks a share visitor's run so the creator is not notified, with no one-tap action", async () => {
+    const result = await buildRuntimeInterventionNotification({
+      operationId: 'operation-1',
+      state: buildState({
+        principal: {
+          actor: {
+            shareVisitor: { agentId: 'agent-1', shareId: 'share-1', visitorUserId: 'visitor-1' },
+          },
+        },
+      }),
+      userId: 'user-1',
+    });
+
+    expect(result?.shareVisitorUserId).toBe('visitor-1');
+    expect(result?.systemActionEligibility).toBe('review_only');
+  });
+
   it('keeps unknown and incomplete manifest APIs Review-only', async () => {
     const unknown = await buildRuntimeInterventionNotification({
       operationId: 'operation-1',
@@ -188,31 +201,64 @@ describe('buildRuntimeInterventionNotification', () => {
     });
   });
 
-  it('matches Web marketplace actions without advertising reserved cancel', async () => {
-    const marketplace = {
-      apiName: 'showAgentMarketplace',
-      arguments: '{"requestId":"request-1","categoryHints":["coding"]}',
-      id: 'call-marketplace',
-      identifier: 'lobe-web-onboarding',
+  it('emits custom form actions without advertising reserved cancel', async () => {
+    const permission = {
+      apiName: 'requestPermission',
+      arguments: '{}',
+      id: 'call-permission',
+      identifier: 'devin',
       type: 'builtin' as const,
     };
     const result = await buildRuntimeInterventionNotification({
       operationId: 'operation-1',
       state: buildState({
-        pendingToolMessageIds: { 'call-marketplace': 'tool-marketplace' },
-        pendingToolsCalling: [marketplace],
+        pendingToolMessageIds: { 'call-permission': 'tool-permission' },
+        pendingToolsCalling: [permission],
         toolManifestMap: {
-          'lobe-web-onboarding': {
-            api: [{ name: 'showAgentMarketplace' }],
-            identifier: 'lobe-web-onboarding',
+          devin: {
+            api: [{ name: 'requestPermission' }],
+            identifier: 'devin',
           },
         },
       }),
       userId: 'user-1',
     });
 
+    expect(result?.items[0].interactionKind).toBe('custom');
     expect(result?.items[0].allowedActions).toEqual(['submit_custom', 'skip_interaction', 'stop']);
     expect(result?.items[0].allowedActions).not.toContain('cancel_interaction');
+    expect(result?.systemActionEligibility).toBe('review_only');
+  });
+
+  it('keeps approve on the durable secure credential form row for its card', async () => {
+    const credsForm = {
+      apiName: 'requestCredsInput',
+      arguments: '{"key":"openai","name":"OpenAI","type":"kv-env","fieldNames":["OPENAI_API_KEY"]}',
+      id: 'call-creds',
+      identifier: 'lobe-creds',
+      type: 'builtin' as const,
+    };
+    const result = await buildRuntimeInterventionNotification({
+      operationId: 'operation-1',
+      state: buildState({
+        pendingToolMessageIds: { 'call-creds': 'tool-creds' },
+        pendingToolsCalling: [credsForm],
+        toolManifestMap: {
+          'lobe-creds': { api: [{ name: 'requestCredsInput' }], identifier: 'lobe-creds' },
+        },
+      }),
+      userId: 'user-1',
+    });
+
+    expect(result?.items[0]).toMatchObject({
+      // The card approves the durable row after saving the secret, so
+      // `approve_tool` must be stored (dropping it 403'd every card submit).
+      // Review withholds approve for this shape in the Cloud resolution
+      // service; edit and remember never apply to the form.
+      allowedActions: ['approve_tool', 'reject_continue', 'stop'],
+      interactionKind: 'tool_approval',
+      surface: 'form',
+    });
     expect(result?.systemActionEligibility).toBe('review_only');
   });
 

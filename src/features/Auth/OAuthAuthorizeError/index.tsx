@@ -1,11 +1,11 @@
 'use client';
 
-import { Block, Flexbox, FluentEmoji } from '@lobehub/ui';
-import { Button, Result, Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Block, Button, cssVar, Flexbox, FluentEmoji, Result, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
+
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 const REASON_KEYS = {
   access_denied: 'authorizeError.reason.access_denied',
@@ -38,7 +38,7 @@ const OAuthAuthorizeError = memo(() => {
 
   return (
     <Result
-      icon={<FluentEmoji emoji={'🥵'} size={96} type={'anim'} />}
+      icon={<FluentEmoji emoji={'🥵'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
       status={'error'}
       extra={
         <a href="/">

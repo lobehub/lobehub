@@ -10,10 +10,17 @@ import {
   ReactTablePlugin,
 } from '@lobehub/editor';
 import { Editor, useEditor } from '@lobehub/editor/react';
-import { Flexbox, Icon, Input } from '@lobehub/ui';
-import { ActionIcon, Button, Text } from '@lobehub/ui/base-ui';
-import { InputNumber } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  ActionIcon,
+  Button,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  Input,
+  InputNumber,
+  Text,
+} from '@lobehub/ui';
 import { ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -85,6 +92,7 @@ const styles = createStaticStyles(({ css }) => ({
   sectionHeader: css`
     cursor: pointer;
     user-select: none;
+    font-size: 12px;
   `,
   sectionLabel: css`
     font-size: 12px;
@@ -128,7 +136,6 @@ const Section = memo<SectionProps>(({ children, extra, label, onToggle, open }) 
       <Icon
         color={cssVar.colorTextQuaternary}
         icon={ChevronRight}
-        size={13}
         style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 0.2s' }}
       />
       <Text className={styles.sectionLabel}>{label}</Text>
@@ -284,7 +291,7 @@ const CreateGoalIntervention = memo<BuiltinInterventionProps<CreateGoalParams>>(
               <Button
                 icon={<Icon icon={Plus} />}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() =>
                   openCriterionEditModal({
                     criterion: {
@@ -317,7 +324,7 @@ const CreateGoalIntervention = memo<BuiltinInterventionProps<CreateGoalParams>>(
                 size={'small'}
                 style={{ width: 120 }}
                 suffix={t('builtins.lobe-task.goal.roundsUnit')}
-                value={args.maxIterations ?? undefined}
+                value={args.maxIterations ?? null}
                 variant={'filled'}
                 onChange={(value) => patch({ maxIterations: value })}
               />
@@ -330,7 +337,7 @@ const CreateGoalIntervention = memo<BuiltinInterventionProps<CreateGoalParams>>(
                 prefix={'$'}
                 size={'small'}
                 style={{ width: 120 }}
-                value={args.maxTotalCost ?? undefined}
+                value={args.maxTotalCost ?? null}
                 variant={'filled'}
                 onChange={(value) => patch({ maxTotalCost: value })}
               />

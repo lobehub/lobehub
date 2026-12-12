@@ -9,43 +9,47 @@ import {
 
 describe('server-default heterogeneous agent matrix', () => {
   it('declares the native relay ingress and credential contract for every supported agent', () => {
-    expect(SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES).toEqual([
+    expect(SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES.toSorted()).toEqual([
       'claude-code',
       'codex',
+      'droid',
       'grok-build',
       'kimi-code',
+      'opencode',
       'pi',
       'trae',
     ]);
     expect(SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG).toEqual({
+      'droid': {
+        ingress: 'anthropic-messages',
+        tokenHeader: 'x-api-key',
+      },
       'claude-code': {
         ingress: 'anthropic-messages',
-        modelPolicy: 'tool-capable',
         tokenHeader: 'bearer',
       },
       'codex': {
         ingress: 'openai-responses',
-        modelPolicy: 'codex',
         tokenHeader: 'bearer',
       },
       'grok-build': {
         ingress: 'openai-responses',
-        modelPolicy: 'tool-capable',
         tokenHeader: 'bearer',
       },
       'kimi-code': {
         ingress: 'anthropic-messages',
-        modelPolicy: 'tool-capable',
         tokenHeader: 'x-api-key',
       },
       'pi': {
         ingress: 'openai-responses',
-        modelPolicy: 'tool-capable',
+        tokenHeader: 'bearer',
+      },
+      'opencode': {
+        ingress: 'openai-responses',
         tokenHeader: 'bearer',
       },
       'trae': {
         ingress: 'openai-responses',
-        modelPolicy: 'tool-capable',
         tokenHeader: 'bearer',
       },
     });
@@ -54,12 +58,12 @@ describe('server-default heterogeneous agent matrix', () => {
   it('looks up and narrows only supported agent types', () => {
     expect(getServerDefaultHeterogeneousAgentConfig('kimi-code')).toEqual({
       ingress: 'anthropic-messages',
-      modelPolicy: 'tool-capable',
       tokenHeader: 'x-api-key',
     });
     expect(isServerDefaultHeterogeneousAgentType('pi')).toBe(true);
     expect(isServerDefaultHeterogeneousAgentType('trae')).toBe(true);
-    expect(isServerDefaultHeterogeneousAgentType('opencode')).toBe(false);
+    expect(isServerDefaultHeterogeneousAgentType('opencode')).toBe(true);
+    expect(isServerDefaultHeterogeneousAgentType('amp')).toBe(false);
     expect(isServerDefaultHeterogeneousAgentType('toString')).toBe(false);
     expect(getServerDefaultHeterogeneousAgentConfig(undefined)).toBeUndefined();
   });

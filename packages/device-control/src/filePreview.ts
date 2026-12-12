@@ -1,8 +1,15 @@
-import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, open, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { buffer as readBuffer } from 'node:stream/consumers';
 
 import { WORKSPACE_HTML_ARTIFACT_MAX_FILE_BYTES } from '@lobechat/html-artifact/limits';
+import {
+  DEVICE_FILE_BYTES_LIMIT,
+  type DeviceFileExportBytes,
+  type DeviceFileExportParams,
+} from '@lobechat/types';
 import { getMimeType, resolveMimeType } from '@lobechat/utils/mimeType';
 
 import type {
@@ -11,6 +18,7 @@ import type {
   ExternalAssetForPublishParams,
   ExternalAssetForPublishResult,
   LocalFilePreview,
+  LocalFilePreviewFailureCode,
   LocalFilePreviewResult,
   LocalFilePreviewUrlParams,
 } from './types';
@@ -49,13 +57,6 @@ const DOCUMENT_PREVIEW_MIME_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
 
-/**
- * Documents above this raw size fall back to the content-less `binary` / `pdf`
- * variants: base64 inflates the payload ~4/3 and it must fit in a single
- * Gateway RPC response.
- */
-const MAX_DOCUMENT_PREVIEW_BYTES = 20 * 1024 * 1024;
-
 const serializePreviewFile = (buffer: Buffer, contentType: string): LocalFilePreview => {
   if (contentType.startsWith('image/')) {
     return { base64: buffer.toString('base64'), contentType, type: 'image' };
@@ -65,7 +66,7 @@ const serializePreviewFile = (buffer: Buffer, contentType: string): LocalFilePre
   }
   if (
     DOCUMENT_PREVIEW_MIME_TYPES.has(normalizeContentType(contentType)) &&
-    buffer.byteLength <= MAX_DOCUMENT_PREVIEW_BYTES
+    buffer.byteLength <= DEVICE_FILE_BYTES_LIMIT
   ) {
     return { base64: buffer.toString('base64'), contentType, type: 'document' };
   }
@@ -90,6 +91,33 @@ const expandHomePath = (target: string): string => {
     return path.join(homedir(), target.slice(2));
   }
   return target;
+};
+
+/**
+ * Terminal reason of a filesystem failure while previewing a file, or
+ * `undefined` for one worth retrying (I/O error, busy, …). Shared with the
+ * desktop preview protocol so both transports classify the same way.
+ */
+export const localFilePreviewFailureCode = (
+  error: unknown,
+): LocalFilePreviewFailureCode | undefined => {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return 'not_found';
+  if (code === 'EACCES' || code === 'EPERM') return 'forbidden';
+  return undefined;
+};
+
+/** A preview read refused because the file resolves outside the approved roots. */
+export const outsideWorkspacePreviewFailure = (): LocalFilePreviewResult => ({
+  code: 'forbidden',
+  error: 'File is outside the approved workspace',
+  success: false,
+});
+
+/** The failed result for a thrown preview error, with its terminal code if any. */
+export const toLocalFilePreviewFailure = (error: unknown): LocalFilePreviewResult => {
+  const code = localFilePreviewFailureCode(error);
+  return { ...(code && { code }), error: (error as Error).message, success: false };
 };
 
 /** Resolve the real path, tolerating non-existent targets. */
@@ -119,22 +147,36 @@ export const defaultGetLocalFilePreview = async (
       return { error: 'Missing working directory', success: false };
     }
 
-    const realRoot = await safeRealpath(expandHomePath(workingDirectory));
-    const realFile = await safeRealpath(expandHomePath(filePath));
-    const withinRoot = realFile === realRoot || realFile.startsWith(`${realRoot}${path.sep}`);
-    if (!withinRoot) {
-      return { error: 'File is outside the approved workspace', success: false };
+    const isWithin = (target: string, base: string) =>
+      target === base || target.startsWith(`${base}${path.sep}`);
+    const lexicalRoot = path.resolve(expandHomePath(workingDirectory));
+    const realRoot = await safeRealpath(lexicalRoot);
+    const lexicalFile = path.resolve(expandHomePath(filePath));
+    let realFile: string;
+    try {
+      realFile = await realpath(lexicalFile);
+    } catch (error) {
+      const failure = localFilePreviewFailureCode(error);
+      // A deleted file has no real path to contain; judge it by where it was.
+      if (
+        failure === 'not_found' &&
+        (isWithin(lexicalFile, lexicalRoot) || isWithin(lexicalFile, realRoot))
+      )
+        return { code: 'not_found', error: (error as Error).message, success: false };
+      realFile = lexicalFile;
     }
+    const withinRoot = isWithin(realFile, realRoot);
+    if (!withinRoot) return outsideWorkspacePreviewFailure();
 
     const stats = await stat(realFile);
     if (!stats.isFile()) {
-      return { error: 'Path is not a file', success: false };
+      return { code: 'not_found', error: 'Path is not a file', success: false };
     }
 
     // Oversized documents can only ever produce the content-less fallback —
     // detect them by extension so the daemon never reads a 100 MB report into
     // memory just to discard it.
-    if (stats.size > MAX_DOCUMENT_PREVIEW_BYTES) {
+    if (stats.size > DEVICE_FILE_BYTES_LIMIT) {
       const extensionType = normalizeContentType(getMimeType(realFile));
       if (DOCUMENT_PREVIEW_MIME_TYPES.has(extensionType)) {
         if (accept === 'image') {
@@ -158,11 +200,66 @@ export const defaultGetLocalFilePreview = async (
 
     return { preview: serializePreviewFile(buffer, contentType), success: true };
   } catch (error) {
-    return { error: (error as Error).message, success: false };
+    return toLocalFilePreviewFailure(error);
   }
 };
 
+/** A distinct gateway RPC so old clients cannot accidentally return a lossy or unchecked preview. */
+export const readFileForExport = async (
+  { approvedRoot, path: file, workingDirectory }: DeviceFileExportParams,
+  isRootApproved?: (realRoot: string) => boolean,
+): Promise<DeviceFileExportBytes> => {
+  if (
+    ![approvedRoot, workingDirectory, file].every(
+      (p) => typeof p === 'string' && path.isAbsolute(p),
+    )
+  )
+    throw new Error('Export requires absolute workspace paths');
+  const [root, cwd, target] = await Promise.all([
+    realpath(approvedRoot),
+    realpath(workingDirectory),
+    realpath(file),
+  ]);
+  const contains = (base: string, target: string) => {
+    const rel = path.relative(base, target);
+    return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  };
+  if (
+    !contains(root, cwd) ||
+    !contains(cwd, target) ||
+    (isRootApproved && !isRootApproved(root) && !isRootApproved(cwd))
+  )
+    throw new Error('File is outside the approved workspace');
+
+  // Do not block opening a FIFO. Size, type and bounded read use one fd.
+  const handle = await open(
+    target,
+    constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
+  );
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) throw new Error('Export requires a regular file');
+    if (stats.size > DEVICE_FILE_BYTES_LIMIT)
+      throw new Error('File exceeds the 20 MiB device export limit');
+    const bytes = await readBuffer(
+      handle.createReadStream({ autoClose: false, end: DEVICE_FILE_BYTES_LIMIT }),
+    );
+    if (bytes.length > DEVICE_FILE_BYTES_LIMIT)
+      throw new Error('File exceeds the 20 MiB device export limit');
+    return { base64: bytes.toString('base64'), contentType: await resolveMimeType(target, bytes) };
+  } finally {
+    await handle.close();
+  }
+};
+
+/** The caller's byte limit, never above the publish ceiling. */
+export const externalAssetByteLimit = (maxBytes?: number): number =>
+  typeof maxBytes === 'number' && Number.isFinite(maxBytes) && maxBytes >= 0
+    ? Math.min(maxBytes, EXTERNAL_PUBLISH_ASSET_MAX_BYTES)
+    : EXTERNAL_PUBLISH_ASSET_MAX_BYTES;
+
 export const defaultReadExternalAssetForPublish = async ({
+  maxBytes,
   path: filePath,
   workingDirectory,
 }: ExternalAssetForPublishParams): Promise<ExternalAssetForPublishResult> => {
@@ -177,11 +274,14 @@ export const defaultReadExternalAssetForPublish = async ({
     if (!stats.isFile()) return { error: 'Path is not a file', success: false };
     // Reject by size before reading: the renderer's limit check only runs after
     // the whole file has been read and base64-encoded into a gateway response.
-    if (stats.size > EXTERNAL_PUBLISH_ASSET_MAX_BYTES) {
+    const limit = externalAssetByteLimit(maxBytes);
+    if (stats.size > limit) {
       return { error: 'File is too large to publish', success: false };
     }
 
     const buffer = await readFile(realFile);
+    // The file can grow between the stat and the read: judge what was read.
+    if (buffer.length > limit) return { error: 'File is too large to publish', success: false };
     return {
       base64: buffer.toString('base64'),
       contentType: await resolveMimeType(realFile, buffer),

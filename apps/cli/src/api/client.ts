@@ -20,8 +20,10 @@ const PERSONAL_KEY = '__personal__';
 const _clients = new Map<string, TrpcClient>();
 const _toolsClients = new Map<string, ToolsTrpcClient>();
 
+type AuthHeaders = () => Record<string, string> | Promise<Record<string, string>>;
+
 async function getAuthAndServer(): Promise<{
-  headers: () => Record<string, string>;
+  headers: AuthHeaders;
   serverUrl: string;
 }> {
   // Precedence lives in `pickAuthSource`, shared with `resolveToken` and
@@ -32,12 +34,10 @@ async function getAuthAndServer(): Promise<{
   if (source.kind === 'env-jwt') {
     const serverUrl = resolveServerUrl();
 
-    return {
-      // Read per request: `hetero exec` renews its operation token in place, and
-      // its clients live for the whole run.
-      headers: () => ({ 'Oidc-Auth': process.env.LOBEHUB_JWT || source.token! }),
-      serverUrl,
-    };
+    // Read per request: `hetero exec` renews its operation token in place, and
+    // its clients live for the whole run.
+    const envToken = () => process.env.LOBEHUB_JWT || source.token!;
+    return { headers: () => ({ 'Oidc-Auth': envToken() }), serverUrl };
   }
 
   if (source.kind === 'env-api-key') {
@@ -61,10 +61,17 @@ async function getAuthAndServer(): Promise<{
   }
 
   const serverUrl = resolveServerUrl();
-  const { accessToken } = result.credentials;
-
   return {
-    headers: () => ({ 'Oidc-Auth': accessToken }),
+    // Cached clients outlive access tokens. Resolve stored credentials for
+    // every request, including journal pages after a WebSocket reconnect.
+    headers: async () => {
+      const current = await getValidToken();
+      if (current.status !== 'ok') {
+        const report = describeTokenLookup(current);
+        throw new Error(report ? `${report.detail} ${report.fix}` : 'No authentication found');
+      }
+      return { 'Oidc-Auth': current.credentials.accessToken };
+    },
     serverUrl,
   };
 }
@@ -79,7 +86,7 @@ export async function getTrpcClient(workspaceId?: string): Promise<TrpcClient> {
   const client = createTRPCClient<LambdaRouter>({
     links: [
       httpLink({
-        headers: () => withWorkspaceHeader(headers(), wsId),
+        headers: async () => withWorkspaceHeader(await headers(), wsId),
         transformer: superjson,
         url: `${serverUrl}/trpc/lambda`,
       }),
@@ -88,6 +95,49 @@ export async function getTrpcClient(workspaceId?: string): Promise<TrpcClient> {
   _clients.set(cacheKey, client);
 
   return client;
+}
+
+const PINNED_PERSONAL_KEY = '__pinned_personal__';
+
+/**
+ * A client in personal scope whatever the ambient workspace
+ * (`LOBEHUB_WORKSPACE_ID`, `lh workspace use`). A workspace context lists
+ * personal rows next to workspace ones, but a per-device write on a personal
+ * row is only accepted without the workspace header.
+ */
+export async function getPersonalTrpcClient(): Promise<TrpcClient> {
+  const cached = _clients.get(PINNED_PERSONAL_KEY);
+  if (cached) return cached;
+
+  const { headers, serverUrl } = await getAuthAndServer();
+  const client = createTRPCClient<LambdaRouter>({
+    links: [
+      httpLink({
+        headers: async () => ({ ...(await headers()) }),
+        transformer: superjson,
+        url: `${serverUrl}/trpc/lambda`,
+      }),
+    ],
+  });
+  _clients.set(PINNED_PERSONAL_KEY, client);
+
+  return client;
+}
+
+/**
+ * Create an anonymous client for public Lambda procedures, without credential
+ * discovery. Pass `serverUrl` to stay on the server an already-resolved
+ * credential belongs to.
+ */
+export function createPublicLambdaClient(serverUrl: string = resolveServerUrl()): TrpcClient {
+  return createTRPCClient<LambdaRouter>({
+    links: [
+      httpLink({
+        transformer: superjson,
+        url: `${serverUrl}/trpc/lambda`,
+      }),
+    ],
+  });
 }
 
 /**
@@ -106,9 +156,8 @@ export function createLambdaClient(
   /** When set, scopes the request to a workspace (e.g. workspace-device enrollment). */
   workspaceId?: string,
 ): TrpcClient {
-  const headers: Record<string, string> = {
-    ...(auth.tokenType === 'apiKey' ? { 'X-API-Key': auth.token } : { 'Oidc-Auth': auth.token }),
-  };
+  const headers: Record<string, string> =
+    auth.tokenType === 'apiKey' ? { 'X-API-Key': auth.token } : { 'Oidc-Auth': auth.token };
 
   return createTRPCClient<LambdaRouter>({
     links: [
@@ -137,7 +186,7 @@ export async function getToolsTrpcClient(workspaceId?: string): Promise<ToolsTrp
   const client = createTRPCClient<ToolsRouter>({
     links: [
       httpLink({
-        headers: () => withWorkspaceHeader(headers(), wsId),
+        headers: async () => withWorkspaceHeader(await headers(), wsId),
         transformer: superjson,
         url: `${serverUrl}/trpc/tools`,
       }),

@@ -9,7 +9,7 @@ import TopicPanel from './TopicPanel';
 
 // Real base-ui ActionIcon only surfaces its title via a hover Tooltip, so the
 // static DOM has no accessible name to query.
-vi.mock('@lobehub/ui/base-ui', async (importOriginal) => ({
+vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ActionIcon: ({ onClick, title }: { onClick?: () => void; title?: string }) =>
     createElement('button', { onClick, title }, title),
@@ -39,9 +39,9 @@ vi.mock('@/features/AgentTasks/AgentTaskDetail/TopicChatDrawer', () => ({
 }));
 
 describe('TopicPanel', () => {
-  it('shows the agent avatar and only a collapse action in the conversation rail', () => {
+  it('shows the agent avatar and only a collapse action in the conversation rail', async () => {
     const onCollapse = vi.fn();
-    const { getByAltText, getByTestId, getByText, getByTitle, queryByTitle } = render(
+    const { findByTestId, getByAltText, getByTestId, getByText, getByTitle, queryByTitle } = render(
       createElement(TopicPanel, {
         agentAvatar: '🤖',
         agentId: 'agent-1',
@@ -52,6 +52,7 @@ describe('TopicPanel', () => {
     );
 
     expect(getByText('Origin topic')).toBeTruthy();
+    await findByTestId('topic-conversation');
     expect(getByTestId('topic-conversation')).toHaveAttribute(
       'data-default-input-expanded',
       'true',

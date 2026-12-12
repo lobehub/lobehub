@@ -56,7 +56,7 @@ export const useWindowPasteFile = (
 
   const handlePaste = useCallback(
     async (event: ClipboardEvent) => {
-      if (!event.clipboardData) return;
+      if (event.defaultPrevented || !event.clipboardData) return;
 
       const items = Array.from(event.clipboardData.items);
       const files = await getFileListFromDataTransferItems(items);

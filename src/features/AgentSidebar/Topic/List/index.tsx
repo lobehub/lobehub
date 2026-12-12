@@ -4,8 +4,9 @@ import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import ChannelRunTopicListGroups from '@/features/ChannelRunTopics/TopicListGroups';
 import EmptyNavItem from '@/features/NavPanel/components/EmptyNavItem';
-import { useDeferredMount } from '@/hooks/useDeferredMount';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { useFetchActiveTopicDetail } from '@/hooks/useFetchActiveTopicDetail';
 import { useFetchChatTopics } from '@/hooks/useFetchChatTopics';
 import { usePermission } from '@/hooks/usePermission';
@@ -15,6 +16,9 @@ import { topicSelectors } from '@/store/chat/selectors';
 
 import AllTopicsDrawer from '../AllTopicsDrawer';
 import { useAgentTopicGroupMode } from '../hooks/useAgentTopicGroupMode';
+import { useAgentTopicSources } from '../hooks/useAgentTopicSources';
+import ByAgentMode from '../TopicListContent/ByAgentMode';
+import ByDeviceMode from '../TopicListContent/ByDeviceMode';
 import ByProjectMode from '../TopicListContent/ByProjectMode';
 import ByStatusMode from '../TopicListContent/ByStatusMode';
 import ByTimeMode from '../TopicListContent/ByTimeMode';
@@ -35,17 +39,18 @@ const TopicList = memo(() => {
   ]);
 
   const { topicGroupMode } = useAgentTopicGroupMode();
+  const { sources } = useAgentTopicSources();
+  const channelsEnabled = useChannelsEnabled();
+  const showChannelRunTopics = channelsEnabled && sources.includes('channel');
 
   useFetchChatTopics();
   useFetchActiveTopicDetail();
 
-  // Route transitions must paint instantly: the mount commit shows a skeleton
-  // frame and the real list renders in a deferred (interruptible) follow-up
-  // pass, off the navigation's critical path.
-  const listReady = useDeferredMount();
-
-  // Show skeleton when current session's topic data is not yet loaded
-  if (isUndefinedTopics || !listReady) return <TopicListSkeleton />;
+  // The agent route loader seeds this session's persisted page before the layout
+  // commits (`agentChatTopicListLoader`), so a frame painted here already has
+  // rows. The skeleton is left for the cases that genuinely have nothing
+  // persisted yet, or a storage read that never lands — never as a mount tax.
+  if (isUndefinedTopics) return <TopicListSkeleton />;
 
   return (
     <>
@@ -65,9 +70,14 @@ const TopicList = memo(() => {
         <ByProjectMode />
       ) : topicGroupMode === 'byStatus' ? (
         <ByStatusMode />
+      ) : topicGroupMode === 'byAgent' ? (
+        <ByAgentMode />
+      ) : topicGroupMode === 'byDevice' ? (
+        <ByDeviceMode />
       ) : (
         <ByTimeMode />
       )}
+      {agentId && showChannelRunTopics && <ChannelRunTopicListGroups agentId={agentId} />}
       <AllTopicsDrawer open={allTopicsDrawerOpen} onClose={closeAllTopicsDrawer} />
     </>
   );

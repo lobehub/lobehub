@@ -7,8 +7,7 @@ import {
 } from '@lobechat/const';
 import { Notion } from '@lobehub/icons';
 import { type DropdownItem } from '@lobehub/ui';
-import { DropdownMenu, Icon, Tooltip } from '@lobehub/ui';
-import { Button, toast, Upload } from '@lobehub/ui/base-ui';
+import { Button, DropdownMenu, Icon, toast, Tooltip, Upload } from '@lobehub/ui';
 import { FilePenLine, FileUp, FolderIcon, FolderUp, Link, Plus } from 'lucide-react';
 import { type ChangeEvent } from 'react';
 import { useCallback, useId, useMemo, useState } from 'react';
@@ -329,7 +328,7 @@ const AddButton = ({ iconOnly, rootLevel }: AddButtonProps = {}) => {
               title={canCreate ? t('addLibrary') : undefined}
             />
           ) : (
-            <Button data-no-highlight disabled={!canCreate} icon={Plus} type="primary">
+            <Button data-no-highlight disabled={!canCreate} icon={Plus} variant="primary">
               {t('addLibrary')}
             </Button>
           )}

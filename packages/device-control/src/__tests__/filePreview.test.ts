@@ -9,6 +9,8 @@ import {
   defaultGetLocalFilePreview,
   defaultReadExternalAssetForPublish,
   EXTERNAL_PUBLISH_ASSET_MAX_BYTES,
+  readFileForExport,
+  toLocalFilePreviewFailure,
 } from '../filePreview';
 
 const mockedHome = vi.hoisted(() => ({ dir: '' }));
@@ -67,6 +69,15 @@ describe('defaultGetLocalFilePreview', () => {
     });
     expect(result.success).toBe(true);
     expect(result.preview).toMatchObject({ content: 'hello preview\n', type: 'text' });
+  });
+
+  it('refuses oversized raw exports before reading, even for text', async () => {
+    const file = path.join(root, 'large.csv');
+    await writeFile(file, '');
+    await truncate(file, 20 * 1024 * 1024 + 1);
+    await expect(
+      readFileForExport({ approvedRoot: root, path: file, workingDirectory: root }),
+    ).rejects.toThrow('20 MiB');
   });
 
   it('falls back to a content-less document preview without reading oversized files', async () => {
@@ -134,12 +145,31 @@ describe('defaultGetLocalFilePreview', () => {
     expect(result).toEqual({ error: 'File is not an image', success: false });
   });
 
+  it('marks a deleted file as a terminal not-found failure', async () => {
+    const result = await defaultGetLocalFilePreview({
+      path: path.join(root, 'deleted.md'),
+      workingDirectory: root,
+    });
+    expect(result).toMatchObject({ code: 'not_found', success: false });
+  });
+
+  it('classifies only deleted / denied errors as terminal', () => {
+    const errno = (code: string) => Object.assign(new Error(code), { code });
+    expect(toLocalFilePreviewFailure(errno('ENOENT'))).toMatchObject({ code: 'not_found' });
+    expect(toLocalFilePreviewFailure(errno('EACCES'))).toMatchObject({ code: 'forbidden' });
+    expect(toLocalFilePreviewFailure(errno('EBUSY'))).toEqual({ error: 'EBUSY', success: false });
+  });
+
   it('refuses to read a file outside the working directory', async () => {
     const result = await defaultGetLocalFilePreview({
       path: path.join(outside, 'secret.txt'),
       workingDirectory: root,
     });
-    expect(result).toEqual({ error: 'File is outside the approved workspace', success: false });
+    expect(result).toEqual({
+      code: 'forbidden',
+      error: 'File is outside the approved workspace',
+      success: false,
+    });
   });
 
   it('errors when the working directory is missing', async () => {
@@ -179,6 +209,41 @@ describe('defaultReadExternalAssetForPublish', () => {
     await truncate(huge, EXTERNAL_PUBLISH_ASSET_MAX_BYTES + 1);
 
     const result = await defaultReadExternalAssetForPublish({
+      path: huge,
+      workingDirectory: root,
+    });
+
+    expect(result).toEqual({ error: 'File is too large to publish', success: false });
+  });
+
+  it('refuses a file over the caller’s lower limit before reading it', async () => {
+    const file = path.join(outside, 'export.bin');
+    await writeFile(file, '');
+    await truncate(file, 21);
+
+    expect(
+      await defaultReadExternalAssetForPublish({
+        maxBytes: 20,
+        path: file,
+        workingDirectory: root,
+      }),
+    ).toEqual({ error: 'File is too large to publish', success: false });
+    expect(
+      await defaultReadExternalAssetForPublish({
+        maxBytes: 21,
+        path: file,
+        workingDirectory: root,
+      }),
+    ).toMatchObject({ success: true });
+  });
+
+  it('never lets a caller raise the publish limit', async () => {
+    const huge = path.join(outside, 'huge.bin');
+    await writeFile(huge, '');
+    await truncate(huge, EXTERNAL_PUBLISH_ASSET_MAX_BYTES + 1);
+
+    const result = await defaultReadExternalAssetForPublish({
+      maxBytes: EXTERNAL_PUBLISH_ASSET_MAX_BYTES * 2,
       path: huge,
       workingDirectory: root,
     });

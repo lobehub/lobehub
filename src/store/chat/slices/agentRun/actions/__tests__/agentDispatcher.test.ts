@@ -37,6 +37,15 @@ describe('selectRuntimeType', () => {
       expect(selectRuntimeType({ isGatewayMode: true }, opts)).toBe('gateway');
     });
 
+    it('keeps device-only model providers (Ollama / LM Studio) on gateway', () => {
+      // The agent's model provider is deliberately not a routing input: a
+      // provider only this device can reach still runs its loop on the server,
+      // which relays each LLM attempt back to this client (`agent_llm_relay`).
+      // Falling back to the client runtime here would reintroduce #19624.
+      const localModelAgent = { isGatewayMode: true, model: 'qwen3', provider: 'lmstudio' };
+      expect(selectRuntimeType(localModelAgent, opts)).toBe('gateway');
+    });
+
     it('routes local heterogeneousProvider to gateway on web', () => {
       expect(
         selectRuntimeType({ heterogeneousProvider: heteroProvider, isGatewayMode: true }, opts),
@@ -320,6 +329,55 @@ describe('selectRuntimeType', () => {
             isGatewayMode: false,
           },
           { isDesktop: true },
+        ),
+      ).toBe('hetero');
+    });
+
+    it('routes desktop local through the gateway when this desktop is online as a device', () => {
+      for (const executionTarget of ['local', undefined] as const) {
+        expect(
+          selectRuntimeType(
+            { executionTarget, heterogeneousProvider: heteroProvider, isGatewayMode: true },
+            { isDesktop: true, localDeviceOnline: true },
+          ),
+        ).toBe('gateway');
+      }
+      expect(
+        selectRuntimeType(
+          {
+            executionTarget: 'local',
+            heterogeneousProvider: codexCliProvider,
+            isGatewayMode: true,
+          },
+          { isDesktop: true, localDeviceOnline: true },
+        ),
+      ).toBe('gateway');
+    });
+
+    it('falls back to the in-process spawn when the local gateway route is unavailable', () => {
+      // Device connection down.
+      expect(
+        selectRuntimeType(
+          { executionTarget: 'local', heterogeneousProvider: heteroProvider, isGatewayMode: true },
+          { isDesktop: true, localDeviceOnline: false },
+        ),
+      ).toBe('hetero');
+      // Gateway mode off for this agent / deployment.
+      expect(
+        selectRuntimeType(
+          { executionTarget: 'local', heterogeneousProvider: heteroProvider, isGatewayMode: false },
+          { isDesktop: true, localDeviceOnline: true },
+        ),
+      ).toBe('hetero');
+      // API auth resolves provider credentials only inside this desktop.
+      expect(
+        selectRuntimeType(
+          {
+            executionTarget: 'local',
+            heterogeneousProvider: apiHeteroProvider,
+            isGatewayMode: true,
+          },
+          { isDesktop: true, localDeviceOnline: true },
         ),
       ).toBe('hetero');
     });

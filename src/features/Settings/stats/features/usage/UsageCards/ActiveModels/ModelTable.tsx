@@ -1,12 +1,11 @@
 import { CategoryBar, useThemeColorRange } from '@lobehub/charts';
-import { Flexbox } from '@lobehub/ui';
-import { Accordion, Avatar, Skeleton, Tag } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Accordion, Avatar, cssVar, Flexbox, Skeleton, Tag } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import InlineTable from '@/components/InlineTable';
 import { ModelIcon, ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { type UsageLog, type UsageRecordItem } from '@/types/usage/usageRecord';
 import { formatPrice } from '@/utils/format';
 
@@ -130,9 +129,9 @@ const ModelTable = memo<UsageChartProps>(({ data, isLoading, groupBy, resolveUse
     return (
       <Flexbox horizontal align={'center'} gap={8}>
         {groupBy === GroupBy.Provider ? (
-          <ProviderIcon provider={key} size={24} />
+          <ProviderIcon provider={key} size={ICON_SIZE.xxl} />
         ) : (
-          <ModelIcon model={key} size={24} />
+          <ModelIcon model={key} size={ICON_SIZE.xxl} />
         )}
         {key}
       </Flexbox>

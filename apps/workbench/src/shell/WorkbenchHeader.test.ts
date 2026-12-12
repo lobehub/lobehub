@@ -9,15 +9,14 @@ const brand = readFileSync(path.join(dir, 'WorkbenchBrandLink.tsx'), 'utf8');
 
 const pageFiles = [
   '../features/acceptance/AcceptanceDetail.tsx',
-  '../features/verify/VerifyDetail.tsx',
-  '../features/verify/VerifyList.tsx',
+  '../features/verify/VerifyReportUnavailable.tsx',
 ] as const;
 
 describe('WorkbenchHeader', () => {
   it('sends guests into the app with a single primary CTA', () => {
     expect(header).toContain("href={'/'}");
     expect(header).toContain("t('actions.goToApp'");
-    expect(header).toContain("type={'primary'}");
+    expect(header).toContain("variant={'primary'}");
     expect(header).not.toContain('/signin');
     expect(header).not.toContain('/signup');
   });

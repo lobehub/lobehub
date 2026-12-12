@@ -1,12 +1,12 @@
 'use client';
 
 import { type UIChatMessage } from '@lobechat/types';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Tabs } from '@lobehub/ui/base-ui';
+import { Flexbox, Icon, Tabs } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { BotIcon, Columns2, Layers } from 'lucide-react';
 import { memo, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import WideScreenContainer from '@/features/WideScreenContainer';
 
 import { dataSelectors, useConversationStore } from '../../store';
@@ -45,7 +45,7 @@ const AgentCouncilMessage = memo<AgentCouncilMessageProps>(({ id }) => {
               activeKey={String(activeTab)}
               size="small"
               items={members.map((_, idx) => ({
-                icon: <Icon icon={BotIcon} size={14} />,
+                icon: <Icon icon={BotIcon} size={ICON_SIZE.sm} />,
                 key: String(idx),
                 label: null,
               }))}

@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -33,7 +32,7 @@ const SlackLinkBody = memo<SlackLinkBodyProps>(({ disabled }) => {
         href={disabled ? undefined : installHref}
         size="large"
         target="_blank"
-        type="primary"
+        variant="primary"
       >
         {t('messenger.slack.connectModal.continueButton')}
       </Button>

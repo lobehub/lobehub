@@ -1,5 +1,4 @@
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,7 +17,7 @@ const UserLoginOrSignup = memo<{ onClick: () => void }>(({ onClick }) => {
     <>
       <UserInfo />
       <Flexbox paddingBlock={12} paddingInline={16} width={'100%'}>
-        <Button block type={'primary'} onClick={handleClick}>
+        <Button block variant={'primary'} onClick={handleClick}>
           {t('loginOrSignup')}
         </Button>
       </Flexbox>

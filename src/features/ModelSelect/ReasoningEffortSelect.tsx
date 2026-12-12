@@ -1,7 +1,6 @@
 'use client';
 
-import { Tooltip } from '@lobehub/ui';
-import { Select } from '@lobehub/ui/base-ui';
+import { Select, Tooltip } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -32,9 +31,9 @@ const ReasoningEffortSelect = memo<ReasoningEffortSelectProps>(({ disabled, mode
   useFetchAiModelReasoningConfig(model, provider);
 
   const {
-    effortKey,
     effortLevels,
     effortValue,
+    hasEffort,
     hasReasoningMode,
     hasReasoningParams,
     modeLevels,
@@ -48,7 +47,7 @@ const ReasoningEffortSelect = memo<ReasoningEffortSelectProps>(({ disabled, mode
   return (
     <Tooltip title={t('settingAgent.runtimeConfig.reasoningEffortHint', { ns: 'setting' })}>
       <div style={{ display: 'flex', gap: 8 }}>
-        {effortKey && (
+        {hasEffort && (
           <Select
             disabled={disabled || updating}
             placeholder={t('reasoningEffort.title', { ns: 'chat' })}
@@ -59,7 +58,8 @@ const ReasoningEffortSelect = memo<ReasoningEffortSelectProps>(({ disabled, mode
               value: level,
             }))}
             onChange={(value) => {
-              if (typeof value === 'string') select({ [effortKey]: value });
+              if (typeof value === 'string')
+                select({ reasoningEffort: value as typeof effortValue });
             }}
           />
         )}

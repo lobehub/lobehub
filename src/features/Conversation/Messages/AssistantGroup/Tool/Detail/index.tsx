@@ -1,3 +1,4 @@
+import { showsBuiltinStreamingWhilePending } from '@lobechat/builtin-tools/displayControls';
 import { getBuiltinStreaming } from '@lobechat/builtin-tools/streamings';
 import { type ChatToolResult, type ToolIntervention } from '@lobechat/types';
 import { safeParsePartialJSON } from '@lobechat/utils';
@@ -62,14 +63,32 @@ const Render = memo<RenderProps>(
 
     // Pending interventions are rendered in the bottom InterventionBar, not inline
     if (!timedOut && toolMessageId && intervention?.status === 'pending' && !disableEditing) {
-      return null;
+      // …except content that belongs to the reply (a plan to approve): it
+      // stays here while the bar holds only the decision.
+      const PendingStreaming =
+        showsBuiltinStreamingWhilePending(identifier, apiName, requestArgs) &&
+        getBuiltinStreaming(identifier, apiName);
+      if (!PendingStreaming) return null;
+
+      return (
+        <PendingStreaming
+          apiName={apiName}
+          args={safeParsePartialJSON(requestArgs)}
+          identifier={identifier}
+          messageId={messageId}
+          toolCallId={toolCallId}
+        />
+      );
     }
 
     if (timedOut) {
       return <RejectedResponse timedOut apiName={apiName} />;
     }
 
-    if (intervention?.status === 'rejected') {
+    // The producer gave up because its session ended (the run stopped): no one
+    // rejected anything, and the raw reason is not copy.
+    const sessionEnded = intervention?.rejectedReason === 'session_ended';
+    if (intervention?.status === 'rejected' && !sessionEnded) {
       return (
         <RejectedResponse
           apiName={apiName}
@@ -79,8 +98,8 @@ const Render = memo<RenderProps>(
       );
     }
 
-    if (intervention?.status === 'aborted') {
-      return <AbortResponse />;
+    if (intervention?.status === 'aborted' || intervention?.status === 'rejected') {
+      return <AbortResponse sessionEnded={sessionEnded} />;
     }
 
     // Handle arguments streaming state

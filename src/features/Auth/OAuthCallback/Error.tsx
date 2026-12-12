@@ -1,10 +1,11 @@
 'use client';
 
 // Highlighter is intentionally avoided: it pulls every shiki grammar (~10 MB) into the auth bundle
-import { Block, Flexbox, FluentEmoji } from '@lobehub/ui';
-import { Button, Result, Text } from '@lobehub/ui/base-ui';
+import { Block, Button, Flexbox, FluentEmoji, Result, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
+
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 const FailedPage = () => {
   const { t } = useTranslation('oauth');
@@ -15,7 +16,7 @@ const FailedPage = () => {
 
   return (
     <Result
-      icon={<FluentEmoji emoji={'🥵'} size={96} type={'anim'} />}
+      icon={<FluentEmoji emoji={'🥵'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
       status="error"
       extra={
         <a href="/">

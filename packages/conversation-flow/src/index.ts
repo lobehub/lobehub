@@ -1,5 +1,5 @@
 // Main parse function
-export { parse } from './parse';
+export { getActiveUserMessageIds, parse } from './parse';
 
 // Assistant group authored-content semantics
 export type {
@@ -37,4 +37,18 @@ export type {
 export type { FlatMessage, FlatMessageExtra, FlatMessageRole } from './types';
 
 // Shared Types
-export type { HelperMaps, IdNode, Message, MessageGroupMetadata, ParseResult } from './types';
+export type { ConversationTail, ConversationTailKind } from './tail';
+export {
+  findLatestWorkRootOperationId,
+  getOperationFinalRootId,
+  resolveConversationTail,
+} from './tail';
+export type {
+  HelperMaps,
+  IdNode,
+  Message,
+  MessageGroupMetadata,
+  ParseOptions,
+  ParseResult,
+  ThreadScope,
+} from './types';

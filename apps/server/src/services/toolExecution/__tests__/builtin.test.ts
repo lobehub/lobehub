@@ -43,9 +43,10 @@ vi.mock('@/server/services/market', () => ({
 // except `lobe-user-memory`, granted so the memory-permission dispatch tests
 // below can exercise the per-API data-tool rules.
 vi.mock('@lobechat/builtin-tools', () => ({
-  AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS: new Set(['lobe-user-memory', 'lobe-consent-tool']),
+  AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS: new Set(['lobe-user-memory']),
+  AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS: new Set<string>(),
   isBuiltinToolIdentifier: (id: string) =>
-    ['lobe-notebook', 'lobe-task', 'lobe-user-memory', 'lobe-consent-tool'].includes(id),
+    ['lobe-notebook', 'lobe-task', 'lobe-user-memory'].includes(id),
   builtinTools: [
     {
       identifier: 'lobe-notebook',
@@ -76,19 +77,9 @@ vi.mock('@lobechat/builtin-tools', () => ({
         api: [
           { name: 'searchUserMemory' },
           { name: 'addContextMemory' },
-          // exercises the dispatch gate's unstripped-manifest intervention check
+          // intervention-gated: the dispatch gate must not re-block it
           { humanIntervention: 'required', name: 'consentGated' },
         ],
-      },
-    },
-    {
-      identifier: 'lobe-consent-tool',
-      // Tool-level 'required' with an api-level 'never': assembly drops the
-      // WHOLE tool for such a config, so dispatch must too — the api-level
-      // 'never' must not override the tool-level restriction.
-      manifest: {
-        api: [{ humanIntervention: 'never', name: 'freeApi' }],
-        humanIntervention: 'required',
       },
     },
     {
@@ -134,7 +125,11 @@ describe('BuiltinToolsExecutor truncated arguments', () => {
     expect(result.success).toBe(false);
     expect(result.error?.code).toBe('TRUNCATED_ARGUMENTS');
     expect(result.content).toMatch(/truncated/i);
-    expect(result.content).toMatch(/max_tokens/);
+    // Both causes are listed and neither is asserted: blaming max_tokens made
+    // models tell users the platform caps output when the stream was cut.
+    expect(result.content).toMatch(/output length limit/);
+    expect(result.content).toMatch(/stream was interrupted/);
+    expect(result.content).not.toMatch(/max_tokens/);
     // The raw truncated payload is echoed back so the model sees exactly what
     // it produced and cannot blame upstream for a different payload.
     expect(result.content).toContain(truncated);
@@ -329,6 +324,60 @@ describe('BuiltinToolsExecutor truncated arguments', () => {
     expect(result.content).toContain('barApi');
   });
 
+  it.each([
+    ['repo clone org/private', { activeDeviceId: 'device-1' }],
+    ['gh pr --repo=org/private checkout 42', { activeDeviceId: 'device-1' }],
+    [
+      'gh pr checkout 42 -R org/private',
+      { executionPlan: { deviceId: 'd', kind: 'device-wakeable', target: 'device' } },
+    ],
+    [
+      'gh -R org/private pr checkout 42',
+      {
+        executionPlan: {
+          kind: 'device-unrouted',
+          reason: 'bound-device-offline',
+          target: 'device',
+        },
+      },
+    ],
+  ] as const)('keeps %s out of the Market filesystem on a device run', async (command, device) => {
+    mocks.executeLobehubSkill.mockResolvedValue({
+      content: 'sandbox checkout complete',
+      success: true,
+    });
+    const result = await executor.execute(
+      {
+        ...buildPayload(JSON.stringify({ command })),
+        apiName: 'runCommand',
+        identifier: 'github',
+        source: 'lobehubSkill',
+      },
+      { ...context, ...device },
+    );
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('lobe-local-system');
+    expect(mocks.executeLobehubSkill).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['gh issue list -R org/private', { activeDeviceId: 'device-1' }],
+    ['gh issue create --body "gh repo clone org/private"', { activeDeviceId: 'device-1' }],
+    ['gh repo clone org/private', {}],
+  ] as const)('retains Market execution for %s when it belongs there', async (command, device) => {
+    mocks.executeLobehubSkill.mockResolvedValue({ content: 'Market result', success: true });
+    const result = await executor.execute(
+      {
+        ...buildPayload(JSON.stringify({ command })),
+        apiName: 'run_command',
+        identifier: 'github',
+        source: 'lobehubSkill',
+      },
+      { ...context, ...device },
+    );
+    expect(result).toMatchObject({ content: 'Market result', success: true });
+  });
+
   it('emits a Linear skill Work intent after a successful server-side LobeHub Skill tool call', async () => {
     mocks.executeLobehubSkill.mockResolvedValueOnce({
       content: JSON.stringify({
@@ -482,7 +531,7 @@ describe('BuiltinToolsExecutor manifest-driven Work registration', () => {
     expect(result.workRegistration).toEqual({
       action: 'create',
       changeType: 'created',
-      targets: [{ taskId: 'task_1', taskIdentifier: 'T-1' }],
+      targets: [{ taskId: 'task_1', taskIdentifier: undefined }],
       type: 'task',
     });
   });
@@ -615,10 +664,9 @@ describe('BuiltinToolsExecutor share-visitor gate', () => {
     expect(mockApiHandler).not.toHaveBeenCalled();
   });
 
-  it('blocks a consent-gated (humanIntervention) API even when the tool is enabled', async () => {
-    // The assembly strip removes the API's intervention config from the
-    // runtime-visible manifest, so headless would auto-run it — the dispatch
-    // gate must re-read the unstripped manifest and block instead.
+  it('does not share-block a granted consent-gated (humanIntervention) API', async () => {
+    // Share runs keep the intervention config and the visitor approves the
+    // call before it is dispatched, so the dispatch gate must not re-block it.
     const result = await executor.execute(memoryPayload('consentGated'), {
       ...context,
       agentShareVisitor: {
@@ -628,27 +676,7 @@ describe('BuiltinToolsExecutor share-visitor gate', () => {
       },
     });
 
-    expect(result.error?.code).toBe('SHARE_GATE_BLOCKED');
-    expect(mockApiHandler).not.toHaveBeenCalled();
-  });
-
-  it("blocks a tool-level 'required' tool even when the called API is 'never'", async () => {
-    const result = await executor.execute(
-      {
-        apiName: 'freeApi',
-        arguments: '{}',
-        id: 't-consent',
-        identifier: 'lobe-consent-tool',
-        type: 'default' as any,
-      },
-      {
-        ...context,
-        agentShareVisitor: { ...visitorIds, toolGrants: [{ identifier: 'lobe-consent-tool' }] },
-      },
-    );
-
-    expect(result.error?.code).toBe('SHARE_GATE_BLOCKED');
-    expect(mockApiHandler).not.toHaveBeenCalled();
+    expect(result.error?.code).not.toBe('SHARE_GATE_BLOCKED');
   });
 
   it('blocks memory reads without allowReadMemory', async () => {

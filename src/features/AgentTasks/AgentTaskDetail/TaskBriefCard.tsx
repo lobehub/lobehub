@@ -1,10 +1,20 @@
-import { Block, type DropdownItem, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
-import { ActionIcon, confirmModal, Text, toast } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import {
+  ActionIcon,
+  Block,
+  confirmModal,
+  cssVar,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Text,
+  toast,
+} from '@lobehub/ui';
 import { Check, ChevronDownIcon, ChevronUpIcon, MoreHorizontal, Trash } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import BriefCardActions from '@/features/DailyBrief/BriefCardActions';
 import BriefCardArtifacts from '@/features/DailyBrief/BriefCardArtifacts';
 import BriefCardSummary from '@/features/DailyBrief/BriefCardSummary';
@@ -80,13 +90,13 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
         variant={'outlined'}
       >
         <Flexbox horizontal align={'center'} gap={8} style={{ overflow: 'hidden' }}>
-          <BriefIcon muted={isResolved} size={24} type={brief.type} />
+          <BriefIcon muted={isResolved} size={ICON_SIZE.xxl} type={brief.type} />
           <Text ellipsis style={{ flex: 1 }} weight={500}>
             {brief.title}
           </Text>
           {isResolved && !expanded && (
-            <Flexbox horizontal align={'center'} gap={4}>
-              <Icon color={cssVar.colorTextQuaternary} icon={Check} size={14} />
+            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 13 }}>
+              <Icon color={cssVar.colorTextQuaternary} icon={Check} />
               <Text className={briefStyles.resolvedTag}>{t('brief.resolved')}</Text>
             </Flexbox>
           )}
@@ -100,13 +110,20 @@ const TaskBriefCard = memo<TaskBriefCardProps>(
             />
           )}
           <DropdownMenu items={menuItems}>
-            <ActionIcon icon={MoreHorizontal} size={'small'} />
+            <ActionIcon
+              aria-label={t('more', { defaultValue: 'More', ns: 'common' })}
+              icon={MoreHorizontal}
+              size={'small'}
+            />
           </DropdownMenu>
         </Flexbox>
         {showFull && (
           <>
             <BriefCardSummary summary={brief.summary} />
-            <BriefCardArtifacts artifacts={brief.artifacts} />
+            <BriefCardArtifacts
+              agentId={brief.agentId ?? brief.agent?.id}
+              artifacts={brief.artifacts}
+            />
             <BriefCardActions
               actions={brief.actions}
               agentId={brief.agentId ?? brief.agent?.id}

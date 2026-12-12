@@ -1,9 +1,10 @@
 import { type BriefType } from '@lobechat/types';
-import { Block, Icon } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { Block, cssVar, Icon } from '@lobehub/ui';
 import type { CircleDot } from 'lucide-react';
 import { CheckCheckIcon, EyeIcon, HandIcon, Lightbulb, SirenIcon } from 'lucide-react';
 import { memo } from 'react';
+
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 const BRIEF_TYPE_ICON: Record<BriefType, typeof CircleDot> = {
   decision: HandIcon,
@@ -32,7 +33,7 @@ interface BriefIconProps {
   type: BriefType;
 }
 
-const BriefIcon = memo<BriefIconProps>(({ size = 28, type, muted = false }) => {
+const BriefIcon = memo<BriefIconProps>(({ size = ICON_DISPLAY_SIZE.xs, type, muted = false }) => {
   const icon = BRIEF_TYPE_ICON[type] || Lightbulb;
   const color = muted ? cssVar.colorTextQuaternary : BRIEF_TYPE_COLOR[type] || cssVar.colorPrimary;
   const background = muted ? cssVar.colorFillQuaternary : BRIEF_TYPE_COLOR_BG[type];

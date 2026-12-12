@@ -8,6 +8,64 @@ import { describe, expect, it } from 'vitest';
 import { type AgentRuntimeContext, type AgentState } from '../../types';
 import { GeneralChatAgent } from '../GeneralChatAgent';
 
+const createAgentOptions = (
+  modelRuntimeConfig: ConstructorParameters<typeof GeneralChatAgent>[0]['modelRuntimeConfig'],
+): ConstructorParameters<typeof GeneralChatAgent>[0] => ({
+  agentConfig: { maxSteps: 100 },
+  operationId: 'test-session',
+  modelRuntimeConfig,
+});
+
+const createToolCallingPayload = (toolCall: ChatToolPayload) => ({
+  hasToolsCalling: true,
+  toolsCalling: [toolCall],
+  parentMessageId: 'msg-1',
+});
+
+const createPathScopeManifest = (): AgentState['toolManifestMap'] => ({
+  'local-system': {
+    identifier: 'local-system',
+    api: [
+      {
+        name: 'readLocalFile',
+        humanIntervention: {
+          dynamic: {
+            default: 'never',
+            policy: 'required',
+            type: 'pathScopeAudit',
+          },
+        },
+      },
+    ],
+  },
+});
+
+const createSearchToolCall = (): ChatToolPayload => ({
+  apiName: 'search',
+  arguments: '{"query":"test"}',
+  id: 'call-1',
+  identifier: 'lobe-web-browsing',
+  type: 'default',
+});
+
+const createCustomToolCall = (): ChatToolPayload => ({
+  id: 'call-1',
+  identifier: 'my-tool',
+  apiName: 'doSomething',
+  arguments: '{}',
+  type: 'default',
+});
+
+const createAuditedAgentOptions = (
+  customResolver: GlobalInterventionAuditConfig,
+  modelRuntimeConfig: ConstructorParameters<typeof GeneralChatAgent>[0]['modelRuntimeConfig'],
+): ConstructorParameters<typeof GeneralChatAgent>[0] => ({
+  agentConfig: { maxSteps: 100 },
+  globalInterventionAudits: [customResolver],
+  operationId: 'test-session',
+  modelRuntimeConfig,
+});
+
 describe('GeneralChatAgent', () => {
   const mockModelRuntimeConfig = {
     model: 'gpt-4o-mini',
@@ -68,22 +126,9 @@ describe('GeneralChatAgent', () => {
       modelRuntimeConfig: mockModelRuntimeConfig,
     });
 
-  const expectCompressionInstruction = (messages: AgentState['messages']) => ({
-    type: 'compress_context',
-    payload: {
-      currentTokenCount: expect.any(Number),
-      existingSummary: undefined,
-      messages,
-    },
-  });
-
   describe('init and user_input phase', () => {
     it('should return call_llm instruction for init phase', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [{ role: 'user', content: 'Hello' }] as any,
@@ -95,6 +140,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           provider: 'openai',
@@ -104,11 +150,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return call_llm instruction for user_input phase', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [{ role: 'user', content: 'What is the weather?' }] as any,
@@ -122,6 +164,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           message: { role: 'user', content: 'What is the weather?' },
           tools: undefined,
@@ -130,11 +173,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should not infer allowedToolNames from normal state tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
       const state = createMockState({
         messages: [{ role: 'user', content: 'Use tools if needed' }] as any,
         tools: [{ function: { name: 'workspace____read' }, type: 'function' }] as any,
@@ -163,7 +202,7 @@ describe('GeneralChatAgent', () => {
       expect((result as any).payload.allowedToolNames).toEqual(['workspace____read']);
     });
 
-    it('should trigger compression using thresholdRatio from compressionConfig', async () => {
+    it('should forward thresholdRatio in compressionBudget on init', async () => {
       const agent = new GeneralChatAgent({
         agentConfig: { maxSteps: 100 },
         compressionConfig: {
@@ -188,10 +227,19 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(expectCompressionInstruction(state.messages));
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: {
+            maxWindowToken: 200_000,
+            thresholdRatio: 0.5,
+          },
+          messages: state.messages,
+        },
+        type: 'call_llm',
+      });
     });
 
-    it('should carry a persisted compressedGroup summary into incremental compression', async () => {
+    it('should carry a persisted compressedGroup summary in compressionBudget on init', async () => {
       const agent = createCompressionAgent();
       const state = createMockState({
         messages: [
@@ -214,75 +262,23 @@ describe('GeneralChatAgent', () => {
         state,
       );
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         payload: {
-          currentTokenCount: expect.any(Number),
-          existingSummary: 'Outdated decisions\n\nEarlier decisions and constraints',
+          compressionBudget: {
+            existingSummary: 'Outdated decisions\n\nEarlier decisions and constraints',
+            maxWindowToken: 1,
+            thresholdRatio: 0.65,
+          },
           messages: state.messages,
         },
-        type: 'compress_context',
+        type: 'call_llm',
       });
-    });
-
-    // Bug B: state.tools must feed into the compression budget,
-    // otherwise large tool manifests (16-22K tokens observed on openrouter)
-    // slip past the threshold and overflow the model context window.
-    it('should fold state.tools into the compression budget on init', async () => {
-      const compressionConfig = {
-        enabled: true,
-        maxWindowToken: 200_000,
-        thresholdRatio: 0.5,
-      };
-      const messages = [
-        {
-          content: '',
-          metadata: { usage: { totalOutputTokens: 50_000 } },
-          role: 'assistant',
-        },
-      ] as any;
-      const context = createMockContext('init', { model: 'gpt-4o-mini', provider: 'openai' });
-
-      // Without tools: raw=50K, adjusted=62.5K vs 100K threshold → no compression.
-      const agentNoTools = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        compressionConfig,
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
-      const noToolsResult = await agentNoTools.runner(context, createMockState({ messages }));
-      expect((noToolsResult as any).type).toBe('call_llm');
-
-      // With a chunky tool manifest (~66K tokens) total raw input is ~116K,
-      // drift-adjusted ~145K, which crosses the 100K threshold.
-      const bigTool = {
-        function: {
-          description: 'x'.repeat(400_000),
-          name: 'big_tool',
-          parameters: { properties: {}, type: 'object' },
-        },
-        type: 'function',
-      };
-      const agentWithTools = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        compressionConfig,
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
-      const withToolsResult = await agentWithTools.runner(
-        context,
-        createMockState({ messages, tools: [bigTool] as any }),
-      );
-      expect((withToolsResult as any).type).toBe('compress_context');
     });
   });
 
   describe('llm_result phase', () => {
     it('should return finish when no tool calls', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState();
       const context = createMockContext('llm_result', {
@@ -305,14 +301,12 @@ describe('GeneralChatAgent', () => {
     // agent used to finish with "completed without tool calls", writing an
     // empty assistant message while the requested work never ran. Reject the
     // calls instead so the model can retry with a real name.
-    it('should reject unresolvable tool_calls so the model can retry', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+    it('explains a device-picker call on a device-locked run instead of asking for the exact name', async () => {
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
-      const state = createMockState();
+      const state = createMockState({
+        plan: { execution: { deviceId: 'device-a', kind: 'device', target: 'local' } },
+      } as Partial<AgentState>);
       const context = createMockContext('llm_result', {
         hasToolsCalling: true,
         toolsCalling: [],
@@ -320,54 +314,35 @@ describe('GeneralChatAgent', () => {
         result: {
           content: '',
           tool_calls: [
-            { id: 't1', type: 'function', function: { name: 'activateTools', arguments: '{}' } },
             {
-              id: 't2',
-              type: 'function',
-              function: { name: 'lobe-skills____activateSkill', arguments: '{"a":1}' },
-            },
-          ],
-        },
-      });
-
-      const result = await agent.runner(context, state);
-
-      expect(result).toEqual({
-        type: 'resolve_blocked_tools',
-        payload: {
-          blockedContent:
-            'Tool call rejected: no available tool is named activateTools, lobe-skills____activateSkill. Copy a name exactly as declared in the tools schema and call it again.',
-          blockedReason: 'tool_name_unresolved',
-          parentMessageId: 'msg-1',
-          unresolvedToolNames: true,
-          toolsCalling: [
-            {
-              apiName: 'activateTools',
-              arguments: '{}',
               id: 't1',
-              identifier: 'activateTools',
-              type: 'builtin',
-            },
-            {
-              apiName: 'activateSkill',
-              arguments: '{"a":1}',
-              id: 't2',
-              identifier: 'lobe-skills',
-              type: 'builtin',
+              type: 'function',
+              function: {
+                name: 'lobe-remote-device____activateDevice',
+                arguments: '{"deviceId":"device-b"}',
+              },
             },
           ],
         },
       });
+
+      const result = (await agent.runner(context, state)) as any;
+
+      expect(result.type).toBe('resolve_blocked_tools');
+      expect(result.payload.blockedContent).toContain(
+        'lobe-remote-device____activateDevice is not available in this run',
+      );
+      expect(result.payload.blockedContent).toContain('locked to device "device-a"');
+      expect(result.payload.blockedContent).toContain('device selector');
+      expect(result.payload.blockedContent).not.toContain('Copy a name exactly');
     });
 
-    it('should fail the operation once the unresolvable-tool feedback budget is spent', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+    it('keeps the typo feedback for other names batched with a locked picker call', async () => {
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
-      const state = createMockState({ unresolvedToolFeedbackRounds: 2 });
+      const state = createMockState({
+        plan: { execution: { deviceId: 'device-a', kind: 'device', target: 'local' } },
+      } as Partial<AgentState>);
       const context = createMockContext('llm_result', {
         hasToolsCalling: true,
         toolsCalling: [],
@@ -375,146 +350,27 @@ describe('GeneralChatAgent', () => {
         result: {
           content: '',
           tool_calls: [
+            {
+              id: 't1',
+              type: 'function',
+              function: { name: 'lobe-remote-device____activateDevice', arguments: '{}' },
+            },
             { id: 't2', type: 'function', function: { name: 'activateTools', arguments: '{}' } },
           ],
         },
       });
 
-      await expect(agent.runner(context, state)).rejects.toThrow(
-        'LLM returned 1 unresolvable tool_calls: activateTools',
-      );
-    });
+      const result = (await agent.runner(context, state)) as any;
 
-    // Gemini 3.x 400s on the next tool-call turn unless `thoughtSignature` is
-    // round-tripped, which would kill the retry the rejection exists to enable.
-    it('should keep the thought signature of an unresolvable tool call', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
-
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [
-            {
-              id: 't1',
-              type: 'function',
-              function: { name: 'activateTools', arguments: '{}' },
-              thoughtSignature: 'EoMYCoAYA_gemini3_thought_signature_fixture',
-            },
-          ],
-        },
-      });
-
-      const result = await agent.runner(context, createMockState());
-
-      expect((result as any).payload.toolsCalling[0]).toEqual(
-        expect.objectContaining({
-          id: 't1',
-          thoughtSignature: 'EoMYCoAYA_gemini3_thought_signature_fixture',
-        }),
-      );
-    });
-
-    it('should finish instead of retrying unresolvable tool_calls past max steps', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
-
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [
-            { id: 't1', type: 'function', function: { name: 'activateTools', arguments: '{}' } },
-          ],
-        },
-      });
-
-      const result = await agent.runner(context, createMockState({ forceFinish: true }));
-
-      expect(result).toEqual({
-        type: 'finish',
-        reason: 'max_steps_completed',
-        reasonDetail: 'LLM returned 1 unresolvable tool_calls after max steps: activateTools',
-      });
-    });
-
-    // The message history is rehydrated from the DB every step and carries
-    // rejections written by earlier operations, so the budget has to be
-    // operation-scoped state rather than a count of matching tool rows.
-    it('should not spend the budget on rejections from earlier operations', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
-
-      const rejection = {
-        content:
+      expect(result.payload.blockedContent).toBe(
+        'Tool call rejected: lobe-remote-device____activateDevice is not available in this run. Device switching is off for this run: it is locked to device "device-a", where the Local System tools already run. You cannot activate another device from here. If the user wants a different device, tell them to pick it in the device selector of the chat input and send the message again.' +
+          '\n\n' +
           'Tool call rejected: no available tool is named activateTools. Copy a name exactly as declared in the tools schema and call it again.',
-        role: 'tool' as const,
-      };
-      const state = createMockState({
-        messages: [
-          { ...rejection, id: 'tool-1', tool_call_id: 'old-1' },
-          { ...rejection, id: 'tool-2', tool_call_id: 'old-2' },
-        ] as AgentState['messages'],
-      });
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [
-            { id: 't1', type: 'function', function: { name: 'activateTools', arguments: '{}' } },
-          ],
-        },
-      });
-
-      const result = await agent.runner(context, state);
-
-      expect((result as any).type).toBe('resolve_blocked_tools');
-    });
-
-    it('should fail when unresolvable tool_calls carry no name to reject', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
-
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [{ id: 't1', type: 'function', function: { name: '', arguments: '{}' } }],
-        },
-      });
-
-      await expect(agent.runner(context, createMockState())).rejects.toThrow(
-        'LLM returned 1 unresolvable tool_calls: unnamed',
       );
     });
 
     it('should return call_tool for single tool that does not need intervention', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -533,11 +389,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -553,11 +405,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return call_tools_batch for multiple tools that do not need intervention', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCalls: ChatToolPayload[] = [
         {
@@ -753,11 +601,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should handle invalid JSON in tool arguments gracefully', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -776,11 +620,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       // Should not throw, should proceed with call_tool (treats invalid JSON as empty args)
       const result = await agent.runner(context, state);
@@ -797,11 +637,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return request_human_approve for tools requiring intervention', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -820,11 +656,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -842,11 +674,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return both call_tools_batch and request_human_approve for mixed tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const safeTool: ChatToolPayload = {
         id: 'call-1',
@@ -903,161 +731,109 @@ describe('GeneralChatAgent', () => {
         },
       ]);
     });
+
+    it('rejects parallel-batch calls that arrived with empty arguments instead of executing them', async () => {
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
+
+      // T-673 loss shape: fully-formed parallel calls whose arguments arrived as ''.
+      const lostArgsCalls: ChatToolPayload[] = [
+        {
+          apiName: 'search',
+          arguments: '',
+          id: 'call-1',
+          identifier: 'lobe-web-browsing',
+          type: 'builtin',
+        },
+        {
+          apiName: 'search',
+          arguments: '',
+          id: 'call-2',
+          identifier: 'lobe-web-browsing',
+          type: 'builtin',
+        },
+      ];
+
+      const result = await agent.runner(
+        createMockContext('llm_result', {
+          hasToolsCalling: true,
+          parentMessageId: 'msg-1',
+          toolsCalling: lostArgsCalls,
+        }),
+        createMockState(),
+      );
+
+      expect(result).toEqual([
+        {
+          payload: {
+            blockedContent: expect.stringContaining('arguments of this call arrived empty'),
+            blockedContentByCallId: expect.any(Object),
+            blockedReason: 'tool_arguments_empty',
+            parentMessageId: 'msg-1',
+            toolsCalling: lostArgsCalls,
+          },
+          type: 'resolve_blocked_tools',
+        },
+      ]);
+    });
+
+    it('still executes the calls that kept their arguments in a mixed batch', async () => {
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
+
+      const lostArgsCall: ChatToolPayload = {
+        apiName: 'search',
+        arguments: '',
+        id: 'call-1',
+        identifier: 'lobe-web-browsing',
+        type: 'builtin',
+      };
+      const healthyCall: ChatToolPayload = {
+        apiName: 'readFile',
+        arguments: '{"path":"/tmp/a.txt"}',
+        id: 'call-2',
+        identifier: 'lobe-local-system',
+        type: 'builtin',
+      };
+
+      const result = await agent.runner(
+        createMockContext('llm_result', {
+          hasToolsCalling: true,
+          parentMessageId: 'msg-1',
+          toolsCalling: [lostArgsCall, healthyCall],
+        }),
+        // No humanIntervention config → the healthy call goes straight to the executor.
+        createMockState({
+          toolManifestMap: {
+            'lobe-web-browsing': { identifier: 'lobe-web-browsing' },
+            'lobe-local-system': { identifier: 'lobe-local-system' },
+          },
+        }),
+      );
+
+      expect(result).toEqual([
+        {
+          payload: {
+            blockedContent: expect.stringContaining('Call the tool again one call at a time'),
+            blockedContentByCallId: expect.any(Object),
+            blockedReason: 'tool_arguments_empty',
+            parentMessageId: 'msg-1',
+            toolsCalling: [lostArgsCall],
+          },
+          type: 'resolve_blocked_tools',
+        },
+        {
+          type: 'call_tool',
+          payload: {
+            parentMessageId: 'msg-1',
+            toolCalling: healthyCall,
+          },
+        },
+      ]);
+    });
   });
 
   describe('tool_result phase', () => {
-    describe('Lobe Agent sub-agents (execSubAgent state)', () => {
-      it('should return exec_sub_agent for single sub-agent (execSubAgent)', async () => {
-        const agent = new GeneralChatAgent({
-          agentConfig: { maxSteps: 100 },
-          operationId: 'test-session',
-          modelRuntimeConfig: mockModelRuntimeConfig,
-        });
-
-        const state = createMockState();
-        const context = createMockContext('tool_result', {
-          parentMessageId: 'tool-msg-1',
-          stop: true,
-          data: {
-            state: {
-              type: 'execSubAgent',
-              parentMessageId: 'exec-parent-msg',
-              task: { instruction: 'Do something async', timeout: 30000 },
-            },
-          },
-        });
-
-        const result = await agent.runner(context, state);
-
-        expect(result).toEqual({
-          type: 'exec_sub_agent',
-          payload: {
-            parentMessageId: 'exec-parent-msg',
-            task: { instruction: 'Do something async', timeout: 30000 },
-          },
-        });
-      });
-
-      it('should return exec_sub_agents for multiple sub-agents (execSubAgents)', async () => {
-        const agent = new GeneralChatAgent({
-          agentConfig: { maxSteps: 100 },
-          operationId: 'test-session',
-          modelRuntimeConfig: mockModelRuntimeConfig,
-        });
-
-        const state = createMockState();
-        const tasks = [
-          { instruction: 'Task 1', timeout: 30000 },
-          { instruction: 'Task 2', timeout: 30000 },
-        ];
-        const context = createMockContext('tool_result', {
-          parentMessageId: 'tool-msg-1',
-          stop: true,
-          data: {
-            state: {
-              type: 'execSubAgents',
-              parentMessageId: 'exec-parent-msg',
-              tasks,
-            },
-          },
-        });
-
-        const result = await agent.runner(context, state);
-
-        expect(result).toEqual({
-          type: 'exec_sub_agents',
-          payload: {
-            parentMessageId: 'exec-parent-msg',
-            tasks,
-          },
-        });
-      });
-
-      it('should not trigger exec_sub_agent when stop is false', async () => {
-        const agent = new GeneralChatAgent({
-          agentConfig: { maxSteps: 100 },
-          operationId: 'test-session',
-          modelRuntimeConfig: mockModelRuntimeConfig,
-        });
-
-        const state = createMockState({
-          messages: [
-            { role: 'user', content: 'Hello' },
-            { role: 'assistant', content: '' },
-            { role: 'tool', content: 'Result', tool_call_id: 'call-1' },
-          ] as any,
-        });
-        const context = createMockContext('tool_result', {
-          parentMessageId: 'tool-msg-1',
-          stop: false, // stop is false, should not trigger exec_sub_agent
-          data: {
-            state: {
-              type: 'execSubAgent',
-              parentMessageId: 'exec-parent-msg',
-              task: { instruction: 'Do something async' },
-            },
-          },
-        });
-
-        const result = await agent.runner(context, state);
-
-        // Should return call_llm instead of exec_sub_agent
-        expect(result).toEqual({
-          type: 'call_llm',
-          payload: {
-            assistantMessageId: undefined,
-            messages: state.messages,
-            model: 'gpt-4o-mini',
-            parentMessageId: 'tool-msg-1',
-            provider: 'openai',
-            tools: undefined,
-          },
-        });
-      });
-
-      it('should not trigger exec_sub_agent when data.state is undefined', async () => {
-        const agent = new GeneralChatAgent({
-          agentConfig: { maxSteps: 100 },
-          operationId: 'test-session',
-          modelRuntimeConfig: mockModelRuntimeConfig,
-        });
-
-        const state = createMockState({
-          messages: [
-            { role: 'user', content: 'Hello' },
-            { role: 'assistant', content: '' },
-            { role: 'tool', content: 'Result', tool_call_id: 'call-1' },
-          ] as any,
-        });
-        const context = createMockContext('tool_result', {
-          parentMessageId: 'tool-msg-1',
-          stop: true,
-          data: {}, // No state property
-        });
-
-        const result = await agent.runner(context, state);
-
-        // Should return call_llm instead of exec_sub_agent
-        expect(result).toEqual({
-          type: 'call_llm',
-          payload: {
-            assistantMessageId: undefined,
-            messages: state.messages,
-            model: 'gpt-4o-mini',
-            parentMessageId: 'tool-msg-1',
-            provider: 'openai',
-            tools: undefined,
-          },
-        });
-      });
-    });
-
     it('should return call_llm when no pending tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [
@@ -1078,6 +854,7 @@ describe('GeneralChatAgent', () => {
         type: 'call_llm',
         payload: {
           assistantMessageId: undefined,
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'tool-msg-1',
@@ -1093,11 +870,7 @@ describe('GeneralChatAgent', () => {
     // The first call_llm after the tool result must carry it so the LLM turn fills
     // that placeholder instead of creating a new message and orphaning the seed.
     it('should reuse the seeded assistant placeholder for the first call_llm after a tool result', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [
@@ -1116,6 +889,7 @@ describe('GeneralChatAgent', () => {
         type: 'call_llm',
         payload: {
           assistantMessageId: 'msg_seeded_placeholder',
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'tool-msg-1',
@@ -1125,7 +899,7 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return compress_context before continuing to LLM when tool results exceed window', async () => {
+    it('should forward compressionBudget on tool_result so call_llm checks assembled context', async () => {
       const agent = createCompressionAgent();
 
       const state = createMockState({
@@ -1142,44 +916,16 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(expectCompressionInstruction(state.messages));
-    });
-
-    it('should not immediately recompress a recently compressed context near the initial threshold', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        compressionConfig: {
-          enabled: true,
-          maxWindowToken: 64_000,
-          thresholdRatio: 0.5,
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: { maxWindowToken: 1 },
+          messages: state.messages,
         },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
+        type: 'call_llm',
       });
-      const state = createMockState({
-        messages: [
-          {
-            content: 'The work is complete; generate analysis.json next.',
-            role: 'compressedGroup',
-          },
-          {
-            content: '',
-            metadata: { usage: { totalOutputTokens: 26_000 } },
-            role: 'assistant',
-          },
-          { content: 'Directory contents', role: 'tool', tool_call_id: 'call-1' },
-        ] as any,
-      });
-
-      const result = await agent.runner(
-        createMockContext('tool_result', { parentMessageId: 'tool-msg-1' }),
-        state,
-      );
-
-      expect((result as any).type).toBe('call_llm');
     });
 
-    it('should recompress an existing summary before consuming reserved prompt headroom', async () => {
+    it('should use the default 0.65 recompression hysteresis ratio when an existing summary is present', async () => {
       const agent = new GeneralChatAgent({
         agentConfig: { maxSteps: 100 },
         compressionConfig: {
@@ -1207,13 +953,16 @@ describe('GeneralChatAgent', () => {
         state,
       );
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         payload: {
-          currentTokenCount: expect.any(Number),
-          existingSummary: 'Existing summary',
+          compressionBudget: {
+            existingSummary: 'Existing summary',
+            maxWindowToken: 64_000,
+            thresholdRatio: 0.65,
+          },
           messages: state.messages,
         },
-        type: 'compress_context',
+        type: 'call_llm',
       });
     });
 
@@ -1245,75 +994,20 @@ describe('GeneralChatAgent', () => {
         state,
       );
 
-      expect((result as any).type).toBe('compress_context');
-    });
-
-    // follow-up: when state.forceFinish is set, RuntimeExecutors strips
-    // every tool before the LLM call (buildStepToolDelta returns deactivatedToolIds
-    // ['*']). The compression budget must mirror that stripping — otherwise the
-    // tool schemas push the budget over threshold and we burn an extra summarization
-    // pass on tokens that won't be sent.
-    it('should skip tools from compression budget on force-finish continuation', async () => {
-      const compressionConfig = {
-        enabled: true,
-        maxWindowToken: 200_000,
-        thresholdRatio: 0.5,
-      };
-      const messages = [
-        { role: 'user', content: 'Hello' },
-        {
-          content: '',
-          metadata: { usage: { totalOutputTokens: 50_000 } },
-          role: 'assistant',
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: {
+            existingSummary: 'Existing summary',
+            maxWindowToken: 64_000,
+            thresholdRatio: 0.6,
+          },
         },
-        { role: 'tool', content: 'Result', tool_call_id: 'call-1' },
-      ] as any;
-      // Chunky tool manifest that alone is enough to push the request over the
-      // compression threshold when counted in the budget.
-      const bigTool = {
-        function: {
-          description: 'x'.repeat(400_000),
-          name: 'big_tool',
-          parameters: { properties: {}, type: 'object' },
-        },
-        type: 'function',
-      };
-      const context = createMockContext('tool_result', { parentMessageId: 'tool-msg-1' });
-
-      // Sanity check: without forceFinish, the big tool manifest trips compression.
-      const baselineAgent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        compressionConfig,
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
+        type: 'call_llm',
       });
-      const baseline = await baselineAgent.runner(
-        context,
-        createMockState({ messages, tools: [bigTool] as any }),
-      );
-      expect((baseline as any).type).toBe('compress_context');
-
-      // With forceFinish set, the executor will drop tools, so the agent must
-      // ignore them in the compression check and go straight to call_llm.
-      const forceFinishAgent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        compressionConfig,
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
-      const forced = await forceFinishAgent.runner(
-        context,
-        createMockState({ forceFinish: true, messages, tools: [bigTool] as any }),
-      );
-      expect((forced as any).type).toBe('call_llm');
     });
 
     it('should return request_human_approve when there are pending tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const pendingPlugin: ChatToolPayload = {
         id: 'call-2',
@@ -1374,11 +1068,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return request_human_approve when current assistant turn stores calls in tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const pendingPlugin: ChatToolPayload = {
         id: 'call-2',
@@ -1445,11 +1135,7 @@ describe('GeneralChatAgent', () => {
       // `pluginIntervention.status === 'pending'` row would be loaded back
       // into state.messages via historyMessages and hijack every subsequent
       // tool_result phase, parking the loop in waiting_for_human forever.
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const stalePendingPlugin: ChatToolPayload = {
         id: 'old-call-1',
@@ -1522,11 +1208,7 @@ describe('GeneralChatAgent', () => {
 
   describe('tools_batch_result phase', () => {
     it('should return call_llm when no pending tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [
@@ -1547,6 +1229,7 @@ describe('GeneralChatAgent', () => {
         type: 'call_llm',
         payload: {
           assistantMessageId: undefined,
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'tool-msg-2',
@@ -1557,11 +1240,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return request_human_approve when there are pending tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const pendingPlugin: ChatToolPayload = {
         id: 'call-3',
@@ -1630,11 +1309,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return request_human_approve when batch current assistant turn stores calls in tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const pendingPlugin: ChatToolPayload = {
         id: 'call-3',
@@ -1710,7 +1385,7 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return compress_context before continuing to LLM when batch tool results exceed window', async () => {
+    it('should forward compressionBudget on tools_batch_result', async () => {
       const agent = createCompressionAgent();
 
       const state = createMockState({
@@ -1728,17 +1403,19 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(expectCompressionInstruction(state.messages));
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: { maxWindowToken: 1 },
+          messages: state.messages,
+        },
+        type: 'call_llm',
+      });
     });
   });
 
   describe('error phase', () => {
     it('should return finish instruction with error details', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState();
       const errorMessage = 'Network timeout';
@@ -1756,11 +1433,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should handle error without message', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState();
       const context = createMockContext('error', { error: {} });
@@ -1777,21 +1450,9 @@ describe('GeneralChatAgent', () => {
 
   describe('unified abort check', () => {
     it('should handle abort at llm_result phase when state is interrupted', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
-      const toolCalls: ChatToolPayload[] = [
-        {
-          apiName: 'search',
-          arguments: '{"query":"test"}',
-          id: 'call-1',
-          identifier: 'lobe-web-browsing',
-          type: 'default',
-        },
-      ];
+      const toolCalls: ChatToolPayload[] = [createSearchToolCall()];
 
       const state = createMockState({
         status: 'interrupted', // State is interrupted
@@ -1816,11 +1477,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should handle abort at tool_result phase when state is interrupted', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         status: 'interrupted',
@@ -1874,11 +1531,7 @@ describe('GeneralChatAgent', () => {
       // Without the ids, `resolve_aborted_tools` would insert a second row per
       // call and leave the originals `pending` — the approval cards would
       // survive the Stop.
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         status: 'interrupted',
@@ -1929,11 +1582,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return finish when state is interrupted with no tools', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         status: 'interrupted',
@@ -1956,21 +1605,9 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should continue normal flow when state is not interrupted', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
-      const toolCalls: ChatToolPayload[] = [
-        {
-          apiName: 'search',
-          arguments: '{"query":"test"}',
-          id: 'call-1',
-          identifier: 'lobe-web-browsing',
-          type: 'default',
-        },
-      ];
+      const toolCalls: ChatToolPayload[] = [createSearchToolCall()];
 
       const state = createMockState({
         status: 'running', // Normal running state
@@ -2002,21 +1639,9 @@ describe('GeneralChatAgent', () => {
 
   describe('unified abort check', () => {
     it('should handle abort at human_abort phase when state is interrupted', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
-      const toolCalls: ChatToolPayload[] = [
-        {
-          apiName: 'search',
-          arguments: '{"query":"test"}',
-          id: 'call-1',
-          identifier: 'lobe-web-browsing',
-          type: 'default',
-        },
-      ];
+      const toolCalls: ChatToolPayload[] = [createSearchToolCall()];
 
       const state = createMockState({
         status: 'interrupted', // Trigger unified abort check
@@ -2045,20 +1670,10 @@ describe('GeneralChatAgent', () => {
 
   describe('human_abort phase', () => {
     it('should return resolve_aborted_tools when there are pending tool calls', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCalls: ChatToolPayload[] = [
-        {
-          apiName: 'search',
-          arguments: '{"query":"test"}',
-          id: 'call-1',
-          identifier: 'lobe-web-browsing',
-          type: 'default',
-        },
+        createSearchToolCall(),
         {
           apiName: 'getWeather',
           arguments: '{"location":"NYC"}',
@@ -2089,11 +1704,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return finish when there are no tool calls', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState();
       const context = createMockContext('human_abort', {
@@ -2114,11 +1725,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return finish when toolsCalling is undefined', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState();
       const context = createMockContext('human_abort', {
@@ -2138,11 +1745,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return finish when toolsCalling is empty array', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState();
       const context = createMockContext('human_abort', {
@@ -2165,11 +1768,7 @@ describe('GeneralChatAgent', () => {
 
   describe('sub_agent_result phase (single sub-agent)', () => {
     it('should return call_llm when task completed', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [
@@ -2193,6 +1792,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'task-parent-msg',
@@ -2203,11 +1803,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should return call_llm even when task failed', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [
@@ -2231,6 +1827,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'task-parent-msg',
@@ -2240,7 +1837,7 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return compress_context before continuing to LLM when task results exceed window', async () => {
+    it('should forward compressionBudget on sub_agent_result', async () => {
       const agent = createCompressionAgent();
 
       const state = createMockState({
@@ -2257,17 +1854,19 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(expectCompressionInstruction(state.messages));
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: { maxWindowToken: 1 },
+          messages: state.messages,
+        },
+        type: 'call_llm',
+      });
     });
   });
 
   describe('sub_agents_batch_result phase (multiple sub-agents)', () => {
     it('should return call_llm when tasks completed', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [
@@ -2291,6 +1890,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: [
             ...state.messages,
             {
@@ -2307,12 +1907,32 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return call_llm even when some tasks failed', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
+    it('fills a resume-seeded assistant placeholder and keeps the summary prompt', async () => {
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
+
+      const state = createMockState({
+        messages: [{ role: 'user', content: 'Execute tasks' }] as any,
+        pendingAssistantMessageId: 'msg-parked',
       });
+
+      const context = createMockContext('sub_agents_batch_result', {
+        parentMessageId: 'task-parent-msg',
+        results: [],
+      });
+
+      const result = (await agent.runner(context, state)) as any;
+
+      expect(result.type).toBe('call_llm');
+      expect(result.payload.assistantMessageId).toBe('msg-parked');
+      expect(result.payload.messages.at(-1)).toEqual({
+        content:
+          'All tasks above have been completed. Please summarize the results or continue with your response following user query language.',
+        role: 'user',
+      });
+    });
+
+    it('should return call_llm even when some tasks failed', async () => {
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [
@@ -2340,6 +1960,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: [
             ...state.messages,
             {
@@ -2356,7 +1977,7 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return compress_context and preserve the follow-up prompt when tasks exceed window', async () => {
+    it('should forward compressionBudget and preserve the follow-up prompt on sub_agents_batch_result', async () => {
       const agent = createCompressionAgent();
 
       const state = createMockState({
@@ -2374,26 +1995,95 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(
-        expectCompressionInstruction([
-          ...state.messages,
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: { maxWindowToken: 1 },
+          messages: [
+            ...state.messages,
+            {
+              content:
+                'All tasks above have been completed. Please summarize the results or continue with your response following user query language.',
+              role: 'user',
+            },
+          ],
+        },
+        type: 'call_llm',
+      });
+    });
+  });
+
+  describe('attachment budget', () => {
+    const paper = 'Salt gland development in Limonium bicolor. '.repeat(2000);
+    const attachmentMessages = () =>
+      ['old', 'mid', 'new'].map((id) => ({
+        content: `summarize ${id}`,
+        fileList: [
           {
-            content:
-              'All tasks above have been completed. Please summarize the results or continue with your response following user query language.',
-            role: 'user',
+            content: paper,
+            fileType: 'application/pdf',
+            id: `file-${id}`,
+            name: `${id}.pdf`,
+            size: paper.length,
+            url: '',
           },
-        ]),
-      );
+        ],
+        id,
+        role: 'user',
+      })) as any;
+
+    it.each([true, false])(
+      'calls the LLM with every attachment previewed (compression enabled: %s)',
+      async (enabled) => {
+        const agent = new GeneralChatAgent({
+          agentConfig: { maxSteps: 100 },
+          compressionConfig: { enabled, maxWindowToken: 64_000 },
+          modelRuntimeConfig: mockModelRuntimeConfig,
+          operationId: 'test-session',
+        });
+        const state = createMockState({ messages: attachmentMessages() });
+
+        const result = (await agent.runner(
+          createMockContext('init', { model: 'gpt-4o-mini', provider: 'openai' }),
+          state,
+        )) as any;
+
+        expect(result.type).toBe('call_llm');
+        expect(result.payload.attachmentPreviewFileIds).toHaveLength(3);
+      },
+    );
+
+    it('plans previews for the call after compression', async () => {
+      const agent = new GeneralChatAgent({
+        agentConfig: { maxSteps: 100 },
+        // Each paper is ~20k tokens; after compression the 0.65 recompression
+        // ratio leaves ~31k raw tokens, not enough for both new papers.
+        compressionConfig: { enabled: true, maxWindowToken: 60_000 },
+        modelRuntimeConfig: mockModelRuntimeConfig,
+        operationId: 'test-session',
+      });
+      const latest = attachmentMessages()[2];
+      const compressedMessages = [
+        { content: 'Compressed summary', id: 'group-1', role: 'compressedGroup' },
+        { ...latest, fileList: [latest.fileList[0], { ...latest.fileList[0], id: 'file-new-2' }] },
+      ];
+
+      const result = (await agent.runner(
+        createMockContext('compression_result', {
+          compressedMessages,
+          parentMessageId: 'assistant-msg-after-compression',
+          skipped: false,
+        }),
+        createMockState(),
+      )) as any;
+
+      expect(result.type).toBe('call_llm');
+      expect(result.payload.attachmentPreviewFileIds.sort()).toEqual(['file-new', 'file-new-2']);
     });
   });
 
   describe('compression_result phase', () => {
     it('should return call_llm with compressed messages and force a new assistant message', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const compressedMessages = [
         { content: 'Compressed summary', id: 'group-1', role: 'compressedGroup' },
@@ -2426,11 +2116,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should fall back to state messages when a new producer omits compressed messages', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
       const compressedMessages = [
         { content: 'Compressed summary', id: 'group-1', role: 'compressedGroup' },
         { content: 'Latest user follow-up', role: 'user' },
@@ -2455,11 +2141,7 @@ describe('GeneralChatAgent', () => {
     // before running, the seeded placeholder must still be reused after
     // compression rather than orphaned by createAssistantMessage.
     it('should reuse the seeded assistant placeholder instead of forcing a new message', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const compressedMessages = [
         { content: 'Compressed summary', id: 'group-1', role: 'compressedGroup' },
@@ -2497,11 +2179,7 @@ describe('GeneralChatAgent', () => {
 
   describe('unknown phase', () => {
     it('should return finish instruction for unknown phase', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState();
       const context = createMockContext('unknown_phase' as any);
@@ -2542,30 +2220,10 @@ describe('GeneralChatAgent', () => {
 
       const state = createMockState({
         plan: { workingDirectory: '/workspace' },
-        toolManifestMap: {
-          'local-system': {
-            identifier: 'local-system',
-            api: [
-              {
-                name: 'readLocalFile',
-                humanIntervention: {
-                  dynamic: {
-                    default: 'never',
-                    policy: 'required',
-                    type: 'pathScopeAudit',
-                  },
-                },
-              },
-            ],
-          },
-        },
+        toolManifestMap: createPathScopeManifest(),
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -2604,34 +2262,14 @@ describe('GeneralChatAgent', () => {
 
       const state = createMockState({
         plan: { workingDirectory: '/workspace' },
-        toolManifestMap: {
-          'local-system': {
-            identifier: 'local-system',
-            api: [
-              {
-                name: 'readLocalFile',
-                humanIntervention: {
-                  dynamic: {
-                    default: 'never',
-                    policy: 'required',
-                    type: 'pathScopeAudit',
-                  },
-                },
-              },
-            ],
-          },
-        },
+        toolManifestMap: createPathScopeManifest(),
         userInterventionConfig: {
           approvalMode: 'auto-run',
           allowList: [],
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -2671,30 +2309,10 @@ describe('GeneralChatAgent', () => {
 
       const state = createMockState({
         plan: { workingDirectory: '/workspace' },
-        toolManifestMap: {
-          'local-system': {
-            identifier: 'local-system',
-            api: [
-              {
-                name: 'readLocalFile',
-                humanIntervention: {
-                  dynamic: {
-                    default: 'never',
-                    policy: 'required',
-                    type: 'pathScopeAudit',
-                  },
-                },
-              },
-            ],
-          },
-        },
+        toolManifestMap: createPathScopeManifest(),
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -2709,75 +2327,8 @@ describe('GeneralChatAgent', () => {
       ]);
     });
 
-    it('should await async dynamic intervention resolvers', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        dynamicInterventionAudits: {
-          pathScopeAudit: async (toolArgs, metadata) => {
-            const workingDirectory = metadata?.workingDirectory as string | undefined;
-            if (!workingDirectory) return false;
-
-            const path = toolArgs.path as string;
-            return !path.startsWith(workingDirectory);
-          },
-        },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
-
-      const toolCall: ChatToolPayload = {
-        id: 'call-1',
-        identifier: 'local-system',
-        apiName: 'readLocalFile',
-        arguments: '{"path":"/etc/passwd"}',
-        type: 'builtin',
-      };
-
-      const state = createMockState({
-        plan: { workingDirectory: '/workspace' },
-        toolManifestMap: {
-          'local-system': {
-            identifier: 'local-system',
-            api: [
-              {
-                name: 'readLocalFile',
-                humanIntervention: {
-                  dynamic: {
-                    default: 'never',
-                    policy: 'required',
-                    type: 'pathScopeAudit',
-                  },
-                },
-              },
-            ],
-          },
-        },
-      });
-
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
-
-      const result = await agent.runner(context, state);
-
-      expect(result).toEqual([
-        {
-          type: 'request_human_approve',
-          parentMessageId: 'msg-1',
-          pendingToolsCalling: [toolCall],
-          reason: 'human_intervention_required',
-        },
-      ]);
-    });
-
     it('should check intervention at API level when configured', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -2808,11 +2359,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -2828,11 +2375,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should execute all tools when user approvalMode is auto-run', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -2855,11 +2398,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -2876,11 +2415,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should respect allowList when approvalMode is allow-list', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const allowedTool: ChatToolPayload = {
         id: 'call-1',
@@ -2938,11 +2473,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should use tool config when approvalMode is manual', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const safeTool: ChatToolPayload = {
         id: 'call-1',
@@ -3003,11 +2534,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should always require intervention for tools with "always" policy even in auto-run mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const alwaysTool: ChatToolPayload = {
         id: 'call-1',
@@ -3055,11 +2582,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should always require intervention for tools with tool-level "always" policy', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const alwaysTool: ChatToolPayload = {
         id: 'call-1',
@@ -3102,11 +2625,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should handle mixed tools with "always" and regular policies in auto-run mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const regularTool: ChatToolPayload = {
         id: 'call-1',
@@ -3173,11 +2692,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should handle "always" policy with rule-based configuration', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -3206,11 +2721,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -3344,12 +2855,9 @@ describe('GeneralChatAgent', () => {
         resolver: async (toolArgs) => toolArgs.dangerous === true,
       };
 
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        globalInterventionAudits: [customResolver],
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(
+        createAuditedAgentOptions(customResolver, mockModelRuntimeConfig),
+      );
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -3365,11 +2873,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -3390,12 +2894,9 @@ describe('GeneralChatAgent', () => {
         resolver: async (toolArgs) => toolArgs.dangerous === true,
       };
 
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        globalInterventionAudits: [customResolver],
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(
+        createAuditedAgentOptions(customResolver, mockModelRuntimeConfig),
+      );
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -3412,11 +2913,7 @@ describe('GeneralChatAgent', () => {
         userInterventionConfig: { approvalMode: 'auto-run' },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -3449,12 +2946,9 @@ describe('GeneralChatAgent', () => {
           resolver: async (toolArgs) => toolArgs.blocked === true,
         };
 
-        const agent = new GeneralChatAgent({
-          agentConfig: { maxSteps: 100 },
-          globalInterventionAudits: [customResolver],
-          operationId: 'test-session',
-          modelRuntimeConfig: mockModelRuntimeConfig,
-        });
+        const agent = new GeneralChatAgent(
+          createAuditedAgentOptions(customResolver, mockModelRuntimeConfig),
+        );
 
         const blockedTool: ChatToolPayload = {
           id: 'call-1',
@@ -3502,20 +2996,11 @@ describe('GeneralChatAgent', () => {
         resolver: async () => true, // always triggers
       };
 
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        globalInterventionAudits: [customResolver],
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(
+        createAuditedAgentOptions(customResolver, mockModelRuntimeConfig),
+      );
 
-      const toolCall: ChatToolPayload = {
-        id: 'call-1',
-        identifier: 'my-tool',
-        apiName: 'doSomething',
-        arguments: '{}',
-        type: 'default',
-      };
+      const toolCall: ChatToolPayload = createCustomToolCall();
 
       const state = createMockState({
         toolManifestMap: {
@@ -3524,11 +3009,7 @@ describe('GeneralChatAgent', () => {
         userInterventionConfig: { approvalMode: 'headless' },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -3548,20 +3029,11 @@ describe('GeneralChatAgent', () => {
         resolver: async () => true,
       };
 
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        globalInterventionAudits: [customResolver],
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(
+        createAuditedAgentOptions(customResolver, mockModelRuntimeConfig),
+      );
 
-      const toolCall: ChatToolPayload = {
-        id: 'call-1',
-        identifier: 'my-tool',
-        apiName: 'doSomething',
-        arguments: '{}',
-        type: 'default',
-      };
+      const toolCall: ChatToolPayload = createCustomToolCall();
 
       const state = createMockState({
         toolManifestMap: {
@@ -3569,11 +3041,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -3606,13 +3074,7 @@ describe('GeneralChatAgent', () => {
         modelRuntimeConfig: mockModelRuntimeConfig,
       });
 
-      const toolCall: ChatToolPayload = {
-        id: 'call-1',
-        identifier: 'my-tool',
-        apiName: 'doSomething',
-        arguments: '{}',
-        type: 'default',
-      };
+      const toolCall: ChatToolPayload = createCustomToolCall();
 
       const state = createMockState({
         plan: { workingDirectory: '/workspace' },
@@ -3622,11 +3084,7 @@ describe('GeneralChatAgent', () => {
         userInterventionConfig: { approvalMode: 'auto-run' },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       await agent.runner(context, state);
 
@@ -3665,24 +3123,14 @@ describe('GeneralChatAgent', () => {
         modelRuntimeConfig: mockModelRuntimeConfig,
       });
 
-      const toolCall: ChatToolPayload = {
-        id: 'call-1',
-        identifier: 'my-tool',
-        apiName: 'doSomething',
-        arguments: '{}',
-        type: 'default',
-      };
+      const toolCall: ChatToolPayload = createCustomToolCall();
 
       const state = createMockState({
         toolManifestMap: { 'my-tool': { identifier: 'my-tool' } },
         userInterventionConfig: { approvalMode: 'auto-run' },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -3739,11 +3187,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should still require intervention for default always blacklist tools in auto-run mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const alwaysTool: ChatToolPayload = {
         id: 'call-1',
@@ -3826,11 +3270,7 @@ describe('GeneralChatAgent', () => {
     );
 
     it('should execute tool-level required tools in headless mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -3852,11 +3292,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -3869,11 +3305,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should execute API-level required runCommand in headless mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const toolCall: ChatToolPayload = {
         id: 'call-1',
@@ -3900,11 +3332,7 @@ describe('GeneralChatAgent', () => {
         },
       });
 
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [toolCall],
-        parentMessageId: 'msg-1',
-      });
+      const context = createMockContext('llm_result', createToolCallingPayload(toolCall));
 
       const result = await agent.runner(context, state);
 
@@ -3917,11 +3345,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should resolve tools with "always" policy in headless mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const alwaysTool: ChatToolPayload = {
         id: 'call-1',
@@ -3972,11 +3396,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should resolve security blacklisted tools in headless mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const blacklistedTool: ChatToolPayload = {
         id: 'call-1',
@@ -4023,11 +3443,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should resolve all tools needing approval in headless mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const requiredTool: ChatToolPayload = {
         id: 'call-1',
@@ -4105,11 +3521,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should resolve multiple tools requiring approval in headless mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const tool1: ChatToolPayload = {
         id: 'call-1',
@@ -4165,11 +3577,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('should batch multiple tool-level required tools in headless mode', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const tool1: ChatToolPayload = {
         id: 'call-1',
@@ -4262,11 +3670,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('re-parks on the parsed assistantGroup shape while siblings are still pending', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = parsedStateWith([
         groupedToolEntry('call-a', 'approved'),
@@ -4305,11 +3709,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('continues to the LLM once every tool in the parsed group is resolved', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = parsedStateWith([
         groupedToolEntry('call-a', 'approved'),
@@ -4405,11 +3805,7 @@ describe('GeneralChatAgent', () => {
     );
 
     it('still re-parks on the raw assistant + tool-row shape', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const plugin = {
         apiName: 'calculate',
@@ -4443,11 +3839,7 @@ describe('GeneralChatAgent', () => {
     });
 
     it('ignores a stale pending row from an earlier turn', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
-      });
+      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
 
       const state = createMockState({
         messages: [

@@ -1,7 +1,6 @@
 'use client';
 
-import { Tooltip } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Tooltip } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { SettingsIcon } from 'lucide-react';
 import { memo } from 'react';
@@ -24,7 +23,7 @@ const UpdateProviderInfo = memo(() => {
         disabled={!canManageProvider}
         icon={SettingsIcon}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();

@@ -3,6 +3,10 @@ import { dirname, join, resolve } from 'node:path';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { defineConfig } from 'vitest/config';
 
+import { canvasRuntime } from './plugins/vite/canvasRuntime';
+import { stylexPlugin, stylexTokenModules } from './plugins/vite/stylex';
+import { DurationShardSequencer } from './tests/ci/shardByDuration';
+
 if (process.env.NODE_ENV === 'production') {
   Reflect.set(process.env, 'NODE_ENV', 'test');
 }
@@ -63,6 +67,9 @@ const exclude = [
   '**/apps/cli/**',
   '**/packages/**',
   '**/e2e/**',
+  // Opt-in local verification tooling, not app/server CI unit tests.
+  // Run with `bun run stylex:verify:test` instead.
+  '**/scripts/stylexMigration/verification/**',
 ];
 
 export default defineConfig({
@@ -75,10 +82,11 @@ export default defineConfig({
   },
   optimizeDeps: {
     exclude: ['crypto', 'util', 'tty'],
-    include: ['@lobehub/tts'],
   },
   plugins: [
-    tsconfigPaths({ projects: ['.', './apps/workbench'] }),
+    canvasRuntime(),
+    stylexPlugin(),
+    tsconfigPaths({ projects: ['.', './apps/share', './apps/workbench'] }),
     // Let `.md` imports resolve to their raw text content so Rollup/Vitest
     // doesn't try to parse Markdown as JavaScript.
     {
@@ -167,6 +175,12 @@ export default defineConfig({
     },
     environment: 'happy-dom',
     exclude,
+    // Worker threads start faster than the default forked processes: a third of
+    // the files of each project ran ~30% (app) and ~20% (server) faster on the
+    // CI runners, with the same results. `isolate: false` was faster still but
+    // broke 255 server files, and `vmThreads` crashed a worker. The `server`
+    // project overrides this with `forks`; see there.
+    pool: 'threads',
     // Vitest 4 removed `environmentMatchGlobs`; split the run into an `app`
     // (happy-dom) and a `server` (node) project instead. The server project
     // matters because `apps/server` is backend code: forcing Node keeps
@@ -179,6 +193,7 @@ export default defineConfig({
         test: {
           name: 'app',
           exclude: [...exclude, '**/apps/server/**'],
+          setupFiles: join(__dirname, './tests/setup.ts'),
         },
       },
       {
@@ -186,7 +201,17 @@ export default defineConfig({
         test: {
           name: 'server',
           environment: 'node',
+          // Server tests boot PGlite (Postgres compiled to WebAssembly) in every
+          // worker. With worker threads, all workers share one process, and V8
+          // intermittently aborts the whole run while freeing a worker's Wasm
+          // code (`Check failed: jit_page...` in
+          // `ThreadIsolation::UnregisterWasmAllocation`). Forked processes keep
+          // each worker's Wasm in its own process.
+          pool: 'forks',
           include: ['**/apps/server/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
+          // The app setup prepares a browser (jest-dom, IndexedDB, storage,
+          // React stubs) that server tests never use; theirs is much lighter.
+          setupFiles: join(__dirname, './tests/setup.server.ts'),
         },
       },
     ],
@@ -203,13 +228,6 @@ export default defineConfig({
         client: {
           enabled: true,
           rolldownOptions: {
-            // CJS deps bundled into the chunk (antd-style) call `require('react/jsx-runtime')`.
-            // Rolldown's ESM interop only works when a real `require` is in scope, and the dep
-            // optimizer cannot set `output.banner`, so inject the shim through `output.intro`.
-            output: {
-              intro:
-                'import { createRequire as __vitestCreateRequire } from "node:module"; const require = __vitestCreateRequire(import.meta.url);',
-            },
             // Dep optimization bypasses Vite plugins, so mirror the resolveId hacks here.
             plugins: [
               {
@@ -233,14 +251,26 @@ export default defineConfig({
             ],
           },
           // Setting `exclude` here replaces the root optimizeDeps.exclude; the node
-          // builtins must stay listed or vite swaps them for browser shims
-          exclude: ['crypto', 'util', 'tty'],
+          // builtins must stay listed or vite swaps them for browser shims.
+          // Vitest itself excludes `react`, which externalizes every `react/*`
+          // subpath, but vite only builds a `require()` facade for exact entries,
+          // so CJS deps in the chunk (re-resizable) need the jsx runtimes listed.
+          exclude: [
+            'crypto',
+            // VFile needs Node's cwd() while Markdown runs in happy-dom.
+            'process',
+            'node:process',
+            'util',
+            'tty',
+            'react/jsx-runtime',
+            'react/jsx-dev-runtime',
+            ...stylexTokenModules,
+          ],
           // Every imported subpath must be prebundled together: a subpath left to
           // vite-node loads a second copy of the library whose MotionProvider /
           // modal-stack contexts don't match the chunk's
           include: [
             '@lobehub/ui',
-            '@lobehub/ui/base-ui',
             '@lobehub/ui/icons',
             '@lobehub/ui/mobile',
             '@lobehub/ui/chat',
@@ -272,6 +302,10 @@ export default defineConfig({
         ],
       },
     },
-    setupFiles: join(__dirname, './tests/setup.ts'),
+    // CI shards split by recorded duration when VITEST_SHARD_DURATIONS is set;
+    // otherwise this is Vitest's default count-based split.
+    sequence: { sequencer: DurationShardSequencer },
+    // Migrates PGlite once per run so each DB test file restores a snapshot.
+    globalSetup: join(__dirname, './packages/database/tests/pgliteSnapshot.globalSetup.ts'),
   },
 });

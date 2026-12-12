@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { BadgeCheck, Ban, Check, CircleDashed, HelpCircle, RotateCcw, XCircle } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -67,11 +65,11 @@ export const FocusCheckHeading = memo<FocusCheckHeadingProps>(
           gap={5}
           style={{ color: REVIEW_COLOR[states.review], fontSize: 12 }}
         >
-          <Icon icon={REVIEW_ICON[states.review]} size={14} />
+          <Icon icon={REVIEW_ICON[states.review]} />
           {t(`acceptance.focus.state.${states.review}`)}
           <Text style={{ color: cssVar.colorTextQuaternary }}>·</Text>
           <Flexbox horizontal align={'center'} gap={5} style={{ color: VERDICT_COLOR[verdict] }}>
-            <Icon icon={VERDICT_ICON[verdict]} size={14} />
+            <Icon icon={VERDICT_ICON[verdict]} />
             {t('acceptance.focus.judgeLabel')} · {t(`report.verdict.${verdict}`)}
           </Flexbox>
         </Flexbox>
@@ -91,7 +89,7 @@ export const FocusCheckHeading = memo<FocusCheckHeadingProps>(
           </Text>
         </Flexbox>
         {showVerdictDescription && (
-          <Text fontSize={13} type={'secondary'}>
+          <Text fontSize={14} type={'secondary'}>
             {t(`acceptance.focus.verifierDescription.${verdict}`)}
           </Text>
         )}

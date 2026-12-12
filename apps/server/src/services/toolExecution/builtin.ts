@@ -3,10 +3,12 @@ import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type ChatToolPayload,
+  isDeviceLockedPlan,
   isWorkSkillProvider,
   type WorkRegistrationIntent,
 } from '@lobechat/types';
-import { detectTruncatedJSON, safeParseJSON } from '@lobechat/utils';
+import { checkToolArguments, safeParseJSON } from '@lobechat/utils';
+import { parseShellCommandSegments } from '@lobechat/utils/shellCommandParsing';
 import debug from 'debug';
 
 import { UserModel } from '@/database/models/user';
@@ -22,6 +24,24 @@ const log = debug('lobe-server:builtin-tools-executor');
 
 const COMPOSIO_IDENTIFIERS = new Set(COMPOSIO_APP_TYPES.map((type) => type.identifier));
 const isComposioIdentifier = (identifier: string) => COMPOSIO_IDENTIFIERS.has(identifier);
+
+// Market accepts gh commands with or without the binary name. Match the
+// subcommand, not text inside an issue body, title or search query.
+const needsGitHubCheckout = (command: unknown): boolean =>
+  typeof command === 'string' &&
+  !!parseShellCommandSegments(command)?.some((tokens) => {
+    let i = tokens[0]?.toLowerCase() === 'gh' ? 1 : 0;
+    const subcommand = () => {
+      while (i < tokens.length) {
+        const token = tokens[i++];
+        if (token === '--repo' || token === '-R') i++;
+        else if (!token.startsWith('--repo=') && !/^-R.+/.test(token)) return token;
+      }
+    };
+    const group = subcommand();
+    const action = subcommand();
+    return (group === 'repo' && action === 'clone') || (group === 'pr' && action === 'checkout');
+  });
 
 /**
  * Market rejects a trusted-client token 5 minutes after it was minted, while one
@@ -144,37 +164,28 @@ export class BuiltinToolsExecutor implements IToolExecutor {
       }
     }
 
-    const parsed = safeParseJSON(argsStr);
-
     // When JSON.parse fails, return a dedicated error rather than silently
     // falling back to `{}`. Passing `{}` to the tool produced generic
     // "required field missing" errors, which led the model to retry with the
-    // same broken payload. Distinguish a truncated payload (typical when
-    // max_tokens is exhausted mid-tool-call) from plain malformed JSON, and
-    // echo the raw arguments string so the model can verify it is exactly
-    // what it produced.
-    if (parsed === undefined && argsStr?.trim()) {
-      const truncationReason = detectTruncatedJSON(argsStr);
-      const explanation = truncationReason
-        ? `The tool call arguments JSON appears to be truncated (${truncationReason}), ` +
-          `likely because the model's max_tokens budget was exhausted ` +
-          `(possibly by extended-thinking tokens). ` +
-          `Either reduce the size of the content you are about to write, ` +
-          `or ask the user to increase the model's max_tokens ` +
-          `(and/or disable extended thinking or set a separate thinking budget). ` +
-          `Do not retry with the same payload.`
-        : `The tool call arguments string is not valid JSON and could not be parsed, ` +
-          `so the tool was not invoked. Fix the JSON syntax and try again.`;
-      const content = `${explanation}\n\nThe received arguments string was:\n${argsStr}`;
-      const code = truncationReason ? 'TRUNCATED_ARGUMENTS' : 'INVALID_JSON_ARGUMENTS';
-      log('Rejected invalid arguments for %s:%s (%s): %s', identifier, apiName, code, argsStr);
+    // same broken payload. The error tells a truncated payload from plain
+    // malformed JSON and echoes the raw arguments string.
+    const argsError = checkToolArguments(argsStr);
+    if (argsError) {
+      log(
+        'Rejected invalid arguments for %s:%s (%s): %s',
+        identifier,
+        apiName,
+        argsError.code,
+        argsStr,
+      );
       return {
-        content,
-        error: { code, message: explanation },
+        content: argsError.content,
+        error: { code: argsError.code, message: argsError.message },
         success: false,
       };
     }
 
+    const parsed = safeParseJSON(argsStr);
     const args = parsed || {};
 
     // Share-visitor gate at the ACTUAL dispatch site. The assembly-time tool-set
@@ -182,8 +193,9 @@ export class BuiltinToolsExecutor implements IToolExecutor {
     // this executor runs whatever call reaches it, so a resume path, recovery
     // hint, or future tool-discovery route that bypasses assembly must still
     // clear the FULL gate here: master default-deny allowlist, the owner's
-    // `toolGrants` picker, humanIntervention policy (re-read from the
-    // unstripped manifest), and the per-API data-tool rules. Non-builtin
+    // `toolGrants` picker, and the per-API data-tool rules. `humanIntervention`
+    // is not a block reason: the visitor approves granted tools like any
+    // other run, so the approval itself already happened upstream. Non-builtin
     // identifiers pass through (governed by the share's `toolGrants` at
     // assembly). Fail closed: block, never throw open.
     if (
@@ -208,6 +220,24 @@ export class BuiltinToolsExecutor implements IToolExecutor {
 
     // Route LobeHub Skills to MarketService
     if (source === 'lobehubSkill') {
+      if (
+        identifier === 'github' &&
+        (apiName === 'runCommand' || apiName === 'run_command') &&
+        (context.activeDeviceId ||
+          (context.executionPlan && isDeviceLockedPlan(context.executionPlan))) &&
+        needsGitHubCheckout(args.command)
+      ) {
+        // Do not dispatch a shell command on the authority of a Market call:
+        // the new Local System tool call must pass the device's own approvals.
+        const message =
+          'Nothing ran. The GitHub skill works in a different filesystem. Use lobe-local-system runCommand in the selected device workspace: git clone with device-authorized repository access, or gh pr checkout from the checkout. Verify the result there with git rev-parse HEAD. If the device lacks access, ask the user to authorize read access on that device; never ask for a token in chat.';
+        return {
+          content: message,
+          error: { code: 'DEVICE_CHECKOUT_REQUIRED', message },
+          success: false,
+        };
+      }
+
       const callSkill = (marketService: MarketService) =>
         marketService.executeLobehubSkill({
           args,
@@ -265,6 +295,7 @@ export class BuiltinToolsExecutor implements IToolExecutor {
         args,
         identifier,
         toolSlug: apiName,
+        topicId: context.topicId,
       });
     }
 

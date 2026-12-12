@@ -1,7 +1,7 @@
 'use client';
 
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cx } from 'antd-style';
+import { createStaticStyles, cx } from '@lobehub/ui';
 import { ImageIcon, ListTree, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -111,7 +111,7 @@ const ImageGenerationInspector = memo<
 
   return (
     <div className={cx(inspectorTextStyles.root, styles.root)}>
-      <Icon className={styles.icon} size={14} />
+      <Icon className={styles.icon} size="1em" />
       <span className={cx(styles.label, isRunning && shinyTextStyles.shinyText)}>{label}</span>
       {isGenerateImage && prompt && (
         <span className={cx(highlightTextStyles.primary, styles.prompt)}>{prompt}</span>

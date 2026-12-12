@@ -3,6 +3,7 @@ import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
 import { AsyncTaskStatus } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getProviderContentPolicyErrorMessage } from '@/business/server/getProviderContentPolicyErrorMessage';
 import { chargeAfterGenerate } from '@/business/server/image-generation/chargeAfterGenerate';
 import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { FileModel } from '@/database/models/file';
@@ -87,6 +88,7 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
     generationBatchModelMock = { findById: vi.fn() };
     generationModelMock = { createAssetAndFile: vi.fn() };
     generationServiceMock = {
+      ensureTopicCover: vi.fn(),
       transformImageForGeneration: vi.fn(),
       uploadImageForGeneration: vi.fn(),
     };
@@ -186,6 +188,79 @@ describe('imageRouter.createImage — model mapping failure reconciles billing',
         isError: true,
         prechargeResult: undefined,
       }),
+    );
+  });
+
+  it('passes the failed batch to the content-policy message so it is not counted twice', async () => {
+    asyncTaskModelMock.findById.mockResolvedValue({ metadata: undefined });
+    vi.mocked(resolveBusinessModelMapping).mockResolvedValue({
+      requestedModelId: 'some-model',
+      resolvedModelId: 'resolved-model',
+    } as any);
+    const error = new Error('blocked by the content safety policy');
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      createImage: vi.fn().mockRejectedValue(error),
+    } as any);
+
+    const caller = imageRouter.createCaller(mockCtx);
+    await caller.createImage(createInput());
+
+    expect(getProviderContentPolicyErrorMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error,
+        generationBatchId: 'batch-1',
+        model: 'resolved-model',
+        trigger: 'image',
+        userId,
+      }),
+    );
+  });
+
+  it('fills the topic cover from the thumbnail before marking the task Success', async () => {
+    // Topics created by agent tools have no image page polling them, so the
+    // server success path is the only place the cover can be set reliably.
+    asyncTaskModelMock.findById.mockResolvedValue({ metadata: undefined });
+    vi.mocked(resolveBusinessModelMapping).mockResolvedValue({
+      requestedModelId: 'some-model',
+      resolvedModelId: 'some-model',
+    } as any);
+    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      createImage: vi.fn().mockResolvedValue({
+        height: 512,
+        imageUrl: 'https://example.com/image.png',
+        width: 512,
+      }),
+    } as any);
+    generationServiceMock.transformImageForGeneration.mockResolvedValue({
+      image: {
+        extension: 'png',
+        hash: 'hash',
+        height: 512,
+        mime: 'image/png',
+        size: 1,
+        width: 512,
+      },
+      thumbnailImage: {},
+    });
+    generationServiceMock.uploadImageForGeneration.mockResolvedValue({
+      imageUrl: 'generations/image.png',
+      thumbnailImageUrl: 'generations/image_512.webp',
+    });
+
+    const caller = imageRouter.createCaller(mockCtx);
+    const result = await caller.createImage(createInput());
+
+    expect(result).toMatchObject({ success: true });
+    expect(generationServiceMock.ensureTopicCover).toHaveBeenCalledWith(
+      'topic-1',
+      'generations/image_512.webp',
+    );
+    const successCall = asyncTaskModelMock.update.mock.calls.findIndex(
+      ([, value]: [string, { status: AsyncTaskStatus }]) =>
+        value.status === AsyncTaskStatus.Success,
+    );
+    expect(generationServiceMock.ensureTopicCover.mock.invocationCallOrder[0]).toBeLessThan(
+      asyncTaskModelMock.update.mock.invocationCallOrder[successCall],
     );
   });
 });

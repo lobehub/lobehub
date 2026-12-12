@@ -8,25 +8,28 @@ import { useSignIn } from './useSignIn';
 
 const SignIn = () => {
   const {
+    agreementChecked,
+    continueWithAgreement,
     disableEmailPassword,
     email,
     form,
     handleBackFromSent,
     handleBackToEmail,
-    handleCheckUser,
     handleForgotPassword,
     handleGoToSignup,
     handleResendEmail,
-    handleSignIn,
     handleSocialSignIn,
     isSocialOnly,
     lastAuthProvider,
     loading,
     oAuthSSOProviders,
+    sendError,
     sending,
     sessionExpired,
     sentInfo,
     serverConfigInit,
+    setAgreementChecked,
+    socialErrorProvider,
     socialLoading,
     step,
   } = useSignIn();
@@ -35,6 +38,7 @@ const SignIn = () => {
     return (
       <SignInEmailSentStep
         email={sentInfo.email}
+        sendError={sendError}
         sending={sending}
         type={sentInfo.type}
         onBack={handleBackFromSent}
@@ -49,25 +53,29 @@ const SignIn = () => {
         forgotLoading={sending}
         form={form as any}
         loading={loading}
+        sendError={sendError}
         onBackToEmail={handleBackToEmail}
         onForgotPassword={handleForgotPassword}
-        onSubmit={handleSignIn}
       />
     );
 
   return (
     <>
       <SignInEmailStep
+        agreementChecked={agreementChecked}
+        continueWithAgreement={continueWithAgreement}
         disableEmailPassword={disableEmailPassword}
         form={form as any}
         isSocialOnly={isSocialOnly}
         lastAuthProvider={lastAuthProvider}
         loading={loading}
         oAuthSSOProviders={oAuthSSOProviders}
+        sendError={sendError}
         serverConfigInit={serverConfigInit}
         sessionExpired={sessionExpired}
+        setAgreementChecked={setAgreementChecked}
+        socialErrorProvider={socialErrorProvider}
         socialLoading={socialLoading}
-        onCheckUser={handleCheckUser}
         onGoToSignup={handleGoToSignup}
         onResetEmail={handleBackToEmail}
         onSetPassword={handleForgotPassword}

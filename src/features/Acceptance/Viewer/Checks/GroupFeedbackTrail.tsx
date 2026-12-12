@@ -1,9 +1,7 @@
 'use client';
 
 import type { AcceptanceGroupFeedback } from '@lobechat/types';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import { MessageSquareText } from 'lucide-react';
 import { memo } from 'react';
@@ -33,11 +31,10 @@ export const GroupFeedbackTrail = memo<{
             key={`${entry.createdAt}-${entry.roundIndex}`}
             style={stale ? { opacity: 0.55 } : undefined}
           >
-            <Flexbox horizontal align={'center'} gap={6}>
+            <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
               <Icon
                 color={stale ? cssVar.colorTextQuaternary : cssVar.colorError}
                 icon={MessageSquareText}
-                size={13}
               />
               <Text
                 style={{

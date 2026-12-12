@@ -1,7 +1,6 @@
 'use client';
 
-import { Center, Empty } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Center, Empty } from '@lobehub/ui';
 import { ScrollText } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +28,7 @@ const AcceptanceEmptyDetail = memo(() => {
         )}
       >
         {isSignedOut && (
-          <Button href={buildAuthReturnUrl('signin', '/acceptance')} type={'primary'}>
+          <Button href={buildAuthReturnUrl('signin', '/acceptance')} variant={'primary'}>
             {t('auth:login')}
           </Button>
         )}

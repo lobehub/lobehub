@@ -39,6 +39,35 @@ const scheduleOnHost = (work: () => Promise<void>): void => {
   void work();
 };
 
+/**
+ * Keep the host process alive until `promise` settles, independently of the
+ * HTTP connection that started it.
+ *
+ * A request handler normally lives exactly as long as its connection: a server
+ * that drains on shutdown waits for open connections, then for `after()`
+ * work, then exits. A handler that keeps running after its client went away
+ * (a proxy timed the request out) is neither, so the drain would exit under
+ * it. Registering it with the host's `waitUntil` (`after()` with a promise)
+ * makes the drain wait for it as well. Does not change what the promise
+ * resolves to, and does nothing where no host supports it.
+ */
+export const holdUntilSettled = (promise: Promise<unknown>): void => {
+  const settled = promise.then(
+    () => undefined,
+    () => undefined,
+  );
+
+  try {
+    const nextServer = require('next/server') as {
+      after?: (task: Promise<unknown>) => void;
+    };
+    nextServer.after?.(settled);
+  } catch (error) {
+    // Outside a request, or next/server is not available in standalone Hono.
+    log('next/server after() unavailable, not holding the process: %O', error);
+  }
+};
+
 interface ScheduledWorkScope {
   pending: Set<Promise<void>>;
 }
@@ -50,6 +79,21 @@ const drain = async (scope: ScheduledWorkScope) => {
   while (scope.pending.size > 0) {
     await Promise.allSettled(scope.pending);
   }
+};
+
+/**
+ * Like {@link after}, but never captured by a step's scheduled-work scope.
+ *
+ * Inside the inline step loop (`runStep`), `after()` work is collected and
+ * flushed at every step boundary with a short budget, because settlement
+ * there must land before the next step reserves again. Work that is neither
+ * part of the step's settlement nor bounded — a background rescan that may
+ * take tens of seconds — would stall that flush and push the continuation
+ * back onto the queue. Hand such work straight to the host instead: it still
+ * runs after the response, just not on the step's clock.
+ */
+export const afterUnscoped = (work: ScheduleAfterResponseWork): void => {
+  scheduleOnHost(() => runWork(work));
 };
 
 export const after = (work: ScheduleAfterResponseWork): void => {

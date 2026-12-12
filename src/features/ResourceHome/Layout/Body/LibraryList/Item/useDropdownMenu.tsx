@@ -1,13 +1,15 @@
-import type { MenuProps } from '@lobehub/ui';
-import { Icon } from '@lobehub/ui';
-import { confirmModal, toast } from '@lobehub/ui/base-ui';
+import type { DropdownItem } from '@lobehub/ui';
+import { confirmModal, Icon, toast } from '@lobehub/ui';
 import { EyeOffIcon, FileText, GlobeIcon, PencilLine, Trash, UsersIcon } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useKnowledgeBaseTransferMenuItem } from '@/business/client/hooks/useKnowledgeBaseTransferMenuItem';
+import { useFavoriteMenuItem } from '@/features/Favorites';
+import { libraryCoverOf } from '@/features/LibraryCover/presets';
 import { useCreateNewModal } from '@/features/LibraryModal';
+import { libraryFavoriteTarget } from '@/features/ResourceLibrary/libraryFavorite';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
@@ -17,6 +19,7 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 interface ActionProps {
+  avatar?: string | null;
   description?: string | null;
   id: string;
   name: string;
@@ -28,6 +31,7 @@ interface ActionProps {
 }
 
 export const useDropdownMenu = ({
+  avatar,
   id,
   name,
   description,
@@ -35,7 +39,7 @@ export const useDropdownMenu = ({
   toggleEditing,
   userId,
   visibility,
-}: ActionProps): (() => MenuProps['items']) => {
+}: ActionProps): (() => DropdownItem[]) => {
   const { t } = useTranslation(['file', 'common', 'chat', 'setting']);
 
   const removeKnowledgeBase = useKnowledgeBaseStore((s) => s.removeKnowledgeBase);
@@ -50,6 +54,10 @@ export const useDropdownMenu = ({
   // compact menu instead of leaving members with disabled dead ends.
   const canManage = useResourceManageable(userId);
   const transferMenuItems = useKnowledgeBaseTransferMenuItem(id);
+  // A row menu toggles that row, not the open page, so it does not show the page hotkey.
+  const favoriteMenuItem = useFavoriteMenuItem(libraryFavoriteTarget({ avatar, id, name }), {
+    showHotkey: false,
+  });
   const currentUserId = useUserStore(userProfileSelectors.userId);
   // Only the creator of a still-private KB sees the "Publish to workspace" entry.
   // Mirrors the file / agent / task one-way publish pattern.
@@ -105,9 +113,20 @@ export const useDropdownMenu = ({
 
   const handleEditDescription = useCallback(() => {
     if (!canEdit) return;
+    // The cover rides on the loaded list row, not on this sidebar item's props.
+    const { knowledgeBaseDetailMap, knowledgeBaseListMap } = useKnowledgeBaseStore.getState();
+    const library =
+      knowledgeBaseDetailMap[id] ??
+      Object.values(knowledgeBaseListMap)
+        .flat()
+        .find((item) => item.id === id);
     open({
       id,
-      initialValues: { description: description || '', name },
+      initialValues: {
+        cover: libraryCoverOf(library?.settings),
+        description: description || '',
+        name,
+      },
     });
   }, [canEdit, description, id, name, open]);
 
@@ -154,7 +173,9 @@ export const useDropdownMenu = ({
     // Assemble the menu as ordered groups and let the dividers fall out of which
     // groups survived. Hand-wiring a divider next to each entry silently drops
     // or duplicates separators as soon as one capability combination changes.
-    const groups: NonNullable<MenuProps['items']>[] = [
+    const groups: NonNullable<DropdownItem[]>[] = [
+      // Favorites are per member, so every member who sees the row can pin it.
+      favoriteMenuItem ? [favoriteMenuItem] : [],
       // Content edits: gated by the workspace role only. Row ownership no longer
       // gates them — the server accepts any member holding an `edit` grant.
       canEdit
@@ -211,7 +232,7 @@ export const useDropdownMenu = ({
             }
           : null,
         memberPermissionMenuItem,
-      ].filter(Boolean) as NonNullable<MenuProps['items']>,
+      ].filter(Boolean) as NonNullable<DropdownItem[]>,
       // Cross-workspace move / copy: creator-or-owner only.
       canEdit && canManage ? (transferMenuItems ?? []) : [],
       canEdit
@@ -233,6 +254,7 @@ export const useDropdownMenu = ({
   }, [
     canEdit,
     canManage,
+    favoriteMenuItem,
     t,
     toggleEditing,
     handleDelete,

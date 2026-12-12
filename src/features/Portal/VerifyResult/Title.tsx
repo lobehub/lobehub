@@ -1,6 +1,4 @@
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { CheckCircle2, Circle, CircleAlert, LoaderCircle, XCircle } from 'lucide-react';
 
 import type { VerifyCheckResultItem } from '@/database/schemas/verify';
@@ -72,7 +70,7 @@ const Title = () => {
             color: cssVar[sIcon.text],
           }}
         >
-          <Icon icon={sIcon.icon} size={13} spin={result?.status === 'running'} />
+          <Icon icon={sIcon.icon} spin={result?.status === 'running'} />
           {label}
         </span>
       )}

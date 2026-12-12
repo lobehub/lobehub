@@ -3,17 +3,22 @@ import { isChatGroupSessionId } from '@lobechat/types';
 import type { ReactNode } from 'react';
 import { memo, useEffect, useMemo, useRef } from 'react';
 
-import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
+import DelayedFallback from '@/components/Skeleton/Delayed';
+import SurfaceSkeleton from '@/components/Skeleton/Surface';
 import type { ConversationContext } from '@/features/Conversation';
 import { ConversationProvider } from '@/features/Conversation';
 import { useOperationState } from '@/hooks/useOperationState';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
-import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 interface PageAgentProviderProps {
   children: ReactNode;
+  /**
+   * Shown while the page agent initializes, in the shape of the editor this
+   * provider wraps. Defaults to the generic editor card.
+   */
+  fallback?: ReactNode;
   /**
    * The id of the document currently open in the editor. Injected into the
    * conversation context as `documentId` so page-scoped tool calls are bound to
@@ -31,7 +36,7 @@ interface PageAgentProviderProps {
 }
 
 export const PageAgentProvider = memo<PageAgentProviderProps>(
-  ({ children, pageId, syncActiveAgent = true }) => {
+  ({ children, fallback, pageId, syncActiveAgent = true }) => {
     const useInitBuiltinAgent = useAgentStore((s) => s.useInitBuiltinAgent);
     const pageAgentId = useAgentStore(builtinAgentSelectors.pageAgentId);
     const activeTopicId = useChatStore((s) => s.activeTopicId);
@@ -94,26 +99,20 @@ export const PageAgentProvider = memo<PageAgentProviderProps>(
       [selectedAgentId, activeTopicId, pageId, syncActiveAgent],
     );
 
-    // Get messages from ChatStore based on context
-    const chatKey = useMemo(() => messageMapKey(context), [context]);
-    const replaceMessages = useChatStore((s) => s.replaceMessages);
-    const messages = useChatStore((s) => (chatKey ? s.dbMessagesMap[chatKey] : undefined));
-
     // Get operation state for reactive updates
     const operationState = useOperationState(context);
 
-    if (!pageAgentId) return <ConversationSegmentSkeleton />;
+    // This provider wraps the whole editor, so its wait has to keep the editor's
+    // shape; a conversation skeleton here replaces the page with a chat layout.
+    // `DelayedFallback` continues a route skeleton already on screen (handover)
+    // and otherwise stays blank for a wait too short to read as loading.
+    if (!pageAgentId)
+      return (
+        <DelayedFallback>{fallback ?? <SurfaceSkeleton variant={'editor'} />}</DelayedFallback>
+      );
 
     return (
-      <ConversationProvider
-        context={context}
-        hasInitMessages={!!messages}
-        messages={messages}
-        operationState={operationState}
-        onMessagesChange={(msgs, ctx, meta) => {
-          replaceMessages(msgs, { context: ctx, source: meta?.source });
-        }}
-      >
+      <ConversationProvider context={context} operationState={operationState}>
         {children}
       </ConversationProvider>
     );

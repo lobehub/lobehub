@@ -23,6 +23,30 @@ const chatStoreStateMock = vi.hoisted(() => ({
   topicLength: 0,
   topics: [],
 }));
+const skeletonRenderCount = vi.hoisted(() => ({ value: 0 }));
+const userStoreStateMock = vi.hoisted(() => ({
+  topicIncludeCompleted: false,
+  topicSortBy: 'updatedAt',
+}));
+
+const channelMock = vi.hoisted(() => ({ enabled: true, sources: ['chat', 'bot'] as string[] }));
+
+vi.mock('@/hooks/useChannelsEnabled', () => ({ useChannelsEnabled: () => channelMock.enabled }));
+
+vi.mock('../hooks/useAgentTopicSources', () => ({
+  useAgentTopicSources: () => ({ sources: channelMock.sources }),
+}));
+
+vi.mock('@/features/ChannelRunTopics/TopicListGroups', () => ({
+  default: ({ agentId }: { agentId: string }) => <div data-testid={`channel-groups-${agentId}`} />,
+}));
+
+vi.mock('./TopicListSkeleton', () => ({
+  default: () => {
+    skeletonRenderCount.value += 1;
+    return <div data-testid="topic-list-skeleton" />;
+  },
+}));
 
 vi.mock('@/features/NavPanel/components/EmptyNavItem', () => ({
   default: ({
@@ -79,6 +103,7 @@ vi.mock('@/store/chat', () => ({
 }));
 
 vi.mock('@/store/chat/selectors', () => ({
+  operationSelectors: { visiblyRunningTopicIds: () => [] },
   topicSelectors: {
     currentTopicLength: (state: { topicLength: number }) => state.topicLength,
     displayTopicsForSidebar: () => (state: typeof chatStoreStateMock) => state.topics,
@@ -100,18 +125,22 @@ vi.mock('@/store/global/selectors', () => ({
 }));
 
 vi.mock('@/store/user', () => ({
-  useUserStore: (
-    selector: (state: { topicIncludeCompleted: boolean; topicSortBy: string }) => unknown,
-  ) => selector({ topicIncludeCompleted: false, topicSortBy: 'updatedAt' }),
+  getUserStoreState: () => userStoreStateMock,
+  useUserStore: (selector: (state: typeof userStoreStateMock) => unknown) =>
+    selector(userStoreStateMock),
 }));
 
 vi.mock('@/store/user/selectors', () => ({
+  authSelectors: { isLoaded: () => true },
   preferenceSelectors: {
     topicIncludeCompleted: (state: { topicIncludeCompleted: boolean }) =>
       state.topicIncludeCompleted,
     topicSortBy: (state: { topicSortBy: string }) => state.topicSortBy,
   },
+  userProfileSelectors: { userId: () => 'test-user-id' },
 }));
+
+vi.mock('@/hooks/useTopicOnlyMine', () => ({ useTopicOnlyMine: () => false }));
 
 vi.mock('../AllTopicsDrawer', () => ({
   default: ({ open }: { open: boolean }) => (
@@ -142,8 +171,30 @@ describe('Agent topic list', () => {
     permissionMock.create_content = true;
     chatStoreStateMock.hasMore = true;
     chatStoreStateMock.isExpandingPageSize = false;
+    chatStoreStateMock.isUndefinedTopics = false;
     chatStoreStateMock.topicLength = 0;
     chatStoreStateMock.topics = [];
+    skeletonRenderCount.value = 0;
+    channelMock.enabled = true;
+    channelMock.sources = ['chat', 'bot'];
+  });
+
+  // The route loader seeds the persisted page before this mounts
+  // (`agentChatTopicListLoader`), so a mount frame that shows the loading
+  // placeholder is exactly the flash this must not reintroduce.
+  it('renders the list on the mount commit when the session bucket already exists', () => {
+    render(<TopicList />);
+
+    expect(skeletonRenderCount.value).toBe(0);
+    expect(screen.getByTestId('all-topics-drawer')).toBeInTheDocument();
+  });
+
+  it('keeps the skeleton for a session whose bucket has not landed yet', () => {
+    chatStoreStateMock.isUndefinedTopics = true;
+
+    render(<TopicList />);
+
+    expect(screen.getByTestId('topic-list-skeleton')).toBeInTheDocument();
   });
 
   it('opens the agent chat route from the empty start topic entry', () => {
@@ -173,5 +224,28 @@ describe('Agent topic list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'topic.viewAll' }));
 
     expect(pushMock).toHaveBeenCalledWith('/agent/agent-1/topics');
+  });
+
+  it('appends the Channel groups to the list only while the Channel source is picked', () => {
+    const { unmount } = render(<TopicList />);
+    expect(screen.queryByTestId('channel-groups-agent-1')).toBeNull();
+    unmount();
+
+    channelMock.sources = ['chat', 'channel', 'bot'];
+    render(<TopicList />);
+
+    const groups = screen.getByTestId('channel-groups-agent-1');
+    // After the list and its "View all" entry: they are not part of the full topic list.
+    const viewAll = screen.getByRole('button', { name: 'topic.viewAll' });
+    expect(viewAll.compareDocumentPosition(groups) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('hides the Channel groups where channels are off, even when the source stays picked', () => {
+    channelMock.enabled = false;
+    channelMock.sources = ['chat', 'channel'];
+
+    render(<TopicList />);
+
+    expect(screen.queryByTestId('channel-groups-agent-1')).toBeNull();
   });
 });

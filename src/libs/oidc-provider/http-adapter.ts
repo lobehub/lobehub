@@ -6,7 +6,9 @@ import { cookies } from 'next/headers';
 import { type NextRequest } from 'next/server';
 import urlJoin from 'url-join';
 
-import { appEnv } from '@/envs/app';
+import { OIDC_DISCOVERY_PATH } from '@/libs/oidc-provider/routes';
+
+import { oidcIssuerOrigin } from './issuer';
 
 const log = debug('lobe-oidc:http-adapter');
 
@@ -24,10 +26,27 @@ export const convertHeadersToNodeHeaders = (nextHeaders: Headers): Record<string
 };
 
 /**
+ * oidc-provider runs with `proxy = true` and builds every endpoint URL (device
+ * verification, discovery endpoints, ...) from the forwarded host. Behind a
+ * rewrite such as lobehub.com → the Vercel deployment, that host is the
+ * deployment's own domain, so the CLI was told to open `*.vercel.app`. Pin the
+ * host to the issuer's origin (see `oidcIssuerOrigin`), which the issuer is built from.
+ */
+const pinHostToIssuer = (headers: Record<string, string>): Record<string, string> => {
+  const issuer = new URL(oidcIssuerOrigin());
+
+  return {
+    ...headers,
+    'host': issuer.host,
+    'x-forwarded-host': issuer.host,
+    'x-forwarded-proto': issuer.protocol.replace(':', ''),
+  };
+};
+
+/**
  * Create a Node.js HTTP request object for OIDC Provider
  * @param req Next.js request object
  */
-const DISCOVERY_PUBLIC_PATH = '/oidc/.well-known/openid-configuration';
 const DISCOVERY_PROVIDER_PATH = '/.well-known/openid-configuration';
 
 export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessage> => {
@@ -46,7 +65,7 @@ export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessa
   // under the `/oidc` prefix the way every other route is. The document lives
   // where clients look for it (`/oidc/.well-known/openid-configuration`, the
   // issuer plus the well-known suffix) and is translated back here.
-  if (providerPath === DISCOVERY_PUBLIC_PATH) {
+  if (providerPath === OIDC_DISCOVERY_PATH) {
     providerPath = DISCOVERY_PROVIDER_PATH;
   }
 
@@ -64,7 +83,7 @@ export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessa
    */
   const nodeRequest = Object.assign(bodyStream, {
     // Basic properties
-    headers: convertHeadersToNodeHeaders(req.headers),
+    headers: pinHostToIssuer(convertHeadersToNodeHeaders(req.headers)),
 
     method: req.method,
     // Add extra properties expected by the Node.js server
@@ -211,7 +230,7 @@ export const createContextForInteractionDetails = async (
   uid: string,
 ): Promise<{ req: IncomingMessage; res: ServerResponse }> => {
   log('Creating context for interaction details for uid: %s', uid);
-  const baseUrl = appEnv.APP_URL!;
+  const baseUrl = oidcIssuerOrigin();
   log('Using base URL: %s', baseUrl);
 
   // Extract hostname and protocol from baseUrl for headers

@@ -1,8 +1,8 @@
 // @vitest-environment node
 import type { LobeChatDatabase } from '@lobechat/database';
-import { agents, knowledgeBases } from '@lobechat/database/schemas';
+import { agents, knowledgeBases, topics, workspaces } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { projectRouter } from '../../project';
 import { taskRouter } from '../../task';
@@ -20,9 +20,13 @@ describe('Project Router Integration', () => {
   let userId: string;
   let caller: ReturnType<typeof projectRouter.createCaller>;
 
-  beforeEach(async () => {
+  // Initial database migrations can exceed the default hook timeout on CI.
+  beforeAll(async () => {
     serverDB = await getTestDB();
     testDB = serverDB;
+  }, 60_000);
+
+  beforeEach(async () => {
     userId = await createTestUser(serverDB);
     caller = projectRouter.createCaller(createTestContext(userId));
   });
@@ -64,6 +68,29 @@ describe('Project Router Integration', () => {
     );
     expect(detail.data.knowledgeBases).toHaveLength(1);
     expect(detail.data.tasks?.[0].id).toBe(task.data.id);
+    expect(detail.data.permissions).toEqual({
+      canManage: true,
+      canManageKnowledgeBases: true,
+      canManageMembers: true,
+    });
+
+    const updatedAgent = await caller.updateAgent({
+      agentId: agent.id,
+      id: created.data.id,
+      responsibility: 'Owns the launch plan',
+    });
+    expect(updatedAgent.data).toEqual(
+      expect.objectContaining({ responsibility: 'Owns the launch plan', role: 'lead' }),
+    );
+    const updatedKnowledgeBase = await caller.updateKnowledgeBase({
+      enabled: false,
+      id: created.data.id,
+      knowledgeBaseId: knowledgeBase.id,
+    });
+    expect(updatedKnowledgeBase.data.enabled).toBe(false);
+    await expect(
+      caller.updateAgent({ agentId: 'missing-agent', id: created.data.id, role: 'x' }),
+    ).rejects.toThrow('Binding not found');
 
     await caller.requestCompletion({ id: created.data.id });
     const completed = await caller.acceptCompletion({
@@ -75,6 +102,32 @@ describe('Project Router Integration', () => {
 
     const reopened = await caller.reopen({ id: created.data.id });
     expect(reopened.data.status).toBe('active');
+  });
+
+  it('keeps a former main agent out once it is removed, even with project topics', async () => {
+    const project = await caller.create({ identifier: 'HAND', name: 'Handoff' });
+    const [former, successor] = await serverDB
+      .insert(agents)
+      .values([
+        { title: 'Former lead', userId },
+        { title: 'Successor', userId },
+      ])
+      .returning();
+    await caller.replaceCoordinator({ agentId: former.id, id: project.data.id });
+    // The topics it ran as main agent stay with the project after the handover.
+    await serverDB
+      .insert(topics)
+      .values({ agentId: former.id, projectId: project.data.id, title: 'Plan', userId });
+    await caller.replaceCoordinator({ agentId: successor.id, id: project.data.id });
+
+    await caller.removeAgent({ agentId: former.id, id: project.data.id });
+
+    for (let visit = 0; visit < 2; visit++) {
+      const detail = await caller.detail({ id: project.data.id });
+      const memberIds = detail.data.agents?.map(({ agent }) => agent.id);
+      expect(memberIds).toContain(successor.id);
+      expect(memberIds).not.toContain(former.id);
+    }
   });
 
   it('rejects cross-project task dependencies', async () => {
@@ -96,6 +149,26 @@ describe('Project Router Integration', () => {
     await expect(caller.create({ identifier: 'not-valid!', name: 'Invalid' })).rejects.toThrow(
       'Invalid project identifier',
     );
+  });
+
+  it('answers a duplicate identifier as CONFLICT instead of a raw query failure', async () => {
+    await caller.create({ identifier: 'LOBE', name: 'LobeHub' });
+
+    await expect(
+      caller.create({ identifier: 'LOBE', name: 'LobeHub Mobile' }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      // The code, not prose: the create forms key off it to mark the field.
+      message: 'DUPLICATE_PROJECT_IDENTIFIER',
+    });
+  });
+
+  it('answers a duplicate slug with its own code, not the identifier one', async () => {
+    await caller.create({ name: 'LobeHub', slug: 'taken-link-name' });
+
+    await expect(
+      caller.create({ name: 'LobeHub Mobile', slug: 'taken-link-name' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT', message: 'DUPLICATE_PROJECT_SLUG' });
   });
 
   it.each(['team/launch', 'roadmap?draft', '#plan', 'two--hyphens'])(
@@ -132,5 +205,78 @@ describe('Project Router Integration', () => {
 
     const updated = await caller.update({ id: project.data.id, slug: 'team_launch_v2' });
     expect(updated.data.slug).toBe('team_launch_v2');
+  });
+
+  it('lets a workspace member manage a project another member created', async () => {
+    const workspaceId = 'project-teammate-workspace';
+    const teammateId = await createTestUser(serverDB);
+    await serverDB
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'Teammates', primaryOwnerId: userId, slug: workspaceId });
+    const memberCaller = (id: string) =>
+      projectRouter.createCaller({
+        ...createTestContext(id),
+        workspaceId,
+        workspaceRole: 'member' as const,
+      });
+    const project = await memberCaller(userId).create({ identifier: 'TEAM', name: 'Team' });
+    const teammate = memberCaller(teammateId);
+
+    try {
+      const detail = await teammate.detail({ id: project.data.id });
+      expect(detail.data.permissions).toEqual({
+        canManage: true,
+        canManageKnowledgeBases: true,
+        canManageMembers: false,
+      });
+
+      const renamed = await teammate.update({ id: project.data.id, name: 'Renamed' });
+      expect(renamed.data.name).toBe('Renamed');
+      await expect(
+        teammate.update({ id: project.data.id, visibility: 'private' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+      const task = await taskRouter
+        .createCaller({ ...createTestContext(teammateId), workspaceId, workspaceRole: 'member' })
+        .create({ instruction: 'Help the team', projectId: project.data.id });
+      expect(task.data.projectId).toBe(project.data.id);
+
+      await teammate.updateStatus({ id: project.data.id, status: 'active' });
+      await teammate.requestCompletion({ id: project.data.id });
+      const accepted = await teammate.acceptCompletion({ id: project.data.id });
+      expect(accepted.data.project.status).toBe('completed');
+      await teammate.reopen({ id: project.data.id });
+
+      await teammate.delete({ id: project.data.id });
+      await expect(memberCaller(userId).detail({ id: project.data.id })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    } finally {
+      await cleanupTestUser(serverDB, teammateId);
+    }
+  });
+
+  it('reports no management permissions to a workspace viewer, even the creator', async () => {
+    const workspaceId = 'project-viewer-workspace';
+    await serverDB
+      .insert(workspaces)
+      .values({ id: workspaceId, name: 'Viewer', primaryOwnerId: userId, slug: workspaceId });
+    const workspaceContext = (workspaceRole: 'member' | 'viewer') => ({
+      ...createTestContext(userId),
+      workspaceId,
+      workspaceRole,
+    });
+    const project = await projectRouter
+      .createCaller(workspaceContext('member'))
+      .create({ identifier: 'VIEW', name: 'Viewed' });
+
+    const detail = await projectRouter
+      .createCaller(workspaceContext('viewer'))
+      .detail({ id: project.data.id });
+    expect(detail.data.permissions).toEqual({
+      canManage: false,
+      canManageKnowledgeBases: false,
+      canManageMembers: false,
+    });
   });
 });

@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
 import {
   Activity,
   Award,
@@ -21,7 +20,11 @@ import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
-import { runSelectors, useEvalStore } from '@/store/eval';
+import BenchmarkLeaderboard from '@/features/LobeBench/BenchmarkLeaderboard';
+import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
+import { datasetSelectors, runSelectors, useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import BenchmarkHeader from './features/BenchmarkHeader';
 import DatasetsTab from './features/DatasetsTab';
@@ -49,8 +52,8 @@ const getSystemIcon = (id: string) => {
 const styles = createStaticStyles(({ css }) => ({
   container: css`
     overflow-y: auto;
-    padding-block: 24px;
-    padding-inline: 32px;
+    padding-block: ${densityVars.space3xl};
+    padding-inline: ${densityVars.space4xl};
   `,
   sectionTitle: css`
     margin: 0;
@@ -84,11 +87,13 @@ const BenchmarkDetail = memo(() => {
     benchmarkId ? s.benchmarkDetailMap[benchmarkId] : undefined,
   );
   const useFetchDatasets = useEvalStore((s) => s.useFetchDatasets);
-  const datasets = useEvalStore((s) => s.datasetList);
-  const isLoadingDatasets = useEvalStore((s) => s.isLoadingDatasets);
+  const datasets = useEvalStore(datasetSelectors.datasetList(benchmarkId));
+  const isLoadingDatasets = useEvalStore(datasetSelectors.isLoadingDatasetList(benchmarkId));
   const refreshDatasets = useEvalStore((s) => s.refreshDatasets);
   const useFetchRuns = useEvalStore((s) => s.useFetchRuns);
-  const runList = useEvalStore(runSelectors.runList);
+  const runList = useEvalStore(runSelectors.runList(benchmarkId));
+  const lobeBench = useIsLobeBenchBenchmark(benchmarkId);
+  const { tokens } = useDensity();
 
   const { error, isLoading, mutate } = useFetchBenchmarkDetail(benchmarkId);
   useFetchDatasets(benchmarkId);
@@ -118,7 +123,7 @@ const BenchmarkDetail = memo(() => {
   }
 
   return (
-    <Flexbox className={styles.container} gap={24} height="100%" width="100%">
+    <Flexbox className={styles.container} gap={tokens.space3xl} height="100%" width="100%">
       {/* Header + Stats */}
       <BenchmarkHeader
         benchmark={benchmark}
@@ -126,9 +131,13 @@ const BenchmarkDetail = memo(() => {
         datasets={datasets}
         runCount={runList.length}
         systemIcon={systemIcon}
+        topLabel={lobeBench ? t('benchmark.detail.stats.topModels') : undefined}
         totalCases={totalCases}
         onBenchmarkUpdate={handleBenchmarkUpdate}
       />
+
+      {/* A Lobe Bench benchmark ranks its contenders here too, as on its Lobe Bench page. */}
+      {lobeBench && <BenchmarkLeaderboard benchmarkId={benchmarkId!} />}
 
       {/* Tags */}
       {(benchmark as any).tags && (benchmark as any).tags.length > 0 && (

@@ -8,8 +8,10 @@ import { auth } from '@/auth';
 import { LOBE_LOCALE_COOKIE } from '@/const/locale';
 import { appEnv } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
+import { markAppSignInStarted } from '@/libs/oidc-provider/appSignIn';
 import { type Locales } from '@/locales/resources';
 import { parseBrowserLanguage } from '@/utils/locale';
+import { APP_SIGN_IN_PAGE_PATHS, resolveSignInPath } from '@/utils/oidcAppSignIn';
 import { DEFAULT_LANG, locales, RouteVariants } from '@/utils/server/routeVariants';
 
 import { authSpaRoutes, nextjsOnlyRoutes } from '../nextjsOnlyRoutes';
@@ -48,9 +50,9 @@ const persistLocaleCookie = (
 };
 
 export function defineConfig() {
-  // `/oauth/connector` is a backend route handler (custom connector OAuth callback);
-  // the rest of `/oauth/*` (e.g. /oauth/callback/success) are SPA pages, so scope
-  // the passthrough to the connector subtree only.
+  // `/oauth/connector` holds backend route handlers (custom connector OAuth callback
+  // and client metadata document); the rest of `/oauth/*` (e.g. /oauth/callback/success)
+  // are SPA pages, so scope the passthrough to the connector subtree only.
   const backendApiEndpoints = ['/api', '/trpc', '/webapi', '/oidc', '/oauth/connector'];
 
   const defaultMiddleware = (request: NextRequest) => {
@@ -215,6 +217,7 @@ export function defineConfig() {
     '/api/webhooks(.*)',
     '/api/workflows(.*)',
     '/api/agent(.*)',
+    '/api/acceptance-review(.*)',
     '/api/dev(.*)',
     '/webapi(.*)',
     '/trpc(.*)',
@@ -228,6 +231,7 @@ export function defineConfig() {
     // better auth
     '/signin',
     '/signup',
+    ...APP_SIGN_IN_PAGE_PATHS,
     '/auth-error',
     '/verify-email',
     '/reset-password',
@@ -237,9 +241,15 @@ export function defineConfig() {
     // Custom connector OAuth callback — hit via a cross-site redirect from the
     // provider, carries its own code+state, so it must not be session-gated.
     '/oauth/connector/callback',
+    // Client ID Metadata Document — fetched by the provider's authorization server.
+    '/oauth/connector/client-metadata.json',
     '/oidc/handoff',
     '/oidc/device/auth',
     '/oidc/token',
+    // RFC 7009 / RFC 7662: native clients revoke (sign out) and introspect with
+    // their client_id and token; a session gate sent them to the sign-in page.
+    '/oidc/token/revocation',
+    '/oidc/token/introspection',
     // OIDC protocol endpoints a client reads before (or without) any browser
     // session: discovery and JWKS are public by spec, and userinfo authenticates
     // with the bearer access token the provider itself checks. Session-gating them
@@ -248,6 +258,8 @@ export function defineConfig() {
     '/oidc/.well-known/openid-configuration',
     '/oidc/jwks',
     '/oidc/me',
+    // The review popup's last page: a code or a refusal for the opener, never a session read.
+    '/oidc/acceptance/callback',
     // Interaction details for the consent/login page — must be reachable
     // before the user has a session, so it cannot be session-gated.
     '/oidc/interaction/(.*)',
@@ -255,12 +267,14 @@ export function defineConfig() {
     '/market-auth-callback',
     // public share pages
     '/share(.*)',
-    // standalone verification report viewer — the run id in the URL is the
-    // read-only capability for viewing the report without a signed-in session.
+    // retired standalone report links (/verify/:runId) — they now redirect to
+    // the run's acceptance round, and must stay reachable without a session:
+    // the run id is still the read capability, enforced by the run's own
+    // `visibility` in `verify.getRunAcceptanceRound`.
     '/verify/(.*)',
-    // acceptance decision page — same shape as /verify/:id: the id is the
-    // capability; the tRPC layer enforces the aggregate's `visibility` (a
-    // private aggregate 404s for anyone but the owner / workspace members).
+    // acceptance decision page — the id is the capability; the tRPC layer
+    // enforces the aggregate's `visibility` (a private aggregate 404s for
+    // anyone but the owner / workspace members).
     '/acceptance/(.*)',
     // messenger verify-im — page itself handles unauth (in-page sign-in CTA)
     // and the random_id token is the actual capability check; no need for
@@ -299,7 +313,9 @@ export function defineConfig() {
         logBetterAuth('Request a protected route, redirecting to sign-in page');
 
         const callbackUrl = `${appEnv.APP_URL}${req.nextUrl.pathname}${req.nextUrl.search}`;
-        const signInUrl = new URL('/signin', appEnv.APP_URL);
+        // An app with sign-in pages of its own gets its entry page, not the LobeHub sign-in.
+        const signInPath = resolveSignInPath(`${req.nextUrl.pathname}${req.nextUrl.search}`);
+        const signInUrl = new URL(signInPath, appEnv.APP_URL);
         signInUrl.searchParams.set('callbackUrl', callbackUrl);
         const hl = req.nextUrl.searchParams.get('hl');
         if (hl) {
@@ -313,7 +329,7 @@ export function defineConfig() {
           signInUrl.searchParams.set('utm_source', utmSource);
           logBetterAuth('Preserving utm_source to sign-in: %s', utmSource);
         }
-        return Response.redirect(signInUrl);
+        return markAppSignInStarted(NextResponse.redirect(signInUrl, 302), new URL(callbackUrl));
       }
       logBetterAuth('Request a free route but not login, allow visit without auth header');
     }

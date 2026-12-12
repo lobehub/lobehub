@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { ActionIcon } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { ActionIcon, createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
 import { Maximize2, Minimize2, XIcon } from 'lucide-react';
 import { memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -122,7 +120,7 @@ const PanelHost = memo(() => {
     <section className={styles.host} style={{ height }}>
       {!maximized && <div className={styles.resizeHandle} onPointerDown={handleDragStart} />}
       <Flexbox horizontal align={'center'} className={styles.header} gap={6}>
-        <Icon size={12} />
+        <Icon size={'1em'} />
         <span>{item.label}</span>
         <span style={{ flex: 1 }} />
         <ActionIcon

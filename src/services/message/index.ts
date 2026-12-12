@@ -10,6 +10,8 @@ import {
   type MessageMetadata,
   type MessagePluginItem,
   type ModelRankItem,
+  type ModelReasoning,
+  type TopicMessageSearchMatch,
   type UIChatMessage,
   type UpdateMessageParams,
   type UpdateMessageRAGParams,
@@ -19,8 +21,13 @@ import { type HeatmapsProps } from '@lobehub/charts';
 import pMap from 'p-map';
 
 import { lambdaClient } from '@/libs/trpc/client';
+import { shareChatService } from '@/services/shareChat';
+import { workTypeOptIn } from '@/services/workTypeOptIn';
 
 import { abortableRequest } from '../utils/abortableRequest';
+import type { MessageListPage, MessageRoundCursor } from './cache';
+import { supportsRoundCursor } from './cache';
+import { readMessagesByRoundCursor, takePrimedMessageListPage } from './roundCursorPage';
 
 /**
  * Query context for message operations
@@ -34,11 +41,22 @@ export interface MessageQueryContext {
   topicShareId?: string;
 }
 
-interface MessageReadQueryContext {
+export interface MessageReadQueryContext {
   agentId?: string | null;
   /** Agent-share visitor surface — routes the read through `shareChat.getMessages`. */
   agentShareId?: string;
   groupId?: string | null;
+  /**
+   * Ask the server to project away `reasoning.content` (and replay signatures)
+   * in SQL for settled messages; the UI lazy-loads on expand via `getReasonings`.
+   */
+  omitReasoningContent?: boolean;
+  /**
+   * Ask the server for render-facing tool view models instead of the stored
+   * payloads. Only set it for a read whose result is never turned into an LLM
+   * context in the browser — see `readConversationMessages`.
+   */
+  projectToolPayloads?: boolean;
   /**
    * Skip the Work-summary assembly on the server — set by mid-stream
    * refetches (tool_end / step_complete) so each tool round doesn't re-run
@@ -105,6 +123,14 @@ const getBatchMutationAbortKey = (operations: MessageBatchOperation[]) => {
 const TOOL_PAYLOAD_BATCH_SIZE = 500;
 
 export class MessageService {
+  assertToolDispatch = (input: {
+    agentId: string;
+    topicId?: string;
+    identifier: string;
+    apiName: string;
+    expectedDeviceId?: string;
+    assistantMessageId?: string;
+  }) => lambdaClient.message.assertToolDispatch.query(input);
   batchMutate = async (operations: MessageBatchOperation[], signal?: AbortSignal) => {
     const input = {
       operations: operations.map((operation) => {
@@ -161,13 +187,7 @@ export class MessageService {
     if (params.agentShareId) {
       if (!params.topicId) return [];
 
-      const shared = await lambdaClient.shareChat.getMessages.query({
-        includeFileWorks: true,
-        shareId: params.agentShareId,
-        topicId: params.topicId,
-      });
-
-      return shared as unknown as UIChatMessage[];
+      return shareChatService.getMessages(params.agentShareId, params.topicId);
     }
 
     // Opt into `file` (and any future gated) work summaries in the message
@@ -176,7 +196,7 @@ export class MessageService {
     // legacy set. See resolveAllowedWorkTypes.
     const data = await lambdaClient.message.getMessages.query({
       ...params,
-      includeFileWorks: true,
+      ...workTypeOptIn(),
     });
 
     return data as unknown as UIChatMessage[];
@@ -191,6 +211,10 @@ export class MessageService {
     return lambdaClient.message.getToolResultPayload.query({ messageId });
   };
 
+  /** Status per pending card id (`null` when gone) plus a revision of the topic, for the approval poll. */
+  getInterventionSnapshot = async (topicId: string, messageIds: string[]) =>
+    lambdaClient.message.getInterventionSnapshot.query({ messageIds, topicId });
+
   /**
    * Bulk form, for surfaces that need every omitted row at once (export).
    *
@@ -198,22 +222,107 @@ export class MessageService {
    * projected rows than one request accepts, and the schema would reject the
    * whole set rather than return what it could.
    */
-  getToolResultPayloads = async (messageIds: string[]) => {
+  getToolResultPayloads = async (messageIds: string[]) =>
+    this.queryByIdChunks(messageIds, (ids) =>
+      lambdaClient.message.getToolResultPayloads.query({ messageIds: ids }),
+    ) as Promise<Record<string, { content: string; pluginState?: unknown }>>;
+
+  /**
+   * Stored reasoning objects for messages whose list read projected `content`
+   * away (`ModelReasoning.contentOmitted`). Chunked to the router's 500-id cap.
+   */
+  getReasonings = async (messageIds: string[]): Promise<Record<string, ModelReasoning>> => {
+    if (messageIds.length === 0) return {};
+
+    return this.queryByIdChunks(messageIds, (ids) =>
+      lambdaClient.message.getReasonings.query({ messageIds: ids }),
+    ) as Promise<Record<string, ModelReasoning>>;
+  };
+
+  /**
+   * Split `messageIds` into requests no larger than the router's 500-id cap,
+   * run up to three at a time, and merge the per-chunk id-keyed maps.
+   */
+  private queryByIdChunks = async <T>(
+    messageIds: string[],
+    query: (ids: string[]) => Promise<Record<string, T>>,
+  ): Promise<Record<string, T>> => {
     const chunks: string[][] = [];
     for (let i = 0; i < messageIds.length; i += TOOL_PAYLOAD_BATCH_SIZE) {
       chunks.push(messageIds.slice(i, i + TOOL_PAYLOAD_BATCH_SIZE));
     }
 
-    const results = await pMap(
-      chunks,
-      (ids) => lambdaClient.message.getToolResultPayloads.query({ messageIds: ids }),
-      { concurrency: 3 },
-    );
+    const results = await pMap(chunks, query, { concurrency: 3 });
 
-    return Object.assign({}, ...results) as Record<
-      string,
-      { content: string; pluginState?: unknown }
-    >;
+    return Object.assign({}, ...results) as Record<string, T>;
+  };
+
+  /**
+   * The newest window of a conversation for the message-list cache. Topic
+   * conversations read it by round cursor so the page also says whether any
+   * older history exists (`olderCursor: null` → the topic start is loaded, and
+   * scrolling up must not fetch). Other contexts return the plain list, whose
+   * older history is unknown.
+   */
+  getMessageListPage = async (
+    params: MessageReadQueryContext,
+  ): Promise<MessageListPage | UIChatMessage[]> => {
+    if (!supportsRoundCursor(params)) return this.getMessages(params);
+
+    // A page primed for this conversation (see `primeMessageListPage`) answers
+    // its first read; if that request failed, read again rather than fail.
+    const primed = takePrimedMessageListPage(params);
+    if (primed) return primed.catch(() => readMessagesByRoundCursor(params, null));
+
+    return readMessagesByRoundCursor(params, null);
+  };
+
+  /**
+   * Load one round-aligned page of history strictly OLDER than `cursor` (the
+   * start of the oldest loaded round). Intentionally outside the
+   * `runMessageListQuery` client-cache policy: older pages are additive and
+   * merged by the earlier-history layer in `services/message/cache`.
+   */
+  getEarlierMessages = async (
+    params: MessageReadQueryContext,
+    cursor: MessageRoundCursor,
+  ): Promise<MessageListPage> => {
+    // Agent-share pages read through `shareChat.getMessages`, which has no
+    // round cursor: report the start as reached so the shared view keeps its
+    // current window instead of hitting the authed endpoint.
+    if (params.agentShareId) return { messages: [], olderCursor: null };
+
+    if (supportsRoundCursor(params)) return readMessagesByRoundCursor(params, cursor);
+
+    const data = await lambdaClient.message.getMessages.query({
+      ...params,
+      before: { createdAt: new Date(cursor.createdAt), id: cursor.id },
+      ...workTypeOptIn(),
+    });
+
+    return { messages: data as unknown as UIChatMessage[] };
+  };
+
+  /**
+   * One older page of a compression group's members (see the
+   * `getCompressedGroupMembers` procedure), oldest first, plus the `untilId`
+   * of the page before it.
+   */
+  getCompressedGroupMembers = async (params: {
+    groupId: string;
+    topicId: string;
+    untilId: string;
+  }): Promise<{ messages: UIChatMessage[]; nextUntilId?: string }> => {
+    const page = await lambdaClient.message.getCompressedGroupMembers.query(params);
+
+    return page as unknown as { messages: UIChatMessage[]; nextUntilId?: string };
+  };
+
+  searchInTopic = async (params: {
+    keyword: string;
+    topicId: string;
+  }): Promise<TopicMessageSearchMatch[]> => {
+    return lambdaClient.message.searchInTopic.query(params);
   };
 
   diagnoseTopic = async (params: { agentId?: string | null; topicId: string }) => {
@@ -367,11 +476,20 @@ export class MessageService {
     return lambdaClient.message.removeMessage.mutate({ ...ctx, id });
   };
 
+  /**
+   * Moves the messages to the recycle bin. `permanent` hard-deletes instead —
+   * only for internal cleanup whose rows must never be restorable.
+   */
   removeMessages = async (
     ids: string[],
     ctx?: MessageQueryContext,
+    options?: { permanent?: boolean },
   ): Promise<UpdateMessageResult> => {
-    return lambdaClient.message.removeMessages.mutate({ ...ctx, ids });
+    return lambdaClient.message.removeMessages.mutate({
+      ...ctx,
+      ids,
+      ...(options?.permanent ? { permanent: true } : {}),
+    });
   };
 
   removeMessagesByAssistant = async (sessionId: string, topicId?: string) => {
@@ -404,15 +522,18 @@ export class MessageService {
     agentId: string;
     groupId?: string | null;
     messageIds: string[];
+    sourceGroupIds?: string[];
     threadId?: string | null;
     topicId: string;
   }): Promise<{
+    existingSummary?: string;
     messageGroupId: string;
     messages: UIChatMessage[];
     messagesToSummarize: UIChatMessage[];
   }> => {
     const result = await lambdaClient.message.createCompressionGroup.mutate(params);
     return {
+      existingSummary: result.existingSummary,
       messageGroupId: result.messageGroupId,
       messages: (result.messages || []) as unknown as UIChatMessage[],
       messagesToSummarize: (result.messagesToSummarize || []) as unknown as UIChatMessage[],

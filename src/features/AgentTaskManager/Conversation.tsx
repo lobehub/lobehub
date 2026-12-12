@@ -1,8 +1,7 @@
 'use client';
 
 import { isChatGroupSessionId } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -20,9 +19,9 @@ import {
   conversationSelectors,
   useConversationStore,
 } from '@/features/Conversation';
+import { useEffectiveConversationModelConfig } from '@/features/Conversation/store/utils/effectiveModel';
 import CopilotModelSelect from '@/features/PageEditor/Copilot/CopilotModelSelect';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import AgentSelectorAction from './AgentSelectorAction';
 import { useTaskAgentSelection } from './TaskAgentProvider';
@@ -52,11 +51,17 @@ const Conversation = memo(() => {
 
   useFetchAgentConfig(true, currentAgentId);
 
-  const model = useAgentStore((s) => agentByIdSelectors.getAgentModelById(currentAgentId)(s));
-  const provider = useAgentStore((s) =>
-    agentByIdSelectors.getAgentModelProviderById(currentAgentId)(s),
+  // Files are gated on the model the conversation runs on, as the selector shows it.
+  const { model, provider } = useEffectiveConversationModelConfig(
+    useConversationStore((s) => s.context),
   );
-  const { handleUploadFiles } = useUploadFiles({ agentId: currentAgentId, model, provider });
+  const composerKey = useConversationStore(conversationSelectors.composerKey);
+  const { handleUploadFiles } = useUploadFiles({
+    agentId: currentAgentId,
+    contextKey: composerKey,
+    model,
+    provider,
+  });
 
   const handleAgentChange = useCallback(
     (id: string) => {

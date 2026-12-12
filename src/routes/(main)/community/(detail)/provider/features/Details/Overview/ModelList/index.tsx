@@ -1,8 +1,6 @@
 'use client';
 
-import { Block, Flexbox, Tooltip, TooltipGroup } from '@lobehub/ui';
-import { ActionIcon } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { ActionIcon, Block, cssVar, Flexbox, Tooltip, TooltipGroup } from '@lobehub/ui';
 import { ChevronRightIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +9,7 @@ import urlJoin from 'url-join';
 import InlineTable from '@/components/InlineTable';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ModelInfoTags } from '@/components/ModelSelect';
+import { ICON_SIZE } from '@/const/iconSize';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { formatPriceByCurrency, formatTokenNumber } from '@/utils/format';
 import { getTextInputUnitRate, getTextOutputUnitRate } from '@/utils/pricing';
@@ -36,10 +35,10 @@ const ModelList = memo(() => {
                 return (
                   <WorkspaceLink
                     style={{ color: 'inherit' }}
-                    to={urlJoin('/community/model', record.id)}
+                    to={urlJoin('/marketplace/model', record.id)}
                   >
                     <Flexbox horizontal align="center" gap={8}>
-                      <ModelIcon model={record.id} size={24} type={'avatar'} />
+                      <ModelIcon model={record.id} size={ICON_SIZE.xxl} type={'avatar'} />
                       <Flexbox style={{ overflow: 'hidden' }}>
                         <div style={{ fontWeight: 500 }}>{record.displayName}</div>
                         <div style={{ color: cssVar.colorTextSecondary, fontSize: 12 }}>
@@ -50,7 +49,7 @@ const ModelList = memo(() => {
                   </WorkspaceLink>
                 );
               },
-              sorter: (a, b) => a.displayName.localeCompare(b.displayName),
+              sorter: (a, b) => (a.displayName ?? '').localeCompare(b.displayName ?? ''),
               title: t('providers.modelName'),
               width: 200,
             },
@@ -79,7 +78,6 @@ const ModelList = memo(() => {
               key: 'maxOutput',
               render: (_, record) =>
                 record.maxOutput ? formatTokenNumber(record.maxOutput) : '--',
-              showSorterTooltip: false,
               sorter: (a, b) => (a.maxOutput || 0) - (b.maxOutput || 0),
               title: (
                 <Tooltip title={t('models.providerInfo.maxOutputTooltip')}>
@@ -89,7 +87,6 @@ const ModelList = memo(() => {
               width: 120,
             },
             {
-              dataIndex: 'inputPrice',
               key: 'inputPrice',
               render: (_, record) => {
                 const inputRate = getTextInputUnitRate(record.pricing);
@@ -97,7 +94,6 @@ const ModelList = memo(() => {
                   ? '$' + formatPriceByCurrency(inputRate, record.pricing?.currency)
                   : '--';
               },
-              showSorterTooltip: false,
               sorter: (a, b) => {
                 const aRate = getTextInputUnitRate(a.pricing) || 0;
                 const bRate = getTextInputUnitRate(b.pricing) || 0;
@@ -111,7 +107,6 @@ const ModelList = memo(() => {
               width: 100,
             },
             {
-              dataIndex: 'outputPrice',
               key: 'outputPrice',
               render: (_, record) => {
                 const outputRate = getTextOutputUnitRate(record.pricing);
@@ -119,7 +114,6 @@ const ModelList = memo(() => {
                   ? '$' + formatPriceByCurrency(outputRate, record.pricing?.currency)
                   : '--';
               },
-              showSorterTooltip: false,
               sorter: (a, b) => {
                 const aRate = getTextOutputUnitRate(a.pricing) || 0;
                 const bRate = getTextOutputUnitRate(b.pricing) || 0;
@@ -134,14 +128,13 @@ const ModelList = memo(() => {
             },
             {
               align: 'right',
-              dataIndex: 'action',
               key: 'action',
               render: (_, record) => {
                 return (
                   <Flexbox horizontal align="center" gap={4} justify={'flex-end'}>
                     <WorkspaceLink
                       style={{ color: 'inherit' }}
-                      to={urlJoin('/community/model', record.id)}
+                      to={urlJoin('/marketplace/model', record.id)}
                     >
                       <ActionIcon
                         color={cssVar.colorTextDescription}

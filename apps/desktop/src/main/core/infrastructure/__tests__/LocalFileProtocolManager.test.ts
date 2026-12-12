@@ -115,6 +115,32 @@ describe('LocalFileProtocolManager', () => {
     expect(response.headers.get('Content-Length')).toBe(String(pngBytes.byteLength));
   });
 
+  it('exposes the file mtime so refreshed previews can detect a replaced file', async () => {
+    mockStat.mockImplementation(async () => ({
+      isFile: () => true,
+      mtimeMs: 1_700_000_000_123,
+      size: 4,
+    }));
+    mockReadFile.mockResolvedValue(Buffer.from('demo'));
+
+    const manager = new LocalFileProtocolManager();
+    manager.registerHandler();
+    await manager.approveWorkspaceRoot('/Users/alice/project');
+    const url = await manager.createPreviewUrl({
+      filePath: '/Users/alice/project/demo.mp4',
+      workspaceRoot: '/Users/alice/project',
+    });
+    if (!url) throw new Error('Expected local file preview URL');
+
+    const response = await protocolHandlerRef.current({
+      headers: new Headers(),
+      method: 'GET',
+      url,
+    });
+
+    expect(response.headers.get('X-Preview-Modified-At')).toBe('1700000000123');
+  });
+
   it('short-circuits oversized documents without reading them', async () => {
     const oversized = 20 * 1024 * 1024 + 1;
     mockStat.mockImplementation(async () => ({ isFile: () => true, size: oversized }));
@@ -547,6 +573,34 @@ describe('LocalFileProtocolManager', () => {
     await expect(
       manager.readExternalFileForPublish({
         filePath: '/outside/huge.mp4',
+        workspaceRoot: '/Users/alice/project',
+      }),
+    ).rejects.toThrow('File is too large to publish');
+    expect(mockReadFile).not.toHaveBeenCalled();
+  });
+
+  it('rejects a file that grew past the limit after its size was checked', async () => {
+    mockStat.mockResolvedValue({ isFile: () => true, size: 10 });
+    mockReadFile.mockResolvedValue(Buffer.alloc(21));
+    const manager = new LocalFileProtocolManager();
+
+    await expect(
+      manager.readExternalFileForPublish({
+        filePath: '/outside/report.zip',
+        maxBytes: 20,
+        workspaceRoot: '/Users/alice/project',
+      }),
+    ).rejects.toThrow('File is too large to publish');
+  });
+
+  it('rejects a file over the caller’s lower limit before reading it', async () => {
+    mockStat.mockResolvedValue({ isFile: () => true, size: 21 });
+    const manager = new LocalFileProtocolManager();
+
+    await expect(
+      manager.readExternalFileForPublish({
+        filePath: '/outside/report.zip',
+        maxBytes: 20,
         workspaceRoot: '/Users/alice/project',
       }),
     ).rejects.toThrow('File is too large to publish');

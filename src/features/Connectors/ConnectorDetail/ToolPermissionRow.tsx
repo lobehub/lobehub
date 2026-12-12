@@ -1,10 +1,12 @@
-import { Tooltip } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles, Tooltip } from '@lobehub/ui';
 import { BanIcon, CheckIcon, HandIcon } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { ConnectorToolPermission } from '@/database/schemas';
 import type { ConnectorTool } from '@/store/tool/slices/connector';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   btn: css`
@@ -58,7 +60,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
 
     padding-block: 8px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
 
     &:last-child {
@@ -88,6 +90,7 @@ interface ToolPermissionRowProps {
 }
 
 const ToolPermissionRow = memo<ToolPermissionRowProps>(({ disabled, tool, onPermissionChange }) => {
+  const { t } = useTranslation('tool');
   const btnClass = (permission: ConnectorToolPermission) =>
     tool.permission === permission ? `${styles.btn} ${styles.btnActive}` : styles.btn;
 
@@ -117,26 +120,26 @@ const ToolPermissionRow = memo<ToolPermissionRowProps>(({ disabled, tool, onPerm
         <div
           className={btnClass(ConnectorToolPermission.auto)}
           style={disabled ? { pointerEvents: 'none' } : undefined}
-          title="Auto — AI calls directly"
+          title={t('connector.permission.auto')}
           onClick={() => handleChange(ConnectorToolPermission.auto)}
         >
-          <CheckIcon size={15} />
+          <CheckIcon size={ICON_SIZE.sm} />
         </div>
         <div
           className={btnClass(ConnectorToolPermission.needs_approval)}
           style={disabled ? { pointerEvents: 'none' } : undefined}
-          title="Needs approval"
+          title={t('connector.permission.needsApproval')}
           onClick={() => handleChange(ConnectorToolPermission.needs_approval)}
         >
-          <HandIcon size={15} />
+          <HandIcon size={ICON_SIZE.sm} />
         </div>
         <div
           className={btnClass(ConnectorToolPermission.disabled)}
           style={disabled ? { pointerEvents: 'none' } : undefined}
-          title="Disabled — hidden from AI"
+          title={t('connector.permission.disabled')}
           onClick={() => handleChange(ConnectorToolPermission.disabled)}
         >
-          <BanIcon size={15} />
+          <BanIcon size={ICON_SIZE.sm} />
         </div>
       </div>
     </div>

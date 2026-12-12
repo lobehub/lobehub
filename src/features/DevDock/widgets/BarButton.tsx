@@ -1,6 +1,6 @@
 'use client';
 
-import { createStaticStyles, cssVar } from 'antd-style';
+import { createStaticStyles, cssVar } from '@lobehub/ui';
 import type { LucideIcon } from 'lucide-react';
 import { memo } from 'react';
 
@@ -44,7 +44,7 @@ interface BarButtonProps {
 
 const BarButton = memo<BarButtonProps>(({ icon: Icon, label, onClick, title }) => (
   <button className={barButtonStyles.button} title={title} type={'button'} onClick={onClick}>
-    <Icon size={11} />
+    <Icon size={'1em'} />
     <span>{label}</span>
   </button>
 ));

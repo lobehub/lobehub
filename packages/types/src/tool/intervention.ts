@@ -142,11 +142,14 @@ export interface UserInterventionConfig {
    *             security blacklist tools are skipped (not blocked)
    */
   approvalMode: 'auto-run' | 'allow-list' | 'manual' | 'headless';
+  /** Return a blocked tool result when approval is needed and nobody can respond. */
+  unattended?: boolean;
 }
 
 export const UserInterventionConfigSchema = z.object({
   allowList: z.array(z.string()).optional(),
   approvalMode: z.enum(['auto-run', 'allow-list', 'manual', 'headless']),
+  unattended: z.boolean().optional(),
 });
 
 /**
@@ -163,7 +166,10 @@ export type ToolInterventionPresentation = {
 };
 
 const ASK_USER_QUESTION_IDENTIFIERS = new Set([
+  'antigravity',
   'claude-code',
+  'codex',
+  'copilot',
   'cursor',
   'devin',
   'droid',
@@ -174,6 +180,8 @@ const ASK_USER_QUESTION_IDENTIFIERS = new Set([
 
 const HETEROGENEOUS_CUSTOM_INTERACTION_IDENTIFIERS = new Set([
   'claude-code',
+  'codex',
+  'copilot',
   'cursor',
   'devin',
   'droid',
@@ -188,8 +196,13 @@ export const classifyToolInterventionPresentation = (
     return { interactionKind: 'question', surface: 'form' };
   }
 
-  if (identifier === 'lobe-web-onboarding' && apiName === 'showAgentMarketplace') {
-    return { interactionKind: 'custom', surface: 'form' };
+  // Keep ordinary approval semantics, but require the card: a batch or push
+  // action would skip secret entry or the review of the exact device grant.
+  if (
+    identifier === 'lobe-creds' &&
+    (apiName === 'requestCredsInput' || apiName === 'authorizeDeviceCredential')
+  ) {
+    return { interactionKind: 'tool_approval', surface: 'form' };
   }
 
   // Claude Code / Cursor ACP / Devin ACP / Droid ACP / Qoder expose provider-specific intervention

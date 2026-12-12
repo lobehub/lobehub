@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import { ActionIcon, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { ActionIcon, createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import { CalendarClockIcon, XIcon } from 'lucide-react';
 import { memo } from 'react';
@@ -17,6 +15,8 @@ const styles = createStaticStyles(({ css }) => ({
     height: 28px;
     padding-inline: 8px 4px;
     border-radius: 14px;
+
+    font-size: 12px;
 
     background: ${cssVar.colorInfoBg};
   `,
@@ -46,7 +46,7 @@ const ScheduledSendChip = memo(() => {
 
   return (
     <Flexbox horizontal align={'center'} className={styles.chip} gap={4}>
-      <Icon icon={CalendarClockIcon} size={12} style={{ color: cssVar.colorInfoText }} />
+      <Icon icon={CalendarClockIcon} style={{ color: cssVar.colorInfoText }} />
       <Text className={styles.label}>{dayjs(scheduledSendAt).format('MM-DD HH:mm')}</Text>
       <ActionIcon
         icon={XIcon}

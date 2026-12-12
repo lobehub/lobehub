@@ -1,13 +1,15 @@
 'use client';
 
-import { Flexbox, Input, TextArea } from '@lobehub/ui';
 import {
   Button,
   createModal,
+  Flexbox,
+  Input,
   type ModalInstance,
   Text,
+  TextArea,
   useModalContext,
-} from '@lobehub/ui/base-ui';
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -72,7 +74,7 @@ const EditContent = memo<EditContentProps>(({ initial, onRemove, onSubmit }) => 
         {onRemove ? (
           <Button
             danger
-            type={'text'}
+            variant={'ghost'}
             onClick={() => {
               onRemove();
               close();
@@ -90,7 +92,7 @@ const EditContent = memo<EditContentProps>(({ initial, onRemove, onSubmit }) => 
           <Button
             disabled={!name.trim() || saving}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSave}
           >
             {tv('acceptance.tray.editModal.save')}

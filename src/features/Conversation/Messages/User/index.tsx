@@ -1,15 +1,22 @@
 import { agentDisplayName } from '@lobechat/types';
-import { Tag } from '@lobehub/ui/base-ui';
+import { Icon, Tag, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import isEqual from 'fast-deep-equal';
+import { CornerDownRight } from 'lucide-react';
 import { type MouseEventHandler } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { ChatItem } from '@/features/Conversation/ChatItem';
+import { getMcpEventSource } from '@/features/Conversation/Markdown/plugins/McpEvent/parseMcpEvent';
+import { getScmEventSource } from '@/features/Conversation/Markdown/plugins/ScmEvent/parseScmEvent';
+import { getWebhookEventSource } from '@/features/Conversation/Markdown/plugins/WebhookEvent/parseWebhookEvent';
 import { useMessageCommentCount } from '@/features/TopicComment/hooks';
 import MessageCommentBadge from '@/features/TopicComment/MessageCommentBadge';
 import { useUserAvatar } from '@/hooks/useUserAvatar';
+import { useChatStore } from '@/store/chat';
 import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 import { useUserStore } from '@/store/user';
@@ -22,10 +29,25 @@ import {
   useSetMessageItemActionTypeContext,
 } from '../Contexts/message-action-context';
 import Actions from './Actions';
+import { readCardAction } from './cardAction';
+import { CardActionSourceFooter } from './CardActionSourceFooter';
+import AgentSenderSourceLink from './components/AgentSenderSourceLink';
+import { McpEventAvatar, McpEventSenderTitle } from './components/McpEventSender';
 import UserMessageContent from './components/MessageContent';
+import PendingUploadActions from './components/PendingUploadActions';
+import ReplyHeaderLine from './components/ReplyHeaderLine';
+import { resolveReplyLine } from './components/replyLine';
+import { ScmEventAvatar, ScmEventSenderTitle } from './components/ScmEventSender';
+import { WebhookEventAvatar, WebhookEventSenderTitle } from './components/WebhookEventSender';
 import { UserMessageExtra } from './Extra';
-import { getBotSender, resolveSenderIdentity } from './resolveSenderIdentity';
+import { McpAppSourceFooter } from './McpAppSourceFooter';
+import { getAgentSender, getBotSender, resolveSenderIdentity } from './resolveSenderIdentity';
 import ScheduledRunFooter from './ScheduledRunFooter';
+import {
+  SubAgentSenderTags,
+  SubAgentThreadLink,
+  useSubAgentSenderIdentity,
+} from './SubAgentSender';
 
 interface UserMessageProps {
   disableEditing?: boolean;
@@ -37,11 +59,33 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   const item = useConversationStore(dataSelectors.getDisplayMessageById(id), isEqual)!;
   const { content, createdAt, error, role, extra, targetId, sender, metadata } = item;
   const botSender = getBotSender(item);
+  const replyLine = useMemo(
+    () => resolveReplyLine(content, metadata?.contextSelections),
+    [content, metadata?.contextSelections],
+  );
+  // An agent → agent turn (a sibling agent's `lh agent run`): the row belongs to
+  // the receiving agent's topic, so the sending agent — not the human owner —
+  // is who the bubble must be attributed to.
+  const agentSender = getAgentSender(item);
+  // A wake-up message from the SCM integration is authored by the pull
+  // request, so GitHub takes the sender slot instead of the card's header.
+  const scmSource = useMemo(() => getScmEventSource(content), [content]);
+  // Same for an MCP event subscription: the connector the event came from is
+  // the sender.
+  const mcpSource = useMemo(() => getMcpEventSource(content), [content]);
+  // And for a generic webhook call: the webhook is the sender.
+  const webhookSource = useMemo(() => getWebhookEventSource(content), [content]);
+  const cardAction = useMemo(() => readCardAction(content), [content]);
+  // A background sub-agent reporting back speaks in a user turn of its own.
+  const subAgentCallback = metadata?.subAgentCallback;
+  const subAgentSender = useSubAgentSenderIdentity(subAgentCallback);
+  const editingDisabled = disableEditing || !!subAgentCallback;
 
   const { t } = useTranslation('chat');
   const selfAvatar = useUserAvatar();
   const selfTitle = useUserStore(userProfileSelectors.displayUserName);
   const activeWorkspaceId = useActiveWorkspaceId();
+  const isUploadPending = useChatStore((s) => s.voiceMessageUploadMap[id]?.kind === 'attachments');
   const { count: commentCount, topicId: commentTopicId } = useMessageCommentCount(id);
 
   // In workspaces every user bubble shows its sender avatar so ownership is
@@ -49,15 +93,23 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
   // hidden-avatar behavior. Self identity applies only to the viewer's own
   // rows — see resolveSenderIdentity.
   // A bot-channel row is authored by someone else even in personal mode, so
-  // its sender is always shown.
-  const showSender = Boolean(activeWorkspaceId) || !!botSender;
+  // its sender is always shown. Same for an agent → agent turn and a
+  // background sub-agent's report.
+  const showSender =
+    Boolean(activeWorkspaceId) ||
+    !!botSender ||
+    !!scmSource ||
+    !!mcpSource ||
+    !!agentSender ||
+    !!subAgentSender;
   const currentUserId = useUserStore(userProfileSelectors.userId);
   const { avatar, title } = resolveSenderIdentity({
-    botSender,
     currentUserId,
+    message: item,
     selfAvatar,
     selfTitle,
     sender,
+    subAgentSender,
     unknownLabel: t('sender.unknownMember'),
   });
 
@@ -82,19 +134,19 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
     return <Tag>{t('dm.visibleTo', { target: targetName })}</Tag>;
   }, [targetId, userName, agents, t]);
 
-  const onDoubleClick = useDoubleClickEdit({ disableEditing, error, id, role });
+  const onDoubleClick = useDoubleClickEdit({ disableEditing: editingDisabled, error, id, role });
 
   const setMessageItemActionElementPortialContext = useSetMessageItemActionElementPortialContext();
   const setMessageItemActionTypeContext = useSetMessageItemActionTypeContext();
 
   const onMouseEnter: MouseEventHandler<HTMLDivElement> = useCallback(
     (e) => {
-      if (disableEditing) return;
+      if (editingDisabled) return;
       setMessageItemActionElementPortialContext(e.currentTarget);
       setMessageItemActionTypeContext({ id, index, type: 'user' });
     },
     [
-      disableEditing,
+      editingDisabled,
       id,
       index,
       setMessageItemActionElementPortialContext,
@@ -104,22 +156,81 @@ const UserMessage = memo<UserMessageProps>(({ id, disableEditing, index }) => {
 
   return (
     <ChatItem
-      actions={<Actions data={item} disableEditing={disableEditing} id={id} />}
+      actions={<Actions data={item} disableEditing={editingDisabled} id={id} />}
       avatar={{ avatar, title }}
-      belowMessage={<ScheduledRunFooter id={id} />}
       editing={editing}
-      headerAddon={metadata?.steer ? <Tag>{t('steer.tag')}</Tag> : undefined}
+      headerLine={replyLine && <ReplyHeaderLine line={replyLine} />}
       id={id}
       message={content}
       messageExtra={<UserMessageExtra extra={extra} id={id} />}
       placement={'right'}
       showAvatar={showSender}
-      showTitle={showSender}
+      showTitle={showSender && !scmSource && !mcpSource}
       time={createdAt}
-      titleAddon={dmIndicator}
       actionAddon={
-        commentCount > 0 && commentTopicId ? (
+        isUploadPending ? (
+          <PendingUploadActions imageList={item.imageList} messageId={id} />
+        ) : commentCount > 0 && commentTopicId ? (
           <MessageCommentBadge count={commentCount} messageId={id} topicId={commentTopicId} />
+        ) : undefined
+      }
+      belowMessage={
+        <>
+          {subAgentCallback && <SubAgentThreadLink callback={subAgentCallback} />}
+          {metadata?.mcpAppSource && <McpAppSourceFooter source={metadata.mcpAppSource} />}
+          {cardAction && <CardActionSourceFooter title={cardAction.title} />}
+          <ScheduledRunFooter id={id} />
+        </>
+      }
+      customAvatarRender={
+        scmSource
+          ? () => <ScmEventAvatar />
+          : mcpSource
+            ? () => <McpEventAvatar source={mcpSource} />
+            : webhookSource
+              ? () => <WebhookEventAvatar />
+              : undefined
+      }
+      headerAddon={
+        scmSource ? (
+          <ScmEventSenderTitle source={scmSource} />
+        ) : mcpSource ? (
+          <McpEventSenderTitle source={mcpSource} />
+        ) : webhookSource ? (
+          <WebhookEventSenderTitle source={webhookSource} />
+        ) : undefined
+      }
+      messageLeading={
+        // A steered instruction joined a run already in progress; the arrow marks
+        // it as a follow-up to that run, the way a reply indents under its thread.
+        metadata?.steer ? (
+          <Tooltip title={t('steer.tag')}>
+            <Icon
+              aria-label={t('steer.tag')}
+              color={cssVar.colorTextTertiary}
+              icon={CornerDownRight}
+              role={'img'}
+              size={ICON_SIZE.md}
+            />
+          </Tooltip>
+        ) : undefined
+      }
+      titleAddon={
+        subAgentCallback ? (
+          <SubAgentSenderTags callback={subAgentCallback} />
+        ) : dmIndicator || agentSender?.topicId ? (
+          <>
+            {dmIndicator}
+            {agentSender?.topicId && (
+              <AgentSenderSourceLink
+                chatGroupId={agentSender.chatGroupId}
+                threadId={agentSender.threadId}
+                topicAgentId={agentSender.topicAgentId ?? agentSender.agentId}
+                topicId={agentSender.topicId}
+                topicTitle={agentSender.topicTitle}
+              />
+            )}
+          </>
         ) : undefined
       }
       onDoubleClick={onDoubleClick}

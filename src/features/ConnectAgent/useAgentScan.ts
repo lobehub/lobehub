@@ -1,9 +1,17 @@
-import type { HeterogeneousAgentScanMap } from '@lobechat/heterogeneous-agents';
+import type {
+  ExternalAgentListing,
+  HeterogeneousAgentScanMap,
+} from '@lobechat/heterogeneous-agents';
 import type { DeviceListItem } from '@lobechat/types';
-import { useCallback, useRef, useState } from 'react';
+import { isWakeableManagedDevice } from '@lobechat/types';
+import { useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { wakeManagedDeviceAndWait } from '@/features/ChatInput/ControlBar/reconnectDevice';
+import { useClientDataSWR } from '@/libs/swr';
 import { deviceService } from '@/services/device';
 import { binaryService } from '@/services/electron/binary';
+import { useDeviceList } from '@/store/device/useDeviceList';
 
 import { CONNECTABLE_PROVIDERS } from './providers';
 
@@ -16,6 +24,8 @@ export type ScanTarget = { device: DeviceListItem; kind: 'device' } | { kind: 'l
 export interface AgentScanState {
   agents: HeterogeneousAgentScanMap | null;
   error?: string;
+  /** External agents registered on the scanned device (device scans only). */
+  externalAgents?: ExternalAgentListing[];
   status: 'error' | 'idle' | 'scanning' | 'success';
 }
 
@@ -53,42 +63,59 @@ export const scanLocal = async (): Promise<HeterogeneousAgentScanMap> => {
   return Object.fromEntries(entries);
 };
 
-export const useAgentScan = () => {
-  const [state, setState] = useState<AgentScanState>(IDLE);
-  const seqRef = useRef(0);
+const scanTargetKey = (target: ScanTarget | null) => {
+  if (!target) return null;
+  // Same key as the device page's agent runtimes, so either surface reuses the other's probe.
+  return target.kind === 'local'
+    ? ['connectAgent/localScan']
+    : ['device/agentScan', target.device.deviceId];
+};
 
-  const scan = useCallback(async (target: ScanTarget) => {
-    const seq = ++seqRef.current;
-    setState({ agents: null, status: 'scanning' });
+/**
+ * The agent inventory of the picked target. Keyed by target, so picking one
+ * (or opening the wizard on one) scans it; `rescan` re-probes in place.
+ */
+export const useAgentScan = (target: ScanTarget | null) => {
+  const { t } = useTranslation('device');
+  const { data: devices, mutate: refreshDevices } = useDeviceList();
+  const { data, error, isValidating, mutate } = useClientDataSWR(
+    scanTargetKey(target),
+    async (): Promise<{
+      agents: HeterogeneousAgentScanMap | null;
+      error?: string;
+      externalAgents?: ExternalAgentListing[];
+    }> => {
+      if (target?.kind !== 'device') return { agents: await scanLocal() };
 
-    try {
-      let agents: HeterogeneousAgentScanMap;
-      if (target.kind === 'local') {
-        agents = await scanLocal();
-      } else {
-        const result = await deviceService.scanAgents({ deviceId: target.device.deviceId });
-        if (result.error) {
-          if (seq === seqRef.current)
-            setState({ agents: null, error: result.error, status: 'error' });
-          return;
-        }
-        agents = result.agents;
-      }
-      if (seq === seqRef.current) setState({ agents, status: 'success' });
-    } catch (error) {
-      if (seq === seqRef.current)
-        setState({
-          agents: null,
-          error: error instanceof Error ? error.message : String(error),
-          status: 'error',
+      const { deviceId, scope } = target.device;
+      const device =
+        devices?.find((d) => d.deviceId === deviceId && d.scope === scope) ?? target.device;
+      if (isWakeableManagedDevice(device)) {
+        const outcome = await wakeManagedDeviceAndWait(device, {
+          refreshDevices,
+          wakeManagedDevice: (input) => deviceService.wakeManagedDevice(input),
         });
-    }
-  }, []);
+        if (outcome !== 'connected')
+          return { agents: null, error: t('workingDirectory.deviceWakeSlow') };
+      }
 
-  const reset = useCallback(() => {
-    seqRef.current += 1;
-    setState(IDLE);
-  }, []);
+      return deviceService.scanAgents({ deviceId });
+    },
+    // Only an explicit rescan re-probes: it also clears the picked runtimes, which
+    // a silent refresh (focus, reconnect, retry) would leave pointing at stale rows.
+    { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false },
+  );
 
-  return { reset, scan, state };
+  const state = useMemo<AgentScanState>(() => {
+    if (!target) return IDLE;
+    if (isValidating) return { agents: null, status: 'scanning' };
+    const failure = error ? (error instanceof Error ? error.message : String(error)) : data?.error;
+    if (failure) return { agents: null, error: failure, status: 'error' };
+    if (!data) return { agents: null, status: 'scanning' };
+    return { agents: data.agents, externalAgents: data.externalAgents, status: 'success' };
+  }, [data, error, isValidating, target]);
+
+  const rescan = useCallback(() => void mutate(), [mutate]);
+
+  return { rescan, state };
 };

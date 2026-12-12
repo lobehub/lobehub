@@ -1,12 +1,11 @@
 import { Ollama } from '@lobehub/icons';
-import { Center, Flexbox, Input } from '@lobehub/ui';
-import { Alert, Button, Progress } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Alert, Button, Center, cssVar, Flexbox, Input, Progress } from '@lobehub/ui';
 import { type ReactNode } from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FormAction from '@/components/FormAction';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useActionSWR } from '@/libs/swr';
 import { ollamaKeys } from '@/libs/swr/keys';
 import { type ModelProgressInfo } from '@/services/models';
@@ -61,7 +60,7 @@ const OllamaModelDownloader = memo<OllamaModelDownloaderProps>(
     return (
       <Center gap={16} paddingBlock={32} style={{ width: '100%' }}>
         <FormAction
-          avatar={<Ollama color={cssVar.colorPrimary} size={64} />}
+          avatar={<Ollama color={cssVar.colorPrimary} size={ICON_DISPLAY_SIZE.xl} />}
           description={isDownloading ? t('ollama.download.desc') : t('ollama.unlock.description')}
           title={
             isDownloading
@@ -109,7 +108,7 @@ const OllamaModelDownloader = memo<OllamaModelDownloaderProps>(
             block
             loading={isDownloading}
             style={{ marginTop: 8 }}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               mutate();
             }}

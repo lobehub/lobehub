@@ -1,5 +1,4 @@
-import { Flexbox, Icon, Tooltip } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { cssVar, Flexbox, Icon, Tooltip } from '@lobehub/ui';
 import { Blend, Cloud, LaptopMinimalIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -39,7 +38,7 @@ const ConnectionTypeTag = memo<ConnectionTypeTagProps>(({ type }) => {
           fontSize: 12,
         }}
       >
-        <Icon color={icons[type].color} icon={icons[type].icon} size={14} />
+        <Icon color={icons[type].color} icon={icons[type].icon} />
         {t(`mcp.details.connectionType.${type}.title`)}
       </Flexbox>
     </Tooltip>

@@ -10,7 +10,7 @@ const createFileItem = (file: File) => ({
 });
 
 const createPasteEvent = (items: unknown[]) => {
-  const pasteEvent = new Event('paste') as ClipboardEvent;
+  const pasteEvent = new Event('paste', { cancelable: true }) as ClipboardEvent;
   Object.defineProperty(pasteEvent, 'clipboardData', {
     value: { items },
   });
@@ -48,7 +48,7 @@ describe('useWindowPasteFile', () => {
     renderHook(() => useWindowPasteFile(onUploadFiles));
 
     await act(async () => {
-      window.dispatchEvent(new Event('paste'));
+      window.dispatchEvent(new Event('paste', { cancelable: true }));
     });
 
     expect(onUploadFiles).not.toHaveBeenCalled();
@@ -130,4 +130,15 @@ describe('useWindowPasteFile', () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledWith([file]);
   });
+  it('does not upload a paste already handled by a focused editor', async () => {
+    const onUploadFiles = vi.fn();
+    renderHook(() => useWindowPasteFile(onUploadFiles));
+    const event = createPasteEvent([createFileItem(file)]);
+    event.preventDefault();
+    await act(async () => {
+      window.dispatchEvent(event);
+    });
+    expect(onUploadFiles).not.toHaveBeenCalled();
+  });
+
 });

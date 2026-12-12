@@ -1,5 +1,4 @@
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Alert } from '@lobehub/ui/base-ui';
+import { Alert, Flexbox, Icon } from '@lobehub/ui';
 import { Blend, Cloud, LaptopMinimalIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +23,7 @@ const ConnectionTypeAlert = memo(() => {
       showIcon={false}
       title={
         <Flexbox horizontal align={'center'} gap={6}>
-          <Icon icon={icons[connectionType]} size={20} />
+          <Icon icon={icons[connectionType]} />
           {t(`mcp.details.connectionType.${connectionType}.title`)}
         </Flexbox>
       }

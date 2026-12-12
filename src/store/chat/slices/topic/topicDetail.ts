@@ -1,0 +1,139 @@
+import isEqual from 'fast-deep-equal';
+
+import {
+  liveRefreshInterval,
+  RUN_LIVE_REFRESH_MS,
+  useRealtimeStatus,
+  useRealtimeTopic,
+} from '@/libs/realtime';
+import {
+  createReplicaSlice,
+  recordLens,
+  type ReplicaSyncResult,
+  singleEntity,
+} from '@/libs/replica';
+import { topicService } from '@/services/topic';
+import type { ChatStore } from '@/store/chat';
+import type { StoreSetter } from '@/store/types';
+import type { ChatTopic } from '@/types/topic';
+import { setNamespace } from '@/utils/storeDebug';
+
+import { INPUT_LOADING_OPERATION_TYPES } from '../operation/types';
+import { topicDetailResource } from './projection';
+import { topicSelectors } from './selectors';
+
+const topicOperations = (state: ChatStore, topicId: string) =>
+  Object.values(state.operations).filter(
+    (op) => op.context.topicId === topicId && INPUT_LOADING_OPERATION_TYPES.includes(op.type),
+  );
+
+/** Background run discovery cadence; armed only while SCM can wake the topic. */
+export const RUN_WATCH_INTERVAL = 15_000;
+
+/** Include terminal bookkeeping: its stream still owns the conversation. */
+export const hasLocalTopicRun = (state: ChatStore, topicId: string) =>
+  topicOperations(state, topicId).some((op) => op.status === 'running');
+
+/** Topic details also discover runs started by SCM, schedules, or another client. */
+export const createTopicDetailSlice = ({
+  get,
+  set,
+  onRunningOperation,
+}: {
+  get: () => ChatStore;
+  onRunningOperation: (topic: ChatTopic) => void;
+  set: StoreSetter<ChatStore>;
+}) => {
+  const snapshots = new WeakMap<ChatTopic, { operationIds: string; topic?: ChatTopic }>();
+  const operationIds = (topicId: string) =>
+    topicOperations(get(), topicId)
+      .map((op) => op.id)
+      .join(',');
+
+  return createReplicaSlice(topicDetailResource, {
+    actionPrefix: setNamespace('t')('topicDetail'),
+    effects: {
+      onApplied: (topic) => {
+        if (topic?.metadata?.runningOperation && !hasLocalTopicRun(get(), topic.id)) {
+          onRunningOperation(topic);
+        }
+      },
+    },
+    entity: singleEntity<ChatTopic>((topic) => topic.id),
+    fetcher: async (topicId) => {
+      const snapshot = {
+        operationIds: operationIds(topicId),
+        topic: topicSelectors.getTopicById(topicId)(get()),
+      };
+      const topic = await topicService.getTopicDetail(topicId);
+      if (topic) snapshots.set(topic, snapshot);
+      return topic;
+    },
+    get,
+    // Keep cached details when a topic is missing, as before.
+    merge: (topic, confirmed) => (!topic || isEqual(topic, confirmed) ? undefined : topic),
+    prepareHead: (topic, _current, topicId) => {
+      const snapshot = topic && snapshots.get(topic);
+      const current = topicSelectors.getTopicById(topicId)(get());
+      // Local runs and explicit marker changes supersede this read, including
+      // a stop that finished before it returned. List hydration and unrelated
+      // topic edits can replace the row without invalidating its run state.
+      if (
+        snapshot &&
+        ((!!snapshot.topic && !current) ||
+          !isEqual(
+            snapshot.topic?.metadata?.runningOperation,
+            current?.metadata?.runningOperation,
+          ) ||
+          snapshot.operationIds !== operationIds(topicId))
+      )
+        return undefined;
+      // Nothing was loaded when the read started: a row that appeared since is
+      // the persisted copy (or another read) hydrating, not a local edit, so
+      // the server's answer still wins. Dropping it left a reloaded page on
+      // the stored row — a conversation moved to another runner kept showing
+      // its old folder.
+      if (snapshot && snapshot.topic && snapshot.topic !== current) {
+        // Preserve newer local fields while still accepting the server's live
+        // marker. The linked entity fans that marker into any loaded lists.
+        if (current && topic?.metadata?.runningOperation) {
+          return {
+            ...current,
+            metadata: { ...current.metadata, runningOperation: topic.metadata.runningOperation },
+          };
+        }
+        return undefined;
+      }
+      return topic;
+    },
+    set,
+    stateKey: 'topicDetailReplica',
+    view: recordLens<ChatStore, ChatTopic>('topicDetailMap'),
+  });
+};
+
+/**
+ * By-id detail sync. With `watchRuns`, it also discovers runs started elsewhere (SCM wake
+ * targets): a run on this topic is announced on the gateway socket, so while push is live the
+ * discovery poll is only a safety net.
+ */
+export const useTopicDetailSync = (
+  slice: ReturnType<typeof createTopicDetailSlice>,
+  topicId: string | null | undefined,
+  watchRuns: boolean,
+): ReplicaSyncResult => {
+  const realtime = useRealtimeStatus();
+  const sync = slice.useSync(topicId || null, {
+    dedupingInterval: 1000,
+    focusThrottleInterval: 5000,
+    refreshInterval: watchRuns
+      ? liveRefreshInterval(realtime, RUN_WATCH_INTERVAL, RUN_LIVE_REFRESH_MS)
+      : 0,
+    refreshWhenHidden: false,
+    refreshWhenOffline: false,
+  });
+  useRealtimeTopic(watchRuns && topicId ? { kind: 'operation', topicId } : null, () =>
+    sync.revalidate(),
+  );
+  return sync;
+};

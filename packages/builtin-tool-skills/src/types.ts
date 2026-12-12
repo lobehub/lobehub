@@ -1,4 +1,20 @@
-export const SkillsIdentifier = 'lobe-skills';
+export const SkillsIdentifier = 'builtin-skills';
+
+/**
+ * The identifier the skills tool shipped under before it was renamed. Persisted
+ * tool calls, pending approvals and saved agent configs still carry it, so
+ * renders, inspectors, executors, the server runtime and every identifier match
+ * accept both, while everything new is written as {@link SkillsIdentifier}.
+ */
+export const LegacySkillsIdentifier = 'lobe-skills';
+
+/** Whether a tool identifier names the skills tool, under its current or legacy id. */
+export const isSkillsIdentifier = (identifier: unknown): boolean =>
+  identifier === SkillsIdentifier || identifier === LegacySkillsIdentifier;
+
+/** The current identifier for the skills tool's legacy id; any other id unchanged. */
+export const normalizeSkillsIdentifier = <T>(identifier: T): T | typeof SkillsIdentifier =>
+  identifier === LegacySkillsIdentifier ? SkillsIdentifier : identifier;
 
 export const SkillsApiName = {
   execScript: 'execScript',
@@ -6,22 +22,44 @@ export const SkillsApiName = {
   readReference: 'readReference',
   runCommand: 'runCommand',
   activateSkill: 'activateSkill',
+  createSkill: 'createSkill',
+  getSkill: 'getSkill',
+  listSkills: 'listSkills',
+  updateSkill: 'updateSkill',
 };
+
+/**
+ * The authoring APIs: the conversation's agent writes its own skills into the
+ * skill registry. They act on the agent's registry, not on the run's skill
+ * pool, so they are offered on a run without skills too (see
+ * `SKILL_BOUND_API_NAMES`), and never to an Agent Share visitor.
+ */
+export const SKILL_AUTHORING_API_NAMES: ReadonlySet<string> = new Set<string>([
+  SkillsApiName.createSkill,
+  SkillsApiName.getSkill,
+  SkillsApiName.listSkills,
+  SkillsApiName.updateSkill,
+]);
+
+/** The authoring APIs that publish a new skill version. */
+export const SKILL_AUTHORING_WRITE_API_NAMES: ReadonlySet<string> = new Set<string>([
+  SkillsApiName.createSkill,
+  SkillsApiName.updateSkill,
+]);
 
 /**
  * Skill APIs an Agent Share visitor may use. Both are pure reads of skill
  * content; WHICH skills they can reach is a separate question, answered by the
  * share's `skillGrants` allowlist inside the server runtime.
  *
- * The exec-class APIs (`runCommand` / `execScript`) are excluded because they
- * declare `humanIntervention: 'required'` and a visitor run is forced headless,
- * so there is no approver to honor that declaration; `exportFile` is excluded
- * because its only purpose is pulling artifacts out of an execution those APIs
- * would have started. Opening them needs Agent Share to grow a real approval
- * step first.
+ * The exec-class APIs (`runCommand` / `execScript`) stay excluded even though
+ * share runs now honor the visitor's approval flow: opening skill script
+ * execution to visitors is a separate decision. `exportFile` is
+ * excluded because its only purpose is pulling artifacts out of an execution
+ * those APIs would have started.
  *
  * Shared with the server share gate (`DATA_TOOL_ACCESS_RULES` in
- * `apps/server/src/services/aiAgent/shareGate.ts`), which derives its block
+ * `apps/server/src/services/aiAgent/shareGate/dataToolRules.ts`), which derives its block
  * list as "every API of this tool that is NOT in this set" — so a newly added
  * skill API is denied to visitors by default rather than silently exposed.
  */
@@ -161,3 +199,110 @@ export interface ExportFileState {
   size?: number;
   url?: string;
 }
+
+// ==================== Skill authoring ====================
+
+/** Error codes the skill registry reports; anything else is an unexpected failure. */
+export const AGENT_SKILL_ERROR_CODES = [
+  'AGENT_NOT_FOUND',
+  'FORBIDDEN',
+  'INVALID',
+  'NAME_TAKEN',
+  'NOT_FOUND',
+  'STALE',
+] as const;
+
+export type AgentSkillErrorCode = (typeof AGENT_SKILL_ERROR_CODES)[number];
+
+/** A file beside `SKILL.md`, by its relative path inside the skill package. */
+export interface AgentSkillFile {
+  /** UTF-8 text of the file. */
+  content: string;
+  /** Relative path, e.g. `scripts/check.py` or `references/api.md`. */
+  path: string;
+}
+
+/** Picks one of this agent's skills: by `name` or by `id`. */
+export interface AgentSkillTarget {
+  id?: string;
+  name?: string;
+}
+
+// ==================== listSkills ====================
+
+export type ListSkillsArgs = Record<string, never>;
+
+export interface AgentSkillListItem {
+  description: string;
+  id: string;
+  name: string;
+  version: number;
+}
+
+export interface ListSkillsState {
+  skills: AgentSkillListItem[];
+}
+
+// ==================== getSkill ====================
+
+export type GetSkillArgs = AgentSkillTarget;
+
+export interface AgentSkillVersionItem {
+  createdAt?: string;
+  note?: string | null;
+  version: number;
+}
+
+export interface GetSkillState {
+  files: string[];
+  id: string;
+  name: string;
+  version: number;
+  versions: AgentSkillVersionItem[];
+}
+
+// ==================== createSkill ====================
+
+export interface CreateSkillArgs {
+  /** `SKILL.md` body: the instructions, without YAML frontmatter. */
+  body: string;
+  /** One line: what the skill does and when to use it. */
+  description: string;
+  /** Every script, reference or template the instructions use. */
+  files?: AgentSkillFile[];
+  /** Lowercase, digits and hyphens, e.g. `weekly-report`. */
+  name: string;
+  /** Why this version exists, shown in the version history. */
+  note?: string;
+}
+
+/** What a write leaves behind: the skill and the version just published. */
+export interface AgentSkillWriteState {
+  files: string[];
+  id: string;
+  name: string;
+  /** The skill's own page (`/skills/:id`), when the app origin is known. */
+  url?: string;
+  version: number;
+}
+
+export type CreateSkillState = AgentSkillWriteState;
+
+// ==================== updateSkill ====================
+
+export interface UpdateSkillArgs extends AgentSkillTarget {
+  /** The version the change was based on; a newer version makes the update fail as stale. */
+  baseVersion?: number;
+  /** New `SKILL.md` body; omit to keep the current one. */
+  body?: string;
+  description?: string;
+  files?: {
+    /** Paths to delete. */
+    remove?: string[];
+    /** Files to add or replace, by path. */
+    upsert?: AgentSkillFile[];
+  };
+  note?: string;
+}
+
+export type UpdateSkillState = AgentSkillWriteState;

@@ -1,7 +1,6 @@
 'use client';
 
-import { Icon } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles, Icon } from '@lobehub/ui';
 import { Activity, CheckCircle2, Clock, Hourglass, Pause, XCircle } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -53,7 +52,7 @@ const StatusBadge = memo<StatusBadgeProps>(({ status }) => {
 
   return (
     <span className={`${styles.wrapper} ${(styles as any)[config.cls] || styles.default}`}>
-      <Icon icon={config.icon} size={12} />
+      <Icon icon={config.icon} />
       {t(`run.status.${status}` as any)}
     </span>
   );

@@ -8,7 +8,6 @@ const mockSearchParamsGet = vi.hoisted(() => vi.fn().mockReturnValue(null));
 const mockMessageError = vi.hoisted(() => vi.fn());
 const mockMessageSuccess = vi.hoisted(() => vi.fn());
 const mockSignInSocial = vi.hoisted(() => vi.fn());
-const mockSignInOauth2 = vi.hoisted(() => vi.fn());
 const mockSignInEmail = vi.hoisted(() => vi.fn());
 const mockSignInMagicLink = vi.hoisted(() => vi.fn());
 const mockRequestPasswordReset = vi.hoisted(() => vi.fn());
@@ -28,12 +27,31 @@ const mockLocalStorage = vi.hoisted(() => {
   };
 });
 
+// Resolve `authError:` keys against the real English copy so tests can tell a translated
+// error code apart from the raw server message; other keys pass through as in tests/setup.ts.
+vi.mock('react-i18next', async (importOriginal) => {
+  const { default: authError } = await import('@/locales/default/authError');
+  return {
+    ...(await importOriginal<object>()),
+    useTranslation: () => ({
+      i18n: { changeLanguage: vi.fn(), language: 'en-US' },
+      t: (key: string, options?: { defaultValue?: string }) => {
+        if (key.startsWith('authError:')) {
+          const copy = (authError as Record<string, string>)[key.slice('authError:'.length)];
+          return copy ?? options?.defaultValue ?? key;
+        }
+        return typeof options?.defaultValue === 'string' ? options.defaultValue : key;
+      },
+    }),
+  };
+});
+
 vi.mock('react-router', () => ({
   useNavigate: () => mockNavigate,
   useSearchParams: () => [{ get: mockSearchParamsGet }],
 }));
 
-vi.mock('@lobehub/ui/base-ui', async (importOriginal) => ({
+vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   toast: { error: mockMessageError, success: mockMessageSuccess },
 }));
@@ -43,7 +61,6 @@ vi.mock('@/libs/better-auth/auth-client', () => ({
   signIn: {
     email: mockSignInEmail,
     magicLink: mockSignInMagicLink,
-    oauth2: mockSignInOauth2,
     social: mockSignInSocial,
   },
 }));
@@ -53,7 +70,8 @@ vi.mock('@/libs/better-auth/utils/client', () => ({
   normalizeProviderId: (p: string) => p,
 }));
 
-vi.mock('@lobechat/business-const', () => ({
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   BRANDING_NAME: 'LobeHub',
   ORG_NAME: 'LobeHub',
 }));
@@ -81,31 +99,17 @@ vi.mock('@/features/AuthShell/AuthServerConfigProvider', () => ({
     }),
 }));
 
-const mockSetFieldValue = vi.fn();
-const mockGetFieldValue = vi.fn();
-const mockValidateFields = vi.fn();
-const mockSetFields = vi.fn();
-const mockResetFields = vi.fn();
-const mockSubmit = vi.fn();
-vi.mock('antd', async () => {
-  const actual: any = await vi.importActual('antd');
-  return {
-    ...actual,
-    Form: {
-      ...actual.Form,
-      useForm: () => [
-        {
-          getFieldValue: mockGetFieldValue,
-          resetFields: mockResetFields,
-          setFields: mockSetFields,
-          setFieldValue: mockSetFieldValue,
-          submit: mockSubmit,
-          validateFields: mockValidateFields,
-        },
-      ],
-    },
-  };
-});
+const mockForm = vi.hoisted(() => ({
+  getValue: vi.fn(),
+  getValues: vi.fn(() => ({ email: 'user@example.com', password: 'stale' })),
+  reset: vi.fn(),
+  setErrors: vi.fn(),
+  setValue: vi.fn(),
+  validate: vi.fn(),
+}));
+vi.mock('@lobehub/ui/form', () => ({
+  useForm: () => mockForm,
+}));
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -222,7 +226,11 @@ describe('useSignIn', () => {
         await result.current.handleCheckUser({ email: 'unknownuser' });
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      // Pinned under the email field with a next step, not a corner toast
+      expect(mockForm.setErrors).toHaveBeenCalledWith({
+        email: expect.stringContaining('usernameNotFound'),
+      });
+      expect(mockMessageError).not.toHaveBeenCalled();
       expect(result.current.step).toBe('email');
     });
 
@@ -233,7 +241,10 @@ describe('useSignIn', () => {
         await result.current.handleCheckUser({ email: 'invalid email!@#' });
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      expect(mockForm.setErrors).toHaveBeenCalledWith({
+        email: expect.stringContaining('emailInvalid'),
+      });
+      expect(mockMessageError).not.toHaveBeenCalled();
       expect(mockFetch).not.toHaveBeenCalled();
     });
   });
@@ -301,9 +312,13 @@ describe('useSignIn', () => {
       },
     );
 
-    it('should surface sign in failure as an inline password error', async () => {
+    it('should translate a wrong password by error code instead of the English server message', async () => {
       mockSignInEmail.mockResolvedValue({
-        error: { message: 'Invalid credentials', status: 401 },
+        error: {
+          code: 'INVALID_EMAIL_OR_PASSWORD',
+          message: 'Invalid email or password',
+          status: 401,
+        },
       });
 
       mockFetch.mockResolvedValueOnce({
@@ -322,16 +337,40 @@ describe('useSignIn', () => {
       });
 
       // Error is pinned inline on the password field, not shown as a toast
-      expect(mockSetFields).toHaveBeenCalledWith([
-        { errors: ['Invalid credentials'], name: 'password' },
-      ]);
+      const { password } = mockForm.setErrors.mock.calls[0][0];
+      expect(password).toBe('Incorrect email or password');
       expect(mockMessageError).not.toHaveBeenCalled();
     });
 
-    it('should redirect to verify-email on 403', async () => {
+    it('should fall back to generic copy when the error code has no translation', async () => {
+      mockSignInEmail.mockResolvedValue({
+        error: { code: 'SOME_NEW_CODE', message: 'Some English server message', status: 400 },
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ exists: true, hasPassword: true }),
+        ok: true,
+      });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'user@example.com' });
+      });
+
+      await act(async () => {
+        await result.current.handleSignIn({ password: 'wrong' });
+      });
+
+      expect(mockForm.setErrors).toHaveBeenCalledWith({ password: 'betterAuth.signin.error' });
+    });
+
+    it('should redirect to verify-email when the email is not verified', async () => {
       mockSignInEmail.mockImplementation(async (_data: any, opts: any) => {
-        opts.onError({ error: { status: 403 } });
-        return { error: { message: 'Email not verified', status: 403 } };
+        opts.onError({ error: { code: 'EMAIL_NOT_VERIFIED', status: 403 } });
+        return {
+          error: { code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified', status: 403 },
+        };
       });
 
       mockFetch.mockResolvedValueOnce({
@@ -351,6 +390,35 @@ describe('useSignIn', () => {
 
       expect(mockNavigate).toHaveBeenCalledWith(
         expect.stringContaining('/verify-email?email=user%40example.com'),
+      );
+      expect(mockForm.setErrors).not.toHaveBeenCalled();
+    });
+
+    it('should surface a non-verification 403 inline instead of redirecting', async () => {
+      mockSignInEmail.mockImplementation(async (_data: any, opts: any) => {
+        opts.onError({ error: { code: 'BANNED_USER', status: 403 } });
+        return { error: { code: 'BANNED_USER', message: 'You have been banned', status: 403 } };
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ exists: true, hasPassword: true }),
+        ok: true,
+      });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'user@example.com' });
+      });
+
+      await act(async () => {
+        await result.current.handleSignIn({ password: 'password' });
+      });
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      const { password } = mockForm.setErrors.mock.calls[0][0];
+      expect(password).toBe(
+        'This account has been banned. Contact support if you think this is a mistake',
       );
     });
   });
@@ -400,8 +468,8 @@ describe('useSignIn', () => {
       expect(mockMessageError).not.toHaveBeenCalled();
     });
 
-    it('should call signIn.oauth2 for custom providers', async () => {
-      mockSignInOauth2.mockResolvedValue({ url: 'https://custom.com/auth' });
+    it('should call signIn.social for custom providers', async () => {
+      mockSignInSocial.mockResolvedValue({ url: 'https://custom.com/auth' });
 
       const { result } = renderHook(() => useSignIn());
 
@@ -409,10 +477,10 @@ describe('useSignIn', () => {
         await result.current.handleSocialSignIn('custom-oidc');
       });
 
-      expect(mockSignInOauth2).toHaveBeenCalledWith(
+      expect(mockSignInSocial).toHaveBeenCalledWith(
         expect.objectContaining({
           newUserCallbackURL: `${originalLocation.origin}/onboarding`,
-          providerId: 'custom-oidc',
+          provider: 'custom-oidc',
         }),
       );
     });
@@ -463,7 +531,9 @@ describe('useSignIn', () => {
         await result.current.handleSocialSignIn('google');
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      // Explained under the provider buttons instead of a toast
+      expect(result.current.socialErrorProvider).toBe('google');
+      expect(mockMessageError).not.toHaveBeenCalled();
     });
 
     it('should not retry social sign in when captcha is returned unexpectedly', async () => {
@@ -478,7 +548,7 @@ describe('useSignIn', () => {
       });
 
       expect(mockSignInSocial).toHaveBeenCalledTimes(1);
-      expect(mockMessageError).toHaveBeenCalled();
+      expect(result.current.socialErrorProvider).toBe('google');
     });
 
     it('should save last auth provider to localStorage', async () => {
@@ -532,7 +602,7 @@ describe('useSignIn', () => {
       expect(result.current.isSocialOnly).toBe(false);
       // The shared form's password (+ any inline error) must be cleared so the
       // next email doesn't remount pre-filled with the previous account's value.
-      expect(mockResetFields).toHaveBeenCalledWith(['password']);
+      expect(mockForm.reset).toHaveBeenCalledWith({ email: 'user@example.com', password: '' });
     });
   });
 
@@ -604,7 +674,9 @@ describe('useSignIn', () => {
         await result.current.handleForgotPassword();
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      // Shown under the Forgot password link, not as a toast
+      expect(result.current.sendError).toContain('resetEmailFailed');
+      expect(mockMessageError).not.toHaveBeenCalled();
       expect(result.current.step).toBe('password');
       expect(result.current.sentInfo).toBeNull();
     });
@@ -627,7 +699,8 @@ describe('useSignIn', () => {
         await result.current.handleForgotPassword();
       });
 
-      expect(mockMessageError).toHaveBeenCalled();
+      expect(result.current.sendError).toContain('resetEmailFailed');
+      expect(mockMessageError).not.toHaveBeenCalled();
       expect(result.current.step).toBe('password');
     });
   });
@@ -658,6 +731,56 @@ describe('useSignIn', () => {
       expect(result.current.sentInfo).toEqual(
         expect.objectContaining({ email: 'user@example.com', type: 'magicLink' }),
       );
+    });
+  });
+
+  describe('magic link failures', () => {
+    it('should pin a failed first send to the email field', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockEnableMagicLink = true;
+      mockSignInMagicLink.mockResolvedValue({ error: { message: 'smtp down', status: 500 } });
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ exists: true, hasPassword: false }),
+        ok: true,
+      });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'user@example.com' });
+      });
+
+      expect(mockForm.setErrors).toHaveBeenCalledWith({
+        email: expect.stringContaining('magicLinkFailed'),
+      });
+      expect(result.current.step).toBe('email');
+      expect(mockMessageError).not.toHaveBeenCalled();
+    });
+
+    it('should show a failed resend under the Resend button on the inbox screen', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockEnableMagicLink = true;
+      mockSignInMagicLink.mockResolvedValueOnce({ error: null });
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ exists: true, hasPassword: false }),
+        ok: true,
+      });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'user@example.com' });
+      });
+      expect(result.current.step).toBe('emailSent');
+
+      mockSignInMagicLink.mockResolvedValueOnce({ error: { message: 'smtp down', status: 500 } });
+      await act(async () => {
+        await result.current.handleResendEmail();
+      });
+
+      expect(result.current.sendError).toContain('magicLinkFailed');
+      expect(mockMessageError).not.toHaveBeenCalled();
+      expect(mockMessageSuccess).not.toHaveBeenCalled();
     });
   });
 
@@ -718,7 +841,7 @@ describe('useSignIn', () => {
       expect(result.current.step).toBe('email');
       expect(result.current.email).toBe('');
       expect(result.current.sentInfo).toBeNull();
-      expect(mockResetFields).toHaveBeenCalledWith(['password']);
+      expect(mockForm.reset).toHaveBeenCalledWith({ email: 'user@example.com', password: '' });
     });
   });
 

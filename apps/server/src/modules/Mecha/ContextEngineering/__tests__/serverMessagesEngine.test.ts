@@ -109,10 +109,12 @@ describe('serverMessagesEngine', () => {
         planTodo: { enabled: true, todos: { items, updatedAt: 'now' } },
         provider: 'openai',
       });
-      const userContent = result.find((message) => message.role === 'user')?.content;
+      const userMessages = result.filter((message) => message.role === 'user');
 
-      expect(userContent).toContain('<todo_context>');
-      expect(userContent).toContain('Keep server context in sync');
+      expect(userMessages).toHaveLength(2);
+      expect(userMessages[0].content).toBe('Hello');
+      expect(userMessages[1].content).toContain('<todo_context>');
+      expect(userMessages[1].content).toContain('Keep server context in sync');
     });
 
     it('does not inject an empty TODO state', async () => {
@@ -144,8 +146,12 @@ describe('serverMessagesEngine', () => {
         provider: 'openai',
       });
 
-      expect(serverResult.find((message) => message.role === 'user')?.content).toBe(
-        clientResult.messages.find((message) => message.role === 'user')?.content,
+      expect(
+        serverResult.filter((message) => message.role === 'user').map(({ content }) => content),
+      ).toEqual(
+        clientResult.messages
+          .filter((message) => message.role === 'user')
+          .map(({ content }) => content),
       );
     });
   });
@@ -186,6 +192,46 @@ describe('serverMessagesEngine', () => {
 
       expect(result[0].role).toBe('system');
       expect(result[0].content).toBe(systemRole + '\n\n' + getCurrentDateContent());
+    });
+
+    it('renders the cloud-sandbox workspace placeholders to the ephemeral wording unless the builder supplies them', async () => {
+      const messages = createBasicMessages();
+      const systemRole =
+        '<env>{{sandbox_workspace}}</env><session>{{sandbox_session_files}}</session>';
+
+      // No additionalVariables — the run got no persistent workspace: the
+      // original ephemeral-session wording must render, never the literal tokens.
+      const { messages: fallback } = await serverMessagesEngine({
+        messages,
+        model: 'gpt-4',
+        provider: 'openai',
+        systemRole,
+      });
+      expect(fallback[0].content).not.toContain('{{sandbox_workspace}}');
+      expect(fallback[0].content).not.toContain('{{sandbox_session_files}}');
+      expect(fallback[0].content).toContain(
+        'Files created here are temporary and session-specific',
+      );
+      expect(fallback[0].content).toContain('Files from previous sessions may not persist');
+
+      // The builder's persistent-workspace guidance overrides both fallbacks.
+      const { messages: resolved } = await serverMessagesEngine({
+        additionalVariables: {
+          sandbox_session_files: '- Files in your working directory persist',
+          sandbox_workspace: '- Your working directory is a persistent workspace',
+        },
+        messages,
+        model: 'gpt-4',
+        provider: 'openai',
+        systemRole,
+      });
+      expect(resolved[0].content).toContain(
+        '<env>- Your working directory is a persistent workspace</env>',
+      );
+      expect(resolved[0].content).toContain(
+        '<session>- Files in your working directory persist</session>',
+      );
+      expect(resolved[0].content).not.toContain('temporary and session-specific');
     });
 
     it('renders {{workingDirectory}} to a fallback instead of leaking the literal ', async () => {
@@ -359,6 +405,40 @@ describe('serverMessagesEngine', () => {
       const content = userMessage?.content as any[];
 
       expect(content[0].text).toContain('url="https://app.example.com/f/file1"');
+    });
+
+    it('sends attachments planned for preview as previews', async () => {
+      const content = 'row,value\n'.repeat(1000);
+      const { messages: result } = await serverMessagesEngine({
+        attachmentPreviewFileIds: ['file1'],
+        messages: [
+          {
+            content: 'Read this',
+            createdAt: Date.now(),
+            fileList: [
+              {
+                content,
+                fileType: 'text/csv',
+                id: 'file1',
+                name: 'data.csv',
+                size: content.length,
+                url: 'https://app.example.com/f/file1',
+              },
+            ],
+            id: 'msg-1',
+            role: 'user',
+            updatedAt: Date.now(),
+          } as UIChatMessage,
+        ],
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+      const userMessage = result.find((message) => message.role === 'user');
+      const text = (userMessage?.content as any[])[0].text as string;
+
+      expect(text).toContain('truncated="true"');
+      expect(text).not.toContain(content);
     });
 
     it('should pass active topic document initial context into MessagesEngine', async () => {
@@ -693,27 +773,6 @@ describe('serverMessagesEngine', () => {
 
       expect(result).toBeDefined();
     });
-
-    it('should inject Page Editor context when provided', async () => {
-      const messages = createBasicMessages();
-
-      const { messages: result } = await serverMessagesEngine({
-        messages,
-        model: 'gpt-4',
-        pageContentContext: {
-          markdown: '# Test Document\n\nPage content',
-          metadata: {
-            charCount: 30,
-            lineCount: 3,
-            title: 'Test Document',
-          },
-          xml: '<doc><h1 id="1">Test Document</h1><p id="2">Page content</p></doc>',
-        },
-        provider: 'openai',
-      });
-
-      expect(result).toBeDefined();
-    });
   });
 
   describe('input template', () => {
@@ -861,6 +920,34 @@ describe('serverMessagesEngine', () => {
     });
   });
 
+  describe('inline visuals', () => {
+    const toolDiscoveryConfig = {
+      availableTools: [{ description: 'Draw a card', identifier: 'lobe-a2ui', name: 'Cards' }],
+    };
+    const systemOf = async (inlineVisuals?: boolean, model = 'gpt-6-luna') => {
+      const { messages } = await serverMessagesEngine({
+        inlineVisuals,
+        messages: createBasicMessages(),
+        model,
+        provider: 'openai',
+        toolDiscoveryConfig,
+      });
+      return messages.find((message) => message.role === 'system')?.content as string;
+    };
+
+    it('teaches the a2ui fence by default', async () => {
+      expect(await systemOf()).toContain('<inline_visuals>');
+    });
+
+    it('leaves the guide out when the run turns inline visuals off', async () => {
+      expect(await systemOf(false)).not.toContain('<inline_visuals>');
+    });
+
+    it('leaves the guide out for a model that failed the inline visuals evaluation', async () => {
+      expect(await systemOf(undefined, 'gpt-5.4-nano')).not.toContain('<inline_visuals>');
+    });
+  });
+
   describe('extended context params forwarding', () => {
     it('should forward discordContext when provided', async () => {
       const messages = createBasicMessages();
@@ -924,11 +1011,6 @@ describe('serverMessagesEngine', () => {
         },
         messages,
         model: 'gpt-4',
-        pageContentContext: {
-          markdown: '# Doc',
-          metadata: { charCount: 5, lineCount: 1, title: 'Doc' },
-          xml: '<doc><h1 id="1">Doc</h1></doc>',
-        },
         provider: 'openai',
       });
 

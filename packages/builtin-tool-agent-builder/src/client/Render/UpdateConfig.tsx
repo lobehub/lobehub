@@ -23,9 +23,9 @@ const UpdateConfig = memo<BuiltinRenderProps<UpdateAgentConfigParams, UpdateConf
         {hasTogglePlugin && (
           <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
             {togglePlugin.enabled ? (
-              <CheckCircle size={14} style={{ color: 'var(--lobe-success-6)' }} />
+              <CheckCircle size="1em" style={{ color: 'var(--lobe-success-6)' }} />
             ) : (
-              <XCircle size={14} style={{ color: 'var(--lobe-text-tertiary)' }} />
+              <XCircle size="1em" style={{ color: 'var(--lobe-text-tertiary)' }} />
             )}
             <span style={{ fontWeight: 500 }}>
               {togglePlugin.enabled ? 'Enabled' : 'Disabled'} plugin:{' '}

@@ -1,8 +1,8 @@
-import { Flexbox, Highlighter } from '@lobehub/ui';
-import { Button, Spin, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Button, createStaticStyles, Flexbox, Highlighter, Spin, Text } from '@lobehub/ui';
 import { Ban, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+
+import { densityVars } from '@/styles/densityVars';
 
 import GuideActions from '../GuideActions';
 import GuideShell from '../GuideShell';
@@ -11,7 +11,7 @@ import type { HeterogeneousAgentGuideStateProps } from '../types';
 const styles = createStaticStyles(({ css }) => ({
   errorDetails: css`
     && pre {
-      padding: 12px;
+      padding: ${densityVars.contentGap};
     }
   `,
 }));
@@ -39,10 +39,15 @@ const OverloadedState = ({
         variant={variant}
         actions={
           <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
-            <Button icon={<Ban size={14} />} size="small" type="text" onClick={autoRetry.onCancel}>
+            <Button
+              icon={<Ban size="1em" />}
+              size="small"
+              variant="ghost"
+              onClick={autoRetry.onCancel}
+            >
               {t('cliOverloadedGuide.autoRetry.actions.cancel')}
             </Button>
-            <Button icon={<RotateCcw size={14} />} size="small" onClick={autoRetry.onRetryNow}>
+            <Button icon={<RotateCcw size="1em" />} size="small" onClick={autoRetry.onRetryNow}>
               {t('cliOverloadedGuide.autoRetry.actions.retryNow')}
             </Button>
           </Flexbox>

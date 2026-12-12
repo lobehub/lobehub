@@ -1,38 +1,29 @@
 'use client';
 
 import { type UserCredSummary } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Button, Spin } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, Input, Spin, TextArea } from '@lobehub/ui';
+import { Form, useForm } from '@lobehub/ui/form';
 import { useMutation } from '@tanstack/react-query';
-import { Form, Input } from 'antd';
-import { createStaticStyles } from 'antd-style';
-import { Minus, Plus } from 'lucide-react';
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePermission } from '@/hooks/usePermission';
 
+import CredFormFooter from '../CredFormFooter';
+import KVPairsField from '../KVPairsField';
 import { type CredsApi } from '../useCredsApi';
-
-const styles = createStaticStyles(({ css }) => ({
-  footer: css`
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-    margin-block-start: 24px;
-  `,
-  kvPair: css`
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-  `,
-}));
+import { buildKVUpdateInput } from './kvUpdateInput';
 
 interface EditKVFormProps {
   cred: UserCredSummary;
   credsApi: CredsApi;
   onCancel: () => void;
   onSuccess: () => void;
+  /**
+   * The stored values cannot be read back: the form starts empty, leaving it
+   * empty keeps them, and filling it in replaces them all.
+   */
+  writeOnly?: boolean;
 }
 
 interface FormValues {
@@ -41,15 +32,25 @@ interface FormValues {
   name: string;
 }
 
-const EditKVForm: FC<EditKVFormProps> = ({ cred, credsApi, onCancel, onSuccess }) => {
+const EditKVForm: FC<EditKVFormProps> = ({ cred, credsApi, onCancel, onSuccess, writeOnly }) => {
   const { t } = useTranslation('setting');
   const { allowed: canManageCredentials } = usePermission('manage_provider_key');
-  const [form] = Form.useForm<FormValues>();
+  const form = useForm<FormValues>({ onSubmit: (values) => handleSubmit(values) });
   const [isLoading, setIsLoading] = useState(true);
 
   // Fetch decrypted values on mount
   useEffect(() => {
     const fetchDecryptedValues = async () => {
+      if (writeOnly) {
+        form.setValues({
+          description: cred.description,
+          kvPairs: [{ key: '', value: '' }],
+          name: cred.name,
+        });
+        setIsLoading(false);
+        return;
+      }
+
       if (!canManageCredentials) {
         setIsLoading(false);
         return;
@@ -68,14 +69,14 @@ const EditKVForm: FC<EditKVFormProps> = ({ cred, credsApi, onCancel, onSuccess }
           value: value as string,
         }));
 
-        form.setFieldsValue({
+        form.setValues({
           description: cred.description,
           kvPairs: kvPairs.length > 0 ? kvPairs : [{ key: '', value: '' }],
           name: cred.name,
         });
       } catch {
         // If decryption fails, just show empty values
-        form.setFieldsValue({
+        form.setValues({
           description: cred.description,
           kvPairs: [{ key: '', value: '' }],
           name: cred.name,
@@ -86,29 +87,13 @@ const EditKVForm: FC<EditKVFormProps> = ({ cred, credsApi, onCancel, onSuccess }
     };
 
     fetchDecryptedValues();
-  }, [canManageCredentials, cred.id, cred.name, cred.description, credsApi, form]);
+  }, [canManageCredentials, cred.id, cred.name, cred.description, credsApi, form, writeOnly]);
 
   const updateMutation = useMutation({
     mutationFn: async (values: FormValues) => {
       if (!canManageCredentials) return;
 
-      const kvPairs = values.kvPairs || [];
-      const valuesObj = kvPairs.reduce(
-        (acc, pair) => {
-          if (pair.key && pair.value) {
-            acc[pair.key] = pair.value;
-          }
-          return acc;
-        },
-        {} as Record<string, string>,
-      );
-
-      await credsApi.client.update.mutate({
-        description: values.description,
-        id: cred.id,
-        name: values.name,
-        values: valuesObj,
-      });
+      await credsApi.client.update.mutate(buildKVUpdateInput(cred.id, values, writeOnly));
     },
     onSuccess: () => {
       onSuccess();
@@ -130,86 +115,38 @@ const EditKVForm: FC<EditKVFormProps> = ({ cred, credsApi, onCancel, onSuccess }
   }
 
   return (
-    <Form<FormValues> form={form} layout="vertical" onFinish={handleSubmit}>
-      <Form.Item
-        label={t('creds.form.name')}
-        name="name"
-        rules={[{ required: true, message: t('creds.form.nameRequired') }]}
-      >
+    <Form form={form} layout="vertical">
+      <Form.Field label={t('creds.form.name')} name="name" required={t('creds.form.nameRequired')}>
         <Input disabled={!canManageCredentials} />
-      </Form.Item>
+      </Form.Field>
 
-      <Form.Item label={t('creds.form.values')}>
-        <Form.List name="kvPairs">
-          {(fields, { add, remove }) => (
-            <Flexbox gap={8}>
-              {fields.map(({ key, name, ...restField }) => (
-                <div className={styles.kvPair} key={key}>
-                  <Form.Item
-                    {...restField}
-                    name={[name, 'key']}
-                    style={{ flex: 1, marginBottom: 0 }}
-                  >
-                    <Input
-                      disabled={!canManageCredentials}
-                      placeholder={cred.type === 'kv-env' ? 'ENV_VAR_NAME' : 'Header-Name'}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    {...restField}
-                    name={[name, 'value']}
-                    style={{ flex: 2, marginBottom: 0 }}
-                  >
-                    <Input.Password
-                      autoComplete="new-password"
-                      disabled={!canManageCredentials}
-                      placeholder={t('creds.form.valuePlaceholder')}
-                    />
-                  </Form.Item>
-                  {fields.length > 1 && (
-                    <Button
-                      disabled={!canManageCredentials}
-                      icon={Minus}
-                      size="small"
-                      type="text"
-                      onClick={() => remove(name)}
-                    />
-                  )}
-                </div>
-              ))}
-              <Button
-                block
-                disabled={!canManageCredentials}
-                icon={Plus}
-                type="dashed"
-                onClick={() => add({ key: '', value: '' })}
-              >
-                {t('creds.form.addPair')}
-              </Button>
-            </Flexbox>
-          )}
-        </Form.List>
-      </Form.Item>
+      <KVPairsField
+        disabled={!canManageCredentials}
+        hint={writeOnly ? t('creds.writeOnly.editHint') : undefined}
+        type={cred.type as 'kv-env' | 'kv-header'}
+      />
 
-      <Form.Item label={t('creds.form.description')} name="description">
-        <Input.TextArea
+      <Form.Field label={t('creds.form.description')} name="description">
+        <TextArea
           disabled={!canManageCredentials}
           placeholder={t('creds.form.descriptionPlaceholder')}
           rows={2}
         />
-      </Form.Item>
+      </Form.Field>
 
-      <div className={styles.footer}>
-        <Button onClick={onCancel}>{t('creds.form.cancel')}</Button>
+      <CredFormFooter>
+        <Button variant="secondary" onClick={onCancel}>
+          {t('creds.form.cancel')}
+        </Button>
         <Button
           disabled={!canManageCredentials}
           htmlType="submit"
           loading={updateMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.save')}
         </Button>
-      </div>
+      </CredFormFooter>
     </Form>
   );
 };

@@ -1,17 +1,14 @@
 'use client';
 
-import { Block } from '@lobehub/ui';
-import { ActionIcon, Spin } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { ActionIcon, Block, createStaticStyles, cssVar, cx, Spin } from '@lobehub/ui';
 import { Plus, X } from 'lucide-react';
 import type { ChangeEvent, CSSProperties } from 'react';
 import { memo, useCallback, useRef, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import Image from '@/libs/next/Image';
 import { useFileStore } from '@/store/file';
-
-export const UPLOAD_CARD_SIZE = 64;
-const ADD_CIRCLE_SIZE = 28;
+import { densityVars } from '@/styles/densityVars';
 
 export type UploadData = string | { dimensions?: { height: number; width: number }; url: string };
 
@@ -23,8 +20,8 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
     align-items: center;
     justify-content: center;
 
-    width: ${ADD_CIRCLE_SIZE}px;
-    height: ${ADD_CIRCLE_SIZE}px;
+    width: ${densityVars.iconBox};
+    height: ${densityVars.iconBox};
     border-radius: 50%;
 
     color: ${cssVar.colorTextSecondary};
@@ -59,8 +56,8 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
 
     flex-shrink: 0;
 
-    width: ${UPLOAD_CARD_SIZE}px;
-    height: ${UPLOAD_CARD_SIZE}px;
+    width: ${densityVars.thumbnailSize};
+    height: ${densityVars.thumbnailSize};
     padding: 2px;
     border-radius: 6px;
 
@@ -87,6 +84,24 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
     height: 100%;
     border-radius: 3px;
   `,
+  badge: css`
+    pointer-events: none;
+
+    position: absolute;
+    z-index: 4;
+    inset-block-end: 4px;
+    inset-inline-start: 4px;
+
+    padding-block: 1px;
+    padding-inline: 4px;
+    border-radius: 4px;
+
+    font-size: 10px;
+    line-height: 14px;
+    color: ${cssVar.colorWhite};
+
+    background: ${cssVar.colorBgMask};
+  `,
   label: css`
     padding-inline: 4px;
 
@@ -100,8 +115,8 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
 
     flex-shrink: 0;
 
-    width: ${UPLOAD_CARD_SIZE}px;
-    height: ${UPLOAD_CARD_SIZE}px;
+    width: ${densityVars.thumbnailSize};
+    height: ${densityVars.thumbnailSize};
     border-radius: 6px;
 
     color: ${cssVar.colorTextQuaternary};
@@ -128,6 +143,8 @@ export const uploadCardStyles = createStaticStyles(({ css }) => ({
 }));
 
 interface UploadCardProps {
+  /** Short tag drawn on the filled preview, e.g. "Image 1" for prompt references. */
+  badge?: string;
   className?: string;
   closeClassName?: string;
   imageUrl?: string | null;
@@ -151,6 +168,7 @@ interface UploadCardProps {
 
 const UploadCard = memo<UploadCardProps>(
   ({
+    badge,
     imageUrl,
     label,
     loading = false,
@@ -244,7 +262,7 @@ const UploadCard = memo<UploadCardProps>(
             style={style}
             onClick={handleFileSelect}
           >
-            <Plus size={14} />
+            <Plus size={ICON_SIZE.sm} />
           </div>
         </>
       );
@@ -269,6 +287,7 @@ const UploadCard = memo<UploadCardProps>(
                 src={uploadPreview || imageUrl!}
                 style={{ objectFit: 'cover' }}
               />
+              {badge && !uploading && <span className={uploadCardStyles.badge}>{badge}</span>}
               {uploading && (
                 <div className={uploadCardStyles.uploadOverlay}>
                   <Spin size="small" />
@@ -306,7 +325,7 @@ const UploadCard = memo<UploadCardProps>(
           variant={'filled'}
           onClick={handleFileSelect}
         >
-          <Plus size={20} />
+          <Plus size={ICON_SIZE.xl} />
           {label && <span className={uploadCardStyles.label}>{label}</span>}
         </Block>
       </>

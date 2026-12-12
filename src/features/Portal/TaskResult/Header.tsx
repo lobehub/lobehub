@@ -1,4 +1,4 @@
-import { Button } from '@lobehub/ui/base-ui';
+import { Button } from '@lobehub/ui';
 import { ListTodo } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +22,7 @@ const Header = memo<{ onClose?: () => void }>(({ onClose }) => {
           disabled={!taskId}
           icon={ListTodo}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => taskId && openTaskDetail(taskId)}
         >
           {t('goalDetail.viewOriginalTask')}

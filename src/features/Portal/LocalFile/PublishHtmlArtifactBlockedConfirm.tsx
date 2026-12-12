@@ -1,15 +1,15 @@
 import { workspaceHtmlArtifactIdentifierForFile } from '@lobechat/html-artifact';
-import { Flexbox } from '@lobehub/ui';
 import {
   Accordion,
   Button,
   Checkbox,
   createModal,
+  cssVar,
+  Flexbox,
   ScrollArea,
   Text,
   useModalContext,
-} from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
@@ -139,7 +139,7 @@ const BlockedConfirmContent = (input: OpenWorkspaceHtmlPublishBlockedConfirmInpu
         style={{ paddingBlock: 12, paddingInline: 16 }}
       >
         <Button onClick={cancel}>{t('cancel', { ns: 'common' })}</Button>
-        <Button loading={busy} type={'primary'} onClick={() => void handleContinue()}>
+        <Button loading={busy} variant={'primary'} onClick={() => void handleContinue()}>
           {busy && !force
             ? t('workingPanel.localFile.publish.outsideWorkspace.copying', { ns: 'chat' })
             : t(

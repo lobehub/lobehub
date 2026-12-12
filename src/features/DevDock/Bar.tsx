@@ -1,9 +1,10 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { createStaticStyles, cssVar, cx, Flexbox } from '@lobehub/ui';
 import { ChevronDown, Wrench } from 'lucide-react';
 import { Fragment, memo } from 'react';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 import { BAR_HEIGHT, BAR_OVERLAP, DOCK_Z_INDEX } from './const';
 import OverflowMenu from './OverflowMenu';
@@ -131,7 +132,7 @@ const PanelTab = memo<{ item: DevDockPanelItem }>(({ item }) => {
       type={'button'}
       onClick={() => togglePanel(item.id)}
     >
-      <Icon size={12} />
+      <Icon size={'1em'} />
       <span>{item.label}</span>
       {Badge && <Badge />}
     </button>
@@ -174,7 +175,7 @@ const Bar = memo(() => {
         type={'button'}
         onClick={() => setExpanded(true)}
       >
-        <Wrench size={10} />
+        <Wrench size="1em" />
         <span>dev</span>
       </button>
     );
@@ -189,7 +190,7 @@ const Bar = memo(() => {
         type={'button'}
         onClick={() => setExpanded(false)}
       >
-        <ChevronDown size={12} />
+        <ChevronDown size={ICON_SIZE.xs} />
       </button>
       <Flexbox horizontal align={'center'} gap={2}>
         {tabs.map((item) => (

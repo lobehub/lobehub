@@ -1,9 +1,14 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { Table } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import {
+  Button,
+  createStaticStyles,
+  Flexbox,
+  ModalFooter,
+  Table,
+  type TableColumn,
+  Text,
+} from '@lobehub/ui';
 import { Info } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -103,7 +108,7 @@ const ImportPreviewModal = ({
   const totalRecords = getTotalRecords(tables);
 
   // Table column definitions
-  const columns = [
+  const columns: TableColumn<{ count: number; name: string }>[] = [
     {
       dataIndex: 'name',
       key: 'name',
@@ -127,20 +132,21 @@ const ImportPreviewModal = ({
       open={open}
       title={t('importPreview.title')}
       width={700}
-      footer={[
-        <Button
-          key="cancel"
-          onClick={() => {
-            onOpenChange(false);
-            onCancel();
-          }}
-        >
-          {t('cancel')}
-        </Button>,
-        <Button key="confirm" type="primary" onClick={handleConfirm}>
-          {t('importPreview.confirmImport')}
-        </Button>,
-      ]}
+      footer={
+        <ModalFooter>
+          <Button
+            onClick={() => {
+              onOpenChange(false);
+              onCancel();
+            }}
+          >
+            {t('cancel')}
+          </Button>
+          <Button variant="primary" onClick={handleConfirm}>
+            {t('importPreview.confirmImport')}
+          </Button>
+        </ModalFooter>
+      }
       onCancel={() => onOpenChange(false)}
     >
       <div className={styles.modalContent}>
@@ -148,7 +154,7 @@ const ImportPreviewModal = ({
           <Flexbox gap={4}>
             <Flexbox horizontal align="center" justify="space-between" width="100%">
               <Flexbox horizontal align="center" gap={8}>
-                <Info className={styles.infoIcon} size={16} />
+                <Info className={styles.infoIcon} size="1em" />
                 <Text strong>{t('importPreview.totalRecords', { count: totalRecords })}</Text>
               </Flexbox>
               <Flexbox horizontal>

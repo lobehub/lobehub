@@ -1,9 +1,9 @@
 import { type ChatToolPayload, type RuntimeStepContext } from '@lobechat/types';
 
+import { messageService } from '@/services/message';
 import { type ChatStore } from '@/store/chat/store';
+import { getElectronStoreState } from '@/store/electron';
 import { type StoreSetter } from '@/store/types';
-
-import { displayMessageSelectors } from '../../message/selectors';
 
 /**
  * Public API for plugin operations
@@ -23,29 +23,26 @@ export class PluginPublicApiActionImpl {
     this.#get = get;
   }
 
-  reInvokeToolMessage = async (id: string): Promise<void> => {
-    const message = displayMessageSelectors.getDisplayMessageById(id)(this.#get());
-    if (!message || message.role !== 'tool' || !message.plugin) return;
-
-    // Get operationId from messageOperationMap
-    const operationId = this.#get().messageOperationMap[id];
-    const context = operationId ? { operationId } : undefined;
-
-    // if there is error content, then clear the error
-    if (!!message.pluginError) {
-      this.#get().optimisticUpdateMessagePluginError(id, null, context);
-    }
-
-    const payload: ChatToolPayload = { ...message.plugin, id: message.tool_call_id! };
-
-    await this.#get().internal_invokeDifferentTypePlugin(id, payload);
-  };
-
   internal_invokeDifferentTypePlugin = async (
     id: string,
     payload: ChatToolPayload,
     stepContext?: RuntimeStepContext,
+    authorization?: { expectedDeviceId?: string; assistantMessageId?: string },
   ): Promise<any> => {
+    const store = this.#get();
+    const message = Object.values(store.dbMessagesMap)
+      .flat()
+      .find((item) => item.id === id);
+    if (message?.agentId)
+      await messageService.assertToolDispatch({
+        agentId: message.agentId,
+        topicId: message.topicId ?? undefined,
+        identifier: payload.identifier,
+        apiName: payload.apiName,
+        assistantMessageId: authorization?.assistantMessageId ?? message.parentId ?? undefined,
+        expectedDeviceId:
+          authorization?.expectedDeviceId ?? getElectronStoreState().gatewayDeviceInfo?.deviceId,
+      });
     switch (payload.type) {
       // @ts-ignore
       case 'mcp': {

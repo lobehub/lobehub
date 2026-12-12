@@ -92,7 +92,7 @@ export const tasks = pgTable(
 
     // Context & config (each task independent, no inheritance from parent)
     context: jsonb('context').default({}),
-    config: jsonb('config').default({}), // CheckpointConfig, ReviewConfig, etc.
+    config: jsonb('config').default({}), // CheckpointConfig, ReviewConfig, TaskExecutionConfig, etc.
     error: text('error'),
 
     // Visibility (mirrors agent.visibility semantics). Workspace-mode rows can be
@@ -106,6 +106,9 @@ export const tasks = pgTable(
     // Timestamps
     startedAt: timestamptz('started_at'),
     completedAt: timestamptz('completed_at'),
+    // Set when the user archives the task ("truly done"); orthogonal to
+    // `status`, null = not archived.
+    archivedAt: timestamptz('archived_at'),
     /** Recycle bin — see `schemas/trash.ts`. */
     ...softDeleteColumns(),
     ...timestamps,
@@ -125,6 +128,8 @@ export const tasks = pgTable(
     index('tasks_assignee_user_id_idx').on(t.assigneeUserId),
     index('tasks_assignee_agent_id_idx').on(t.assigneeAgentId),
     index('tasks_parent_task_id_idx').on(t.parentTaskId),
+    // Lookup for the ON DELETE action when a topic is hard-deleted (recycle-bin purge).
+    index('tasks_current_topic_id_idx').on(t.currentTopicId).where(isNotNull(t.currentTopicId)),
     index('tasks_status_idx').on(t.status),
     index('tasks_priority_idx').on(t.priority),
     index('tasks_automation_mode_idx').on(t.automationMode),
@@ -445,6 +450,8 @@ export const taskActivities = pgTable(
   },
   (t) => [
     index('task_activities_task_id_idx').on(t.taskId),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('task_activities_actor_agent_id_idx').on(t.actorAgentId).where(isNotNull(t.actorAgentId)),
     index('task_activities_user_id_idx').on(t.userId),
     index('task_activities_workspace_id_idx').on(t.workspaceId),
     index('task_activities_workspace_visibility_idx').on(t.workspaceId, t.visibility, t.userId),

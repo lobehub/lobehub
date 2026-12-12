@@ -1,8 +1,5 @@
-import { CheckCircleFilled } from '@ant-design/icons';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Progress, Spin, Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
-import { CircleAlertIcon } from 'lucide-react';
+import { cssVar, Flexbox, Icon, Progress, Spin, Text } from '@lobehub/ui';
+import { CircleAlertIcon, CircleCheckIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -56,8 +53,8 @@ const UploadStatus = memo<UploadStateProps>(({ error, status, size, uploadState 
 
     case 'success': {
       return (
-        <Flexbox horizontal align={'center'} gap={4}>
-          <CheckCircleFilled style={{ color: cssVar.colorSuccess, fontSize: 12 }} />
+        <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} />
           <Text style={{ fontSize: 12 }} type={'secondary'}>
             {formatSize(size)}
           </Text>
@@ -67,8 +64,8 @@ const UploadStatus = memo<UploadStateProps>(({ error, status, size, uploadState 
 
     case 'error': {
       return (
-        <Flexbox horizontal align={'center'} gap={4} style={{ minWidth: 0 }}>
-          <Icon icon={CircleAlertIcon} size={12} style={{ color: cssVar.colorError }} />
+        <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12, minWidth: 0 }}>
+          <Icon icon={CircleAlertIcon} style={{ color: cssVar.colorError }} />
           <Text
             ellipsis={{ tooltip: error }}
             style={{ color: cssVar.colorError, fontSize: 12, maxWidth: 110 }}

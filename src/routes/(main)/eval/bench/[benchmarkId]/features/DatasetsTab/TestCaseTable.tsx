@@ -1,11 +1,21 @@
-import { DropdownMenu, Flexbox, Input } from '@lobehub/ui';
-import { ActionIcon, Button, Pagination, Text } from '@lobehub/ui/base-ui';
-import { Table } from 'antd';
-import { type ColumnsType } from 'antd/es/table';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  ActionIcon,
+  Button,
+  createStaticStyles,
+  cssVar,
+  DropdownMenu,
+  Flexbox,
+  Input,
+  Pagination,
+  Table,
+  type TableColumn,
+  Text,
+} from '@lobehub/ui';
 import { Ellipsis, ExternalLink, FileUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { densityVars } from '@/styles/densityVars';
 
 import SegmentBar from '../../../../features/SegmentBar';
 
@@ -64,8 +74,8 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: center;
     justify-content: space-between;
 
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   // Summary strip — leads the table with the case total as a mono figure plus a
@@ -77,11 +87,11 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   summaryRow: css`
     display: flex;
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
     align-items: center;
 
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   summaryValue: css`
@@ -92,30 +102,14 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorText};
   `,
   table: css`
-    .ant-table {
-      font-size: ${cssVar.fontSize};
+    .row-selected > td,
+    .row-selected:hover > td {
+      background: ${cssVar.colorPrimaryBg};
     }
-
-    .ant-table-thead > tr > th {
-      font-size: ${cssVar.fontSizeSM};
-      font-weight: 500;
-      color: ${cssVar.colorTextTertiary};
-      background: ${cssVar.colorFillQuaternary};
-    }
-
-    .ant-table-tbody > tr {
-      &.row-clickable {
-        cursor: pointer;
-      }
-
-      &:hover {
-        background: ${cssVar.colorFillQuaternary};
-      }
-
-      &.row-selected {
-        background: ${cssVar.colorPrimaryBg};
-      }
-    }
+  `,
+  tableHeader: css`
+    font-size: ${cssVar.fontSizeSM};
+    color: ${cssVar.colorTextTertiary};
   `,
 }));
 
@@ -182,8 +176,8 @@ const TestCaseTable = memo<TestCaseTableProps>(
       };
     }, [testCases]);
 
-    const columns: ColumnsType<any> = useMemo(() => {
-      const base: ColumnsType<any> = [
+    const columns: TableColumn<any>[] = useMemo(() => {
+      const base: TableColumn<any>[] = [
         {
           dataIndex: 'id',
           key: 'index',
@@ -202,9 +196,8 @@ const TestCaseTable = memo<TestCaseTableProps>(
           width: 48,
         },
         {
-          dataIndex: ['content', 'input'],
           key: 'input',
-          render: (text: string) => (
+          render: (_: any, record: any) => (
             <p
               style={{
                 color: cssVar.colorText,
@@ -213,17 +206,18 @@ const TestCaseTable = memo<TestCaseTableProps>(
                 wordBreak: 'break-word',
               }}
             >
-              {text}
+              {record.content?.input}
             </p>
           ),
           title: t('table.columns.input'),
         },
         {
-          dataIndex: ['content', 'expected'],
           ellipsis: true,
           key: 'expected',
-          render: (text: string) => (
-            <span style={{ color: cssVar.colorTextSecondary }}>{text || '-'}</span>
+          render: (_: any, record: any) => (
+            <span style={{ color: cssVar.colorTextSecondary }}>
+              {record.content?.expected || '-'}
+            </span>
           ),
           title: t('table.columns.expected'),
           width: 200,
@@ -251,10 +245,11 @@ const TestCaseTable = memo<TestCaseTableProps>(
           width: 120,
         },
         {
-          dataIndex: ['content', 'category'],
           key: 'category',
-          render: (text: string) => (
-            <span style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}>{text || '-'}</span>
+          render: (_: any, record: any) => (
+            <span style={{ color: cssVar.colorTextTertiary, fontSize: 12 }}>
+              {record.content?.category || '-'}
+            </span>
           ),
           title: t('table.columns.category'),
           width: 120,
@@ -272,7 +267,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                   ...(onOpen
                     ? [
                         {
-                          icon: <ExternalLink size={14} />,
+                          icon: <ExternalLink size="1em" />,
                           key: 'open',
                           label: t('testCaseDetail.open'),
                           onClick: () => onOpen(record),
@@ -281,7 +276,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                       ]
                     : []),
                   {
-                    icon: <Pencil size={14} />,
+                    icon: <Pencil size="1em" />,
                     key: 'edit',
                     label: t('common.edit'),
                     onClick: () => onEdit?.(record),
@@ -289,7 +284,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                   { type: 'divider' as const },
                   {
                     danger: true,
-                    icon: <Trash2 size={14} />,
+                    icon: <Trash2 size="1em" />,
                     key: 'delete',
                     label: t('common.delete'),
                     onClick: () => onDelete?.(record),
@@ -344,31 +339,16 @@ const TestCaseTable = memo<TestCaseTableProps>(
         </div>
         <div className={styles.filtersRow}>
           <Flexbox horizontal align="center" gap={8}>
-            <div style={{ position: 'relative' }}>
-              <Search
-                size={14}
-                style={{
-                  color: cssVar.colorTextTertiary,
-                  left: 12,
-                  position: 'absolute',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                }}
-              />
-              <Input
-                placeholder={t('testCase.search.placeholder')}
-                size="small"
-                value={search}
-                style={{
-                  fontSize: 12,
-                  paddingLeft: 32,
-                  width: 192,
-                }}
-                onChange={(e) => {
-                  onSearchChange(e.target.value);
-                }}
-              />
-            </div>
+            <Input
+              placeholder={t('testCase.search.placeholder')}
+              prefix={<Search size="1em" />}
+              size="small"
+              style={{ fontSize: 12, width: 192 }}
+              value={search}
+              onChange={(e) => {
+                onSearchChange(e.target.value);
+              }}
+            />
             <div className={styles.filterContainer}>
               {(['all', 'easy', 'medium', 'hard'] as const).map((f) => (
                 <button
@@ -389,7 +369,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
               <Button icon={FileUp} size="small" onClick={onImport}>
                 {t('testCase.actions.import')}
               </Button>
-              <Button icon={Plus} size="small" type="primary" onClick={onAddCase}>
+              <Button icon={Plus} size="small" variant="primary" onClick={onAddCase}>
                 {t('testCase.actions.add')}
               </Button>
             </Flexbox>
@@ -397,17 +377,13 @@ const TestCaseTable = memo<TestCaseTableProps>(
         </div>
         <div className={styles.table}>
           <Table
+            classNames={{ header: { cell: styles.tableHeader } }}
             columns={columns}
             dataSource={testCases}
             pagination={false}
+            rowClassName={(record) => (record.id === selectedId ? 'row-selected' : '')}
             rowKey="id"
             size="small"
-            rowClassName={(record) => {
-              const classes: string[] = [];
-              if (!readOnly) classes.push('row-clickable');
-              if (record.id === selectedId) classes.push('row-selected');
-              return classes.join(' ');
-            }}
             onRow={
               readOnly
                 ? undefined

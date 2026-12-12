@@ -1,23 +1,35 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { ActionIcon, Avatar, SkeletonAvatar, SkeletonText, Tag, Text } from '@lobehub/ui/base-ui';
-import { Popconfirm } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  ActionIcon,
+  confirmModal,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  SkeletonAvatar,
+  SkeletonText,
+  Tag,
+  Text,
+} from '@lobehub/ui';
 import { XIcon } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
+import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
 import AsyncError from '@/components/AsyncError';
+import UserAvatar from '@/components/UserAvatar';
 import type { PermissionResourceType, ResourceCollaborator } from '@/services/resourcePermission';
+import { densityVars } from '@/styles/densityVars';
+import { getWorkspaceMemberName } from '@/utils/workspaceMemberName';
 
 import { useAccessLevelOptions } from '../useAccessLevelOptions';
 import { useResourceCollaborators } from '../useResourceCollaborators';
 
 const styles = createStaticStyles(({ css }) => ({
   empty: css`
-    padding-block: 12px;
-    font-size: 14px;
+    padding-block: ${densityVars.contentGap};
+    font-size: ${densityVars.fontSize};
     color: ${cssVar.colorTextDescription};
   `,
   row: css`
@@ -25,11 +37,9 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-const displayName = (collaborator: ResourceCollaborator) =>
-  collaborator.user?.fullName ||
-  collaborator.user?.username ||
-  collaborator.user?.email ||
-  collaborator.userId;
+/** Collaborator rows carry no nickname; it comes from the workspace's member list. */
+const displayName = (collaborator: ResourceCollaborator, nickname?: string | null) =>
+  getWorkspaceMemberName({ ...collaborator, config: { nickname } });
 
 interface CollaboratorListProps {
   resourceId: string;
@@ -47,6 +57,13 @@ const CollaboratorList = memo<CollaboratorListProps>(({ resourceId, resourceType
     useResourceCollaborators(resourceType, resourceId);
 
   const levelOptions = useAccessLevelOptions({ isPrivate: false, resourceType });
+  // The roster supplies nicknames; this list may be the only member consumer on the page.
+  useFetchWorkspaceMembers();
+  const workspaceMembers = useWorkspaceMembers();
+  const nicknames = useMemo(
+    () => new Map(workspaceMembers.map((member) => [member.userId, member.config?.nickname])),
+    [workspaceMembers],
+  );
 
   if (error) return <AsyncError error={error} variant={'inline'} onRetry={() => mutate()} />;
 
@@ -68,7 +85,7 @@ const CollaboratorList = memo<CollaboratorListProps>(({ resourceId, resourceType
   return (
     <Flexbox>
       {collaborators.map((collaborator) => {
-        const name = displayName(collaborator);
+        const name = displayName(collaborator, nicknames.get(collaborator.userId));
         const email = collaborator.user?.email;
         const levelLabel = levelOptions.find(
           (option) => option.value === collaborator.accessLevel,
@@ -82,7 +99,7 @@ const CollaboratorList = memo<CollaboratorListProps>(({ resourceId, resourceType
             gap={12}
             key={collaborator.userId}
           >
-            <Avatar avatar={collaborator.user?.avatar || undefined} size={32} title={name} />
+            <UserAvatar avatar={collaborator.user?.avatar} name={name} size={32} />
             <Flexbox flex={1} style={{ minWidth: 0 }}>
               <Text ellipsis weight={500}>
                 {name}
@@ -94,22 +111,22 @@ const CollaboratorList = memo<CollaboratorListProps>(({ resourceId, resourceType
               ) : null}
             </Flexbox>
             {levelLabel ? <Tag>{levelLabel}</Tag> : null}
-            <Popconfirm
-              arrow={false}
-              cancelText={t('cancel', { ns: 'common' })}
-              okButtonProps={{ danger: true }}
-              okText={t('permission.collaborators.remove')}
-              placement={'topRight'}
-              title={t('permission.collaborators.removeConfirmTitle', { name })}
-              onConfirm={() => void removeCollaborator(collaborator.userId)}
-            >
-              <ActionIcon
-                disabled={mutating}
-                icon={XIcon}
-                size={'small'}
-                title={t('permission.collaborators.remove')}
-              />
-            </Popconfirm>
+            <ActionIcon
+              disabled={mutating}
+              icon={XIcon}
+              size={'small'}
+              title={t('permission.collaborators.remove')}
+              onClick={() =>
+                confirmModal({
+                  cancelText: t('cancel', { ns: 'common' }),
+                  okButtonProps: { danger: true },
+                  okText: t('permission.collaborators.remove'),
+                  onOk: () => void removeCollaborator(collaborator.userId),
+                  content: t('permission.collaborators.removeConfirmDesc', { name }),
+                  title: t('permission.collaborators.removeConfirmTitle', { name }),
+                })
+              }
+            />
           </Flexbox>
         );
       })}

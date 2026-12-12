@@ -1,12 +1,23 @@
 'use client';
 
-import { Flexbox, Input, TextArea } from '@lobehub/ui';
-import { Accordion, Select, Text, toast, useModalContext } from '@lobehub/ui/base-ui';
-import { Form } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
-import { type FC, useEffect } from 'react';
+import {
+  Accordion,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Input,
+  Select,
+  Text,
+  TextArea,
+  toast,
+  useModalContext,
+} from '@lobehub/ui';
+import { Form, useForm, useWatch } from '@lobehub/ui/form';
+import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { agentEvalService } from '@/services/agentEval';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -34,24 +45,11 @@ const TestCaseEditContent: FC<TestCaseEditContentProps> = ({
   const { t } = useTranslation('eval');
   const { close } = useModalContext();
 
-  const [form] = Form.useForm();
-  const evalModeValue = Form.useWatch('evalMode', form);
-
-  useEffect(() => {
-    if (testCase) {
-      form.setFieldsValue({
-        category: testCase.content?.category,
-        difficulty: testCase.metadata?.difficulty,
-        evalConfig: testCase.evalConfig,
-        evalMode: testCase.evalMode || undefined,
-        expected: testCase.content?.expected,
-        input: testCase.content?.input,
-        tags: testCase.metadata?.tags?.join(', '),
-      });
-    }
-  }, [testCase, form]);
+  /** Save failure shown below the form; the modal stays open with the user's input. */
+  const [error, setError] = useState<InlineErrorState | undefined>();
 
   const handleFinish = async (values: any) => {
+    setError(undefined);
     onLoadingChange?.(true);
     try {
       const tags = values.tags
@@ -67,7 +65,11 @@ const TestCaseEditContent: FC<TestCaseEditContentProps> = ({
           expected: values.expected,
           input: values.input,
         },
-        evalConfig: values.evalConfig?.judgePrompt ? values.evalConfig : null,
+        evalConfig:
+          (values.evalMode === 'llm-rubric' || values.evalMode === 'rule-checklist') &&
+          values.evalConfig?.judgePrompt
+            ? values.evalConfig
+            : null,
         evalMode: values.evalMode || null,
         id: testCase.id,
         metadata: {
@@ -79,36 +81,52 @@ const TestCaseEditContent: FC<TestCaseEditContentProps> = ({
       await onSuccess?.(testCase.datasetId);
       toast.success(t('testCase.edit.success'));
       close();
-    } catch {
-      toast.error(t('testCase.edit.error'));
+    } catch (cause) {
+      console.error('Failed to update eval test case:', cause);
+      setError(toInlineError(t('testCase.edit.failedRetry'), cause));
     } finally {
       onLoadingChange?.(false);
     }
   };
 
+  const form = useForm({
+    initialValues: {
+      category: testCase.content?.category,
+      difficulty: testCase.metadata?.difficulty,
+      evalConfig: { judgePrompt: testCase.evalConfig?.judgePrompt },
+      evalMode: testCase.evalMode || undefined,
+      expected: testCase.content?.expected,
+      input: testCase.content?.input,
+      tags: testCase.metadata?.tags?.join(', '),
+    },
+    onSubmit: handleFinish,
+    onValuesChange: () => setError(undefined),
+  });
+  const evalModeValue = useWatch(form, 'evalMode');
+
   return (
-    <Form form={form} layout="vertical" name={formId} onFinish={handleFinish}>
+    <Form form={form} id={formId} layout="vertical">
       <div className={styles.sectionLabel}>{t('caseDetail.section.testCase')}</div>
-      <Form.Item label={t('testCase.create.input.label')} name="input" rules={[{ required: true }]}>
+      <Form.Field required label={t('testCase.create.input.label')} name="input">
         <TextArea
           autoSize={{ maxRows: 6, minRows: 3 }}
           placeholder={t('testCase.create.input.placeholder')}
         />
-      </Form.Item>
-      <Form.Item
+      </Form.Field>
+      <Form.Field
         label={t('testCase.create.expected.label')}
         name="expected"
-        rules={[{ message: t('testCase.create.expected.required'), required: true }]}
+        required={t('testCase.create.expected.required')}
       >
         <TextArea
           autoSize={{ maxRows: 6, minRows: 2 }}
           placeholder={t('testCase.create.expected.placeholder')}
         />
-      </Form.Item>
+      </Form.Field>
       <div className={styles.sectionLabel} style={{ marginBlockStart: 4 }}>
         {t('caseDetail.section.scoring')}
       </div>
-      <Form.Item label={t('evalMode.label')} name="evalMode">
+      <Form.Field label={t('evalMode.label')} name="evalMode">
         <Select
           allowClear
           placeholder={t('evalMode.placeholder')}
@@ -124,16 +142,17 @@ const TestCaseEditContent: FC<TestCaseEditContentProps> = ({
             { label: t('evalMode.equals'), value: 'equals' },
             { label: t('evalMode.contains'), value: 'contains' },
             { label: t('evalMode.llm-rubric'), value: 'llm-rubric' },
+            { label: t('evalMode.rule-checklist'), value: 'rule-checklist' },
           ]}
         />
-      </Form.Item>
-      {evalModeValue === 'llm-rubric' && (
-        <Form.Item label={t('evalMode.prompt.label')} name={['evalConfig', 'judgePrompt']}>
+      </Form.Field>
+      {(evalModeValue === 'llm-rubric' || evalModeValue === 'rule-checklist') && (
+        <Form.Field label={t('evalMode.prompt.label')} name="evalConfig.judgePrompt">
           <TextArea
             autoSize={{ maxRows: 8, minRows: 3 }}
             placeholder={t('evalMode.prompt.placeholder')}
           />
-        </Form.Item>
+        </Form.Field>
       )}
       <Accordion
         keepMounted
@@ -143,17 +162,17 @@ const TestCaseEditContent: FC<TestCaseEditContentProps> = ({
           {
             children: (
               <Flexbox gap={16} style={{ paddingBlockStart: 8 }}>
-                <Form.Item
+                <Form.Field
                   label={t('table.columns.category')}
                   name="category"
-                  style={{ marginBottom: 0 }}
+                  style={{ paddingBlock: 0 }}
                 >
                   <Input placeholder={t('dataset.import.categoryDesc')} />
-                </Form.Item>
-                <Form.Item
+                </Form.Field>
+                <Form.Field
                   label={t('testCase.create.difficulty.label')}
                   name="difficulty"
-                  style={{ marginBottom: 0 }}
+                  style={{ paddingBlock: 0 }}
                 >
                   <Select
                     allowClear
@@ -164,14 +183,14 @@ const TestCaseEditContent: FC<TestCaseEditContentProps> = ({
                       { label: t('difficulty.hard'), value: 'hard' },
                     ]}
                   />
-                </Form.Item>
-                <Form.Item
+                </Form.Field>
+                <Form.Field
                   label={t('testCase.create.tags.label')}
                   name="tags"
-                  style={{ marginBottom: 0 }}
+                  style={{ paddingBlock: 0 }}
                 >
                   <Input placeholder={t('testCase.create.tags.placeholder')} />
-                </Form.Item>
+                </Form.Field>
               </Flexbox>
             ),
             key: 'advanced',
@@ -179,6 +198,7 @@ const TestCaseEditContent: FC<TestCaseEditContentProps> = ({
           },
         ]}
       />
+      {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
     </Form>
   );
 };

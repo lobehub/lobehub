@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox, Image } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles, Flexbox, Image, Text } from '@lobehub/ui';
 import { CornerDownRightIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +19,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-inline: 6px 10px;
     border-radius: 999px;
 
+    font-size: 12px;
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillQuaternary};
@@ -58,8 +57,8 @@ const EditSourceLink = memo<EditSourceLinkProps>(({ source, sourceVersion }) => 
 
   if (!source) {
     return (
-      <Flexbox horizontal align={'center'} gap={6}>
-        <CornerDownRightIcon size={14} />
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+        <CornerDownRightIcon size="1em" />
         <Text fontSize={12} type={'secondary'}>
           {t('generation.version.sourceDeleted')}
         </Text>
@@ -88,7 +87,7 @@ const EditSourceLink = memo<EditSourceLinkProps>(({ source, sourceVersion }) => 
         revealVideoGeneration(source.generation.id);
       }}
     >
-      <CornerDownRightIcon size={14} style={{ flex: 'none' }} />
+      <CornerDownRightIcon size="1em" style={{ flex: 'none' }} />
       {cover && (
         <div className={styles.thumb}>
           <Image

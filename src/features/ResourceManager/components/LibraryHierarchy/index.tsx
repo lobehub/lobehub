@@ -1,14 +1,13 @@
 'use client';
 
-import { Center, Flexbox, Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Center, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { FolderPlusIcon } from 'lucide-react';
 import { memo, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { VList } from 'virtua';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useFolderPath } from '@/features/ResourceManager/hooks/useFolderPath';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useFileStore } from '@/store/file';
@@ -20,22 +19,23 @@ import { HierarchyNode } from './HierarchyNode';
 import SearchResults from './SearchResults';
 import { resolveHierarchySelectedKey } from './selection';
 import TreeSkeleton from './TreeSkeleton';
+import { useInitLibraryTree } from './useInitLibraryTree';
 import { buildVisibleNodes } from './visibleNodes';
 
 const LibraryHierarchy = memo(() => {
   const { t } = useTranslation('file');
-  const { currentFolderSlug } = useFolderPath();
-  const [libraryId, currentViewItemId, librarySearchQuery] = useResourceManagerStore((s) => [
-    s.libraryId,
+  const { currentFolderId } = useFolderPath();
+  const [currentViewItemId, librarySearchQuery] = useResourceManagerStore((s) => [
     s.currentViewItemId,
     s.librarySearchQuery,
   ]);
+  // Effect 1: Library switch → reset + load root (seeded from the persisted tree)
+  const libraryId = useInitLibraryTree();
 
   const children = useTreeStore((s) => s.children);
   const expanded = useTreeStore((s) => s.expanded);
   const status = useTreeStore((s) => s.status);
   const errors = useTreeStore((s) => s.errors);
-  const init = useTreeStore((s) => s.init);
   const expandAncestors = useTreeStore((s) => s.expandAncestors);
   const toggle = useTreeStore((s) => s.toggle);
   const loadChildren = useTreeStore((s) => s.loadChildren);
@@ -43,13 +43,7 @@ const LibraryHierarchy = memo(() => {
   // Reuse Explorer Breadcrumb's SWR cache so the sidebar doesn't double-fetch
   // document.getFolderBreadcrumb when navigating into a folder.
   const useFetchFolderBreadcrumb = useFileStore((s) => s.useFetchFolderBreadcrumb);
-  const { data: folderChain } = useFetchFolderBreadcrumb(currentFolderSlug);
-
-  // Effect 1: Library switch → reset + load root
-  useEffect(() => {
-    if (!libraryId) return;
-    init(libraryId);
-  }, [libraryId, init]);
+  const { data: folderChain } = useFetchFolderBreadcrumb(currentFolderId);
 
   // Effect 2: Folder navigation → expand ancestors once breadcrumb resolves
   useEffect(() => {
@@ -61,7 +55,7 @@ const LibraryHierarchy = memo(() => {
 
   const visibleNodes = useMemo(() => buildVisibleNodes(children, expanded), [children, expanded]);
 
-  const selectedKey = resolveHierarchySelectedKey({ currentFolderSlug, currentViewItemId });
+  const selectedKey = resolveHierarchySelectedKey({ currentFolderId, currentViewItemId });
 
   const hasData = visibleNodes.length > 0;
   // The root fetch is in flight with nothing cached yet.
@@ -74,7 +68,7 @@ const LibraryHierarchy = memo(() => {
 
   const emptyState = (
     <Center gap={16} padding={24} style={{ height: '100%', textAlign: 'center' }}>
-      <Icon color={cssVar.colorTextQuaternary} icon={FolderPlusIcon} size={36} />
+      <Icon color={cssVar.colorTextQuaternary} icon={FolderPlusIcon} size={ICON_DISPLAY_SIZE.sm} />
       <Flexbox align={'center'} gap={4}>
         <Text strong>{t('library.hierarchy.empty.title')}</Text>
         <Text style={{ fontSize: 12 }} type={'secondary'}>

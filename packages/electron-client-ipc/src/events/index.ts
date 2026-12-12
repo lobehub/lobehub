@@ -6,6 +6,7 @@ import type { NavigationBroadcastEvents } from './navigation';
 import type { ProtocolBroadcastEvents } from './protocol';
 import type { RemoteServerBroadcastEvents } from './remoteServer';
 import type { ScreenCaptureBroadcastEvents } from './screenCapture';
+import type { ShellCommandBroadcastEvents } from './shellCommand';
 import type { SystemBroadcastEvents } from './system';
 import type { TerminalBroadcastEvents } from './terminal';
 import type { TopicPopupBroadcastEvents } from './topicPopup';
@@ -26,6 +27,7 @@ export interface MainBroadcastEvents
     NavigationBroadcastEvents,
     RemoteServerBroadcastEvents,
     ScreenCaptureBroadcastEvents,
+    ShellCommandBroadcastEvents,
     SystemBroadcastEvents,
     TerminalBroadcastEvents,
     TopicPopupBroadcastEvents,
@@ -38,7 +40,15 @@ export type MainBroadcastParams<T extends MainBroadcastEventKey> = Parameters<
   MainBroadcastEvents[T]
 >[0];
 
-export type { GatewayConnectionStatus } from './gatewayConnection';
+export type {
+  GatewayConnectionError,
+  GatewayConnectionErrorCode,
+  GatewayConnectionState,
+  GatewayConnectionStatus,
+  GatewayConnectResult,
+  GatewayEndpointInfo,
+  GatewayEndpointSource,
+} from './gatewayConnection';
 export type {
   DetectAppsResult,
   DetectedApp,
@@ -52,4 +62,5 @@ export type {
   MarketAuthorizationParams,
 } from './remoteServer';
 export type { OverlayDispatchMessagePayload } from './screenCapture';
+export type { ShellCommandSettledPayload } from './shellCommand';
 export type { OpenSettingsWindowOptions } from './windows';

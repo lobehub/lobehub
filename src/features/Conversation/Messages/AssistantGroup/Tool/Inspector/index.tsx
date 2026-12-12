@@ -12,7 +12,9 @@ import { memo } from 'react';
 
 import SafeBoundary from '@/components/ErrorBoundary';
 
+import { isPendingMcpToolResult } from '../toolResultBody';
 import ExecutionTime from './ExecutionTime';
+import { isAnsweredAskUserQuestion } from './isAnsweredAskUserQuestion';
 import StatusIndicator from './StatusIndicator';
 import ToolTitle from './ToolTitle';
 
@@ -37,6 +39,8 @@ interface InspectorProps {
    * Whether the tool is currently executing (from operation state)
    */
   isToolCalling?: boolean;
+  /** Owning message; native tool ids such as Codex `item_1` repeat across messages. */
+  messageId: string;
   result?: { content: string | null; error?: any; state?: any };
   toolCallId: string;
   toolCallStartTime?: number;
@@ -52,10 +56,11 @@ const Inspectors = memo<InspectorProps>(
     isArgumentsStreaming,
     isExpanded,
     isToolCalling,
+    messageId,
     toolCallId,
     toolCallStartTime,
   }) => {
-    const isPending = intervention?.status === 'pending';
+    const isPending = intervention?.status === 'pending' || isPendingMcpToolResult(result);
     const isAborted = intervention?.status === 'aborted';
     const isRejected = intervention?.status === 'rejected';
 
@@ -114,8 +119,11 @@ const Inspectors = memo<InspectorProps>(
       (apiName === LocalSystemApiName.readFile || apiName === 'readLocalFile') &&
       ((typeof readPath === 'string' && getFilePathDisplayInfo(readPath).isImage) ||
         (Array.isArray(result?.state?.images) && result.state.images.length > 0));
+    // An answered question keeps its answer on the row: "what did I pick?" is
+    // the detail people come back for, and a bare tool name hides it.
+    const isAnsweredQuestion = isAnsweredAskUserQuestion(apiName, args, result);
     const CustomInspector =
-      isExpanded || isComputerUse || isImageRead
+      isExpanded || isComputerUse || isImageRead || isAnsweredQuestion
         ? getBuiltinInspector(identifier, apiName)
         : undefined;
 
@@ -150,12 +158,13 @@ const Inspectors = memo<InspectorProps>(
             isAborted={isAborted}
             isLoading={isTitleLoading}
             partialArgs={partialJson || undefined}
+            result={result}
           />
         )}
         <ExecutionTime
           isExecuting={showExecutionTimer}
           startTime={toolCallStartTime}
-          timerKey={toolCallId}
+          timerKey={`${messageId}:${toolCallId}`}
         />
       </Flexbox>
     );

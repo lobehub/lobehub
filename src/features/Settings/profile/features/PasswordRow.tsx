@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Button, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { CheckCircle2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -33,8 +31,8 @@ const PasswordRow = () => {
       }
     >
       {sent && (
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon color={cssVar.colorSuccess} icon={CheckCircle2Icon} size={14} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorSuccess} icon={CheckCircle2Icon} />
           <Text fontSize={12} type={'secondary'}>
             {t('profile.resetPasswordSent', { email: userProfile?.email })}
           </Text>

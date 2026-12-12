@@ -1,11 +1,10 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useChatStore } from '@/store/chat';
 import { type GoalMetricKind } from '@/store/chat/slices/portal/initialState';
@@ -123,7 +122,7 @@ const GoalHeaderMetrics = memo<{ goalId: string }>(({ goalId }) => {
         label={t('goalProcess.metrics.status')}
         value={
           <>
-            <GoalStatusGlyph size={16} status={goal.status} />
+            <GoalStatusGlyph size={ICON_SIZE.md} status={goal.status} />
             <Text fontSize={16} weight={600}>
               {t(goalStatusKey(goal.status))}
             </Text>

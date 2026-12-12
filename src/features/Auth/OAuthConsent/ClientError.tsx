@@ -1,9 +1,10 @@
 'use client';
 
-import { FluentEmoji } from '@lobehub/ui';
-import { Result, Text } from '@lobehub/ui/base-ui';
+import { FluentEmoji, Result, Text } from '@lobehub/ui';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 interface ClientProps {
   error: {
@@ -27,7 +28,7 @@ const ConsentClientError = memo<ClientProps>(({ error }) => {
 
   return (
     <Result
-      icon={<FluentEmoji emoji={'🥵'} size={96} type={'anim'} />}
+      icon={<FluentEmoji emoji={'🥵'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
       status={'error'}
       subTitle={
         <Text fontSize={16} type="secondary">

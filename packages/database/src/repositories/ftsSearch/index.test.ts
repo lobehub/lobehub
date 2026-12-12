@@ -4,7 +4,7 @@ import { drizzle as nodeDrizzle } from 'drizzle-orm/node-postgres';
 import { Pool as NodePool } from 'pg';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getTestDB } from '../../core/getTestDB';
+import { getTestDatabaseUrl, getTestDB } from '../../core/getTestDB';
 import * as schema from '../../schemas';
 import { chatGroups, documents, userMemories, workspaces } from '../../schemas';
 import type { NewAgent } from '../../schemas/agent';
@@ -32,7 +32,6 @@ let ftsSearchRepo: FtsSearchRepo;
 const serverDB: LobeChatDatabase = await getTestDB();
 
 beforeEach(async () => {
-  // Clean up
   await serverDB.delete(users);
 
   // Create test users
@@ -132,6 +131,7 @@ const REWRITTEN_RESULT_TYPES = [
 const SCAN_ALIASES = [
   'agent_hits',
   'chat_group_hits',
+  'file_content_hits',
   'file_hits',
   'folder_hits',
   'knowledge_base_hits',
@@ -1561,6 +1561,40 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
         expect(['user', 'assistant']).toContain(message.role);
       }
     });
+
+    it('hides messages whose parent topic is trashed and keeps topic-less messages', async () => {
+      await serverDB.insert(topics).values({
+        deletedAt: new Date('2026-09-10T00:00:00Z'),
+        id: 'fts-trashed-parent-topic',
+        isDeleted: true,
+        title: 'Trashed parent',
+        userId,
+      });
+      await serverDB.insert(messages).values([
+        {
+          content: 'parentfenceprobe hidden child',
+          id: 'fts-trashed-parent-message',
+          role: 'user',
+          topicId: 'fts-trashed-parent-topic',
+          userId,
+        },
+        {
+          content: 'parentfenceprobe visible standalone',
+          id: 'fts-topicless-message',
+          role: 'user',
+          userId,
+        },
+      ]);
+
+      const results = await ftsSearchRepo.search({
+        query: 'parentfenceprobe',
+        type: 'message',
+      });
+      const resultIds = results.map(({ id }) => id);
+
+      expect(resultIds).toContain('fts-topicless-message');
+      expect(resultIds).not.toContain('fts-trashed-parent-message');
+    });
   });
 
   // Agent-share visitor conversations are persisted under the CREATOR's
@@ -1948,7 +1982,7 @@ describe.skipIf(!isServerDB)('FtsSearchRepo', () => {
       workspaceId?: string;
     }): Promise<CapturedStatement[]> => {
       const captured: CapturedStatement[] = [];
-      loggingPool ??= new NodePool({ connectionString: process.env.DATABASE_TEST_URL });
+      loggingPool ??= new NodePool({ connectionString: await getTestDatabaseUrl() });
       const db = nodeDrizzle(loggingPool, {
         logger: {
           logQuery: (query: string, params: unknown[]) => captured.push({ params, sql: query }),

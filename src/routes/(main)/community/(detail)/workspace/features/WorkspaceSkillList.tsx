@@ -1,8 +1,7 @@
 'use client';
 
-import { Flexbox, Grid } from '@lobehub/ui';
-import { Pagination, Tag, Text } from '@lobehub/ui/base-ui';
-import { Input } from 'antd';
+import { Flexbox, Grid, Icon, Input, Pagination, Tag, Text } from '@lobehub/ui';
+import { SearchIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -67,9 +66,10 @@ const WorkspaceSkillList = memo<WorkspaceSkillListProps>(({ rows = 4, pageSize =
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={8}>
             {canEdit && skills.length > 0 && (
-              <Input.Search
+              <Input
                 allowClear
                 placeholder={t('user.searchPlaceholder')}
+                prefix={<Icon icon={SearchIcon} />}
                 style={{ width: 200 }}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -77,7 +77,7 @@ const WorkspaceSkillList = memo<WorkspaceSkillListProps>(({ rows = 4, pageSize =
             )}
             {/* Skill upload to community is temporarily disabled
             {canEdit && (
-              <Button icon={<Plus size={14} />} onClick={() => setSubmitModalOpen(true)}>
+              <Button icon={<Plus size="1em" />} onClick={() => setSubmitModalOpen(true)}>
                 {t('user.submitRepo')}
               </Button>
             )} */}

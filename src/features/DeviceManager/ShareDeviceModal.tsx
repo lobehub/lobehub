@@ -1,18 +1,19 @@
 'use client';
 
 import type { DeviceListItem, DeviceVisibility } from '@lobechat/types';
-import { Flexbox, Icon } from '@lobehub/ui';
 import {
   Button,
   confirmModal,
   createModal,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
   Select,
   Tag,
   Text,
-  toast,
   useModalContext,
-} from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { CircleCheck, Lock, Users } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
@@ -20,14 +21,18 @@ import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceOptionLabel } from '@/business/client/hooks/useWorkspaceOptionLabel';
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
+import InlineErrorText from '@/components/InlineErrorText';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { createWorkspaceLambdaClient } from '@/libs/trpc/client';
+import { densityVars } from '@/styles/densityVars';
 
 import { refreshDeviceList } from './const';
+import { type DeviceShareErrorView, getDeviceShareErrorView } from './deviceActionError';
 
 const styles = createStaticStyles(({ css }) => ({
   footer: css`
-    padding-block: 16px;
+    padding-block: ${densityVars.cardPadding};
     padding-inline: 24px;
   `,
   optionHint: css`
@@ -39,6 +44,7 @@ const styles = createStaticStyles(({ css }) => ({
     width: 100%;
     min-width: 0;
     padding-block: 2px;
+    font-size: 13px;
   `,
   /* The trigger wraps the selected label in an inline valueText span, so the
      row can't stretch and right-aligned hints collapse next to the label —
@@ -79,6 +85,8 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
   const [targetId, setTargetId] = useState<string>();
   const [visibility, setVisibility] = useState<DeviceVisibility>('private');
   const [sharing, setSharing] = useState(false);
+  /** Share failure, shown above the footer buttons: the modal stays open with the chosen workspace and scope. */
+  const [shareError, setShareError] = useState<DeviceShareErrorView>();
   const [step, setStep] = useState<'done' | 'select-target'>('select-target');
   const [completion, setCompletion] = useState<CompletionState>();
 
@@ -139,7 +147,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
       ).map((item) => ({
         label: (
           <Flexbox horizontal align={'center'} className={styles.optionRow} gap={8}>
-            <Icon icon={item.icon} size={14} />
+            <Icon icon={item.icon} />
             <Text style={{ fontSize: 13, fontWeight: 500 }}>{item.label}</Text>
             <span className={styles.optionHint}>{item.desc}</span>
           </Flexbox>
@@ -161,6 +169,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
     const target = workspaces.find((w) => w.id === effectiveTargetId);
     if (!target) return;
 
+    setShareError(undefined);
     setSharing(true);
     // Lock dismissal so the mutation can't be interrupted mid-flight.
     setCanDismissByClickOutside?.(false);
@@ -193,9 +202,8 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
       setCompletion({ name: target.name, slug: target.slug });
       setStep('done');
     } catch (error) {
-      // Server messages (e.g. PRECONDITION_FAILED when the device dropped
-      // offline mid-flow) are user-facing — surface them verbatim.
-      toast.error(`${target.name}: ${(error as Error).message}`);
+      console.error('[ShareDeviceModal] share failed:', error);
+      setShareError(getDeviceShareErrorView(error, target.name));
     } finally {
       setSharing(false);
       setCanDismissByClickOutside?.(true);
@@ -215,12 +223,12 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
     return (
       <Flexbox align={'center'} gap={20} justify={'center'} padding={48}>
         <Flexbox align={'center'} gap={12}>
-          <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={32} />
+          <Icon color={cssVar.colorSuccess} icon={CircleCheck} size={ICON_DISPLAY_SIZE.sm} />
           <Text weight={500}>{tSetting('devices.share.success', { name: completion.name })}</Text>
         </Flexbox>
         <Flexbox horizontal gap={8}>
           <Button onClick={close}>{tSetting('devices.share.done')}</Button>
-          <Button type={'primary'} onClick={goToTarget}>
+          <Button variant={'primary'} onClick={goToTarget}>
             {tSetting('devices.share.goToTarget', { name: completion.name })}
           </Button>
         </Flexbox>
@@ -254,7 +262,10 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
                 placeholder={tSetting('devices.share.selectPlaceholder')}
                 style={{ width: '100%' }}
                 value={effectiveTargetId}
-                onChange={(value) => setTargetId(value as string)}
+                onChange={(value) => {
+                  setTargetId(value as string);
+                  setShareError(undefined);
+                }}
               />
             </Flexbox>
 
@@ -274,6 +285,12 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
         )}
       </Flexbox>
 
+      {shareError && (
+        <Flexbox paddingBlock={'0 12px'} paddingInline={24}>
+          <InlineErrorText detail={shareError.detail}>{shareError.summary}</InlineErrorText>
+        </Flexbox>
+      )}
+
       <Flexbox horizontal className={styles.footer} gap={8} justify={'space-between'}>
         <Button disabled={sharing} onClick={close}>
           {tSetting('cancel', { ns: 'common' })}
@@ -281,7 +298,7 @@ const ShareDeviceContent = memo<ShareDeviceContentProps>(({ device }) => {
         <Button
           disabled={!effectiveTargetId}
           loading={sharing}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => handleShare()}
         >
           {tSetting('devices.share.confirm')}

@@ -1,13 +1,15 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Skeleton } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { cssVar, Flexbox, Skeleton } from '@lobehub/ui';
 import { memo } from 'react';
 
+import { useDensity } from '@/styles/density';
+
 const PanelContentSkeleton = memo(() => {
+  const { compact } = useDensity();
+
   return (
-    <Flexbox gap={2} style={{ minWidth: 300 }}>
+    <Flexbox gap={2} style={{ minWidth: compact ? 280 : 300 }}>
       {/* UserInfo + DataStatistics area */}
       <Flexbox gap={8} style={{ padding: '12px 16px' }}>
         <Flexbox horizontal align="center" gap={12}>

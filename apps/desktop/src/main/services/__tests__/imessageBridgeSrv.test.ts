@@ -1,5 +1,6 @@
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 
+import { BOT_CREDENTIAL_MASK } from '@lobechat/const/bot';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
@@ -27,7 +28,7 @@ const { MockBlueBubblesApiClient, getPortMock } = vi.hoisted(() => {
 
   return {
     MockBlueBubblesApiClient: _MockBlueBubblesApiClient,
-    getPortMock: vi.fn().mockResolvedValue(43_210),
+    getPortMock: vi.fn(),
   };
 });
 
@@ -38,6 +39,19 @@ vi.mock('@lobechat/chat-adapter-imessage', () => ({
 vi.mock('get-port-please', () => ({
   getPort: getPortMock,
 }));
+
+/** A port nothing listens on right now, so the loopback server never collides with another job. */
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number };
+      server.close(() => resolve(port));
+    });
+  });
+
+let port = 0;
 
 const config = {
   applicationId: 'home-mac-mini',
@@ -77,7 +91,7 @@ function postLocal(path: string, body: unknown): Promise<{ body: string; status:
         hostname: '127.0.0.1',
         method: 'POST',
         path,
-        port: 43_210,
+        port,
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -99,8 +113,10 @@ function postLocal(path: string, body: unknown): Promise<{ body: string; status:
 describe('ImessageBridgeService', () => {
   let fetchSpy: any;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    port = await freePort();
+    getPortMock.mockResolvedValue(port);
     MockBlueBubblesApiClient.instances = [];
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
   });
@@ -122,7 +138,7 @@ describe('ImessageBridgeService', () => {
     });
     expect(store.get('imessageBridgeConfigs')).toEqual([config]);
     expect(MockBlueBubblesApiClient.instances.at(-1)?.registerWebhook).toHaveBeenCalledWith(
-      'http://127.0.0.1:43210/webhooks/bluebubbles/home-mac-mini?secret=shared-secret',
+      `http://127.0.0.1:${port}/webhooks/bluebubbles/home-mac-mini?secret=shared-secret`,
       ['new-message'],
     );
 
@@ -151,6 +167,51 @@ describe('ImessageBridgeService', () => {
     ]);
 
     await service.stop();
+  });
+
+  it('keeps the stored webhook secret when an update carries the replica mask', async () => {
+    const { service, store } = createService();
+    await service.upsertConfig(config);
+
+    // A cache-first save hands back the masked replica copy, not the secret.
+    await service.upsertConfig({
+      applicationId: 'home-mac-mini',
+      blueBubblesServerUrl: 'http://127.0.0.1:5678',
+      enabled: true,
+      webhookSecret: BOT_CREDENTIAL_MASK,
+    });
+
+    expect(store.get('imessageBridgeConfigs')).toEqual([
+      {
+        applicationId: 'home-mac-mini',
+        blueBubblesPassword: 'local-password',
+        blueBubblesServerUrl: 'http://127.0.0.1:5678',
+        enabled: true,
+        webhookSecret: 'shared-secret',
+      },
+    ]);
+    // The registered loopback webhook keeps using the real shared secret, so
+    // forwarding to the cloud stays authenticated.
+    expect(MockBlueBubblesApiClient.instances.at(-1)?.registerWebhook).toHaveBeenCalledWith(
+      `http://127.0.0.1:${port}/webhooks/bluebubbles/home-mac-mini?secret=shared-secret`,
+      ['new-message'],
+    );
+
+    await service.stop();
+  });
+
+  it('refuses to persist a mask when no real secret is stored yet', async () => {
+    const { service } = createService();
+
+    await expect(
+      service.upsertConfig({
+        applicationId: 'home-mac-mini',
+        blueBubblesPassword: 'local-password',
+        blueBubblesServerUrl: 'http://127.0.0.1:1234',
+        enabled: true,
+        webhookSecret: BOT_CREDENTIAL_MASK,
+      }),
+    ).rejects.toThrow('webhookSecret is required');
   });
 
   it('executes outbound iMessage sends from device-gateway message API calls', async () => {

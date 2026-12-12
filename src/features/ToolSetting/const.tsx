@@ -1,7 +1,9 @@
-import { Bing, Exa, Google, Jina, Search1API, Tavily } from '@lobehub/icons';
+import { Bing, DeepSeek, Exa, Google, Jina, Search1API, Tavily } from '@lobehub/icons';
 import { Icon } from '@lobehub/ui';
 import { Globe } from 'lucide-react';
 import type { ReactNode } from 'react';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 /**
  * Static display names for known web-browsing channel ids. Unknown ids fall
@@ -14,6 +16,7 @@ const CHANNEL_DISPLAY_NAME: Record<string, string> = {
   bocha: 'Bocha',
   brave: 'Brave',
   browserless: 'Browserless',
+  deepseek: 'DeepSeek',
   exa: 'Exa',
   firecrawl: 'Firecrawl',
   google: 'Google',
@@ -31,10 +34,13 @@ export const getChannelDisplayName = (id: string): string => CHANNEL_DISPLAY_NAM
  * Brand avatars for channels that ship an official icon in `@lobehub/icons`.
  * Channels without a brand icon render a generic globe glyph.
  */
-export const getChannelIcon = (id: string, size = 24): ReactNode => {
+export const getChannelIcon = (id: string, size = ICON_SIZE.xxl): ReactNode => {
   switch (id) {
     case 'bing': {
       return <Bing.Avatar size={size} />;
+    }
+    case 'deepseek': {
+      return <DeepSeek.Avatar size={size} />;
     }
     case 'exa': {
       return <Exa.Avatar size={size} />;

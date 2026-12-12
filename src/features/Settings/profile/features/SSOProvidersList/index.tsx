@@ -1,14 +1,13 @@
 import { isDesktop } from '@lobechat/const';
-import { type MenuProps } from '@lobehub/ui';
-import { DropdownMenu, Flexbox, Tooltip } from '@lobehub/ui';
-import { ActionIcon, confirmModal, Text } from '@lobehub/ui/base-ui';
+import { type DropdownItem } from '@lobehub/ui';
+import { ActionIcon, confirmModal, DropdownMenu, Flexbox, Text, Tooltip } from '@lobehub/ui';
 import { ArrowRight, Plus, Unlink } from 'lucide-react';
 import { type CSSProperties } from 'react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AuthIcons from '@/components/AuthIcons';
-import { isBuiltinProvider, normalizeProviderId } from '@/libs/better-auth/utils/client';
+import { normalizeProviderId } from '@/libs/better-auth/utils/client';
 import { useServerConfigStore } from '@/store/serverConfig';
 import { serverConfigSelectors } from '@/store/serverConfig/selectors';
 import { useUserStore } from '@/store/user';
@@ -43,13 +42,13 @@ export const SSOProvidersList = memo(() => {
     );
   }, [oAuthSSOProviders, linkedProviderIds]);
 
-  const handleUnlinkSSO = async (provider: string) => {
+  const handleUnlinkSSO = async (provider: string, accountId?: string) => {
     // Better-auth link/unlink operations are not available on desktop
     if (isDesktop) return;
 
     // The control is disabled when this is the only login method. Keep the
     // guard for callers outside the rendered list and for state races.
-    if (!allowUnlink) return;
+    if (!allowUnlink || !accountId) return;
     confirmModal({
       content: t('profile.sso.unlink.description', { provider }),
       okButtonProps: {
@@ -57,7 +56,7 @@ export const SSOProvidersList = memo(() => {
       },
       onOk: async () => {
         const { unlinkAccount } = await import('@/libs/better-auth/auth-client');
-        await unlinkAccount({ providerId: provider });
+        await unlinkAccount({ accountId });
         refreshAuthProviders();
       },
       title: <span style={providerNameStyle}>{t('profile.sso.unlink.title', { provider })}</span>,
@@ -68,26 +67,17 @@ export const SSOProvidersList = memo(() => {
     if (!enableAuthActions) return;
 
     const normalizedProvider = normalizeProviderId(provider);
-    const { linkSocial, oauth2 } = await import('@/libs/better-auth/auth-client');
+    const { linkSocial } = await import('@/libs/better-auth/auth-client');
 
-    if (isBuiltinProvider(normalizedProvider)) {
-      // Use better-auth native linkSocial API for built-in providers
-      await linkSocial({
-        callbackURL: '/profile',
-        provider: normalizedProvider as any,
-      });
-      return;
-    }
-
-    await oauth2.link({
+    await linkSocial({
       callbackURL: '/profile',
-      providerId: normalizedProvider,
+      provider: normalizedProvider,
     });
   };
 
   // Dropdown menu items for linking new providers
-  const linkMenuItems: MenuProps['items'] = availableProviders.map((provider) => ({
-    icon: AuthIcons(provider, 16),
+  const linkMenuItems: DropdownItem[] = availableProviders.map((provider) => ({
+    icon: AuthIcons(provider, '1em'),
     key: provider,
     label: <span style={providerNameStyle}>{provider}</span>,
     onClick: () => handleLinkSSO(provider),
@@ -104,7 +94,7 @@ export const SSOProvidersList = memo(() => {
           key={[item.provider, item.providerAccountId].join('-')}
         >
           <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
-            {AuthIcons(item.provider, 16)}
+            {AuthIcons(item.provider, '1em')}
             <span style={providerNameStyle}>{item.provider}</span>
             {item.email && (
               <Text fontSize={11} type="secondary">
@@ -116,10 +106,10 @@ export const SSOProvidersList = memo(() => {
             <Tooltip title={!allowUnlink ? t('profile.sso.unlink.forbidden') : undefined}>
               <span>
                 <ActionIcon
-                  disabled={!allowUnlink}
+                  disabled={!allowUnlink || !item.accountId}
                   icon={Unlink}
                   size={'small'}
-                  onClick={() => handleUnlinkSSO(item.provider)}
+                  onClick={() => handleUnlinkSSO(item.provider, item.accountId)}
                 />
               </span>
             </Tooltip>
@@ -137,9 +127,9 @@ export const SSOProvidersList = memo(() => {
       {enableAuthActions && availableProviders.length > 0 && (
         <DropdownMenu items={linkMenuItems} popupProps={{ style: { maxWidth: '200px' } }}>
           <Flexbox horizontal align={'center'} gap={6} style={{ cursor: 'pointer', fontSize: 12 }}>
-            <Plus size={14} />
+            <Plus size="1em" />
             <span>{t('profile.sso.link.button')}</span>
-            <ArrowRight size={14} />
+            <ArrowRight size="1em" />
           </Flexbox>
         </DropdownMenu>
       )}

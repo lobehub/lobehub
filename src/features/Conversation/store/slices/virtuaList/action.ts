@@ -33,14 +33,26 @@ export interface VirtuaListAction {
   ) => void;
 
   /**
+   * Scroll to the row that renders a display message
+   */
+  scrollToMessage: (
+    messageId: string,
+    options?: { align?: 'start' | 'center' | 'end'; smooth?: boolean },
+  ) => void;
+
+  /**
    * Set active index directly (derived from scroll position)
    */
   setActiveIndex: (index: number | null) => void;
 
   /**
-   * Update scroll state (atBottom, isScrolling)
+   * Update scroll state (atBottom, autoScrollDetached, isScrolling)
    */
-  setScrollState: (state: { atBottom?: boolean; isScrolling?: boolean }) => void;
+  setScrollState: (state: {
+    atBottom?: boolean;
+    autoScrollDetached?: boolean;
+    isScrolling?: boolean;
+  }) => void;
 
   /**
    * Upsert visible item metrics and recalculate active index
@@ -102,6 +114,11 @@ export const virtuaListSlice: StateCreator<State & VirtuaListAction, [], [], Vir
     if (displayMessages.length === 0) return;
     if (!virtuaScrollMethods) return;
 
+    if (!smooth) {
+      virtuaScrollMethods.scrollToEnd();
+      return;
+    }
+
     // Target the true last item rather than the last message — VList may
     // append trailing items (spacer, SubAgent footer hint) that would
     // otherwise be left below the viewport and keep atBottom = false.
@@ -119,7 +136,14 @@ export const virtuaListSlice: StateCreator<State & VirtuaListAction, [], [], Vir
     virtuaScrollMethods?.scrollToIndex(index, options);
   },
 
+  scrollToMessage: (messageId, options) => {
+    get().virtuaScrollMethods?.scrollToMessage(messageId, options);
+  },
+
   setActiveIndex: (index) => {
+    // Scroll handlers call this on every scroll event; skipping equal values
+    // keeps activeIndex subscribers (minimap) from waking up for nothing.
+    if (get().activeIndex === index) return;
     set({ activeIndex: index });
   },
 

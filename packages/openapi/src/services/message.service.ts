@@ -1,12 +1,18 @@
+import { TRPCError } from '@trpc/server';
 import { and, asc, count, desc, eq, ilike, inArray, isNull } from 'drizzle-orm';
 
-import type { FileItem, MessageItem, SessionItem, TopicItem } from '@/database/schemas';
+import type { FileItem, SessionItem, TopicItem } from '@/database/schemas';
 import { messages, messagesFiles } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
+import {
+  assertCanViewTopicTargets,
+  createConversationViewFilter,
+} from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { FileService as CoreFileService } from '@/server/services/file';
 
 import { BaseService } from '../common/base.service';
+import { messageViewRef } from '../helpers/conversation-view';
 import {
   projectPublicFile,
   projectPublicMessage,
@@ -14,6 +20,7 @@ import {
   projectPublicTopic,
 } from '../helpers/public-fields';
 import type { ServiceResult } from '../types';
+import type { DeletedResources } from '../types/common.type';
 import { evalPagination as processPaginationConditions } from '../types/eval-resource.type';
 import type {
   MessageListResponse,
@@ -25,6 +32,8 @@ import type {
   SearchMessagesByKeywordRequest,
 } from '../types/message.type';
 import { ChatService } from './chat.service';
+
+type MessageViewRow = Parameters<typeof messageViewRef>[0];
 
 /**
  * Message count result type
@@ -46,6 +55,26 @@ export class MessageService extends BaseService {
     this.coreFileService = new CoreFileService(db, userId!, workspaceId);
   }
 
+  private get guardCtx() {
+    return { db: this.db, userId: this.userId, workspaceId: this.workspaceId };
+  }
+
+  /**
+   * Drop the rows whose conversation the caller may not `view`. Workspace
+   * ownership matches every member's messages, so it is not authorization.
+   * Each row was read with its topic, so no topic is read again.
+   */
+  private async filterViewable<T extends object>(rows: T[]): Promise<T[]> {
+    if (!this.workspaceId || rows.length === 0) return rows;
+
+    // The relational reads below are untyped (`db.query` with `with` yields
+    // `{ [x: string]: any }`); each one selects the message columns together
+    // with `topic: true`, the shape the ref reads.
+    const refOf = (row: T) => messageViewRef(row as MessageViewRow);
+    const visible = await createConversationViewFilter(this.guardCtx, rows.map(refOf));
+    return rows.filter((row) => visible(refOf(row)));
+  }
+
   /**
    * Format message content, currently mainly formatting the file list
    * @param fileId File ID
@@ -61,7 +90,7 @@ export class MessageService extends BaseService {
     return await Promise.all(
       messages.map(async (message) => {
         return {
-          ...projectPublicMessage(message as MessageItem),
+          ...projectPublicMessage(message),
           files: await Promise.all(
             message.filesToMessages?.map(async ({ file }) => {
               const publicFile = projectPublicFile(file as FileItem);
@@ -238,7 +267,7 @@ export class MessageService extends BaseService {
       }
 
       // Use relational query with 'with' to get complete message information
-      const result = (await this.db.query.messages.findMany({
+      const page = await this.db.query.messages.findMany({
         limit,
         offset,
         orderBy: desc(messages.createdAt),
@@ -256,7 +285,9 @@ export class MessageService extends BaseService {
           topic: true,
           translation: true,
         },
-      })) as MessageResponseFromDatabase[];
+      });
+      // A hit spans every member's conversations; keep those the caller may view.
+      const result = (await this.filterViewable(page)) as MessageResponseFromDatabase[];
 
       this.log('info', '关键词搜索消息完成', {
         keyword,
@@ -350,28 +381,64 @@ export class MessageService extends BaseService {
       const countQuery = this.db.select({ count: count() }).from(messages).where(whereExpr);
 
       const [messageList, countResult] = await Promise.all([listQuery, countQuery]);
+      const total = countResult[0]?.count || 0;
+
+      // Workspace ownership matches every member's messages, so returning them
+      // also needs `view` on their conversation.
+      let viewable = messageList;
+      if (this.workspaceId && request.topicId) {
+        // One conversation: refuse it whole. The page was read with its topic
+        // row, so only an empty page that still counts rows reads it by id.
+        const topic = messageList[0]?.topic;
+        if (topic) await assertCanViewTopicTargets(this.guardCtx, [topic]);
+        else if (total > 0) await assertCanViewTopicTargets(this.guardCtx, [request.topicId]);
+      } else {
+        // Across conversations: drop the rows the caller may not view. `total`
+        // still counts them, as the offset pages over the unfiltered list.
+        viewable = await this.filterViewable(messageList);
+      }
 
       const messageListWithFiles = await this.formatMessages(
-        messageList as MessageResponseFromDatabase[],
+        viewable as MessageResponseFromDatabase[],
       );
 
       this.log('info', '获取消息列表完成', { count: messageListWithFiles.length });
 
       return {
         messages: messageListWithFiles,
-        total: countResult[0]?.count || 0,
+        total,
       };
     } catch (error) {
+      // The conversation guards throw `TRPCError`; the controller maps its code.
+      if (error instanceof TRPCError) throw error;
       this.handleServiceError(error, '获取消息列表');
     }
   }
 
   /**
-   * Get message details by message ID
+   * Get message details by message ID. A message of a conversation the caller
+   * may not `view` reads as absent.
    * @param messageId Message ID
    * @returns Message details
    */
   async getMessageById(messageId: string): ServiceResult<MessageResponse | null> {
+    return this.readMessage(messageId, { checkView: true });
+  }
+
+  /**
+   * Read back a message this request has just written, when that write already
+   * established `view` or more: one the caller created, or one it passed `use`
+   * on (`MessageEditService` edits). The `view` check would only repeat the
+   * guard's queries.
+   */
+  async getWrittenMessage(messageId: string): ServiceResult<MessageResponse | null> {
+    return this.readMessage(messageId, { checkView: false });
+  }
+
+  private async readMessage(
+    messageId: string,
+    { checkView }: { checkView: boolean },
+  ): ServiceResult<MessageResponse | null> {
     this.log('info', '根据消息ID获取消息详情', { messageId, userId: this.userId });
 
     try {
@@ -389,7 +456,7 @@ export class MessageService extends BaseService {
       const permissionWhere = this.buildPermissionWhere(messages, permissionResult.condition);
       if (permissionWhere) conditions.push(permissionWhere);
 
-      const message = (await this.db.query.messages.findFirst({
+      const row = await this.db.query.messages.findFirst({
         where: and(...conditions),
         with: {
           filesToMessages: {
@@ -401,7 +468,9 @@ export class MessageService extends BaseService {
           topic: true,
           translation: true,
         },
-      })) as MessageResponseFromDatabase;
+      });
+      // A message of a conversation the caller may not view reads as absent.
+      const [message] = row && checkView ? await this.filterViewable([row]) : [row];
 
       if (!message) {
         this.log('info', '消息不存在或无权限访问', { messageId });
@@ -410,7 +479,7 @@ export class MessageService extends BaseService {
 
       this.log('info', '获取消息详情完成', { messageId });
 
-      const messageWithFiles = await this.formatMessages([message]);
+      const messageWithFiles = await this.formatMessages([message as MessageResponseFromDatabase]);
 
       return messageWithFiles[0];
     } catch (error) {
@@ -593,7 +662,7 @@ export class MessageService extends BaseService {
           userMessageId: userMessage.id,
         });
 
-        return this.getMessageById(aiReply.id);
+        return this.getWrittenMessage(aiReply.id);
       }
 
       // If it is not a user message, return empty
@@ -647,9 +716,9 @@ export class MessageService extends BaseService {
   /**
    * Delete a single message
    * @param messageId Message ID
-   * @returns Promise<void>
+   * @returns Whether a message row was actually removed
    */
-  async deleteMessage(messageId: string): Promise<void> {
+  async deleteMessage(messageId: string): Promise<boolean> {
     try {
       // Permission check
       const permissionResult = await this.resolveOperationPermission('MESSAGE_DELETE', {
@@ -668,54 +737,50 @@ export class MessageService extends BaseService {
       if (permissionWhere) whereConditions.push(permissionWhere);
 
       // Use a transaction to delete messages and their associations with files
-      await this.db.transaction(async (trx) => {
-        await trx.delete(messages).where(and(...whereConditions));
+      const removed = await this.db.transaction(async (trx) => {
+        const rows = await trx
+          .delete(messages)
+          .where(and(...whereConditions))
+          .returning({ id: messages.id });
+        // Only unlink files of a message this caller actually deleted.
+        if (rows.length === 0) return false;
         await trx.delete(messagesFiles).where(eq(messagesFiles.messageId, messageId));
+        return true;
       });
 
-      this.log('info', '消息删除成功', { messageId });
+      this.log('info', '消息删除成功', { messageId, removed });
+      return removed;
     } catch (error) {
       return this.handleServiceError(error, '删除消息');
     }
   }
 
   /**
-   * Delete messages in batch
+   * Delete messages in batch. Best effort: an id the caller may not delete (or
+   * that no longer exists) is skipped rather than failing the whole batch.
    * @param messageIds Message ID array
-   * @returns Promise<{ success: number; failed: number; errors: any[] }>
+   * @returns `count` = message rows actually removed by this call
    */
-  async deleteBatchMessages(messageIds: string[]): Promise<{
-    errors: Array<{ error: string; messageId: string }>;
-    failed: number;
-    success: number;
-  }> {
+  async deleteBatchMessages(messageIds: string[]): Promise<DeletedResources> {
     try {
-      const result = {
-        errors: [] as Array<{ error: string; messageId: string }>,
-        failed: 0,
-        success: 0,
-      };
+      let count = 0;
+      let failed = 0;
 
       for (const messageId of messageIds) {
         try {
-          await this.deleteMessage(messageId);
-          result.success++;
+          if (await this.deleteMessage(messageId)) count++;
         } catch (error) {
-          result.failed++;
-          result.errors.push({
+          failed++;
+          this.log('warn', '批量删除消息时跳过一条', {
             error: error instanceof Error ? error.message : String(error),
             messageId,
           });
         }
       }
 
-      this.log('info', '批量删除消息完成', {
-        failed: result.failed,
-        success: result.success,
-        total: messageIds.length,
-      });
+      this.log('info', '批量删除消息完成', { count, failed, total: messageIds.length });
 
-      return result;
+      return { count, deleted: true };
     } catch (error) {
       return this.handleServiceError(error, '批量删除消息');
     }

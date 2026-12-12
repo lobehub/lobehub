@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button, createModal, Text, useModalContext } from '@lobehub/ui/base-ui';
+import { Button, createModal, Flexbox, Text, useModalContext } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import { lazy, memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -39,7 +38,7 @@ const NotificationDetailContent = memo<Omit<NotificationDetailParams, 'title'>>(
         {onAction && (
           <Flexbox horizontal justify="flex-end">
             <Button
-              type="primary"
+              variant="primary"
               onClick={() => {
                 close();
                 onAction();

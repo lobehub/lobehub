@@ -1,6 +1,5 @@
 import type { TopicCommentItem } from '@lobechat/types';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Tag, Text } from '@lobehub/ui/base-ui';
+import { Flexbox, Icon, Tag, Text } from '@lobehub/ui';
 import { MessageSquareText } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,27 +16,27 @@ import { styles } from './styles';
 
 const AnchorPreview = memo<{ comment: TopicCommentItem }>(({ comment }) => {
   const { t } = useTranslation('chat');
-  const [messageIndex, messageElementId, scrollToIndex] = useChatStore((s) => {
+  const [messageIndex, messageElementId, scrollToMessage] = useChatStore((s) => {
     if (!s.activeAgentId || s.activeTopicId !== comment.topicId)
-      return [-1, undefined, s.mainConversationScrollToIndex] as const;
+      return [-1, undefined, s.mainConversationScrollToMessage] as const;
 
     const location = resolveTopicCommentMessageLocation(
       displayMessageSelectors.mainDisplayChats(s),
       comment.messageId,
     );
 
-    return [location?.index ?? -1, location?.elementId, s.mainConversationScrollToIndex] as const;
+    return [location?.index ?? -1, location?.elementId, s.mainConversationScrollToMessage] as const;
   });
   const canLocateMessage = messageIndex >= 0;
   const isDeleted = isTopicCommentAnchorDeleted(comment.messageId);
 
   const locateMessage = useCallback(() => {
-    if (!messageElementId || !canLocateMessage || !scrollToIndex) return;
+    if (!messageElementId || !canLocateMessage || !scrollToMessage) return;
     requestAnimationFrame(() => {
-      scrollToIndex(messageIndex, { align: 'center', smooth: true });
+      scrollToMessage(messageElementId, { align: 'center', smooth: true });
       highlightMessageWhenScrollSettles(messageElementId);
     });
-  }, [canLocateMessage, messageElementId, messageIndex, scrollToIndex]);
+  }, [canLocateMessage, messageElementId, scrollToMessage]);
 
   if (!comment.anchorPreview) return null;
 
@@ -55,11 +54,9 @@ const AnchorPreview = memo<{ comment: TopicCommentItem }>(({ comment }) => {
         locateMessage();
       }}
     >
-      <Flexbox horizontal align={'center'} gap={6}>
-        <Icon icon={MessageSquareText} size={14} />
-        <Text fontSize={12} weight={500}>
-          {t('topicComment.anchor')}
-        </Text>
+      <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+        <Icon icon={MessageSquareText} />
+        <Text weight={500}>{t('topicComment.anchor')}</Text>
         {isDeleted && <Tag size={'small'}>{t('topicComment.anchorDeletedTag')}</Tag>}
       </Flexbox>
       <Text ellipsis={{ rows: 2 }} fontSize={12} type={'secondary'}>

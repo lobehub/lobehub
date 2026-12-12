@@ -6,6 +6,7 @@ import {
   ClipboardPasteIcon,
   CopyIcon,
   CopyPlusIcon,
+  DownloadIcon,
   FilePlusIcon,
   FileTextIcon,
   FolderPlusIcon,
@@ -34,6 +35,11 @@ export type FileMenuTarget =
     };
 
 export interface FileMenuEnv {
+  /**
+   * A file can be saved to this computer. Only a temporary sandbox offers it:
+   * its files go with it, and there is no other way to keep one.
+   */
+  canDownload?: boolean;
   /** Paste has something to paste in this scope. */
   canPaste: boolean;
   /** Publish is offered for this file (cloud, HTML only). */
@@ -41,6 +47,13 @@ export interface FileMenuEnv {
   /** The in-app terminal is available (desktop, local workspace). */
   canUseTerminal: boolean;
   isRemote: boolean;
+  /**
+   * The tree can be read but not changed. True for a persistent sandbox
+   * instance: its files live in the execution plane, and the mutation helpers
+   * here only speak to the local or device filesystem — offering New or Trash
+   * would act on the wrong machine, or fail outright on web.
+   */
+  readOnly?: boolean;
   /** Platform name of the trash, already localized ("Trash" / "Recycle Bin"). */
   trashName: string;
 }
@@ -51,6 +64,7 @@ export type FileMenuAction =
   | 'copyPath'
   | 'copyRelativePath'
   | 'cut'
+  | 'download'
   | 'duplicate'
   | 'newFile'
   | 'newFolder'
@@ -77,6 +91,7 @@ const ACTION_ICONS: Record<FileMenuAction, { icon: LucideIcon; sfSymbol: SFSymbo
   copyPath: { icon: LinkIcon, sfSymbol: 'link' },
   copyRelativePath: { icon: LinkIcon, sfSymbol: 'link' },
   cut: { icon: ScissorsIcon, sfSymbol: 'scissors' },
+  download: { icon: DownloadIcon, sfSymbol: 'arrow.down.circle' },
   duplicate: { icon: CopyPlusIcon, sfSymbol: 'plus.square.on.square' },
   newFile: { icon: FilePlusIcon, sfSymbol: 'doc.badge.plus' },
   newFolder: { icon: FolderPlusIcon, sfSymbol: 'folder.badge.plus' },
@@ -118,7 +133,7 @@ export const buildFileContextMenu = (
   const item = (key: string, action: FileMenuAction, label: string, extra?: Partial<Item>) => {
     const { icon: IconComponent, sfSymbol } = ACTION_ICONS[action];
     return {
-      icon: <IconComponent size={14} />,
+      icon: <IconComponent size={'1em'} />,
       key,
       label,
       onClick: () => run(action),
@@ -127,6 +142,7 @@ export const buildFileContextMenu = (
     } as Item;
   };
   const local = !env.isRemote;
+  const writable = !env.readOnly;
 
   const copyPathItem = item(
     'copy-absolute-path',
@@ -136,15 +152,18 @@ export const buildFileContextMenu = (
   const pasteItem = item('paste', 'paste', t('workingPanel.files.actions.paste'), {
     disabled: !env.canPaste,
   } as Partial<Item>);
-  const newItems = [
-    item('new-file', 'newFile', t('workingPanel.files.actions.newFile')),
-    item('new-folder', 'newFolder', t('workingPanel.files.actions.newFolder')),
-  ];
+  const pasteItems = writable ? [pasteItem] : [];
+  const newItems = writable
+    ? [
+        item('new-file', 'newFile', t('workingPanel.files.actions.newFile')),
+        item('new-folder', 'newFolder', t('workingPanel.files.actions.newFolder')),
+      ]
+    : [];
 
   if (target.kind === 'root') {
     return joinGroups([
       newItems,
-      [pasteItem],
+      pasteItems,
       [
         item('refresh', 'refresh', t('workingPanel.files.actions.refresh')),
         item('collapse-all', 'collapseAll', t('workingPanel.files.collapseAll')),
@@ -183,6 +202,9 @@ export const buildFileContextMenu = (
     ? newItems
     : [
         item('open', 'open', t('workingPanel.files.open')),
+        ...(env.canDownload
+          ? [item('download', 'download', t('workingPanel.files.download.action'))]
+          : []),
         ...(env.canPublish
           ? [item('publish', 'publish', t('workingPanel.localFile.publish.action'))]
           : []),
@@ -203,23 +225,27 @@ export const buildFileContextMenu = (
   return joinGroups([
     openGroup,
     systemGroup,
-    [
-      item('cut', 'cut', t('workingPanel.files.actions.cut')),
-      item('copy', 'copy', t('workingPanel.files.actions.copy')),
-      pasteItem,
-      item('duplicate', 'duplicate', t('workingPanel.files.actions.duplicate')),
-    ],
+    writable
+      ? [
+          item('cut', 'cut', t('workingPanel.files.actions.cut')),
+          item('copy', 'copy', t('workingPanel.files.actions.copy')),
+          pasteItem,
+          item('duplicate', 'duplicate', t('workingPanel.files.actions.duplicate')),
+        ]
+      : [],
     pathItems,
-    [
-      item('rename', 'rename', t('workingPanel.files.actions.rename')),
-      item(
-        'trash',
-        'trash',
-        t('workingPanel.files.actions.moveToTrash', { trash: env.trashName }),
-        {
-          danger: true,
-        } as Partial<Item>,
-      ),
-    ],
+    writable
+      ? [
+          item('rename', 'rename', t('workingPanel.files.actions.rename')),
+          item(
+            'trash',
+            'trash',
+            t('workingPanel.files.actions.moveToTrash', { trash: env.trashName }),
+            {
+              danger: true,
+            } as Partial<Item>,
+          ),
+        ]
+      : [],
   ]);
 };

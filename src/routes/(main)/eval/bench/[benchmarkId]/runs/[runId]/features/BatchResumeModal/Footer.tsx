@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, ModalFooter, useModalContext } from '@lobehub/ui/base-ui';
+import { Button, ModalFooter, useModalContext } from '@lobehub/ui';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -22,7 +22,7 @@ const BatchResumeFooter: FC<FooterProps> = ({ confirming, onConfirm, selectedCou
       <Button
         disabled={selectedCount === 0}
         loading={confirming}
-        type="primary"
+        variant="primary"
         onClick={onConfirm}
       >
         {t('run.actions.batchResume.modal.confirm')} ({selectedCount})

@@ -1,12 +1,13 @@
 'use client';
 
-import { SiGithub, SiX } from '@icons-pack/react-simple-icons';
-import { Flexbox, Tooltip } from '@lobehub/ui';
-import { ActionIcon, Button, Spin, Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import SiGithub from '@icons-pack/react-simple-icons/icons/SiGithub';
+import SiX from '@icons-pack/react-simple-icons/icons/SiX';
+import { ActionIcon, Button, cssVar, Flexbox, Spin, Text, Tooltip } from '@lobehub/ui';
 import { ArrowRight, Link2Off, Loader2 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 import { type SocialProfile, type SocialProvider } from './useSocialConnect';
 
@@ -20,7 +21,7 @@ interface SocialConnectButtonProps {
   provider: SocialProvider;
 }
 
-const providerIcons: Record<SocialProvider, React.ComponentType<{ size?: number }>> = {
+const providerIcons: Record<SocialProvider, React.ComponentType<{ size?: number | string }>> = {
   github: SiGithub,
   twitter: SiX,
 };
@@ -54,7 +55,7 @@ export const SocialConnectButton = memo<SocialConnectButtonProps>(
           }}
         >
           <Flexbox horizontal align="center" gap={8}>
-            <ProviderIcon size={18} />
+            <ProviderIcon size={ICON_SIZE.lg} />
             <Flexbox gap={2}>
               <Text style={{ fontSize: 13 }}>@{profile.username}</Text>
               <Text style={{ fontSize: 11 }} type="secondary">
@@ -82,7 +83,7 @@ export const SocialConnectButton = memo<SocialConnectButtonProps>(
       <Button
         block
         disabled={isDisabled}
-        icon={isConnecting ? <Spin size="small" /> : <ProviderIcon size={16} />}
+        icon={isConnecting ? <Spin size="small" /> : <ProviderIcon size="1em" />}
         style={{
           alignItems: 'center',
           display: 'flex',
@@ -102,7 +103,7 @@ export const SocialConnectButton = memo<SocialConnectButtonProps>(
                   provider: providerName,
                 })}
           </span>
-          {!isConnecting && <ArrowRight size={14} style={{ opacity: 0.5 }} />}
+          {!isConnecting && <ArrowRight size="1em" style={{ opacity: 0.5 }} />}
         </Flexbox>
       </Button>
     );

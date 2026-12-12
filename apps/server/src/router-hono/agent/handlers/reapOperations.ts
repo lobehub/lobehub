@@ -1,6 +1,7 @@
 import debug from 'debug';
 import type { Context } from 'hono';
 
+import { recoverChannels } from '@/business/server/channel/recover';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { StaleOperationReaper } from '@/server/services/agentRuntime';
 
@@ -30,6 +31,7 @@ export async function reapOperations(c: Context): Promise<Response> {
 
   try {
     const serverDB = await getServerDB();
+    await recoverChannels(serverDB);
     const result = await new StaleOperationReaper(serverDB).sweep({
       limit: num('limit'),
       maxRedriveAttempts: num('maxRedriveAttempts'),

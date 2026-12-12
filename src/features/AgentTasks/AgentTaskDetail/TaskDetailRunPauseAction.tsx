@@ -1,5 +1,4 @@
-import { Flexbox } from '@lobehub/ui';
-import { Button, SplitButton, Text } from '@lobehub/ui/base-ui';
+import { Button, SplitButton, toast } from '@lobehub/ui';
 import { CalendarOffIcon, PlayIcon, RotateCcwIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -42,89 +41,14 @@ export const shouldPersistFallbackAssignee = (
   inboxAgentId?: string | null,
 ) => !assigneeAgentId && !assigneeUserId && !!inboxAgentId;
 
-const TaskDetailRunPauseAction = memo(() => {
-  const { t } = useTranslation('chat');
-  const { allowed: canEditTask, reason } = usePermission('create_content');
-  const taskId = useTaskStore(taskDetailSelectors.activeTaskId);
-  const canRun = useTaskStore(taskDetailSelectors.canRunActiveTask);
-  const canPause = useTaskStore(taskDetailSelectors.canPauseActiveTask);
+/** Time left until a scheduled task's next firing, ticking each second; `null` otherwise. */
+export const useNextRunCountdown = (): CountdownDisplay | null => {
   const status = useTaskStore(taskDetailSelectors.activeTaskStatus);
   const detail = useTaskStore(taskDetailSelectors.activeTaskDetail);
   const automationMode = useTaskStore(taskDetailSelectors.activeTaskAutomationMode);
   const interval = useTaskStore(taskDetailSelectors.activeTaskPeriodicInterval);
   const schedulePattern = useTaskStore(taskDetailSelectors.activeTaskSchedulePattern);
   const scheduleTimezone = useTaskStore(taskDetailSelectors.activeTaskScheduleTimezone);
-  const assigneeAgentId = useTaskStore(taskDetailSelectors.activeTaskAgentId);
-  const assigneeUserId = useTaskStore(taskDetailSelectors.activeTaskAssigneeUserId);
-  const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
-  const isRerun = status === 'completed';
-  const runTask = useTaskStore((s) => s.runTask);
-  const updateTask = useTaskStore((s) => s.updateTask);
-  const updateTaskStatus = useTaskStore((s) => s.updateTaskStatus);
-  const setAutomationMode = useTaskStore((s) => s.setAutomationMode);
-
-  const [isStarting, setIsStarting] = useState(false);
-  const [isCancellingSchedule, setIsCancellingSchedule] = useState(false);
-  const [isRunningNow, setIsRunningNow] = useState(false);
-
-  const handleRunOrPause = useCallback(async () => {
-    if (!canEditTask) return;
-    if (!taskId) return;
-    if (canPause) {
-      await updateTaskStatus(taskId, 'paused');
-      return;
-    }
-    if (!canRun) return;
-    setIsStarting(true);
-    try {
-      if (shouldPersistFallbackAssignee(assigneeAgentId, assigneeUserId, inboxAgentId)) {
-        await updateTask(taskId, { assigneeAgentId: inboxAgentId });
-      }
-      await runTask(taskId);
-    } finally {
-      setIsStarting(false);
-    }
-  }, [
-    taskId,
-    canRun,
-    canPause,
-    assigneeAgentId,
-    assigneeUserId,
-    inboxAgentId,
-    runTask,
-    updateTask,
-    updateTaskStatus,
-    canEditTask,
-  ]);
-
-  const handleRunNow = useCallback(async () => {
-    if (!canEditTask) return;
-    if (!taskId) return;
-    setIsRunningNow(true);
-    try {
-      if (shouldPersistFallbackAssignee(assigneeAgentId, assigneeUserId, inboxAgentId)) {
-        await updateTask(taskId, { assigneeAgentId: inboxAgentId });
-      }
-      await runTask(taskId);
-    } finally {
-      setIsRunningNow(false);
-    }
-  }, [canEditTask, taskId, assigneeAgentId, assigneeUserId, inboxAgentId, runTask, updateTask]);
-
-  const handleCancelSchedule = useCallback(async () => {
-    if (!canEditTask) return;
-    if (!taskId) return;
-    setIsCancellingSchedule(true);
-    try {
-      await setAutomationMode(taskId, null);
-      if (status === 'scheduled') {
-        await updateTaskStatus(taskId, 'backlog');
-      }
-    } finally {
-      setIsCancellingSchedule(false);
-    }
-  }, [canEditTask, taskId, setAutomationMode, updateTaskStatus, status]);
-
   const isScheduled = status === 'scheduled';
 
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -134,7 +58,7 @@ const TaskDetailRunPauseAction = memo(() => {
     return () => clearInterval(id);
   }, [isScheduled]);
 
-  const countdownText = useMemo(() => {
+  return useMemo(() => {
     if (!isScheduled) return null;
     let next = null;
     if (automationMode === 'heartbeat') {
@@ -157,40 +81,140 @@ const TaskDetailRunPauseAction = memo(() => {
     scheduleTimezone,
     nowMs,
   ]);
+};
 
-  if (isScheduled) {
+interface TaskDetailRunPauseActionProps {
+  /**
+   * Whether Run is the page's primary action. It steps back when the status
+   * strip already holds a more urgent one (reviewing a delivery).
+   */
+  emphasis?: 'default' | 'primary';
+}
+
+const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis = 'primary' }) => {
+  const { t } = useTranslation('chat');
+  const { allowed: canEditTask, reason } = usePermission('create_content');
+  const taskId = useTaskStore(taskDetailSelectors.activeTaskId);
+  const canRun = useTaskStore(taskDetailSelectors.canRunActiveTask);
+  const canPause = useTaskStore(taskDetailSelectors.canPauseActiveTask);
+  const status = useTaskStore(taskDetailSelectors.activeTaskStatus);
+  const assigneeAgentId = useTaskStore(taskDetailSelectors.activeTaskAgentId);
+  const assigneeUserId = useTaskStore(taskDetailSelectors.activeTaskAssigneeUserId);
+  const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
+  const isRerun = status === 'completed';
+  const isArchived = !!useTaskStore(taskDetailSelectors.activeTaskArchivedAt);
+  const runTask = useTaskStore((s) => s.runTask);
+  const updateTask = useTaskStore((s) => s.updateTask);
+  const updateTaskStatus = useTaskStore((s) => s.updateTaskStatus);
+  const setAutomationMode = useTaskStore((s) => s.setAutomationMode);
+
+  const [isStarting, setIsStarting] = useState(false);
+  const [isCancellingSchedule, setIsCancellingSchedule] = useState(false);
+  const [isRunningNow, setIsRunningNow] = useState(false);
+
+  const handleRunOrPause = useCallback(async () => {
+    if (!canEditTask) return;
+    if (!taskId) return;
+    if (canPause) {
+      await updateTaskStatus(taskId, 'paused');
+      return;
+    }
+    if (!canRun) return;
+    // Archived tasks are hidden from lists; the server refuses to run them.
+    if (isArchived) {
+      toast.info(t('taskList.contextMenu.runArchivedBlocked'));
+      return;
+    }
+    setIsStarting(true);
+    try {
+      if (shouldPersistFallbackAssignee(assigneeAgentId, assigneeUserId, inboxAgentId)) {
+        await updateTask(taskId, { assigneeAgentId: inboxAgentId });
+      }
+      await runTask(taskId);
+    } finally {
+      setIsStarting(false);
+    }
+  }, [
+    taskId,
+    canRun,
+    canPause,
+    isArchived,
+    t,
+    assigneeAgentId,
+    assigneeUserId,
+    inboxAgentId,
+    runTask,
+    updateTask,
+    updateTaskStatus,
+    canEditTask,
+  ]);
+
+  const handleRunNow = useCallback(async () => {
+    if (!canEditTask) return;
+    if (!taskId) return;
+    if (isArchived) {
+      toast.info(t('taskList.contextMenu.runArchivedBlocked'));
+      return;
+    }
+    setIsRunningNow(true);
+    try {
+      if (shouldPersistFallbackAssignee(assigneeAgentId, assigneeUserId, inboxAgentId)) {
+        await updateTask(taskId, { assigneeAgentId: inboxAgentId });
+      }
+      await runTask(taskId);
+    } finally {
+      setIsRunningNow(false);
+    }
+  }, [
+    canEditTask,
+    taskId,
+    isArchived,
+    t,
+    assigneeAgentId,
+    assigneeUserId,
+    inboxAgentId,
+    runTask,
+    updateTask,
+  ]);
+
+  const handleCancelSchedule = useCallback(async () => {
+    if (!canEditTask) return;
+    if (!taskId) return;
+    setIsCancellingSchedule(true);
+    try {
+      await setAutomationMode(taskId, null);
+      if (status === 'scheduled') {
+        await updateTaskStatus(taskId, 'backlog');
+      }
+    } finally {
+      setIsCancellingSchedule(false);
+    }
+  }, [canEditTask, taskId, setAutomationMode, updateTaskStatus, status]);
+
+  if (status === 'scheduled') {
     return (
-      <Flexbox horizontal align={'center'} gap={12}>
-        <SplitButton disabled={!canEditTask || isCancellingSchedule} loading={isRunningNow}>
-          <SplitButton.Main
-            disabled={!canEditTask || isRunningNow}
-            icon={CalendarOffIcon}
-            loading={isCancellingSchedule}
-            title={canEditTask ? undefined : reason}
-            onClick={handleCancelSchedule}
-          >
-            {t('taskDetail.cancelSchedule')}
-          </SplitButton.Main>
-          <SplitButton.Menu
-            items={[
-              {
-                disabled: !canEditTask || isRunningNow || isCancellingSchedule,
-                icon: PlayIcon,
-                key: 'runNow',
-                label: t('taskDetail.runNow'),
-                onClick: handleRunNow,
-              },
-            ]}
-          />
-        </SplitButton>
-        {countdownText && (
-          <Text fontSize={12} type={'secondary'}>
-            {countdownText.type === 'days'
-              ? t('taskDetail.nextRunCountdownDays', countdownText)
-              : t('taskDetail.nextRunCountdown', countdownText)}
-          </Text>
-        )}
-      </Flexbox>
+      <SplitButton disabled={!canEditTask || isCancellingSchedule} loading={isRunningNow}>
+        <SplitButton.Main
+          disabled={!canEditTask || isRunningNow}
+          icon={CalendarOffIcon}
+          loading={isCancellingSchedule}
+          title={canEditTask ? undefined : reason}
+          onClick={handleCancelSchedule}
+        >
+          {t('taskDetail.cancelSchedule')}
+        </SplitButton.Main>
+        <SplitButton.Menu
+          items={[
+            {
+              disabled: !canEditTask || isRunningNow || isCancellingSchedule,
+              icon: PlayIcon,
+              key: 'runNow',
+              label: t('taskDetail.runNow'),
+              onClick: handleRunNow,
+            },
+          ]}
+        />
+      </SplitButton>
     );
   }
 
@@ -199,7 +223,7 @@ const TaskDetailRunPauseAction = memo(() => {
   if (isStarting) {
     const pendingLabel = isRerun ? t('taskDetail.rerunTask') : t('taskDetail.runTask');
     return (
-      <Button disabled loading type={'primary'}>
+      <Button disabled loading variant={'primary'}>
         {pendingLabel}
       </Button>
     );
@@ -226,7 +250,7 @@ const TaskDetailRunPauseAction = memo(() => {
       disabled={!canEditTask}
       icon={runIcon}
       title={canEditTask ? undefined : reason}
-      type={'primary'}
+      variant={emphasis === 'primary' && !isRerun ? 'primary' : 'outline'}
       onClick={handleRunOrPause}
     >
       {runLabel}

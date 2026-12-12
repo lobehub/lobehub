@@ -1,43 +1,31 @@
 'use client';
 
-import { Flexbox, TextArea } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Flexbox, Text, TextArea } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import { OptionCard } from '../components';
 import type { AskUserQuestionItem } from './types';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  // Per-question "write your own" input — sits as the last row in the option
-  // stack, carrying the next sequential number so it reads as one more choice
-  // rather than a separate control.
-  customRow: css`
-    margin-block-start: 2px;
-
-    /* Align the chip under the option number chips (OptionCard padding-inline). */
-    padding-inline: 12px;
-  `,
-  // Mirrors OptionCard's `optionIndex` chip so the free-text row's number reads
-  // identically to the numbered options above it.
-  index: css`
-    flex-shrink: 0;
-
-    box-sizing: border-box;
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 22px;
-    color: ${cssVar.colorTextSecondary};
-    text-align: center;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-}));
+const styles = stylex.create({
+  customRow: { marginBlockStart: '2px', paddingInlineStart: '12px' },
+  index: {
+    flexShrink: 0,
+    boxSizing: 'border-box',
+    width: '22px',
+    height: '22px',
+    borderRadius: '6px',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    fontWeight: 600,
+    lineHeight: '22px',
+    color: cssVar.colorTextSecondary,
+    textAlign: 'center',
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+});
 
 interface QuestionPanelProps {
   /** The picked option id(s), falling back to labels for legacy options. */
@@ -49,8 +37,6 @@ interface QuestionPanelProps {
   disabled: boolean;
   /** 0-based keyboard cursor over the option rows (↑/↓ navigation), if any. */
   highlightedIndex?: number;
-  /** Tag shown next to the header when the question is multi-select. */
-  multiSelectTag: string;
   onCustomChange: (q: AskUserQuestionItem, value: string) => void;
   /**
    * Arrow-key hand-off from the free-text row back into the option list:
@@ -85,7 +71,6 @@ export const QuestionPanel = memo<QuestionPanelProps>(
     customPlaceholder,
     disabled,
     highlightedIndex,
-    multiSelectTag,
     onToggle,
     onCustomChange,
     onCustomNavigate,
@@ -97,17 +82,16 @@ export const QuestionPanel = memo<QuestionPanelProps>(
 
     return (
       <Flexbox gap={10}>
-        <Flexbox horizontal align="center" gap={8}>
-          {question.header && <Text type="secondary">{question.header}</Text>}
-          {question.multiSelect && (
+        <Flexbox gap={2}>
+          <Text strong>{question.question}</Text>
+          {question.description && (
             <Text fontSize={12} type="secondary">
-              {multiSelectTag}
+              {question.description}
             </Text>
           )}
         </Flexbox>
-        <Text strong>{question.question}</Text>
 
-        <Flexbox gap={4} role="listbox">
+        <Flexbox aria-multiselectable={!!question.multiSelect} gap={4} role="listbox">
           {question.options.map((opt, optIdx) => {
             const value = opt.id ?? opt.label;
             return (
@@ -118,6 +102,7 @@ export const QuestionPanel = memo<QuestionPanelProps>(
                 index={optIdx + 1}
                 key={value}
                 label={opt.label}
+                multiSelect={!!question.multiSelect}
                 recommendedText={opt.recommended ? recommendedTag : undefined}
                 selected={isOptionSelected(value)}
                 onToggle={() => onToggle(question, value)}
@@ -126,8 +111,13 @@ export const QuestionPanel = memo<QuestionPanelProps>(
           })}
           {/* Last item: let the user write their own answer for this question.
               Numbered as the next option so it reads as one more choice. */}
-          <Flexbox horizontal align="center" className={styles.customRow} gap={12}>
-            <span className={styles.index}>{question.options.length + 1}</span>
+          <Flexbox
+            horizontal
+            align="center"
+            className={stylex.props(styles.customRow).className}
+            gap={12}
+          >
+            <span {...stylex.props(styles.index)}>{question.options.length + 1}</span>
             <TextArea
               autoSize={{ maxRows: 4, minRows: 1 }}
               disabled={disabled}

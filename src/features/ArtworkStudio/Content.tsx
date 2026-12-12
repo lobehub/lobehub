@@ -3,7 +3,6 @@
 import { imageUrl } from '@lobechat/const';
 import type { AgentArtworkComposition, AgentArtworkStyle } from '@lobechat/prompts';
 import { AGENT_ARTWORK_STYLES } from '@lobechat/prompts';
-import { Center, Flexbox, Icon, Input } from '@lobehub/ui';
 import {
   AccordionHeader,
   AccordionItem,
@@ -12,13 +11,17 @@ import {
   AccordionTrigger,
   ActionIcon,
   Alert,
-  Avatar,
   Button,
+  Center,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  Input,
   Spin,
   Text,
   useModalContext,
-} from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+} from '@lobehub/ui';
 import {
   CircleUserRound,
   Frame,
@@ -32,6 +35,8 @@ import {
 import { memo, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Avatar from '@/components/Avatar';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { avatarRemountKey, openFilePicker } from '@/features/AgentProfileArtwork/utils';
 import { CHIEF_AGENT_ARTWORKS, DEFAULT_CHIEF_AGENT_ARTWORK } from '@/features/ChiefAgent/artwork';
 import { HOME_PORTRAIT_VISIBLE_RATIO } from '@/features/Home/portraitFraming';
@@ -504,7 +509,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
         <Center className={styles.generationOverlay} gap={8}>
           <Spin size="middle" variant="network" />
           <Text className={styles.generationOverlayTitle}>{generatingTitle}</Text>
-          <Button size={'small'} type={'fill'} onClick={onCancel}>
+          <Button size={'small'} variant={'secondary'} onClick={onCancel}>
             {t('artworkStudio.cancel')}
           </Button>
         </Center>
@@ -528,7 +533,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
             }}
           >
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={CircleUserRound} size={16} />
+              <Icon icon={CircleUserRound} />
               <Text className={styles.sectionTitle}>{t('artworkStudio.composition.avatar')}</Text>
             </Flexbox>
             <Flexbox align={'center'} className={styles.outputColumn} gap={10}>
@@ -536,13 +541,18 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                 <AvatarSlotImage avatar={avatar} />
                 {renderRemove('avatar', !!hasStoredAvatar)}
                 <Flexbox data-slot-actions horizontal className={styles.outputActions} gap={8}>
-                  <Button icon={UploadIcon} loading={uploading} style={{ flex: 1 }} type={'fill'}>
+                  <Button
+                    icon={UploadIcon}
+                    loading={uploading}
+                    style={{ flex: 1 }}
+                    variant={'secondary'}
+                  >
                     {t('artworkStudio.upload')}
                   </Button>
                   <Button
                     icon={WandSparkles}
                     style={{ flex: 1 }}
-                    type={'fill'}
+                    variant={'secondary'}
                     onClick={(event) => {
                       event.stopPropagation();
                       onGenerate(style, 'avatar', direction, useReference);
@@ -571,7 +581,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
             }}
           >
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={PersonStanding} size={16} />
+              <Icon icon={PersonStanding} />
               <Text className={styles.sectionTitle}>{t('artworkStudio.composition.fullBody')}</Text>
             </Flexbox>
             <Flexbox align={'center'} className={styles.outputColumn} gap={10}>
@@ -583,7 +593,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                     src={fullBody}
                   />
                 ) : (
-                  <Icon icon={PersonStanding} size={64} />
+                  <Icon icon={PersonStanding} size={ICON_DISPLAY_SIZE.xl} />
                 )}
                 {showFramePreview && fullBody ? (
                   <div className={styles.framePreview}>
@@ -608,13 +618,18 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                 ) : null}
                 {renderRemove('fullBody', !!fullBody)}
                 <Flexbox data-slot-actions horizontal className={styles.outputActions} gap={8}>
-                  <Button icon={UploadIcon} loading={uploading} style={{ flex: 1 }} type={'fill'}>
+                  <Button
+                    icon={UploadIcon}
+                    loading={uploading}
+                    style={{ flex: 1 }}
+                    variant={'secondary'}
+                  >
                     {t('artworkStudio.upload')}
                   </Button>
                   <Button
                     icon={WandSparkles}
                     style={{ flex: 1 }}
-                    type={'fill'}
+                    variant={'secondary'}
                     onClick={(event) => {
                       event.stopPropagation();
                       onGenerate(style, 'fullBody', direction, useReference);
@@ -725,7 +740,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                             </>
                           ) : (
                             <Center className={styles.referenceEmpty}>
-                              <Icon icon={ImagePlus} size={18} />
+                              <Icon icon={ImagePlus} size={ICON_SIZE.lg} />
                             </Center>
                           )}
                         </div>
@@ -744,7 +759,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                       <Button
                         disabled={generating}
                         icon={WandSparkles}
-                        type={'fill'}
+                        variant={'secondary'}
                         onClick={() => onGenerate(style, undefined, direction, useReference)}
                       >
                         {t('artworkStudio.generate.characterSet')}
@@ -765,7 +780,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
             </Text>
             <Button
               icon={SettingsIcon}
-              type={'fill'}
+              variant={'secondary'}
               onClick={() => {
                 close();
                 navigate('/settings/provider/all');

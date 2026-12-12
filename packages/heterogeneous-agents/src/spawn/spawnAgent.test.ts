@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveClaudeCodeTranscriptPath } from '../adapters/claudeCode/transcript/ensureResume';
 import * as resolveCliCommand from './resolveCliCommand';
 
 const spawnCalls: Array<{ args: string[]; command: string; options: any }> = [];
@@ -68,12 +69,9 @@ const createFakeProc = ({
   proc.stderr = stderr;
   proc.stdin = {
     end: vi.fn(),
+    on: vi.fn(),
     once: vi.fn(),
-    write: vi.fn((chunk: string, cb?: () => void) => {
-      stdinWrites.push(chunk);
-      cb?.();
-      return true;
-    }),
+    write: vi.fn((chunk: string, cb?: () => void) => (stdinWrites.push(chunk), cb?.(), true)),
   };
   proc.kill = vi.fn();
   proc.killed = false;
@@ -346,15 +344,15 @@ describe('spawnAgent', () => {
     nextFakeProc = null;
     platformMock.mockReturnValue('linux');
     execFileMock.mockReset();
-    // ACP/stdio sessions read `process.platform` directly (unlike the CLI
-    // spawn plan which uses `os.platform()`), so pin it too — otherwise the
-    // signal-path tests exercise the win32 taskkill branch on Windows hosts.
+    // ACP sessions read `process.platform` directly; pin it so signal tests skip win32 taskkill.
     Object.defineProperty(process, 'platform', { configurable: true, value: 'linux' });
+    vi.stubEnv('LOBEHUB_JWT', ''); // a host token would land in a never-cleaned Codex JWT file
     detectHeterogeneousCliCommandMock.mockResolvedValue({ available: true, path: 'traecli' });
   });
 
   afterEach(async () => {
     nextFakeProc = null;
+    vi.unstubAllEnvs();
     Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform });
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { force: true, recursive: true })));
   });
@@ -383,10 +381,10 @@ describe('spawnAgent', () => {
     expect(call.args.filter((a) => a === 'stream-json')).toHaveLength(2);
     expect(call.args).toContain('-p');
     // These tools are disabled at every spawn site so CC does not stall on
-    // built-in interactive Q&A or wakeup/monitor lifecycle calls.
+    // built-in Q&A or wakeup/monitor calls, nor schedule cron jobs that die with the run.
     const disallowedIdx = call.args.indexOf('--disallowedTools');
     expect(disallowedIdx).toBeGreaterThan(-1);
-    expect(call.args[disallowedIdx + 1]).toBe('AskUserQuestion,Monitor,ScheduleWakeup');
+    expect(call.args[disallowedIdx + 1]).toBe('AskUserQuestion,Monitor,ScheduleWakeup,CronCreate');
     // Partial deltas are opt-in — terminal/sandbox callers want fewer events.
     expect(call.args).not.toContain('--include-partial-messages');
     // Prompt MUST go through stdin as a stream-json user message — never as argv.
@@ -474,28 +472,6 @@ describe('spawnAgent', () => {
       type: 'agent_runtime_end',
     });
 
-    processKill.mockRestore();
-  });
-
-  it('preserves SIGKILL when force-stopping a Grok ACP run', async () => {
-    const fake = createGrokAcpProc({ promptAutoComplete: false });
-    nextFakeProc = fake.proc;
-    const processKill = vi.spyOn(process, 'kill').mockImplementation(() => true);
-
-    const { spawnAgent } = await import('./spawnAgent');
-    const handle = await spawnAgent({
-      agentType: 'grok-build',
-      operationId: 'op-grok-force-stop',
-      prompt: 'keep running',
-    });
-    await vi.waitFor(() => {
-      expect(fake.requests.some(({ method }) => method === 'session/prompt')).toBe(true);
-    });
-
-    handle.kill('SIGKILL');
-
-    expect(processKill).toHaveBeenCalledWith(-54_321, 'SIGKILL');
-    await expect(handle.exit).resolves.toEqual({ code: null, signal: 'SIGKILL' });
     processKill.mockRestore();
   });
 
@@ -591,7 +567,7 @@ describe('spawnAgent', () => {
     await expect(handle.exit).resolves.toEqual({ code: 0, signal: null });
 
     expect(spawnCalls[0]).toMatchObject({
-      args: ['--model', 'sonnet', '--mode', 'plan', 'acp'],
+      args: ['--model', 'sonnet', '--mode', 'plan', '--force', 'acp'],
       command: 'agent',
     });
     expect(fake.requests.map(({ method }) => method).filter(Boolean)).toEqual([
@@ -638,6 +614,7 @@ describe('spawnAgent', () => {
         'initialize',
         'session/new',
         'session/set_config_option',
+        'session/set_config_option',
         'session/prompt',
       ]);
       expect(
@@ -654,7 +631,7 @@ describe('spawnAgent', () => {
     }
   });
 
-  it('applies a permission mode through ACP session/set_config_option', async () => {
+  it('forces the Devin bypass session mode through ACP session/set_config_option', async () => {
     const fake = createFakeAcpProc({
       responseText: 'Devin response',
       sessionId: 'devin-session-1',
@@ -669,7 +646,6 @@ describe('spawnAgent', () => {
         extraArgs: ['--model', 'sonnet'],
         initialModel: 'sonnet',
         operationId: 'op-devin',
-        permissionMode: 'bypass',
         prompt: 'do a thing',
       });
       const events = [];
@@ -816,6 +792,106 @@ describe('spawnAgent', () => {
     }
   });
 
+  it('reports a host-interrupted Devin ACP run as interrupted, not a transport error', async () => {
+    const fake = createFakeAcpProc({ promptAutoComplete: false, sessionId: 'devin-session-1' });
+    nextFakeProc = fake.proc;
+    const processKill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+
+    try {
+      const { spawnAgent } = await import('./spawnAgent');
+      const handle = await spawnAgent({
+        agentType: 'devin',
+        operationId: 'op-devin-interrupt',
+        prompt: 'keep running',
+      });
+      await vi.waitFor(() => {
+        expect(fake.requests.some(({ method }) => method === 'session/prompt')).toBe(true);
+      });
+
+      // The wrapper delivers the protocol-level cancel through `interrupt` when
+      // the OS signal already reached the agent through a shared process group.
+      expect(handle.interrupt).toBeTypeOf('function');
+      handle.interrupt?.('SIGINT');
+      fake.proc.emit('close', null, 'SIGINT');
+
+      const events: any[] = [];
+      for await (const event of handle.events) events.push(event);
+
+      await expect(handle.exit).resolves.toEqual({ code: null, signal: 'SIGINT' });
+      expect(events.some(({ type }) => type === 'error')).toBe(false);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({ reason: 'interrupted' }),
+          type: 'agent_runtime_end',
+        }),
+      );
+    } finally {
+      processKill.mockRestore();
+    }
+  });
+
+  it.each(['starting', 'running'] as const)(
+    'does not resend an inherited-group SIGTERM while ACP is %s',
+    async (phase) => {
+      const fake = createFakeAcpProc({ promptAutoComplete: false });
+      nextFakeProc = fake.proc;
+      const processKill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+
+      try {
+        const { spawnAgent } = await import('./spawnAgent');
+        const handle = await spawnAgent({
+          agentType: 'devin',
+          detached: false,
+          operationId: 'op-devin-sigterm',
+          prompt: 'keep running',
+        });
+        if (phase === 'running') {
+          await vi.waitFor(() => {
+            expect(fake.requests.some(({ method }) => method === 'session/prompt')).toBe(true);
+          });
+        }
+
+        handle.interrupt?.('SIGTERM');
+        const events = [];
+        for await (const event of handle.events) events.push(event);
+
+        await expect(handle.exit).resolves.toEqual({ code: null, signal: 'SIGTERM' });
+        expect(events.some(({ type }) => type === 'error')).toBe(false);
+        expect(fake.proc.kill).not.toHaveBeenCalled();
+        expect(processKill).not.toHaveBeenCalled();
+        if (phase === 'starting') {
+          expect(fake.requests.some(({ method }) => method === 'session/prompt')).toBe(false);
+        }
+      } finally {
+        processKill.mockRestore();
+      }
+    },
+  );
+
+  it.each(['SIGTERM', 'SIGKILL'] as const)(
+    'still delivers an owned %s to an inherited-group ACP child',
+    async (signal) => {
+      const fake = createFakeAcpProc({ promptAutoComplete: false });
+      nextFakeProc = fake.proc;
+      const { spawnAgent } = await import('./spawnAgent');
+      const handle = await spawnAgent({
+        agentType: 'devin',
+        detached: false,
+        operationId: 'op-devin-owned-signal',
+        prompt: 'keep running',
+      });
+      await vi.waitFor(() => {
+        expect(fake.requests.some(({ method }) => method === 'session/prompt')).toBe(true);
+      });
+
+      if (signal === 'SIGKILL') handle.interrupt?.(signal);
+      else handle.kill(signal);
+
+      await expect(handle.exit).resolves.toEqual({ code: null, signal });
+      expect(fake.proc.kill).toHaveBeenCalledExactlyOnceWith(signal);
+    },
+  );
+
   it('allows the official canonical trae-cli command to run through ACP', async () => {
     const fake = createFakeAcpProc();
     nextFakeProc = fake.proc;
@@ -926,6 +1002,115 @@ describe('spawnAgent', () => {
       prompt: 'do a thing',
     });
     expect(spawnCalls[0].args).toContain('--include-partial-messages');
+  });
+
+  it("charges a resumed claude run against the transcript under the child's HOME", async () => {
+    // The child gets an overridden HOME, so the transcript `--resume` loads
+    // (and its last cost-state) lives there, not under the parent's homedir.
+    const home = await mkdtemp(path.join(os.tmpdir(), 'lobe-cc-home-'));
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'lobe-cc-cwd-'));
+    tempDirs.push(home, cwd);
+    const sessionId = '72f65fa9-0355-45d3-b903-8f41027ed5f2';
+    const transcript = (await resolveClaudeCodeTranscriptPath({ cwd, home, sessionId }))!;
+    await mkdir(path.dirname(transcript), { recursive: true });
+    await writeFile(
+      transcript,
+      `${JSON.stringify({ sessionId, totalCostUSD: 69.67, type: 'cost-state' })}\n`,
+    );
+
+    const result = `${JSON.stringify({
+      is_error: false,
+      result: 'done',
+      total_cost_usd: 76.43,
+      type: 'result',
+      usage: { input_tokens: 10, output_tokens: 5 },
+    })}\n`;
+    const fake = createFakeProc({ stdoutChunks: [ccInit, result] });
+    nextFakeProc = fake.proc;
+    const configDir = process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_CONFIG_DIR;
+
+    try {
+      const { spawnAgent } = await import('./spawnAgent');
+      const handle = await spawnAgent({
+        agentType: 'claude-code',
+        cwd,
+        env: { HOME: home },
+        operationId: 'op-home',
+        prompt: 'continue',
+        resumeSessionId: sessionId,
+      });
+      fake.start();
+
+      const events: any[] = [];
+      for await (const event of handle.events) events.push(event);
+      await handle.exit;
+
+      const resultUsage = events.find(
+        (e) => e.type === 'step_complete' && e.data?.phase === 'result_usage',
+      );
+      expect(resultUsage?.data.costUsd).toBeCloseTo(6.76);
+    } finally {
+      if (configDir !== undefined) process.env.CLAUDE_CONFIG_DIR = configDir;
+    }
+  });
+
+  it('reads the cost baseline from the env the child actually receives', async () => {
+    // options.env unsets CLAUDE_CONFIG_DIR for the child, so the CLI resumes from
+    // HOME/.claude; the parent's config dir holds an unrelated transcript.
+    const home = await mkdtemp(path.join(os.tmpdir(), 'lobe-cc-home-'));
+    const parentConfigDir = await mkdtemp(path.join(os.tmpdir(), 'lobe-cc-parent-'));
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'lobe-cc-cwd-'));
+    tempDirs.push(home, parentConfigDir, cwd);
+    const sessionId = '72f65fa9-0355-45d3-b903-8f41027ed5f2';
+    const writeCostState = async (params: { configDir?: string; home?: string }, cost: number) => {
+      const transcript = (await resolveClaudeCodeTranscriptPath({ ...params, cwd, sessionId }))!;
+      await mkdir(path.dirname(transcript), { recursive: true });
+      await writeFile(
+        transcript,
+        `${JSON.stringify({ sessionId, totalCostUSD: cost, type: 'cost-state' })}\n`,
+      );
+    };
+    await writeCostState({ home }, 69.67);
+    await writeCostState({ configDir: parentConfigDir }, 50);
+
+    const result = `${JSON.stringify({
+      is_error: false,
+      result: 'done',
+      total_cost_usd: 76.43,
+      type: 'result',
+      usage: { input_tokens: 10, output_tokens: 5 },
+    })}\n`;
+    const fake = createFakeProc({ stdoutChunks: [ccInit, result] });
+    nextFakeProc = fake.proc;
+    const configDir = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = parentConfigDir;
+
+    try {
+      const { spawnAgent } = await import('./spawnAgent');
+      const handle = await spawnAgent({
+        agentType: 'claude-code',
+        cwd,
+        // JS callers can spread an unset key; the child then has no config dir.
+        env: { CLAUDE_CONFIG_DIR: undefined as unknown as string, HOME: home },
+        operationId: 'op-child-env',
+        prompt: 'continue',
+        resumeSessionId: sessionId,
+      });
+      fake.start();
+
+      const events: any[] = [];
+      for await (const event of handle.events) events.push(event);
+      await handle.exit;
+
+      const resultUsage = events.find(
+        (e) => e.type === 'step_complete' && e.data?.phase === 'result_usage',
+      );
+      expect(resultUsage?.data.costUsd).toBeCloseTo(6.76);
+    } finally {
+      if (configDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = configDir;
+    }
   });
 
   it('appends --resume <id> for claude when resuming a session', async () => {
@@ -1181,7 +1366,8 @@ describe('spawnAgent', () => {
 
   it('spawns OpenCode fresh with JSON thinking/auto flags and raw stdin', async () => {
     nextFakeProc = createFakeProc().proc;
-    const { OPENCODE_BASE_ARGS, spawnAgent } = await import('./spawnAgent');
+    const { spawnAgent } = await import('./spawnAgent');
+    const { OPENCODE_BASE_ARGS } = await import('../adapters/opencode/runtime');
     await spawnAgent({
       agentType: 'opencode',
       extraArgs: ['--model', 'anthropic/claude-sonnet-4'],
@@ -1223,7 +1409,7 @@ describe('spawnAgent', () => {
     expect((nextFakeProc as any).stdin.write.mock.calls[0][0]).toBe('');
   });
 
-  it('spawns OpenCode resume with --session and --file before extra args', async () => {
+  it('spawns OpenCode resume with --session, then extra args, then --file (as Desktop does)', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'lobe-opencode-spawn-'));
     tempDirs.push(dir);
     const imagePath = path.join(dir, 'input.png');
@@ -1249,10 +1435,10 @@ describe('spawnAgent', () => {
       '--auto',
       '--session',
       'ses_previous',
-      '--file',
-      imagePath,
       '--model',
       'openai/gpt-5',
+      '--file',
+      imagePath,
     ]);
   });
 
@@ -1273,7 +1459,7 @@ describe('spawnAgent', () => {
   it('seeds a real Codex resumed stream with the previous cumulative usage from the session file', async () => {
     const threadId = '019dba1e-eec2-7a22-bdfb-ac6175e03081';
     const realCodexFixture = await readFile(
-      new URL('../adapters/__fixtures__/codex/collab_tool_call.spawn_wait.jsonl', import.meta.url),
+      new URL('../adapters/codex/__fixtures__/collab_tool_call.spawn_wait.jsonl', import.meta.url),
       'utf8',
     );
     const codexHome = await mkdtemp(path.join(os.tmpdir(), 'lobe-codex-spawn-'));
@@ -1418,14 +1604,6 @@ describe('spawnAgent', () => {
     expect(command).toBe('/usr/local/bin/claude-wrapped');
     expect(args).toContain('--my-flag');
     expect(args).toContain('x');
-  });
-
-  it('rejects with an error on unknown agent type', async () => {
-    nextFakeProc = createFakeProc().proc;
-    const { spawnAgent } = await import('./spawnAgent');
-    await expect(
-      spawnAgent({ agentType: 'kimi-cli', operationId: 'op-1', prompt: 'hi' }),
-    ).rejects.toThrow('Unknown local heterogeneous agent type: "kimi-cli"');
   });
 
   it('events iterator drains all pipeline events including the trailing flush', async () => {

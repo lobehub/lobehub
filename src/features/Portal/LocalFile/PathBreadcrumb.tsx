@@ -1,12 +1,20 @@
 'use client';
 
 import type { ProjectFileIndexEntry } from '@lobechat/electron-client-ipc';
-import { type DropdownItem, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import {
+  createStaticStyles,
+  cssVar,
+  cx,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+} from '@lobehub/ui';
 import { ChevronRightIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useProjectFiles } from '@/features/Conversation/WorkingSidebar/Files/useProjectFiles';
 import { useChatStore } from '@/store/chat';
 
@@ -97,7 +105,12 @@ const buildFolderItems = ({
   return children.flatMap((child): DropdownItem[] => {
     const relativePath = child.relativePath.replace(/\/$/, '');
     const icon = (
-      <FileIcon fileName={child.name} isDirectory={child.isDirectory} size={14} variant={'raw'} />
+      <FileIcon
+        fileName={child.name}
+        isDirectory={child.isDirectory}
+        size={ICON_SIZE.sm}
+        variant={'raw'}
+      />
     );
 
     if (!child.isDirectory) {
@@ -200,7 +213,7 @@ const PathBreadcrumb = memo<PathBreadcrumbProps>(({ deviceId, path, rootPath }) 
           >
             {index > 0 && (
               <span aria-hidden className={styles.separator}>
-                <Icon icon={ChevronRightIcon} size={12} />
+                <Icon icon={ChevronRightIcon} />
               </span>
             )}
             <Crumb

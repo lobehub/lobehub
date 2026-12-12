@@ -1,35 +1,73 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Icon } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { Form, Input, type InputRef } from 'antd';
+import { Button, cssVar, Flexbox, Icon, Input, InputPassword, Text } from '@lobehub/ui';
+import { Form } from '@lobehub/ui/form';
 import { Lock, Mail } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
+import InlineErrorText from '@/components/InlineErrorText';
 import { AuthCard } from '@/features/AuthCard';
-import AuthAgreement, { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
+import AuthAgreement from '@/features/AuthShell/AuthAgreement';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 
+import { EMAIL_REGEX } from '../SignIn/SignInEmailStep';
 import { useSignUp } from './useSignUp';
 
-const BetterAuthSignUpForm = () => {
-  const { form, loading, onSubmit, businessElement } = useSignUp();
+// Same as the sign-in page's "No account? Create one" link, so the two pages match.
+const INLINE_LINK_STYLE: CSSProperties = {
+  color: cssVar.colorPrimary,
+  textDecoration: 'underline',
+};
+
+const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 24px' };
+
+export interface BetterAuthSignUpFormProps {
+  /** Prompt before the "Sign in" link in the footer. Defaults to "Already have an account?". */
+  hasAccountText?: ReactNode;
+  /** Application logo above the title. The title centers under it. */
+  logo?: ReactNode;
+  /**
+   * Content above the email form, such as provider sign-in buttons. It receives the form's
+   * agreement gate, so signing up through a provider asks for the same terms consent.
+   */
+  renderProviders?: (continueWithAgreement: (action: () => void) => void) => ReactNode;
+  /** Submit button label. Defaults to "Sign up". */
+  submitText?: ReactNode;
+  /** Card title. Defaults to "Create a {{appName}} account" with the LobeHub brand. */
+  title?: ReactNode;
+}
+
+const BetterAuthSignUpForm = ({
+  hasAccountText,
+  logo,
+  renderProviders,
+  submitText,
+  title,
+}: BetterAuthSignUpFormProps) => {
+  const {
+    agreementChecked,
+    businessElement,
+    continueWithAgreement,
+    form,
+    formError,
+    loading,
+    setAgreementChecked,
+  } = useSignUp();
 
   const { t } = useTranslation('auth');
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
 
-  const emailInputRef = useRef<InputRef>(null);
-  const passwordInputRef = useRef<InputRef>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const email = searchParams.get('email');
     if (email) {
-      form.setFieldsValue({ email });
+      form.setValue('email', email);
       passwordInputRef.current?.focus();
     } else {
       emailInputRef.current?.focus();
@@ -37,9 +75,10 @@ const BetterAuthSignUpForm = () => {
   }, [searchParams, form]);
 
   const footer = (
-    <Text>
-      {t('betterAuth.signup.hasAccount')}{' '}
+    <Text align={'center'} fontSize={13} type={'secondary'}>
+      {hasAccountText ?? t('betterAuth.signup.hasAccount')}{' '}
       <Link
+        style={INLINE_LINK_STYLE}
         to={`/signin?${searchParams.toString()}`}
         onClick={(event) => {
           event.preventDefault();
@@ -53,23 +92,21 @@ const BetterAuthSignUpForm = () => {
     </Text>
   );
 
-  return (
-    <AuthCard footer={footer} title={t('betterAuth.signup.cardTitle', { appName: BRANDING_NAME })}>
-      <Form
-        form={form}
-        layout="vertical"
-        onFinish={(values) =>
-          continueWithAgreement(() => {
-            void onSubmit(values);
-          })
-        }
-      >
-        <Form.Item
+  const card = (
+    <AuthCard
+      centered={!!logo}
+      footer={footer}
+      title={title ?? t('betterAuth.signup.cardTitle', { appName: BRANDING_NAME })}
+    >
+      {renderProviders?.(continueWithAgreement)}
+      <Form form={form} gap={0} layout="vertical">
+        <Form.Field
           name="email"
-          rules={[
-            { message: t('betterAuth.errors.emailRequired'), required: true },
-            { message: t('betterAuth.errors.emailInvalid'), type: 'email' },
-          ]}
+          style={FIELD_STYLE}
+          validate={(value: string) => {
+            if (!value) return t('betterAuth.errors.emailRequired');
+            if (!EMAIL_REGEX.test(value)) return t('betterAuth.errors.signupEmailInvalid');
+          }}
         >
           <Input
             autoComplete="email"
@@ -87,25 +124,19 @@ const BetterAuthSignUpForm = () => {
               />
             }
           />
-        </Form.Item>
-        <Form.Item
+        </Form.Field>
+        <Form.Field
           name="password"
-          rules={[
-            { message: t('betterAuth.errors.passwordRequired'), required: true },
-            { message: t('betterAuth.errors.passwordMinLength'), min: 8 },
-            { max: 64, message: t('betterAuth.errors.passwordMaxLength') },
-            {
-              message: t('betterAuth.errors.passwordFormat'),
-              validator: (_, value) => {
-                if (!value) return Promise.resolve();
-                const hasLetter = /[a-z]/i.test(value);
-                const hasNumber = /\d/.test(value);
-                return hasLetter && hasNumber ? Promise.resolve() : Promise.reject();
-              },
-            },
-          ]}
+          style={FIELD_STYLE}
+          validate={(value: string) => {
+            if (!value) return t('betterAuth.errors.passwordRequired');
+            if (value.length < 8) return t('betterAuth.errors.passwordMinLength');
+            if (value.length > 64) return t('betterAuth.errors.passwordMaxLength');
+            if (!/[a-z]/i.test(value) || !/\d/.test(value))
+              return t('betterAuth.errors.passwordFormat');
+          }}
         >
-          <Input.Password
+          <InputPassword
             autoComplete="new-password"
             placeholder={t('betterAuth.signup.passwordPlaceholder')}
             ref={passwordInputRef}
@@ -119,23 +150,17 @@ const BetterAuthSignUpForm = () => {
               />
             }
           />
-        </Form.Item>
-        <Form.Item
-          dependencies={['password']}
+        </Form.Field>
+        <Form.Field
+          deps={['password']}
           name="confirmPassword"
-          rules={[
-            { message: t('betterAuth.errors.confirmPasswordRequired'), required: true },
-            ({ getFieldValue }) => ({
-              validator(_, value) {
-                if (!value || getFieldValue('password') === value) {
-                  return Promise.resolve();
-                }
-                return Promise.reject(new Error(t('betterAuth.errors.passwordMismatch')));
-              },
-            }),
-          ]}
+          style={FIELD_STYLE}
+          validate={(value: string, values: { password: string }) => {
+            if (!value) return t('betterAuth.errors.confirmPasswordRequired');
+            if (values.password !== value) return t('betterAuth.errors.passwordMismatch');
+          }}
         >
-          <Input.Password
+          <InputPassword
             autoComplete="new-password"
             placeholder={t('betterAuth.signup.confirmPasswordPlaceholder')}
             size="large"
@@ -148,18 +173,26 @@ const BetterAuthSignUpForm = () => {
               />
             }
           />
-        </Form.Item>
+        </Form.Field>
 
-        {businessElement}
+        {businessElement && <div style={{ paddingBlockEnd: 24 }}>{businessElement}</div>}
 
         <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
-        <Form.Item>
-          <Button block htmlType="submit" loading={loading} size="large" type="primary">
-            {t('betterAuth.signup.submit')}
-          </Button>
-        </Form.Item>
+        {formError && <InlineErrorText style={{ marginBlockEnd: 12 }}>{formError}</InlineErrorText>}
+        <Button block htmlType="submit" loading={loading} size="large" variant="primary">
+          {submitText ?? t('betterAuth.signup.submit')}
+        </Button>
       </Form>
     </AuthCard>
+  );
+
+  if (!logo) return card;
+
+  return (
+    <Flexbox align={'center'} gap={24} width={'min(100%,440px)'}>
+      {logo}
+      {card}
+    </Flexbox>
   );
 };
 

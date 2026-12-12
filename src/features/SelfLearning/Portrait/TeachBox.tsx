@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox, TextArea } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, TextArea } from '@lobehub/ui';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -43,7 +42,7 @@ const TeachBox = memo<TeachBoxProps>(({ autoFocus, onSubmit, placeholder }) => {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') void submit();
         }}
       />
-      <Button disabled={!value.trim()} loading={busy} type={'primary'} onClick={submit}>
+      <Button disabled={!value.trim()} loading={busy} variant={'primary'} onClick={submit}>
         {t('habit.teach.send')}
       </Button>
     </Flexbox>

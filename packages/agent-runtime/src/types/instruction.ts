@@ -44,6 +44,7 @@ export interface AgentRuntimeContext {
     | 'human_response'
     | 'human_approved_tool'
     | 'human_abort'
+    | 'compression_required'
     | 'compression_result'
     | 'error';
 
@@ -119,9 +120,66 @@ export interface Agent {
 
 // ── Payloads ──────────────────────────────────────────────
 
+export interface CompressionBudget {
+  driftMultiplier?: number;
+  existingSummary?: string;
+  /** Resolved kept-tail budget; see `TokenCountOptions.keepRecentTokens`. */
+  keepRecentTokens?: number;
+  maxWindowToken?: number;
+  minCompressibleTokens?: number;
+  thresholdRatio?: number;
+}
+
+/**
+ * Whether the provider still caches the conversation prefix when a compression
+ * is triggered (see `resolveCompressionCacheSignal`).
+ */
+export interface CompressionCacheSignal {
+  /** Milliseconds since the last request that read or wrote the cache; absent when unknown. */
+  gapMs?: number;
+  /** Cache lifetime the verdict was judged against. */
+  ttlMs: number;
+  warm: boolean;
+}
+
+/**
+ * The `call_llm` request a compression interrupted, carried to the
+ * `compress_context` step so a warm-cache compression can rebuild the exact
+ * request prefix and summarize on top of it. Only present while the cache is warm.
+ */
+export interface CompressionPrefixSource {
+  /** Assistant placeholder of the interrupted turn; its persisted context-replay snapshot keeps the rebuild byte-identical. */
+  assistantMessageId?: string;
+  model: string;
+  /** The interrupted `call_llm` payload without `messages` (carried once, on the compression payload). */
+  payload: Omit<CallLLMPayload, 'messages'>;
+  provider: string;
+}
+
+/**
+ * How a compression summary was produced, recorded on `compression_complete`
+ * for tracing and cost review.
+ * - `warm_prefix`: the run's own model summarized on top of the cached request prefix.
+ * - `cold_cheap_model`: a cheaper summarization model rewrote the history from scratch.
+ * - `cold_main_model`: the run's own model rewrote the history from scratch (no cheaper
+ *   model configured, or the cheaper model failed).
+ */
+export type CompressionStrategy = 'cold_cheap_model' | 'cold_main_model' | 'warm_prefix';
+
 export interface CallLLMPayload {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   allowedToolNames?: string[];
+  /**
+   * Attachments the context engine sends as a preview plus file id, planned by
+   * `shouldCompress` so attachment text fits under the compression threshold.
+   */
+  attachmentPreviewFileIds?: string[];
+  /**
+   * Compression budget evaluated inside `call_llm` after `contextBuilder.build()`
+   * assembles the final request payload. Omitted when compression is disabled or
+   * immediately following a completed compression turn.
+   */
+  compressionBudget?: CompressionBudget;
   isFirstMessage?: boolean;
   messages: any[];
   model: string;
@@ -299,8 +357,20 @@ export interface AgentInstructionResolveBlockedTools extends AgentInstructionBas
   payload: {
     /** Optional message to write into blocked tool result content */
     blockedContent?: string;
+    /**
+     * Per-call override of {@link blockedContent}, keyed by tool call id, for
+     * rejections whose message must name the specific call (tool + call id).
+     * A plain record so the instruction stays serializable.
+     */
+    blockedContentByCallId?: Record<string, string>;
     /** Optional machine-readable blocked reason */
     blockedReason?: string;
+    /**
+     * Appended to the parent assistant's stored text, in the same write that
+     * advertises the tools when {@link unresolvedToolNames} is set. Used when
+     * the run stops on these calls, so the reply itself says why.
+     */
+    parentNote?: string;
     /** Parent message ID (assistant message) */
     parentMessageId: string;
     /** Tool calls that were blocked and need tool results */
@@ -316,7 +386,8 @@ export interface AgentInstructionResolveBlockedTools extends AgentInstructionBas
      *   lists the matching call. An unadvertised rejection never reaches the
      *   model, which is the feedback this whole path exists to deliver.
      * - The instruction counts as one round against
-     *   {@link AgentState.unresolvedToolFeedbackRounds}.
+     *   {@link AgentState.unresolvedToolFeedbackRounds}, which a later
+     *   resolved tool call resets.
      */
     unresolvedToolNames?: boolean;
   };
@@ -392,12 +463,28 @@ export interface AgentInstructionRequestHumanApprove extends AgentInstructionBas
 
 export interface AgentInstructionCompressContext extends AgentInstructionBase {
   payload: {
+    /** Prompt-cache warmth when the compression was triggered; picks the summarization path. */
+    cache?: CompressionCacheSignal;
+    /**
+     * Set for an early compression on a cold prompt cache (`shouldCompressOnColdCache`).
+     * It is optional, so only the cheaper model summarizes: on failure the request
+     * goes out uncompressed instead of paying the run model to summarize.
+     */
+    cheapModelOnly?: boolean;
     /** Current token count before compression */
     currentTokenCount: number;
     /** Existing summary to incorporate (for incremental compression) */
     existingSummary?: string;
+    /**
+     * Raw-token budget of recent history kept verbatim after the summary (see
+     * `findCompressionCutIndex`). Omitted or 0 compresses everything except
+     * the latest user message.
+     */
+    keepRecentTokens?: number;
     /** Messages to compress */
     messages: any[];
+    /** The interrupted request, present only while the cache is warm. */
+    prefix?: CompressionPrefixSource;
   };
   type: 'compress_context';
 }

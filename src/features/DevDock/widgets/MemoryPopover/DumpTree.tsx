@@ -1,7 +1,7 @@
 'use client';
 
 import type { MemoryDumpNode, MemoryDumpProcess } from '@lobechat/electron-client-ipc';
-import { cx } from 'antd-style';
+import { cx } from '@lobehub/ui';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Fragment, memo, useState } from 'react';
 
@@ -41,9 +41,9 @@ const NodeRow = memo<{
         >
           {hasChildren ? (
             open ? (
-              <ChevronDown size={11} />
+              <ChevronDown size="1em" />
             ) : (
-              <ChevronRight size={11} />
+              <ChevronRight size="1em" />
             )
           ) : (
             <span style={{ width: 11 }} />

@@ -88,6 +88,41 @@ const hasMinorVersionAtLeast = (parsed: ParsedClaudeModelId, minorVersion: numbe
 const isClaudeFamily = (parsed: ParsedClaudeModelId, families: readonly string[]): boolean =>
   families.includes(parsed.family);
 
+// By-value definitions require inline-tools-2026-09-15. Keep unverified model aliases on the normal path.
+// https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+const inlineToolModels = new Set([
+  'claude-opus-4-8',
+  'claude-opus-5',
+  'claude-opus-5-5',
+  'claude-sonnet-5-5',
+  'claude-haiku-5-5',
+  'claude-fable-5',
+  'claude-fable-5-1',
+  'claude-fable-5-2',
+  'claude-mythos-5',
+  'claude-mythos-5-1',
+  'claude-mythos-5-2',
+]);
+
+/**
+ * Matches on the parsed family and version rather than the raw id, so a relay's own
+ * naming still resolves to the model it serves: a namespace the parser does not know
+ * (`<relay>/claude-opus-4-8`) or a trailing backend tag (`anthropic/claude-opus-4-8-aws`).
+ * The route still opts in explicitly through the inline-tools beta header, which is the
+ * operator's statement that this relay accepts the blocks. Bedrock ids stay excluded.
+ */
+export const supportsClaudeInlineToolChanges = (model: string): boolean => {
+  const parsed =
+    parseClaudeModelId(model) ?? parseClaudeModelId(model.trim().split('/').at(-1) ?? '');
+  if (!parsed || parsed.source === 'bedrock') return false;
+
+  const version =
+    parsed.minorVersion === undefined
+      ? `${parsed.majorVersion}`
+      : `${parsed.majorVersion}-${parsed.minorVersion}`;
+  return inlineToolModels.has(`claude-${parsed.family}-${version}`);
+};
+
 export const isContextCachingModel = (model: string): boolean => {
   const parsed = parseClaudeModelId(model);
   if (!parsed) return false;
@@ -141,12 +176,13 @@ export const isAdaptiveThinkingDefaultOnModel = (model: string): boolean => {
 };
 
 /**
- * Claude Opus 5.5 and later carry the Fable 5.1 contract: thinking is always on and forced
- * tool use is rejected. Opus 5 still accepts both.
+ * Claude Opus 5.5 / Sonnet 5.5 and later carry the Fable 5.1 contract: thinking is always on
+ * and forced tool use is rejected. Opus 5 / Sonnet 5 still accept both.
  * @see https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5#breaking-changes
+ * @see https://claude.dev/blog/building-with-claude-sonnet-5-5/#migrating-from-sonnet-5
  */
-const isOpus55OrLater = (parsed: ParsedClaudeModelId): boolean =>
-  parsed.family === 'opus' &&
+const isClaude55OrLater = (parsed: ParsedClaudeModelId): boolean =>
+  isClaudeFamily(parsed, ['opus', 'sonnet']) &&
   (parsed.majorVersion > 5 || (parsed.majorVersion === 5 && hasMinorVersionAtLeast(parsed, 5)));
 
 /**
@@ -161,7 +197,7 @@ export const isAlwaysThinkingClaudeModel = (model: string): boolean => {
   // Claude Fable 5 and Claude Mythos 5 (and Claude Mythos Preview) always think.
   if (isClaudeFamily(parsed, ['fable', 'mythos']) && parsed.majorVersion >= 5) return true;
 
-  return isOpus55OrLater(parsed);
+  return isClaude55OrLater(parsed);
 };
 
 /**
@@ -207,7 +243,10 @@ export const supportsClaudeEffortLevel = (
   if (!parsed) return false;
 
   const isSupportedModel =
-    (parsed.majorVersion === 5 && isClaudeFamily(parsed, CLAUDE_5_EFFORT_FAMILIES)) ||
+    (parsed.majorVersion === 5 &&
+      (isClaudeFamily(parsed, CLAUDE_5_EFFORT_FAMILIES) ||
+        // Haiku 5.5 is the first Haiku with effort, and it supports all five levels.
+        (parsed.family === 'haiku' && hasMinorVersionAtLeast(parsed, 5)))) ||
     (parsed.majorVersion === 4 &&
       ((parsed.family === 'opus' &&
         parsed.minorVersion !== undefined &&
@@ -228,17 +267,44 @@ export const supportsClaudeEffortLevel = (
   );
 };
 
+const ANTHROPIC_EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+
+type AnthropicEffort = 'high' | 'low' | 'max' | 'medium' | 'xhigh';
+
 /**
- * Claude Fable 5.1 / Mythos 5.1 / Opus 5.5 reject forced tool use. `tool_choice` of type
- * `any` or `tool` returns a 400; keep `auto` (or `none`) and use `strict: true` for schema
- * enforcement instead. Fable 5 / Mythos 5 / Opus 5 still accept forced choice.
+ * The `output_config.effort` to send for a request: an explicit `effort` wins, otherwise
+ * the unified `reasoning_effort`. Claude models only take levels they support. Other
+ * models served through an Anthropic-compatible endpoint (MiniMax behind the LobeHub
+ * router) forward any Anthropic level — their model card already bounds the value.
+ */
+export const resolveAnthropicEffort = (
+  model: string,
+  effort: string | undefined,
+  reasoningEffort: string | undefined,
+): AnthropicEffort | undefined => {
+  if (effort) return effort as AnthropicEffort;
+  if (!reasoningEffort) return;
+
+  if (parseClaudeModelId(model)) {
+    return supportsClaudeEffortLevel(model, reasoningEffort) ? reasoningEffort : undefined;
+  }
+
+  return ANTHROPIC_EFFORT_LEVELS.has(reasoningEffort)
+    ? (reasoningEffort as AnthropicEffort)
+    : undefined;
+};
+
+/**
+ * Claude Fable 5.1 / Mythos 5.1 / Opus 5.5 / Sonnet 5.5 reject forced tool use. `tool_choice` of
+ * type `any` or `tool` returns a 400; keep `auto` (or `none`) and use `strict: true` for schema
+ * enforcement instead. Fable 5 / Mythos 5 / Opus 5 / Sonnet 5 still accept forced choice.
  * @see https://platform.claude.com/docs/en/models/fable-5-1/whats-new-fable-5-1#forced-tool-use-is-not-supported
  * @see https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5#forced-tool-use-is-not-supported
  */
 export const rejectsForcedToolChoice = (model: string): boolean => {
   const parsed = parseClaudeModelId(model);
   if (!parsed) return false;
-  if (isOpus55OrLater(parsed)) return true;
+  if (isClaude55OrLater(parsed)) return true;
   if (!isClaudeFamily(parsed, ['fable', 'mythos'])) return false;
   if (parsed.majorVersion > 5) return true;
 

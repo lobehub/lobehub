@@ -33,6 +33,15 @@ describe('filesPrompts', () => {
     url: 'https://example.com/audio.mp3',
   };
 
+  it.each(['data:application/zip;base64,UEsDBA==', 'blob:unreachable', 'files/storage-key'])(
+    'does not offer %s as a device download URL',
+    (url) => {
+      const prompt = filesPrompts({ fileList: [{ ...mockFile, url }] });
+      expect(prompt).toContain('id="file-1"');
+      expect(prompt).not.toContain(url);
+    },
+  );
+
   it('should generate prompt with only images', () => {
     const result = filesPrompts({
       imageList: [mockImage],
@@ -392,6 +401,20 @@ describe('filesPrompts', () => {
 
       expect(result).toContain(`size="1024">${content}</file>`);
       expect(result).not.toContain('truncated="true"');
+    });
+
+    it('previews a file under the inline limit when its id is in previewFileIds', () => {
+      const content = 'row,value\n'.repeat(1000);
+      const result = filesPrompts({
+        addUrl: false,
+        canReadAttachment: true,
+        fileList: [{ ...mockFile, content }],
+        previewFileIds: new Set([mockFile.id]),
+      });
+
+      expect(result).toContain('truncated="true"');
+      expect(result).toContain(`call readAttachment with fileId="${mockFile.id}"`);
+      expect(result.length).toBeLessThan(content.length);
     });
 
     it('replaces oversized content with a marked preview', () => {

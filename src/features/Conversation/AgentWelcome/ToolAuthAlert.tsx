@@ -1,15 +1,26 @@
 'use client';
 
 import type { TaskTemplateConnectorReference } from '@lobechat/const';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { ActionIcon, Alert, Avatar, Button, Text, toast } from '@lobehub/ui/base-ui';
-import { Divider } from 'antd';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { getOptedInPluginIds } from '@lobechat/types';
+import {
+  ActionIcon,
+  Alert,
+  Avatar,
+  Button,
+  Divider,
+  Flexbox,
+  Icon,
+  Text,
+  toast,
+} from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { PlusIcon, XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import {
   ConnectorConnectionMarketAuthRequiredError,
@@ -18,7 +29,7 @@ import {
 } from '@/features/RecommendTaskTemplates/useConnectorConnection';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
+import { agentSelectors } from '@/store/agent/selectors';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useToolStore } from '@/store/tool';
 import { ComposioServerStatus, composioStoreSelectors } from '@/store/tool/slices/composioStore';
@@ -33,18 +44,14 @@ import type {
 } from './resolvePendingAuthTools';
 import { resolvePendingAuthTools } from './resolvePendingAuthTools';
 
-const styles = createStaticStyles(({ css }) => ({
-  // Reveal the remove icon only when the row is hovered.
-  row: css`
-    &:hover .tool-auth-remove {
-      opacity: 1;
-    }
-  `,
-  removeIcon: css`
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  `,
-}));
+const styles = stylex.create({
+  // The row carries the default marker; the remove icon shows only while it is hovered.
+  row: { cursor: 'pointer' },
+  removeIcon: {
+    opacity: { default: 0, [stylex.when.ancestor(':hover')]: 1 },
+    transition: 'opacity 0.2s ease',
+  },
+});
 
 // Tools that require Market authentication
 const MARKET_AUTH_TOOLS = [
@@ -52,7 +59,7 @@ const MARKET_AUTH_TOOLS = [
     authType: 'market',
     avatar: '💻',
     identifier: 'lobe-cloud-sandbox',
-    label: 'Cloud Sandbox',
+    label: 'Cloud sandbox',
   },
 ] satisfies PendingMarketTool[];
 
@@ -220,7 +227,7 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
     if (typeof tool.icon === 'string') {
       return <Avatar alt={tool.label} avatar={tool.icon} size={20} style={{ flex: 'none' }} />;
     }
-    return <Icon fill={cssVar.colorText} icon={tool.icon} size={20} />;
+    return <Icon fill={cssVar.colorText} icon={tool.icon} size={ICON_SIZE.xl} />;
   };
 
   const isLoading = isConnecting || isWaitingAuth;
@@ -229,19 +236,16 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
     <Flexbox
       horizontal
       align="center"
-      className={cx(styles.row)}
+      {...stylex.props(styles.row, stylex.defaultMarker())}
       gap={12}
       justify="space-between"
-      style={{
-        cursor: 'pointer',
-      }}
       onClick={handleAuthorize}
     >
       <Flexbox horizontal align="center" gap={8}>
         {renderIcon()}
         <Text>{tool.label}</Text>
         <ActionIcon
-          className={cx('tool-auth-remove', styles.removeIcon)}
+          {...stylex.props(styles.removeIcon)}
           icon={XIcon}
           size="small"
           title={t('toolAuth.remove')}
@@ -256,7 +260,7 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
         icon={PlusIcon}
         loading={isLoading}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleAuthorize}
       >
         {isLoading ? t('toolAuth.authorizing') : t('toolAuth.authorize')}
@@ -309,24 +313,23 @@ const LobehubToolAuthItem = ({ tool }: LobehubToolAuthItemProps) => {
     typeof tool.icon === 'string' ? (
       <Avatar alt={tool.label} avatar={tool.icon} size={20} style={{ flex: 'none' }} />
     ) : (
-      <Icon fill={cssVar.colorText} icon={tool.icon} size={20} />
+      <Icon fill={cssVar.colorText} icon={tool.icon} size={ICON_SIZE.xl} />
     );
 
   return (
     <Flexbox
       horizontal
       align="center"
-      className={cx(styles.row)}
+      {...stylex.props(styles.row, stylex.defaultMarker())}
       gap={12}
       justify="space-between"
-      style={{ cursor: 'pointer' }}
       onClick={handleAuthorize}
     >
       <Flexbox horizontal align="center" gap={8}>
         {icon}
         <Text>{tool.label}</Text>
         <ActionIcon
-          className={cx('tool-auth-remove', styles.removeIcon)}
+          {...stylex.props(styles.removeIcon)}
           icon={XIcon}
           size="small"
           title={t('toolAuth.remove')}
@@ -341,7 +344,7 @@ const LobehubToolAuthItem = ({ tool }: LobehubToolAuthItemProps) => {
         icon={PlusIcon}
         loading={isConnecting}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={(event) => {
           event.stopPropagation();
           void handleAuthorize();
@@ -382,19 +385,16 @@ const MarketToolAuthItem = memo<MarketToolAuthItemProps>(({ tool }) => {
     <Flexbox
       horizontal
       align="center"
-      className={cx(styles.row)}
+      {...stylex.props(styles.row, stylex.defaultMarker())}
       gap={12}
       justify="space-between"
-      style={{
-        cursor: 'pointer',
-      }}
       onClick={handleSignIn}
     >
       <Flexbox horizontal align="center" gap={8}>
         <Avatar alt={tool.label} avatar={tool.avatar} size={20} style={{ flex: 'none' }} />
         <Text>{tool.label}</Text>
         <ActionIcon
-          className={cx('tool-auth-remove', styles.removeIcon)}
+          {...stylex.props(styles.removeIcon)}
           icon={XIcon}
           size="small"
           title={t('toolAuth.remove')}
@@ -409,7 +409,7 @@ const MarketToolAuthItem = memo<MarketToolAuthItemProps>(({ tool }) => {
         icon={PlusIcon}
         loading={isLoading}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleSignIn}
       >
         {isLoading ? t('toolAuth.authorizing') : t('toolAuth.signIn')}
@@ -424,7 +424,10 @@ const ToolAuthAlert = memo(() => {
   const { t } = useTranslation('chat');
 
   const agentId = useConversationStore(contextSelectors.agentId);
-  const plugins = useAgentStore(agentByIdSelectors.getAgentPluginsById(agentId), isEqual);
+  const plugins = useAgentStore(
+    (s) => getOptedInPluginIds(agentSelectors.getAgentConfigById(agentId)(s)?.plugins),
+    isEqual,
+  );
   const isComposioEnabled = useServerConfigStore(serverConfigSelectors.enableComposio);
   const isLobehubSkillEnabled = useServerConfigStore(serverConfigSelectors.enableLobehubSkill);
   const composioServers = useToolStore(composioStoreSelectors.getServers, isEqual);

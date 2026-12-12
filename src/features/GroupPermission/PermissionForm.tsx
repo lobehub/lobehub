@@ -1,14 +1,21 @@
 'use client';
 
 import type { AgentModelSelectionPolicy, AgentTopicSharePolicy } from '@lobechat/types';
-import type { FormGroupItemType } from '@lobehub/ui';
-import { Empty, Form, Icon } from '@lobehub/ui';
-import { Alert } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
-import { Bot, InfoIcon, LockIcon, MonitorSmartphone, Share2, UsersIcon } from 'lucide-react';
+import { Alert, Button, createStaticStyles, Empty, Icon } from '@lobehub/ui';
+import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
+import {
+  Bot,
+  InfoIcon,
+  LockIcon,
+  MonitorSmartphone,
+  Share2,
+  UserRoundPlus,
+  UsersIcon,
+} from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAgentGroupTransferToMemberAction } from '@/business/client/hooks/useAgentGroupTransferToMemberAction';
 import AsyncError from '@/components/AsyncError';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import PolicySelect, { type PolicyOption } from '@/features/ResourcePermission/PolicySelect';
@@ -35,7 +42,7 @@ interface PermissionFormProps {
 }
 
 const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'agent']);
   const {
     accessError,
     accessLevel,
@@ -56,6 +63,10 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
     setTopicSharePolicy,
     topicSharePolicy,
   } = useGroupPermission(groupId);
+  const form = useForm();
+  // Handing the group to another member used to sit in the sidebar row menu;
+  // null when the viewer may not start it (or the deployment has no such flow).
+  const openTransfer = useAgentGroupTransferToMemberAction(groupId);
 
   const accessOptions = useAccessLevelOptions({ accessLevel, isPrivate });
 
@@ -149,13 +160,13 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
     );
   }
 
-  const memberGroup: FormGroupItemType | undefined = sections.showAccessCard
+  const memberGroup: FormGroupItem | undefined = sections.showAccessCard
     ? {
         children: [
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={UsersIcon} size={16} />
+                <Icon icon={UsersIcon} />
               </span>
             ),
             children: (
@@ -183,7 +194,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
                 {
                   avatar: (
                     <span className={styles.rowIcon}>
-                      <Icon icon={Share2} size={16} />
+                      <Icon icon={Share2} />
                     </span>
                   ),
                   children: (
@@ -209,13 +220,13 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
   // Both rows write to the supervisor agent. Until group detail resolves one
   // there is no row to write to, so the whole card waits rather than offering
   // controls whose save would silently target nothing.
-  const configGroup: FormGroupItemType | undefined = sections.showConfigCard
+  const configGroup: FormGroupItem | undefined = sections.showConfigCard
     ? {
         children: [
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={Bot} size={16} />
+                <Icon icon={Bot} />
               </span>
             ),
             children: (
@@ -234,7 +245,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={MonitorSmartphone} size={16} />
+                <Icon icon={MonitorSmartphone} />
               </span>
             ),
             children: (
@@ -252,6 +263,28 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           },
         ],
         title: t('permission.page.configGroup'),
+      }
+    : undefined;
+
+  const ownershipGroup: FormGroupItem | undefined = openTransfer
+    ? {
+        children: [
+          {
+            avatar: (
+              <span className={styles.rowIcon}>
+                <Icon icon={UserRoundPlus} />
+              </span>
+            ),
+            children: (
+              <Button onClick={openTransfer}>
+                {t('transfer.transferToMember', { ns: 'agent' })}
+              </Button>
+            ),
+            desc: t('permission.page.groupTransferDesc'),
+            label: t('permission.page.transferLabel'),
+          },
+        ],
+        title: t('permission.page.ownershipGroup'),
       }
     : undefined;
 
@@ -275,9 +308,14 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
       ) : null}
       <Form
         collapsible={false}
-        items={[...(memberGroup ? [memberGroup] : []), ...(configGroup ? [configGroup] : [])]}
+        form={form}
         itemsType={'group'}
         variant={'filled'}
+        items={[
+          ...(memberGroup ? [memberGroup] : []),
+          ...(configGroup ? [configGroup] : []),
+          ...(ownershipGroup ? [ownershipGroup] : []),
+        ]}
         {...FORM_STYLE}
       />
     </>

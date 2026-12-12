@@ -64,6 +64,20 @@ describe('JSON device-gateway dispatch errors', () => {
     },
   );
 
+  it('explains the gateway TIMEOUT body as a device response timeout', () => {
+    // A 504 run dispatch answers this body; it used to become the headline verbatim.
+    const raw = '{"error":"TIMEOUT","success":false}';
+
+    expect(humanizeHeteroDispatchError(raw)).toBe(
+      humanizeHeteroDispatchError('DEVICE_RESPONSE_TIMEOUT'),
+    );
+    expect(humanizeHeteroDispatchError(raw)).toContain('offline or asleep');
+    expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.DeviceResponseTimeout);
+    expect(resolveHeteroDispatchErrorType('DEVICE_RESPONSE_TIMEOUT (HTTP 504)')).toBe(
+      ChatErrorType.DeviceResponseTimeout,
+    );
+  });
+
   it.each([
     '{"error":"UNKNOWN_DEVICE_ERROR","success":false}',
     '{"error":{"code":"DEVICE_NOT_FOUND"}}',
@@ -76,5 +90,15 @@ describe('JSON device-gateway dispatch errors', () => {
   ])('preserves unrecognized or malformed responses: %s', (raw) => {
     expect(humanizeHeteroDispatchError(raw)).toBe(raw);
     expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.ServerAgentRuntimeError);
+  });
+
+  it('shows the reason a device gave for refusing a run, under its own error type', () => {
+    const raw = 'DEVICE_REJECTED: This device is signed in to a@x.com, not b@x.com.';
+
+    expect(humanizeHeteroDispatchError(raw)).toBe(
+      'This device is signed in to a@x.com, not b@x.com.',
+    );
+    expect(resolveHeteroDispatchErrorType(raw)).toBe(ChatErrorType.DeviceRejected);
+    expect(resolveHeteroDispatchErrorType('DEVICE_REJECTED')).toBe(ChatErrorType.DeviceRejected);
   });
 });

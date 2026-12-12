@@ -387,6 +387,34 @@ describe('DataImporter', () => {
   });
 
   describe('import message and topic', () => {
+    it('skips a trashed message identity when the same export is imported again', async () => {
+      const data = {
+        data: {
+          messages: [
+            {
+              content: 'Imported once',
+              createdAt: '2026-09-10T00:00:00Z',
+              id: 'trashed-import-message',
+              role: 'user',
+              updatedAt: '2026-09-10T00:00:00Z',
+            },
+          ],
+        },
+        mode: 'pglite',
+        schemaHash: 'test',
+      } as ImportPgDataStructure;
+      await importer.importPgData(data);
+      await clientDB
+        .update(Schema.messages)
+        .set({ deletedAt: new Date('2026-09-10T01:00:00Z'), isDeleted: true })
+        .where(eq(Schema.messages.clientId, 'trashed-import-message'));
+
+      const second = await new DataImporterRepos(clientDB, userId).importPgData(data);
+
+      expect(second.success).toBe(true);
+      expect(second.results.messages).toMatchObject({ added: 0, errors: 0, skips: 1 });
+    });
+
     it('should map topic agentId to the imported agent id', async () => {
       const exportData: ImportPgDataStructure = {
         data: {
@@ -528,6 +556,22 @@ describe('DataImporter', () => {
       });
     });
 
+    it('should parse a real unique violation that escapes the import transaction', async () => {
+      // A real conflict raised through drizzle: the driver error (code + detail) sits on `cause`.
+      vi.spyOn(clientDB, 'transaction').mockImplementationOnce(async () => {
+        await clientDB.insert(Schema.users).values({ id: userId });
+      });
+
+      const result = await importer.importPgData(agentsData as ImportPgDataStructure);
+
+      expect(result.success).toBe(false);
+      expect((result as ImportErrorResult).error?.details).toEqual({
+        constraintType: 'unique',
+        field: 'id',
+        value: userId,
+      });
+    });
+
     it('should fall back to raw detail when error is not a 23505 unique violation', async () => {
       const genericError: any = new Error('some db failure');
       genericError.detail = 'raw detail message';
@@ -588,6 +632,11 @@ describe('DataImporter', () => {
       // The transaction itself still succeeds; the batch error is swallowed and counted.
       expect(result.success).toBe(true);
       expect(result.results.userInstalledPlugins?.errors).toBe(2);
+      // The real driver error reaches the catch wrapped by drizzle (code on `cause`), and is
+      // still recognised as a unique conflict.
+      expect((importer as any).conflictRecords.userInstalledPlugins).toEqual([
+        { field: 'user_id, identifier', value: `${userId}, dup-plugin` },
+      ]);
     });
   });
 
@@ -654,61 +703,102 @@ describe('DataImporter', () => {
     });
   });
 
-  describe('aiModels (non-composite skip strategy on unique constraint)', () => {
-    it('should skip a new model whose providerId already exists and map its id', async () => {
-      // aiModels config: conflictStrategy 'skip', uniqueConstraints ['id','providerId'].
-      // Import a first model with providerId 'prov-x'.
-      const firstData: ImportPgDataStructure = {
-        data: {
-          aiModels: [
-            {
-              id: 'model-a',
-              providerId: 'prov-x',
-              type: 'chat',
-              createdAt: '2025-01-01T00:00:00Z',
-              updatedAt: '2025-01-01T00:00:00Z',
-            },
-          ],
-        },
-        mode: 'pglite',
-        schemaHash: 'test',
-      } as any;
+  describe('aiModels (combined (id, providerId) unique key)', () => {
+    const model = (id: string, providerId: string) => ({
+      createdAt: '2025-01-01T00:00:00Z',
+      id,
+      providerId,
+      type: 'chat',
+      updatedAt: '2025-01-01T00:00:00Z',
+    });
+    const pgData = (aiModels: any[]) =>
+      ({ data: { aiModels }, mode: 'pglite', schemaHash: 'test' }) as any as ImportPgDataStructure;
 
-      const firstResult = await importer.importPgData(firstData);
-      expect(firstResult.success).toBe(true);
-      expect(firstResult.results.aiModels).toMatchObject({ added: 1, errors: 0 });
+    it('should add a new model of a provider that already has other models', async () => {
+      const first = await importer.importPgData(pgData([model('model-a', 'prov-x')]));
+      expect(first.results.aiModels).toMatchObject({ added: 1, errors: 0 });
 
-      // A second, different model (new id) but same providerId -> providerId unique
-      // constraint conflict -> skip branch (no providers imported here so providerId is
-      // not remapped and keeps colliding).
-      const importer2 = new DataImporterRepos(clientDB, userId);
-      const secondData: ImportPgDataStructure = {
-        data: {
-          aiModels: [
-            {
-              id: 'model-b',
-              providerId: 'prov-x',
-              type: 'chat',
-              createdAt: '2025-02-01T00:00:00Z',
-              updatedAt: '2025-02-01T00:00:00Z',
-            },
-          ],
-        },
-        mode: 'pglite',
-        schemaHash: 'test',
-      } as any;
-
-      const secondResult = await importer2.importPgData(secondData);
-      expect(secondResult.success).toBe(true);
-      expect(secondResult.results.aiModels?.added).toBe(0);
-      expect(secondResult.results.aiModels?.skips).toBeGreaterThanOrEqual(1);
+      const second = await new DataImporterRepos(clientDB, userId).importPgData(
+        pgData([model('model-b', 'prov-x')]),
+      );
+      expect(second.success).toBe(true);
+      expect(second.results.aiModels).toMatchObject({ added: 1, errors: 0 });
 
       const models = await clientDB.query.aiModels.findMany({
         where: eq(Schema.aiModels.userId, userId),
       });
-      // model-b was skipped, only model-a persisted.
-      expect(models).toHaveLength(1);
-      expect(models[0].id).toBe('model-a');
+      expect(models.map((m) => m.id).sort()).toEqual(['model-a', 'model-b']);
+    });
+
+    it('should skip a model whose (id, providerId) already exists for the user', async () => {
+      await importer.importPgData(pgData([model('model-a', 'prov-x')]));
+
+      const again = await new DataImporterRepos(clientDB, userId).importPgData(
+        pgData([model('model-a', 'prov-x'), model('model-a', 'prov-y')]),
+      );
+      expect(again.success).toBe(true);
+      expect(again.results.aiModels).toMatchObject({ added: 1, errors: 0, skips: 1 });
+    });
+  });
+
+  describe('tenant isolation of existing-record lookups', () => {
+    const otherUserId = 'other-user-id';
+    const pgData = (data: any) =>
+      ({ data, mode: 'pglite', schemaHash: 'test' }) as any as ImportPgDataStructure;
+
+    beforeEach(async () => {
+      await clientDB.insert(Schema.users).values({ id: otherUserId });
+      await clientDB.insert(Schema.aiProviders).values({ id: 'openai', userId: otherUserId });
+      await clientDB
+        .insert(Schema.aiModels)
+        .values({ id: 'gpt-4o', providerId: 'openai', type: 'chat', userId: otherUserId });
+    });
+
+    it('should import aiProviders / aiModels even if another user owns the same ids', async () => {
+      const result = await importer.importPgData(
+        pgData({
+          aiModels: [{ id: 'gpt-4o', providerId: 'openai', type: 'chat' }],
+          aiProviders: [{ id: 'openai', name: 'OpenAI', source: 'builtin' }],
+        }),
+      );
+
+      expect(result.success).toBe(true);
+      // other users' rows must not leak into the counts
+      expect(result.results.aiProviders).toMatchObject({ added: 1, errors: 0, skips: 0 });
+      expect(result.results.aiModels).toMatchObject({ added: 1, errors: 0, skips: 0 });
+
+      expect(
+        await clientDB.query.aiProviders.findMany({ where: eq(Schema.aiProviders.userId, userId) }),
+      ).toHaveLength(1);
+      expect(
+        await clientDB.query.aiModels.findMany({ where: eq(Schema.aiModels.userId, userId) }),
+      ).toHaveLength(1);
+      // the other user's rows are untouched
+      expect(
+        await clientDB.query.aiModels.findMany({
+          where: eq(Schema.aiModels.userId, otherUserId),
+        }),
+      ).toHaveLength(1);
+    });
+
+    it('should drop the exported surrogate _id so a backup from another account imports', async () => {
+      const [src] = await clientDB
+        .select()
+        .from(Schema.aiProviders)
+        .where(eq(Schema.aiProviders.userId, otherUserId));
+
+      const result = await importer.importPgData(
+        pgData({ aiProviders: [{ ...src, workspaceId: null }] }),
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.results.aiProviders).toMatchObject({ added: 1, errors: 0 });
+
+      const mine = await clientDB.query.aiProviders.findFirst({
+        where: eq(Schema.aiProviders.userId, userId),
+      });
+      expect(mine?._id).toBeDefined();
+      expect(mine?._id).not.toBe(src._id);
     });
   });
 

@@ -1,7 +1,15 @@
 'use client';
 
-import { Center, Flexbox, Icon, stopPropagation, Tooltip } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import {
+  Center,
+  createStaticStyles,
+  cssVar,
+  cx,
+  Flexbox,
+  Icon,
+  stopPropagation,
+  Tooltip,
+} from '@lobehub/ui';
 import { CircleDashedIcon, HammerIcon, LayersIcon, MessageSquareQuoteIcon } from 'lucide-react';
 import qs from 'query-string';
 import { memo } from 'react';
@@ -191,7 +199,7 @@ const Scores = memo<ScoresProps>(
             paddingLeft: 4,
           }}
         >
-          <Icon color={cssVar.colorTextQuaternary} icon={CircleDashedIcon} size={22} />
+          <Icon color={cssVar.colorTextQuaternary} icon={CircleDashedIcon} />
           {t('mcp.unvalidated.title')}
         </Flexbox>
       </Tooltip>
@@ -205,7 +213,7 @@ const Scores = memo<ScoresProps>(
               query: {
                 activeTab: McpNavKey.Score,
               },
-              url: urlJoin('/community/mcp', identifier),
+              url: urlJoin('/marketplace/mcp', identifier),
             })}
           >
             {isValidated ? scoreTag : unvalidatedTag}
@@ -217,7 +225,7 @@ const Scores = memo<ScoresProps>(
               query: {
                 activeTab: McpNavKey.Schema,
               },
-              url: urlJoin('/community/mcp', identifier),
+              url: urlJoin('/marketplace/mcp', identifier),
             })}
           >
             <Flexbox horizontal align={'center'} className={styles.extraTag} gap={16}>
@@ -229,7 +237,7 @@ const Scores = memo<ScoresProps>(
                   ].join(': ')}
                 >
                   <Flexbox horizontal align={'center'} className={styles.extraTagActive} gap={8}>
-                    <Icon icon={HammerIcon} size={14} />
+                    <Icon icon={HammerIcon} />
                     {toolsCount}
                   </Flexbox>
                 </Tooltip>
@@ -242,7 +250,7 @@ const Scores = memo<ScoresProps>(
                   ].join(': ')}
                 >
                   <Flexbox horizontal align={'center'} className={styles.extraTagActive} gap={8}>
-                    <Icon icon={MessageSquareQuoteIcon} size={14} />
+                    <Icon icon={MessageSquareQuoteIcon} />
                     {promptsCount}
                   </Flexbox>
                 </Tooltip>
@@ -255,7 +263,7 @@ const Scores = memo<ScoresProps>(
                   ].join(': ')}
                 >
                   <Flexbox horizontal align={'center'} className={styles.extraTagActive} gap={8}>
-                    <Icon icon={LayersIcon} size={14} />
+                    <Icon icon={LayersIcon} />
                     {resourcesCount}
                   </Flexbox>
                 </Tooltip>

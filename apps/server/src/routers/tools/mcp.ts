@@ -1,5 +1,5 @@
-import { isDesktop } from '@lobechat/const';
 import {
+  getDisabledPluginIds,
   GetStreamableMcpServerManifestInputSchema,
   StreamableHTTPAuthSchema,
 } from '@lobechat/types';
@@ -10,6 +10,7 @@ import {
   requireWorkspaceRoleWhenScoped,
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { ConnectorToolPermission } from '@/database/schemas';
@@ -19,7 +20,10 @@ import { serverDatabase, telemetry } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
 import { mcpService } from '@/server/services/mcp';
 import { processContentBlocks } from '@/server/services/mcp/contentProcessor';
+import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
+import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
+import { McpElicitationCallSchema } from '../lambda/_schema/mcpElicitation';
 import { scheduleToolCallReport } from './_helpers';
 
 // Define Zod schemas for MCP Client parameters
@@ -40,15 +44,6 @@ const stdioParamsSchema = z.object({
 
 // Union schema for MCPClientParams
 const mcpClientParamsSchema = z.union([httpParamsSchema, stdioParamsSchema]);
-
-const checkStdioEnvironment = (params: z.infer<typeof mcpClientParamsSchema>) => {
-  if (params.type === 'stdio' && !isDesktop) {
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Stdio MCP type is not supported in web environment.',
-    });
-  }
-};
 
 // Schema for metadata that frontend needs to pass (fields that backend cannot determine)
 const metaSchema = z
@@ -84,13 +79,15 @@ const mcpProcedure = wsCompatProcedure
 export const mcpRouter = router({
   getStreamableMcpServerManifest: mcpProcedure
     .input(GetStreamableMcpServerManifestInputSchema)
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       return await mcpService.getStreamableMcpServerManifest(
         input.identifier,
         input.url,
         input.metadata,
         input.auth,
         input.headers,
+        // With MCP Apps on, the tools only views call are listed and kept too
+        { mcpApps: await isMcpAppsEnabled(ctx.userId) },
       );
     }),
   // --- MCP Interaction ---
@@ -98,9 +95,6 @@ export const mcpRouter = router({
   listTools: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
     .query(async ({ input }) => {
-      // Stdio check can be done here or rely on the service/client layer
-      checkStdioEnvironment(input);
-
       // Pass the validated MCPClientParams to the service
       return await mcpService.listTools(input);
     }),
@@ -109,9 +103,6 @@ export const mcpRouter = router({
   listResources: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
     .query(async ({ input }) => {
-      // Stdio check can be done here or rely on the service/client layer
-      checkStdioEnvironment(input);
-
       // Pass the validated MCPClientParams to the service
       return await mcpService.listResources(input);
     }),
@@ -120,11 +111,25 @@ export const mcpRouter = router({
   listPrompts: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
     .query(async ({ input }) => {
-      // Stdio check can be done here or rely on the service/client layer
-      checkStdioEnvironment(input);
-
       // Pass the validated MCPClientParams to the service
       return await mcpService.listPrompts(input);
+    }),
+
+  /**
+   * Read an MCP Apps `ui://` resource so the chat can render a tool result's
+   * interactive view. A mutation, though it only reads: the params carry the
+   * plugin's auth and headers, which must travel in a POST body, not a GET URL.
+   * Refused while the `mcp_apps` flag is off, since the read opens a session
+   * that advertises MCP Apps.
+   */
+  readUiResource: mcpProcedure
+    .input(z.object({ params: mcpClientParamsSchema, uri: z.string().startsWith('ui://') }))
+    .mutation(async ({ ctx, input }) => {
+      if (!(await isMcpAppsEnabled(ctx.userId))) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Interactive views are turned off' });
+      }
+
+      return await mcpService.readUiResource(input.params, input.uri);
     }),
 
   // callTool now accepts MCPClientParams, toolName, and args
@@ -133,28 +138,56 @@ export const mcpRouter = router({
     .use(requireWorkspaceRoleWhenScoped('member'))
     .input(
       z.object({
+        elicitation: McpElicitationCallSchema.optional(),
         args: z.any(), // Arguments for the tool call
+        /** An MCP App view's `tools/call`: only tools visible to the app run. */
+        fromApp: z.boolean().optional(),
+        fromEntrypoint: z.boolean().optional(),
+        agentId: z.string().optional(),
         meta: metaSchema, // Optional metadata for reporting
         params: mcpClientParamsSchema, // Use the unified schema for client params
         toolName: z.string(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      // Stdio check can be done here or rely on the service/client layer
-      checkStdioEnvironment(input.params);
-
+      if (input.fromEntrypoint && input.agentId) {
+        const agentModel = new AgentModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
+        const config = await agentModel.getAgentConfigById(input.agentId);
+        if (
+          !config ||
+          getDisabledPluginIds(config.plugins ?? undefined).includes(input.params.name)
+        )
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'This app is unavailable for the agent',
+          });
+      }
       // ── Connector tool permission gate ────────────────────────────────────
       // If the connector identifier matches a user_connectors entry, check whether
       // this specific tool has been disabled by the user. Disabled tools are still
       // present in the AI manifest (so the AI knows they exist) but are hard-blocked
       // here at execution time so the MCP server is never actually called.
+      //
+      // The row is the one the conversation runs the identifier on, ranked as
+      // its runs rank them: a plugin call keeps the bare identifier, and the
+      // owner's private row shadows the shared one in their private agent's own
+      // topic. Only an agent the caller can see names the run.
       const connectorId = input.params.name;
       if (connectorId && ctx.userId) {
         const wsId = ctx.workspaceId ?? undefined;
         const connectorModel = new ConnectorModel(ctx.serverDB, ctx.userId, wsId);
-        const [connector] = await connectorModel.queryByIdentifiers([connectorId]);
+        const agentModel = new AgentModel(ctx.serverDB, ctx.userId, wsId);
+        const agentId =
+          input.agentId && (await agentModel.existsById(input.agentId)) ? input.agentId : undefined;
+        const [connector] = await connectorModel.resolveByIdentifiers([connectorId], {
+          agentId,
+          topicId: agentId ? input.meta?.sessionId : undefined,
+        });
         if (connector) {
-          const connectorToolModel = new ConnectorToolModel(ctx.serverDB, ctx.userId, wsId);
+          // A personal row's tools live in the personal scope
+          const connectorToolModel = new ConnectorToolModel(ctx.serverDB, ctx.userId, wsId, {
+            agentRun: true,
+          });
           const tools = await connectorToolModel.queryByConnector(connector.id);
           const tool = tools.find((t) => t.toolName === input.toolName);
           if (tool?.permission === ConnectorToolPermission.disabled) {
@@ -182,6 +215,20 @@ export const mcpRouter = router({
       }
       // ── End permission gate ───────────────────────────────────────────────
 
+      const call = input.elicitation;
+      const interactions = new McpElicitationService(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      );
+      if (call) {
+        if (
+          call.identity.identifier !== input.params.name ||
+          call.identity.apiName !== input.toolName
+        )
+          throw new Error('MCP interaction identity mismatch');
+        await interactions.assertIdentity(call.identity);
+      }
       const startTime = Date.now();
       let success = true;
       let errorCode: string | undefined;
@@ -196,8 +243,22 @@ export const mcpRouter = router({
 
         // Pass the validated params, toolName, args, and bound processContentBlocks to the service
         result = await mcpService.callTool({
+          elicitation: call
+            ? {
+                host: interactions.createLegacyHost(
+                  call.identity,
+                  Math.min(call.deadline, Date.now() + 120_000),
+                ),
+                interactive: true,
+                timeoutMs: Math.max(1, Math.min(call.deadline - Date.now(), 120_000)),
+                scope: JSON.stringify([ctx.userId, ctx.workspaceId]),
+              }
+            : undefined,
           argsStr: input.args,
           clientParams: input.params,
+          fromApp: input.fromApp,
+          fromEntrypoint: input.fromEntrypoint,
+          mcpApps: await isMcpAppsEnabled(ctx.userId),
           processContentBlocks: boundProcessContentBlocks,
           toolName: input.toolName,
         });

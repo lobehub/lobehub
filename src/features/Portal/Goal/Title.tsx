@@ -1,8 +1,8 @@
-import { Flexbox } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import GoalStatusGlyph from '@/features/AgentGoals/GoalStatusGlyph';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
@@ -16,7 +16,7 @@ const Title = memo(() => {
 
   return (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-      {goal && <GoalStatusGlyph size={14} status={goal.status} />}
+      {goal && <GoalStatusGlyph size={ICON_SIZE.sm} status={goal.status} />}
       <Text className={oneLineEllipsis} style={{ flex: '0 1 auto', fontSize: 14, minWidth: 0 }}>
         {goal?.title ?? t('goalProcess.portal.title')}
       </Text>

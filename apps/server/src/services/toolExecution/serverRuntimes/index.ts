@@ -7,9 +7,17 @@
  * - Per-request runtimes (e.g., CloudSandbox - needs topicId, userId)
  */
 
+import { LegacyDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
+import { LegacyGoalIdentifier } from '@lobechat/builtin-tool-goal';
+import { LegacySkillsIdentifier } from '@lobechat/builtin-tool-skills';
+
+import { businessServerRuntimes } from '@/business/server/tool-runtimes';
+
 import type { ToolExecutionContext } from '../types';
+import { a2uiRuntime } from './a2ui';
 import { acceptanceEvidenceRuntime } from './acceptanceEvidence';
 import { activatorRuntime } from './activator';
+import { agentAccountRuntime } from './agentAccount';
 import { agentBuilderRuntime } from './agentBuilder';
 import { agentDocumentsRuntime } from './agentDocuments';
 import { agentManagementRuntime } from './agentManagement';
@@ -17,14 +25,18 @@ import { agentSignalFeedbackIntentRuntime } from './agentSignalFeedbackIntent';
 import { agentSignalReflectionRuntime } from './agentSignalReflection';
 import { agentSignalReviewRuntime } from './agentSignalReview';
 import { agentSignalSkillManagementRuntime } from './agentSignalSkillManagement';
+import { artboardRuntime } from './artboard';
 import { attachmentsRuntime } from './attachments';
 import { auvRuntime } from './auv';
 import { briefRuntime } from './brief';
 import { browserRuntime } from './browser';
 import { calculatorRuntime } from './calculator';
+import { canvasRuntime } from './canvas';
 import { cloudSandboxRuntime } from './cloudSandbox';
 import { credsRuntime } from './creds';
+import { dashboardRuntime } from './dashboard';
 import { goalRuntime } from './goal';
+import { goalReportRuntime } from './goalReport';
 import { goalSupervisorRuntime } from './goalSupervisor';
 import { groupAgentBuilderRuntime } from './groupAgentBuilder';
 import { groupManagementRuntime } from './groupManagement';
@@ -32,23 +44,26 @@ import { imageGenerationRuntime } from './imageGeneration';
 import { knowledgeBaseRuntime } from './knowledgeBase';
 import { lobeAgentRuntime } from './lobeAgent';
 import { localSystemRuntime } from './localSystem';
+import { mcpEventsRuntime } from './mcpEvents';
 import { memoryRuntime } from './memory';
 import { messageRuntime } from './message';
 import { notebookRuntime } from './notebook';
 import { pageAgentRuntime } from './pageAgent';
+import { projectRuntime } from './project';
 import { remoteDeviceRuntime } from './remoteDevice';
 import { selfFeedbackIntentRuntime } from './selfFeedbackIntent';
 import { skillManagementRuntime } from './skillManagement';
 import { skillsRuntime } from './skills';
 import { skillStoreRuntime } from './skillStore';
 import { taskRuntime } from './task';
-import { topicReferenceRuntime } from './topicReference';
 import type { ServerRuntimeFactory, ServerRuntimeRegistration } from './types';
 import { userInteractionRuntime } from './userInteraction';
 import { verifyResultRuntime } from './verifyResult';
 import { videoGenerationRuntime } from './videoGeneration';
 import { webBrowsingRuntime } from './webBrowsing';
-import { webOnboardingRuntime } from './webOnboarding';
+import { webhookRuntime } from './webhook';
+import { webhookDeliveryRuntime } from './webhookDelivery';
+import { workRuntime } from './work';
 
 /**
  * Registry of server runtime factories by identifier
@@ -66,11 +81,17 @@ const registerRuntimes = (runtimes: ServerRuntimeRegistration[]) => {
 
 // Register all server runtimes
 registerRuntimes([
+  mcpEventsRuntime,
+  webhookRuntime,
+  webhookDeliveryRuntime,
+  workRuntime,
   acceptanceEvidenceRuntime,
   auvRuntime,
+  agentAccountRuntime,
   agentBuilderRuntime,
   webBrowsingRuntime,
   cloudSandboxRuntime,
+  a2uiRuntime,
   calculatorRuntime,
   agentDocumentsRuntime,
   agentManagementRuntime,
@@ -86,18 +107,21 @@ registerRuntimes([
   remoteDeviceRuntime,
   briefRuntime,
   taskRuntime,
-  topicReferenceRuntime,
   userInteractionRuntime,
   credsRuntime,
+  artboardRuntime,
+  projectRuntime,
+  canvasRuntime,
+  dashboardRuntime,
   groupAgentBuilderRuntime,
   groupManagementRuntime,
   goalRuntime,
+  goalReportRuntime,
   goalSupervisorRuntime,
   imageGenerationRuntime,
   videoGenerationRuntime,
   knowledgeBaseRuntime,
   attachmentsRuntime,
-  webOnboardingRuntime,
   lobeAgentRuntime,
   selfFeedbackIntentRuntime,
   agentSignalSkillManagementRuntime,
@@ -107,6 +131,16 @@ registerRuntimes([
   pageAgentRuntime,
   verifyResultRuntime,
 ]);
+
+// Builtin tools that ship outside the core set.
+registerRuntimes(businessServerRuntimes);
+
+// Goal calls approved after the rename still name the tool `lobe-goal`.
+serverRuntimeFactories.set(LegacyGoalIdentifier, goalRuntime.factory);
+// Same for dashboard calls approved after the rename from `lobe-dashboard`.
+serverRuntimeFactories.set(LegacyDashboardIdentifier, dashboardRuntime.factory);
+// Same for skills calls persisted before the rename from `lobe-skills`.
+serverRuntimeFactories.set(LegacySkillsIdentifier, skillsRuntime.factory);
 
 // ==================== Registry API ====================
 

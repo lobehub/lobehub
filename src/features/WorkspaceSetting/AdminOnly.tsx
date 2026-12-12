@@ -1,12 +1,12 @@
 'use client';
 
-import { Flexbox, FluentEmoji } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, FluentEmoji } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useIsWorkspaceLoading } from '@/business/client/hooks/useIsWorkspaceLoading';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { MAX_WIDTH } from '@/const/layoutTokens';
 import { usePermission } from '@/hooks/usePermission';
 
@@ -27,14 +27,14 @@ const Forbidden = memo(() => {
       >
         403
       </h1>
-      <FluentEmoji emoji={'🚫'} size={64} />
+      <FluentEmoji emoji={'🚫'} size={ICON_DISPLAY_SIZE.xl} />
       <h2 style={{ fontWeight: 'bold', marginTop: '1em', textAlign: 'center' }}>
         {t('forbidden.title')}
       </h2>
       <div style={{ lineHeight: '1.8', marginBottom: '2em', textAlign: 'center' }}>
         {t('forbidden.desc')}
       </div>
-      <Button type={'primary'} onClick={() => (window.location.href = '/')}>
+      <Button variant={'primary'} onClick={() => (window.location.href = '/')}>
         {t('forbidden.backHome')}
       </Button>
     </Flexbox>

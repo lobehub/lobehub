@@ -2,14 +2,13 @@
 
 import type { WorkSummaryItem } from '@lobechat/types';
 import { Github } from '@lobehub/icons';
-import { Flexbox } from '@lobehub/ui';
-import { Tag, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Center, createStaticStyles, cssVar, Flexbox, Tag, Text } from '@lobehub/ui';
 import { CheckCircle2Icon, GitPullRequestIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { getWorkTypeDescriptor } from '@/features/Work/descriptors';
+import { ICON_SIZE } from '@/const/iconSize';
+import { getCollectionCoverUrl, getWorkTypeDescriptor } from '@/features/Work/descriptors';
 import LinearIcon from '@/features/Work/icons/LinearIcon';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -65,6 +64,17 @@ const styles = createStaticStyles(({ css }) => ({
 
     background: color-mix(in srgb, ${cssVar.colorBgElevated} 88%, transparent);
     backdrop-filter: blur(12px);
+  `,
+  collectionImage: css`
+    position: absolute;
+    inset: 0;
+
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    object-fit: cover;
   `,
   grid: css`
     position: absolute;
@@ -171,8 +181,11 @@ interface WorkPreviewProps {
 
 const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
   const { t } = useTranslation('file');
+  const { t: tTopic } = useTranslation('topic');
   const descriptor = getWorkTypeDescriptor(item);
   const DescriptorIcon = descriptor.getIcon(item);
+  // The PR state is drawn by its glyph; the description no longer falls back to it.
+  const stateLabelKey = descriptor.getStateLabelKey?.(item);
   const description = descriptor.getDescription(item);
   const identifier = descriptor.getIdentifier(item);
   const displayIdentifier =
@@ -185,6 +198,17 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
   const isLinear = item.resourceType.startsWith('linear_');
   const taskStatus = item.resourceType === 'task' ? item.task.status : null;
   const status = item.status || taskStatus;
+  const collectionCover = item.type === 'collection' ? getCollectionCoverUrl(item) : null;
+
+  if (collectionCover)
+    return (
+      <div className={styles.cover}>
+        <img alt={title} className={styles.collectionImage} src={collectionCover} />
+        <div className={styles.coverBadge}>
+          <DescriptorIcon size={ICON_SIZE.lg} />
+        </div>
+      </div>
+    );
 
   return (
     <div className={styles.cover}>
@@ -201,7 +225,7 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
         ) : item.resourceType === 'task' ? (
           <Flexbox className={styles.taskBody} gap={10}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <CheckCircle2Icon color={cssVar.colorSuccess} size={22} />
+              <CheckCircle2Icon color={cssVar.colorSuccess} size="1em" />
               <Text strong>{title}</Text>
             </Flexbox>
             <div className={styles.previewDescription}>{description}</div>
@@ -209,9 +233,14 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
         ) : (
           <div className={styles.previewBody}>
             <Flexbox horizontal align={'center'} gap={6}>
-              {item.resourceType === 'github_pull_request' && (
-                <GitPullRequestIcon color={cssVar.colorTextTertiary} size={11} />
-              )}
+              {item.resourceType === 'github_pull_request' &&
+                (stateLabelKey ? (
+                  <Center title={tTopic(stateLabelKey)}>
+                    <DescriptorIcon size={ICON_SIZE.xxs} />
+                  </Center>
+                ) : (
+                  <GitPullRequestIcon color={cssVar.colorTextTertiary} size={ICON_SIZE.xxs} />
+                ))}
               <span className={styles.previewIdentifier}>
                 {previewIdentifier || item.resourceType}
               </span>
@@ -223,17 +252,14 @@ const WorkPreview = memo<WorkPreviewProps>(({ item, title }) => {
       </div>
       <div className={styles.coverBadge}>
         {isGithub ? (
-          <Github size={18} />
+          <Github size={ICON_SIZE.lg} />
         ) : isLinear ? (
-          <LinearIcon size={18} />
+          <LinearIcon size={ICON_SIZE.lg} />
         ) : (
-          <DescriptorIcon size={17} />
+          <DescriptorIcon size={ICON_SIZE.lg} />
         )}
       </div>
-      {/* An orphan's status is the last snapshot of a resource that no longer
-          exists, and the badge shares the top-right corner with the card's
-          hover Remove action, so drop it once the resource is gone. */}
-      {!isLinear && !isGithub && status && !item.resourceDeleted && (
+      {!isLinear && !isGithub && status && (
         <Tag className={styles.status} color={getStatusColor(status)} size={'small'}>
           {status}
         </Tag>

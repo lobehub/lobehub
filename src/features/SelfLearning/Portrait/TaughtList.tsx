@@ -1,7 +1,6 @@
 'use client';
 
-import { Block, Flexbox } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
+import { Block, Button, Flexbox, Text } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -77,7 +76,7 @@ const TaughtList = memo<{ habits: ExpertiseHabit[] }>(({ habits }) => {
         })}
         {hidden > 0 && (
           <Flexbox horizontal justify={'center'} style={{ marginBlockStart: 4 }}>
-            <Button size={'small'} type={'text'} onClick={() => setExpanded(true)}>
+            <Button size={'small'} variant={'ghost'} onClick={() => setExpanded(true)}>
               {t('taught.showAll', { count: taught.length })}
             </Button>
           </Flexbox>

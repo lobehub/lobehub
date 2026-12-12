@@ -1,7 +1,8 @@
-import { Block, Flexbox, Icon } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { Block, cssVar, Flexbox, Icon } from '@lobehub/ui';
 import { ListTodo } from 'lucide-react';
 import { type FC, type PropsWithChildren } from 'react';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 const TaskAvatar: FC<PropsWithChildren> = ({ children }) => {
   return (
@@ -21,7 +22,7 @@ const TaskAvatar: FC<PropsWithChildren> = ({ children }) => {
           top: -4,
         }}
       >
-        <Icon color={cssVar.colorTextDescription} icon={ListTodo} size={10} />
+        <Icon color={cssVar.colorTextDescription} icon={ListTodo} size={ICON_SIZE.xxs} />
       </Block>
     </Flexbox>
   );

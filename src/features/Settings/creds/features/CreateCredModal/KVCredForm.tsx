@@ -1,48 +1,68 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Input, TextArea } from '@lobehub/ui';
+import { Form, useForm } from '@lobehub/ui/form';
 import { useMutation } from '@tanstack/react-query';
-import { Form, Input } from 'antd';
-import { createStaticStyles } from 'antd-style';
-import { Minus, Plus } from 'lucide-react';
-import { type FC } from 'react';
+import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type CredsApi } from '../useCredsApi';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 
-const styles = createStaticStyles(({ css }) => ({
-  footer: css`
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-    margin-block-start: 24px;
-  `,
-  kvPair: css`
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-  `,
-}));
+import { credErrorKey } from '../credError';
+import CredFormFooter from '../CredFormFooter';
+import KVPairsField from '../KVPairsField';
+import { createExtras, type CredsApi } from '../useCredsApi';
+
+/** Fields a caller can fill in ahead, e.g. a GitHub token's key and variable name. */
+export interface KVCredPreset {
+  description?: string;
+  key: string;
+  /** Variable names; their values stay for the person to paste. */
+  keys: string[];
+  name: string;
+}
 
 interface KVCredFormProps {
   credsApi: CredsApi;
   disabled?: boolean;
-  onBack: () => void;
+  onCancel: () => void;
   onSuccess: () => void;
+  preset?: KVCredPreset;
   type: 'kv-env' | 'kv-header';
 }
 
 interface FormValues {
   description?: string;
-  key: string;
   kvPairs: Array<{ key: string; value: string }>;
   name: string;
 }
 
-const KVCredForm: FC<KVCredFormProps> = ({ credsApi, type, disabled, onBack, onSuccess }) => {
+const KVCredForm: FC<KVCredFormProps> = ({
+  credsApi,
+  type,
+  disabled,
+  onCancel,
+  onSuccess,
+  preset,
+}) => {
   const { t } = useTranslation('setting');
-  const [form] = Form.useForm<FormValues>();
+  const form = useForm<FormValues>({
+    initialValues: (preset
+      ? {
+          description: preset.description,
+          kvPairs: preset.keys.map((key) => ({ key, value: '' })),
+          name: preset.name,
+        }
+      : { kvPairs: [{ key: '', value: '' }] }) as FormValues,
+    onSubmit: (values) => handleSubmit(values),
+  });
+
+  /**
+   * Create failures (including Market's 409 slot conflicts) render above the submit row: the
+   * modal stays open and the user's next move is on this form, not behind a corner toast.
+   */
+  const [submitError, setSubmitError] = useState<InlineErrorState | null>(null);
 
   const createMutation = useMutation({
     mutationFn: async (values: FormValues) => {
@@ -61,11 +81,18 @@ const KVCredForm: FC<KVCredFormProps> = ({ credsApi, type, disabled, onBack, onS
 
       await credsApi.client.createKV.mutate({
         description: values.description,
-        key: values.key,
+        // A preset keeps its fixed key, which skills look the credential up by;
+        // otherwise the server derives one from the name.
+        key: preset?.key,
         name: values.name,
         type,
         values: valuesObj,
+        ...createExtras(credsApi),
       });
+    },
+    onError: (error) => {
+      console.error('[KVCredForm] Create failed:', error);
+      setSubmitError(toInlineError(t(credErrorKey(error, 'creds.errors.createFailed')), error));
     },
     onSuccess: () => {
       onSuccess();
@@ -75,106 +102,46 @@ const KVCredForm: FC<KVCredFormProps> = ({ credsApi, type, disabled, onBack, onS
   const handleSubmit = (values: FormValues) => {
     if (disabled) return;
 
+    setSubmitError(null);
     createMutation.mutate(values);
   };
 
   return (
-    <Form<FormValues>
-      form={form}
-      initialValues={{ kvPairs: [{ key: '', value: '' }] }}
-      layout="vertical"
-      onFinish={handleSubmit}
-    >
-      <Form.Item
-        label={t('creds.form.key')}
-        name="key"
-        rules={[
-          { required: true, message: t('creds.form.keyRequired') },
-          { pattern: /^[\w-]+$/, message: t('creds.form.keyPattern') },
-        ]}
-      >
-        <Input disabled={disabled} placeholder="e.g., openai" />
-      </Form.Item>
+    <Form form={form} layout="vertical">
+      <Form.Field label={t('creds.form.name')} name="name" required={t('creds.form.nameRequired')}>
+        <Input
+          disabled={disabled}
+          placeholder={type === 'kv-env' ? 'OpenAI API Key' : 'Internal API Token'}
+        />
+      </Form.Field>
 
-      <Form.Item
-        label={t('creds.form.name')}
-        name="name"
-        rules={[{ required: true, message: t('creds.form.nameRequired') }]}
-      >
-        <Input disabled={disabled} placeholder="e.g., OpenAI API Key" />
-      </Form.Item>
+      <KVPairsField disabled={disabled} type={type} />
 
-      <Form.Item label={t('creds.form.values')}>
-        <Form.List name="kvPairs">
-          {(fields, { add, remove }) => (
-            <Flexbox gap={8}>
-              {fields.map(({ key, name, ...restField }) => (
-                <div className={styles.kvPair} key={key}>
-                  <Form.Item
-                    {...restField}
-                    name={[name, 'key']}
-                    style={{ flex: 1, marginBottom: 0 }}
-                  >
-                    <Input
-                      disabled={disabled}
-                      placeholder={type === 'kv-env' ? 'ENV_VAR_NAME' : 'Header-Name'}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    {...restField}
-                    name={[name, 'value']}
-                    style={{ flex: 2, marginBottom: 0 }}
-                  >
-                    <Input.Password
-                      autoComplete="new-password"
-                      disabled={disabled}
-                      placeholder={t('creds.form.valuePlaceholder')}
-                    />
-                  </Form.Item>
-                  {fields.length > 1 && (
-                    <Button
-                      disabled={disabled}
-                      icon={Minus}
-                      size="small"
-                      type="text"
-                      onClick={() => remove(name)}
-                    />
-                  )}
-                </div>
-              ))}
-              <Button
-                block
-                disabled={disabled}
-                icon={Plus}
-                type="dashed"
-                onClick={() => add({ key: '', value: '' })}
-              >
-                {t('creds.form.addPair')}
-              </Button>
-            </Flexbox>
-          )}
-        </Form.List>
-      </Form.Item>
-
-      <Form.Item label={t('creds.form.description')} name="description">
-        <Input.TextArea
+      <Form.Field label={t('creds.form.description')} name="description">
+        <TextArea
           disabled={disabled}
           placeholder={t('creds.form.descriptionPlaceholder')}
           rows={2}
         />
-      </Form.Item>
+      </Form.Field>
 
-      <div className={styles.footer}>
-        <Button onClick={onBack}>{t('creds.form.back')}</Button>
+      {submitError && (
+        <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
+      )}
+
+      <CredFormFooter>
+        <Button variant="secondary" onClick={onCancel}>
+          {t('creds.form.cancel')}
+        </Button>
         <Button
           disabled={disabled}
           htmlType="submit"
           loading={createMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.submit')}
         </Button>
-      </div>
+      </CredFormFooter>
     </Form>
   );
 };

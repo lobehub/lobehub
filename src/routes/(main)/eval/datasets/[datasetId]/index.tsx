@@ -1,8 +1,14 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button, confirmModal, Text, toast } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  Button,
+  confirmModal,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Text,
+  toast,
+} from '@lobehub/ui';
 import { ArrowLeft, Database, Pencil, Plus, Trash2 } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,14 +16,18 @@ import { useParams } from 'react-router';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
+import { ICON_SIZE } from '@/const/iconSize';
+import { DatasetConnections } from '@/features/AgentEval/ConnectorBindings/DatasetConnections';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { agentEvalService } from '@/services/agentEval';
-import { runSelectors, useEvalStore } from '@/store/eval';
+import { runSelectors, testCaseSelectors, useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import TestCasePreviewPanel from '../../bench/[benchmarkId]/features/DatasetsTab/TestCasePreviewPanel';
 import TestCaseTable from '../../bench/[benchmarkId]/features/DatasetsTab/TestCaseTable';
-import { createRunCreateModal } from '../../bench/[benchmarkId]/features/RunCreateModal';
+import { useCreateRun } from '../../bench/[benchmarkId]/features/RunCreateModal/useCreateRun';
 import EmptyState from '../../bench/[benchmarkId]/features/RunsTab/EmptyState';
 import RunCard from '../../bench/[benchmarkId]/features/RunsTab/RunCard';
 import { createDatasetEditModal } from '../../features/DatasetEditModal';
@@ -68,7 +78,7 @@ const styles = createStaticStyles(({ css }) => ({
   // Summary hero — leads the dataset detail with its headline case count as a
   // large mono figure, mirroring the benchmark/run result heroes.
   heroBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -107,12 +117,15 @@ const DatasetDetail = memo(() => {
   const runList = useEvalStore(runSelectors.datasetRunList(datasetId!));
   const refreshTestCases = useEvalStore((s) => s.refreshTestCases);
   const refreshDatasetDetail = useEvalStore((s) => s.refreshDatasetDetail);
+  const deleteDataset = useEvalStore((s) => s.deleteDataset);
+  const { tokens } = useDensity();
 
   const { data: dataset, error, isLoading, mutate } = useFetchDatasetDetail(datasetId);
   // Nullable: a dataset accumulated from captured cases belongs to no benchmark.
   const benchmarkId: string | null =
     (dataset as { benchmarkId?: string | null })?.benchmarkId ?? null;
   useFetchDatasetRuns(datasetId);
+  const { createRun, lobeBench } = useCreateRun(benchmarkId ?? undefined);
 
   const sortedRuns = useMemo(
     () =>
@@ -122,14 +135,16 @@ const DatasetDetail = memo(() => {
     [runList],
   );
 
-  const { data: testCaseData } = useFetchTestCases({
+  // One query for the fetch and the read: the rows only show for this exact page.
+  const caseQuery = {
     datasetId: datasetId!,
     limit: pagination.pageSize,
     offset: (pagination.current - 1) * pagination.pageSize,
-  });
+  };
+  useFetchTestCases(caseQuery);
 
-  const testCases = testCaseData?.data || [];
-  const total = testCaseData?.total || 0;
+  const testCases = useEvalStore(testCaseSelectors.testCases(caseQuery));
+  const total = useEvalStore(testCaseSelectors.testCaseTotal(caseQuery));
 
   const filteredCases = testCases.filter((c: any) => {
     if (diffFilter !== 'all' && c.metadata?.difficulty !== diffFilter) return false;
@@ -157,7 +172,7 @@ const DatasetDetail = memo(() => {
 
   const handleRefresh = useCallback(async () => {
     if (datasetId) {
-      await refreshTestCases(datasetId);
+      await refreshTestCases();
       await refreshDatasetDetail(datasetId);
     }
   }, [datasetId, refreshTestCases, refreshDatasetDetail]);
@@ -190,7 +205,7 @@ const DatasetDetail = memo(() => {
       okText: t('common.delete'),
       onOk: async () => {
         try {
-          await agentEvalService.deleteDataset(datasetId!);
+          await deleteDataset(datasetId!);
           toast.success(t('dataset.delete.success'));
           navigate(benchmarkId ? `/eval/bench/${benchmarkId}` : '/eval');
         } catch {
@@ -199,7 +214,7 @@ const DatasetDetail = memo(() => {
       },
       title: t('common.delete'),
     });
-  }, [benchmarkId, datasetId, navigate, t]);
+  }, [benchmarkId, datasetId, deleteDataset, navigate, t]);
 
   // Skeleton → error → (resolved-null) blank, replacing a bare `return null`
   // that flashed blank on the happy path and stayed permanently blank on a
@@ -218,15 +233,20 @@ const DatasetDetail = memo(() => {
         <Flexbox horizontal style={{ flex: 1, minHeight: 0 }}>
           <Flexbox
             flex={1}
-            gap={24}
-            style={{ minWidth: 0, overflow: 'auto', paddingBlock: 24, paddingInline: 32 }}
+            gap={tokens.space3xl}
+            style={{
+              minWidth: 0,
+              overflow: 'auto',
+              paddingBlock: tokens.space3xl,
+              paddingInline: tokens.space4xl,
+            }}
           >
             {/* Back link */}
             <WorkspaceLink
               className={styles.backLink}
               to={benchmarkId ? `/eval/bench/${benchmarkId}` : '/eval'}
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size="1em" />
               {benchmarkId ? t('dataset.detail.backToBenchmark') : t('dataset.detail.backToEval')}
             </WorkspaceLink>
 
@@ -234,7 +254,7 @@ const DatasetDetail = memo(() => {
             <Flexbox horizontal align="start" justify="space-between">
               <Flexbox horizontal align="start" gap={12}>
                 <div className={styles.header}>
-                  <Database size={20} style={{ color: cssVar.colorPrimary }} />
+                  <Database size={ICON_SIZE.xl} style={{ color: cssVar.colorPrimary }} />
                 </div>
                 <Flexbox gap={4}>
                   <Text as="h4" style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>
@@ -299,6 +319,8 @@ const DatasetDetail = memo(() => {
               )}
             </Flexbox>
 
+            <DatasetConnections datasetId={dataset.id} editable={!!dataset.userId} />
+
             {/* Test Cases */}
             <Flexbox gap={12}>
               <Flexbox horizontal align="center" justify="space-between">
@@ -352,15 +374,11 @@ const DatasetDetail = memo(() => {
                   <Button
                     icon={Plus}
                     size="small"
-                    onClick={() =>
-                      createRunCreateModal({
-                        benchmarkId: benchmarkId!,
-                        datasetId: datasetId!,
-                        datasetName: dataset.name,
-                      })
-                    }
+                    onClick={() => createRun({ id: datasetId!, name: dataset.name })}
                   >
-                    {t('dataset.detail.addRun')}
+                    {lobeBench
+                      ? t('lobeBench.benchmark.newExperiment')
+                      : t('dataset.detail.addRun')}
                   </Button>
                 </Flexbox>
                 {sortedRuns.length > 0 ? (
@@ -371,13 +389,8 @@ const DatasetDetail = memo(() => {
                   </Flexbox>
                 ) : (
                   <EmptyState
-                    onCreate={() =>
-                      createRunCreateModal({
-                        benchmarkId: benchmarkId!,
-                        datasetId: datasetId!,
-                        datasetName: dataset.name,
-                      })
-                    }
+                    createLabel={lobeBench ? t('lobeBench.benchmark.newExperiment') : undefined}
+                    onCreate={() => createRun({ id: datasetId!, name: dataset.name })}
                   />
                 )}
               </Flexbox>

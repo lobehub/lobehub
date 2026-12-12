@@ -13,8 +13,15 @@ export {
   resolveAvailableComposioServices,
   type UserCredsContext,
 } from './helpers';
+export {
+  buildInjectCredsResult,
+  type InjectCredsResultInput,
+  type InjectCredsResultSummary,
+  resolveEnvVarsByKey,
+} from './injectResult';
 export { CredsIdentifier, CredsManifest } from './manifest';
-export { systemPrompt } from './systemRole';
+export { resolveCredsRestrictedManifest } from './resolveRestrictedManifest';
+export { buildCredsSystemPrompt, type CredsCollectionMode, systemPrompt } from './systemRole';
 export {
   type ConnectComposioServiceParams,
   type ConnectComposioServiceState,
@@ -24,6 +31,6 @@ export {
   type InitiateOAuthConnectParams,
   type InjectCredsToSandboxParams,
   type InjectCredsToSandboxState,
-  type SaveCredsParams,
-  type SaveCredsState,
+  type RequestCredsInputParams,
+  type RequestCredsInputState,
 } from './types';

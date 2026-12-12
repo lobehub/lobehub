@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   collectFromMessages,
+  countTrailingTodoCalls,
   extractActivatedSkillsFromMessages,
   extractActivatedToolIdsFromMessages,
   extractTodosFromMessages,
+  extractToolActivationsFromMessages,
   findInMessages,
+  hasHistoricalToolInvocation,
   normalizeTodosState,
 } from './messageSelectors';
 
@@ -107,10 +110,12 @@ describe('TODO state selectors', () => {
   const item = { status: 'processing' as const, text: 'Ship the fix' };
 
   it('normalizes canonical and legacy states, including empty clear tombstones', () => {
-    expect(normalizeTodosState({ items: [item], updatedAt: 'canonical-time' }, 'fallback')).toEqual({
-      items: [item],
-      updatedAt: 'canonical-time',
-    });
+    expect(normalizeTodosState({ items: [item], updatedAt: 'canonical-time' }, 'fallback')).toEqual(
+      {
+        items: [item],
+        updatedAt: 'canonical-time',
+      },
+    );
     expect(normalizeTodosState([item], 'fallback')).toEqual({
       items: [item],
       updatedAt: 'fallback',
@@ -129,7 +134,9 @@ describe('TODO state selectors', () => {
   it('rejects alternate fields and malformed items', () => {
     expect(normalizeTodosState({ tasks: [item] }, 'fallback')).toBeUndefined();
     expect(normalizeTodosState({ todoList: [item] }, 'fallback')).toBeUndefined();
-    expect(normalizeTodosState({ items: [{ status: 'unknown', text: 'bad' }] }, 'fallback')).toBeUndefined();
+    expect(
+      normalizeTodosState({ items: [{ status: 'unknown', text: 'bad' }] }, 'fallback'),
+    ).toBeUndefined();
     expect(normalizeTodosState({ items: [{ status: 'todo' }] }, 'fallback')).toBeUndefined();
   });
 
@@ -197,7 +204,7 @@ describe('extractActivatedSkillsFromMessages', () => {
   it('should return undefined when no skill activations exist', () => {
     const messages = [
       createMessage({ content: 'hi', role: 'user' } as any),
-      createToolMessage({ plugin: { apiName: 'execScript', identifier: 'lobe-skills' } } as any),
+      createToolMessage({ plugin: { apiName: 'execScript', identifier: 'builtin-skills' } } as any),
     ];
 
     expect(extractActivatedSkillsFromMessages(messages)).toBeUndefined();
@@ -206,13 +213,31 @@ describe('extractActivatedSkillsFromMessages', () => {
   it('should extract skills from direct activateSkill results', () => {
     const messages = [
       createToolMessage({
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         pluginState: { description: 'PDF tools', id: 'skl_1', name: 'pdf' },
       } as any),
     ];
 
     expect(extractActivatedSkillsFromMessages(messages)).toEqual([
       { description: 'PDF tools', id: 'skl_1', name: 'pdf' },
+    ]);
+  });
+
+  it('should extract skills activated under the pre-rename lobe-skills identifier', () => {
+    const messages = [
+      createToolMessage({
+        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        pluginState: { id: 'skl_1', name: 'pdf' },
+      } as any),
+      createToolMessage({
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
+        pluginState: { id: 'skl_2', name: 'xlsx' },
+      } as any),
+    ];
+
+    expect(extractActivatedSkillsFromMessages(messages)).toEqual([
+      { id: 'skl_1', name: 'pdf' },
+      { id: 'skl_2', name: 'xlsx' },
     ]);
   });
 
@@ -242,11 +267,11 @@ describe('extractActivatedSkillsFromMessages', () => {
   it('should deduplicate by skill id with later activations winning', () => {
     const messages = [
       createToolMessage({
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         pluginState: { description: 'old', id: 'skl_1', name: 'pdf' },
       } as any),
       createToolMessage({
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         pluginState: { description: 'new', id: 'skl_1', name: 'pdf' },
       } as any),
     ];
@@ -261,7 +286,7 @@ describe('extractActivatedSkillsFromMessages', () => {
   it('should move a reactivated skill to the end of the activation order', () => {
     const activate = (id: string, name: string) =>
       createToolMessage({
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         pluginState: { id, name },
       } as any);
 
@@ -283,7 +308,7 @@ describe('extractActivatedSkillsFromMessages', () => {
   it('should keep activateSkill states without an id (filesystem/builtin skills)', () => {
     const messages = [
       createToolMessage({
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         pluginState: {
           hasResources: false,
           location: '/repo/.agents/skills/foo/SKILL.md',
@@ -306,11 +331,11 @@ describe('extractActivatedSkillsFromMessages', () => {
   it('should deduplicate id-less activations by name with later activations winning', () => {
     const messages = [
       createToolMessage({
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         pluginState: { name: 'foo', source: 'project' },
       } as any),
       createToolMessage({
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         pluginState: { description: 'reactivated', name: 'foo', source: 'project' },
       } as any),
     ];
@@ -323,7 +348,7 @@ describe('extractActivatedSkillsFromMessages', () => {
   it('should ignore non-tool roles and other tool identifiers', () => {
     const messages = [
       createMessage({
-        plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+        plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
         pluginState: { id: 'skl_1', name: 'pdf' },
         role: 'assistant',
       } as any),
@@ -353,7 +378,7 @@ describe('extractActivatedSkillsFromMessages', () => {
                 apiName: 'activateSkill',
                 arguments: '{"name":"xlsx"}',
                 id: 'call_1',
-                identifier: 'lobe-skills',
+                identifier: 'builtin-skills',
                 result: {
                   content: 'activated',
                   id: 'msg-tool-1',
@@ -369,7 +394,7 @@ describe('extractActivatedSkillsFromMessages', () => {
               {
                 apiName: 'execScript',
                 id: 'call_2',
-                identifier: 'lobe-skills',
+                identifier: 'builtin-skills',
                 result: { content: 'ok', id: 'msg-tool-2', state: { executionEnv: 'device' } },
               },
             ],
@@ -428,7 +453,7 @@ describe('extractActivatedSkillsFromMessages', () => {
                   {
                     apiName: 'activateSkill',
                     id: 'call_1',
-                    identifier: 'lobe-skills',
+                    identifier: 'builtin-skills',
                     result: {
                       content: 'ok',
                       id: 'msg-tool-1',
@@ -459,7 +484,7 @@ describe('extractActivatedSkillsFromMessages', () => {
             id: 'msg-asst-1',
             tools: [
               // Tool without a captured result (still pending)
-              { apiName: 'activateSkill', id: 'call_1', identifier: 'lobe-skills' },
+              { apiName: 'activateSkill', id: 'call_1', identifier: 'builtin-skills' },
               // Non-skill identifier
               {
                 apiName: 'activateSkill',
@@ -483,6 +508,7 @@ describe('extractActivatedToolIdsFromMessages', () => {
     const messages = [
       createToolMessage({
         plugin: { apiName: 'activateTools', identifier: 'lobe-activator' },
+        tool_call_id: 'first',
         pluginState: {
           activatedTools: [{ identifier: 'lobe-task' }, { identifier: 'lobe-calendar' }],
         },
@@ -493,6 +519,10 @@ describe('extractActivatedToolIdsFromMessages', () => {
       } as any),
     ];
 
+    expect(extractToolActivationsFromMessages(messages)).toEqual([
+      { id: 'lobe-task', afterToolCallId: 'first' },
+      { id: 'lobe-calendar', afterToolCallId: 'first' },
+    ]);
     expect(extractActivatedToolIdsFromMessages(messages)).toEqual(['lobe-task', 'lobe-calendar']);
   });
 
@@ -521,7 +551,9 @@ describe('extractActivatedToolIdsFromMessages', () => {
       } as any),
     ];
 
-    expect(extractActivatedToolIdsFromMessages(messages)).toEqual(['lobe-task']);
+    expect(extractToolActivationsFromMessages(messages)).toEqual([
+      { id: 'lobe-task', afterToolCallId: 'call-1' },
+    ]);
   });
 
   it('should ignore failed or unrelated tool results', () => {
@@ -537,5 +569,255 @@ describe('extractActivatedToolIdsFromMessages', () => {
     ];
 
     expect(extractActivatedToolIdsFromMessages(messages)).toBeUndefined();
+  });
+});
+
+describe('flat tool rows inside compressedGroup compressedMessages', () => {
+  // The capped compression read path puts the state-bearing rows of members it
+  // does not hydrate here as flat tool rows; released clients rely on this.
+  it('restores activated tools, skills and todos from flat tool rows', () => {
+    const todos = { items: [{ status: 'todo', text: 'old' }], updatedAt: 'old' };
+    const messages = [
+      createMessage({
+        compressedMessages: [
+          createToolMessage({
+            plugin: { apiName: 'activateTools', identifier: 'lobe-activator' },
+            pluginState: { activatedTools: [{ identifier: 'lobe-task' }] },
+          } as any),
+          createToolMessage({
+            plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
+            pluginState: { id: 'skl_old', name: 'xlsx' },
+          } as any),
+          createToolMessage({ pluginState: { todos } }),
+        ],
+        role: 'compressedGroup',
+      } as any),
+    ];
+
+    expect(extractActivatedToolIdsFromMessages(messages)).toEqual(['lobe-task']);
+    expect(extractActivatedSkillsFromMessages(messages)).toEqual([
+      { description: undefined, id: 'skl_old', name: 'xlsx' },
+    ]);
+    expect(extractTodosFromMessages(messages)).toEqual(todos);
+  });
+});
+
+describe('hasHistoricalToolInvocation', () => {
+  it('returns false when messages contain no matching tool invocations', () => {
+    const messages = [
+      createMessage({ content: 'hello', role: 'user' }),
+      createToolMessage({
+        plugin: { apiName: 'search', identifier: 'lobe-web-browsing' },
+      } as any),
+    ];
+
+    expect(hasHistoricalToolInvocation(messages, 'builtin-skills')).toBe(false);
+  });
+
+  it('detects flat tool messages, assistant tools/tool_calls, assistantGroup children, and compressedGroup entries', () => {
+    expect(
+      hasHistoricalToolInvocation(
+        [
+          createToolMessage({
+            plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
+          } as any),
+        ],
+        'builtin-skills',
+      ),
+    ).toBe(true);
+
+    expect(
+      hasHistoricalToolInvocation(
+        [
+          createMessage({
+            role: 'assistant',
+            tools: [{ apiName: 'execScript', id: 'tc-1', identifier: 'builtin-skills' }],
+          } as any),
+        ],
+        'builtin-skills',
+      ),
+    ).toBe(true);
+
+    expect(
+      hasHistoricalToolInvocation(
+        [
+          createMessage({
+            role: 'assistant',
+            tool_calls: [{ function: { name: 'builtin-skills____runCommand' }, id: 'tc-2' }],
+          } as any),
+        ],
+        'builtin-skills',
+      ),
+    ).toBe(true);
+
+    expect(
+      hasHistoricalToolInvocation(
+        [
+          createMessage({
+            children: [
+              { tools: [{ apiName: 'readReference', id: 'tc-3', identifier: 'builtin-skills' }] },
+            ],
+            role: 'assistantGroup',
+          } as any),
+        ],
+        'builtin-skills',
+      ),
+    ).toBe(true);
+
+    expect(
+      hasHistoricalToolInvocation(
+        [
+          createMessage({
+            compressedMessages: [
+              createMessage({
+                role: 'assistant',
+                tools: [{ apiName: 'activateSkill', id: 'tc-4', identifier: 'builtin-skills' }],
+              } as any),
+            ],
+            role: 'compressedGroup',
+          } as any),
+        ],
+        'builtin-skills',
+      ),
+    ).toBe(true);
+  });
+
+  it('limits the match to the given API names', () => {
+    const skillApis = new Set(['activateSkill', 'execScript', 'readReference']);
+    const shellOnly = [
+      createToolMessage({
+        plugin: { apiName: 'runCommand', identifier: 'builtin-skills' },
+      } as any),
+      createMessage({
+        role: 'assistant',
+        tool_calls: [{ function: { name: 'builtin-skills____exportFile' }, id: 'tc-1' }],
+        tools: [{ apiName: 'runCommand', id: 'tc-2', identifier: 'builtin-skills' }],
+      } as any),
+    ];
+
+    expect(hasHistoricalToolInvocation(shellOnly, 'builtin-skills')).toBe(true);
+    expect(hasHistoricalToolInvocation(shellOnly, 'builtin-skills', skillApis)).toBe(false);
+
+    expect(
+      hasHistoricalToolInvocation(
+        [
+          ...shellOnly,
+          createMessage({
+            role: 'assistant',
+            tool_calls: [{ function: { name: 'builtin-skills____execScript' }, id: 'tc-3' }],
+          } as any),
+        ],
+        'builtin-skills',
+        skillApis,
+      ),
+    ).toBe(true);
+
+    // A row that did not record its API cannot be ruled out.
+    expect(
+      hasHistoricalToolInvocation(
+        [createToolMessage({ plugin: { identifier: 'builtin-skills' } } as any)],
+        'builtin-skills',
+        skillApis,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('countTrailingTodoCalls', () => {
+  const todoRow = (apiName: string) =>
+    createMessage({
+      plugin: { apiName, arguments: '{}', identifier: 'lobe-agent', type: 'builtin' },
+      role: 'tool',
+    } as Partial<UIChatMessage>);
+  const otherRow = () =>
+    createMessage({
+      plugin: { apiName: 'readFile', arguments: '{}', identifier: 'local-system', type: 'builtin' },
+      role: 'tool',
+    } as Partial<UIChatMessage>);
+
+  it('counts todo calls since the last other tool call, ignoring assistant text', () => {
+    const messages = [
+      createMessage({ role: 'user' }),
+      todoRow('createTodos'),
+      otherRow(),
+      todoRow('updateTodos'),
+      createMessage({ content: 'Sorry, I will stop managing the list now.' }),
+      todoRow('clearTodos'),
+      todoRow('createTodos'),
+    ];
+
+    expect(countTrailingTodoCalls(messages, new Set())).toBe(3);
+  });
+
+  it('resets at the latest user message', () => {
+    expect(
+      countTrailingTodoCalls([todoRow('createTodos'), createMessage({ role: 'user' })], new Set()),
+    ).toBe(0);
+  });
+
+  it('counts todo calls folded into an assistant group', () => {
+    const group = createMessage({
+      children: [
+        { tools: [{ apiName: 'readFile', identifier: 'local-system', result: { content: '' } }] },
+        {
+          tools: [
+            { apiName: 'updateTodos', identifier: 'lobe-agent', result: { content: 'ok' } },
+            { apiName: 'updateTodos', identifier: 'lobe-agent', result: { content: 'ok' } },
+          ],
+        },
+      ],
+      role: 'assistantGroup',
+    } as unknown as Partial<UIChatMessage>);
+
+    expect(countTrailingTodoCalls([createMessage({ role: 'user' }), group], new Set())).toBe(2);
+  });
+
+  it('skips the calls of the batch being executed, including approval placeholders', () => {
+    // At batch execution the step's assistant is already persisted and folded
+    // into its group; on an approval resume its calls even have placeholder
+    // result rows, so only their ids tell them apart from history.
+    const group = createMessage({
+      children: [
+        {
+          tools: [
+            {
+              apiName: 'createTodos',
+              id: 'call-old',
+              identifier: 'lobe-agent',
+              result: { content: 'ok' },
+            },
+          ],
+        },
+        {
+          tools: [
+            {
+              apiName: 'createTodos',
+              id: 'call-a',
+              identifier: 'lobe-agent',
+              result: { content: '' },
+            },
+            { apiName: 'clearTodos', id: 'call-b', identifier: 'lobe-agent' },
+          ],
+        },
+      ],
+      role: 'assistantGroup',
+    } as unknown as Partial<UIChatMessage>);
+    const placeholder = createMessage({
+      plugin: {
+        apiName: 'createTodos',
+        arguments: '{}',
+        identifier: 'lobe-agent',
+        type: 'builtin',
+      },
+      role: 'tool',
+      tool_call_id: 'call-a',
+    } as Partial<UIChatMessage>);
+
+    expect(
+      countTrailingTodoCalls(
+        [createMessage({ role: 'user' }), group, placeholder],
+        new Set(['call-a', 'call-b']),
+      ),
+    ).toBe(1);
   });
 });

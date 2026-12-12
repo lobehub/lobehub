@@ -1,6 +1,4 @@
-import { Block, Flexbox, Icon, Tooltip } from '@lobehub/ui';
-import { Text } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Block, cssVar, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
 import { ClockIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,7 +18,7 @@ interface TaskTriggerTagProps {
 }
 
 const FLEX_MIN_WIDTH_0 = { minWidth: 0 };
-const PILL_STYLE = { borderRadius: 24, minWidth: 0 };
+const PILL_STYLE = { borderRadius: 24, fontSize: 12, minWidth: 0 };
 
 const TaskTriggerTag = memo<TaskTriggerTagProps>(
   ({ automationMode, heartbeatInterval, mode = 'tag', schedulePattern, scheduleTimezone }) => {
@@ -67,13 +65,16 @@ const TaskTriggerTag = memo<TaskTriggerTagProps>(
       // plus timezone on hover, so no information is lost.
       return (
         <Tooltip title={data?.tooltip}>
-          <Flexbox horizontal align="center" gap={10} style={FLEX_MIN_WIDTH_0}>
-            <Icon color={cssVar.colorTextDescription} icon={ClockIcon} size={16} />
+          <Flexbox horizontal align="center" gap={8} style={FLEX_MIN_WIDTH_0}>
+            <Icon color={cssVar.colorTextTertiary} icon={ClockIcon} />
             <Text
               ellipsis
-              style={FLEX_MIN_WIDTH_0}
-              type={data ? undefined : 'secondary'}
               weight={data ? 500 : undefined}
+              style={{
+                color: data ? undefined : cssVar.colorTextTertiary,
+                fontSize: 'inherit',
+                ...FLEX_MIN_WIDTH_0,
+              }}
             >
               {data?.primary ?? t('taskSchedule.tag.add')}
             </Text>
@@ -97,7 +98,7 @@ const TaskTriggerTag = memo<TaskTriggerTagProps>(
           style={PILL_STYLE}
           variant={'outlined'}
         >
-          <Icon color={cssVar.colorTextDescription} icon={ClockIcon} size={16} />
+          <Icon color={cssVar.colorTextDescription} icon={ClockIcon} />
           <Text ellipsis fontSize={12} style={FLEX_MIN_WIDTH_0} type={'secondary'}>
             {data.primary}
           </Text>

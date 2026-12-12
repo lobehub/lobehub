@@ -108,22 +108,6 @@ const SubmitAnswersSchema = z
   })
   .strict();
 
-const SubmitCustomSchema = z
-  .object({
-    itemId: z.string().min(1),
-    // Exact external marketplace result. The Cloud adapter maps this to its
-    // internal `selectedIds`; requestId/categoryHints are loaded from the
-    // durable row and are never accepted from the client.
-    result: z
-      .object({
-        kind: z.literal('agent_marketplace'),
-        selectedTemplateIds: z.array(z.string().min(1)).min(1).max(50),
-      })
-      .strict(),
-    type: z.literal('submit_custom'),
-  })
-  .strict();
-
 const SkipInteractionSchema = z
   .object({
     itemId: z.string().min(1),
@@ -144,7 +128,6 @@ export const AgentInterventionResolutionActionSchema = z.discriminatedUnion('typ
   RejectContinueSchema,
   StopSchema,
   SubmitAnswersSchema,
-  SubmitCustomSchema,
   SkipInteractionSchema,
   CancelInteractionSchema,
 ]);
@@ -220,12 +203,6 @@ const AgentInterventionSourceActionSchema = z.discriminatedUnion('type', [
       type: z.literal('submit_answers'),
     })
     .strict(),
-  z
-    .object({
-      result: SubmitCustomSchema.shape.result,
-      type: z.literal('submit_custom'),
-    })
-    .strict(),
   z.object({ type: z.literal('skip_interaction') }).strict(),
   z.object({ type: z.literal('cancel_interaction') }).strict(),
 ]);
@@ -236,6 +213,8 @@ export const ResolveAgentInterventionBySourceSchema = z
     batchId: z.string().min(1),
     operationId: z.string().min(1),
     resolutionRequestId: z.string().uuid(),
+    /** Gateway stream features the resolving client handles — see `ExecAgentSchema`. */
+    streamFeatures: z.array(z.string()).optional(),
     targets: AgentInterventionSourceTargetsSchema,
   })
   .strict()

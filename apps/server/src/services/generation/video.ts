@@ -1,32 +1,23 @@
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { promisify } from 'node:util';
 
 import { type LobeChatDatabase } from '@lobechat/database';
 import { parseDataUri } from '@lobechat/model-runtime';
+import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
 import debug from 'debug';
 import { nanoid } from 'nanoid';
 import sharp from 'sharp';
 
 import { FileService } from '@/server/services/file';
+import { execFfmpeg } from '@/server/services/generation/ffmpeg';
 import { calculateThumbnailDimensions } from '@/utils/number';
 import { getYYYYmmddHHMMss } from '@/utils/time';
 
 const log = debug('lobe-video:generation-service');
-const execFileAsync = promisify(execFile);
-
-let _ffmpegPath: string | null = null;
-
-function getFfmpegPath(): string {
-  if (_ffmpegPath) return _ffmpegPath;
-  _ffmpegPath = require('ffmpeg-static') as string;
-  return _ffmpegPath;
-}
 
 interface VideoMetadata {
   duration: number;
@@ -39,6 +30,8 @@ export interface VideoProcessResult {
   duration: number;
   fileHash: string;
   fileSize: number;
+  /** Frames in the video stream; `undefined` when ffmpeg could not count them */
+  frames?: number;
   height: number;
   mimeType: string;
   thumbnailKey: string;
@@ -73,8 +66,9 @@ export class VideoGenerationService {
     try {
       tempVideoPath = await this.downloadVideo(videoUrl, options);
 
-      const [metadata, videoBuffer] = await Promise.all([
+      const [metadata, frames, videoBuffer] = await Promise.all([
         this.getVideoMetadata(tempVideoPath),
+        this.countVideoFrames(tempVideoPath),
         fs.readFile(String(tempVideoPath)),
       ]);
 
@@ -142,6 +136,7 @@ export class VideoGenerationService {
         duration: metadata.duration,
         fileHash,
         fileSize,
+        frames,
         height: metadata.height,
         mimeType,
         thumbnailKey,
@@ -193,7 +188,7 @@ export class VideoGenerationService {
       return tempVideoPath;
     }
 
-    const response = await fetch(url, {
+    const response = await ssrfSafeFetch(url, {
       headers: options?.headers,
       signal: AbortSignal.timeout(VideoGenerationService.DOWNLOAD_TIMEOUT_MS),
     });
@@ -253,12 +248,10 @@ export class VideoGenerationService {
   }
 
   private async getVideoMetadata(videoPath: string): Promise<VideoMetadata> {
-    const ffmpegPath = getFfmpegPath();
-
     // ffmpeg -i exits with code 1 when no output is specified, but stderr contains metadata
     let stderr: string;
     try {
-      const result = await execFileAsync(ffmpegPath, ['-i', videoPath, '-hide_banner']);
+      const result = await execFfmpeg(['-i', videoPath, '-hide_banner']);
       stderr = result.stderr;
     } catch (error: any) {
       stderr = error.stderr || '';
@@ -288,6 +281,34 @@ export class VideoGenerationService {
   }
 
   /**
+   * Count the video stream's frames by remuxing it to a null sink (no decoding). Models billed by
+   * output tokens bill every frame, and the container duration cannot recover the count once an
+   * audio track is longer than the video.
+   */
+  private async countVideoFrames(videoPath: string): Promise<number | undefined> {
+    try {
+      const { stderr } = await execFfmpeg([
+        '-hide_banner',
+        '-i',
+        videoPath,
+        '-map',
+        '0:v:0',
+        '-c',
+        'copy',
+        '-f',
+        'null',
+        '-',
+      ]);
+      const counts = [...stderr.matchAll(/frame=\s*(\d+)/g)];
+      const frames = Number(counts.at(-1)?.[1]);
+      return frames > 0 ? frames : undefined;
+    } catch (error) {
+      log('Failed to count video frames: %O', error);
+      return undefined;
+    }
+  }
+
+  /**
    * Take a screenshot at 0.1s and return the temp file path
    */
   private async generateScreenshot(
@@ -295,12 +316,11 @@ export class VideoGenerationService {
     width: number,
     height: number,
   ): Promise<string> {
-    const ffmpegPath = getFfmpegPath();
     const outputPath = path.join(os.tmpdir(), `lobe-cover-${nanoid()}.jpg`);
 
     log('Generating screenshot from video');
 
-    await execFileAsync(ffmpegPath, [
+    await execFfmpeg([
       '-ss',
       '0.1',
       '-i',

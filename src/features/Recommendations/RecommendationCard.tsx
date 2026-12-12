@@ -1,7 +1,4 @@
-import { Block, Flexbox } from '@lobehub/ui';
-import { Button, Tag, Text, toast } from '@lobehub/ui/base-ui';
-import { Divider } from 'antd';
-import { cssVar, cx } from 'antd-style';
+import { Block, Button, cssVar, cx, Divider, Flexbox, Tag, Text, toast } from '@lobehub/ui';
 import { memo, type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -51,7 +48,12 @@ export const RecommendationCard = memo<RecommendationCardProps>(
 
     if (compact)
       return (
-        <Button className={styles.compactRow} loading={loading} type={'text'} onClick={handleClick}>
+        <Button
+          className={styles.compactRow}
+          loading={loading}
+          variant={'ghost'}
+          onClick={handleClick}
+        >
           <Flexbox horizontal align={'flex-start'} gap={10} style={{ width: '100%' }}>
             <Flexbox flex={'none'} paddingBlock={2}>
               {renderIcon(RECOMMENDATION_ICON_SIZE.compact)}
@@ -84,7 +86,7 @@ export const RecommendationCard = memo<RecommendationCardProps>(
             </Text>
           </Flexbox>
         </Flexbox>
-        <Divider dashed style={{ marginBlock: 0 }} />
+        <Divider dashed />
         {description.trim().length > 0 ? <BriefCardSummary summary={description} /> : null}
         <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} wrap={'wrap'}>
           <Flexbox horizontal align={'center'} gap={8}>

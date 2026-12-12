@@ -1,7 +1,9 @@
+import type { AiProviderModelListItem } from 'model-bank';
 import {
   AiModelSourceEnum,
-  type ExtendParamsType,
-  MODEL_REASONING_EXTEND_PARAMS,
+  getChatCardImageResolutions,
+  resolveChatImageResolutions,
+  resolveReasoningEffortSettings,
 } from 'model-bank/aiModel';
 
 import { type AIProviderStoreState } from '@/store/aiInfra/initialState';
@@ -9,26 +11,40 @@ import { ModelSearchImplement } from '@/types/search';
 
 import { modelReasoningConfigKey } from './initialState';
 
+/**
+ * The models of the provider whose settings page is open. The list is a
+ * replica (`aiModelListMap[providerId]`); `activeAiProvider` is set by the
+ * provider page loader, so it names the entry the UI is rendering.
+ */
+const activeProviderModelList = (s: AIProviderStoreState): AiProviderModelListItem[] =>
+  (s.activeAiProvider ? s.aiModelListMap[s.activeAiProvider] : undefined) ?? [];
+
+/** The models of one provider, by id — for callers that hold the id directly. */
+const getAiProviderModelList = (providerId: string) => (s: AIProviderStoreState) =>
+  s.aiModelListMap[providerId] ?? [];
+
 const aiProviderChatModelListIds = (s: AIProviderStoreState) =>
-  s.aiProviderModelList.filter((item) => item.type === 'chat').map((item) => item.id);
+  activeProviderModelList(s)
+    .filter((item) => item.type === 'chat')
+    .map((item) => item.id);
 // List
 const enabledAiProviderModelList = (s: AIProviderStoreState) =>
-  s.aiProviderModelList.filter((item) => item.enabled);
+  activeProviderModelList(s).filter((item) => item.enabled);
 
 const disabledAiProviderModelList = (s: AIProviderStoreState) =>
-  s.aiProviderModelList.filter((item) => !item.enabled);
+  activeProviderModelList(s).filter((item) => !item.enabled);
 
 const filteredAiProviderModelList = (s: AIProviderStoreState) => {
   const keyword = s.modelSearchKeyword.toLowerCase().trim();
 
-  return s.aiProviderModelList.filter(
+  return activeProviderModelList(s).filter(
     (model) =>
       model.id.toLowerCase().includes(keyword) ||
       model.displayName?.toLowerCase().includes(keyword),
   );
 };
 
-const totalAiProviderModelList = (s: AIProviderStoreState) => s.aiProviderModelList.length;
+const totalAiProviderModelList = (s: AIProviderStoreState) => activeProviderModelList(s).length;
 
 const isEmptyAiProviderModelList = (s: AIProviderStoreState) => totalAiProviderModelList(s) === 0;
 
@@ -38,7 +54,7 @@ const getModelCard = (model: string, provider: string) => (s: AIProviderStoreSta
   ) || s.builtinAiModelList.find((item) => item.id === model && item.providerId === provider);
 
 const hasRemoteModels = (s: AIProviderStoreState) =>
-  s.aiProviderModelList.some((m) => m.source === AiModelSourceEnum.Remote);
+  activeProviderModelList(s).some((m) => m.source === AiModelSourceEnum.Remote);
 
 const isModelEnabled = (id: string) => (s: AIProviderStoreState) =>
   enabledAiProviderModelList(s).some((i) => i.id === id);
@@ -47,7 +63,7 @@ const isModelLoading = (id: string) => (s: AIProviderStoreState) =>
   s.aiModelLoadingIds.includes(id);
 
 const getAiModelById = (id: string) => (s: AIProviderStoreState) =>
-  s.aiProviderModelList.find((i) => i.id === id);
+  activeProviderModelList(s).find((i) => i.id === id);
 
 const getEnabledModelById = (id: string, provider: string) => (s: AIProviderStoreState) =>
   s.enabledAiModels?.find((i) => i.id === id && (provider ? provider === i.providerId : true));
@@ -113,33 +129,63 @@ const modelExtendParams = (id: string, provider: string) => (s: AIProviderStoreS
   return model?.settings?.extendParams;
 };
 
-const REASONING_EXTEND_PARAMS_SET = new Set<ExtendParamsType>(MODEL_REASONING_EXTEND_PARAMS);
-
 /**
- * The subset of the model's extend params covered by the user-level
- * model-instance reasoning config (effort family + reasoningMode).
+ * The levels the chat `imageResolution` control offers: the model's own card
+ * `parameters.resolution`, the same list the runtime filters the sent value by.
  */
-const modelReasoningExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) =>
-  (modelExtendParams(id, provider)(s) ?? []).filter((param) =>
-    REASONING_EXTEND_PARAMS_SET.has(param),
-  );
+const modelChatImageResolutions = (id: string, provider: string) => (s: AIProviderStoreState) => {
+  const card =
+    getEnabledModelById(id, provider)(s) ??
+    s.builtinAiModelList.find((item) => item.id === id && item.providerId === provider);
 
-const isModelHasReasoningExtendParams =
-  (id: string, provider: string) => (s: AIProviderStoreState) =>
-    modelReasoningExtendParams(id, provider)(s).length > 0;
+  return resolveChatImageResolutions(card && getChatCardImageResolutions(card));
+};
 
 /**
- * Whether the model exposes extend params beyond the reasoning family. The
- * reasoning family is edited through the ChatInput Effort control (user-level
- * model-instance config), so surfaces rendering a ControlsForm with
- * `hideReasoningParams` must gate on this instead of `isModelHasExtendParams`,
- * otherwise a reasoning-only model shows an empty popover.
+ * The model's reasoning effort control: the selectable levels and the level it
+ * runs at when the user picked none. Resolved in the same order as the runtime
+ * (`resolveModelExtendParamList`): the enabled row (user settings merged over
+ * the card), then the same model's bundled cards under other providers, so the
+ * shown level is the sent level.
+ */
+const modelReasoningEffortSettings =
+  (id: string, provider: string) => (s: AIProviderStoreState) => {
+    const own = getEnabledModelById(id, provider)(s);
+    const ownCard = s.builtinAiModelList.find(
+      (item) => item.id === id && item.providerId === provider,
+    );
+    // Only bundled cards: the server resolves from them and the current provider's row alone, so
+    // another provider's user-edited default would show a level the server never sends.
+    const sameModel = s.builtinAiModelList.filter(
+      (item) => item.id === id && item.providerId !== provider,
+    );
+
+    return resolveReasoningEffortSettings(
+      own?.settings?.reasoningEffort ?? ownCard?.settings?.reasoningEffort,
+      [ownCard, ...sameModel].map((item) => item?.settings?.reasoningEffort),
+    );
+  };
+
+const isModelHasReasoningMode = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  !!modelExtendParams(id, provider)(s)?.includes('reasoningMode');
+
+/**
+ * Whether the model has a control covered by the user-level model-instance
+ * reasoning config: an effort control or a reasoning mode.
+ */
+const isModelHasReasoningControls = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  !!modelReasoningEffortSettings(id, provider)(s) || isModelHasReasoningMode(id, provider)(s);
+
+/**
+ * Whether the model exposes extend params beyond the reasoning controls. Those
+ * are edited through the ChatInput Effort control (user-level model-instance
+ * config), so surfaces rendering a ControlsForm with `hideReasoningParams`
+ * must gate on this instead of `isModelHasExtendParams`, otherwise a
+ * reasoning-only model shows an empty popover.
  */
 const isModelHasNonReasoningExtendParams =
   (id: string, provider: string) => (s: AIProviderStoreState) =>
-    (modelExtendParams(id, provider)(s) ?? []).some(
-      (param) => !REASONING_EXTEND_PARAMS_SET.has(param),
-    );
+    (modelExtendParams(id, provider)(s) ?? []).some((param) => param !== 'reasoningMode');
 
 /**
  * The user's saved per-model-instance reasoning defaults (personal scope).
@@ -148,10 +194,11 @@ const modelReasoningConfig = (id: string, provider: string) => (s: AIProviderSto
   s.modelReasoningConfigMap?.[modelReasoningConfigKey(provider, id)];
 
 /**
- * Whether `ensureModelReasoningConfig` / the SWR loader has settled the saved
- * config for this model (the key is kept even when nothing is saved). Topic
- * snapshots must not pin "model defaults" while the real value is still in
- * flight, so they skip pinning until this is true.
+ * Whether the replica holds a saved config for this model (the key is kept
+ * even when nothing is saved) — confirmed by the server, or restored from the
+ * local copy for display. Topic snapshots must not pin "model defaults" while
+ * the real value is still in flight, so they run `ensureModelReasoningConfig`
+ * (which confirms a restored-only value) and skip pinning until this is true.
  */
 const isModelReasoningConfigLoaded = (id: string, provider: string) => (s: AIProviderStoreState) =>
   modelReasoningConfigKey(provider, id) in (s.modelReasoningConfigMap ?? {});
@@ -166,10 +213,14 @@ const modelDisabledParams = (id: string, provider: string) => (s: AIProviderStor
   return model?.settings?.disabledParams;
 };
 
+/**
+ * Whether the model has any control the ControlsForm renders: an extend param
+ * or a reasoning effort control.
+ */
 const isModelHasExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) => {
   const controls = modelExtendParams(id, provider)(s);
 
-  return !!controls && controls.length > 0;
+  return (!!controls && controls.length > 0) || !!modelReasoningEffortSettings(id, provider)(s);
 };
 
 const modelBuiltinSearchImpl = (id: string, provider: string) => (s: AIProviderStoreState) => {
@@ -210,6 +261,7 @@ export const aiModelSelectors = {
   enabledAiProviderModelList,
   filteredAiProviderModelList,
   getAiModelById,
+  getAiProviderModelList,
   getEnabledModelById,
   getModelCard,
   hasRemoteModels,
@@ -221,7 +273,8 @@ export const aiModelSelectors = {
   isModelHasContextWindowToken,
   isModelHasExtendParams,
   isModelHasNonReasoningExtendParams,
-  isModelHasReasoningExtendParams,
+  isModelHasReasoningControls,
+  isModelHasReasoningMode,
   isModelLoading,
   isModelReasoningConfigLoaded,
   isModelReasoningConfigUpdating,
@@ -233,10 +286,11 @@ export const aiModelSelectors = {
   isModelSupportVideo,
   isModelSupportVision,
   modelBuiltinSearchImpl,
+  modelChatImageResolutions,
   modelContextWindowTokens,
   modelDisabledParams,
   modelExtendParams,
   modelReasoningConfig,
-  modelReasoningExtendParams,
+  modelReasoningEffortSettings,
   totalAiProviderModelList,
 };

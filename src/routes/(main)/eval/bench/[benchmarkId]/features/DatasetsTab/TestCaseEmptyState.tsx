@@ -1,9 +1,9 @@
-import { Flexbox } from '@lobehub/ui';
-import { Button, Text } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Button, createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
 import { Database, FileUp, Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 const styles = createStaticStyles(({ css }) => ({
   emptyIcon: css`
@@ -31,17 +31,17 @@ const TestCaseEmptyState = memo<TestCaseEmptyStateProps>(({ onAddCase, onImport 
   return (
     <Flexbox align="center" gap={8} justify="center" style={{ padding: '48px 24px' }}>
       <div className={styles.emptyIcon}>
-        <Database size={20} style={{ color: cssVar.colorPrimary }} />
+        <Database size={ICON_SIZE.xl} style={{ color: cssVar.colorPrimary }} />
       </div>
       <Text weight={600}>{t('testCase.empty.title')}</Text>
       <Text color={cssVar.colorTextTertiary} fontSize={12}>
         {t('testCase.empty.description')}
       </Text>
       <Flexbox horizontal gap={8} style={{ marginTop: 8 }}>
-        <Button icon={Plus} size="small" onClick={onAddCase}>
+        <Button icon={Plus} onClick={onAddCase}>
           {t('testCase.actions.add')}
         </Button>
-        <Button icon={FileUp} size="small" type="primary" onClick={onImport}>
+        <Button icon={FileUp} variant="primary" onClick={onImport}>
           {t('testCase.actions.import')}
         </Button>
       </Flexbox>

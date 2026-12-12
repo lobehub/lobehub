@@ -1,15 +1,29 @@
 'use client';
 
-import { Center, Flexbox, Icon, Input, TextArea, Tooltip } from '@lobehub/ui';
-import { confirmModal, Text, toast, Upload } from '@lobehub/ui/base-ui';
-import { Form } from 'antd';
-import { cssVar } from 'antd-style';
+import {
+  Center,
+  confirmModal,
+  cssVar,
+  Flexbox,
+  Icon,
+  Input,
+  Text,
+  TextArea,
+  toast,
+  Tooltip,
+  Upload,
+} from '@lobehub/ui';
+import { Form, useForm, useWatch } from '@lobehub/ui/form';
 import { CircleHelp, Globe, ImagePlus, Trash2 } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 
 import EmojiPicker from '@/components/EmojiPicker';
 import ImperativeModal from '@/components/ImperativeModal';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useFileStore } from '@/store/file';
 import { useGlobalStore } from '@/store/global';
@@ -71,7 +85,11 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
   }) => {
     const { t } = useTranslation('marketAuth');
 
-    const [form] = Form.useForm<FormValues>();
+    const form = useForm<FormValues>({
+      initialValues: { description: '', displayName: '', userName: '', website: '' },
+    });
+    const displayName = useWatch(form, 'displayName');
+    const userName = useWatch(form, 'userName');
     const [loading, setLoading] = useState(false);
     const locale = useGlobalStore(globalGeneralSelectors.currentLanguage);
 
@@ -86,6 +104,13 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
     // Avatar state
     const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
     const [avatarUploading, setAvatarUploading] = useState(false);
+    /**
+     * Upload and save failures render beside the control that caused them: the modal stays
+     * open, so a corner toast would sit far from the avatar / banner / footer buttons.
+     */
+    const [avatarError, setAvatarError] = useState('');
+    const [bannerError, setBannerError] = useState<InlineErrorState | null>(null);
+    const [submitError, setSubmitError] = useState<InlineErrorState | null>(null);
 
     // Banner state
     const [bannerUrl, setBannerUrl] = useState<string | null>(null);
@@ -142,7 +167,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
           .replaceAll(/[^\w-]/g, '')
           .slice(0, 32);
 
-        form.setFieldsValue({
+        form.setValues({
           description: userProfile?.description || '',
           displayName: existingDisplayName,
           userName: existingUserName || generatedUserName,
@@ -164,8 +189,9 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
     // Handle avatar upload
     const handleAvatarUpload = useCallback(
       async (file: File) => {
+        setAvatarError('');
         if (file.size > MAX_FILE_SIZE) {
-          toast.error(t('profileSetup.errors.fileTooLarge'));
+          setAvatarError(t('profileSetup.errors.fileTooLarge'));
           return;
         }
 
@@ -177,7 +203,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
           }
         } catch (error) {
           console.error('[ProfileSetupModal] Avatar upload failed:', error);
-          toast.error(t('profileSetup.errors.uploadFailed'));
+          setAvatarError(t('profileSetup.errors.uploadFailed'));
         } finally {
           setAvatarUploading(false);
         }
@@ -193,8 +219,9 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
     // Handle banner upload
     const handleBannerUpload = useCallback(
       async (file: File) => {
+        setBannerError(null);
         if (file.size > MAX_FILE_SIZE) {
-          toast.error(t('profileSetup.errors.fileTooLarge'));
+          setBannerError(toInlineError(t('profileSetup.errors.fileTooLarge')));
           return;
         }
 
@@ -206,7 +233,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
           }
         } catch (error) {
           console.error('[ProfileSetupModal] Banner upload failed:', error);
-          toast.error(t('profileSetup.errors.uploadFailed'));
+          setBannerError(toInlineError(t('profileSetup.errors.uploadFailed'), error));
         } finally {
           setBannerUploading(false);
         }
@@ -221,13 +248,16 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
 
     const doSubmit = useCallback(async () => {
       // If not in automatic authorization mode, need to validate accessToken
+      setSubmitError(null);
       if (!enableMarketTrustedClient && !accessToken) {
-        toast.error(t('profileSetup.errors.notAuthenticated'));
+        setSubmitError(toInlineError(t('profileSetup.errors.notAuthenticated')));
         return;
       }
 
       try {
-        const values = await form.validateFields();
+        const { valid } = await form.validate();
+        if (!valid) return;
+        const values = form.getValues();
         setLoading(true);
 
         // Build socialLinks from OAuth profiles and website input
@@ -297,9 +327,10 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
             errorMessage.toLowerCase().includes('already taken') ||
             errorMessage.includes('CONFLICT')
           ) {
-            toast.error(t('profileSetup.errors.usernameTaken'));
+            // Shown under the User ID field; form.setErrors clears it when the user edits it
+            form.setErrors({ userName: t('profileSetup.errors.usernameTaken') });
           } else {
-            toast.error(t('profileSetup.errors.updateFailed'));
+            setSubmitError(toInlineError(t('profileSetup.errors.updateFailed'), error));
           }
         }
       } finally {
@@ -321,7 +352,9 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
 
     const handleSubmit = useCallback(async () => {
       try {
-        const values = await form.validateFields();
+        const { valid } = await form.validate();
+        if (!valid) return;
+        const values = form.getValues();
         const oldUserName = userProfile?.userName;
 
         // If userName changed and it's not first-time setup, show confirmation
@@ -379,87 +412,84 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
         onCancel={handleCancel}
         onOk={handleSubmit}
       >
-        <Form form={form} layout="vertical">
+        <Form form={form} gap={0} layout="vertical">
           <Flexbox horizontal gap={24}>
             <Flexbox flex={1}>
-              <Form.Item
+              <Form.Field
                 label={t('profileSetup.fields.displayName.label')}
                 name="displayName"
-                rules={[
-                  { message: t('profileSetup.fields.displayName.required'), required: true },
-                  {
-                    max: 50,
-                    message: t('profileSetup.fields.displayName.maxLength'),
-                  },
-                ]}
+                required={t('profileSetup.fields.displayName.required')}
+                validate={(value?: string) =>
+                  value && value.length > 50
+                    ? t('profileSetup.fields.displayName.maxLength')
+                    : undefined
+                }
               >
                 <Input
-                  showCount
                   maxLength={50}
                   placeholder={t('profileSetup.fields.displayName.placeholder')}
+                  suffix={`${displayName?.length ?? 0} / 50`}
                 />
-              </Form.Item>
-              <Form.Item
+              </Form.Field>
+              <Form.Field
                 name="userName"
+                required={t('profileSetup.fields.userName.required')}
                 label={
                   <Flexbox horizontal align="center" gap={4}>
                     {t('profileSetup.fields.userName.label')}
                     <Tooltip title={t('profileSetup.fields.userName.tooltip')}>
-                      <CircleHelp size={14} style={{ cursor: 'help', opacity: 0.5 }} />
+                      <CircleHelp size="1em" style={{ cursor: 'help', opacity: 0.5 }} />
                     </Tooltip>
                   </Flexbox>
                 }
-                rules={[
-                  { message: t('profileSetup.fields.userName.required'), required: true },
-                  {
-                    message: t('profileSetup.fields.userName.pattern'),
-                    pattern: /^[\w-]+$/,
-                  },
-                  {
-                    max: 32,
-                    message: t('profileSetup.fields.userName.maxLength'),
-                  },
-                  {
-                    message: t('profileSetup.fields.userName.minLength'),
-                    min: 3,
-                  },
-                ]}
+                validate={(value?: string) => {
+                  if (!value) return;
+                  if (!/^[\w-]+$/.test(value)) return t('profileSetup.fields.userName.pattern');
+                  if (value.length > 32) return t('profileSetup.fields.userName.maxLength');
+                  if (value.length < 3) return t('profileSetup.fields.userName.minLength');
+                }}
               >
                 <Input
-                  showCount
                   maxLength={32}
                   placeholder={t('profileSetup.fields.userName.placeholder')}
                   prefix="@"
+                  suffix={`${userName?.length ?? 0} / 32`}
                 />
-              </Form.Item>
+              </Form.Field>
             </Flexbox>
             {/* Avatar Section */}
-            <Form.Item>
-              <EmojiPicker
-                allowDelete={!!avatarUrl}
-                loading={avatarUploading}
-                locale={locale}
-                shape="square"
-                size={80}
-                value={avatarUrl || undefined}
-                allowUpload={{
-                  enableEmoji: false,
-                }}
-                onChange={handleAvatarChange}
-                onDelete={handleAvatarDelete}
-                onUpload={handleAvatarUpload}
-              />
-            </Form.Item>
+            <Form.Field>
+              <Flexbox align="center" gap={6} style={{ maxWidth: 120 }}>
+                <EmojiPicker
+                  allowDelete={!!avatarUrl}
+                  loading={avatarUploading}
+                  locale={locale}
+                  shape="square"
+                  size={80}
+                  value={avatarUrl || undefined}
+                  allowUpload={{
+                    enableEmoji: false,
+                  }}
+                  onChange={handleAvatarChange}
+                  onDelete={handleAvatarDelete}
+                  onUpload={handleAvatarUpload}
+                />
+                {avatarError && (
+                  <Text style={{ color: cssVar.colorError, fontSize: 12, textAlign: 'center' }}>
+                    {avatarError}
+                  </Text>
+                )}
+              </Flexbox>
+            </Form.Field>
           </Flexbox>
-          <Form.Item
+          <Form.Field
             label={t('profileSetup.fields.description.label')}
             name="description"
-            rules={[
-              {
-                max: 200,
-                message: t('profileSetup.fields.description.maxLength'),
-              },
-            ]}
+            validate={(value?: string) =>
+              value && value.length > 200
+                ? t('profileSetup.fields.description.maxLength')
+                : undefined
+            }
           >
             <TextArea
               showCount
@@ -467,18 +497,18 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
               placeholder={t('profileSetup.fields.description.placeholder')}
               rows={3}
             />
-          </Form.Item>
+          </Form.Field>
 
           {/* Only show banner and social links in edit mode, not first-time setup */}
           {!isFirstTimeSetup && (
             <>
               {/* Banner Upload Section */}
-              <Form.Item
+              <Form.Field
                 label={
                   <Flexbox horizontal align="center" gap={4}>
                     {t('profileSetup.fields.bannerUrl.label')}
                     <Tooltip title={t('profileSetup.fields.bannerUrl.tooltip')}>
-                      <CircleHelp size={14} style={{ cursor: 'help', opacity: 0.5 }} />
+                      <CircleHelp size="1em" style={{ cursor: 'help', opacity: 0.5 }} />
                     </Tooltip>
                   </Flexbox>
                 }
@@ -521,7 +551,7 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                       >
                         <Flexbox align="center" gap={8}>
                           <ImagePlus
-                            size={24}
+                            size={ICON_SIZE.xxl}
                             style={{ color: bannerUrl ? '#fff' : cssVar.colorTextSecondary }}
                           />
                           <Text
@@ -538,6 +568,11 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                       </Center>
                     </div>
                   </Upload>
+                  {bannerError && (
+                    <InlineErrorText detail={bannerError.detail}>
+                      {bannerError.summary}
+                    </InlineErrorText>
+                  )}
                   {bannerUrl && (
                     <Flexbox horizontal align="center" gap={8} justify="flex-end">
                       <Text
@@ -552,14 +587,14 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                         }}
                       >
                         <Flexbox horizontal align="center" gap={4}>
-                          <Trash2 size={12} />
+                          <Trash2 size="1em" />
                           {t('profileSetup.fields.bannerUrl.remove')}
                         </Flexbox>
                       </Text>
                     </Flexbox>
                   )}
                 </Flexbox>
-              </Form.Item>
+              </Form.Field>
 
               <Text style={{ display: 'block', marginBottom: 12 }} type="secondary">
                 {t('profileSetup.socialLinks.title')}
@@ -590,14 +625,13 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
               </Flexbox>
 
               {/* Website - Manual Input */}
-              <Form.Item
+              <Form.Field
                 name="website"
-                rules={[
-                  {
-                    message: t('profileSetup.fields.website.invalidUrl'),
-                    type: 'url',
-                  },
-                ]}
+                validate={(value?: string) =>
+                  value && !z.url().safeParse(value).success
+                    ? t('profileSetup.fields.website.invalidUrl')
+                    : undefined
+                }
               >
                 <Input
                   placeholder={t('profileSetup.fields.website.placeholder')}
@@ -609,8 +643,11 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
                     />
                   }
                 />
-              </Form.Item>
+              </Form.Field>
             </>
+          )}
+          {submitError && (
+            <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
           )}
         </Form>
       </ImperativeModal>

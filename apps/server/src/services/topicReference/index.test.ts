@@ -118,10 +118,182 @@ describe('TopicReferenceService scope resolution', () => {
     });
   });
 
+  describe('findTopic', () => {
+    it('falls back to the caller’s personal topic from a workspace', async () => {
+      expect(await workspaceService.findTopic('reference-personal-messages')).toMatchObject({
+        id: 'reference-personal-messages',
+        workspaceId: null,
+      });
+    });
+
+    it('prefers the current workspace', async () => {
+      expect(await workspaceService.findTopic('reference-current')).toMatchObject({
+        id: 'reference-current',
+        workspaceId,
+      });
+    });
+
+    it.each(['reference-other-user', 'reference-other-workspace', 'reference-visitor', 'missing'])(
+      'does not resolve inaccessible topic %s',
+      async (topicId) => {
+        expect(await workspaceService.findTopic(topicId)).toBeUndefined();
+      },
+    );
+
+    it('does not reach a workspace from personal mode', async () => {
+      expect(await personalService.findTopic('reference-current')).toBeUndefined();
+    });
+  });
+
   it('does not expand personal-mode reads into workspaces', async () => {
     expect(await personalService.getTopicContext({ topicId: 'reference-current' })).toEqual({
       content: 'Topic not found: reference-current',
       success: false,
     });
+  });
+});
+
+describe('TopicReferenceService workspace view access', () => {
+  const ownerId = 'topic-view-owner';
+  const memberId = 'topic-view-member';
+  const scopeId = 'topic-view-workspace';
+
+  beforeAll(async () => {
+    await db.insert(users).values([{ id: ownerId }, { id: memberId }]);
+    await db.insert(workspaces).values({
+      id: scopeId,
+      name: scopeId,
+      primaryOwnerId: ownerId,
+      slug: scopeId,
+    });
+    await db.insert(agents).values({
+      id: 'topic-view-private-agent',
+      userId: ownerId,
+      visibility: 'private',
+      workspaceId: scopeId,
+    });
+    await db.insert(topics).values([
+      {
+        agentId: 'topic-view-private-agent',
+        historySummary: 'Private agent secret',
+        id: 'topic-view-private-agent-topic',
+        userId: ownerId,
+        workspaceId: scopeId,
+      },
+      {
+        agentId: 'topic-view-private-agent',
+        historySummary: 'Published from a private agent',
+        id: 'topic-view-public-topic',
+        userId: ownerId,
+        visibility: 'public',
+        workspaceId: scopeId,
+      },
+      {
+        historySummary: 'Owner only',
+        id: 'topic-view-private-topic',
+        userId: ownerId,
+        visibility: 'private',
+        workspaceId: scopeId,
+      },
+    ]);
+  });
+
+  afterAll(async () => {
+    await db.delete(users).where(inArray(users.id, [ownerId, memberId]));
+  });
+
+  const owner = new TopicReferenceService(db, ownerId, scopeId);
+  const member = new TopicReferenceService(db, memberId, scopeId);
+
+  it("hides a topic under another member's private agent", async () => {
+    expect(await member.findTopic('topic-view-private-agent-topic')).toBeUndefined();
+    expect(await member.getTopicContext({ topicId: 'topic-view-private-agent-topic' })).toEqual({
+      content: 'Topic not found: topic-view-private-agent-topic',
+      success: false,
+    });
+  });
+
+  it("hides another member's private topic but not from its creator", async () => {
+    expect(await member.findTopic('topic-view-private-topic')).toBeUndefined();
+    expect(await owner.findTopic('topic-view-private-topic')).toMatchObject({
+      id: 'topic-view-private-topic',
+    });
+  });
+
+  it('lets a member read a public topic even under a private agent', async () => {
+    const result = await member.getTopicContext({ topicId: 'topic-view-public-topic' });
+
+    expect(result.success).toBe(true);
+    expect(result.content).toContain('Published from a private agent');
+  });
+});
+
+describe('TopicReferenceService.isNamedInConversation', () => {
+  const ownerId = 'topic-named-owner';
+  const scopeId = 'topic-named-workspace';
+  const conversation = 'tpc_namedConvo01';
+
+  beforeAll(async () => {
+    await db.insert(users).values({ id: ownerId });
+    await db.insert(workspaces).values({
+      id: scopeId,
+      name: scopeId,
+      primaryOwnerId: ownerId,
+      slug: scopeId,
+    });
+    await db.insert(topics).values([
+      { id: conversation, userId: ownerId, workspaceId: scopeId },
+      { id: 'tpc_namedElsewhere', userId: ownerId, workspaceId: scopeId },
+    ]);
+    const say = (id: string, content: string, role = 'user', topicId = conversation) => ({
+      content,
+      id,
+      role,
+      topicId,
+      userId: ownerId,
+      workspaceId: scopeId,
+    });
+    await db
+      .insert(messages)
+      .values([
+        say('named-bare', '参考这个对话，tpc_bareRef0001，clone 3 个项目到当前目录'),
+        say('named-tag', '<refer_topic name="Earlier" id="tpc_tagRef00001" />\nSummarize it'),
+        say('named-escaped', String.raw`\<refer\_topic name="Earlier" id="tpc\_escRef00001" />`),
+        say('named-longer', 'see tpc_prefixRef0001extra'),
+        say('named-assistant', 'I could also read tpc_assistRef001', 'assistant'),
+        say('named-other-topic', 'tpc_otherConvo01', 'user', 'tpc_namedElsewhere'),
+      ]);
+  });
+
+  afterAll(async () => {
+    await db.delete(users).where(inArray(users.id, [ownerId]));
+  });
+
+  const service = new TopicReferenceService(db, ownerId, scopeId);
+
+  it.each([
+    ['the conversation itself', conversation],
+    ['a bare id the user wrote', 'tpc_bareRef0001'],
+    ['a <refer_topic> tag', 'tpc_tagRef00001'],
+    ['a markdown-escaped <refer_topic> tag', 'tpc_escRef00001'],
+  ])('reaches %s', async (_label, topicId) => {
+    await expect(service.isNamedInConversation(conversation, topicId)).resolves.toBe(true);
+  });
+
+  it.each([
+    ['an id that only starts a longer one', 'tpc_prefixRef0001'],
+    ['an id only the assistant mentioned', 'tpc_assistRef001'],
+    ['an id named in another conversation', 'tpc_otherConvo01'],
+    ['a pattern rather than an id', 'tpc_.*'],
+  ])('does not reach %s', async (_label, topicId) => {
+    await expect(service.isNamedInConversation(conversation, topicId)).resolves.toBe(false);
+  });
+
+  it("does not read another scope's conversation", async () => {
+    const outsider = new TopicReferenceService(db, ownerId);
+
+    await expect(outsider.isNamedInConversation(conversation, 'tpc_bareRef0001')).resolves.toBe(
+      false,
+    );
   });
 });

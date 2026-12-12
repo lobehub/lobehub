@@ -1,4 +1,5 @@
 import type { WorkingDirEntry } from '@lobechat/types';
+import { capWorkingDirs } from '@lobechat/types';
 
 /**
  * Re-attach the server-owned workspace-init cache (`workspace` /
@@ -28,4 +29,22 @@ export const preserveWorkspaceCache = (
       ? { ...entry, workspace: cached.workspace, workspaceScannedAt: cached.workspaceScannedAt }
       : entry;
   });
+};
+
+/** Max recent working directories kept per device (matches the update input cap). */
+export const WORKING_DIRS_MAX = 20;
+
+/**
+ * Move `entry` to the front of `current` (most-recent-first), replacing any entry
+ * with the same path while keeping its server-owned workspace cache, and cap the
+ * list. Mirrors the client's optimistic `nextWorkingDirs`.
+ */
+export const upsertWorkingDir = (
+  entry: WorkingDirEntry,
+  current: readonly WorkingDirEntry[],
+): WorkingDirEntry[] => {
+  const path = entry.path.trim();
+  if (!path) return [...current];
+  const [next] = preserveWorkspaceCache([{ ...entry, path }], current);
+  return capWorkingDirs([next, ...current.filter((dir) => dir.path !== path)], WORKING_DIRS_MAX);
 };

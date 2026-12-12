@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
 import { ChevronRight } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -81,7 +80,6 @@ const Transcript = memo<TranscriptProps>(({ input, inputSlot, messages }) => {
           <Icon
             className={expanded ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron}
             icon={ChevronRight}
-            size={14}
           />
           {t('testCaseDetail.context', { count: context.length })}
         </button>

@@ -1,10 +1,15 @@
-import { Flexbox, Icon, stopPropagation } from '@lobehub/ui';
-import { Checkbox, Spin } from '@lobehub/ui/base-ui';
+import {
+  getConnectorMode,
+  shouldEnableConnectorOnConnect,
+  upsertConnectorEnabled,
+} from '@lobechat/types';
+import { Checkbox, Flexbox, Icon, Spin, stopPropagation } from '@lobehub/ui';
 import { SquareArrowOutUpRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useLobehubSkillScope } from '@/features/Settings/skill/features/useLobehubSkillScope';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
@@ -54,6 +59,10 @@ const LobehubSkillServerItem = memo<LobehubSkillServerItemProps>(
     const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const server = useToolStore(lobehubSkillStoreSelectors.getServerByIdentifier(provider));
+    // Connecting a workspace's LobeHub Skill is for its admins; members still
+    // enable a connected one for their agent.
+    const { canManage } = useLobehubSkillScope(server, label);
+    const canConnect = canCreate && canEdit && canManage;
     const checkStatus = useToolStore((s) => s.checkLobehubSkillStatus);
     const getAuthorizeUrl = useToolStore((s) => s.getLobehubSkillAuthorizeUrl);
 
@@ -154,23 +163,23 @@ const LobehubSkillServerItem = memo<LobehubSkillServerItemProps>(
     );
 
     const pluginId = server ? server.identifier : '';
-    const plugins =
-      useAgentStore(agentSelectors.getAgentConfigById(effectiveAgentId))?.plugins || [];
-    const checked = plugins.includes(pluginId);
+    const config = useAgentStore(agentSelectors.getAgentConfigById(effectiveAgentId));
+    const plugins = config?.plugins;
+    const checked = getConnectorMode(plugins, pluginId, config?.chatConfig) === 'auto';
     const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
 
     // Toggle plugin for the effective agent
-    const togglePlugin = useCallback(
-      async (pluginIdToToggle: string) => {
+    const setPluginEnabled = useCallback(
+      async (identifier: string, enabled: boolean) => {
         if (!effectiveAgentId) return;
-        const currentPlugins = plugins;
-        const hasPlugin = currentPlugins.includes(pluginIdToToggle);
-        const newPlugins = hasPlugin
-          ? currentPlugins.filter((id) => id !== pluginIdToToggle)
-          : [...currentPlugins, pluginIdToToggle];
-        await updateAgentConfigById(effectiveAgentId, { plugins: newPlugins });
+        const current = agentSelectors.getAgentConfigById(effectiveAgentId)(
+          useAgentStore.getState(),
+        );
+        await updateAgentConfigById(effectiveAgentId, {
+          plugins: upsertConnectorEnabled(current?.plugins, identifier, enabled),
+        });
       },
-      [effectiveAgentId, plugins, updateAgentConfigById],
+      [effectiveAgentId, updateAgentConfigById],
     );
 
     // Listen for OAuth success message from popup window
@@ -198,13 +207,18 @@ const LobehubSkillServerItem = memo<LobehubSkillServerItemProps>(
             .lobehubSkillServers?.find((s) => s.identifier === provider);
           if (latestServer?.status === LobehubSkillStatus.CONNECTED) {
             const newPluginId = latestServer.identifier;
-            const currentAgentPlugins =
-              agentSelectors.getAgentConfigById(effectiveAgentId)(useAgentStore.getState())
-                ?.plugins || [];
-            const isAlreadyEnabled = currentAgentPlugins.includes(newPluginId);
-            if (canEdit && !isAlreadyEnabled) {
-              console.info('[LobehubSkill] Auto-enabling plugin:', newPluginId);
-              togglePlugin(newPluginId);
+            const currentAgentConfig = agentSelectors.getAgentConfigById(effectiveAgentId)(
+              useAgentStore.getState(),
+            );
+            if (
+              canEdit &&
+              shouldEnableConnectorOnConnect(
+                currentAgentConfig?.plugins,
+                newPluginId,
+                currentAgentConfig?.chatConfig,
+              )
+            ) {
+              await setPluginEnabled(newPluginId, true);
             }
           }
         }
@@ -212,10 +226,10 @@ const LobehubSkillServerItem = memo<LobehubSkillServerItemProps>(
 
       window.addEventListener('message', handleMessage);
       return () => window.removeEventListener('message', handleMessage);
-    }, [canEdit, provider, cleanup, checkStatus, togglePlugin, effectiveAgentId]);
+    }, [canEdit, provider, cleanup, checkStatus, setPluginEnabled, effectiveAgentId]);
 
     const handleConnect = async () => {
-      if (!canCreate || !canEdit) return;
+      if (!canConnect) return;
       // Only block reconnection when already connected
       if (server?.isConnected) return;
 
@@ -238,7 +252,7 @@ const LobehubSkillServerItem = memo<LobehubSkillServerItemProps>(
     const handleToggle = async () => {
       if (!canEdit || !server) return;
       setIsToggling(true);
-      await togglePlugin(pluginId);
+      await setPluginEnabled(pluginId, !checked);
       setIsToggling(false);
     };
 
@@ -257,10 +271,10 @@ const LobehubSkillServerItem = memo<LobehubSkillServerItemProps>(
             horizontal
             align="center"
             gap={4}
-            style={{ cursor: canCreate && canEdit ? 'pointer' : 'not-allowed', opacity: 0.65 }}
+            style={{ cursor: canConnect ? 'pointer' : 'not-allowed', opacity: 0.65 }}
             onClick={(e) => {
               e.stopPropagation();
-              if (!canCreate || !canEdit) return;
+              if (!canConnect) return;
               handleConnect();
             }}
           >
@@ -300,10 +314,10 @@ const LobehubSkillServerItem = memo<LobehubSkillServerItemProps>(
               horizontal
               align="center"
               gap={4}
-              style={{ cursor: canEdit ? 'pointer' : 'not-allowed', opacity: 0.65 }}
+              style={{ cursor: canConnect ? 'pointer' : 'not-allowed', opacity: 0.65 }}
               onClick={async (e) => {
                 e.stopPropagation();
-                if (!canEdit) return;
+                if (!canConnect) return;
                 try {
                   const redirectUri = window.location.protocol.startsWith('http')
                     ? `${window.location.origin}/oauth/callback/success?provider=${encodeURIComponent(provider)}`
@@ -326,10 +340,10 @@ const LobehubSkillServerItem = memo<LobehubSkillServerItemProps>(
               horizontal
               align="center"
               gap={4}
-              style={{ cursor: canCreate && canEdit ? 'pointer' : 'not-allowed', opacity: 0.65 }}
+              style={{ cursor: canConnect ? 'pointer' : 'not-allowed', opacity: 0.65 }}
               onClick={(e) => {
                 e.stopPropagation();
-                if (!canCreate || !canEdit) return;
+                if (!canConnect) return;
                 handleConnect();
               }}
             >

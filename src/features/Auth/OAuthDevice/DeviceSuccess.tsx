@@ -1,19 +1,23 @@
 'use client';
 
-import { FluentEmoji } from '@lobehub/ui';
-import { Result, Text } from '@lobehub/ui/base-ui';
+import { FluentEmoji, Result, Text } from '@lobehub/ui';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+
+import { resultStyles } from '../resultStyles';
 
 const DeviceSuccess = memo(() => {
   const { t } = useTranslation('oauth');
 
   return (
     <Result
-      icon={<FluentEmoji emoji={'✅'} size={96} type={'anim'} />}
+      className={resultStyles.fullWidthSubTitle}
+      icon={<FluentEmoji emoji={'✅'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
       status="success"
       subTitle={
-        <Text fontSize={16} type="secondary">
+        <Text align="center" as="span" fontSize={16} style={{ display: 'block' }} type="secondary">
           {t('device.success.description')}
         </Text>
       }

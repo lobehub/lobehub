@@ -1,8 +1,7 @@
 import type { SFSymbol } from '@lobechat/electron-client-ipc';
 import { type SidebarVisibility } from '@lobechat/types';
-import { type MenuProps } from '@lobehub/ui';
-import { Icon } from '@lobehub/ui';
-import { confirmModal, toast } from '@lobehub/ui/base-ui';
+import { type DropdownItem } from '@lobehub/ui';
+import { confirmModal, Icon, toast } from '@lobehub/ui';
 import { EyeOffIcon, GlobeIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +32,7 @@ export const useGroupDropdownMenu = ({
   name,
   openConfigGroupModal,
   visibility,
-}: GroupDropdownMenuProps): MenuProps['items'] => {
+}: GroupDropdownMenuProps): DropdownItem[] => {
   const { t } = useTranslation(['common', 'chat']);
 
   const { allowed: canEdit } = usePermission('edit_own_content');
@@ -44,8 +43,7 @@ export const useGroupDropdownMenu = ({
     useSessionGroupMenuItems();
 
   // Create menu items
-  const { createAgentMenuItem, createConnectAgentMenuItem, createGroupChatMenuItem } =
-    useCreateMenuItems();
+  const { createAgentMenuItem, createGroupChatMenuItem } = useCreateMenuItems();
 
   // "Publish to Workspace" is one-way and only meaningful in workspace mode
   // for the creator's own still-private folder. Once a folder is `public`,
@@ -64,7 +62,6 @@ export const useGroupDropdownMenu = ({
   return useMemo(() => {
     const createAgentItem = createAgentMenuItem({ groupId: id, isPinned, visibility });
     const createGroupChatItem = createGroupChatMenuItem({ groupId: id, visibility });
-    const connectAgentItem = createConnectAgentMenuItem({ groupId: id, visibility });
     const configItem = configGroupMenuItem(openConfigGroupModal);
     const renameItem = id && name ? renameGroupMenuItem(id, name, anchor) : null;
     const deleteItem = id ? deleteGroupMenuItem(id) : null;
@@ -140,7 +137,6 @@ export const useGroupDropdownMenu = ({
     return [
       createAgentItem,
       createGroupChatItem,
-      ...(connectAgentItem ? [{ type: 'divider' as const }, connectAgentItem] : []),
       { type: 'divider' as const },
       ...(isCustomGroup
         ? [
@@ -152,7 +148,7 @@ export const useGroupDropdownMenu = ({
             deleteItem,
           ]
         : [configItem]),
-    ].filter(Boolean) as MenuProps['items'];
+    ].filter(Boolean) as DropdownItem[];
   }, [
     anchor,
     isCustomGroup,
@@ -161,7 +157,6 @@ export const useGroupDropdownMenu = ({
     name,
     visibility,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createGroupChatMenuItem,
     configGroupMenuItem,
     renameGroupMenuItem,

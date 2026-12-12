@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildGoalAgents,
   buildGoalCreateInput,
+  buildOriginalInputConfig,
   buildReviewedGoalContent,
   deriveInitialGoalCriterionTitle,
 } from './goalConfig';
@@ -57,6 +59,39 @@ describe('buildReviewedGoalContent', () => {
     expect(buildReviewedGoalContent(instruction)).toEqual({
       problemDescription: instruction,
       requirement: instruction,
+    });
+  });
+});
+
+describe('buildOriginalInputConfig', () => {
+  it('keeps the user original input when AI drafting rewrote the instruction', () => {
+    const original = '做个站 ![](https://f/a.png)';
+
+    expect(buildOriginalInputConfig('AI 整理后的目标', `  ${original}  `)).toEqual({
+      originalInput: original,
+    });
+  });
+
+  it('stores nothing when the original is empty or the same as the instruction', () => {
+    expect(buildOriginalInputConfig('目标', '  ')).toEqual({});
+    expect(buildOriginalInputConfig('目标', '目标')).toEqual({});
+    expect(buildOriginalInputConfig('目标')).toEqual({});
+  });
+});
+
+describe('buildGoalAgents', () => {
+  it('routes Tasks to a dedicated executor', () => {
+    expect(buildGoalAgents('agt_plan', 'agt_exec')).toEqual({
+      agentId: 'agt_plan',
+      taskAgentId: 'agt_exec',
+    });
+  });
+
+  it('leaves Tasks with the main agent when no other executor is picked', () => {
+    expect(buildGoalAgents('agt_plan')).toEqual({ agentId: 'agt_plan', taskAgentId: undefined });
+    expect(buildGoalAgents('agt_plan', 'agt_plan')).toEqual({
+      agentId: 'agt_plan',
+      taskAgentId: undefined,
     });
   });
 });

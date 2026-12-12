@@ -1,10 +1,21 @@
-import type { CreateMessageParams, UIChatMessage, UpdateMessageParams } from '@lobechat/types';
+import type {
+  ContextReplaySnapshot,
+  CreateMessageParams,
+  UIChatMessage,
+  UpdateMessageParams,
+} from '@lobechat/types';
 
 /** Minimal reference an executor needs back after creating a message. */
 export interface RuntimeMessageRef {
   agentId?: string | null;
+  /** Returned by `findById` reads only; creates leave it out. */
+  content?: string | null;
+  /** Server creation time; the client orders a seeded row by it, not by its own clock. */
+  createdAt?: Date | number | string | null;
   groupId?: string | null;
   id: string;
+  /** Returned by `findById` reads only; creates leave it out. */
+  metadata?: Record<string, any> | null;
   model?: string | null;
   parentId?: string | null;
   provider?: string | null;
@@ -12,6 +23,20 @@ export interface RuntimeMessageRef {
   threadId?: string | null;
   topicId?: string | null;
 }
+
+/** Durable tool payload, including the fields that distinguish a result from a placeholder. */
+export type RuntimeToolMessage = Pick<
+  UIChatMessage,
+  | 'id'
+  | 'content'
+  | 'parentId'
+  | 'role'
+  | 'tool_call_id'
+  | 'metadata'
+  | 'pluginState'
+  | 'pluginError'
+  | 'pluginIntervention'
+>;
 
 export interface CreateAssistantMessageOptions {
   /**
@@ -47,6 +72,8 @@ export interface UpdateToolMessageInput {
   metadata?: Record<string, any>;
   pluginError?: unknown;
   pluginState?: Record<string, any>;
+  /** A result gate must not retain keys from a previous complete result. */
+  replacePluginState?: boolean;
 }
 
 /**
@@ -62,6 +89,11 @@ export interface UpdateToolMessageInput {
  * id the caller needs to anchor follow-up writes.
  */
 export interface MessageTransport {
+  /** Atomic first-writer commit; return the immutable winner, never a local optimistic copy. */
+  commitContextReplay?: (
+    id: string,
+    snapshot: ContextReplaySnapshot,
+  ) => Promise<ContextReplaySnapshot>;
   createAssistantMessage: (
     params: CreateMessageParams,
     options?: CreateAssistantMessageOptions,
@@ -90,7 +122,17 @@ export interface MessageTransport {
      */
     parentMessageId: string,
   ) => Promise<string | undefined>;
+  /** Read one tool row by primary key, without projecting away its stored result. */
+  getToolMessage: (id: string) => Promise<RuntimeToolMessage | undefined>;
   query: (params?: QueryMessagesInput, options?: QueryMessagesOptions) => Promise<UIChatMessage[]>;
+  /**
+   * The host reads the conversation back into `state.messages` at the start of
+   * every step, replacing whatever the previous step left there. An executor
+   * may then skip re-reading the whole topic after its own writes, since that
+   * read would be discarded a moment later, and set `state.messagesStale` so
+   * the host refreshes the list when the step does not continue.
+   */
+  rehydratesAtStepEntry?: boolean;
   update: (id: string, params: Partial<UpdateMessageParams>) => Promise<void>;
   updatePluginState: (id: string, state: Record<string, any>) => Promise<void>;
   /**

@@ -1,12 +1,20 @@
 'use client';
 
 import type { DeviceExecutionTarget, DeviceListItem } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from 'antd-style';
-import { BoxIcon, LaptopIcon, MonitorOffIcon, SparklesIcon } from 'lucide-react';
+import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
+import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
+import {
+  BoxIcon,
+  CloudIcon,
+  LaptopIcon,
+  MonitorOffIcon,
+  MonitorSmartphoneIcon,
+} from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
   dotOffline: css`
@@ -28,10 +36,98 @@ const styles = createStaticStyles(({ css }) => ({
     background: ${cssVar.colorSuccess};
     box-shadow: 0 0 0 2px ${cssVar.colorSuccessBg};
   `,
+  dotSleeping: css`
+    flex: none;
+
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+
+    background: ${cssVar.colorInfo};
+    box-shadow: 0 0 0 2px ${cssVar.colorInfoBg};
+  `,
   status: css`
     display: inline-flex;
     gap: 6px;
     align-items: center;
+  `,
+  option: css`
+    display: flex;
+    flex: 1;
+    gap: 8px;
+    align-items: center;
+
+    min-width: 0;
+  `,
+  optionDescription: css`
+    font-size: 12px;
+    line-height: 16px;
+    color: ${cssVar.colorTextDescription};
+  `,
+  optionIcon: css`
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+
+    width: ${densityVars.iconBox};
+    height: ${densityVars.iconBox};
+    border: 1px solid ${cssVar.colorBorderSecondary};
+    border-radius: ${densityVars.radius};
+
+    color: ${cssVar.colorText};
+
+    background: ${cssVar.colorBgElevated};
+  `,
+  optionName: css`
+    overflow: hidden;
+
+    font-size: ${densityVars.fontSize};
+    font-weight: 500;
+    line-height: 20px;
+    color: ${cssVar.colorText};
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `,
+  selectItem: css`
+    min-height: ${densityVars.listRowHeight};
+  `,
+  selectPopup: css`
+    max-width: calc(100vw - 24px);
+  `,
+  selectValue: css`
+    > span {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+    }
+  `,
+  triggerIcon: css`
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+
+    width: 20px;
+    height: 20px;
+
+    color: ${cssVar.colorTextSecondary};
+  `,
+  triggerLabel: css`
+    display: flex;
+    flex: 1;
+    gap: 8px;
+    align-items: center;
+
+    min-width: 0;
+  `,
+  triggerName: css`
+    overflow: hidden;
+    flex: 1;
+
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   `,
 }));
 
@@ -109,19 +205,85 @@ export const groupExecutionTargetDevices = (devices: DeviceListItem[] | undefine
   ),
 });
 
+/**
+ * The devices an agent's runs can actually reach.
+ *
+ * A deviceId encodes the identity it was enrolled under
+ * (`sha256(machineUUID + userId)` for personal, `… + workspace:<id>` for
+ * workspace), so the two pools are not interchangeable: a workspace agent
+ * cannot resolve a personal machine, nor a personal agent a workspace one.
+ * Offering the other pool would let a user pin a machine the run can never use
+ * — and a Task makes that worse than a chat, because its scheduled runs execute
+ * under the workspace principal rather than whoever is looking at it.
+ *
+ * Order is the picker's: the workspace pool lists private rows before public
+ * ones, the personal pool is flat.
+ */
+export const devicePoolForAgent = (
+  devices: DeviceListItem[] | undefined,
+  workspaceAgent: boolean,
+): DeviceListItem[] => {
+  const { personal, privateWorkspace, workspace } = groupExecutionTargetDevices(devices);
+
+  return workspaceAgent ? [...privateWorkspace, ...workspace] : personal;
+};
+
+/**
+ * The devices a Task may pin.
+ *
+ * A Task's scheduled runs execute as its creator, and a private workspace
+ * device resolves only for the member who enrolled it
+ * (`DeviceModel.findWorkspaceDeviceById`). The private rows in a device list
+ * are only ever the caller's own, so they are pinnable exactly when the caller
+ * is the task's creator (`includeOwnPrivate`) — creating it, or editing their
+ * own task. A collaborator editing someone else's task gets the public pool
+ * only: their private machine is one the creator's runs can never reach.
+ */
+export const devicePoolForTask = (
+  devices: DeviceListItem[] | undefined,
+  workspaceAgent: boolean,
+  { includeOwnPrivate }: { includeOwnPrivate: boolean },
+): DeviceListItem[] => {
+  if (!workspaceAgent || includeOwnPrivate) return devicePoolForAgent(devices, workspaceAgent);
+
+  return groupExecutionTargetDevices(devices).publicWorkspace;
+};
+
+/**
+ * This machine's private row in the workspace pool, if it has one — the row
+ * auto-enrollment creates. `localMachineIds` are the ids this desktop holds
+ * (`useLocalMachineDeviceIds`); only the workspace one can match. A row shared
+ * as public is a team device: picking it is a shared binding, so it never
+ * stands in for "this machine".
+ */
+export const findOwnWorkspaceDevice = (
+  devices: DeviceListItem[] | undefined,
+  localMachineIds: string[],
+): DeviceListItem | undefined =>
+  devices?.find(
+    (device) =>
+      device.scope === 'workspace' &&
+      device.visibility === 'private' &&
+      localMachineIds.includes(device.deviceId),
+  );
+
 interface ExecutionTargetIconProps {
   devicePlatform?: string | null;
+  isCloud?: boolean;
   size?: number;
   target: DeviceExecutionTarget;
 }
 
 export const ExecutionTargetIcon = memo<ExecutionTargetIconProps>(
-  ({ devicePlatform, size = 14, target }) => {
+  ({ devicePlatform, isCloud, size = ICON_SIZE.sm, target }) => {
     switch (target) {
       case 'auto': {
-        return <Icon icon={SparklesIcon} size={size} />;
+        // A device family, not sparkles: `auto` picks among the user's
+        // devices, and sparkles read as an AI mode next to the model picker.
+        return <Icon icon={MonitorSmartphoneIcon} size={size} />;
       }
       case 'device': {
+        if (isCloud) return <Icon icon={CloudIcon} size={size} />;
         return <>{getDeviceIcon(devicePlatform, size)}</>;
       }
       case 'local': {
@@ -143,15 +305,125 @@ interface ExecutionTargetDeviceStatusProps {
   offlineLabel: string;
   online: boolean;
   onlineLabel: string;
+  /** Sleeping managed cloud machine that wakes on demand. */
+  sleeping?: boolean;
+  sleepingLabel?: string;
+  /**
+   * Shown instead of offline for a row restored from the persisted device list
+   * (`onlineUnknown`): its `online: false` is a placeholder until the server
+   * confirms presence.
+   */
+  unknown?: boolean;
+  unknownLabel: string;
 }
 
 export const ExecutionTargetDeviceStatus = memo<ExecutionTargetDeviceStatusProps>(
-  ({ offlineLabel, online, onlineLabel }) => (
+  ({ offlineLabel, online, onlineLabel, sleeping, sleepingLabel, unknown, unknownLabel }) => (
     <span className={styles.status}>
-      <span aria-hidden className={online ? styles.dotOnline : styles.dotOffline} />
-      <span>{online ? onlineLabel : offlineLabel}</span>
+      <span
+        aria-hidden
+        className={
+          unknown
+            ? styles.dotOffline
+            : online
+              ? styles.dotOnline
+              : sleeping
+                ? styles.dotSleeping
+                : styles.dotOffline
+        }
+      />
+      <span>
+        {unknown
+          ? unknownLabel
+          : online
+            ? onlineLabel
+            : sleeping && sleepingLabel
+              ? sleepingLabel
+              : offlineLabel}
+      </span>
     </span>
   ),
 );
 
 ExecutionTargetDeviceStatus.displayName = 'ExecutionTargetPicker.ExecutionTargetDeviceStatus';
+
+/** Select slots for execution-environment pickers that render {@link ExecutionTargetLabel}. */
+export const executionTargetSelectClassNames = {
+  item: styles.selectItem,
+  popup: styles.selectPopup,
+  value: styles.selectValue,
+};
+
+interface ExecutionTargetLabelProps {
+  compact?: boolean;
+  description: string;
+  device?: DeviceListItem;
+  label: string;
+  offlineLabel: string;
+  onlineLabel: string;
+  sleepingLabel?: string;
+  target: DeviceExecutionTarget;
+  unknownLabel: string;
+}
+
+export const ExecutionTargetLabel = memo<ExecutionTargetLabelProps>(
+  ({
+    compact,
+    description,
+    device,
+    label,
+    offlineLabel,
+    onlineLabel,
+    sleepingLabel,
+    target,
+    unknownLabel,
+  }) => {
+    const sleeping = !!device && isWakeableManagedDevice(device);
+    const icon = (
+      <ExecutionTargetIcon
+        devicePlatform={device?.platform}
+        isCloud={!!device && isManagedCloudDevice(device)}
+        target={target}
+      />
+    );
+    const secondary = device ? (
+      <ExecutionTargetDeviceStatus
+        offlineLabel={offlineLabel}
+        online={device.online}
+        onlineLabel={onlineLabel}
+        sleeping={sleeping}
+        sleepingLabel={sleepingLabel}
+        unknown={device.onlineUnknown}
+        unknownLabel={unknownLabel}
+      />
+    ) : (
+      description
+    );
+
+    if (compact) {
+      return (
+        <span className={styles.triggerLabel}>
+          <span aria-hidden className={styles.triggerIcon}>
+            {icon}
+          </span>
+          <span className={styles.triggerName}>{label}</span>
+          {device ? <span className={styles.optionDescription}>{secondary}</span> : null}
+        </span>
+      );
+    }
+
+    return (
+      <span className={styles.option}>
+        <span aria-hidden className={styles.optionIcon}>
+          {icon}
+        </span>
+        <Flexbox flex={1} style={{ minWidth: 0 }}>
+          <span className={styles.optionName}>{label}</span>
+          <span className={styles.optionDescription}>{secondary}</span>
+        </Flexbox>
+      </span>
+    );
+  },
+);
+
+ExecutionTargetLabel.displayName = 'ExecutionTargetPicker.ExecutionTargetLabel';

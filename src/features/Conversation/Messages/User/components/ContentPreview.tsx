@@ -1,5 +1,4 @@
-import { Flexbox, MaskShadow } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, MaskShadow } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import MarkdownMessage from '@/features/Conversation/Markdown';
@@ -24,7 +23,7 @@ const ContentPreview = ({ content, id }: ContentPreviewProps) => {
         <Button
           block
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={() => {
             openMessageDetail(id);
           }}

@@ -1,11 +1,11 @@
 'use client';
 
-import { Flexbox, Icon } from '@lobehub/ui';
-import type { SelectOptions } from '@lobehub/ui/base-ui';
-import { Select } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import type { SelectOptions } from '@lobehub/ui';
+import { createStaticStyles, cssVar, Flexbox, Icon, Select } from '@lobehub/ui';
 import type { LucideIcon } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
+
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
   option: css`
@@ -15,6 +15,8 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: flex-start;
 
     min-width: 0;
+
+    font-size: ${densityVars.fontSize};
   `,
   optionDesc: css`
     font-size: 12px;
@@ -33,7 +35,7 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorTextSecondary};
   `,
   optionLabel: css`
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     line-height: 20px;
     color: ${cssVar.colorText};
   `,
@@ -93,7 +95,7 @@ const PolicySelectInner = <Value extends string>({
         label: (
           <span className={styles.option}>
             <span aria-hidden className={styles.optionIcon}>
-              <Icon icon={option.icon} size={16} />
+              <Icon icon={option.icon} />
             </span>
             <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
               <span className={styles.optionLabel}>{option.label}</span>
@@ -115,7 +117,7 @@ const PolicySelectInner = <Value extends string>({
       return (
         <span className={styles.trigger}>
           <span aria-hidden className={styles.optionIcon}>
-            <Icon icon={option.icon} size={16} />
+            <Icon icon={option.icon} />
           </span>
           <span className={styles.triggerLabel}>{option.label}</span>
         </span>

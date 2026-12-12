@@ -1,17 +1,17 @@
 'use client';
 
 import { AGENT_PLAN_FILE_TYPE } from '@lobechat/const';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Checkbox, Tag } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { Checkbox, createStaticStyles, cssVar, cx, Flexbox, Icon, Tag } from '@lobehub/ui';
 import { ChevronDown, ChevronUp, ListTodo } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useNotebookStore } from '@/store/notebook';
 import { notebookSelectors } from '@/store/notebook/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 interface TodoItem {
   completed: boolean;
@@ -35,7 +35,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     user-select: none;
 
     padding-block: 8px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: 8px;
 
@@ -107,8 +107,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   root: css`
     flex-shrink: 0;
-    padding-block-end: 12px;
-    padding-inline: 12px;
+    padding-block-end: ${densityVars.contentGap};
+    padding-inline: ${densityVars.contentGap};
   `,
   textChecked: css`
     color: ${cssVar.colorTextQuaternary};
@@ -149,8 +149,8 @@ const TodoList = memo(() => {
       <div className={styles.container} onClick={toggleExpanded}>
         {/* Header */}
         <Flexbox horizontal align="center" gap={8} justify="space-between">
-          <Flexbox horizontal align="center" gap={8} style={{ flex: 1, minWidth: 0 }}>
-            <Icon icon={ListTodo} size={16} style={{ color: cssVar.colorPrimary, flexShrink: 0 }} />
+          <Flexbox horizontal align="center" gap={8} style={{ flex: 1, fontSize: 13, minWidth: 0 }}>
+            <Icon icon={ListTodo} style={{ color: cssVar.colorPrimary, flexShrink: 0 }} />
             <span className={styles.header}>
               {currentPendingTask?.text || t('document.todos.allCompleted')}
             </span>
@@ -162,7 +162,7 @@ const TodoList = memo(() => {
           </Flexbox>
           <Icon
             icon={expanded ? ChevronUp : ChevronDown}
-            size={16}
+            size={ICON_SIZE.md}
             style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }}
           />
         </Flexbox>

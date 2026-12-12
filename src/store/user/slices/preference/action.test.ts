@@ -17,24 +17,59 @@ afterEach(() => {
 
 describe('createPreferenceSlice', () => {
   describe('updateGuideState', () => {
-    it('should update guide state', () => {
+    it('should update guide state', async () => {
+      vi.spyOn(userService, 'updatePreference').mockResolvedValue(undefined);
+
       const { result } = renderHook(() => useUserStore());
       const guide: UserGuide = { topic: true };
 
-      act(() => {
-        result.current.updateGuideState(guide);
+      await act(async () => {
+        await result.current.updateGuideState(guide);
       });
 
       expect(result.current.preference.guide!.topic).toBeTruthy();
     });
   });
 
-  describe('updatePreference', () => {
-    it('should update preference', () => {
-      const { result } = renderHook(() => useUserStore());
+  describe('updateLab', () => {
+    it('preserves other saved preferences when updating a lab', async () => {
+      const updatePreferenceSpy = vi
+        .spyOn(userService, 'updatePreference')
+        .mockResolvedValue(undefined as any);
 
       act(() => {
-        result.current.updatePreference({ hideSyncAlert: true });
+        useUserStore.setState({
+          preference: {
+            ...useUserStore.getState().preference,
+            lab: { enableTopicAcceptance: true },
+          },
+        });
+      });
+
+      await act(async () => {
+        await useUserStore.getState().updateLab({ enableProjects: false });
+      });
+
+      expect(useUserStore.getState().preference.lab).toMatchObject({
+        enableProjects: false,
+        enableTopicAcceptance: true,
+      });
+      expect(updatePreferenceSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lab: expect.objectContaining({ enableProjects: false, enableTopicAcceptance: true }),
+        }),
+      );
+    });
+  });
+
+  describe('updatePreference', () => {
+    it('should update preference', async () => {
+      vi.spyOn(userService, 'updatePreference').mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => useUserStore());
+
+      await act(async () => {
+        await result.current.updatePreference({ hideSyncAlert: true });
       });
 
       expect(result.current.preference.hideSyncAlert).toEqual(true);
@@ -113,6 +148,122 @@ describe('createPreferenceSlice', () => {
         }),
       });
       expect(readUserDisplaySnapshot('user-b')).toBeUndefined();
+    });
+  });
+
+  describe('setFavoriteModel', () => {
+    const sonnet = { model: 'claude-sonnet-5-5', provider: 'lobehub' };
+    const luna = { model: 'gpt-6-luna', provider: 'openai' };
+
+    beforeEach(() => {
+      act(() => {
+        useUserStore.setState({ preference: { favoriteModels: [luna] } });
+      });
+    });
+
+    it('stars at once, then keeps the stored list the server returns', async () => {
+      let resolve!: (value: (typeof sonnet)[]) => void;
+      vi.spyOn(userService, 'setFavoriteModel').mockReturnValue(
+        new Promise((r) => {
+          resolve = r;
+        }),
+      );
+
+      let pending!: Promise<void>;
+      act(() => {
+        pending = useUserStore.getState().setFavoriteModel(sonnet, true);
+      });
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([sonnet, luna]);
+
+      await act(async () => {
+        resolve([sonnet]);
+        await pending;
+      });
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([sonnet]);
+    });
+
+    it('sends quick toggles one at a time, in click order, and keeps the last one', async () => {
+      const resolvers: Array<(value: (typeof sonnet)[]) => void> = [];
+      const spy = vi.spyOn(userService, 'setFavoriteModel').mockImplementation(
+        () =>
+          new Promise((r) => {
+            resolvers.push(r);
+          }),
+      );
+
+      let first!: Promise<void>;
+      let second!: Promise<void>;
+      act(() => {
+        first = useUserStore.getState().setFavoriteModel(sonnet, true);
+        second = useUserStore.getState().setFavoriteModel(sonnet, false);
+      });
+      await act(async () => {});
+      // The unstar waits for the star, so the server cannot commit them in reverse.
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([luna]);
+
+      await act(async () => {
+        resolvers[0]([sonnet, luna]);
+        await first;
+      });
+      // The newer toggle is still on its way, so the older response does not bring the star back.
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([luna]);
+      expect(spy).toHaveBeenNthCalledWith(2, sonnet, false);
+
+      await act(async () => {
+        resolvers[1]([luna]);
+        await second;
+      });
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([luna]);
+    });
+
+    it('still sends a queued toggle after the one before it fails', async () => {
+      const spy = vi
+        .spyOn(userService, 'setFavoriteModel')
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce([sonnet, luna]);
+
+      let first!: Promise<void>;
+      let second!: Promise<void>;
+      act(() => {
+        first = useUserStore.getState().setFavoriteModel(luna, false);
+        second = useUserStore.getState().setFavoriteModel(sonnet, true);
+      });
+      await act(async () => {
+        await expect(first).rejects.toThrow('offline');
+        await second;
+      });
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([sonnet, luna]);
+    });
+
+    it('restores the stored list when every queued toggle fails', async () => {
+      vi.spyOn(userService, 'setFavoriteModel').mockRejectedValue(new Error('offline'));
+
+      let first!: Promise<void>;
+      let second!: Promise<void>;
+      act(() => {
+        first = useUserStore.getState().setFavoriteModel(luna, false);
+        second = useUserStore.getState().setFavoriteModel(sonnet, true);
+      });
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([sonnet]);
+
+      await act(async () => {
+        await expect(first).rejects.toThrow('offline');
+        await expect(second).rejects.toThrow('offline');
+      });
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([luna]);
+    });
+
+    it('takes the star back and rethrows when the write fails', async () => {
+      vi.spyOn(userService, 'setFavoriteModel').mockRejectedValue(new Error('offline'));
+
+      await act(async () => {
+        await expect(useUserStore.getState().setFavoriteModel(sonnet, true)).rejects.toThrow(
+          'offline',
+        );
+      });
+      expect(useUserStore.getState().preference.favoriteModels).toEqual([luna]);
     });
   });
 });

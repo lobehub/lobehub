@@ -1,5 +1,5 @@
 import type { MetaData } from '@lobechat/types';
-import { type ItemType } from 'antd/es/menu/interface';
+import type { ItemType } from '@lobehub/ui';
 
 export interface AgentTransferScope {
   userId?: string | null;
@@ -9,5 +9,4 @@ export interface AgentTransferScope {
 export const useAgentTransferMenuItem = (
   _agentId?: string,
   _agentMeta?: MetaData,
-  _scope?: AgentTransferScope,
 ): ItemType[] | null => null;

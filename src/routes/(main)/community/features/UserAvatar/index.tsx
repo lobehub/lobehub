@@ -1,6 +1,6 @@
 'use client';
 
-import { Avatar, Button, Skeleton } from '@lobehub/ui/base-ui';
+import { Avatar, Button, Skeleton } from '@lobehub/ui';
 import { UserCircleIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -101,7 +101,7 @@ const UserAvatar = memo<UserAvatarProps>(({ avatarOverride }) => {
       <Button
         icon={UserCircleIcon}
         loading={loading}
-        type="text"
+        variant="ghost"
         style={{
           height: 30,
         }}

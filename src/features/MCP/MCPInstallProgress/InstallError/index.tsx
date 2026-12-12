@@ -1,5 +1,4 @@
-import { Flexbox } from '@lobehub/ui';
-import { Alert, Button } from '@lobehub/ui/base-ui';
+import { Alert, Button, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -27,7 +26,7 @@ const InstallError = memo<InstallErrorProps>(({ errorInfo, identifier }) => {
           <Flexbox>
             <Button
               size={'small'}
-              type={'fill'}
+              variant={'secondary'}
               onClick={() => {
                 cancelInstallMCPPlugin(identifier);
               }}

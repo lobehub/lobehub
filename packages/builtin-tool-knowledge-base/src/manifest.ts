@@ -8,7 +8,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     // ---- Resource Library Files (highest priority — most user files live here) ----
     {
       description:
-        "List files from the user's resource library. This is where most user-uploaded files live (images, PDFs, documents, etc.). Files here are NOT in any knowledge base yet. Supports filtering by category and search query. **Use this first when the user asks about their files.**",
+        "List files from the user's resource library. This is where most user-uploaded files live (images, PDFs, documents, etc.). Files already added to a knowledge base are NOT listed here — use viewKnowledgeBase for those. Supports filtering by category and search query. **Use this first when looking for a file in the user's library.**",
       name: KnowledgeBaseApiName.listFiles,
       parameters: {
         properties: {
@@ -58,7 +58,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     // ---- Knowledge Base Visibility ----
     {
       description:
-        'List all knowledge bases available to the current user. Returns name, description, and metadata for each knowledge base. Use this only when the user explicitly asks about knowledge bases.',
+        'List all knowledge bases available to the current user. Returns name, description, and metadata for each knowledge base. Use this when the user asks about knowledge bases, or to find a library file that listFiles did not return.',
       name: KnowledgeBaseApiName.listKnowledgeBases,
       parameters: {
         properties: {},
@@ -97,7 +97,7 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
     // ---- Search & Read ----
     {
       description:
-        'Search the knowledge base. Returns two result types: (1) <files> — uploaded files matched by semantic vector search at chunk-level (file_* IDs); (2) <documents> — inline notes/documents matched by full-text BM25 search at document-level (docs_* IDs). Use this to discover relevant content first, then call readKnowledge with the returned IDs to get full content. Resolve pronouns/references to concrete entities for best vector recall.',
+        'Search the knowledge base. Returns two result types: (1) <files> — uploaded files matched by semantic vector search at chunk-level (file_* IDs); (2) <documents> — inline notes/documents matched by full-text BM25 search at document-level (docs_* IDs). Only covers knowledge bases attached to and enabled for this agent (plus, in task runs, knowledge bases enabled on the task project) — a knowledge base or document you just created is not searchable until it is attached and enabled; if readKnowledge or viewKnowledgeBase is among your available tools, read or browse those directly instead, otherwise tell the user. Use this to discover relevant content first, then call readKnowledge with the returned IDs to get full content. Resolve pronouns/references to concrete entities for best vector recall.',
       name: KnowledgeBaseApiName.searchKnowledgeBase,
       parameters: {
         properties: {
@@ -210,6 +210,35 @@ export const KnowledgeBaseManifest: BuiltinToolManifest = {
           },
         },
         required: ['knowledgeBaseId', 'title', 'content'],
+        type: 'object',
+      },
+    },
+    {
+      description:
+        'Edit an existing text/markdown document in a knowledge base in place: replace its content, rename it, or move it under another folder. The document keeps its ID, so existing references stay valid — use this instead of creating a new document to revise one; createDocument only creates new documents. Get the documentId from documents[].documentId in searchKnowledgeBase results or from the item list of viewKnowledgeBase. Provide at least one of title, content or parentId; omitted fields are left unchanged, so to only rename or move a document, do not send content. Only documents created as notes (custom/document) can be edited; uploaded files such as parsed PDFs cannot.',
+      name: KnowledgeBaseApiName.updateDocument,
+      parameters: {
+        properties: {
+          content: {
+            description:
+              'New full text or markdown content. It replaces the whole current body, so read the document first with readKnowledge and send the complete revised text. Omit to keep the current content.',
+            type: 'string',
+          },
+          documentId: {
+            description: 'The ID of the document to edit (docs_*).',
+            type: 'string',
+          },
+          parentId: {
+            description:
+              'Optional ID of a folder or document in the same knowledge base to move this document under. Omit to keep its current location.',
+            type: 'string',
+          },
+          title: {
+            description: 'New title of the document. Omit to keep the current title.',
+            type: 'string',
+          },
+        },
+        required: ['documentId'],
         type: 'object',
       },
     },

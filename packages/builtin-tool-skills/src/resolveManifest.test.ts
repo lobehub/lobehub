@@ -1,8 +1,9 @@
+import type { BuiltinToolManifest } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { SkillsManifest } from './manifest';
 import { resolveSkillsManifest } from './resolveManifest';
-import { systemPrompt } from './systemRole';
+import { deviceSystemPrompt, systemPrompt } from './systemRole';
 import { SkillsApiName } from './types';
 
 const EXEC_APIS = [SkillsApiName.runCommand, SkillsApiName.execScript, SkillsApiName.exportFile];
@@ -19,36 +20,59 @@ describe('resolveSkillsManifest', () => {
     expect(resolveSkillsManifest({ isSubAgent: true, scope: 'main' })).toBe(SkillsManifest);
   });
 
-  it.each(['local', 'none'] as const)(
-    'returns the static manifest reference for executionEnv %s',
+  it('returns the static manifest reference for executionEnv none', () => {
+    expect(resolveSkillsManifest({ executionEnv: 'none' })).toBe(SkillsManifest);
+  });
+
+  // Both device modes have a local-system shell. Only a remote device needs
+  // to send its finished file back through the gateway.
+  it.each(['device', 'local'] as const)(
+    'declares device execution and hides sandbox-only APIs for executionEnv %s',
     (executionEnv) => {
-      expect(resolveSkillsManifest({ executionEnv })).toBe(SkillsManifest);
+      const result = resolveSkillsManifest({ executionEnv })!;
+
+      const description = apiByName(result, SkillsApiName.execScript).description;
+      expect(description).toMatch(/^Execution environment: the user's selected device/);
+      expect(description).toContain('NOT injected');
+      // the original mechanics stay after the preamble
+      expect(description).toContain(
+        apiByName(SkillsManifest, SkillsApiName.execScript).description,
+      );
+
+      const apiNames = result.api.map((a) => a.name);
+      expect(apiNames).not.toContain(SkillsApiName.runCommand);
+      expect(apiNames.includes(SkillsApiName.exportFile)).toBe(executionEnv === 'device');
+      expect(apiNames).toContain(SkillsApiName.activateSkill);
+      expect(apiNames).toContain(SkillsApiName.readReference);
+
+      // cross-tool arbitration rides the tool systemRole, not the descriptions,
+      // and the device role omits cloud-sandbox runCommand / exportFile / sandbox_environment
+      expect(result.systemRole).toContain(deviceSystemPrompt);
+      expect(result.systemRole?.includes('exportFile')).toBe(executionEnv === 'device');
+      expect(result.systemRole).not.toContain('<sandbox_environment>');
+      expect(result.systemRole).not.toContain('{{sandbox_workspace}}');
+      expect(result.systemRole).toContain('`execScript` runs skill scripts on the device');
+      expect(result.systemRole).toContain('`lobe-local-system` runCommand');
     },
   );
 
-  // Device runs execute execScript ON the device (serverRuntimes/skills.ts
-  // device branch) — the description must say so, and the sandbox-only APIs
-  // (runCommand / exportFile) are dropped, restoring the original desktop
-  // manifest shape.
-  it('declares device execution and hides sandbox-only APIs when a device is routed', () => {
-    const result = resolveSkillsManifest({ executionEnv: 'device' })!;
+  // On a device, execScript runs through Local System in the device's shell
+  // (PowerShell / cmd / Git Bash / POSIX); only the sandbox defaults to /bin/sh.
+  const commandDescription = (manifest: BuiltinToolManifest | null): string =>
+    manifest!.api.find((a) => a.name === SkillsApiName.execScript)!.parameters.properties.command
+      .description;
 
-    const description = apiByName(result, SkillsApiName.execScript).description;
-    expect(description).toMatch(/^Execution environment: the user's selected device/);
-    expect(description).toContain('NOT injected');
-    // the original mechanics stay after the preamble
-    expect(description).toContain(apiByName(SkillsManifest, SkillsApiName.execScript).description);
+  it.each(['device', 'local'] as const)(
+    'does not claim a /bin/sh default for execScript command on executionEnv %s',
+    (executionEnv) => {
+      expect(commandDescription(resolveSkillsManifest({ executionEnv }))).not.toContain('/bin/sh');
+    },
+  );
 
-    const apiNames = result.api.map((a) => a.name);
-    expect(apiNames).not.toContain(SkillsApiName.runCommand);
-    expect(apiNames).not.toContain(SkillsApiName.exportFile);
-    expect(apiNames).toContain(SkillsApiName.activateSkill);
-    expect(apiNames).toContain(SkillsApiName.readReference);
-
-    // cross-tool arbitration rides the tool systemRole, not the descriptions
-    expect(result.systemRole).toContain(systemPrompt);
-    expect(result.systemRole).toContain('`execScript` runs skill scripts on the device');
-    expect(result.systemRole).toContain('`lobe-local-system` runCommand');
+  it('keeps the /bin/sh default for execScript command in the sandbox', () => {
+    expect(commandDescription(resolveSkillsManifest({ executionEnv: 'sandbox' }))).toContain(
+      '/bin/sh',
+    );
   });
 
   it.each(['bound-device-offline', 'no-online-device'] as const)(
@@ -141,6 +165,27 @@ describe('resolveSkillsManifest', () => {
     }
     expect(apiByName(result, SkillsApiName.execScript).humanIntervention).toBe('required');
     expect(result.identifier).toBe(SkillsManifest.identifier);
+  });
+
+  it.each([undefined, 'sandbox', 'device'] as const)(
+    'leaves only the Cloud Sandbox runCommand in page scope (executionEnv %s)',
+    (executionEnv) => {
+      const result = resolveSkillsManifest({ executionEnv, scope: 'page' })!;
+      const names = result.api.map((a) => a.name);
+
+      expect(names).not.toContain(SkillsApiName.runCommand);
+      expect(names).toContain(SkillsApiName.execScript);
+      expect(names).toContain(SkillsApiName.activateSkill);
+    },
+  );
+
+  it('keeps runCommand outside page scope', () => {
+    for (const scope of ['main', 'task']) {
+      const names = resolveSkillsManifest({ executionEnv: 'sandbox', scope })!.api.map(
+        (a) => a.name,
+      );
+      expect(names).toContain(SkillsApiName.runCommand);
+    }
   });
 
   it('does not mutate the static manifest', () => {

@@ -99,7 +99,7 @@ describe('bot messengers', () => {
       await createProgram().parseAsync(['node', 'test', 'bot', 'messengers', 'list']);
       const out = renderedOutput();
       expect(out).toContain('No System Bot installations connected.');
-      expect(out).toContain('Settings → Messenger');
+      expect(out).toContain('Marketplace → Apps');
     });
 
     it('--json passes through the payload', async () => {
@@ -309,6 +309,26 @@ describe('bot messengers', () => {
       expect(mockTrpcClient.messenger.setActiveAgent.mutate).toHaveBeenCalledWith({
         agentId: 'agent_wechat',
         platform: 'wechat',
+        tenantId: undefined,
+      });
+    });
+
+    it('accepts Linq (iMessage / SMS) as a link-management platform', async () => {
+      mockTrpcClient.messenger.setActiveAgent.mutate.mockResolvedValueOnce({ success: true });
+      await createProgram().parseAsync([
+        'node',
+        'test',
+        'bot',
+        'messengers',
+        'links',
+        'set-agent',
+        'linq',
+        '--agent',
+        'agent_sms',
+      ]);
+      expect(mockTrpcClient.messenger.setActiveAgent.mutate).toHaveBeenCalledWith({
+        agentId: 'agent_sms',
+        platform: 'linq',
         tenantId: undefined,
       });
     });

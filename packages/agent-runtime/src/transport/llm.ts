@@ -2,6 +2,7 @@ import type {
   ChatImageItem,
   ChatToolPayload,
   GroundingSearch,
+  MessagePromptCache,
   MessageToolCall,
   ModelPerformance,
   ModelReasoning,
@@ -33,6 +34,21 @@ export interface LLMStreamResult {
   usage?: ModelUsage;
 }
 
+/**
+ * A lightweight completion on top of a built `call_llm` context. The host sends
+ * the context exactly as its attempts would (same messages, tools, tool choice,
+ * and model parameters) with `appendMessages` after it, so the provider can
+ * reuse the cached request prefix.
+ */
+export interface LLMContextStreamInput {
+  /** Messages appended after the context's own; the cached prefix ends where they start. */
+  appendMessages: OpenAIChatMessage[];
+  context: ContextBuildOutput;
+  model: string;
+  provider: string;
+  state: AgentState;
+}
+
 export interface LLMStreamHandlers {
   onChunk?: (chunk: unknown) => void;
   onError?: (error: unknown) => void;
@@ -47,12 +63,24 @@ export interface LLMAttemptOutput {
   answerSalvagedFromReasoning: boolean;
   content: string;
   contentParts: LLMAttemptContentPart[];
+  /**
+   * Where the model request actually ran. Absent means the host itself (the
+   * server); `client` means the host relayed this attempt to the user's device
+   * and only received its output, so the platform neither paid for nor billed it.
+   */
+  executionSite?: 'client';
   finishReason?: string;
   grounding: GroundingSearch | null;
   hasContentImages: boolean;
   hasReasoningImages: boolean;
   imageList: ChatImageItem[];
   observationId?: string;
+  /**
+   * Prompt-cache lifetime the request asked the provider for, persisted on the
+   * assistant message as `metadata.promptCache`. Absent when the request did not
+   * ask for caching.
+   */
+  promptCache?: MessagePromptCache;
   /** Adapter-produced structured reasoning metadata such as duration and signature. */
   reasoning?: ModelReasoning;
   reasoningParts: LLMAttemptContentPart[];
@@ -63,9 +91,13 @@ export interface LLMAttemptOutput {
   toolsCalling: ChatToolPayload[];
   traceId?: string;
   usage?: ModelUsage;
+  /** `usage` was estimated by the host because the model reported none. */
+  usageEstimated?: boolean;
 }
 
 export interface LLMAttemptInput {
+  /** Assistant message this attempt streams into. */
+  assistantMessageId?: string;
   attempt: number;
   context: ContextBuildOutput;
   events: AgentEvent[];
@@ -138,6 +170,16 @@ export interface LLMTransport {
   runAttempt?: (input: LLMAttemptInput) => Promise<LLMAttemptExecution>;
   stream: (
     payload: LLMStreamPayload,
+    handlers?: LLMStreamHandlers,
+    signal?: AbortSignal,
+  ) => Promise<LLMStreamResult>;
+  /**
+   * Streams a completion that reuses a built context as its request prefix.
+   * Optional: without it, context compression always rewrites the history
+   * from scratch instead of summarizing on top of a warm cache.
+   */
+  streamWithContext?: (
+    input: LLMContextStreamInput,
     handlers?: LLMStreamHandlers,
     signal?: AbortSignal,
   ) => Promise<LLMStreamResult>;

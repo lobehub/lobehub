@@ -1,11 +1,11 @@
 'use client';
 
 import { useAutoAnimate } from '@formkit/auto-animate/react';
-import { Flexbox } from '@lobehub/ui';
-import { Divider } from 'antd';
+import { Divider, Flexbox } from '@lobehub/ui';
 import { type ReactNode } from 'react';
 import { Fragment, memo, useEffect, useRef } from 'react';
 
+import { useDensityTokens } from '@/styles/density';
 import type { GenerationBatch } from '@/types/generation';
 
 interface GenerationFeedProps {
@@ -15,6 +15,7 @@ interface GenerationFeedProps {
 
 const GenerationFeed = memo<GenerationFeedProps>(({ batches, renderBatchItem }) => {
   const [parent, enableAnimations] = useAutoAnimate();
+  const { spaceXl } = useDensityTokens();
   const containerRef = useRef<HTMLDivElement>(null);
   const isInitialLoadRef = useRef(true);
   const prevBatchesCountRef = useRef(0);
@@ -67,10 +68,10 @@ const GenerationFeed = memo<GenerationFeedProps>(({ batches, renderBatchItem }) 
 
   return (
     <Flexbox flex={1}>
-      <Flexbox gap={16} ref={parent} style={{ paddingBottom: 48 }} width="100%">
+      <Flexbox gap={spaceXl} ref={parent} style={{ paddingBottom: 48 }} width="100%">
         {batches.map((batch, index) => (
           <Fragment key={batch.id}>
-            {Boolean(index !== 0) && <Divider dashed style={{ margin: 0 }} />}
+            {Boolean(index !== 0) && <Divider dashed />}
             {renderBatchItem(batch)}
           </Fragment>
         ))}

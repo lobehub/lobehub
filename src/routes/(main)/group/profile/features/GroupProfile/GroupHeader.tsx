@@ -1,8 +1,7 @@
 'use client';
 
 import { EDITOR_DEBOUNCE_TIME } from '@lobechat/const';
-import { Block, Flexbox, Icon, Input, Tooltip } from '@lobehub/ui';
-import { Skeleton, toast } from '@lobehub/ui/base-ui';
+import { Block, Flexbox, Icon, Input, Skeleton, toast, Tooltip } from '@lobehub/ui';
 import { debounce } from 'es-toolkit/compat';
 import isEqual from 'fast-deep-equal';
 import { PaletteIcon } from 'lucide-react';
@@ -11,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import EmojiPicker from '@/components/EmojiPicker';
+import { ICON_SIZE } from '@/const/iconSize';
 import BackgroundSwatches from '@/features/AgentSetting/AgentMeta/BackgroundSwatches';
 import { usePermission } from '@/hooks/usePermission';
 import GroupAvatar from '@/routes/(main)/group/features/GroupAvatar';
@@ -154,7 +154,7 @@ const GroupHeader = memo(() => {
           {
             label: (
               <Tooltip title={t('backgroundColor.title')}>
-                <Icon icon={PaletteIcon} size={{ size: 20, strokeWidth: 2.5 }} />
+                <Icon icon={PaletteIcon} size={{ size: ICON_SIZE.xl, strokeWidth: 2.5 }} />
               </Tooltip>
             ),
             render: () => (
@@ -198,6 +198,7 @@ const GroupHeader = memo(() => {
           style={{
             fontSize: 36,
             fontWeight: 600,
+            height: 'auto',
             padding: 0,
             width: '100%',
           }}

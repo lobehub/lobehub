@@ -1,9 +1,7 @@
 'use client';
 
 import { SendButton } from '@lobehub/editor/react';
-import { Flexbox, Icon, Input } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Button, cssVar, Flexbox, Icon, Input } from '@lobehub/ui';
 import { SignatureIcon, Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -52,13 +50,13 @@ const FullNameStep = memo<FullNameStepProps>(({ onBack, onNext }) => {
           autoFocus
           placeholder={t('username.placeholder')}
           size="large"
+          style={{ paddingBlock: 8 }}
           title={t('username.hint')}
           value={value}
           prefix={
             <Icon
               color={cssVar.colorTextDescription}
               icon={SignatureIcon}
-              size={32}
               style={{
                 marginInline: 8,
               }}
@@ -69,6 +67,7 @@ const FullNameStep = memo<FullNameStepProps>(({ onBack, onNext }) => {
               fontSize: 28,
               fontWeight: 'bolder',
             },
+            prefix: { fontSize: 28 },
           }}
           suffix={
             <SendButton
@@ -88,7 +87,7 @@ const FullNameStep = memo<FullNameStepProps>(({ onBack, onNext }) => {
         <Button
           disabled={isNavigating}
           icon={Undo2Icon}
-          type={'text'}
+          variant={'ghost'}
           style={{
             color: cssVar.colorTextDescription,
           }}

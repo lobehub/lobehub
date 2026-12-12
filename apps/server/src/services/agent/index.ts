@@ -1,40 +1,87 @@
 import { type BuiltinAgentSlug } from '@lobechat/builtin-agents';
 import { BUILTIN_AGENTS } from '@lobechat/builtin-agents';
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
-import { DEFAULT_AGENT_CONFIG, DEFAULT_MODEL } from '@lobechat/const';
+import {
+  DEFAULT_MODEL,
+  isAgentShareModelRestrictionExempt,
+  isHeterogeneousAgentModelId,
+} from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
-import { type AgentItem, type LobeAgentChatConfig, type LobeAgentConfig } from '@lobechat/types';
-import { cleanObject, merge } from '@lobechat/utils';
+import {
+  type AgentItem,
+  type AgentShareAuthorizationObserver,
+  type CreateAgentConfig,
+  isLiveAgentShareVisibility,
+  type LobeAgentChatConfig,
+  type LobeAgentConfig,
+  parsePlatformAgentSlug,
+  type PlatformAgentSummary,
+  toPlatformAgentSlug,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { type PartialDeep } from 'type-fest';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
+import {
+  getPersonalAgentDefaults,
+  type PersonalAgentDefaults,
+} from '@/business/server/agentDefaults';
+import { listPlatformAgents } from '@/business/server/platformAgents';
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
+import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { SessionModel } from '@/database/models/session';
 import { UserModel } from '@/database/models/user';
+import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
+import { mergeAgentDefaultConfig } from '@/database/utils/agentConfig';
 import { normalizeInboxAgentAvatar, normalizeInboxAgentTitle } from '@/database/utils/inboxAgent';
 import { getRedisConfig } from '@/envs/redis';
+import { takesPlatformDefaultTarget } from '@/helpers/executionTarget';
+import { getServerDefaultAgentConfig } from '@/server/globalConfig';
 import {
   getJSONFromRedis,
   initializeRedisWithPrefix,
   isRedisEnabled,
   RedisKeyNamespace,
   RedisKeys,
-} from '@/libs/redis';
-import { getServerDefaultAgentConfig } from '@/server/globalConfig';
+} from '@/server/modules/Redis';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
+import { merge } from '@/utils/merge';
 
+import {
+  applyPlatformAgentOverlay,
+  getPlatformAgentPlugins,
+  PLATFORM_AGENT_LOCKED_FIELDS,
+  resolvePlatformAgentDefinition,
+  stripPlatformAgentLockedFields,
+} from './platformAgent';
 import { type UpdateAgentResult } from './type';
 
+interface DefaultAgentConfigLayers {
+  accountDefault?: PersonalAgentDefaults;
+  userDefault?: Awaited<ReturnType<UserModel['getUserSettingsDefaultAgentConfig']>>;
+}
+
 const log = debug('lobe-agent:service');
+
+/**
+ * Whether a config patch can change what a shared agent's model restriction sees: the model
+ * selection itself, or the driver that exempts it. Clearing a Claude Code driver turns the
+ * stored selection back into a native one, so it is checked under the same lock.
+ */
+const touchesShareModel = (value: PartialDeep<AgentItem>): boolean =>
+  'model' in value ||
+  'provider' in value ||
+  value.agencyConfig === null ||
+  (!!value.agencyConfig && 'heterogeneousProvider' in value.agencyConfig);
 
 /**
  * Agent config with required id field.
  * Used when returning agent config from database (id is always present).
  */
 export type AgentConfigWithId = LobeAgentConfig &
+  Partial<Pick<AgentItem, 'createdAt'>> &
   Pick<AgentItem, 'id' | 'slug' | 'userId' | 'visibility' | 'workspaceId'> & {
     /**
      * Raw callSubAgent chatConfig override, stamped by execAgent alongside the
@@ -70,16 +117,97 @@ export class AgentService {
     this.userModel = new UserModel(db, userId);
   }
 
-  /** Validate the effective selection at configuration boundaries, including inherited defaults. */
+  /** Shared creation policy for Agent clients and the native Session adapter. */
+  async createAgent(input: {
+    config?: CreateAgentConfig & { pinned?: boolean };
+    groupId?: string;
+    visibility?: 'private' | 'public';
+  }) {
+    const folderVisibility = input.groupId
+      ? await this.agentModel.getAssignableSessionGroupVisibility(input.groupId)
+      : undefined;
+    const visibility = input.visibility;
+    if (folderVisibility && visibility && visibility !== folderVisibility) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `A ${visibility} agent cannot be created in a ${folderVisibility} folder`,
+      });
+    }
+
+    // A new agent picks an online device every run (`auto`) unless the caller
+    // chose a target. Hidden copies (a Market agent run from an @ mention) and
+    // heterogeneous agents keep their own runtime.
+    const config =
+      !input.config?.virtual &&
+      takesPlatformDefaultTarget(
+        input.config?.agencyConfig ?? undefined,
+        isHeterogeneousAgentModelId(input.config?.model ?? ''),
+      )
+        ? {
+            ...input.config,
+            agencyConfig: { ...input.config?.agencyConfig, executionTarget: 'auto' as const },
+          }
+        : input.config;
+
+    const agent = await this.agentModel.create({
+      ...config,
+      sessionGroupId: input.groupId,
+      ...(visibility || folderVisibility ? { visibility: visibility ?? folderVisibility } : {}),
+    });
+
+    if (this.workspaceId && agent.visibility !== 'private') {
+      await new ResourcePermissionModel(this.db, this.workspaceId).setAccessLevel(
+        'agent',
+        agent.id,
+        DEFAULT_RESOURCE_ACCESS_LEVELS.agent,
+        this.userId,
+      );
+    }
+    return { agentId: agent.id };
+  }
+
+  /**
+   * Validate the effective selection at configuration boundaries, including inherited defaults.
+   *
+   * Returns the resolved selection to pin, or `undefined` when there is nothing to check.
+   * A locally executed CLI agent (Claude Code, Codex, …) is exempt (`isAgentShareModelRestrictionExempt`): it runs on the
+   * creator's device and calls none of `provider`'s models. The decision reads the effective
+   * driver, the stored one merged with the patch, so switching back to LobeHub
+   * (`heterogeneousProvider: null`) is checked as usual, and a real provider saved next to the
+   * driver is checked too, since clearing the driver would make it the native selection.
+   */
   async assertShareModelAllowed(agentId: string, patch: PartialDeep<AgentItem> = {}) {
     if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
 
     const agent = await this.agentModel.getAgentConfigById(agentId);
     if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
 
+    // Same deep merge as `AgentModel.updateConfig`, so a partial driver edit (`env` only) keeps
+    // the stored `type`. `agencyConfig: null` clears the whole block and must not fall back to it.
+    const effectiveAgencyConfig =
+      'agencyConfig' in patch
+        ? patch.agencyConfig === null
+          ? null
+          : merge(agent.agencyConfig ?? {}, patch.agencyConfig)
+        : agent.agencyConfig;
+    const provider = 'provider' in patch ? patch.provider : agent.provider;
+    if (
+      isAgentShareModelRestrictionExempt({
+        agencyConfig: effectiveAgencyConfig as AgentItem['agencyConfig'],
+        provider,
+      })
+    )
+      return;
+    // Moving between two heterogeneous drivers clears the old one first and writes the new
+    // one second. The cleared row keeps only the runtime stamp, which names no chat provider.
+    if (
+      !effectiveAgencyConfig?.heterogeneousProvider &&
+      isAgentShareModelRestrictionExempt({ agencyConfig: agent.agencyConfig, provider })
+    )
+      return;
+
     const selection = await this.resolveModelSelection({ ...agent, ...patch });
-    const { provider } = selection;
-    if (!AGENT_SHARE_ALLOWED_PROVIDERS.includes(provider)) {
+    if (!AGENT_SHARE_ALLOWED_PROVIDERS.includes(selection.provider)) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: `Shared agents only support models from: ${AGENT_SHARE_ALLOWED_PROVIDERS.join(', ')}. Switch providers or turn off sharing first.`,
@@ -92,9 +220,15 @@ export class AgentService {
   async withShareModelLock<T>(
     agentId: string,
     action: (service: AgentService, shares: AgentShareModel) => Promise<T>,
+    /** Handed to the share model, so the mutations `action` makes report what they authorize. */
+    options: { onAuthorizationChange?: AgentShareAuthorizationObserver } = {},
   ): Promise<T> {
+    const { onAuthorizationChange } = options;
     if (!AGENT_SHARE_ALLOWED_PROVIDERS) {
-      return action(this, new AgentShareModel(this.db, this.userId, this.workspaceId));
+      return action(
+        this,
+        new AgentShareModel(this.db, this.userId, this.workspaceId, { onAuthorizationChange }),
+      );
     }
     return this.db.transaction(async (transaction) => {
       const tx = transaction as LobeChatDatabase;
@@ -118,7 +252,7 @@ export class AgentService {
       }
       return action(
         new AgentService(tx, this.userId, this.workspaceId),
-        new AgentShareModel(tx, this.userId, this.workspaceId),
+        new AgentShareModel(tx, this.userId, this.workspaceId, { onAuthorizationChange }),
       );
     });
   }
@@ -151,7 +285,7 @@ export class AgentService {
     // Fetch agent and defaultAgentConfig in parallel
     const [agent, defaultAgentConfig] = await Promise.all([
       this.agentModel.getBuiltinAgent(slug),
-      this.userModel.getUserSettingsDefaultAgentConfig(),
+      this.loadDefaultAgentConfig(),
     ]);
 
     const mergedConfig = this.mergeDefaultConfig(agent, defaultAgentConfig);
@@ -199,8 +333,8 @@ export class AgentService {
    */
   async getAgentConfig(idOrSlug: string): Promise<AgentConfigWithId | null> {
     const [agent, defaultAgentConfig] = await Promise.all([
-      this.agentModel.getAgentConfig(idOrSlug),
-      this.userModel.getUserSettingsDefaultAgentConfig(),
+      this.agentModel.getAgentConfig(idOrSlug).then((row) => row && applyPlatformAgentOverlay(row)),
+      this.loadDefaultAgentConfig(),
     ]);
 
     const config = this.mergeDefaultConfig(agent, defaultAgentConfig) as AgentConfigWithId | null;
@@ -221,8 +355,10 @@ export class AgentService {
    */
   async getAgentConfigById(agentId: string) {
     const [agent, defaultAgentConfig, welcomeData] = await Promise.all([
-      this.agentModel.getAgentConfigById(agentId),
-      this.userModel.getUserSettingsDefaultAgentConfig(),
+      this.agentModel
+        .getAgentConfigById(agentId)
+        .then((row) => row && applyPlatformAgentOverlay(row)),
+      this.loadDefaultAgentConfig(),
       this.getAgentWelcomeFromRedis(agentId),
     ]);
 
@@ -231,8 +367,9 @@ export class AgentService {
 
     const normalizedConfig = this.applyBuiltinIdentity(config);
 
-    // Merge AI-generated welcome data if available
-    if (welcomeData) {
+    // Merge AI-generated welcome data if available. A platform agent's opening
+    // messages are part of its definition, so they are never replaced.
+    if (welcomeData && !parsePlatformAgentSlug(agent?.slug)) {
       return {
         ...normalizedConfig,
         openingMessage: welcomeData.welcomeMessage,
@@ -255,7 +392,7 @@ export class AgentService {
     model?: string | null;
     provider?: string | null;
   }): Promise<{ model: string; provider: string }> {
-    const defaultAgentConfig = await this.userModel.getUserSettingsDefaultAgentConfig();
+    const defaultAgentConfig = await this.loadDefaultAgentConfig();
     const merged = this.mergeDefaultConfig(
       { model: agent.model, provider: agent.provider },
       defaultAgentConfig,
@@ -294,8 +431,9 @@ export class AgentService {
    * Merge order (later values override earlier):
    * 1. DEFAULT_AGENT_CONFIG - hardcoded defaults
    * 2. serverDefaultAgentConfig - from environment variable
-   * 3. userDefaultAgentConfig - from user settings (defaultAgent.config)
-   * 4. agent - actual agent config from database
+   * 3. accountDefault - account-level defaults from the business layer (personal scope only)
+   * 4. userDefaultAgentConfig - from user settings (defaultAgent.config)
+   * 5. agent - actual agent config from database
    *
    * Workspace exception: a workspace is a shared resource, so its agents must
    * NOT inherit any individual member's *personal* default model. Otherwise a
@@ -306,24 +444,108 @@ export class AgentService {
    */
   private mergeDefaultConfig(
     agent: any,
-    defaultAgentConfig: Awaited<ReturnType<UserModel['getUserSettingsDefaultAgentConfig']>>,
+    defaults: DefaultAgentConfigLayers,
   ): LobeAgentConfig | null {
     if (!agent) return null;
 
-    // Merge configs in order: DEFAULT -> server -> [user] -> agent
-    const serverDefaultAgentConfig = getServerDefaultAgentConfig();
-    const baseConfig = merge(DEFAULT_AGENT_CONFIG, serverDefaultAgentConfig);
+    return mergeAgentDefaultConfig(agent, {
+      accountDefault: defaults.accountDefault,
+      serverDefault: getServerDefaultAgentConfig(),
+      userDefault: defaults.userDefault,
+      workspaceId: this.workspaceId,
+    });
+  }
 
-    // Skip the personal default layer for workspace-scoped agents (see above).
-    if (this.workspaceId) {
-      return merge(baseConfig, cleanObject(agent));
+  /** The personal-scope default layers: account defaults and the user's own default Agent settings. */
+  private async loadDefaultAgentConfig(): Promise<DefaultAgentConfigLayers> {
+    if (this.workspaceId) return {};
+
+    const [userDefault, accountDefault] = await Promise.all([
+      this.userModel.getUserSettingsDefaultAgentConfig(),
+      getPersonalAgentDefaults(this.userId),
+    ]);
+    return { accountDefault, userDefault };
+  }
+
+  /** The platform agents this deployment offers (none in the open-source build). */
+  async listPlatformAgents(): Promise<PlatformAgentSummary[]> {
+    return listPlatformAgents();
+  }
+
+  /**
+   * Add platform agent `id` to the current scope: an agent row with slug
+   * `platform:<id>` that holds only the user's own overrides. Idempotent — an
+   * existing row in scope is returned instead of a second one.
+   *
+   * The definition's identity is stored on the row as well, so list views that
+   * read the row directly, and the agent itself if the definition is later
+   * withdrawn, still show it.
+   */
+  async addPlatformAgent(id: string): Promise<{ agentId: string; created: boolean }> {
+    const slug = toPlatformAgentSlug(id);
+    const existing = await this.agentModel.resolveIdBySlug(slug);
+    if (existing) return { agentId: existing, created: false };
+
+    const definition = await resolvePlatformAgentDefinition(slug);
+    if (!definition) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: `Platform agent not found: ${id}` });
     }
 
-    const userDefaultAgentConfig =
-      (defaultAgentConfig as { config?: PartialDeep<LobeAgentConfig> })?.config || {};
-    const withUserConfig = merge(baseConfig, userDefaultAgentConfig);
+    const agent = await this.agentModel.createPlatformAgent(slug, {
+      avatar: definition.avatar,
+      backgroundColor: definition.backgroundColor ?? null,
+      description: definition.description,
+      openingMessage: definition.openingMessage ?? null,
+      openingQuestions: definition.openingQuestions ?? [],
+      plugins: getPlatformAgentPlugins(definition),
+      systemRole: definition.systemRole,
+      tags: definition.tags ?? [],
+      title: definition.title,
+    });
+    if (!agent) {
+      // Lost a race against a concurrent add, or the slug is held by a row the
+      // caller cannot see (another member's private copy in a workspace).
+      const raced = await this.agentModel.resolveIdBySlug(slug);
+      if (raced) return { agentId: raced, created: false };
+      throw new TRPCError({ code: 'CONFLICT', message: `Platform agent already added: ${id}` });
+    }
 
-    return merge(withUserConfig, cleanObject(agent));
+    if (this.workspaceId && agent.visibility !== 'private') {
+      await new ResourcePermissionModel(this.db, this.workspaceId).setAccessLevel(
+        'agent',
+        agent.id,
+        DEFAULT_RESOURCE_ACCESS_LEVELS.agent,
+        this.userId,
+      );
+    }
+    return { agentId: agent.id, created: true };
+  }
+
+  /**
+   * Duplicate an agent. A platform agent's copy is an ordinary agent carrying
+   * the definition's current config: it has no `platform:` slug, so later
+   * definition updates no longer reach it.
+   */
+  async duplicateAgent(agentId: string, newTitle?: string) {
+    const source = await this.agentModel.getSlugAndModelById(agentId);
+    const definition = await resolvePlatformAgentDefinition(source?.slug);
+    if (!source || !definition) return this.agentModel.duplicate(agentId, newTitle);
+
+    return this.agentModel.duplicate(agentId, newTitle, {
+      avatar: definition.avatar,
+      backgroundColor: definition.backgroundColor ?? null,
+      description: definition.description,
+      editorData: null,
+      // Resolved like a read: the user's choice, else the definition's default.
+      model: source.model || definition.model || null,
+      openingMessage: definition.openingMessage ?? null,
+      openingQuestions: definition.openingQuestions ?? [],
+      plugins: getPlatformAgentPlugins(definition),
+      provider: source.provider || definition.provider || null,
+      systemRole: definition.systemRole,
+      tags: definition.tags ?? [],
+      title: newTitle || `${definition.title} (Copy)`,
+    });
   }
 
   /**
@@ -336,38 +558,48 @@ export class AgentService {
   async updateAgentConfig(
     agentId: string,
     value: PartialDeep<AgentItem>,
+    replaceWorkingDirDeviceIds?: string[],
   ): Promise<UpdateAgentResult> {
-    if (
-      AGENT_SHARE_ALLOWED_PROVIDERS &&
-      !this.workspaceId &&
-      ('model' in value || 'provider' in value)
-    ) {
-      return this.withShareModelLock(agentId, (service) => service.saveAgentConfig(agentId, value));
+    if (AGENT_SHARE_ALLOWED_PROVIDERS && !this.workspaceId && touchesShareModel(value)) {
+      return this.withShareModelLock(agentId, (service) =>
+        service.saveAgentConfig(agentId, value, replaceWorkingDirDeviceIds),
+      );
     }
-    return this.saveAgentConfig(agentId, value);
+    return this.saveAgentConfig(agentId, value, replaceWorkingDirDeviceIds);
   }
 
   private async saveAgentConfig(
     agentId: string,
     value: PartialDeep<AgentItem>,
+    replaceWorkingDirDeviceIds?: string[],
   ): Promise<UpdateAgentResult> {
-    if (AGENT_SHARE_ALLOWED_PROVIDERS && ('model' in value || 'provider' in value)) {
+    // A platform agent's identity, system role and tools belong to its
+    // definition; only the user-overridable settings are written.
+    if (
+      PLATFORM_AGENT_LOCKED_FIELDS.some((field) => field in value) &&
+      parsePlatformAgentSlug((await this.agentModel.getSlugAndModelById(agentId))?.slug)
+    ) {
+      value = stripPlatformAgentLockedFields(value);
+    }
+
+    // The prompt editor prefers editorData over systemRole, so a systemRole-only
+    // write must drop the old rich document or the editor shows stale content.
+    if ('systemRole' in value && !('editorData' in value)) {
+      value = { ...value, editorData: null } as PartialDeep<AgentItem>;
+    }
+
+    if (AGENT_SHARE_ALLOWED_PROVIDERS && touchesShareModel(value)) {
       const share = await new AgentShareModel(this.db, this.userId, this.workspaceId).getByAgentId(
         agentId,
       );
-      if (share?.visibility === 'link') {
+      if (isLiveAgentShareVisibility(share?.visibility)) {
         const selection = await this.assertShareModelAllowed(agentId, value);
         value = { ...value, ...selection };
       }
     }
 
     // 1. Execute update
-    // `AgentItem` here is the `@lobechat/types` domain shape (plugins:
-    // AgentPluginEntry[]); `agentModel.updateConfig` takes the DB-layer
-    // AgentItem, whose `plugins` column type is intentionally left as
-    // `string[]` (only the domain types are widened for the tri-state
-    // rollout, not the JSONB column's compile-time annotation).
-    await this.agentModel.updateConfig(agentId, value as any);
+    await this.agentModel.updateConfig(agentId, value as any, replaceWorkingDirDeviceIds);
 
     // 2. Query and return updated data (with default config merged)
     const agent = await this.getAgentConfigById(agentId);

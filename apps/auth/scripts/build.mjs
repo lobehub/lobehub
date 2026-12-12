@@ -121,11 +121,6 @@ const main = async () => {
 
   buildPass(DEFAULT_PRERENDER_LOCALE, 'build');
 
-  // Emitted before the locale passes so their documents can be checked against
-  // the complete asset set they reference.
-  console.log('\n=== Static CSS ===');
-  run('node', ['scripts/emit-static-css.mjs']);
-
   for (const route of [...PRERENDER_ROUTES, '']) {
     const document = path.join(defaultClient, prerenderOutputDir(route), 'index.html');
     await assertDocument(
@@ -144,7 +139,8 @@ const main = async () => {
     const buildDir = `build-${locale}`;
     const elapsed = await buildPassAsync(locale, buildDir);
 
-    for (const route of PRERENDER_ROUTES) {
+    // '' is the SPA shell (/index.html) that param routes are served from.
+    for (const route of [...PRERENDER_ROUTES, '']) {
       const source = path.join(
         appRoot,
         buildDir,
@@ -162,7 +158,11 @@ const main = async () => {
 
       // Only the SSR environment carries the locale, so every pass emits the
       // same client assets — a stale hash here means that stopped being true.
-      await assertDocument(await readFile(source, 'utf8'), defaultClient, `${locale}${route}`);
+      await assertDocument(
+        await readFile(source, 'utf8'),
+        defaultClient,
+        `${locale}${route || '/ (spa fallback)'}`,
+      );
 
       await mkdir(path.dirname(target), { recursive: true });
       await cp(source, target);
@@ -171,7 +171,7 @@ const main = async () => {
     await rm(path.join(appRoot, buildDir), { force: true, recursive: true });
     done += 1;
     console.log(
-      `  [${String(done).padStart(2)}/${remaining.length}] ${locale.padEnd(6)} ${PRERENDER_ROUTES.length} documents in ${(elapsed / 1000).toFixed(1)}s`,
+      `  [${String(done).padStart(2)}/${remaining.length}] ${locale.padEnd(6)} ${PRERENDER_ROUTES.length + 1} documents in ${(elapsed / 1000).toFixed(1)}s`,
     );
   });
 

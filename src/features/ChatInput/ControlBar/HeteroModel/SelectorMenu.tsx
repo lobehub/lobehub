@@ -3,6 +3,7 @@ import type {
   HeterogeneousProviderConfig,
   HeterogeneousReasoningEffort,
   HeterogeneousSpeedMode,
+  HeterogeneousTopicPin,
   HeteroSelection,
   HeteroSelectorCapability,
   ListHeterogeneousAgentModelsParams,
@@ -14,50 +15,84 @@ import {
   DropdownMenuRoot,
   DropdownMenuTrigger,
   renderDropdownMenuItems,
-} from '@lobehub/ui/base-ui';
-import { memo, useCallback, useMemo } from 'react';
+  Tooltip,
+} from '@lobehub/ui';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { buildSelectorSubmenu } from '../../components/buildSelectorSubmenu';
 import Trigger from '../../components/SelectorTrigger';
 import { ModelCatalogSelector } from './ModelCatalogSelector';
 import { buildSelectorView, resolveModelSwitchSelection } from './selectorView';
+import { useTargetModelCatalog } from './useTargetModelCatalog';
 
 interface SelectorMenuProps {
   agentId?: string;
   capability: HeteroSelectorCapability;
+  /** Shows the current values without opening; `permissionReason` says why on hover. */
+  disabled?: boolean;
+  /** Why the model cannot change here; see `buildSelectorView`. */
+  modelLocked?: string;
   patch: (selection: HeteroSelection) => Promise<void>;
   permissionReason?: string;
   provider: HeterogeneousProviderConfig;
+  topicPin?: HeterogeneousTopicPin;
+  topicScoped?: boolean;
 }
 
 const SelectorMenu = memo<SelectorMenuProps>(
-  ({ agentId, capability, patch, permissionReason, provider }) => {
+  ({
+    agentId,
+    capability,
+    disabled,
+    modelLocked,
+    patch,
+    permissionReason,
+    provider,
+    topicPin,
+    topicScoped,
+  }) => {
     const { t } = useTranslation('chat');
+    const [open, setOpen] = useState(false);
+    const { data } = useTargetModelCatalog({
+      agentId,
+      enabled: !!capability.speed || provider.type === 'antigravity',
+      open,
+      type: provider.type as ListHeterogeneousAgentModelsParams['type'],
+    });
+    const models = data?.models;
 
     const view = useMemo(
-      () => buildSelectorView({ capability, provider, t }),
-      [capability, provider, t],
+      () =>
+        buildSelectorView({ capability, modelLocked, models, provider, t, topicPin, topicScoped }),
+      [capability, modelLocked, models, provider, t, topicPin, topicScoped],
     );
 
     const select = useCallback(
       (key: string, value: string) => {
-        if (key === 'model' && capability.model)
+        if (key === 'model' && modelLocked) return;
+        if (key === 'model' && capability.model) {
+          const selection = resolveModelSwitchSelection({
+            capability: { ...capability, model: capability.model },
+            effort: view.legacyEffort ?? capability.effort?.resolve(provider),
+            models: models ?? [],
+            speed: view.speed,
+            value,
+          });
           return void patch(
-            resolveModelSwitchSelection({
-              capability: { ...capability, model: capability.model },
-              effort: capability.effort?.resolve(provider),
-              isFastSpeed: view.isFastSpeed,
-              value,
-            }),
+            view.legacyEffort ? { effort: view.legacyEffort, ...selection } : selection,
           );
+        }
 
         if (key === 'mode') return void patch({ mode: value as HeterogeneousAgentMode });
         if (key === 'speed') return void patch({ speed: value as HeterogeneousSpeedMode });
 
-        void patch({ effort: value as HeterogeneousReasoningEffort });
+        void patch({
+          effort: value as HeterogeneousReasoningEffort,
+          ...(view.legacyEffort ? { model: view.model } : {}),
+        });
       },
-      [capability, patch, provider, view.isFastSpeed],
+      [capability, modelLocked, models, patch, provider, view.legacyEffort, view.model, view.speed],
     );
 
     const items = view.dimensions.map((dimension) =>
@@ -70,8 +105,22 @@ const SelectorMenu = memo<SelectorMenuProps>(
       }),
     );
 
+    if (disabled)
+      return (
+        <Tooltip title={permissionReason}>
+          <Trigger
+            aria-disabled
+            ariaLabel={view.ariaLabel}
+            fast={view.isFastSpeed}
+            secondaryText={view.triggerLabel.secondaryText}
+            style={{ cursor: 'default' }}
+            text={view.triggerLabel.text}
+          />
+        </Tooltip>
+      );
+
     return (
-      <DropdownMenuRoot>
+      <DropdownMenuRoot open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger nativeButton={false}>
           <Trigger
             ariaLabel={view.ariaLabel}
