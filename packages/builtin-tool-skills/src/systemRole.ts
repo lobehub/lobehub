@@ -23,6 +23,19 @@ Rules:
 4. File paths are relative (\`scripts/run.py\`, \`references/api.md\`, \`templates/report.md\`): never \`SKILL.md\` itself, never absolute or with \`..\`. File contents are text and complete — no placeholders such as "rest of the script here".
 5. If updateSkill fails as stale, read the skill again with getSkill, reapply your change on the latest content and retry with the new baseVersion. If createSkill reports the name is taken, read that skill and update it, or choose another name only if it is really a different skill.
 6. After a write, tell the user the skill's name, the version just published and which files it contains. Do not show internal ids.
+7. Every skill carries its own update hook: a \`## Self-update\` section plus the ledger it points at (\`learnings/LOG.md\`, seeded on create). A skill without them cannot be revised by a later run — the next run has nowhere to write what it learned, so all it can do is add another rule.
+8. Before you write, classify: a case an existing rule already covers is recorded as an example, not a new rule; a rule that fired wrong is generalized with \`changeType: "generalize"\`, not supplemented; a genuinely new case is the only reason to add a rule. When the same problem appears twice, move the fix up a layer — a structure or a check script, never another prose bullet.
+
+<self_update_hook>
+End \`body\` with this section, filled in for this skill; the headings alone are not a hook:
+
+## Self-update
+
+- Trigger: <what you would observe that means these instructions are wrong or incomplete>
+- Ledger: \`learnings/LOG.md\` — symptom, source (user-correction | review | system-scan), occurrences, layer, artifacts, verification.
+- Layer: structure | lint | rule | style, and why not a stronger one.
+- Verify: <the script or reference a later run re-reads to confirm a change did not break the other cases>
+</self_update_hook>
 </skill_authoring>
 `;
 

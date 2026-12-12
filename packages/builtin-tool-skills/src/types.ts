@@ -290,11 +290,27 @@ export type CreateSkillState = AgentSkillWriteState;
 
 // ==================== updateSkill ====================
 
+/**
+ * What kind of change an update makes. Guidance rather than a gate: the registry
+ * records it in the version note, so the history says whether a rule was
+ * generalized or one more case was only appended.
+ */
+export const SKILL_CHANGE_TYPES = ['generalize', 'example', 'correct'] as const;
+
+export type SkillChangeType = (typeof SKILL_CHANGE_TYPES)[number];
+
 export interface UpdateSkillArgs extends AgentSkillTarget {
   /** The version the change was based on; a newer version makes the update fail as stale. */
   baseVersion?: number;
   /** New `SKILL.md` body; omit to keep the current one. */
   body?: string;
+  /**
+   * Which change this is: `generalize` rewrites a rule so it covers both the old
+   * and the new case, `example` appends a case an existing rule already covers,
+   * `correct` fixes instructions that were wrong or unverifiable. Recorded in the
+   * version note; never enforced.
+   */
+  changeType?: SkillChangeType;
   description?: string;
   files?: {
     /** Paths to delete. */
