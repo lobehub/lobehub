@@ -1168,3 +1168,11 @@ describe('ProjectModel', () => {
     expect(byId['t-done'].runStartedAt).toBeNull();
   });
 });
+
+describe('ProjectModel.transferOwner', () => {
+  it('does nothing outside a workspace', async () => {
+    const model = new ProjectModel(serverDB, userId);
+
+    await expect(model.transferOwner('missing-project', otherUserId)).resolves.toBeNull();
+  });
+});

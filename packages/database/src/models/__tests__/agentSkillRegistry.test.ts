@@ -1,8 +1,9 @@
 // @vitest-environment node
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { agents, agentSkills, users, workspaces } from '../../schemas';
+import { agents, agentSkills, agentSkillVersions, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { AgentSkillModel } from '../agentSkill';
 import { AgentSkillRegistryModel, type CreateOwnedSkillInput } from '../agentSkillRegistry';
@@ -209,6 +210,34 @@ describe('AgentSkillRegistryModel', () => {
     await expect(registry.bind({ agentId: agentB, skillId: own.id })).rejects.toThrow();
   });
 
+  it('addresses an owned skill by id and refuses an empty target', async () => {
+    const skill = await registry.createOwned(owned(agentA, 'lookup'));
+
+    // An empty target addresses nothing.
+    await expect(registry.findOwned(agentA, {})).resolves.toBeUndefined();
+    expect((await registry.findOwned(agentA, { id: skill.id }))?.name).toBe('lookup');
+    await expect(registry.findOwned(agentA, { name: 'missing' })).resolves.toBeUndefined();
+  });
+
+  it('treats a skill written before versions existed as base version 0', async () => {
+    const skill = await registry.createOwned(owned(agentA, 'legacy'));
+    // A row written before versioning shipped has no version row and no latest version.
+    await serverDB.delete(agentSkillVersions).where(eq(agentSkillVersions.skillId, skill.id));
+    await serverDB
+      .update(agentSkills)
+      .set({ latestVersion: null })
+      .where(eq(agentSkills.id, skill.id));
+
+    const next = await registry.publishVersion(skill.id, 0, {
+      content: '# legacy v1',
+      description: 'first version',
+      manifest: { description: 'first version', name: 'legacy' },
+      resources: {},
+    });
+
+    expect(next).toMatchObject({ latestVersion: 1 });
+  });
+
   it('syncs every owned skill of a workspace agent, whoever wrote it', async () => {
     const [ws] = await serverDB
       .insert(workspaces)
@@ -223,5 +252,18 @@ describe('AgentSkillRegistryModel', () => {
 
     expect((await theirs.listOwned(agentA))[0].visibility).toBe('public');
     expect((await mine.listOwned(agentA))[0]?.visibility).toBe('public');
+  });
+
+  it('finds an agent-owned skill by id alone, never a library row', async () => {
+    const own = await registry.createOwned(owned(agentA, 'by-id'));
+    const [libRow] = await serverDB.insert(agentSkills).values(library('by-id-lib')).returning();
+
+    // No agent context is needed: the caller already knows which owned skill it means.
+    expect(await registry.findOwnedById(own.id)).toMatchObject({
+      id: own.id,
+      ownerAgentId: agentA,
+    });
+    // A library skill has no owning agent, so it is not an agent-owned row.
+    await expect(registry.findOwnedById(libRow.id)).resolves.toBeUndefined();
   });
 });
