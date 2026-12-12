@@ -26,6 +26,7 @@ import { createLobeTelegramAdapter } from './guestAdapter';
 import { deliverGuestCreate, deliverGuestEdit } from './guestOutbound';
 import { extractBotId, resolveTelegramSecretToken, setTelegramWebhook } from './helpers';
 import { markdownToTelegramHTML } from './markdownToHTML';
+import { extractTelegramRichMessageMedia, type TelegramRichMediaDescriptor } from './richMessage';
 import { sendTelegramAttachments } from './sendAttachments';
 import { isGuestTelegramThreadId, parseTelegramThreadId } from './threadId';
 
@@ -386,30 +387,40 @@ class TelegramWebhookClient implements PlatformClient {
     const directAttachments = (message as any).attachments as TelegramMediaHint[] | undefined;
     const raw = (message as any).raw as Record<string, any> | undefined;
     const replyRaw = raw?.reply_to_message as Record<string, any> | undefined;
+    const externalReplyRaw = raw?.external_reply as Record<string, any> | undefined;
+    const directRichMedia = extractTelegramRichMessageMedia(raw?.rich_message);
     const referenced = mediaHintsFromTelegramPayload(replyRaw);
+    const referencedRichMedia = extractTelegramRichMessageMedia(replyRaw?.rich_message);
+    const externalReferenced = mediaHintsFromTelegramPayload(externalReplyRaw);
 
     log(
-      'extractFiles: msgId=%s, direct=%d, referenced=%d',
+      'extractFiles: msgId=%s, direct=%d, directRich=%d, referenced=%d, referencedRich=%d, external=%d',
       (message as any).id,
       directAttachments?.length ?? 0,
+      directRichMedia.length,
       referenced.length,
+      referencedRichMedia.length,
+      externalReferenced.length,
     );
 
-    if (!directAttachments?.length && referenced.length === 0) return undefined;
+    if (
+      !directAttachments?.length &&
+      directRichMedia.length === 0 &&
+      referenced.length === 0 &&
+      referencedRichMedia.length === 0 &&
+      externalReferenced.length === 0
+    ) {
+      return undefined;
+    }
 
     const telegram = new TelegramApi(this.config.credentials.botToken);
     const results: AttachmentSource[] = [];
     const warnings: string[] = [];
+    const downloadedFileIds = new Set<string>();
 
-    const download = async (
-      att: TelegramMediaHint,
-      sourceRaw: Record<string, any> | undefined,
-    ): Promise<void> => {
-      const fileId = TelegramWebhookClient.resolveTelegramFileId(sourceRaw, att.type);
-      if (!fileId) {
-        log('extractFiles: no file_id for type=%s in raw payload (skipping)', att.type);
-        return;
-      }
+    const downloadByFileId = async (fileId: string, att: TelegramMediaHint): Promise<void> => {
+      if (downloadedFileIds.has(fileId)) return;
+      downloadedFileIds.add(fileId);
 
       if (att.size && att.size > TELEGRAM_MAX_FILE_SIZE) {
         const fileName = att.name ?? defaultNameForType(att.type);
@@ -445,11 +456,34 @@ class TelegramWebhookClient implements PlatformClient {
       }
     };
 
+    const download = async (
+      att: TelegramMediaHint,
+      sourceRaw: Record<string, any> | undefined,
+    ): Promise<void> => {
+      const fileId = TelegramWebhookClient.resolveTelegramFileId(sourceRaw, att.type);
+      if (!fileId) {
+        log('extractFiles: no file_id for type=%s in raw payload (skipping)', att.type);
+        return;
+      }
+      await downloadByFileId(fileId, att);
+    };
+
+    const downloadRichMedia = async (items: TelegramRichMediaDescriptor[]): Promise<void> => {
+      for (const item of items) {
+        await downloadByFileId(item.fileId, item);
+      }
+    };
+
     for (const att of directAttachments ?? []) {
       await download(att, raw);
     }
+    await downloadRichMedia(directRichMedia);
     for (const att of referenced) {
       await download(att, replyRaw);
+    }
+    await downloadRichMedia(referencedRichMedia);
+    for (const att of externalReferenced) {
+      await download(att, externalReplyRaw);
     }
 
     if (results.length === 0 && warnings.length === 0) return undefined;

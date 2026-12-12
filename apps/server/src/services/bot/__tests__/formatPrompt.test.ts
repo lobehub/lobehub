@@ -289,6 +289,153 @@ describe('formatPrompt', () => {
       '<referenced_message sender="unknown"><selected_quote>selected fragment</selected_quote></referenced_message>',
     );
   });
+
+  it('should extract Telegram reply_to_message.rich_message content', () => {
+    const msg = {
+      ...baseMessage,
+      raw: {
+        reply_to_message: {
+          from: { first_name: 'OpsBot', username: 'ops_bot' },
+          rich_message: {
+            blocks: [
+              { size: 2, text: 'Daily Reply Metrics', type: 'heading' },
+              {
+                text: ['Success rate dropped to ', { text: '61.2%', type: 'bold' }],
+                type: 'paragraph',
+              },
+            ],
+          },
+        },
+      },
+      text: '@bot why is reply success rate low?',
+    };
+
+    const result = formatPrompt(msg);
+
+    expect(result).toContain(
+      '<referenced_message sender="OpsBot">Daily Reply Metrics\n\nSuccess rate dropped to 61.2%</referenced_message>',
+    );
+  });
+
+  it('should fall back to Chat SDK parsed replyTo.text when raw reply lacks text/caption', () => {
+    const msg = {
+      ...baseMessage,
+      raw: {
+        reply_to_message: {
+          from: { first_name: 'OpsBot' },
+        },
+      },
+      replyTo: {
+        author: { fullName: 'OpsBot' },
+        text: 'Parsed rich summary from adapter',
+      },
+      text: '@bot explain this',
+    };
+
+    expect(formatPrompt(msg)).toContain(
+      '<referenced_message sender="OpsBot">Parsed rich summary from adapter</referenced_message>',
+    );
+  });
+
+  it('should extract Telegram poll and checklist replies', () => {
+    expect(
+      formatReferencedMessage({
+        reply_to_message: {
+          from: { first_name: 'Dana' },
+          poll: {
+            options: [{ text: 'Ship now' }, { text: 'Wait for QA' }],
+            question: 'Release today?',
+          },
+        },
+      }),
+    ).toBe(
+      '<referenced_message sender="Dana">[Poll] Release today?\n- Ship now\n- Wait for QA</referenced_message>',
+    );
+
+    expect(
+      formatReferencedMessage({
+        reply_to_message: {
+          checklist: {
+            tasks: [{ completion_date: 1_700_000_000, text: 'Run checks' }, { text: 'Open PR' }],
+            title: 'Release steps',
+          },
+          from: { first_name: 'Dana' },
+        },
+      }),
+    ).toBe(
+      '<referenced_message sender="Dana">[Checklist] Release steps\n- [x] Run checks\n- [ ] Open PR</referenced_message>',
+    );
+  });
+
+  it('should not silently drop a Telegram reply when text cannot be extracted', () => {
+    expect(
+      formatReferencedMessage({
+        reply_to_message: {
+          from: { first_name: 'OpsBot' },
+          rich_message: { blocks: [{ type: 'divider' }] },
+        },
+      }),
+    ).toBe(
+      '<referenced_message sender="OpsBot">[Replied rich message — original text could not be extracted]</referenced_message>',
+    );
+
+    expect(
+      formatReferencedMessage({
+        reply_to_message: {
+          document: { file_name: 'metrics.csv' },
+          from: { first_name: 'Alice' },
+        },
+      }),
+    ).toBe(
+      '<referenced_message sender="Alice">[Replied document "metrics.csv" without caption]</referenced_message>',
+    );
+
+    expect(
+      formatReferencedMessage({
+        external_reply: {
+          chat: { title: 'Ops Alerts' },
+          origin: { sender_chat: { title: 'Ops Alerts' } },
+        },
+      }),
+    ).toBe(
+      '<referenced_message sender="Ops Alerts">[Replied message from Ops Alerts — original text unavailable from Telegram]</referenced_message>',
+    );
+
+    expect(
+      formatReferencedMessage({
+        reply_to_story: {
+          chat: { title: 'Release Channel' },
+          id: 7,
+        },
+      }),
+    ).toBe(
+      '<referenced_message sender="Release Channel">[Replied Telegram story — original text unavailable]</referenced_message>',
+    );
+  });
+
+  it('should ignore automatic Telegram forum_topic_created reply anchors', () => {
+    expect(
+      formatReferencedMessage({
+        reply_to_message: {
+          forum_topic_created: { name: 'General' },
+          from: { first_name: 'Admin' },
+        },
+      }),
+    ).toBeUndefined();
+  });
+
+  it('should escape double quotes in sender attribute', () => {
+    expect(
+      formatReferencedMessage({
+        reply_to_message: {
+          sender_chat: { title: 'Ops "Core" Alerts' },
+          text: 'Alert fired',
+        },
+      }),
+    ).toBe(
+      '<referenced_message sender="Ops &quot;Core&quot; Alerts">Alert fired</referenced_message>',
+    );
+  });
 });
 
 describe('buildBotSender', () => {
