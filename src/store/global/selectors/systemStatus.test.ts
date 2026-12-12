@@ -247,6 +247,34 @@ describe('systemStatusSelectors', () => {
     });
   });
 
+  describe('scheduledTaskViewMode', () => {
+    it('should open the scheduled tab on its list by default', () => {
+      expect(systemStatusSelectors.scheduledTaskViewMode(initialState)).toBe('list');
+    });
+
+    it('should ignore the pre-rename field that persisted the old calendar default', () => {
+      const s: GlobalState = {
+        ...initialState,
+        status: {
+          ...initialState.status,
+          scheduledTaskView: undefined,
+          ...({ scheduledTaskViewMode: 'calendar' } as object),
+        },
+      };
+
+      expect(systemStatusSelectors.scheduledTaskViewMode(s)).toBe('list');
+    });
+
+    it('should restore a picked calendar', () => {
+      const s: GlobalState = {
+        ...initialState,
+        status: { ...initialState.status, scheduledTaskView: 'calendar' },
+      };
+
+      expect(systemStatusSelectors.scheduledTaskViewMode(s)).toBe('calendar');
+    });
+  });
+
   describe('sidebarItems', () => {
     it('should return DEFAULT_SIDEBAR_ITEMS when no data is set', () => {
       expect(systemStatusSelectors.sidebarItems(null)(initialState)).toEqual(DEFAULT_SIDEBAR_ITEMS);
