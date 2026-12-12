@@ -300,7 +300,9 @@ export const confirmSharedStdioCommand: ConfirmLocalCommand = async (detail, par
 /**
  * Refresh a connector's tools. Server-reachable connectors use
  * `connector.syncTools`; machine-local ones are listed on this machine and
- * reported through `connector.syncToolsFromClientById`.
+ * reported through `connector.syncToolsFromClientById`. One with no MCP server
+ * (a marketplace-hosted or built-in integration) has nothing to list, so no
+ * request is made.
  */
 export async function syncConnectorTools(
   client: TrpcClient,
@@ -308,6 +310,12 @@ export async function syncConnectorTools(
   connector: ConnectorEndpoint,
   options: { confirmLocalCommand?: ConfirmLocalCommand } = {},
 ): Promise<{ local: boolean; toolCount: number }> {
+  if (!connector.mcpServerUrl && connector.mcpConnectionType !== 'stdio') {
+    throw new Error(
+      'This connector has no MCP server URL to refresh tools from: its tools are provided by the marketplace or a built-in integration. Refresh it in the LobeHub app instead.',
+    );
+  }
+
   if (!isMachineLocalConnector(connector)) {
     const { toolCount } = await client.connector.syncTools.mutate({ id });
     return { local: false, toolCount };
