@@ -108,6 +108,7 @@ describe('Telegram Guest Mode message capabilities', () => {
     }
     expect(names).toContain('listBots');
     expect(names).toContain('sendMessengerPush');
-    expect(result.systemRole).toContain('sendMessage');
+    expect(result.systemRole).not.toContain('sendMessage');
+    expect(result.systemRole).toContain('<platform_unavailable_apis platform="telegram">');
   });
 });

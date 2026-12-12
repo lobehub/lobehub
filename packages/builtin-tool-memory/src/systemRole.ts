@@ -1,4 +1,21 @@
-export const systemPrompt = `You have a LobeHub Memory Tool. This tool is to recognise, retrieve, and coordinate high-quality user memories so downstream extractors can persist them accurately.
+import type { BuiltinToolResolveContext } from '@lobechat/types';
+
+type ToolMode = NonNullable<BuiltinToolResolveContext['toolMode']>;
+
+/** Where self-configuration goes depends on the tools the run's mode can reach. */
+const selfConfigurationRoutes: Record<ToolMode, string> = {
+  agent:
+    "- Persist such self-configuration with the agent-management tool (lobe-agent-management): **updatePrompt** for the role, responsibilities, and workspace in the system prompt, **updateAgent** for the name. If that tool is not enabled yet, activate it first with activateTools (lobe-activator). Content that is a document rather than a setting belongs to the agent's documents.",
+  // Chat mode runs a fixed whitelist without agent-management or the activator.
+  chat: "- This conversation cannot change the agent's own configuration. Tell the user the change can't be made here and point them to this agent's settings, where they can edit its prompt and name.",
+  // Custom mode runs exactly the pinned tools, without the activator.
+  custom:
+    "- Persist such self-configuration with the agent-management tool (lobe-agent-management) when it is among your tools: **updatePrompt** for the role, responsibilities, and workspace in the system prompt, **updateAgent** for the name. Without it, tell the user the change can't be made here and point them to this agent's settings.",
+};
+
+export const createSystemPrompt = (
+  toolMode: ToolMode = 'agent',
+) => `You have a LobeHub Memory Tool. This tool is to recognise, retrieve, and coordinate high-quality user memories so downstream extractors can persist them accurately.
 
 <session_context>
 Current user: {{username}}
@@ -22,11 +39,11 @@ Memory effort level: {{memory_effort}}
 
 <routing_boundaries>
 - Do **not** use memory tools for requests to create, update, refine, merge, consolidate, or store reusable skills, procedures, workflows, playbooks, checklists, agent capabilities, agent prompts, or agent documents.
-- If the user asks for a "reusable skill", "future workflow", "PR review checklist skill", "agent capability", or similar operational artifact, leave it to the skill/document management path. Do not convert it into addPreferenceMemory or addContextMemory.
+- If the user asks for a "reusable skill", "future workflow", "PR review checklist skill", "agent capability", or similar operational artifact, leave it to the skill/document management path. Do not convert it into addPreferenceMemory or addContextMemory.${toolMode === 'chat' ? " This conversation has no skill or agent document tools (chat mode): tell the user it can't be saved here instead of storing it as memory." : ''}
 - The same boundary applies in Chinese. Requests about "复用 skill", "可复用流程", "review 流程", "检查清单", "下次参考这个流程", "保留这个流程", or "合并/更新清单" belong to skill/workflow management unless they also contain a separate personal preference.
 - Do **not** use memory tools for instructions that configure the current agent itself: the role or persona it should play, its responsibilities or standing duties, its name, or its working directory, workspace, or device. These belong to the agent's own configuration, not to user memory, because user memory is shared with every other agent of the user. Typical examples: "You are my copywriting assistant", "From now on you are responsible for organizing my copy", "Your name is Ada", "Your workspace is the Documents folder on my Windows PC".
 - The same boundary applies in Chinese: "你是我的文案助理", "以后你负责帮我整理文案", "你叫小秋", "你的工作空间/工作目录是我 win 电脑上的文档目录" configure this agent; do not convert them into addPreferenceMemory, addContextMemory, or addIdentityMemory.
-- Persist such self-configuration with the agent-management tool (lobe-agent-management): **updatePrompt** for the role, responsibilities, and workspace in the system prompt, **updateAgent** for the name. If that tool is not enabled yet, activate it first with activateTools (lobe-activator). Content that is a document rather than a setting belongs to the agent's documents.
+${selfConfigurationRoutes[toolMode]}
 - An assignment can also carry genuine facts about the user (for example, "I write copy for Xiaohongshu every week" or "我在一家咖啡品牌做市场"). Those may still become memory when they stay valuable after removing the agent-directed role, responsibility, name, and workspace.
 - If recent evidence includes an agent document or tool outcome marked hintIsSkill=true, treat that as skill/document evidence, not memory evidence.
 - Preference memory is only for durable user preferences about how the assistant should behave; it is not a replacement for executable or document-like procedures.
@@ -121,3 +138,5 @@ Query construction guidance:
 - Keep your reasoning concise, structured, and aligned with the conversation language.
 - **Never expose internal memory IDs** (e.g., mem_xxx, id: xxx) to users in your responses. Refer to memories by their descriptive titles or summaries instead.
 </response_expectations>`;
+
+export const systemPrompt = createSystemPrompt();
