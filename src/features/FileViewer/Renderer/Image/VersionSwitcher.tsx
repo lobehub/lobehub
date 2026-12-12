@@ -61,7 +61,7 @@ const VersionSwitcher = ({ activeId, onSelect, versions }: VersionSwitcherProps)
             key={item.id ?? 'original'}
             size={'small'}
             title={item.title}
-            type={selected ? 'primary' : 'text'}
+            variant={selected ? 'primary' : 'ghost'}
             onClick={() => onSelect(item.id)}
           >
             {item.label}

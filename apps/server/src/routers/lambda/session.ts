@@ -2,6 +2,7 @@ import { CreateAgentSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { createAgentDirectChannel } from '@/business/server/channel/lifecycle';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { AgentModel } from '@/database/models/agent';
@@ -9,7 +10,6 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AgentService } from '@/server/services/agent';
 import { resolveAgentReference } from '@/server/services/agent/resolveReference';
-import { createAgentDirectChannel } from '@/server/services/channel/defaultChannel';
 
 import { assertCanUseConversationTargets } from './_helpers/conversationResourceGuard';
 

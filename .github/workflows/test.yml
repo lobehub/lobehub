@@ -413,6 +413,12 @@ jobs:
       - name: Verify Windows shell strategy
         run: bun run packages/local-file-shell/scripts/verify-windows-shell.ts
 
+      # The search backend builds a PowerShell command string and decodes its stdout, so
+      # its encoding and quoting behaviour only exists on a real Windows kernel; the
+      # package's mocked unit tests cannot catch a regression here.
+      - name: Verify Windows content search
+        run: bun run packages/local-file-shell/scripts/verify-windows-search.ts
+
   test-desktop:
     name: ALint & Test Desktop App
 

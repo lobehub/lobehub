@@ -68,7 +68,7 @@ const TelegramDetail = memo<TelegramDetailProps>(({ appId, botUsername, name, on
     <Button
       disabled={!canCreate || !canEdit}
       icon={<Icon icon={LinkIcon} />}
-      type="primary"
+      variant="primary"
       onClick={handleOpenLink}
     >
       {t('messenger.linkCta')}

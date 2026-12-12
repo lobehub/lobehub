@@ -43,6 +43,8 @@ function expected(): Array<[name: string, type: 'mutation' | 'query']> {
     ['getSubAgentTaskStatus', 'query'],
     ['heteroFinish', 'mutation'],
     ['heteroIngest', 'mutation'],
+    ['heteroToolExec', 'mutation'],
+    ['heteroToolSearch', 'mutation'],
     ['interruptTask', 'mutation'],
     ['issueGatewayUserToken', 'query'],
     ['listClientLlmWaits', 'query'],

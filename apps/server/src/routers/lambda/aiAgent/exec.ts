@@ -60,8 +60,12 @@ const SubmitWorktreeTurnSchema = z.object({
   assistantMessageId: z.string().regex(entityIdPattern('messages')),
   fileIds: z.array(z.string()).optional(),
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /** The model the new topic pins instead of the agent's; see `ExecAgentFieldsSchema.model`. */
+  model: z.string().optional(),
   prompt: z.string(),
   projectId: z.string().optional(),
+  /** Provider of `model`. */
+  provider: z.string().optional(),
   projectWorkingDirectoryId: z.string().optional(),
   selectedSkillIds: z.array(z.string()).optional(),
   selectedToolIds: z.array(z.string()).optional(),
@@ -146,11 +150,7 @@ export const bridgeLegacyResumeToSourceIntervention = async (
           sourceAction = { type: 'skip_interaction' };
         } else {
           const pluginState = resumeToolResult.pluginState as
-            | {
-                askUserAnswers?: Record<string, unknown>;
-                selectedAgentIds?: unknown;
-              }
-            | undefined;
+            { askUserAnswers?: Record<string, unknown> } | undefined;
           const answers = pluginState?.askUserAnswers;
           if (
             answers &&
@@ -164,19 +164,6 @@ export const bridgeLegacyResumeToSourceIntervention = async (
             sourceAction = {
               result: answers as Record<string, string | string[]>,
               type: 'submit_answers',
-            };
-          } else if (
-            plugins[0]?.identifier === 'lobe-web-onboarding' &&
-            plugins[0]?.apiName === 'showAgentMarketplace' &&
-            Array.isArray(pluginState?.selectedAgentIds) &&
-            pluginState.selectedAgentIds.every((id) => typeof id === 'string')
-          ) {
-            sourceAction = {
-              result: {
-                kind: 'agent_marketplace',
-                selectedTemplateIds: pluginState.selectedAgentIds as string[],
-              },
-              type: 'submit_custom',
             };
           }
         }

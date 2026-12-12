@@ -10,6 +10,7 @@ import {
 } from '@lobechat/model-runtime/utils/modelExtendParams';
 import type { LobeAgentChatConfig } from '@lobechat/types';
 import type { EnabledAiModel, LobeDefaultAiModelListItem } from 'model-bank';
+import { getChatCardImageResolutions } from 'model-bank/aiModel';
 
 import { aiModelSelectors, getAiInfraStoreState } from '@/store/aiInfra';
 import { getChatStoreState } from '@/store/chat';
@@ -24,6 +25,7 @@ const toModelCard = (item: EnabledAiModel | LobeDefaultAiModelListItem) => ({
   displayName: item.displayName,
   extendParams: item.settings?.extendParams,
   id: item.id,
+  imageResolutions: getChatCardImageResolutions(item),
   knowledgeCutoff: item.knowledgeCutoff,
   providerId: item.providerId,
   reasoningEffort: item.settings?.reasoningEffort,

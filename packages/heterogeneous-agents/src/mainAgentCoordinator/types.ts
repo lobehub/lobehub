@@ -3,6 +3,7 @@ import type { ToolIntervention } from '@lobechat/types';
 
 import type { PersistToolBatchEntry, SubagentRunsState } from '../subagentCoordinator';
 import { createSubagentRunsState } from '../subagentCoordinator';
+import type { HeteroResyncChannel } from '../textSnapshot';
 import type { ExternalSignalContext, HeteroBackgroundTask, ToolCallPayload } from '../types';
 
 /**
@@ -121,6 +122,15 @@ export interface MainAgentRunState {
    * tool batches; never reset across turns.
    */
   lastToolMsgIdEver: string | undefined;
+  /**
+   * Snapshot channels where the reducer skipped a `splice` because it started
+   * beyond the text held (it is never appended). Not a protocol by itself: the
+   * server's ingest dry-runs a batch through the reducer BEFORE applying
+   * anything and answers a gap with a whole-batch resync request; the same flag
+   * is what the dry run reads, so the rule has one source. A gap seen on the
+   * real pass is unreachable after that pre-check. Cleared by the interpreter.
+   */
+  resyncSnapshots?: HeteroResyncChannel[];
   /** Nested subagent runs — delegated to `reduceSubagentRuns`. */
   subagents: SubagentRunsState;
   /** Per-turn tool persistence state. */

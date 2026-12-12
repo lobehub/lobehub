@@ -862,7 +862,7 @@ describe('MessageModel Update Tests', () => {
         content: 'updated content',
       });
 
-      expect(result.success).toBe(false);
+      expect(result).toMatchObject({ notFound: true, success: false });
     });
 
     it('should report failure when a plugin-only patch matches no plugin row', async () => {
@@ -1137,7 +1137,7 @@ describe('MessageModel Update Tests', () => {
         replacePluginState: true,
         onlyIfEmpty: true,
       });
-      expect(result.success).toBe(false);
+      expect(result).toMatchObject({ notFound: true, success: false });
       const [plugin] = await serverDB
         .select()
         .from(messagePlugins)

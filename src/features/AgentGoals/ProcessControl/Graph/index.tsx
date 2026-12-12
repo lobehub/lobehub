@@ -1187,8 +1187,8 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
         {t('goalExperiment.root')}
       </Button>
       {navigation.path.map((id, index) => (
-        <Flexbox horizontal align={'center'} gap={4} key={id}>
-          <ChevronRight size={14} />
+        <Flexbox horizontal align={'center'} gap={4} key={id} style={{ fontSize: 12 }}>
+          <ChevronRight size={'1em'} />
           {index === navigation.path.length - 1 ? (
             <Text aria-current={'page'} fontSize={12}>
               {scopeLabel(id)}

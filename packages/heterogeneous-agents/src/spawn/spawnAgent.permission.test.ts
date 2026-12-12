@@ -173,7 +173,28 @@ describe('spawnAgent — Claude Code permission modes', () => {
     }
   });
 
-  it('runs bypass as plain acceptEdits as root, and says why', async () => {
+  it('asks the host nothing in a picked bypass, as before the permission layer', async () => {
+    // Claude Code still asks for its own safety checks in bypass; over stdio
+    // that became a card no one answers, holding unattended runs for hours.
+    const live = createLiveProc();
+    nextProc = live.proc;
+    const { spawnAgent } = await import('./spawnAgent');
+    await spawnAgent({
+      agentType: 'claude-code',
+      askUserBridge: new AskUserBridge('op-bypass'),
+      liveInput: true,
+      operationId: 'op-bypass',
+      permissionMode: 'bypassPermissions',
+      prompt: 'hi',
+    });
+
+    const { args } = spawnCalls.at(-1)!;
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
+    expect(args).not.toContain('--permission-prompt-tool');
+    live.finish();
+  });
+
+  it('runs bypass as root like no mode, and says why', async () => {
     vi.spyOn(process, 'getuid').mockReturnValue(0);
     const live = createLiveProc();
     nextProc = live.proc;
@@ -189,8 +210,10 @@ describe('spawnAgent — Claude Code permission modes', () => {
 
     const { args } = spawnCalls[0];
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('acceptEdits');
-    // Nothing pre-approved: a rule would outlive a switch to a stricter mode.
-    expect(args).not.toContain('--allowed-tools');
+    expect(args[args.indexOf('--allowed-tools') + 1]).toBe(
+      'Bash,Read,Write,Edit,MultiEdit,WebSearch,mcp__*',
+    );
+    expect(args).not.toContain('--permission-prompt-tool');
     expect(args).not.toContain('--allow-dangerously-skip-permissions');
 
     const events: any[] = [];

@@ -22,7 +22,7 @@ const Header = memo<{ onClose?: () => void }>(({ onClose }) => {
           disabled={!taskId}
           icon={ListTodo}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => taskId && openTaskDetail(taskId)}
         >
           {t('goalDetail.viewOriginalTask')}

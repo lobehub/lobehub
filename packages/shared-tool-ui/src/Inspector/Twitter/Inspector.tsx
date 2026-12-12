@@ -59,13 +59,13 @@ const styles = stylex.create({
   productPrefix: {
     flexShrink: 0,
     marginInlineEnd: '2px',
-    fontSize: '13px',
     fontWeight: 500,
     color: cssVar.colorTextSecondary,
   },
+  root: { fontSize: '13px' },
 });
 
-const XLogomark = memo<{ size?: number }>(({ size = 14 }) => (
+const XLogomark = memo<{ size?: number | string }>(({ size = '1em' }) => (
   <svg
     aria-hidden="true"
     {...stylex.props(styles.icon)}
@@ -147,7 +147,7 @@ const TwitterInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>
     const primary = pickPrimaryChip(effectiveArgs);
 
     return (
-      <div className={inspectorTextStyles.root}>
+      <div className={cx(inspectorTextStyles.root, stylex.props(styles.root).className)}>
         <XLogomark />
         <span
           className={cx(

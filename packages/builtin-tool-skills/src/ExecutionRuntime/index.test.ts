@@ -501,6 +501,46 @@ describe('SkillsExecutionRuntime', () => {
     });
   });
 
+  describe('agent-owned DB skills', () => {
+    it.each([
+      ['the row names an owning agent', { identifier: 'review', ownerAgentId: 'agt-1' }],
+      ['the identifier carries the agent-skills prefix', { identifier: 'agent-skills:review' }],
+    ])('reports source "agent" when %s', async (_label, row) => {
+      const runtime = new SkillsExecutionRuntime({
+        service: createMockService({
+          findByName: vi.fn().mockResolvedValue({
+            content: 'agent skill body',
+            id: 'skl-1',
+            name: 'review',
+            ...row,
+          }),
+        }),
+      });
+
+      const result = await runtime.activateSkill({ name: 'review' });
+      expect(result.success).toBe(true);
+      expect(result.state).toMatchObject({ id: 'skl-1', name: 'review', source: 'agent' });
+    });
+
+    it('keeps source "user" for a library skill', async () => {
+      const runtime = new SkillsExecutionRuntime({
+        service: createMockService({
+          findByName: vi.fn().mockResolvedValue({
+            content: 'library body',
+            id: 'skl-2',
+            identifier: 'review',
+            name: 'review',
+            ownerAgentId: null,
+          }),
+        }),
+      });
+
+      expect((await runtime.activateSkill({ name: 'review' })).state).toMatchObject({
+        source: 'user',
+      });
+    });
+  });
+
   describe('case-insensitive name matching', () => {
     it('activateSkill matches a builtin regardless of casing', async () => {
       const runtime = new SkillsExecutionRuntime({

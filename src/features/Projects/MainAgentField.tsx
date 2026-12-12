@@ -7,6 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import AssigneeAgentSelector from '@/features/AgentTasks/features/AssigneeAgentSelector';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
@@ -72,7 +73,7 @@ const MainAgentField = memo<MainAgentFieldProps>(({ agentId, disabled, onChange 
         <Text ellipsis style={{ flex: 1 }}>
           {name ?? t('create.mainAgentPlaceholder')}
         </Text>
-        <Icon icon={ChevronDownIcon} size={14} />
+        <Icon icon={ChevronDownIcon} size={ICON_SIZE.sm} />
       </div>
     </AssigneeAgentSelector>
   );

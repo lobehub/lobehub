@@ -5,6 +5,8 @@ import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
+
 import { hookDispatcher } from '../../hooks';
 import { type AgentExecutionParams } from '../../types';
 import { AgentRuntimeService } from '..';
@@ -283,8 +285,13 @@ describe('AgentRuntimeService', () => {
 
         expect(result.success).toBe(true);
         expect(query).toHaveBeenCalledTimes(1);
+        // The model context window keeps its oldest row while the topic grows.
+        expect(query).toHaveBeenCalledWith(
+          expect.objectContaining({ ...RUNTIME_HISTORY_WINDOW, topicId: 'topic-1' }),
+          expect.anything(),
+        );
         expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('full model answer');
-        expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('model:raw/image');
+        expect(JSON.stringify(step.mock.calls[0][0].messages)).toContain('ui:file-1');
         expect(dbMessages[0].imageList?.[0].url).toBe('raw/image');
         expect(step.mock.calls[0][0].binding?.device?.id).toBe(withDevice ? 'device-1' : undefined);
       },
@@ -333,12 +340,16 @@ describe('AgentRuntimeService', () => {
     });
 
     describe('activateDevice after a device is already bound', () => {
-      const activation = (id: string, deviceId: string): UIChatMessage =>
+      const activation = (
+        id: string,
+        deviceId: string,
+        activeDeviceScope?: 'personal' | 'workspace',
+      ): UIChatMessage =>
         ({
           content: `Device "${deviceId}" activated successfully.`,
           createdAt: 3,
           id,
-          pluginState: { metadata: { activeDeviceId: deviceId } },
+          pluginState: { metadata: { activeDeviceId: deviceId, activeDeviceScope } },
           role: 'tool',
           updatedAt: 3,
         }) as UIChatMessage;
@@ -379,6 +390,40 @@ describe('AgentRuntimeService', () => {
         });
 
         expect(deviceId).toBe('device-b');
+      });
+
+      it("takes the activated device's pool, so a personal device in a workspace run is addressed personally", async () => {
+        const state = {
+          ...mockState,
+          binding: { device: { id: 'device-a' } },
+          messages: [],
+          origin: { agentId: 'agent-1', topicId: 'topic-1' },
+          plan: {
+            execution: {
+              kind: 'device-unrouted',
+              reason: 'ambiguous-online-devices',
+              target: 'auto',
+            },
+          },
+          principal: { actor: { deviceScope: 'workspace' } },
+        };
+        mockCoordinator.loadAgentState.mockResolvedValue(state);
+        (service as any).messageModel.query.mockResolvedValue([
+          ...buildPersistedToolChain('answer'),
+          activation('activate-p', 'device-p', 'personal'),
+        ]);
+        vi.spyOn((service as any).messageService, 'prepareUiMessages').mockResolvedValue([]);
+        const step = vi.fn().mockImplementation(async (input) => ({
+          events: [],
+          newState: { ...input, stepCount: 2 },
+          nextContext: mockParams.context,
+        }));
+        vi.spyOn(service as any, 'createAgentRuntime').mockResolvedValue({ runtime: { step } });
+
+        await service.executeStep(mockParams);
+
+        expect(step.mock.calls[0][0].binding?.device?.id).toBe('device-p');
+        expect(step.mock.calls[0][0].principal?.actor?.deviceScope).toBe('personal');
       });
 
       it('keeps a locked run on its device even if history names another one', async () => {

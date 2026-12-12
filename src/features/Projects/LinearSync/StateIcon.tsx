@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 /** Linear's state categories drawn the way Linear draws them: shape first, color second. */
 const STATE_ICONS: Record<LinearIssueStateType, { color: string; icon: LucideIcon }> = {
   backlog: { color: cssVar.colorTextQuaternary, icon: CircleDashedIcon },
@@ -34,13 +36,13 @@ const StateIcon = memo<StateIconProps>(({ decorative, name, type }) => {
   if (decorative) {
     return (
       <span aria-hidden style={{ display: 'inline-flex' }}>
-        <Icon color={color} icon={icon} size={14} />
+        <Icon color={color} icon={icon} size={ICON_SIZE.sm} />
       </span>
     );
   }
   return (
     <span aria-label={name} role={'img'} style={{ display: 'inline-flex' }} title={name}>
-      <Icon color={color} icon={icon} size={14} />
+      <Icon color={color} icon={icon} size={ICON_SIZE.sm} />
     </span>
   );
 });

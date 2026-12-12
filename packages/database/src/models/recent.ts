@@ -43,7 +43,8 @@ export interface RecentDbItem {
 }
 
 // Mirrors `MAIN_SIDEBAR_EXCLUDE_TRIGGERS` in `src/const/topic.ts` plus the
-// legacy `task_manager` trigger from the previous Task Manager panel.
+// legacy `task_manager` trigger from the previous Task Manager panel, and
+// `webhook`, which the agent sidebar lists but Recent leaves to Inbox.
 // System-trigger topics live in their own surfaces and would clutter Recent.
 const SYSTEM_TOPIC_TRIGGERS = [
   CHANNEL_TOPIC_TRIGGER,

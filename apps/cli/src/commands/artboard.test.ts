@@ -7,26 +7,44 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerArtboardCommand } from './artboard';
+import type * as ResourceUrlModule from './resourceUrl';
 
-const { create, list, listFiles, output, prepareFileUploads, read, readFile, update, writeFiles } =
-  vi.hoisted(() => ({
-    create: vi.fn(),
-    list: vi.fn(),
-    listFiles: vi.fn(),
-    output: vi.fn(),
-    prepareFileUploads: vi.fn(),
-    read: vi.fn(),
-    readFile: vi.fn(),
-    update: vi.fn(),
-    writeFiles: vi.fn(),
-  }));
+const {
+  confirm,
+  create,
+  deleteBoard,
+  list,
+  listFiles,
+  output,
+  prepareFileUploads,
+  publish,
+  read,
+  readFile,
+  update,
+  writeFiles,
+} = vi.hoisted(() => ({
+  confirm: vi.fn(),
+  create: vi.fn(),
+  deleteBoard: vi.fn(),
+  list: vi.fn(),
+  listFiles: vi.fn(),
+  output: vi.fn(),
+  prepareFileUploads: vi.fn(),
+  publish: vi.fn(),
+  read: vi.fn(),
+  readFile: vi.fn(),
+  update: vi.fn(),
+  writeFiles: vi.fn(),
+}));
 vi.mock('../api/client', () => ({
   getTrpcClient: async () => ({
     artboard: {
       create: { mutate: create },
+      delete: { mutate: deleteBoard },
       list: { query: list },
       listFiles: { query: listFiles },
       prepareFileUploads: { mutate: prepareFileUploads },
+      publish: { mutate: publish },
       read: { query: read },
       readFile: { query: readFile },
       update: { mutate: update },
@@ -34,7 +52,12 @@ vi.mock('../api/client', () => ({
     },
   }),
 }));
-vi.mock('../utils/format', () => ({ outputJson: output }));
+vi.mock('../utils/format', () => ({ confirm, outputJson: output }));
+vi.mock('./resourceUrl', async (importOriginal) => ({
+  ...(await importOriginal<typeof ResourceUrlModule>()),
+  resolveUrlBuilder: async () => (pathname?: string) =>
+    pathname ? `https://app.test/acme${pathname}` : undefined,
+}));
 
 const board = {
   content: {
@@ -110,12 +133,16 @@ describe('lh artboard', () => {
       topicId: 'tpc_run',
     });
     expect(log).toHaveBeenCalledWith('artboard art_8f2k · revision 2 · 1 groups · 1 boards');
+    expect(log).toHaveBeenCalledWith('url: https://app.test/acme/artboards/art_8f2k');
   });
 
-  it('needs --task when the run carries no conversation', async () => {
+  it('creates a board with neither a conversation nor a task', async () => {
     delete process.env.LOBEHUB_TOPIC_ID;
-    await expect(run(['artboard', 'create', '--title', 'x'])).rejects.toThrow('--task');
-    expect(create).not.toHaveBeenCalled();
+    create.mockResolvedValue({ artboard: board, changedIds: [] });
+    await run(['artboard', 'create', '--title', 'x']);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: undefined, topicId: undefined }),
+    );
   });
 
   it('updates with the revision it read and prints JSON on request', async () => {
@@ -133,15 +160,41 @@ describe('lh artboard', () => {
     ]);
 
     expect(update).toHaveBeenCalledWith({ files: undefined, id: 'art_8f2k', ops, revision: 1 });
-    expect(output).toHaveBeenCalledWith({ artboard: board, changedIds: ['brd-1'] });
+    expect(output).toHaveBeenCalledWith({
+      artboard: board,
+      changedIds: ['brd-1'],
+      id: 'art_8f2k',
+      url: 'https://app.test/acme/artboards/art_8f2k',
+    });
+    // The id and link lead the JSON, so `| head` keeps them.
+    expect(Object.keys(output.mock.calls[0][0]).slice(0, 2)).toEqual(['id', 'url']);
     expect(log).not.toHaveBeenCalled();
   });
 
-  it('lists the boards of the run’s project', async () => {
+  it('lists the boards of the run’s project with each board’s page', async () => {
     list.mockResolvedValue([board]);
     await run(['artboard', 'list']);
     expect(list).toHaveBeenCalledWith({ taskId: undefined, topicId: 'tpc_run' });
-    expect(log).toHaveBeenCalledWith('art_8f2k  首次进入  discuss  revision 2');
+    expect(log).toHaveBeenCalledWith(
+      'art_8f2k  首次进入  discuss  revision 2  https://app.test/acme/artboards/art_8f2k',
+    );
+  });
+
+  it('publishes a board and prints its public link', async () => {
+    publish.mockResolvedValue({ url: 'https://onboarding.lobe.page' });
+    await run(['artboard', 'publish', 'art_8f2k']);
+    expect(publish).toHaveBeenCalledWith({ id: 'art_8f2k' });
+    expect(log).toHaveBeenCalledWith('published https://onboarding.lobe.page');
+  });
+
+  it('deletes a board only after confirmation unless --yes is given', async () => {
+    confirm.mockResolvedValue(false);
+    await run(['artboard', 'delete', 'art_8f2k']);
+    expect(deleteBoard).not.toHaveBeenCalled();
+
+    await run(['artboard', 'delete', 'art_8f2k', '--yes']);
+    expect(deleteBoard).toHaveBeenCalledWith({ id: 'art_8f2k' });
+    expect(log).toHaveBeenCalledWith('deleted art_8f2k');
   });
 
   it('reads a board and prints its content', async () => {

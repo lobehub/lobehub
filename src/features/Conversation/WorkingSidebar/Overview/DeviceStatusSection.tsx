@@ -1,9 +1,14 @@
 'use client';
 
-import type { DeviceListItem, DeviceMetricSeries } from '@lobechat/types';
-import { Flexbox, Text } from '@lobehub/ui';
+import {
+  type DeviceListItem,
+  type DeviceMetricSeries,
+  isManagedCloudDevice,
+} from '@lobechat/types';
+import { Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
+import { CloudIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,6 +21,11 @@ import UsageMeter, {
 } from '@/features/DeviceManager/DeviceHealth/UsageMeter';
 import { latestUsageView } from '@/features/DeviceManager/DeviceHealth/viewState';
 import { getDeviceIcon, getPlatformLabel } from '@/features/DeviceManager/getDeviceIcon';
+import ManagedDeviceBadge from '@/features/DeviceManager/ManagedDeviceBadge';
+import {
+  getManagedDeviceStatus,
+  presenceDotColor,
+} from '@/features/DeviceManager/managedDeviceStatus';
 import { useDeviceActivityText } from '@/features/DeviceManager/useDeviceActivityText';
 import { useDensityTokens } from '@/styles/density';
 import { densityTokens, sidebarRow } from '@/styles/density.stylex';
@@ -59,12 +69,12 @@ const styles = stylex.create({
     display: 'grid',
     flexShrink: 0,
     placeItems: 'center',
-    width: '28px',
-    height: '28px',
+    width: sidebarRow.iconBox,
+    height: sidebarRow.iconBox,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
-    borderRadius: '8px',
+    borderRadius: sidebarRow.radius,
     color: cssVar.colorTextSecondary,
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
@@ -125,26 +135,37 @@ interface DeviceStatusContentProps {
 const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) => {
   const { t } = useTranslation('setting');
   const activityText = useDeviceActivityText(device);
-  const { gap } = useDensityTokens();
+  const tokens = useDensityTokens();
   const online = (device.channels ?? []).length > 0;
+  const isManaged = isManagedCloudDevice(device);
+  const managedStatus = getManagedDeviceStatus(device);
   const usage = latestUsageView({ data, error });
   const platformLabel = getPlatformLabel(device.platform, device.architecture, device.metadata);
   const displayName = device.friendlyName || device.hostname || device.deviceId;
 
   return (
     <Flexbox {...sectionProps()} data-testid={'overview-device-status'}>
-      <Flexbox className={stylex.props(styles.body).className} gap={12}>
-        <Flexbox horizontal align={'center'} gap={gap}>
-          <span {...stylex.props(styles.tile)}>{getDeviceIcon(device.platform, 16)}</span>
+      <Flexbox className={stylex.props(styles.body).className} gap={tokens.contentGap}>
+        <Flexbox horizontal align={'center'} gap={tokens.gap}>
+          <span {...stylex.props(styles.tile)}>
+            {isManaged ? (
+              <Icon icon={CloudIcon} size={tokens.smallIconSize} />
+            ) : (
+              getDeviceIcon(device.platform, tokens.smallIconSize)
+            )}
+          </span>
           <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
-            <span {...stylex.props(styles.name)} title={displayName}>
-              {displayName}
-            </span>
+            <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
+              <span {...stylex.props(styles.name)} title={displayName}>
+                {displayName}
+              </span>
+              {isManaged && <ManagedDeviceBadge />}
+            </Flexbox>
             <Flexbox horizontal align={'center'} gap={6} style={{ minWidth: 0 }}>
               <span
                 aria-hidden
                 className={stylex.props(styles.presence).className}
-                style={{ background: online ? cssVar.colorSuccess : cssVar.colorTextQuaternary }}
+                style={{ background: presenceDotColor(managedStatus, online) }}
               />
               <span {...stylex.props(styles.sub)} title={activityText}>
                 {platformLabel ? `${activityText} · ${platformLabel}` : activityText}
@@ -166,7 +187,10 @@ const DeviceStatusContent = ({ data, device, error }: DeviceStatusContentProps) 
             <Text fontSize={12} type={'secondary'}>
               {t('devices.card.runningTopics')}
             </Text>
-            <DeviceRunningSummaryValue deviceId={device.deviceId} />
+            <DeviceRunningSummaryValue
+              deviceId={device.deviceId}
+              online={online || Boolean(device.onlineUnknown)}
+            />
           </Flexbox>
         </div>
 

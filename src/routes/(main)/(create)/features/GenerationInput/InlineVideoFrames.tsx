@@ -5,9 +5,12 @@ import { ArrowLeftRight } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import UploadCard, { UPLOAD_CARD_SIZE, type UploadData } from './UploadCard';
+import { ICON_SIZE } from '@/const/iconSize';
+import { useDensityTokens } from '@/styles/density';
 
-const STACK_OFFSET = -(UPLOAD_CARD_SIZE - 8);
+import UploadCard, { type UploadData } from './UploadCard';
+
+const STACK_PEEK = 8;
 const EXPAND_OFFSET = 4;
 
 const styles = createStaticStyles(({ css }) => ({
@@ -82,6 +85,8 @@ const InlineVideoFrames = memo<InlineVideoFramesProps>(
   }) => {
     const { t } = useTranslation('video');
     const [isHovered, setIsHovered] = useState(false);
+    const { thumbnailSize: uploadCardSize } = useDensityTokens();
+    const collapsedOffset = -(uploadCardSize - STACK_PEEK);
 
     // Combine imageUrl and imageUrls for display
     const refFrameUrls = useMemo(() => {
@@ -131,7 +136,7 @@ const InlineVideoFrames = memo<InlineVideoFramesProps>(
                 }
                 style={{
                   marginInlineStart:
-                    index > 0 ? (shouldCollapse ? STACK_OFFSET : EXPAND_OFFSET) : 0,
+                    index > 0 ? (shouldCollapse ? collapsedOffset : EXPAND_OFFSET) : 0,
                   zIndex: index + 1,
                 }}
                 onRemove={() => {
@@ -164,7 +169,7 @@ const InlineVideoFrames = memo<InlineVideoFramesProps>(
                 marginInlineStart:
                   refFrameUrls.length + index > 0
                     ? shouldCollapse
-                      ? STACK_OFFSET
+                      ? collapsedOffset
                       : EXPAND_OFFSET
                     : 0,
                 zIndex: refFrameUrls.length + index + 1,
@@ -230,9 +235,9 @@ const InlineVideoFrames = memo<InlineVideoFramesProps>(
               align={'center'}
               className={styles.swapIcon}
               justify={'center'}
-              style={{ height: UPLOAD_CARD_SIZE }}
+              style={{ height: uploadCardSize }}
             >
-              <ArrowLeftRight size={14} />
+              <ArrowLeftRight size={ICON_SIZE.sm} />
             </Flexbox>
 
             <UploadCard

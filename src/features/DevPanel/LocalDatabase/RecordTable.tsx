@@ -73,7 +73,7 @@ const RecordTable = ({
           icon={RefreshCw}
           loading={isLoading}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={onRefresh}
         >
           Refresh

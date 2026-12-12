@@ -19,6 +19,7 @@ import {
   saveSettings,
   settingsForLogin,
 } from './index';
+import { resolveWebUrl } from './webUrl';
 
 const tmpDir = path.join(os.tmpdir(), 'lobehub-cli-test-settings');
 // The shared test setup redirects the CLI home via `LOBEHUB_CLI_HOME`, so the
@@ -159,13 +160,51 @@ describe('settings', () => {
 
     fs.unlinkSync(settingsFile);
 
-    expect(resolveServerUrl()).toBe('https://app.lobehub.com');
+    expect(resolveServerUrl()).toBe('https://api.lobehub.com');
+  });
+
+  it('should treat the legacy app.lobehub.com origin as the official API server', () => {
+    process.env.LOBEHUB_SERVER = 'https://app.lobehub.com/';
+    expect(resolveServerUrl()).toBe('https://api.lobehub.com');
+
+    delete process.env.LOBEHUB_SERVER;
+    fs.mkdirSync(settingsDir, { recursive: true });
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        deviceGatewayUrls: { 'https://app.lobehub.com': 'http://localhost:8788' },
+        serverUrl: 'https://app.lobehub.com',
+      }),
+    );
+    expect(resolveServerUrl()).toBe('https://api.lobehub.com');
+    // A gateway saved under the legacy origin still belongs to the official server.
+    expect(loadDeviceGatewayUrl('https://api.lobehub.com')).toBe('http://localhost:8788');
+  });
+
+  it('should keep a workspace scope saved under the legacy origin on the official server', () => {
+    saveActiveWorkspace({
+      identity: 'user:u1',
+      serverUrl: 'https://app.lobehub.com',
+      workspaceId: 'ws_abc123',
+    });
+
+    expect(loadActiveWorkspace()?.serverUrl).toBe(resolveServerUrl());
+  });
+
+  it('should build web links on lobehub.com for the official server only', () => {
+    expect(resolveWebUrl()).toBe('https://lobehub.com');
+
+    process.env.LOBEHUB_SERVER = 'https://app.lobehub.com';
+    expect(resolveWebUrl()).toBe('https://lobehub.com');
+
+    process.env.LOBEHUB_SERVER = 'https://self-hosted.example.com/';
+    expect(resolveWebUrl()).toBe('https://self-hosted.example.com');
   });
 
   it('should persist the active workspace and clear it back to personal', () => {
     const record = {
       identity: 'user:u1',
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: 'https://api.lobehub.com',
       workspaceId: 'ws_abc123',
     };
     saveActiveWorkspace(record);

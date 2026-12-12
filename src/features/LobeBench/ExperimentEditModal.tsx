@@ -98,7 +98,7 @@ const ExperimentEditForm = memo<ExperimentEditFormProps>(({ experiment, onSaved 
       {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
       <Flexbox horizontal gap={8} justify={'flex-end'}>
         <Button onClick={close}>{t('common.cancel')}</Button>
-        <Button loading={saving} type={'primary'} onClick={submit}>
+        <Button loading={saving} variant={'primary'} onClick={submit}>
           {t('common.save')}
         </Button>
       </Flexbox>

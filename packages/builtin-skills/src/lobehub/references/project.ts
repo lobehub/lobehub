@@ -7,8 +7,8 @@ units of agent work with an identifier such as \`T-12\`.
 
 - \`lh project list [--status <statuses...>] [--json]\` - List projects
 - \`lh project view <id> [--json]\` - View project detail
-- \`lh project create -n <name> [-i <identifierPrefix>] [-d <desc>] [--slug <slug>] [--visibility <v>]\` - Create a project (optional \`-i\` replaces the task prefix, e.g. \`ACE\`; omit it to keep the default prefix)
-- \`lh project edit <id> [-n <name>] [-d <desc>] [--slug <slug>] [--visibility <v>]\` - Edit a project
+- \`lh project create -n <name> [-i <identifierPrefix>] [-d <desc>] [--slug <slug>] [--visibility <v>] [--avatar <url|emoji>]\` - Create a project (optional \`-i\` replaces the task prefix, e.g. \`ACE\`; omit it to keep the default prefix)
+- \`lh project edit <id> [-n <name>] [-d <desc>] [--slug <slug>] [--visibility <v>] [--avatar <url|emoji>]\` - Edit a project (\`--avatar\` takes an image URL, e.g. from \`lh file upload\`, or an emoji)
 - \`lh project status <id> <status>\` - Set backlog / active / paused / canceled / archived
 - \`lh project request-review <id>\` / \`accept <id> [-m <comment>]\` / \`reject <id> -m <feedback>\` / \`reopen <id>\` - Review flow (\`reviewing\` / \`completed\` go through these)
 - \`lh project agent add <projectId> <agentId> [--role <role>] [--responsibility <text>]\` / \`agent remove <projectId> <agentId>\`

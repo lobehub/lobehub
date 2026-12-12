@@ -42,6 +42,8 @@ export function buildRemoteDeviceHeteroContext(params: {
    * context is unavailable (e.g. a fresh CLI process on the device).
    */
   conversationHistory?: ConversationHistoryEntry[];
+  /** Repositories selected on the topic, not paths on the device. */
+  repos?: string[];
   /** User messages a resumed session may have missed (see `collectUnansweredUserTurns`). */
   unansweredUserTurns?: UnansweredUserTurn[];
   /**
@@ -64,6 +66,16 @@ export function buildRemoteDeviceHeteroContext(params: {
   // --- Agent-level static context (highest priority, goes first) ---
   if (agentSystemContext?.trim()) {
     parts.push(agentSystemContext.trim());
+  }
+
+  const repos = params.repos?.flatMap((repo) => {
+    const match = /^(?:https:\/\/github\.com\/)?([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(repo);
+    return match ? [match[1]] : [];
+  });
+  if (repos?.length) {
+    parts.push(
+      `Selected GitHub repositories: ${repos.join(', ')}. These names are not local paths. For a requested checkout, use git in this device's working directory with access authorized on this device. Check the remote and HEAD before using an existing checkout.`,
+    );
   }
 
   // --- Selected worktree ---

@@ -27,7 +27,10 @@ const EVENT_ID_PATTERN = /^(0|\d+-\d+)$/;
  */
 export class RunController extends BaseController {
   private async service(c: Context): Promise<RunRestService> {
-    return new RunRestService(await this.getDatabase(), this.getUserId(c), this.getWorkspaceId(c));
+    return new RunRestService(await this.getDatabase(), this.getUserId(c), this.getWorkspaceId(c), {
+      apiKeyId: this.getApiKeyId(c),
+      oauthClientId: this.getOAuthClientId(c),
+    });
   }
 
   /** POST /api/v1/runs */

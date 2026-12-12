@@ -63,7 +63,7 @@ const CustomSkillRow = memo<{ skill: AgentSkillListItem }>(({ skill }) => {
 
   return (
     <Row
-      icon={<SkillIcon size={40} />}
+      icon={(size) => <SkillIcon size={size} />}
       title={skill.name}
       action={
         <DropdownMenu

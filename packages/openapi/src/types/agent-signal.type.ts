@@ -217,6 +217,8 @@ const AgentSignalReceiptMetadataSchema = z
       .optional(),
     scopeId: z.string().optional(),
     scopeType: z.string().optional(),
+    skillId: z.string().optional(),
+    skillVersion: z.number().int().positive().optional(),
     selfIteration: z
       .object({
         ideas: z.array(z.object(ideaShape).strict()).optional(),

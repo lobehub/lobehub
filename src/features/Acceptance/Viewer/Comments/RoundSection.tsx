@@ -7,6 +7,7 @@ import { ChevronRight } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useActivityTime } from '@/hooks/useActivityTime';
 
 import { roundHeaderMarker } from '../markers.stylex';
@@ -91,7 +92,7 @@ const RoundSection = memo<RoundSectionProps>(({ children, onToggle, open, sectio
       >
         <Icon
           icon={ChevronRight}
-          size={14}
+          size={ICON_SIZE.xs}
           {...stylex.props(styles.chevron, open && styles.chevronOpen)}
         />
         <span {...stylex.props(styles.label)}>{label}</span>

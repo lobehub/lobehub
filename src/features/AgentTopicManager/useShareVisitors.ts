@@ -1,6 +1,7 @@
+import { CHANNEL_IDLE_REFRESH_MS } from '@lobechat/const';
+
+import { fetchShareVisitors } from '@/business/client/channel/shareVisitors';
 import { useClientDataSWR } from '@/libs/swr';
-import { channelService } from '@/services/channel';
-import { CHANNEL_IDLE_REFRESH_MS } from '@/store/channel/action';
 
 /**
  * Visitors' conversations with the Agent's share, read only while the 「Share」 source is picked.
@@ -10,7 +11,7 @@ import { CHANNEL_IDLE_REFRESH_MS } from '@/store/channel/action';
 export const useShareVisitors = (agentId: string | undefined, enabled: boolean) => {
   const { data, error, isLoading, mutate } = useClientDataSWR(
     enabled && agentId ? ['agentTopicManager', 'shareVisitors', agentId] : null,
-    () => channelService.shareVisitors(agentId!),
+    () => fetchShareVisitors(agentId!),
     { refreshInterval: CHANNEL_IDLE_REFRESH_MS },
   );
   return {

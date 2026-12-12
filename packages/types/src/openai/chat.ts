@@ -168,7 +168,7 @@ export interface ChatStreamPayload {
    * @default 1
    */
   temperature: number;
-  tool_choice?: string;
+  tool_choice?: 'auto' | 'none' | 'required' | { function: { name: string }; type: 'function' };
   tools?: ChatCompletionTool[];
   /**
    * @title Controls the single token with highest probability in generated text

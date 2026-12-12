@@ -40,7 +40,7 @@ const ExperimentHeader = memo<ExperimentHeaderProps>(({ experiment }) => {
   const menuItems: DropdownItem[] = [
     {
       danger: true,
-      icon: <Trash2 size={16} />,
+      icon: <Trash2 size="1em" />,
       key: 'delete',
       label: t('common.delete'),
       onClick: () =>

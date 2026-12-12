@@ -15,7 +15,7 @@ vi.mock('@lobechat/const', () => ({
   isDesktop: true,
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/client', () => ({
+vi.mock('@/features/HeterogeneousAgent/clientConfig', () => ({
   getHeterogeneousAgentClientConfig: (type: string) =>
     type === 'deepseek-harness'
       ? {
@@ -63,7 +63,7 @@ vi.mock('@lobechat/heterogeneous-agents/client', () => ({
                       icon: () => <span>Codex Icon</span>,
                       title: 'Codex',
                     },
-  isRemoteHeterogeneousType: (type: string) => ['openclaw', 'hermes'].includes(type),
+  isExternalAgentType: (type: string) => ['openclaw', 'hermes'].includes(type),
   isLocalRuntimeHeterogeneousType: (type: string) => type === 'deepseek-harness',
 }));
 

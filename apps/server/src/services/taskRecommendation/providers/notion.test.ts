@@ -57,6 +57,33 @@ describe('createNotionTaskRecommendationProvider', () => {
     expect(result).toMatchObject({ signalCount: 0, sources: [] });
   });
 
+  /** @example Chinese Notion planning pages using CJK follow-up headings are recognized as actionable signals. */
+  it('collects follow-up notes from Chinese planning markers', async () => {
+    const provider = createNotionTaskRecommendationProvider();
+    const result = await provider.collect({
+      connectorData: {
+        getNotionClient: vi.fn(async () => ({
+          getPageMarkdown: vi.fn(
+            async () => '# 产品评审纪要\n## 下一步\n确认增长实验上线排期与待办分工。',
+          ),
+          listItems: vi.fn(async () => [page({ title: '产品评审纪要' })]),
+        })),
+      },
+    } as never);
+
+    expect(result).toMatchObject({
+      signalCount: 1,
+      sources: [
+        {
+          title: '产品评审纪要',
+          type: 'notion',
+          url: 'https://www.notion.so/page-1',
+        },
+      ],
+    });
+    expect(result.context).toContain('follow_up_notes');
+  });
+
   /** @example An entirely old authorized workspace becomes one coverage-first review. */
   it('adds a coverage-first generation policy when every visible item is stale', async () => {
     vi.useFakeTimers();
@@ -84,7 +111,9 @@ describe('createNotionTaskRecommendationProvider', () => {
       expect(result.recommendationLimit).toBe(1);
       expect(result.promptPrinciples).toEqual(
         expect.arrayContaining([
-          expect.stringContaining('2 of 2 Notion items returned by the current bounded connector scan'),
+          expect.stringContaining(
+            '2 of 2 Notion items returned by the current bounded connector scan',
+          ),
           expect.stringContaining('Do not turn old TODOs'),
           expect.stringContaining('workspace, account, integration, page, and Teamspace access'),
         ]),

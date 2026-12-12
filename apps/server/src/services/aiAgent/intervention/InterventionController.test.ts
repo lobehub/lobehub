@@ -126,10 +126,103 @@ describe('InterventionController.interruptTask', () => {
       expect.objectContaining({ deviceId: 'device_1', userId: 'user_1' }),
       expect.objectContaining({
         apiName: 'cancelHeteroTask',
-        arguments: JSON.stringify({ signal: 'SIGINT', taskId: OPERATION_ID }),
+        arguments: JSON.stringify({
+          heteroType: 'claude-code',
+          signal: 'SIGINT',
+          taskId: OPERATION_ID,
+        }),
       }),
       10_000,
     );
     expect(result).toMatchObject({ deviceCancellationConfirmed: true, success: true });
+  });
+
+  describe('when the device has no process for the operation', () => {
+    const LEGACY_NOT_FOUND = {
+      state: { message: `No task found with taskId: ${OPERATION_ID}`, success: false },
+      success: false,
+    };
+
+    it('settles the run when the device confirms nothing is left to stop', async () => {
+      executeToolCall.mockResolvedValue({
+        state: { exited: true, reason: 'not_found', success: true, taskId: OPERATION_ID },
+        success: true,
+      });
+      const { controller, deps } = createController();
+
+      const result = await controller.interruptTask({
+        operationId: OPERATION_ID,
+        topicId: TOPIC_ID,
+      });
+
+      expect(result).toMatchObject({ deviceCancellationConfirmed: true, success: true });
+      expect(deps.agentOperationModel.settleRunning).toHaveBeenCalledWith(
+        OPERATION_ID,
+        'interrupted',
+      );
+      expect(deps.topicModel.settleRunningOperation).toHaveBeenCalledWith(
+        TOPIC_ID,
+        OPERATION_ID,
+        'active',
+      );
+    });
+
+    // A repeated stop after the first one already ended the run, answered by
+    // a device CLI released before the process-table lookup.
+    it("accepts an older CLI's not-found once the run has already ended", async () => {
+      executeToolCall.mockResolvedValue(LEGACY_NOT_FOUND);
+      const { controller, deps } = createController();
+      deps.agentOperationModel.findById.mockResolvedValue({
+        createdAt: new Date(),
+        id: OPERATION_ID,
+        status: 'interrupted',
+      } as any);
+      deps.agentOperationModel.settleRunning.mockResolvedValue(false);
+
+      const result = await controller.interruptTask({
+        operationId: OPERATION_ID,
+        topicId: TOPIC_ID,
+      });
+
+      expect(result).toMatchObject({ deviceCancellationConfirmed: true, success: true });
+      // The first stop already settled the run fee.
+      expect(settleAgentRunFee).not.toHaveBeenCalled();
+    });
+
+    it("keeps an older CLI's not-found unconfirmed while the run is still in flight", async () => {
+      executeToolCall.mockResolvedValue(LEGACY_NOT_FOUND);
+      const { controller, deps } = createController();
+      deps.agentOperationModel.findById.mockResolvedValue({
+        createdAt: new Date(),
+        id: OPERATION_ID,
+        status: 'running',
+      } as any);
+
+      const result = await controller.interruptTask({
+        operationId: OPERATION_ID,
+        topicId: TOPIC_ID,
+      });
+
+      expect(result).toMatchObject({ deviceCancellationConfirmed: false, success: false });
+      expect(deps.agentOperationModel.settleRunning).not.toHaveBeenCalled();
+    });
+
+    it('keeps an unreachable device unconfirmed even when the run has ended', async () => {
+      executeToolCall.mockResolvedValue({ error: 'Device is offline', success: false });
+      const { controller, deps } = createController();
+      deps.agentOperationModel.findById.mockResolvedValue({
+        createdAt: new Date(),
+        id: OPERATION_ID,
+        status: 'interrupted',
+      } as any);
+
+      const result = await controller.interruptTask({
+        operationId: OPERATION_ID,
+        topicId: TOPIC_ID,
+      });
+
+      expect(result).toMatchObject({ deviceCancellationConfirmed: false, success: false });
+      expect(deps.topicModel.settleRunningOperation).not.toHaveBeenCalled();
+    });
   });
 });

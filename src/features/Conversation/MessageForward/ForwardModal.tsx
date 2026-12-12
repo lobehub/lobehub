@@ -205,7 +205,7 @@ const ForwardModalContent = memo(() => {
 
         <Flexbox horizontal gap={8} justify={'flex-end'}>
           <Button onClick={close}>{t('messageForward.bar.cancel')}</Button>
-          <Button disabled={selectedIds.length === 0} type={'primary'} onClick={handleForward}>
+          <Button disabled={selectedIds.length === 0} variant={'primary'} onClick={handleForward}>
             {selectedIds.length > 0
               ? t('messageForward.modal.sendCount', { count: selectedIds.length })
               : t('messageForward.bar.forward')}

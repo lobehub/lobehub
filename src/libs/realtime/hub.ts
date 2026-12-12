@@ -1,0 +1,218 @@
+import {
+  type GatewayMuxClient,
+  type GatewayMuxStatus,
+  isLlmRelayChannelId,
+  type MuxOpLifecycleMessage,
+} from '@lobechat/agent-gateway-client';
+
+/**
+ * A run's notice can reach the client before its database row reflects it (the server announces
+ * the run, then writes its marker). Every run event is therefore delivered twice: at once, and
+ * again after this delay, so a read that raced the write is repaired without waiting for a poll.
+ */
+export const RUN_SETTLE_DELAY_MS = 1500;
+/** Runs whose last status is remembered for de-duplication; the oldest are forgotten first. */
+const MAX_TRACKED_RUNS = 500;
+
+/**
+ * - `live`: the per-user gateway socket is up, so server-side changes arrive as invalidations
+ *   and polling only needs to be a safety net.
+ * - `connecting`: the socket should come up but is not up right now; notices sent meanwhile are
+ *   lost, so views keep their fallback polling until it is.
+ * - `off`: this deployment or client has no push (no gateway, protocol v1, or the socket gave
+ *   up); polling is the only refresh.
+ */
+export type RealtimeStatus = 'connecting' | 'live' | 'off';
+
+/** What a view listens for. Every subscriber also hears `resync` (see {@link RealtimeHub}). */
+export type RealtimeTopic =
+  /** A Channel's public view changed; omit `channelId` to hear every Channel. */
+  | { channelId?: string; kind: 'channel' }
+  /** Something of the user's own changed, named by the server's `notifyUsers(topic)`. */
+  | { kind: 'user'; topic: string }
+  /**
+   * One of the user's Agent runs changed status (started, finished, failed...). Narrow it with
+   * `topicId`; omit it to hear every run.
+   */
+  | { kind: 'operation'; topicId?: string };
+
+export interface RealtimeOperationEvent {
+  kind: 'operation';
+  meta?: MuxOpLifecycleMessage['meta'];
+  operationId: string;
+  status: MuxOpLifecycleMessage['status'];
+}
+
+export type RealtimeEvent =
+  | { channelId: string; kind: 'channel' }
+  | { kind: 'user'; topic: string }
+  | RealtimeOperationEvent
+  /**
+   * The socket came up (or back after a drop). Notices are not replayed, so every view re-reads.
+   */
+  | { kind: 'resync' };
+
+type Handler = (event: RealtimeEvent) => void;
+
+export interface RealtimeMuxSource {
+  /** Called once a client reports it cannot serve protocol v2 at all. */
+  onUnavailable?: (mux: GatewayMuxClient) => void;
+  /** Called on every `ensure`; returning a different client re-attaches to it. */
+  resolve: () => GatewayMuxClient | undefined;
+}
+
+const matches = (topic: RealtimeTopic, event: RealtimeEvent): boolean => {
+  if (event.kind === 'resync') return true;
+  if (topic.kind === 'channel')
+    return event.kind === 'channel' && (!topic.channelId || topic.channelId === event.channelId);
+  if (topic.kind === 'operation')
+    return event.kind === 'operation' && (!topic.topicId || topic.topicId === event.meta?.topicId);
+  return event.kind === 'user' && event.topic === topic.topic;
+};
+
+const toStatus = (status: GatewayMuxStatus): RealtimeStatus =>
+  status === 'connected' ? 'live' : 'connecting';
+
+/**
+ * The one place the client learns that server data changed. It rides the per-user gateway
+ * socket that agent runs already share, turns its invalidation notices into topic events, and
+ * reports whether push is live so views can relax their polling only while it is.
+ *
+ * Notices carry no data: a handler re-reads through the API, which keeps authorization where
+ * it is. Views must keep polling at their fallback cadence whenever the status is not `live`.
+ */
+export class RealtimeHub {
+  #detach: (() => void) | undefined;
+  #handlers = new Set<{ handler: Handler; topic: RealtimeTopic }>();
+  #mux: GatewayMuxClient | undefined;
+  #runStatus = new Map<string, MuxOpLifecycleMessage['status']>();
+  #settleTimers = new Set<ReturnType<typeof setTimeout>>();
+  #status: RealtimeStatus = 'off';
+  #statusListeners = new Set<() => void>();
+
+  constructor(private readonly source: RealtimeMuxSource) {}
+
+  get status(): RealtimeStatus {
+    return this.#status;
+  }
+
+  /** Attach to the current socket (dialing it if needed). Idempotent and cheap. */
+  ensure = (): void => {
+    let mux: GatewayMuxClient | undefined;
+    try {
+      mux = this.source.resolve();
+    } catch (error) {
+      // Push is an optimization: failing to resolve the socket leaves views on plain polling.
+      console.error('[realtime] could not resolve the gateway socket', error);
+    }
+    if (mux === this.#mux) return;
+    this.#detach?.();
+    this.#detach = undefined;
+    this.#forgetRuns();
+    this.#mux = mux;
+    if (!mux || mux.isUnavailable) {
+      this.#setStatus('off');
+      return;
+    }
+
+    const removers = [
+      mux.on('status_changed', (status) => this.#onStatus(status)),
+      mux.on('channel_changed', ({ channelId }) => this.#emit({ channelId, kind: 'channel' })),
+      mux.on('user_changed', ({ topic }) => this.#emit({ kind: 'user', topic })),
+      mux.on('lifecycle', (lifecycle) => this.#onLifecycle(lifecycle)),
+      mux.on('unavailable', () => {
+        this.source.onUnavailable?.(mux);
+        this.#detach?.();
+        this.#detach = undefined;
+        this.#setStatus('off');
+      }),
+    ];
+    this.#detach = () => removers.forEach((remove) => remove());
+    this.#onStatus(mux.status);
+    mux.connect().catch(() => {
+      // The mux retries with backoff and reports through `status_changed` / `unavailable`.
+    });
+  };
+
+  subscribe = (topic: RealtimeTopic, handler: Handler): (() => void) => {
+    const entry = { handler, topic };
+    this.#handlers.add(entry);
+    return () => {
+      this.#handlers.delete(entry);
+    };
+  };
+
+  subscribeStatus = (listener: () => void): (() => void) => {
+    this.#statusListeners.add(listener);
+    return () => {
+      this.#statusListeners.delete(listener);
+    };
+  };
+
+  /** Forget the socket, e.g. after the user-data context was reset. */
+  reset = (): void => {
+    this.#detach?.();
+    this.#detach = undefined;
+    this.#forgetRuns();
+    this.#mux = undefined;
+    this.#setStatus('off');
+  };
+
+  /**
+   * Every move into `live` resyncs, the first one included: a view that fetched while the socket
+   * was still dialing missed any notice sent before it was up.
+   */
+  #onStatus(status: GatewayMuxStatus) {
+    const next = toStatus(status);
+    const resumed = next === 'live' && this.#status !== 'live';
+    this.#setStatus(next);
+    if (resumed) this.#emit({ kind: 'resync' });
+  }
+
+  /**
+   * The hub repeats a run's status on every stored change; views care about transitions only,
+   * so a repeat is dropped. A run that is `gone` is forgotten.
+   */
+  #onLifecycle({ meta, operationId, status }: MuxOpLifecycleMessage) {
+    // A one-shot relay channel (a single LLM call outside any run) is not one of the user's runs.
+    if (isLlmRelayChannelId(operationId)) return;
+    const previous = this.#runStatus.get(operationId);
+    this.#runStatus.delete(operationId);
+    if (status !== 'gone') {
+      this.#runStatus.set(operationId, status);
+      if (this.#runStatus.size > MAX_TRACKED_RUNS)
+        this.#runStatus.delete(this.#runStatus.keys().next().value!);
+    }
+    if (previous === status) return;
+    const event: RealtimeOperationEvent = { kind: 'operation', meta, operationId, status };
+    this.#emit(event);
+    const timer = setTimeout(() => {
+      this.#settleTimers.delete(timer);
+      this.#emit(event);
+    }, RUN_SETTLE_DELAY_MS);
+    this.#settleTimers.add(timer);
+  }
+
+  #forgetRuns() {
+    for (const timer of this.#settleTimers) clearTimeout(timer);
+    this.#settleTimers.clear();
+    this.#runStatus.clear();
+  }
+
+  #setStatus(status: RealtimeStatus) {
+    if (status === this.#status) return;
+    this.#status = status;
+    for (const listener of this.#statusListeners) listener();
+  }
+
+  #emit(event: RealtimeEvent) {
+    for (const { handler, topic } of this.#handlers) {
+      if (!matches(topic, event)) continue;
+      try {
+        handler(event);
+      } catch (error) {
+        console.error('[realtime] handler failed', error);
+      }
+    }
+  }
+}

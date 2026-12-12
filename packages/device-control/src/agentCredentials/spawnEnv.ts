@@ -5,6 +5,7 @@ import type {
   AgentRunAnthropicRelaySecret,
   AgentRunClaudeOAuthSecret,
   AgentRunCredential,
+  AgentRunOpenAIRelaySecret,
 } from '@lobechat/types';
 
 import { seedClaudeProfile, seedCodexProfile } from './profile';
@@ -14,6 +15,7 @@ import {
   type AgentCredentialStoreOptions,
   isAgentCredentialExpired,
   prepareClaudeCredentialConfigDir,
+  prepareCodexRelayHome,
   readInstalledAgentCredential,
 } from './store';
 
@@ -161,6 +163,21 @@ const claudeRelaySpawnEnv = (secret: AgentRunAnthropicRelaySecret, claudeConfigD
     ],
   }) satisfies AgentCredentialSpawnEnv;
 
+/** Env the Codex relay provider reads the run token from (named in its config, never stored). */
+export const CODEX_RELAY_TOKEN_ENV = 'LOBEHUB_CODEX_RELAY_TOKEN';
+
+/**
+ * Spawn env for Codex on a relay credential: a `CODEX_HOME` whose config selects the relay as
+ * the only provider, and the run token in the env the provider reads. Every API key the CLI
+ * would otherwise authenticate with is removed, so the run cannot bill another account.
+ */
+const codexRelaySpawnEnv = (secret: AgentRunOpenAIRelaySecret, codexHome: string) =>
+  ({
+    env: { [CODEX_RELAY_TOKEN_ENV]: secret.token, CODEX_HOME: codexHome },
+    kind: 'spawn',
+    unsetEnv: [...CODEX_CREDENTIAL_OVERRIDDEN_ENV],
+  }) satisfies AgentCredentialSpawnEnv;
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 /**
@@ -184,11 +201,21 @@ const isRelayBaseUrl = (value: unknown): value is string => {
 
 type RunSecret =
   | { secret: AgentRunAnthropicRelaySecret; type: 'anthropic-relay' }
-  | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' };
+  | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' }
+  | { secret: AgentRunOpenAIRelaySecret; type: 'openai-relay' };
 
-/** The run secret when it is well formed; `undefined` for anything else. */
-const parseRunSecret = (runCredential: AgentRunCredential): RunSecret | undefined => {
-  if (runCredential.provider !== 'claude-code') return undefined;
+/** The agent type each run credential provider is for. */
+const RUN_CREDENTIAL_LABEL: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  'codex': 'Codex',
+};
+
+/** The run secret when it is well formed and meant for `agentType`; `undefined` otherwise. */
+const parseRunSecret = (
+  agentType: string,
+  runCredential: AgentRunCredential,
+): RunSecret | undefined => {
+  if (runCredential.provider !== agentType) return undefined;
   const secret = (runCredential as unknown as { secret?: Record<string, unknown> }).secret;
   if (
     !secret ||
@@ -201,6 +228,14 @@ const parseRunSecret = (runCredential: AgentRunCredential): RunSecret | undefine
   }
   const token = secret.token.trim();
   const expiresAt = secret.expiresAt;
+  if (agentType === 'codex') {
+    return secret.type === 'openai-relay' && isRelayBaseUrl(secret.baseUrl)
+      ? {
+          secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'openai-relay' },
+          type: 'openai-relay',
+        }
+      : undefined;
+  }
   if (secret.type === 'claude-oauth-token') {
     return { secret: { expiresAt, token, type: 'claude-oauth-token' }, type: 'claude-oauth-token' };
   }
@@ -219,28 +254,32 @@ const parseRunSecret = (runCredential: AgentRunCredential): RunSecret | undefine
  * except the seeded profile dir the installed credential also runs in, so
  * sessions resume across both.
  *
- * - `claude-oauth-token`: the CLI runs on the token itself.
- * - `anthropic-relay`: the CLI runs against the relay with a run token, and
- *   the account credential stays on the server.
+ * - `claude-oauth-token`: Claude Code runs on the token itself.
+ * - `anthropic-relay`: Claude Code runs against the relay with a run token,
+ *   and the account credential stays on the server.
+ * - `openai-relay`: Codex runs against the relay with a run token, through a
+ *   provider defined in a `CODEX_HOME` kept for relay runs.
  *
- * `none` when the run carries no credential or its agent is not Claude Code
- * (then the caller resolves the installed credential as before). Otherwise it
- * outranks an installed credential and account routing; an expired, malformed
- * or unknown one rejects the run instead of falling back to another login.
- * Reasons never contain the token.
+ * `none` when the run carries no credential for its agent (then the caller
+ * resolves the installed credential as before). Otherwise it outranks an
+ * installed credential and account routing; an expired, malformed or unknown
+ * one rejects the run instead of
+ * falling back to another login. Reasons never contain the token.
  */
 export const resolveRunCredentialSpawnEnv = async (
   agentType: string,
   runCredential: AgentRunCredential | undefined,
   options: ResolveAgentCredentialSpawnEnvOptions,
 ): Promise<AgentCredentialSpawnEnv> => {
-  if (!runCredential || agentType !== 'claude-code') return NONE;
+  const label = RUN_CREDENTIAL_LABEL[agentType];
+  // A credential for another agent is not this run's: it runs as if none was sent.
+  if (!runCredential || !label || runCredential.provider !== agentType) return NONE;
 
-  const parsed = parseRunSecret(runCredential);
+  const parsed = parseRunSecret(agentType, runCredential);
   if (!parsed) {
     return {
       kind: 'reject',
-      reason: 'The Claude Code credential LobeHub sent for this run is malformed.',
+      reason: `The ${label} credential LobeHub sent for this run is malformed.`,
     };
   }
 
@@ -248,17 +287,31 @@ export const resolveRunCredentialSpawnEnv = async (
   if (isAgentCredentialExpired(parsed.secret.expiresAt, now)) {
     return {
       kind: 'reject',
-      reason: `The Claude Code credential LobeHub sent for this run expired at ${new Date(parsed.secret.expiresAt).toISOString()}. Contact the LobeHub team to renew it.`,
+      reason: `The ${label} credential LobeHub sent for this run expired at ${new Date(parsed.secret.expiresAt).toISOString()}. Contact the LobeHub team to renew it.`,
     };
+  }
+
+  const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
+  if (parsed.type === 'openai-relay') {
+    try {
+      const codexHome = await prepareCodexRelayHome(options.rootDir, parsed.secret.baseUrl);
+      await seedCodexProfile(codexHome, seed, {
+        baseUrl: parsed.secret.baseUrl,
+        envKey: CODEX_RELAY_TOKEN_ENV,
+      });
+      return codexRelaySpawnEnv(parsed.secret, codexHome);
+    } catch {
+      return {
+        kind: 'reject',
+        reason: 'Could not prepare the Codex profile for this run on this device.',
+      };
+    }
   }
 
   let claudeConfigDir: string;
   try {
     claudeConfigDir = await prepareClaudeCredentialConfigDir(options.rootDir);
-    await seedClaudeProfile(claudeConfigDir, {
-      env: options.inheritedEnv ?? process.env,
-      homeDir: options.homeDir,
-    });
+    await seedClaudeProfile(claudeConfigDir, seed);
   } catch {
     return {
       kind: 'reject',

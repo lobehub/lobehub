@@ -61,7 +61,7 @@ const PageRow = memo<{ content?: string }>(({ content }) => {
 
   return (
     <Flexbox horizontal align={'center'} className={stylex.props(styles.row).className} gap={6}>
-      <Globe size={14} />
+      <Globe size="1em" />
       <Text ellipsis>{content}</Text>
     </Flexbox>
   );

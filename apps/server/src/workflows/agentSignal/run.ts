@@ -43,6 +43,7 @@ import type { ClientRuntimeCompleteHydrationDiagnostic } from '@/server/services
 import { resolveClientRuntimeCompleteFeedbackSource } from '@/server/services/agentSignal/sources/hydration/clientRuntimeComplete';
 import type { ClientRuntimeStartHydrationDiagnostic } from '@/server/services/agentSignal/sources/hydration/clientRuntimeStart';
 import { resolveClientRuntimeStartFeedbackSource } from '@/server/services/agentSignal/sources/hydration/clientRuntimeStart';
+import { getInsufficientBudgetErrorType } from '@/server/services/taskLifecycle/pauseCause';
 import { runStep } from '@/server/workflows/step';
 
 import type { AgentSignalWorkflowRunPayload } from './types';
@@ -455,7 +456,8 @@ const normalizeWorkflowSourceEvent = async (
  * Failure modes:
  * - Marks the top-level span as `ERROR` for invalid payloads
  * - Marks nested spans as `ERROR` when normalize or execute fails
- * - Re-throws execution failures after recording workflow metrics
+ * - Re-throws execution failures after recording workflow metrics, except an out-of-usage
+ *   refusal, which ends the run with `success: false` so the workflow is not retried
  */
 export const runAgentSignalWorkflow = async (
   context: AgentSignalWorkflowContext,
@@ -731,6 +733,18 @@ export const runAgentSignalWorkflow = async (
             message: error instanceof Error ? error.message : 'AgentSignal workflow run failed',
           });
           span.recordException(error as Error);
+          // The owner is out of usage: a retried step is refused the same way, so
+          // end the run here and let the workflow answer 2xx instead of a 500.
+          const budgetErrorType = getInsufficientBudgetErrorType(error);
+          if (budgetErrorType) {
+            console.warn(
+              '[AgentSignal] Workflow skipped: %s (sourceType=%s userId=%s)',
+              budgetErrorType,
+              sourceType,
+              payload?.userId,
+            );
+            return { error: budgetErrorType, success: false } as const;
+          }
           throw error;
         } finally {
           workflowRunDurationHistogram.record(

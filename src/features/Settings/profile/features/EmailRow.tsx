@@ -100,7 +100,7 @@ const EmailRow = () => {
           >
             <Flexbox horizontal align={'center'} gap={4}>
               {t('profile.updateEmail')}
-              <Icon icon={ExternalLinkIcon} size={12} />
+              <Icon icon={ExternalLinkIcon} />
             </Flexbox>
           </Text>
         }
@@ -119,7 +119,7 @@ const EmailRow = () => {
             <Button disabled={saving} size="small" onClick={handleCancel}>
               {t('profile.cancel')}
             </Button>
-            <Button loading={saving} size="small" type="primary" onClick={handleSave}>
+            <Button loading={saving} size="small" variant="primary" onClick={handleSave}>
               {t('profile.save')}
             </Button>
           </Flexbox>

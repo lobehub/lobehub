@@ -52,6 +52,21 @@ export interface AgentRunAnthropicRelaySecret {
 export type AgentRunCredentialSecret = AgentRunAnthropicRelaySecret | AgentRunClaudeOAuthSecret;
 
 /**
+ * An OpenAI Responses-compatible relay for one Codex run: the CLI sends its
+ * model requests to `baseUrl` (the API root, e.g. `https://relay.example/v1`)
+ * with `token`, through a provider the device defines for that run only. The
+ * relay authenticates upstream with a credential the device never holds.
+ */
+export interface AgentRunOpenAIRelaySecret {
+  /** Relay API root Codex uses as its provider `base_url`. */
+  baseUrl: string;
+  /** ISO date the run token stops working; once it passes the device refuses the run. */
+  expiresAt: string;
+  token: string;
+  type: 'openai-relay';
+}
+
+/**
  * A credential the server hands one agent run instead of installing it on the
  * device. The device uses it for that run only: it is never written to disk,
  * logged, or echoed back, and it outranks an installed credential and Claude
@@ -59,10 +74,9 @@ export type AgentRunCredentialSecret = AgentRunAnthropicRelaySecret | AgentRunCl
  * type the device does not know: an older client never falls back to another
  * login.
  */
-export interface AgentRunCredential {
-  provider: 'claude-code';
-  secret: AgentRunCredentialSecret;
-}
+export type AgentRunCredential =
+  | { provider: 'claude-code'; secret: AgentRunCredentialSecret }
+  | { provider: 'codex'; secret: AgentRunOpenAIRelaySecret };
 
 export interface InstallAgentCredentialParams {
   provider: DeviceAgentCredentialProvider;

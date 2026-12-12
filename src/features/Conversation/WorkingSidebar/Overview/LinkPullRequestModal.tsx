@@ -50,7 +50,7 @@ const LinkPullRequestContent = memo<LinkPullRequestContentProps>(({ onLink }) =>
         <Button
           disabled={!field.value.trim()}
           loading={field.linking}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void field.submit()}
         >
           {tChat('workingPanel.overview.pr.linkAction')}

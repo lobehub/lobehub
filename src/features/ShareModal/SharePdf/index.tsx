@@ -92,7 +92,7 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
         <Button
           disabled={!pdfData || loading || !!error}
           icon={DownloadIcon}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleDownload}
         >
           {t('shareModal.actions.download')}

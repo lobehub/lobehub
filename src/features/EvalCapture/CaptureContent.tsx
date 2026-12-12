@@ -200,7 +200,6 @@ const CaptureContent: FC<CaptureContentProps> = ({ draft, formId, onLoadingChang
             <Icon
               className={contextOpen ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron}
               icon={ChevronRight}
-              size={14}
             />
             {t('testCaseDetail.context', { count: draft.context.length })}
           </button>

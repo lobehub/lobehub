@@ -354,6 +354,10 @@ export class TaskModel {
     return rows.completeIfCompletionRequested(this.ctx, id, operationId);
   }
 
+  async cancelIfCancellationRequested(id: string, operationId: string): Promise<TaskItem | null> {
+    return rows.cancelIfCancellationRequested(this.ctx, id, operationId);
+  }
+
   async withdrawCompletionRequest(id: string, operationId: string): Promise<boolean> {
     return rows.withdrawCompletionRequest(this.ctx, id, operationId);
   }

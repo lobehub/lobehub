@@ -195,6 +195,38 @@ const falImageModels: AIImageModelCard[] = [
   },
   {
     description:
+      'Qwen-Image-3 on fal: one card for generation and editing (1–3 reference images), 4.5k-token prompts for dense layouts, and text as small as 10px across 12 languages.',
+    displayName: 'Qwen Image 3',
+    enabled: true,
+    // One card for the fal app; the runtime picks /text-to-image or /edit from the supplied
+    // images and turns the resolution preset into an image size.
+    id: 'alibaba/qwen-image-3',
+    organization: 'Qwen',
+    parameters: {
+      aspectRatio: {
+        default: '1:1',
+        enum: ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16'],
+      },
+      imageUrls: { default: [], maxCount: 3, maxFileSize: 10 * 1024 * 1024 },
+      prompt: { default: '' },
+      resolution: { default: '1K', enum: ['1K', '2K'] },
+      seed: { default: null },
+    },
+    pricing: {
+      units: [
+        {
+          lookup: { prices: { '1K': 0.04, '2K': 0.075 }, pricingParams: ['resolution'] },
+          name: 'imageGeneration',
+          strategy: 'lookup',
+          unit: 'image',
+        },
+      ],
+    },
+    releasedAt: '2026-08-05',
+    type: 'image',
+  },
+  {
+    description:
       'A professional image editing model from the Qwen team that supports semantic and appearance edits, precisely edits Chinese and English text, and enables high-quality edits such as style transfer and object rotation.',
     displayName: 'Qwen Edit',
     enabled: true,

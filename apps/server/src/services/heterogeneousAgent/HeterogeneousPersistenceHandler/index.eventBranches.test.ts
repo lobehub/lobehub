@@ -172,7 +172,7 @@ describe('HeterogeneousPersistenceHandler — event branch coverage', () => {
       ]);
 
       // Text is flushed to DB at end of each batch (multi-replica fix)
-      expect(h.messageModel.update).toHaveBeenCalledWith(h.assistantMessageId, {
+      expect(h.messageModel.updateStreamedContent).toHaveBeenCalledWith(h.assistantMessageId, {
         content: 'hi there',
         metadata: { operationId: h.operationId },
       });

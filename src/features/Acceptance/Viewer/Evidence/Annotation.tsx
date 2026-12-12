@@ -7,6 +7,7 @@ import * as stylex from '@stylexjs/stylex';
 import { Trash2 } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { sx } from '@/styles/sx';
 
 import type { EvidenceOverlay } from './overlay';
@@ -271,7 +272,7 @@ export const AnnotationCanvas = memo<AnnotationCanvasProps>(
                 onRemove(index);
               }}
             >
-              <Icon icon={Trash2} size={11} />
+              <Icon icon={Trash2} size={ICON_SIZE.xxs} />
             </button>
             <span
               {...stylex.props(styles.resizeHandle)}

@@ -14,7 +14,7 @@ import type { MarketService } from '@/server/services/market';
 import type { SandboxSessionConfig } from '@/server/services/sandbox/session';
 
 import type { BindTopicWorkingDirectoryParams, InternalExecAgentParams } from '../../types';
-import type { RunAttachments } from '../turnSetup';
+import type { RunAttachments } from '../runAttachments';
 
 export interface HeteroDispatchDeps {
   bindTopicWorkingDirectory: (params: BindTopicWorkingDirectoryParams) => Promise<void>;
