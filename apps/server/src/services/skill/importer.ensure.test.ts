@@ -105,6 +105,7 @@ describe('SkillImporter ensure mode', () => {
     );
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({ identifier: 'new', source: 'market' }),
+      { origin: { kind: 'import' } },
     );
   });
 });
