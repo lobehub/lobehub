@@ -273,6 +273,16 @@ export const SALES_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
+    author: 'Schedurly',
+    category: 'sales',
+    description: 'The social media scheduler built for AI agents',
+    icon: favicon('schedurly.com'),
+    identifier: 'schedurly',
+    label: 'Schedurly',
+    url: 'https://mcp.schedurly.com',
+  },
+  {
+    auth: 'oauth',
     author: 'Smartlead',
     category: 'sales',
     description: 'Run cold email campaigns in Smartlead',
