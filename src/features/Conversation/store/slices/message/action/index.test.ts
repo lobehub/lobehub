@@ -130,6 +130,68 @@ describe('sendMessage composer ownership', () => {
     expect(sendMessage).not.toHaveBeenCalled();
     expect(store.getState().inputMessage).toBe('keep this draft');
   });
+
+  /**
+   * @example Send in topic A, switch to topic B while the before-send hook waits.
+   */
+  it('leaves the composer to the conversation it moved to while the send waited', async () => {
+    const store = createTestStore();
+    const editor = { setJSONState: vi.fn() };
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    let releaseHook!: () => void;
+    const onBeforeSendMessage = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseHook = resolve;
+        }),
+    );
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage } as any);
+    store.setState({ editor, hooks: { onBeforeSendMessage } } as any);
+    const origin = store.getState().context;
+
+    const result = store.getState().sendMessage({
+      conversationContext: origin,
+      message: 'sent from A',
+    });
+    store.setState({
+      context: { ...origin, topicId: 'topic-2' },
+      inputMessage: 'draft of B',
+    });
+    releaseHook();
+    await result;
+
+    expect(store.getState().inputMessage).toBe('draft of B');
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ context: origin, inputEditor: null }),
+    );
+  });
+
+  it('keeps a composer the send did not clear and does not refill it on refusal', async () => {
+    const store = createTestStore();
+    const editor = { setJSONState: vi.fn() };
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage } as any);
+    store.setState({ editor, inputMessage: 'newer draft' } as any);
+
+    await store.getState().sendMessage({ composerKept: true, message: 'sent' });
+
+    expect(store.getState().inputMessage).toBe('newer draft');
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ inputEditor: null }));
+    expect(sendMessage.mock.calls[0][0]).not.toHaveProperty('composerKept');
+  });
+
+  it('still owns the composer of the conversation it was sent from', async () => {
+    const store = createTestStore();
+    const editor = { setJSONState: vi.fn() };
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(useChatStore, 'getState').mockReturnValue({ sendMessage } as any);
+    store.setState({ editor, inputMessage: 'sent' } as any);
+
+    await store.getState().sendMessage({ message: 'sent' });
+
+    expect(store.getState().inputMessage).toBe('');
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ inputEditor: editor }));
+  });
 });
 
 describe('MCP App context dispatch', () => {

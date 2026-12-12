@@ -5,6 +5,7 @@ import {
   CHAT_INPUT_DRAFTS_STORAGE_KEY,
   getDraft,
   removeDraft,
+  removeDraftIfContent,
   saveDraft,
   useHasDraft,
 } from './draftStorage';
@@ -31,6 +32,17 @@ describe('draftStorage', () => {
     saveDraft('', { root: {} });
     expect(localStorage.getItem(CHAT_INPUT_DRAFTS_STORAGE_KEY)).toBeNull();
     expect(getDraft('')).toBeUndefined();
+  });
+
+  it('removes a draft only while it still holds the sent content', () => {
+    const sent = { root: { children: [{ text: 'sent' }] } };
+    saveDraft('k', sent);
+    expect(removeDraftIfContent('k', { root: { children: [{ text: 'newer' }] } })).toBe(false);
+    expect(getDraft('k')).toEqual(sent);
+
+    expect(removeDraftIfContent('k', sent)).toBe(true);
+    expect(getDraft('k')).toBeUndefined();
+    expect(removeDraftIfContent('k', sent)).toBe(false);
   });
 
   it('removes a draft', () => {
