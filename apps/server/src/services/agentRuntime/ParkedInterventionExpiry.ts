@@ -21,6 +21,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { notTrashed } from '@/database/utils/softDelete';
 
 import { AgentRuntimeService } from './AgentRuntimeService';
+import { GroupMemberAnchorNotFoundError } from './AgentRuntimeService/groupMember';
 
 const log = debug('lobe-server:parked-intervention-expiry');
 
@@ -97,8 +98,9 @@ type Candidate = Awaited<ReturnType<ParkedInterventionExpiry['listExpired']>>[nu
  *
  * Every step is idempotent and the operation is claimed last, so a tick that
  * fails halfway leaves the row `waiting_for_human` and the next tick finishes
- * it. A card that cannot be found is the exception: that never heals, so the
- * run is ended without the card write-back instead of failing every tick. A user answering at the same moment wins: their claim makes the card
+ * it. A card or supervisor message that cannot be found is the exception: that
+ * never heals, so the run is ended without that write-back instead of failing
+ * every tick. A user answering at the same moment wins: their claim makes the card
  * update throw `HumanApprovalAlreadyResolvedError`, and the run is left to the
  * continuation.
  *
@@ -391,6 +393,10 @@ export class ParkedInterventionExpiry {
    * so a failure leaves the run parked and the next tick reports again; the
    * bridge is idempotent (CAS-guarded backfill and resume), so a repeat is
    * safe. The run's cards are already aborted here, so no answer can move it.
+   *
+   * A supervisor message that cannot be found (the group topic deleted or in
+   * the recycle bin) never heals, so the run is ended without the report
+   * instead of failing every tick; nobody can resume from a missing anchor.
    */
   private async reportToSupervisor({ id, userId, workspaceId }: Candidate) {
     const runtime = new AgentRuntimeService(this.db, userId, {
@@ -399,10 +405,19 @@ export class ParkedInterventionExpiry {
     });
     const member = await runtime.loadGroupMemberBridge(id);
     if (!member) return;
-    await runtime.completeGroupActionMember({
-      ...member.bridge,
-      operationId: id,
-      reason: 'interrupted',
-    });
+    try {
+      await runtime.completeGroupActionMember({
+        ...member.bridge,
+        operationId: id,
+        reason: 'interrupted',
+      });
+    } catch (error) {
+      if (!(error instanceof GroupMemberAnchorNotFoundError)) throw error;
+      console.warn(
+        '[ParkedInterventionExpiry] %s: %s; ending the run without reporting to its supervisor',
+        id,
+        error.message,
+      );
+    }
   }
 }
