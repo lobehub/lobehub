@@ -86,6 +86,7 @@ import VertexAIProvider from './vertexai';
 import VLLMProvider from './vllm';
 import VolcengineProvider from './volcengine';
 import VolcengineCodingPlanProvider from './volcengineCodingPlan';
+import VoyageProvider from './voyage';
 import WenxinProvider from './wenxin';
 import XAIProvider from './xai';
 import XiaomiMiMoProvider from './xiaomimimo';
@@ -205,6 +206,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   JinaProvider,
   SambaNovaProvider,
   CohereProvider,
+  VoyageProvider,
   V0Provider,
   WenxinProvider,
   TencentcloudProvider,
@@ -411,6 +413,7 @@ export { default as VertexAIProviderCard } from './vertexai';
 export { default as VLLMProviderCard } from './vllm';
 export { default as VolcengineProviderCard } from './volcengine';
 export { default as VolcengineCodingPlanProviderCard } from './volcengineCodingPlan';
+export { default as VoyageProviderCard } from './voyage';
 export { default as WenxinProviderCard } from './wenxin';
 export { default as XAIProviderCard } from './xai';
 export { default as XiaomiMiMoProviderCard } from './xiaomimimo';

@@ -32,6 +32,9 @@ export const DEFAULT_SERVER_EXTERNAL_PACKAGES = [
   'pdfjs-dist',
   'ajv',
   'oidc-provider',
+  // Its entry bundles an optional local-model loader that imports `node-llama-cpp`,
+  // which is not installed; bundling it fails the build, so Node resolves it at runtime.
+  'voyageai',
 ];
 
 export function defineConfig(config: CustomNextConfig) {
