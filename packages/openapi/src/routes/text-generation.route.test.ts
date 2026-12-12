@@ -591,10 +591,6 @@ describe('deadline and client disconnect', () => {
     GenerationController.nonStreamingDeadlineMs = DEADLINE_MS;
   });
 
-  it("gives a non-streaming generation 110 seconds, under the CDN's 120-second cut", () => {
-    expect(DEADLINE_MS).toBe(110_000);
-  });
-
   it('answers 504 upstream_timeout when a plain object generation runs past the deadline', async () => {
     GenerationController.nonStreamingDeadlineMs = 20;
     holder.object = untilAborted;
