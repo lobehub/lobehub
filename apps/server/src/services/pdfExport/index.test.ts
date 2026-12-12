@@ -113,6 +113,22 @@ describe('generatePdfFromMarkdown', () => {
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   }, 20_000);
 
+  it('counts the wait for a slot against the same time limit', async () => {
+    process.env[PDF_EXPORT_WORKER_PATH_ENV] = spinningWorkerPath;
+    const busy = Array.from({ length: PDF_EXPORT_MAX_CONCURRENCY }, () =>
+      generatePdfFromMarkdown('busy', undefined, { timeoutMs: 1000 }).catch(() => {}),
+    );
+
+    // Gets a slot after ~1 s of its 1.5 s budget, so its thread may only spin for the rest.
+    const startedAt = Date.now();
+    await expect(
+      generatePdfFromMarkdown('queued', undefined, { timeoutMs: 1500 }),
+    ).rejects.toBeInstanceOf(PdfExportTimeoutError);
+    expect(Date.now() - startedAt).toBeLessThan(2200);
+
+    await Promise.all(busy);
+  }, 20_000);
+
   it('rejects with the error the layout reported', async () => {
     process.env[PDF_EXPORT_WORKER_PATH_ENV] = failingWorkerPath;
 

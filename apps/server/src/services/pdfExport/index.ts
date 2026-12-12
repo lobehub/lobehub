@@ -9,7 +9,7 @@ import { PdfExportError, PdfExportTimeoutError } from './protocol';
 export { PdfExportError, PdfExportTimeoutError } from './protocol';
 
 /**
- * Wall time one export may spend laying out its PDF (or waiting for a free thread) before it is
+ * Wall time one export may take in total, waiting for a free thread included, before it is
  * refused. A long conversation with a CJK font takes a few seconds; past this the worker is
  * terminated. Override with `PDF_EXPORT_TIMEOUT` (ms).
  */
@@ -77,7 +77,7 @@ const releaseSlot = () => {
 };
 
 /** Settles only after the thread has exited, so a slot never outlives its thread. */
-const runInWorker = (worker: Worker, timeoutMs: number) =>
+const runInWorker = (worker: Worker, remainingMs: number, timeoutMs: number) =>
   new Promise<Buffer>((resolve, reject) => {
     let message: PdfExportWorkerMessage | undefined;
     let workerError: Error | undefined;
@@ -88,7 +88,7 @@ const runInWorker = (worker: Worker, timeoutMs: number) =>
     const timer = setTimeout(() => {
       timedOut = true;
       void worker.terminate();
-    }, timeoutMs);
+    }, remainingMs);
 
     worker.on('message', (value: PdfExportWorkerMessage) => {
       message ??= value;
@@ -152,6 +152,8 @@ export const generatePdfFromMarkdown = async (
     return markdownToPdf(input);
   }
 
+  // One budget for the whole export: time spent waiting for a slot is taken off the render.
+  const deadline = Date.now() + timeoutMs;
   await acquireSlot(timeoutMs);
   try {
     let worker: Worker;
@@ -171,7 +173,7 @@ export const generatePdfFromMarkdown = async (
       );
       return markdownToPdf(input);
     }
-    return await runInWorker(worker, timeoutMs);
+    return await runInWorker(worker, Math.max(deadline - Date.now(), 0), timeoutMs);
   } finally {
     releaseSlot();
   }
