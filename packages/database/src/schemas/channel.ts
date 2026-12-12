@@ -442,6 +442,15 @@ export const channelThreads = pgTable(
       .notNull(),
     rootMessageId: uuid('root_message_id').notNull(),
     rootSequence: integer('root_sequence').notNull(),
+    /**
+     * The person who opened the Thread: whoever named it, branched it from a message, or asked
+     * the Agent that opened it or moved its reply into it. An external member of the Channel may
+     * archive only the Threads they opened. NULL for Threads opened before this was recorded, and
+     * once that account is deleted.
+     */
+    createdByUserId: text('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     /** Member ids (people and Agents) following this Thread. */
     followerMemberIds: jsonb('follower_member_ids').$type<string[]>().notNull().default([]),
     /**
