@@ -141,6 +141,24 @@ export const removeDraft = (key: string): void => {
   syncDraftKeys(map);
 };
 
+/**
+ * Remove a draft only while it still holds `json`: the stored copy of a message
+ * that was sent after the composer moved to another conversation. A draft edited
+ * since (the user came back and kept typing) is newer work and stays.
+ */
+export const removeDraftIfContent = (key: string, json: Record<string, unknown> | undefined) => {
+  if (!key || !json) return false;
+
+  const map = readAll();
+  const entry = map[key];
+  if (!entry || JSON.stringify(entry.json) !== JSON.stringify(json)) return false;
+
+  delete map[key];
+  if (!writeAll(map)) return false;
+  syncDraftKeys(map);
+  return true;
+};
+
 export const removeDraftIfUnchanged = (
   key: string,
   expectedUpdatedAt: number | undefined,
