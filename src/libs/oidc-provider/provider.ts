@@ -31,7 +31,6 @@ import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
 import { createInteractionPolicy } from './interaction-policy';
 import { oidcIssuerUrl } from './issuer';
-import { defaultAccessTokenTTL } from './userClientTTL';
 import {
   createExtraTokenClaims,
   createRegistrationFeature,
@@ -40,6 +39,7 @@ import {
   openPlatformScopes,
   stripOpenPlatformMetadata,
 } from './openPlatform';
+import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
 

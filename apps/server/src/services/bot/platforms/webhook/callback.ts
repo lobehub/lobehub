@@ -3,15 +3,11 @@ import { randomUUID } from 'node:crypto';
 import debug from 'debug';
 
 import {
-  postSignedWebhook,
-  type SignedWebhookResult,
-} from './send';
-
-import {
   BOT_WEBHOOK_HEADERS,
   type BotWebhookOutboundEvent,
   type BotWebhookOutboundEventType,
 } from './protocol';
+import { postSignedWebhook, type SignedWebhookResult } from './send';
 
 const log = debug('bot-platform:webhook:callback');
 

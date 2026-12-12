@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
+import { DOCUMENT_CONTENT_MAX_LENGTH } from '@/server/routers/lambda/_schema/documentHistory';
+
 import { CursorPaginationQuerySchema, paginatedListSchema } from '../helpers/pagination';
 import { dateTimeSchema, jsonObjectSchema } from './common.type';
-import { DOCUMENT_CONTENT_MAX_LENGTH } from '@/server/routers/lambda/_schema/documentHistory';
 
 /** Kinds a notebook document can be written as (the `type` the notebook tool accepts). */
 export const NotebookDocumentTypeSchema = z

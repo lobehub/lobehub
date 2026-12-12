@@ -1,7 +1,7 @@
 import { TRPCError } from '@trpc/server';
 import { and, inArray } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { AiProviderModel } from '@/database/models/aiProvider';
 import { aiProviders } from '@/database/schemas';
@@ -23,7 +23,7 @@ import type {
 import { RemoteModelSchema } from '../types/provider-ops.type';
 import { describeRelayFailure } from './heterogeneous-direct.service';
 
-const BUILTIN_PROVIDER_IDS = new Set(DEFAULT_MODEL_PROVIDER_LIST.map((card) => card.id));
+const BUILTIN_PROVIDER_IDS = new Set(getDefaultModelProviderList().map((card) => card.id));
 
 const REMOTE_MODEL_FIELDS = Object.keys(RemoteModelSchema.shape) as (keyof RemoteModel)[];
 

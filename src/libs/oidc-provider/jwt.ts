@@ -175,8 +175,6 @@ export interface ValidateOIDCJWTOptions {
    * switched on: it narrows every such token to its registered scopes.
    */
   allowClientCredentials?: boolean;
-  /** Where the token is used; tokens for a deployment's own resource work only on its paths. */
-  pathname?: string;
   /**
    * Accept tokens limited to API scopes — any token carrying one, and every
    * token of a dynamically registered client. Only a caller that enforces
@@ -184,6 +182,8 @@ export interface ValidateOIDCJWTOptions {
    * account the user consented only a slice of.
    */
   allowScopedTokens?: boolean;
+  /** Where the token is used; tokens for a deployment's own resource work only on its paths. */
+  pathname?: string;
 }
 
 /**

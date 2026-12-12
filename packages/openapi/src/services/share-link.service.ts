@@ -1,11 +1,11 @@
 import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
 
+import { agentShareRouter } from '@/business/server/lambda-routers/agentShare';
 import { marketDeploymentsRouter } from '@/business/server/lambda-routers/marketDeployments';
 import { pageShareRouter } from '@/business/server/lambda-routers/pageShare';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
 import { appEnv } from '@/envs/app';
-import { agentShareRouter } from '@/server/routers/lambda/agentShare';
 import { topicRouter } from '@/server/routers/lambda/topic';
 
 import { BaseService } from '../common/base.service';
@@ -21,6 +21,23 @@ import type {
  * and agent sharing is switched off outside it (`assertAgentShareVisitorEnabled`).
  */
 const CLOUD_ONLY: ReadonlySet<ShareLinkResourceType> = new Set(['agent', 'artifact', 'page']);
+
+/**
+ * The procedures of the Agent Share router this service calls. The router ships with the
+ * deployment that has Agent sharing (`@/business/server/lambda-routers/agentShare`); this build's
+ * slot is empty, and `agent` links are refused before it is reached (`CLOUD_ONLY`).
+ */
+interface AgentShareCaller {
+  disableShare: (input: { agentId: string }) => Promise<unknown>;
+  enableShare: (input: { agentId: string; visibility: 'link' }) => Promise<unknown>;
+  getShareStatus: (input: { agentId: string }) => Promise<{
+    id: string;
+    shareConfig?: { slug?: string | null } | null;
+    userViewCount?: number | null;
+    visibility: string;
+  } | null>;
+  updateVisibility: (input: { agentId: string; visibility: 'link' }) => Promise<unknown>;
+}
 
 const publicUrl = (path: string) =>
   appEnv.APP_URL ? new URL(path, appEnv.APP_URL).toString() : null;
@@ -105,7 +122,7 @@ export class ShareLinkRestService extends BaseService {
         return this.topicLink(body.resourceId);
       }
       case 'agent': {
-        const shares = agentShareRouter.createCaller(this.ctx);
+        const shares = this.agentShares();
         const existing = await shares.getShareStatus({ agentId: body.resourceId });
         if (existing) {
           await shares.updateVisibility({ agentId: body.resourceId, visibility: 'link' });
@@ -141,7 +158,7 @@ export class ShareLinkRestService extends BaseService {
         return this.topicLink(resourceId);
       }
       case 'agent': {
-        const shares = agentShareRouter.createCaller(this.ctx);
+        const shares = this.agentShares();
         // Pausing an agent share keeps its id and slug for a later re-enable.
         if (await shares.getShareStatus({ agentId: resourceId })) {
           await shares.disableShare({ agentId: resourceId });
@@ -183,8 +200,12 @@ export class ShareLinkRestService extends BaseService {
     };
   }
 
+  private agentShares() {
+    return agentShareRouter.createCaller(this.ctx) as unknown as AgentShareCaller;
+  }
+
   private async agentLink(agentId: string): Promise<ShareLink> {
-    const share = await agentShareRouter.createCaller(this.ctx).getShareStatus({ agentId });
+    const share = await this.agentShares().getShareStatus({ agentId });
     const slug = share?.shareConfig?.slug;
     return {
       enabled: share?.visibility === 'link',

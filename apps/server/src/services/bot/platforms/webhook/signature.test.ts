@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { signWebhookPayload } from './signature';
-
-import { verifyInboundSignature } from './signature';
+import { signWebhookPayload, verifyInboundSignature } from './signature';
 
 const SECRET = 'a'.repeat(40);
 const BODY = '{"type":"ping"}';

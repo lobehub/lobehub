@@ -115,16 +115,16 @@ declare global {
        */
       JWKS_KEY?: string;
 
+      OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL?: string;
+      OIDC_ENABLE_API_SCOPES?: string;
+      OIDC_ENABLE_CLIENT_CREDENTIALS?: string;
+      OIDC_ENABLE_DYNAMIC_REGISTRATION?: string;
       /**
        * Origin of the built-in OIDC issuer (`<origin>/oidc`), when it differs from APP_URL: e.g. a
        * deployment whose sign-in pages live on another host that proxies `/oidc`. Defaults to
        * APP_URL. The provider keeps answering on APP_URL as well.
        */
       OIDC_ISSUER_ORIGIN?: string;
-      OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL?: string;
-      OIDC_ENABLE_API_SCOPES?: string;
-      OIDC_ENABLE_CLIENT_CREDENTIALS?: string;
-      OIDC_ENABLE_DYNAMIC_REGISTRATION?: string;
     }
   }
 }

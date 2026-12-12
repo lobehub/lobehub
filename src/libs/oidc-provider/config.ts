@@ -5,9 +5,9 @@ import {
   ACCEPTANCE_EXTENSION_IDS,
   ACCEPTANCE_EXTENSION_SCOPE,
   ACCEPTANCE_REVIEW_SCOPE,
-  LOBEHUB_DESKTOP_CLIENT_ID,
   API_KEY_FULL_ACCESS_SCOPE,
   API_KEY_SCOPES,
+  LOBEHUB_DESKTOP_CLIENT_ID,
 } from '@lobechat/const';
 import { type ClientMetadata } from 'oidc-provider';
 import urlJoin from 'url-join';

@@ -9,9 +9,8 @@ import AudioRoutes from './audio.route';
 import BotsRoutes from './bots.route';
 import ChatRoutes from './chat.route';
 import ChatGroupsRoutes from './chat-groups.route';
-import ConnectorsRoutes from './connectors.route';
-import DocumentsRoutes from './documents.route';
 import CollaboratorRoutes from './collaborators.route';
+import ConnectorsRoutes from './connectors.route';
 import DashboardsRoutes from './dashboards.route';
 import DeviceRoutes from './devices.route';
 import DocumentsRoutes from './documents.route';
@@ -32,8 +31,8 @@ import MessagesRoutes from './messages.route';
 import ModelsRoutes from './models.route';
 import NotebooksRoutes from './notebooks.route';
 import NotificationsRoutes from './notifications.route';
-import ObjectsRoutes from './objects.route';
 import OAuthAppsRoutes from './oauth-apps.route';
+import ObjectsRoutes from './objects.route';
 import OpenAIRoutes from './openai.route';
 import PermissionsRoutes from './permissions.route';
 import { PluginsRoutes } from './plugins.route';
@@ -43,9 +42,9 @@ import PushTokenRoutes from './push-tokens.route';
 import ResponsesRoutes from './responses.route';
 import RolesRoutes from './roles.route';
 import RunRoutes from './runs.route';
+import SandboxRoutes from './sandboxes.route';
 import SessionGroupsRoutes from './session-groups.route';
 import ShareLinkRoutes from './share-links.route';
-import SandboxRoutes from './sandboxes.route';
 import AgentSignalsRoutes from './signals.route';
 import SkillsRoutes from './skills.route';
 import TaskTemplatesRoutes from './task-templates.route';
@@ -53,13 +52,13 @@ import TasksRoutes from './tasks.route';
 import TextRoutes from './text.route';
 import ToolsRoutes from './tools.route';
 import TopicsRoutes from './topics.route';
+import TransferRequestRoutes from './transfer-requests.route';
 import TrashRoutes from './trash.route';
 import UsageRoutes from './usage.route';
 import UsersRoutes from './users.route';
 import VideosRoutes from './videos.route';
-import TransferRequestRoutes from './transfer-requests.route';
-import WorkspaceRoutes from './workspaces.route';
 import WidgetsRoutes from './widgets.route';
+import WorkspaceRoutes from './workspaces.route';
 
 export default {
   'agent-groups': AgentGroupsRoutes,
@@ -122,7 +121,6 @@ export default {
   'artifacts': ArtifactsRoutes,
   'devices': DeviceRoutes,
   'sandboxes': SandboxRoutes,
-  'documents': DocumentsRoutes,
   'notebooks': NotebooksRoutes,
   'bots': BotsRoutes,
 };

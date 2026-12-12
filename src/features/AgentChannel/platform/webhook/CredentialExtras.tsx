@@ -1,5 +1,6 @@
 'use client';
 
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { Button, toast } from '@lobehub/ui';
 import { useFormInstance } from '@lobehub/ui/form';
 import { KeyRound } from 'lucide-react';
@@ -30,7 +31,7 @@ const CredentialExtras = memo<PlatformCredentialExtrasProps>(({ disabled }) => {
   return (
     <Button
       disabled={disabled}
-      icon={<KeyRound size={14} />}
+      icon={<KeyRound size={ICON_SIZE.sm} />}
       size="small"
       style={{ alignSelf: 'flex-start', marginBlockEnd: 12 }}
       type="default"
