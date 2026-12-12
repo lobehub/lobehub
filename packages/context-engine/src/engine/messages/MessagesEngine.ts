@@ -94,7 +94,7 @@ import { ToolNameResolver } from '../tools';
 import { generateToolsFromManifest } from '../tools/utils';
 import { parseReferTopicTags } from '../topicReference';
 import { ContextReplayCoordinator } from './contextReplay';
-import { prepareContextReplay } from './contextReplay/access';
+import { prepareContextReplayWithReport } from './contextReplay/access';
 import type { MessagesEngineParams, MessagesEngineResult } from './types';
 
 const log = debug('context-engine:MessagesEngine');
@@ -142,13 +142,16 @@ export class MessagesEngine {
    * Process messages and return OpenAI-compatible format
    */
   async process(): Promise<MessagesEngineResult> {
-    this.params = await prepareContextReplay(this.params);
+    const prepared = await prepareContextReplayWithReport(this.params);
+    this.params = prepared.params;
     const pipeline = this.buildPipeline();
     const result = await pipeline.process({ messages: this.params.messages });
 
     return {
       messages: result.messages as OpenAIChatMessage[],
-      metadata: result.metadata,
+      metadata: prepared.report
+        ? { ...result.metadata, contextReplayHistory: prepared.report }
+        : result.metadata,
       stats: result.stats,
     };
   }

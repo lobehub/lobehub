@@ -52,6 +52,10 @@ export {
 export type { InputTokenRatio, InputTokenRatioAnchor } from '@lobechat/token-estimator';
 export { resolveInputTokenRatio } from '@lobechat/token-estimator';
 // Processors
+export type {
+  ContextHistoryResetReason,
+  ContextReplayHistoryReport,
+} from './engine/messages/contextReplay/access';
 export { isWithholdableContextSource } from './engine/messages/contextReplay/access';
 export type {
   DocumentRead,

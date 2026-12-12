@@ -39,6 +39,10 @@ import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngi
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import { loadContextReplays, revokedContextSources } from '@/server/services/contextReplay';
+import {
+  reportContextHistoryInvalidated,
+  reportSuspectedContextLoss,
+} from '@/server/services/contextReplay/telemetry';
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
@@ -255,7 +259,11 @@ export const buildServerCallLlmContext = async ({
   const documentAgentId = state.origin?.editingAgentId ?? agentId;
   const time = <T>(name: string, fn: () => Promise<T>) => (timer ? timer.time(name, fn) : fn());
 
-  const { snapshots, storeFailed: contextReplayStoreFailed } = contextReplay
+  const {
+    invalidation: contextReplayInvalidation,
+    snapshots,
+    storeFailed: contextReplayStoreFailed,
+  } = contextReplay
     ? await time('loadContextReplays', () =>
         loadContextReplays(
           {
@@ -269,7 +277,7 @@ export const buildServerCallLlmContext = async ({
           [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
         ),
       )
-    : { snapshots: {}, storeFailed: false };
+    : { invalidation: undefined, snapshots: {}, storeFailed: false };
   const executionBinding =
     contextReplay &&
     (snapshots[contextReplay.invocationId]?.executionBinding ??
@@ -430,6 +438,17 @@ export const buildServerCallLlmContext = async ({
     }),
   };
 
+  const telemetryScope = {
+    operationId,
+    stepIndex,
+    topicId,
+    userId: ctx.userId!,
+    workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
+  };
+  const historyCompressed =
+    Array.isArray(messagesForContext) &&
+    messagesForContext.some((message: { role?: string }) => message?.role === 'compressedGroup');
+
   const { messages: engineMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
       CONTEXT_ENGINEERING_SPAN_NAME,
@@ -442,11 +461,7 @@ export const buildServerCallLlmContext = async ({
                 (part) => part?.type === 'image_url',
               ),
           ),
-          historyCompressed:
-            Array.isArray(messagesForContext) &&
-            messagesForContext.some(
-              (message: { role?: string }) => message?.role === 'compressedGroup',
-            ),
+          historyCompressed,
           knowledgeCount:
             (contextEngineInput.knowledge?.knowledgeBases?.length ?? 0) +
             (contextEngineInput.knowledge?.fileContents?.length ?? 0),
@@ -467,8 +482,42 @@ export const buildServerCallLlmContext = async ({
             serverMessagesEngine(contextEngineInput),
           );
           ceSpan.setAttribute('lobehub.context.message_count', result.messages.length);
+          const history = result.metadata.contextReplayHistory;
+          if (history) {
+            ceSpan.setAttributes({
+              'lobehub.context.history_after': history.historyAfter,
+              'lobehub.context.history_before': history.historyBefore,
+              'lobehub.context.history_reset': history.reset,
+            });
+            // Snapshots invalidated before an earlier reset boundary drop nothing new, so
+            // only a reset of this turn is reported; the invalidation explains its cause.
+            if (history.reset)
+              reportContextHistoryInvalidated({
+                ...telemetryScope,
+                invalidation: contextReplayInvalidation,
+                invocationId: contextReplay?.invocationId,
+                outcome: 'reset',
+                path: 'build',
+                report: history,
+              });
+            reportSuspectedContextLoss({
+              ...telemetryScope,
+              compressed: historyCompressed,
+              report: history,
+            });
+          }
           return result;
         } catch (error) {
+          // A retried invocation whose own committed snapshot was invalidated fails here
+          // instead of running with less history; it is still the same revocation.
+          if (contextReplayInvalidation)
+            reportContextHistoryInvalidated({
+              ...telemetryScope,
+              invalidation: contextReplayInvalidation,
+              invocationId: contextReplay?.invocationId,
+              outcome: 'aborted',
+              path: 'build',
+            });
           ceSpan.recordException(error as Error);
           ceSpan.setStatus({
             code: SpanStatusCode.ERROR,

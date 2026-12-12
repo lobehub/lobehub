@@ -31,6 +31,8 @@ import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revok
 import { redisService } from '@/server/services/redis';
 import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 
+import { type ContextReplayInvalidation, summarizeInvalidation } from './telemetry';
+
 interface ReplayAccessContext {
   agentId?: string;
   db: LobeChatDatabase;
@@ -231,7 +233,18 @@ export const redactRevokedSnapshots = (
   );
 };
 
-export const loadContextReplays = async (ctx: ReplayAccessContext, ids: string[]) => {
+/**
+ * `invalidation` says which snapshots lost their context and why. Callers log it once,
+ * together with what they do about it (reset the turn's history, or refuse to compress).
+ */
+export const loadContextReplays = async (
+  ctx: ReplayAccessContext,
+  ids: string[],
+): Promise<{
+  invalidation?: ContextReplayInvalidation;
+  snapshots: Record<string, ContextReplaySnapshot>;
+  storeFailed: boolean;
+}> => {
   const { snapshots, storeFailed } = await redisService.contextReplay.getMany(ctx.userId, ids);
   if (!Object.keys(snapshots).length) return { snapshots, storeFailed };
   await assertCanViewMessageTargets(ctx, Object.keys(snapshots));
@@ -239,5 +252,10 @@ export const loadContextReplays = async (ctx: ReplayAccessContext, ids: string[]
     ctx,
     Object.values(snapshots).flatMap((snapshot) => snapshot.sourceIds),
   );
-  return { snapshots: redactRevokedSnapshots(snapshots, revoked), storeFailed };
+  const redacted = redactRevokedSnapshots(snapshots, revoked);
+  return {
+    invalidation: summarizeInvalidation(redacted, snapshots, revoked),
+    snapshots: redacted,
+    storeFailed,
+  };
 };
