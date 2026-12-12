@@ -1,33 +1,33 @@
+import { TRPCError } from '@trpc/server';
 import { marked } from 'marked';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 
 import { withRbacPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
-import { DrizzleMigrationModel } from '@/database/models/drizzleMigration';
 import { MessageModel } from '@/database/models/message';
 import { SessionModel } from '@/database/models/session';
-import { DataExporterRepos } from '@/database/repositories/dataExporter';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { DataExportService } from '@/server/services/dataExport';
 import { startDataExport } from '@/server/services/dataExport/start';
-import { type ExportDatabaseData } from '@/types/export';
 
 const exportProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const wsId = ctx.workspaceId ?? undefined;
-  const dataExporterRepos = new DataExporterRepos(ctx.serverDB, ctx.userId, wsId);
-  const drizzleMigration = new DrizzleMigrationModel(ctx.serverDB);
   const messageModel = new MessageModel(ctx.serverDB, ctx.userId, wsId);
   const sessionModel = new SessionModel(ctx.serverDB, ctx.userId, wsId);
 
   return opts.next({
-    ctx: { dataExporterRepos, drizzleMigration, messageModel, sessionModel },
+    ctx: { messageModel, sessionModel },
   });
 });
 // Whole-workspace export is reserved for the unique Owner.
 const workspaceExportProcedure = exportProcedure.use(withRbacPermission('workspace:delete:all'));
+
+export const SYNC_EXPORT_RETIRED_MESSAGE =
+  'This version of the app can no longer export data. Update the app, or export from Settings > Data in the web app.';
 
 const REGULAR_FONT_URL =
   'https://cdn.jsdelivr.net/gh/adobe-fonts/source-han-sans@2.004R/OTF/SimplifiedChinese/SourceHanSansSC-Regular.otf';
@@ -246,13 +246,25 @@ export const exporterRouter = router({
   ),
 
   /**
-   * Synchronous export kept for clients released before background exports;
-   * it holds the request open until every table is read.
+   * Retired synchronous export, kept only so clients released before
+   * background exports get a clear answer instead of NOT_FOUND.
+   *
+   * It used to read every exported table into memory and return it as one
+   * response. For a heavy account that is hundreds of MB, and serializing it
+   * blocked the server's event loop for seconds and spiked memory by several
+   * times the data size. `startExport` builds the same file in the background
+   * and hands out a download link instead.
    */
-  exportData: workspaceExportProcedure.mutation(async ({ ctx }): Promise<ExportDatabaseData> => {
-    const data = await ctx.dataExporterRepos.export(5);
-    const schemaHash = await ctx.drizzleMigration.getLatestMigrationHash();
-    return { data, schemaHash };
+  exportData: workspaceExportProcedure.mutation((): never => {
+    // Expected for every old client that tries it, so it stays out of the error
+    // log. The shared tRPC error logger only checks the cause for the marker.
+    const cause = new Error(SYNC_EXPORT_RETIRED_MESSAGE);
+    markSilentTRPCErrorLog(cause);
+    throw new TRPCError({
+      cause,
+      code: 'METHOD_NOT_SUPPORTED',
+      message: SYNC_EXPORT_RETIRED_MESSAGE,
+    });
   }),
 
   exportPdf: workspaceExportProcedure
