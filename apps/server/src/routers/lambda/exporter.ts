@@ -48,6 +48,37 @@ const loadRegularFont = async (): Promise<Buffer> => {
   return fontBuffer;
 };
 
+/**
+ * OpenType features fontkit applies to horizontal text by default, all switched off.
+ *
+ * Source Han Sans carries large contextual substitution and positioning tables, and fontkit runs
+ * them over every glyph of every string pdfkit measures, so shaping was most of the export's CPU
+ * time (`ccmp` alone about 80% of it). On a long line with no break opportunity (base64, minified
+ * code, a long URL) pdfkit measures many slices of the same word, which is how a 60 KB export took
+ * ~10 s. Without these features layout is 2–10× cheaper, most of all in that worst case. What is
+ * lost is Latin kerning and ligatures, so Latin lines may wrap a little differently; CJK text,
+ * which the font is there for, renders the same.
+ *
+ * pdfkit passes `features` straight to fontkit's `layout()`, which also accepts this object form
+ * (the only one that can turn a feature off); pdfkit's type declares just the array form.
+ */
+const PLAIN_TEXT_FEATURES = Object.fromEntries(
+  [
+    'rvrn',
+    'ccmp',
+    'locl',
+    'rlig',
+    'mark',
+    'mkmk',
+    'calt',
+    'clig',
+    'liga',
+    'rclt',
+    'curs',
+    'kern',
+  ].map((feature) => [feature, false]),
+) as unknown as PDFKit.Mixins.OpenTypeFeatures[];
+
 const generatePdfFromMarkdown = async (
   markdownContent: string,
   title?: string,
@@ -82,7 +113,7 @@ const generatePdfFromMarkdown = async (
       doc.on('error', reject);
 
       if (title) {
-        doc.fontSize(20).text(title, { align: 'center' });
+        doc.fontSize(20).text(title, { align: 'center', features: PLAIN_TEXT_FEATURES });
       }
       doc.moveDown(2);
 
@@ -97,27 +128,42 @@ const generatePdfFromMarkdown = async (
         switch (token.type) {
           case 'heading': {
             const headingSize = Math.max(16 - (token.depth - 1) * 2, 12);
-            doc.fontSize(headingSize).fillColor('#222').text(token.text, { continued: false });
+            doc.fontSize(headingSize).fillColor('#222').text(token.text, {
+              continued: false,
+              features: PLAIN_TEXT_FEATURES,
+            });
             doc.moveDown(0.5);
             break;
           }
 
           case 'paragraph': {
-            doc.fontSize(12).fillColor('#333').text(token.text, { align: 'left', lineGap: 2 });
+            doc.fontSize(12).fillColor('#333').text(token.text, {
+              align: 'left',
+              features: PLAIN_TEXT_FEATURES,
+              lineGap: 2,
+            });
             doc.moveDown(1);
             break;
           }
 
           case 'list': {
             for (const item of token.items) {
-              doc.fontSize(12).fillColor('#333').text(`• ${item.text}`, { indent: 20, lineGap: 2 });
+              doc.fontSize(12).fillColor('#333').text(`• ${item.text}`, {
+                features: PLAIN_TEXT_FEATURES,
+                indent: 20,
+                lineGap: 2,
+              });
             }
             doc.moveDown(1);
             break;
           }
 
           case 'blockquote': {
-            doc.fontSize(12).fillColor('#666').text(token.text, { indent: 20, lineGap: 2 });
+            doc.fontSize(12).fillColor('#666').text(token.text, {
+              features: PLAIN_TEXT_FEATURES,
+              indent: 20,
+              lineGap: 2,
+            });
             doc.moveDown(1);
             break;
           }
@@ -125,6 +171,7 @@ const generatePdfFromMarkdown = async (
           case 'code': {
             doc.fontSize(10).fillColor('#333').text(token.text, {
               continued: false,
+              features: PLAIN_TEXT_FEATURES,
               indent: 20,
               lineGap: 1,
             });
@@ -140,7 +187,11 @@ const generatePdfFromMarkdown = async (
 
           default: {
             if ('text' in token && token.text) {
-              doc.fontSize(12).fillColor('#333').text(token.text, { align: 'left', lineGap: 2 });
+              doc.fontSize(12).fillColor('#333').text(token.text, {
+                align: 'left',
+                features: PLAIN_TEXT_FEATURES,
+                lineGap: 2,
+              });
               doc.moveDown(1);
             }
             break;
@@ -158,6 +209,7 @@ const generatePdfFromMarkdown = async (
           .fillColor('#666')
           .text(`Page ${i + 1} of ${pages.count}`, 50, 750, {
             align: 'center',
+            features: PLAIN_TEXT_FEATURES,
             width: 495,
           });
       }
