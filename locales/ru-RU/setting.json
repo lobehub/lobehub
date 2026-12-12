@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "Онлайн",
   "workspaceSetting.devices.orConnectOwn": "Или подключите собственный сервер",
   "workspaceSetting.devices.readonlyHint": "Только участник, который зарегистрировал это устройство, или владелец рабочего пространства может переименовать или удалить его.",
-  "workspaceSetting.devices.readonlyHintManaged": "Только участник, который зарегистрировал это устройство, владелец рабочего пространства или администратор может переименовать или удалить его.",
+  "workspaceSetting.devices.readonlyHintPublic": "Только участник, который зарегистрировал это устройство, владелец рабочего пространства или администратор может переименовать или удалить его.",
   "workspaceSetting.devices.sections.own": "Устройства на собственном хостинге",
   "workspaceSetting.devices.unknownEnroller": "неизвестным участником",
   "workspaceSetting.group.admin": "Администратор",

@@ -199,10 +199,10 @@ export const workspaceRouter = router({
           };
         }
         const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
-        if (!canEditWorkspaceDevice(role, ctx.userId, existing.userId)) {
+        if (!canEditWorkspaceDevice(role, ctx.userId, existing.userId, existing)) {
           throw new TRPCError({
             code: 'FORBIDDEN',
-            message: 'Only the enrolling member or a workspace owner can overwrite this device.',
+            message: 'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can overwrite this device.',
           });
         }
         if ((input.visibility ?? 'private') === 'private') {
@@ -377,8 +377,8 @@ export const workspaceRouter = router({
     }),
   /**
    * Remove a WORKSPACE device. Scoped by `workspace_id` and gated by
-   * {@link canEditWorkspaceDevice}: owners may remove any device in the pool;
-   * members may remove only devices they enrolled themselves.
+   * {@link canEditWorkspaceDevice}: owners may remove any device in the pool,
+   * admins any public device; members only devices they enrolled themselves.
    */
   removeWorkspaceDevice: wsWritableProcedure
     .use(serverDatabase)
@@ -393,7 +393,7 @@ export const workspaceRouter = router({
       if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
-          message: 'Only the enrolling member or a workspace owner can remove this device.',
+          message: 'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can remove this device.',
         });
       }
       await assertDeviceNotBoundToFixedAgent(model, input.deviceId);

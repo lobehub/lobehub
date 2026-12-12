@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "온라인",
   "workspaceSetting.devices.orConnectOwn": "또는 자체 서버 연결",
   "workspaceSetting.devices.readonlyHint": "이 기기를 등록한 멤버 또는 워크스페이스 소유자만 이름을 변경하거나 제거할 수 있습니다.",
-  "workspaceSetting.devices.readonlyHintManaged": "이 기기를 등록한 멤버, 워크스페이스 소유자 또는 관리자만 이름을 변경하거나 제거할 수 있습니다.",
+  "workspaceSetting.devices.readonlyHintPublic": "이 기기를 등록한 멤버, 워크스페이스 소유자 또는 관리자만 이름을 변경하거나 제거할 수 있습니다.",
   "workspaceSetting.devices.sections.own": "자체 호스팅 기기",
   "workspaceSetting.devices.unknownEnroller": "알 수 없는 멤버",
   "workspaceSetting.group.admin": "관리자",
