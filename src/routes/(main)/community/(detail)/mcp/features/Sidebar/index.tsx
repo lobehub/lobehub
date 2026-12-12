@@ -2,14 +2,34 @@ import { Flexbox, ScrollShadow } from '@lobehub/ui';
 import { memo } from 'react';
 
 import { isDesktop } from '@/const/version';
+import { useDetailContext } from '@/features/MCPPluginDetail/DetailProvider';
+import { canInstallMcpOnWeb } from '@/helpers/mcpDeployment';
 import { useQuery } from '@/hooks/useQuery';
 import { McpNavKey } from '@/types/discover';
 
 import ActionButton from './ActionButton';
-import ConnectionTypeAlert from './ConnectionTypeAlert';
+import LocalOnlyGuide from './LocalOnlyGuide';
 import Related from './Related';
 import ServerConfig from './ServerConfig';
 import TocList from './TocList';
+
+/**
+ * Install button where this app can install the server: always on desktop; on
+ * the web only for an HTTP or Market-hosted server (the same rule
+ * `installMCPPlugin` follows). Otherwise how to run it on a computer.
+ */
+const InstallEntry = () => {
+  const { deploymentOptions, haveCloudEndpoint } = useDetailContext();
+  const installable = isDesktop || canInstallMcpOnWeb(deploymentOptions, haveCloudEndpoint);
+
+  return installable ? (
+    <Flexbox>
+      <ActionButton />
+    </Flexbox>
+  ) : (
+    <LocalOnlyGuide />
+  );
+};
 
 const Sidebar = memo<{ mobile?: boolean }>(({ mobile }) => {
   const { activeTab = McpNavKey.Overview } = useQuery() as { activeTab: McpNavKey };
@@ -18,7 +38,7 @@ const Sidebar = memo<{ mobile?: boolean }>(({ mobile }) => {
     if (activeTab !== McpNavKey.Overview) return;
     return (
       <Flexbox gap={32}>
-        <ConnectionTypeAlert />
+        <InstallEntry />
         <ServerConfig />
       </Flexbox>
     );
@@ -38,13 +58,7 @@ const Sidebar = memo<{ mobile?: boolean }>(({ mobile }) => {
         top: 16,
       }}
     >
-      {isDesktop ? (
-        <Flexbox>
-          <ActionButton />
-        </Flexbox>
-      ) : (
-        <ConnectionTypeAlert />
-      )}
+      <InstallEntry />
       {activeTab !== McpNavKey.Deployment && <ServerConfig />}
       <TocList />
       {![McpNavKey.Overview, McpNavKey.Schema, McpNavKey.Related].includes(activeTab) && (
