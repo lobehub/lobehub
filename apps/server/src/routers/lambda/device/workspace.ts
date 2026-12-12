@@ -202,7 +202,8 @@ export const workspaceRouter = router({
         if (!canEditWorkspaceDevice(role, ctx.userId, existing.userId, existing)) {
           throw new TRPCError({
             code: 'FORBIDDEN',
-            message: 'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can overwrite this device.',
+            message:
+              'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can overwrite this device.',
           });
         }
         if ((input.visibility ?? 'private') === 'private') {
@@ -279,11 +280,11 @@ export const workspaceRouter = router({
    * Publish a private workspace device to the shared pool, or pull a public one
    * back to private. Mirrors the agent/file `setVisibility` contract:
    *   - the enrolling member may toggle their own device both ways;
-   * - nobody else may touch visibility: owners demoting another
-   *     member's public device would appropriate it into that member's private
-   *     list, and other members' private devices are invisible to everyone
-   *     else by design (the lookup below already fails closed with NOT_FOUND),
-   *     so the whole toggle is effectively enroller-only.
+   *   - a workspace owner / admin manages a PUBLIC device with the enroller's
+   *     rights, so they may pull it back to private (it returns to the
+   *     enroller's private list — `userId` is never rewritten);
+   *   - other members' private devices are invisible to everyone else by
+   *     design (the lookup below already fails closed with NOT_FOUND).
    */
   setWorkspaceDeviceVisibility: wsWritableProcedure
     .use(serverDatabase)
@@ -300,10 +301,12 @@ export const workspaceRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
       }
       if (row.visibility === input.visibility) return { success: true };
-      if (row.userId !== ctx.userId) {
+      const role = (ctx as { workspaceRole?: WorkspaceRole }).workspaceRole;
+      if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
-          message: 'Only the enrolling member can change this device visibility.',
+          message:
+            'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can change this device visibility.',
         });
       }
       if (input.visibility === 'private') {
@@ -393,7 +396,8 @@ export const workspaceRouter = router({
       if (!canEditWorkspaceDevice(role, ctx.userId, row.userId, row)) {
         throw new TRPCError({
           code: 'FORBIDDEN',
-          message: 'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can remove this device.',
+          message:
+            'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can remove this device.',
         });
       }
       await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
