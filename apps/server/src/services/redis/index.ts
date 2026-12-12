@@ -4,6 +4,7 @@ import { agentIdentity } from './agentIdentity';
 import { agentRunContext } from './agentRunContext';
 import { agentRunSlots } from './agentRunSlots';
 import { agentSignal } from './agentSignal';
+import { agentStats } from './agentStats';
 import { agentToolResults } from './agentToolResults';
 import { botDeferred } from './botDeferred';
 import { botReply } from './botReply';
@@ -42,6 +43,7 @@ export const redisService = {
   agentRunSlots,
   agentToolResults,
   agentSignal,
+  agentStats,
   botDeferred,
   botReply,
   botWake,

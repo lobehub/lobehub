@@ -133,6 +133,8 @@ export * from './subscription';
 export * from './trace';
 export * from './understanding';
 export type {
+  AgentProfileStats,
+  AgentProfileStatsDay,
   AgentUsageBilling,
   AgentUsageSourceStats,
   AgentUsageStats,

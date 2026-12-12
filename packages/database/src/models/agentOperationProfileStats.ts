@@ -1,0 +1,79 @@
+import type { AgentProfileStats } from '@lobechat/types';
+import { and, eq, gte, isNull, sql } from 'drizzle-orm';
+
+import { today } from '@/utils/time';
+
+import { agentOperations } from '../schemas/agentOperations';
+import type { LobeChatDatabase } from '../type';
+import { buildWorkspaceWhere } from '../utils/workspace';
+
+/** `sum()` / `avg()` come back as numeric strings, and NULL over no rows. */
+const toNumber = (value: string | null | undefined): number | null => {
+  if (value === null || value === undefined) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+/**
+ * Lifetime figures of one agent for its profile page, plus its daily token totals
+ * over the last year, within the caller's data scope.
+ *
+ * Only root runs count: `persistCompletion` rolls a run's direct children into its
+ * own `totalTokens`, so summing children too would count their tokens twice. A
+ * delivered task is a root run that ended `done`; its duration is the wall clock
+ * minus the time it sat waiting for a person, so one approval left overnight does
+ * not read as a nine-hour task. Rows still running, or that never reported usage,
+ * keep `totalTokens` NULL and drop out of the sums and means instead of reading 0.
+ */
+export const getAgentProfileStats = async (
+  db: LobeChatDatabase,
+  owner: { userId: string; workspaceId?: string },
+  agentId: string,
+): Promise<AgentProfileStats> => {
+  const scope = and(
+    buildWorkspaceWhere(owner, agentOperations),
+    eq(agentOperations.agentId, agentId),
+    isNull(agentOperations.parentOperationId),
+  );
+  const delivered = sql`${agentOperations.status} = 'done'`;
+  const since = today().subtract(1, 'year').startOf('day').toDate();
+
+  const [[summary], daily] = await Promise.all([
+    db
+      .select({
+        avgDurationMs: sql<
+          string | null
+        >`avg(greatest(0, extract(epoch from (${agentOperations.completedAt} - ${agentOperations.startedAt})) * 1000 - coalesce(${agentOperations.humanWaitingTimeMs}, 0))) filter (where ${delivered} and ${agentOperations.startedAt} is not null and ${agentOperations.completedAt} is not null)`,
+        avgTokens: sql<
+          string | null
+        >`avg(${agentOperations.totalTokens}) filter (where ${delivered} and ${agentOperations.totalTokens} is not null)`,
+        deliveredTasks: sql<number>`count(*) filter (where ${delivered})`.mapWith(Number),
+        totalTokens: sql<string | null>`sum(${agentOperations.totalTokens})`,
+      })
+      .from(agentOperations)
+      .where(scope),
+    db
+      .select({
+        date: sql<string>`to_char(${agentOperations.createdAt}, 'YYYY-MM-DD')`.as('stats_date'),
+        tokens: sql<string | null>`sum(${agentOperations.totalTokens})`,
+      })
+      .from(agentOperations)
+      .where(and(scope, gte(agentOperations.createdAt, since)))
+      .groupBy(sql`stats_date`)
+      .orderBy(sql`stats_date`),
+  ]);
+
+  const avgDurationMs = toNumber(summary?.avgDurationMs);
+  const avgTokens = toNumber(summary?.avgTokens);
+
+  return {
+    avgDurationMs: avgDurationMs === null ? null : Math.round(avgDurationMs),
+    avgTokens: avgTokens === null ? null : Math.round(avgTokens),
+    daily: daily.flatMap(({ date, tokens }) => {
+      const value = toNumber(tokens) ?? 0;
+      return value > 0 ? [{ date, tokens: value }] : [];
+    }),
+    deliveredTasks: summary?.deliveredTasks ?? 0,
+    totalTokens: toNumber(summary?.totalTokens) ?? 0,
+  };
+};
