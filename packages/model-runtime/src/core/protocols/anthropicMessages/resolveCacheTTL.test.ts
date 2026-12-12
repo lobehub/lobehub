@@ -46,6 +46,22 @@ describe('resolveCacheTTL', () => {
     expect(ttl).toBe('1h');
   });
 
+  it('reports the native default when the only cache breakpoint is on a tool', () => {
+    const toolOnly = {
+      messages: [],
+      tools: [
+        {
+          cache_control: { type: 'ephemeral' as const },
+          input_schema: { type: 'object' as const },
+          name: 'lookup',
+        },
+      ],
+    };
+
+    expect(resolveCacheTTL(request(), toolOnly, { anthropicCache: true })).toBe('5m');
+    expect(resolveCacheTTL(request(), toolOnly)).toBeUndefined();
+  });
+
   it('reports nothing for a request that asked for no caching', () => {
     const ttl = resolveCacheTTL(request({ enabledContextCaching: false }), {
       messages: [{ content: [{ text: 'hi', type: 'text' }], role: 'user' }],

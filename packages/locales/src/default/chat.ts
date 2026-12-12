@@ -671,6 +671,9 @@ export default {
   'editedFiles.viewChanges': 'View changes',
   'emptyAgent': 'No agents yet. Start with your first agent—build your system over time.',
   'emptyAgentAction': 'Create agent',
+  'extendParams.contextCachingTTL.desc':
+    'How long the provider keeps the cached prompt prefix. A 1-hour write costs more (2x base input vs 1.25x). For custom cards without a matching 1-hour rate, the displayed cost may be too low.',
+  'extendParams.contextCachingTTL.title': 'Cache Duration',
   'extendParams.disableContextCaching.desc':
     'Reduce by up to 90% of the cost of generating a single conversation and bring a max of 4x speed. <1>Learn more</1>',
   'extendParams.disableContextCaching.title': 'Enable context caching',
