@@ -491,6 +491,38 @@ describe('StreamingHandler', () => {
       ]);
     });
 
+    it('keeps the raw arguments of a cut-off call instead of the partial-json repair', async () => {
+      const callbacks = createMockCallbacks();
+      // The real transform repairs unparsable arguments with partial-json.
+      callbacks.transformToolCalls = vi.fn((calls) =>
+        calls.map((c: any) => ({
+          apiName: c.function.name,
+          arguments: '{"id":"doc","content":"repaired"}',
+          id: c.id,
+          identifier: 'tool',
+          type: 'builtin',
+        })),
+      );
+      const handler = new StreamingHandler(mockContext, callbacks);
+      const cutOff = '{"id":"doc","content":"long text that was cut off mid-wa';
+
+      const result = await handler.handleFinish({
+        type: 'stop',
+        toolCalls: [
+          { id: 'call-1', type: 'function', function: { name: 'write', arguments: cutOff } },
+          {
+            id: 'call-2',
+            type: 'function',
+            function: { name: 'write', arguments: '{"id":"doc","content":"x"}' },
+          },
+        ],
+      });
+
+      expect(result.tools?.[0].arguments).toBe(cutOff);
+      // Complete calls keep whatever the transform produced.
+      expect(result.tools?.[1].arguments).toBe('{"id":"doc","content":"repaired"}');
+    });
+
     it('should update traceId from finish data', async () => {
       const callbacks = createMockCallbacks();
       const handler = new StreamingHandler(mockContext, callbacks);

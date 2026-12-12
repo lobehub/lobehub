@@ -20,6 +20,15 @@ import {
   type StreamingResult,
 } from './types/streaming';
 
+const isValidJSON = (text: string) => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const log = debug('lobe-store:streaming-handler');
 
 /**
@@ -484,7 +493,19 @@ export class StreamingHandler {
       },
     }));
 
-    const resolved = this.callbacks.transformToolCalls(processedToolCalls);
+    // `transformToolCalls` falls back to partial-json so the live preview can
+    // render arguments that are still streaming. For the final calls that repair
+    // would turn a payload cut off by the output limit into valid JSON, and the
+    // tool would save the cut-off content and report success. Keep the raw string
+    // when it is not valid JSON, so the dispatcher rejects the call (as the
+    // server runtime does) and the model learns the write did not happen.
+    const rawArgumentsById = new Map(
+      processedToolCalls.map((item) => [item.id, item.function.arguments]),
+    );
+    const resolved = this.callbacks.transformToolCalls(processedToolCalls).map((tool) => {
+      const raw = rawArgumentsById.get(tool.id);
+      return raw !== undefined && !isValidJSON(raw) ? { ...tool, arguments: raw } : tool;
+    });
 
     // Silent-drop guard: the model emitted tool_calls but every name failed to
     // resolve (e.g. missing `____` prefix the resolver couldn't recover from).

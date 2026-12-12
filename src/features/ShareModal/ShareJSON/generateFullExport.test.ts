@@ -147,4 +147,46 @@ describe('generateFullExport', () => {
 
     expect(result.messages.some((m) => m.content === LOADING_FLAT)).toBeFalsy();
   });
+  // https://github.com/lobehub/lobehub/issues/23327
+  it('keeps a user message whose text is exactly LOADING_FLAT, so the reply parentId resolves', () => {
+    const result = generateFullExport({
+      messages: [
+        { id: 'u', content: '...', role: 'user', createdAt: 1, updatedAt: 1 },
+        { id: 'a', content: 'OK', parentId: 'u', role: 'assistant', createdAt: 2, updatedAt: 2 },
+      ] as UIChatMessage[],
+      withSystemRole: false,
+      includeTool: false,
+      systemRole: '',
+    });
+
+    expect(result.messages.map((m) => [m.id, m.content, m.parentId])).toEqual([
+      ['u', '...', undefined],
+      ['a', 'OK', 'u'],
+    ]);
+  });
+
+  it('re-points children of a dropped placeholder to its parent', () => {
+    const result = generateFullExport({
+      messages: [
+        { id: 'u', content: 'hi', role: 'user', createdAt: 1, updatedAt: 1 },
+        {
+          id: 'p',
+          content: LOADING_FLAT,
+          parentId: 'u',
+          role: 'assistant',
+          createdAt: 2,
+          updatedAt: 2,
+        },
+        { id: 'u2', content: 'again', parentId: 'p', role: 'user', createdAt: 3, updatedAt: 3 },
+      ] as UIChatMessage[],
+      withSystemRole: false,
+      includeTool: false,
+      systemRole: '',
+    });
+
+    const ids = new Set(result.messages.map((m) => m.id));
+    expect([...ids]).toEqual(['u', 'u2']);
+    expect(result.messages.every((m) => !m.parentId || ids.has(m.parentId))).toBe(true);
+    expect(result.messages[1].parentId).toBe('u');
+  });
 });

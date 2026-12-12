@@ -132,4 +132,21 @@ describe('generateMessages', () => {
     expect(result).toHaveLength(2);
     expect(result[0].role).not.toBe('system');
   });
+  // https://github.com/lobehub/lobehub/issues/23327
+  it('keeps a user message whose text is exactly LOADING_FLAT', () => {
+    const result = generateMessages({
+      messages: [
+        { id: 'u', content: '...', role: 'user' },
+        { id: 'a', content: 'OK', parentId: 'u', role: 'assistant' },
+      ] as UIChatMessage[],
+      withSystemRole: false,
+      includeTool: false,
+      systemRole: '',
+    });
+
+    expect(result).toEqual([
+      { content: '...', role: 'user' },
+      { content: 'OK', role: 'assistant' },
+    ]);
+  });
 });
