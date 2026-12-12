@@ -24,7 +24,7 @@ export interface AvailableAgentItem {
   backgroundColor: string | null;
   description: string | null;
   id: string;
-  /** Product-owned inbox (Lobe AI). A builtin can never join a chat group. */
+  /** Product-owned inbox (Lobe AI); unlike other builtins, it may join a chat group. */
   isInbox?: boolean;
   /** Personal name; resolve the label with `agentDisplayName(item, fallback)`. */
   name: string | null;
