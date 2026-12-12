@@ -40,4 +40,24 @@ describe('mapOpenAICompatibleError', () => {
       provider: 'groq',
     });
   });
+
+  it.each([
+    'Insufficient user quota, remaining quota: ＄-1.234567 (request id: 20260101000000000000000000000000)',
+    'Not enough quota to pre-consume for this request: ＄0.500000 remaining, ＄0.750000 required',
+  ])('classifies a relay 403 quota error as insufficient quota: %s', (message) => {
+    const error = OpenAI.APIError.generate(
+      403,
+      { error: { code: 'insufficient_user_quota', message, type: 'new_api_error' } },
+      undefined,
+      new Headers(),
+    );
+
+    expect(
+      mapOpenAICompatibleError(runtime, { baseURL: 'https://api.example.com/v1' } as any, error),
+    ).toMatchObject({
+      error: { code: 'insufficient_user_quota', message },
+      errorType: AgentRuntimeErrorType.InsufficientQuota,
+      provider: 'groq',
+    });
+  });
 });
