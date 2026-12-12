@@ -34,6 +34,9 @@ describe('resolveNavPanelKey', () => {
     ['/lobe-team/project/project-1/library/kb-1', 'lobe-team', 'project'],
     ['/lobe-team/image', 'lobe-team', 'image'],
     ['/lobe-team/video', 'lobe-team', 'video'],
+    // An agent-owned skill's page lists every skill beside it, not the home sidebar.
+    ['/skills/skill-1', null, 'skills'],
+    ['/lobe-team/skills/skill-1', 'lobe-team', 'skills'],
   ])('maps %s to %s', (pathname, activeWorkspaceSlug, expected) => {
     expect(resolveNavPanelKey(pathname, activeWorkspaceSlug)).toBe(expected);
   });

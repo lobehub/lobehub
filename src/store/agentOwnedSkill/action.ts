@@ -1,6 +1,7 @@
 import type { SkillVisibility } from '@lobechat/types';
 
 import { type ReplicaSyncResult } from '@/libs/replica';
+import { mutate } from '@/libs/swr';
 import { agentSkillService } from '@/services/skill';
 import { getToolStoreState } from '@/store/tool';
 import type { StoreSetter } from '@/store/types';
@@ -8,7 +9,11 @@ import { setNamespace } from '@/utils/storeDebug';
 
 import { type AgentOwnedSkillState, initialState } from './initialState';
 import { AgentOwnedSkillPrivateAction } from './privateAction';
-import { agentOwnedSkillKey, type AgentOwnedSkillParams } from './projection';
+import {
+  agentOwnedSkillKey,
+  type AgentOwnedSkillParams,
+  ALL_AGENT_OWNED_SKILLS_SWR_KEY,
+} from './projection';
 import { useAgentOwnedSkillStore } from './store';
 
 const n = setNamespace('agentOwnedSkill');
@@ -76,6 +81,7 @@ export class AgentOwnedSkillActionImpl {
       await Promise.all([
         this.#private.list.fetch(agentId, { fresh: true }),
         getToolStoreState().refreshAgentSkills(),
+        mutate(ALL_AGENT_OWNED_SKILLS_SWR_KEY),
       ]);
     } finally {
       this.#set(

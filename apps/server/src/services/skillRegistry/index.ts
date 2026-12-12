@@ -9,6 +9,7 @@ import pMap from 'p-map';
 
 import {
   AgentSkillRegistryModel,
+  type OwnedSkillWithAgent,
   type RegistrySkill,
   type SkillPackage,
   type SkillVersionSummary,
@@ -212,6 +213,9 @@ export class SkillRegistryService {
     await this.resolveAgent(agentId);
     return this.model.listOwned(agentId);
   };
+
+  /** Every agent-owned skill the caller can see, across the agents they can read. */
+  listAllAgentSkills = async (): Promise<OwnedSkillWithAgent[]> => this.model.listAllOwned();
 
   getAgentSkill = async (
     agentId: string,
