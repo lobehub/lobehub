@@ -146,6 +146,30 @@ describe('resolveModelParams', () => {
       expect(facts.resolvedExtendParams).toMatchObject({ reasoning_effort: 'high' });
     });
 
+    it('resolves the configured response limit only when it is enabled', async () => {
+      const enabled = await resolveModelParams(
+        request({
+          agent: {
+            chatConfig: { enableMaxTokens: true },
+            params: { max_tokens: 64_000 },
+          },
+        }),
+        providers(),
+      );
+      expect(enabled.resolvedExtendParams?.max_tokens).toBe(64_000);
+
+      const disabled = await resolveModelParams(
+        request({
+          agent: {
+            chatConfig: { enableMaxTokens: false },
+            params: { max_tokens: 64_000 },
+          },
+        }),
+        providers(),
+      );
+      expect(disabled.resolvedExtendParams?.max_tokens).toBeUndefined();
+    });
+
     // The shown default must be the level that is sent.
     it('sends the card default effort when nothing was picked', async () => {
       const facts = await resolveModelParams(request(), providers());
