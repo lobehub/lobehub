@@ -392,6 +392,24 @@ describe('topicSelectors', () => {
       expect(topicSelectors.displayTopics(state)).toEqual(topicItems);
       expect(topicSelectors.currentTopicLength(state)).toBe(topicItems.length);
     });
+
+    it('should keep webhook-triggered topics in the sidebar list', () => {
+      const withWebhook = [...topicItems, { id: 'webhook1', name: 'Webhook', trigger: 'webhook' }];
+      const state = merge(initialStore, {
+        activeAgentId: 'test',
+        topicDataMap: {
+          [topicMapKey({ agentId: 'test' })]: {
+            currentPage: 0,
+            hasMore: false,
+            items: withWebhook,
+            pageSize: 20,
+            total: withWebhook.length,
+          },
+        },
+      });
+
+      expect(topicSelectors.displayTopics(state)?.map((topic) => topic.id)).toContain('webhook1');
+    });
   });
 
   describe('searchTopics', () => {

@@ -235,7 +235,7 @@ const CollaboratorTopicPanel = ({ onCollapse }: { onCollapse: () => void }) => {
           disabled={!draft.trim() || running}
           loading={sending}
           style={{ alignSelf: 'flex-end' }}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void send()}
         >
           {t('acceptance.collaboration.send')}

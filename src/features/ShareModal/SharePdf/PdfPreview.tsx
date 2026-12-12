@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Expand } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { Document, Page } from '@/libs/pdfjs';
 import { densityVars } from '@/styles/densityVars';
@@ -154,9 +155,9 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
             <Button
               className={styles.fullscreenButton}
               disabled={pageNumber <= 1}
-              icon={<ChevronLeft size={16} />}
+              icon={<ChevronLeft size={ICON_SIZE.md} />}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={goToPrev}
             />
             <Flexbox horizontal align="center" gap={8}>
@@ -178,9 +179,9 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
             <Button
               className={styles.fullscreenButton}
               disabled={pageNumber >= numPages}
-              icon={<ChevronRight size={16} />}
+              icon={<ChevronRight size={ICON_SIZE.md} />}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={goToNext}
             />
           </Flexbox>
@@ -260,9 +261,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
     <div className={localStyles.containerWrapper}>
       <Button
         className={localStyles.expandButton}
-        icon={<Expand size={16} />}
+        icon={<Expand size={ICON_SIZE.md} />}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleFullscreen}
       />
 
@@ -297,9 +298,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
           <Flexbox horizontal align="center" gap={8} justify="center">
             <Button
               disabled={pageNumber <= 1}
-              icon={<ChevronLeft size={16} />}
+              icon={<ChevronLeft size={ICON_SIZE.md} />}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={goToPrevPage}
             />
             <Flexbox horizontal align="center" gap={4}>
@@ -320,9 +321,9 @@ const PdfPreview = memo<PdfPreviewProps>(({ pdfData }) => {
             </Flexbox>
             <Button
               disabled={pageNumber >= numPages}
-              icon={<ChevronRight size={16} />}
+              icon={<ChevronRight size={ICON_SIZE.md} />}
               size="small"
-              type="text"
+              variant="ghost"
               onClick={goToNextPage}
             />
           </Flexbox>

@@ -7,6 +7,7 @@ import { FilePlus2Icon, LibraryBigIcon, type LucideIcon, UploadIcon } from 'luci
 import { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useCreateNewModal } from '@/features/LibraryModal';
 import { useTopLevelFileUpload } from '@/features/ResourceManager/hooks/useTopLevelFileUpload';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -79,7 +80,7 @@ const Action = memo<ActionProps>(({ desc, disabled, icon, loading, onClick, titl
     onClick={onClick}
   >
     <span {...stylex.props(styles.icon)}>
-      <Icon icon={icon} size={18} spin={loading && icon === UploadIcon} />
+      <Icon icon={icon} size={ICON_SIZE.lg} spin={loading && icon === UploadIcon} />
     </span>
     <span>
       <div {...stylex.props(styles.title)}>{title}</div>

@@ -1,5 +1,6 @@
 'use client';
 
+import type { FollowUpBehavior } from '@lobechat/types';
 import { ActionIcon, Flexbox, Icon, Image, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -8,6 +9,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useSingleton } from '@/hooks/useSingleton';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
@@ -107,6 +109,7 @@ const styles = stylex.create({
     paddingBlock: '6px',
     paddingInlineStart: densityTokens['--lobe-density-content-gap'],
     paddingInlineEnd: '8px',
+    fontSize: '13px',
   },
   itemDivider: {
     borderBlockStartWidth: '1px',
@@ -162,7 +165,7 @@ const QueuedFilePreview = memo<QueuedFilePreviewProps>(({ file }) => {
       gap={4}
       title={file.name}
     >
-      <FileIcon fileName={file.name} fileType={file.mimeType} size={14} />
+      <FileIcon fileName={file.name} fileType={file.mimeType} size={ICON_SIZE.xs} />
       <span {...stylex.props(styles.fileChipName)}>{file.name}</span>
     </Flexbox>
   );
@@ -310,17 +313,24 @@ const QueueTray = memo(() => {
   // CLI run only drains once the whole run ends, not after the current step.
   // One a run already took is no longer part of that merge: it says where it
   // is instead and offers nothing to do with it.
-  const waitingCount = queuedMessages.filter(
+  // A message can be sent with the other behavior than the setting
+  // (Cmd/Ctrl+Enter). The queue keeps its order: rows up to the first one sent
+  // to queue steer; from it on, every row waits for the run end.
+  const waiting = queuedMessages.filter(
     (msg) => !isServerDeliveringQueuedMessage(msg) && !msg.localSteer,
-  ).length;
-  const hintText = t(
-    getQueuedHintKey({
-      count: waitingCount,
-      mode: followUpMode,
-      restartsRun: followUpMode === 'steer' && restartUnsteerableRun && steerUnsupported,
-      waitsForRunEnd,
-    }),
   );
+  const firstQueued = waiting.findIndex((msg) => (msg.followUpMode ?? followUpMode) === 'queue');
+  const steering = new Set(firstQueued === -1 ? waiting : waiting.slice(0, firstQueued));
+  const modeOf = (msg: QueuedMessage): FollowUpBehavior => (steering.has(msg) ? 'steer' : 'queue');
+  const hintTextOf = (mode: FollowUpBehavior) =>
+    t(
+      getQueuedHintKey({
+        count: mode === 'steer' ? steering.size : waiting.length - steering.size,
+        mode,
+        restartsRun: mode === 'steer' && restartUnsteerableRun && steerUnsupported,
+        waitsForRunEnd,
+      }),
+    );
 
   return (
     <Flexbox {...stylex.props(styles.container)} gap={0}>
@@ -336,9 +346,9 @@ const QueueTray = memo(() => {
           : msg.localSteer === 'unknown'
             ? t('inputQueue.steerDeliveryUnknownHint')
             : // An attachment or selection cannot join a running turn; it starts the next one.
-              followUpMode === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
+              modeOf(msg) === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
               ? t('inputQueue.queuedHint')
-              : hintText;
+              : hintTextOf(modeOf(msg));
         return (
           <Flexbox
             horizontal
@@ -347,7 +357,7 @@ const QueueTray = memo(() => {
             gap={8}
             key={msg.id}
           >
-            <Icon {...stylex.props(styles.icon)} icon={ListEnd} size={14} />
+            <Icon {...stylex.props(styles.icon)} icon={ListEnd} />
             <Flexbox
               horizontal
               align={'center'}
@@ -378,7 +388,7 @@ const QueueTray = memo(() => {
                   focusable control carrying the wording as its name. */}
               <Tooltip title={rowHint}>
                 <button aria-label={rowHint} {...stylex.props(styles.hintGlyph)} type={'button'}>
-                  <Icon icon={Info} size={13} />
+                  <Icon icon={Info} size={ICON_SIZE.xs} />
                 </button>
               </Tooltip>
               <span {...stylex.props(styles.hintText)}>{rowHint}</span>

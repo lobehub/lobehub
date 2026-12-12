@@ -261,6 +261,17 @@ export async function prepareStepInput(
           systemInfo: deviceContext.deviceSystemInfo,
         },
       };
+      // Follow the activated device's pool too: a workspace run may activate
+      // the caller's personal device, and `resolveRunWorkspaceId` must then
+      // address the personal pool. An activation that names no scope (older
+      // tool rows) falls back to the run's own scope, never a stale one.
+      currentState.principal = {
+        ...currentState.principal,
+        actor: {
+          ...currentState.principal?.actor,
+          deviceScope: deviceContext.activeDeviceScope,
+        },
+      };
       log(
         '[%s][%d] Pre-step: device context computed from messages (deviceId: %s)',
         operationId,

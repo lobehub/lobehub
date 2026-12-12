@@ -7,6 +7,9 @@ const state = vi.hoisted(() => ({
   allowed: true,
   bind: vi.fn(),
   requestTopicMove: vi.fn(),
+  requestTopicPersonalDeviceMove: vi.fn(),
+  selectable: [] as Record<string, unknown>[],
+  statCalls: [] as Record<string, unknown>[],
   configuration: {} as Record<string, unknown>,
   directories: [] as Record<string, unknown>[],
   online: [] as { deviceId: string; online: boolean }[],
@@ -40,6 +43,7 @@ vi.mock('@/database/repositories/projectDirectory', () => ({
   ProjectDirectoryRepository: class {
     bind = state.bind;
     requestTopicMove = state.requestTopicMove;
+    requestTopicPersonalDeviceMove = state.requestTopicPersonalDeviceMove;
     executionOrder = async () => ({ sandbox: state.sandboxOrder });
   },
 }));
@@ -52,11 +56,14 @@ vi.mock('@/database/repositories/projectEnvironment', () => ({
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: {
     queryDeviceList: async () => state.online,
-    statPath: async () => state.stat,
+    statPath: async (args: Record<string, unknown>) => {
+      state.statCalls.push(args);
+      return state.stat;
+    },
   },
 }));
 vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
-  getScopedOnlineDevices: async () => [],
+  getRunSelectableDevices: async () => state.selectable,
 }));
 
 const directory = (id: string, sortOrder: number, deviceId = 'dev-1') => ({
@@ -80,6 +87,9 @@ beforeEach(() => {
   state.allowed = true;
   state.bind.mockReset();
   state.requestTopicMove.mockReset();
+  state.requestTopicPersonalDeviceMove.mockReset();
+  state.selectable = [];
+  state.statCalls = [];
   state.update.mockReset();
   state.configuration = {};
   state.directories = [];
@@ -230,5 +240,116 @@ describe('updateEnvironment keeps what it does not edit', () => {
       notes: 'new',
       requirements: { memoryGb: 8 },
     });
+  });
+});
+
+describe('switchToPersonalDevice', () => {
+  const personalDevice = {
+    deviceId: 'mbp',
+    friendlyName: 'My MBP',
+    hostname: 'mbp.local',
+    online: true,
+    ownedByCaller: true,
+    platform: 'darwin',
+    scope: 'personal',
+  };
+  const workspaceDevice = {
+    deviceId: 'mini',
+    friendlyName: "TJ's Mini",
+    hostname: 'mini.local',
+    online: true,
+    ownedByCaller: false,
+    ownerName: 'TJ',
+    platform: 'darwin',
+    scope: 'workspace',
+  };
+  const createInWorkspace = (topicId?: string) =>
+    createProjectToolService({} as LobeChatDatabase, {
+      projectId: 'project-1',
+      topicId,
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+
+  beforeEach(() => {
+    state.selectable = [workspaceDevice, personalDevice];
+  });
+
+  it("lists the caller's personal device as personal, never as a runner candidate of its own", async () => {
+    const { devices } = await createInWorkspace('topic-1').listRunners();
+
+    expect(devices.find((device) => device.deviceId === 'mbp')?.personal).toBe(true);
+    expect(devices.find((device) => device.deviceId === 'mini')?.personal).toBeUndefined();
+  });
+
+  it('records the move through the personal pool, leaving the runners alone', async () => {
+    state.stat = { exists: true, isDirectory: true };
+
+    const result = await createInWorkspace('topic-1').switchToPersonalDevice({
+      deviceId: 'mbp',
+      path: '/Users/me/work',
+    });
+
+    expect(state.statCalls[0]).toEqual({
+      deviceId: 'mbp',
+      path: '/Users/me/work',
+      userId: 'user-1',
+    });
+    expect(state.requestTopicPersonalDeviceMove).toHaveBeenCalledWith('topic-1', {
+      deviceId: 'mbp',
+      path: '/Users/me/work',
+    });
+    expect(state.bind).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ deviceName: 'My MBP', pending: true });
+  });
+
+  it("refuses a colleague's workspace device", async () => {
+    state.stat = { exists: true, isDirectory: true };
+
+    await expect(
+      createInWorkspace('topic-1').switchToPersonalDevice({ deviceId: 'mini', path: '/x' }),
+    ).rejects.toThrow(/not one of the user's own personal devices/);
+    expect(state.requestTopicPersonalDeviceMove).not.toHaveBeenCalled();
+  });
+
+  it('refuses a folder the device cannot see', async () => {
+    state.stat = { exists: false, isDirectory: false };
+
+    await expect(
+      createInWorkspace('topic-1').switchToPersonalDevice({ deviceId: 'mbp', path: '/nope' }),
+    ).rejects.toThrow(/does not exist/);
+    expect(state.requestTopicPersonalDeviceMove).not.toHaveBeenCalled();
+  });
+
+  it('refuses to add a personal device as a workspace project runner', async () => {
+    await expect(
+      createInWorkspace().addRunner({ deviceId: 'mbp', path: '/Users/me/work' }),
+    ).rejects.toThrow(/switchToPersonalDevice/);
+    expect(state.bind).not.toHaveBeenCalled();
+  });
+
+  it('shows a conversation on a personal device instead of the sandbox', async () => {
+    state.topic = {
+      metadata: { boundDeviceId: 'mbp', deviceBindingPinned: true, workingDirectory: '/w' },
+      projectId: 'project-1',
+      projectWorkingDirectoryId: null,
+    };
+
+    const { personalDevice, runners } = await createInWorkspace('topic-1').listRunners();
+
+    expect(runners.some((runner) => runner.current)).toBe(false);
+    expect(personalDevice).toMatchObject({ current: true, deviceId: 'mbp', path: '/w' });
+  });
+
+  it('shows a pending move to a personal device', async () => {
+    state.topic = {
+      metadata: { pendingPersonalDeviceMove: { deviceId: 'mbp', path: '/w', userId: 'user-1' } },
+      projectId: 'project-1',
+      projectWorkingDirectoryId: 'dir-a',
+    };
+
+    const { personalDevice } = await createInWorkspace('topic-1').listRunners();
+
+    expect(personalDevice).toMatchObject({ deviceName: 'My MBP', pending: true, path: '/w' });
   });
 });

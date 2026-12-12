@@ -187,7 +187,7 @@ function AssociateTopicContent({ topicId, agentId }: { topicId: string; agentId?
         <Button
           disabled={!projectId || !topic || ((!!source || includeDirectory) && !selectedDirectory)}
           loading={pending}
-          type="primary"
+          variant="primary"
           onClick={save}
         >
           {t('directories.bind')}

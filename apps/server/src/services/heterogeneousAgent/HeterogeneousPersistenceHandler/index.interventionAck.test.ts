@@ -223,7 +223,9 @@ describe('HeterogeneousPersistenceHandler — event branch coverage', () => {
       h.messageModel.updateMessagePlugin.mockClear();
       h.messageModel.updatePluginState.mockClear();
 
-      await expect(ingest(h, [missingProviderRequest(toolCallId)])).resolves.toBeUndefined();
+      await expect(ingest(h, [missingProviderRequest(toolCallId)])).resolves.toEqual({
+        resyncSnapshots: [],
+      });
 
       expect(h.messageModel.updateMessagePlugin).toHaveBeenCalledTimes(1);
       expect(h.messageModel.updatePluginState).toHaveBeenCalledTimes(1);

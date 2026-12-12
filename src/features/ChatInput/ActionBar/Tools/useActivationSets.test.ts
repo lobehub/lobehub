@@ -22,6 +22,23 @@ describe('resolveActivationSets', () => {
     expect(disabledIdSet.has('lobe-creds')).toBe(false);
   });
 
+  it('lists a user-defined MCP under Disabled until the agent turns it on', () => {
+    const resolveWithCustom = (rawPlugins: Parameters<typeof resolve>[0]) =>
+      resolveActivationSets({
+        connectedConnectorIds: ['gmail', 'my-mcp'],
+        connectorIds: ['gmail', 'my-mcp'],
+        optInConnectorIds: ['my-mcp'],
+        rawPlugins,
+      });
+
+    const untouched = resolveWithCustom([]);
+    expect([...untouched.disabledIdSet]).toEqual(['my-mcp']);
+    expect(untouched.optInIds.has('my-mcp')).toBe(true);
+
+    const turnedOn = resolveWithCustom([{ identifier: 'my-mcp', mode: 'auto' }]);
+    expect(turnedOn.disabledIdSet.has('my-mcp')).toBe(false);
+  });
+
   it('lists a connector that is on under Auto', () => {
     const { disabledIdSet } = resolve([{ identifier: 'gmail', mode: 'auto' }]);
 
@@ -33,6 +50,17 @@ describe('resolveActivationSets', () => {
 
     expect(disabledIdSet.has('gmail')).toBe(false);
     expect(disabledIdSet.has('lobe-image-generation')).toBe(false);
+  });
+
+  it('switches Feishu (a CLI connector) like a connected app: on in agent mode, off in chat', () => {
+    expect(resolve([]).disabledIdSet.has('feishu')).toBe(false);
+    expect(resolve([{ identifier: 'feishu', mode: 'disabled' }]).disabledIdSet.has('feishu')).toBe(
+      true,
+    );
+    expect(resolve([], false).disabledIdSet.has('feishu')).toBe(true);
+    expect(
+      resolve([{ identifier: 'feishu', mode: 'auto' }], false).disabledIdSet.has('feishu'),
+    ).toBe(false);
   });
 
   it('keeps an explicitly disabled connector under Disabled', () => {

@@ -100,7 +100,7 @@ export type ArtboardToolWriteOutcome =
       artboard: ArtboardToolSnapshot;
       changedIds: string[];
       ok: true;
-      task?: { createdTask: boolean; identifier: string };
+      task?: { identifier: string } | null;
     }
   | ArtboardToolFailure;
 

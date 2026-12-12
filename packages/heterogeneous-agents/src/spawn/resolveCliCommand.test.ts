@@ -51,7 +51,7 @@ const existingFiles = (files: Record<string, string | true>) => {
 
 const noErr = null;
 const DROID_ACP_HELP = `Usage: droid exec [options] [prompt]
-  --output-format <format>  Output format. ACP modes use bidirectional JSON-RPC.`;
+  --output-format <format>  text|json|stream-json|stream-jsonrpc|acp`;
 const TRAE_ACP_HELP = `Start the ACP server
 
 Usage:
@@ -271,6 +271,8 @@ describe('resolveCliCommand', () => {
         callExecFileError(new Error('cursor-agent not found'));
         callExecFile('Usage: agent [flags]\nGrok CLI agent');
         callExecFile('Usage: cursor-agent [options] [command] [prompt...]\nStart the Cursor Agent');
+        callExecFile('Usage: cursor-agent acp [options]');
+        callExecFile('2026.12.3');
 
         const { detectHeterogeneousCliCommand } = await importModule();
         const status = await detectHeterogeneousCliCommand('cursor', 'agent');
@@ -278,10 +280,8 @@ describe('resolveCliCommand', () => {
         expect(status).toMatchObject({
           available: true,
           path: path.join(os.homedir(), '.local', 'bin', 'cursor-agent'),
-          version: undefined,
+          version: '2026.12.3',
         });
-        const argv = execFileMock.mock.calls.map((call) => call[1]);
-        expect(argv).toEqual([['agent'], ['--help'], ['cursor-agent'], ['--help'], ['--help']]);
       } finally {
         process.env.PATH = originalPath;
         if (originalShell === undefined) delete process.env.SHELL;

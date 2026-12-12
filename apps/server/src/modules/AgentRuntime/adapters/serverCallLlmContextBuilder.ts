@@ -23,9 +23,11 @@ import {
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
 import {
+  type ContextReplayHistoryReset,
   type ContextReplaySnapshot,
   RequestTrigger,
   type ResolveToolActivationContext,
+  type RuntimeAdditionalContextFragment,
   type UIChatMessage,
 } from '@lobechat/types';
 
@@ -34,14 +36,21 @@ import {
   createServerContextFactProviders,
   resolveServerConnectorFeatures,
 } from '@/server/modules/Mecha/ContextEngineering/providers';
+import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
-import { loadContextReplays, revokedContextSources } from '@/server/services/contextReplay';
+import {
+  loadContextReplays,
+  logContextLoss,
+  revokedContextSources,
+} from '@/server/services/contextReplay';
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
+import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
+import { resolveLlmImageUrls } from './resolveLlmImageUrls';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -56,6 +65,8 @@ interface BuildServerCallLlmContextInput {
   model: string;
   provider: string;
   state: AgentState;
+  /** Receives the durations of the phases whose cost grows with the conversation. */
+  timer?: PhaseTimer;
   tooling: ServerCallLlmTooling;
 }
 
@@ -89,6 +100,8 @@ export interface ServerCallLlmContextBuildResult {
   stream?: boolean;
 }
 
+const channelReplyTriggers = new Set<string | undefined>(['channel', RequestTrigger.AgentShare]);
+
 /**
  * What this LLM call carries besides the conversation: the caller's run context
  * (its latest mid-run replacement, else what the run started with), then what
@@ -114,6 +127,11 @@ const resolveAdditionalContexts = async (
   return [...runContexts, ...stepContexts];
 };
 
+const withTail = (
+  contexts: Awaited<ReturnType<typeof resolveAdditionalContexts>>,
+  tail: RuntimeAdditionalContextFragment | undefined,
+) => (tail ? [...(contexts ?? []), tail] : contexts);
+
 export const buildServerCallLlmContext = async ({
   contextReplay,
   ctx,
@@ -121,6 +139,7 @@ export const buildServerCallLlmContext = async ({
   model,
   provider,
   state,
+  timer,
   tooling,
 }: BuildServerCallLlmContextInput): Promise<ServerCallLlmContextBuildResult> => {
   const agentConfig = state.world?.agent;
@@ -182,6 +201,9 @@ export const buildServerCallLlmContext = async ({
   // Which facts this turn needs is decided by the shared rules; the server
   // only answers the lookups they ask for.
   const liveSkills = resolvedSkills?.enabledSkills ?? [];
+  // The cloud-sandbox prompt blocks render from a snapshot; a change since
+  // (e.g. the topic's folder cleared mid-stream) is noted after the prefix.
+  const sandboxContext = createSandboxContextResolver({ agentId, ctx, state, turn: indexTurn });
   const [facts, skillIndexSnapshot] = await Promise.all([
     gatherContextFacts(
       {
@@ -209,11 +231,13 @@ export const buildServerCallLlmContext = async ({
         topicId,
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
-      createServerContextFactProviders({
-        ctx,
-        documentIndexTurn: indexTurn,
-        state,
-      }),
+      sandboxContext.wrap(
+        createServerContextFactProviders({
+          ctx,
+          documentIndexTurn: indexTurn,
+          state,
+        }),
+      ),
     ),
     enableAgentMode !== false
       ? resolveServerSkillIndex({
@@ -226,25 +250,35 @@ export const buildServerCallLlmContext = async ({
       : Promise.resolve(undefined),
   ]);
 
+  const sandboxOutcome = await sandboxContext.finish();
+
   const effectiveSkills = skillIndexSnapshot
     ? skillsFromSnapshot(liveSkills, skillIndexSnapshot)
     : liveSkills;
   const skillChanges = skillIndexSnapshot ? skillChangesByMessage(skillIndexSnapshot) : undefined;
 
   const documentAgentId = state.origin?.editingAgentId ?? agentId;
-  const snapshots = contextReplay
-    ? await loadContextReplays(
-        {
-          db: ctx.serverDB,
-          userId: ctx.userId!,
-          workspaceId: ctx.workspaceId,
-          agentId: documentAgentId,
-          shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
-          topicId,
-        },
-        [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
+  const time = <T>(name: string, fn: () => Promise<T>) => (timer ? timer.time(name, fn) : fn());
+
+  const {
+    invalidatedBy,
+    snapshots,
+    storeFailed: contextReplayStoreFailed,
+  } = contextReplay
+    ? await time('loadContextReplays', () =>
+        loadContextReplays(
+          {
+            db: ctx.serverDB,
+            userId: ctx.userId!,
+            workspaceId: ctx.workspaceId,
+            agentId: documentAgentId,
+            shareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+            topicId,
+          },
+          [...contextReplayMessageIds(messagesForContext), contextReplay.invocationId],
+        ),
       )
-    : {};
+    : { invalidatedBy: [], snapshots: {}, storeFailed: false };
   const executionBinding =
     contextReplay &&
     (snapshots[contextReplay.invocationId]?.executionBinding ??
@@ -285,6 +319,22 @@ export const buildServerCallLlmContext = async ({
             ids,
           ),
         committedSnapshot: snapshots[contextReplay.invocationId],
+        onHistoryReset: (reset: ContextReplayHistoryReset) =>
+          logContextLoss({
+            agentId,
+            event: 'history_reset',
+            invalidatedSnapshots: reset.invalidatedSnapshots,
+            keptMessages: reset.keptMessages,
+            operationId,
+            requested: reset.requested,
+            // A snapshot invalidated on load no longer lists its sources; `invalidatedBy` does.
+            sources: [...reset.revokedSourceIds, ...invalidatedBy],
+            stepIndex,
+            topicId,
+            totalMessages: reset.totalMessages,
+            userId: ctx.userId!,
+            workspaceId: ctx.workspaceId,
+          }),
         runtimeContext: {
           environment: executionTarget,
           deviceId: activeDeviceId,
@@ -294,7 +344,10 @@ export const buildServerCallLlmContext = async ({
       },
     }),
     enableMcpAppContext: await isMcpAppsEnabled(ctx.userId),
-    additionalContexts: await resolveAdditionalContexts(operationId, state, llmPayload),
+    additionalContexts: withTail(
+      await resolveAdditionalContexts(operationId, state, llmPayload),
+      sandboxOutcome.tail,
+    ),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
     agentDocumentChanges: facts.agentDocumentChanges,
     agentDocuments: facts.agentDocuments,
@@ -319,12 +372,16 @@ export const buildServerCallLlmContext = async ({
     userTimezone: state.world?.userTimezone,
     capabilities,
     botPlatformContext: state.world?.channel?.botPlatform,
+    // A Channel reply is published to members whose clients (Lobot included) draw only the cards
+    // the run drew with lobe-a2ui; an inline fence would reach them, and every preview, as raw JSON.
+    inlineVisuals: !channelReplyTriggers.has(state.origin?.trigger),
     ...(facts.step.workspaceContext && { workspaceContext: facts.step.workspaceContext }),
     discordContext: state.world?.channel?.discord,
     enableExpertise: selectEnableExpertise(state),
     enableHistoryCount: agentConfig.chatConfig?.enableHistoryCount ?? undefined,
     enableStaleToolResultTrim: agentConfig.chatConfig?.enableStaleToolResultTrim ?? undefined,
     evalContext: state.world?.eval,
+    runtimePrompt: state.world?.runtimePrompt,
     expertise: selectExpertise(state),
     forceFinish: state.forceFinish,
     ...(facts.step.groupAgentBuilderContext && {
@@ -333,8 +390,13 @@ export const buildServerCallLlmContext = async ({
     historyCount,
     initialContext: (state as any).initialContext?.initialContext,
     knowledge: {
+      // A mount the caller cannot see comes back with a null id. Its empty source id would be
+      // judged revoked by context replay and reset the history on every turn.
       fileContents: agentConfig.files
-        ?.filter((file: { enabled?: boolean | null }) => file.enabled === true)
+        ?.filter(
+          (file: { enabled?: boolean | null; id?: string | null }) =>
+            file.enabled === true && !!file.id,
+        )
         .map(
           (file: {
             content?: string | null;
@@ -349,7 +411,10 @@ export const buildServerCallLlmContext = async ({
           }),
         ),
       knowledgeBases: agentConfig.knowledgeBases
-        ?.filter((knowledgeBase: { enabled?: boolean | null }) => knowledgeBase.enabled === true)
+        ?.filter(
+          (knowledgeBase: { enabled?: boolean | null; id?: string | null }) =>
+            knowledgeBase.enabled === true && !!knowledgeBase.id,
+        )
         .map((knowledgeBase: { id?: string; name?: string }) => ({
           id: knowledgeBase.id ?? '',
           name: knowledgeBase.name ?? '',
@@ -382,15 +447,15 @@ export const buildServerCallLlmContext = async ({
       skillsConfig: { enabledSkills: effectiveSkills },
     }),
     ...(skillChanges && { skillChanges }),
+    ...(sandboxOutcome.changesByMessage && { sandboxChanges: sandboxOutcome.changesByMessage }),
     enableAgentMode,
     ...(facts.step.topicReferences && { topicReferences: facts.step.topicReferences }),
     ...(facts.step.documentReferences && {
       documentReferences: facts.step.documentReferences,
     }),
-    ...(facts.step.onboardingContext && { onboardingContext: facts.step.onboardingContext }),
   };
 
-  const { messages: processedMessages, metadata: ceMetadata } =
+  const { messages: engineMessages, metadata: ceMetadata } =
     await agentRuntimeTracer.startActiveSpan(
       CONTEXT_ENGINEERING_SPAN_NAME,
       {
@@ -423,7 +488,9 @@ export const buildServerCallLlmContext = async ({
       },
       async (ceSpan) => {
         try {
-          const result = await serverMessagesEngine(contextEngineInput);
+          const result = await time('messagesEngine', () =>
+            serverMessagesEngine(contextEngineInput),
+          );
           ceSpan.setAttribute('lobehub.context.message_count', result.messages.length);
           return result;
         } catch (error) {
@@ -439,6 +506,11 @@ export const buildServerCallLlmContext = async ({
       },
     );
 
+  const processedMessages = await resolveLlmImageUrls(engineMessages, {
+    serverDB: ctx.serverDB,
+    userId: ctx.userId,
+  });
+
   const {
     messages: _inputMsgs,
     toolsConfig: _toolsConfig,
@@ -447,7 +519,7 @@ export const buildServerCallLlmContext = async ({
   ctx.tracingContextEngine?.(
     { ...contextEngineInputLite, toolCount: _toolsConfig?.tools?.length ?? 0 },
     processedMessages,
-    ceMetadata,
+    contextReplayStoreFailed ? { ...ceMetadata, contextReplayStoreFailed: true } : ceMetadata,
   );
 
   return {

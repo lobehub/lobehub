@@ -87,6 +87,12 @@ export interface AgentHookEvent {
    * billed allowance, which is not necessarily the recipient's own.
    */
   errorBudget?: ChatErrorBudgetContext;
+  /**
+   * Error category from the model-runtime error taxonomy (`quota`, `network`, …).
+   * Together with `errorType` it tells apart refusals that share one type, such as
+   * a plan that does not include the model and other `Forbidden` admission gates.
+   */
+  errorCategory?: string;
   // Content
   errorDetail?: string;
   /**
@@ -237,6 +243,12 @@ export interface BeforeCompactHookEvent {
 
 export interface AfterCompactHookEvent {
   groupId: string;
+  /**
+   * Persisted rows kept verbatim after the summary. 0 means the newest step
+   * alone exceeded `keepRecentTokens` (or no tail was requested), so everything
+   * but the latest user message was summarized.
+   */
+  keptRecentMessages?: number;
   messagesAfter: number;
   messagesBefore: number;
   operationId: string;

@@ -4,14 +4,25 @@ import { mentionsTopic } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { assembleSkillPool } from '@lobechat/mecha';
 import { resourcesTreePrompt } from '@lobechat/prompts';
-import { FILESYSTEM_SKILL_SELECTION_PREFIX, getActivePluginIds } from '@lobechat/types';
+import {
+  type BuiltinSkill,
+  FILESYSTEM_SKILL_SELECTION_PREFIX,
+  getActivePluginIds,
+  getConnectorMode,
+} from '@lobechat/types';
 import debug from 'debug';
 
+import {
+  type BusinessConnectorSkillIds,
+  resolveBusinessConnectorSkillIds,
+} from '@/business/server/connectorSkills';
 import type { AgentModel } from '@/database/models/agent';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { TaskModel } from '@/database/models/task';
 import { isDeviceCapablePlan } from '@/helpers/executionTarget';
+import { resolvePlatformAgentSkillIds } from '@/server/services/agent/platformAgent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import { readTaskSkillIds, UserSkillService } from '@/server/services/userSkill';
 
 import { filterSkillsByShareGate } from '../shareGate';
@@ -37,6 +48,12 @@ export interface OperationSkillSetInput {
    * agent, so one that is neither here nor pinned / selected is not listed.
    */
   autoSkillIds: string[];
+  /**
+   * The run has the cloud sandbox tool (`lobe-cloud-sandbox` in its enabled
+   * tools) — where connector CLIs get the user's credentials. Passed to the
+   * business connector skill decision ({@link resolveConnectorSkillIds}).
+   */
+  cloudSandboxAvailable?: boolean;
   /** Tri-state disabled plugin identifiers — excluded from the skill pool. */
   disabledPluginIds: string[];
   executionPlan: ToolDiscoveryResult['executionPlan'];
@@ -81,6 +98,53 @@ export const collectSelectedSkillIds = (
 };
 
 /**
+ * The business connector skills ({@link loadBusinessConnectorSkills}); the
+ * business build supplies them, the open-source build has none. A failed load
+ * leaves the run without them, which is safe: a skill that is not in the pool
+ * cannot be listed or activated.
+ */
+export const loadConnectorSkills = async (): Promise<BuiltinSkill[]> => {
+  try {
+    return await loadBusinessConnectorSkills();
+  } catch (error) {
+    log('execAgent: failed to load business connector skills: %O', error);
+    return [];
+  }
+};
+
+/**
+ * Which of the loaded business connector skills this run is offered or
+ * withheld; the business build decides. A failed decision withholds every one
+ * of them: a skill whose connector state is unknown must not be offered.
+ */
+export const resolveConnectorSkillIds = async (
+  deps: Pick<OperationSkillSetDeps, 'db' | 'userId' | 'workspaceId'>,
+  skills: readonly BuiltinSkill[],
+  facts: {
+    agentId?: string;
+    /** The running platform agent's `skills`; empty for any other agent. */
+    agentSkillIds: string[];
+    cloudSandboxAvailable: boolean;
+    isConnectorEnabled: (identifier: string) => boolean;
+    isShareRun: boolean;
+    skillActivateMode?: 'auto' | 'manual';
+  },
+): Promise<BusinessConnectorSkillIds> => {
+  if (skills.length === 0) return { offered: [], withheld: [] };
+  try {
+    return await resolveBusinessConnectorSkillIds({
+      db: deps.db,
+      userId: deps.userId,
+      workspaceId: deps.workspaceId,
+      ...facts,
+    });
+  } catch (error) {
+    log('execAgent: failed to resolve business connector skills: %O', error);
+    return { offered: [], withheld: skills.map((skill) => skill.identifier) };
+  }
+};
+
+/**
  * Stage 18 of {@link AiAgentService.execAgent}: build the OperationSkillSet via SkillEngine.
  *
  * Combines builtin skills + user DB skills + agent-document skill bundles,
@@ -99,6 +163,7 @@ export const buildOperationSkillSet = async (
     agentConfig,
     agentPlugins,
     autoSkillIds,
+    cloudSandboxAvailable,
     disabledPluginIds,
     executionPlan,
     prompt,
@@ -110,16 +175,38 @@ export const buildOperationSkillSet = async (
   } = input;
 
   try {
+    // Started first: they are independent of every read below. The business
+    // skills are loaded once for this operation and the decision runs on them.
+    const businessSkillsPromise = loadConnectorSkills();
+    const connectorSkillsPromise = Promise.all([
+      businessSkillsPromise,
+      resolvePlatformAgentSkillIds(agentConfig.slug),
+    ]).then(([skills, agentSkillIds]) =>
+      resolveConnectorSkillIds(deps, skills, {
+        agentId: resolvedAgentId,
+        agentSkillIds,
+        cloudSandboxAvailable: cloudSandboxAvailable ?? false,
+        // The agent's connector switch, read the way the Tools page writes it.
+        isConnectorEnabled: (identifier) =>
+          getConnectorMode(agentConfig.plugins, identifier, agentConfig.chatConfig) === 'auto',
+        isShareRun: !!shareGate,
+        skillActivateMode: agentConfig.chatConfig?.skillActivateMode,
+      }),
+    );
     const injectedSkillIds = new Set(
       selectedSkillIds.filter((id) => !id.startsWith(FILESYSTEM_SKILL_SELECTION_PREFIX)),
     );
-    const builtinMetas = builtinSkills.map((s) => ({
+    // Business connector skills join the builtin source: same precedence, same
+    // device gate, listed only when offered, turned on or selected.
+    const builtinMetas = [...builtinSkills, ...(await businessSkillsPromise)].map((s) => ({
       content: injectedSkillIds.has(s.identifier) ? s.content : undefined,
       description: s.description,
       identifier: s.identifier,
       name: s.name,
     }));
-    const skillModel = new AgentSkillModel(deps.db, deps.userId, deps.workspaceId);
+    // With the run's agent, the registry also returns the skills this agent
+    // owns (`ownerAgentId`); without it, the library alone.
+    const skillModel = new AgentSkillModel(deps.db, deps.userId, deps.workspaceId, resolvedAgentId);
     const { data: dbSkills } = await skillModel.findAll();
 
     // Only a topic selection requests a body up front. A saved (legacy)
@@ -135,15 +222,28 @@ export const buildOperationSkillSet = async (
           hasResources && s.resources
             ? `${s.content ?? ''}\n\n${resourcesTreePrompt(s.name, s.resources)}`
             : (s.content ?? undefined);
-        return [s.identifier, content] as const;
+        return [s.id, content] as const;
       }),
     );
-    const dbMetas = dbSkills.map((s) => ({
-      content: pinnedDbContent.get(s.identifier),
+    const toDbMeta = (s: (typeof dbSkills)[number]) => ({
+      content: pinnedDbContent.get(s.id),
       description: s.description ?? '',
       identifier: s.identifier,
       name: s.name,
-    }));
+    });
+
+    // Skills the agent owns belong to it: always listed for its own runs, like
+    // agent-document skills, with no per-agent opt-in. Library skills stay
+    // opt-in per agent (the `db` group). On a name both define, the agent's own
+    // skill wins — `activateSkill` resolves the name the same way
+    // (`AgentSkillModel.findByName`) — so the library one is not listed.
+    const ownedSkills = dbSkills.filter((s) => !!s.ownerAgentId);
+    const ownedNames = new Set(ownedSkills.map((s) => s.name.toLowerCase()));
+    const ownedIdentifiers = new Set(ownedSkills.map((s) => s.identifier));
+    const dbMetas = dbSkills
+      .filter((s) => !s.ownerAgentId && !ownedNames.has(s.name.toLowerCase()))
+      .map(toDbMeta);
+    const ownedSkillMetas = ownedSkills.map(toDbMeta);
 
     // Agent-document skill bundles surfaced as runtime skills via the shared
     // `getAgentSkills` source of truth (prefix + index-child resolution lives
@@ -151,17 +251,20 @@ export const buildOperationSkillSet = async (
     // prefixed (`agent-skills:<filename>`) so it can't collide with builtin
     // / DB skill names, and we re-use it as `name` so the prompt's
     // `<skill name="...">` line and the model's `activateSkill(name)` call
-    // carry the same value.
+    // carry the same value. A registry skill the agent owns uses the same
+    // identifier prefix; where both exist the registry row is the skill.
     const agentSkills = await deps.agentDocumentsService.getAgentSkills(resolvedAgentId);
-    const agentSkillMetas = agentSkills.map((skill) => ({
-      // `getAgentSkills` already resolves the bundle body, so pinned
-      // agent-document skills inject directly without an extra fetch; only
-      // attach it for the pinned subset to keep the payload lean.
-      content: injectedSkillIds.has(skill.identifier) ? skill.content : undefined,
-      description: skill.description,
-      identifier: skill.identifier,
-      name: skill.name,
-    }));
+    const agentSkillMetas = agentSkills
+      .filter((skill) => !ownedIdentifiers.has(skill.identifier))
+      .map((skill) => ({
+        // `getAgentSkills` already resolves the bundle body, so pinned
+        // agent-document skills inject directly without an extra fetch; only
+        // attach it for the pinned subset to keep the payload lean.
+        content: injectedSkillIds.has(skill.identifier) ? skill.content : undefined,
+        description: skill.description,
+        identifier: skill.identifier,
+        name: skill.name,
+      }));
 
     // The user's own skill library: listed to every run, and injected up front
     // when the agent pins one or the run names it in its plugins — a goal
@@ -254,9 +357,14 @@ export const buildOperationSkillSet = async (
     // load time.
     const shareAllowedSkillIds = shareGate
       ? filterSkillsByShareGate(
-          [...projectMetas, ...dbMetas, ...agentSkillMetas, ...userSkillMetas, ...builtinMetas].map(
-            (skill) => skill.identifier,
-          ),
+          [
+            ...projectMetas,
+            ...dbMetas,
+            ...ownedSkillMetas,
+            ...agentSkillMetas,
+            ...userSkillMetas,
+            ...builtinMetas,
+          ].map((skill) => skill.identifier),
           shareGate,
         )
       : undefined;
@@ -271,6 +379,8 @@ export const buildOperationSkillSet = async (
     // allowed by this share's skill grants; nothing else widens.
     const shareEnabledSkillIds = shareAllowedSkillIds?.filter((id) => pinnedSkillIds.has(id)) ?? [];
 
+    const connectorSkills = await connectorSkillsPromise;
+
     // Device-only builtin skills are gated on the run's execution plan, not
     // the compile-time `isDesktop` constant (always false on the server). Use
     // the device-CAPABLE plan rather than `activeDeviceId`: a
@@ -281,7 +391,7 @@ export const buildOperationSkillSet = async (
     // command execution is gated at the device tool layer.
     return assembleSkillPool(
       {
-        agentSkills: [...agentSkillMetas, ...userSkillMetas],
+        agentSkills: [...ownedSkillMetas, ...agentSkillMetas, ...userSkillMetas],
         builtin: builtinMetas,
         db: dbMetas,
         project: projectMetas,
@@ -292,9 +402,12 @@ export const buildOperationSkillSet = async (
         // skill grant is the creator opting the visitor in by name, so a
         // granted skill stays reachable without also being turned on.
         autoSkillIds: [...autoSkillIds, ...(shareAllowedSkillIds ?? [])],
-        implicitBuiltinSkillIds: input.implicitBuiltinSkillIds,
+        implicitBuiltinSkillIds: [
+          ...(input.implicitBuiltinSkillIds ?? []),
+          ...connectorSkills.offered,
+        ],
         canExecuteOnDevice: executionPlan ? isDeviceCapablePlan(executionPlan) : false,
-        disabledIds: disabledPluginIds,
+        disabledIds: [...disabledPluginIds, ...connectorSkills.withheld],
         // Selected skills join the enabled set so the resolver auto-activates
         // them; a share allowlist or a disabled entry still drops them above.
         enabledPluginIds: [

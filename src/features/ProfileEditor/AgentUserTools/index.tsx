@@ -32,7 +32,7 @@ const AgentUserTools = memo<AgentToolProps>((props) => {
     extra: (
       <Button
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => navigate(getManageLibraryPath(toolProps.kind))}
       >
         {t('settingAgent.tools.manageLibrary')}

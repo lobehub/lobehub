@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL } from '@lobechat/business-const';
 import { getConnectorCatalog } from '@lobechat/const';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -227,23 +228,19 @@ describe('gatherContextFacts', () => {
   describe('share visitor gates', () => {
     const visitor = { agentId: 'agt_1', visitorUserId: 'visitor_1' };
 
-    it('hides documents, onboarding and workspace context from a visitor', async () => {
+    it('hides documents and workspace context from a visitor', async () => {
       const facts = await gatherContextFacts(
         request({
-          agent: { slug: 'web-onboarding' },
-          enabledToolIds: ['lobe-web-onboarding'],
           shareVisitor: visitor,
           workspaceId: 'ws_1',
         }),
         {
-          getOnboardingContext: async () => ({ phaseGuidance: 'go' }) as never,
           getWorkspaceContext: async () => ({ appUrl: 'https://x', slug: 'team' }),
           listAgentDocuments: async () => [{ id: 'd1' }] as never,
         },
       );
 
       expect(facts.agentDocuments).toBeUndefined();
-      expect(facts.step.onboardingContext).toBeUndefined();
       expect(facts.step.workspaceContext).toBeUndefined();
     });
 
@@ -323,23 +320,32 @@ describe('gatherContextFacts', () => {
     });
   });
 
-  it('skips topic references and onboarding already present in the messages', async () => {
+  it('looks up each referenced topic once for its summary and messages', async () => {
+    const findTopic = vi.fn(async (id: string) => ({ id, title: 'Earlier' }));
+    const listTopicMessages = vi.fn(async () => [{ content: 'recent note', role: 'user' }]);
+
+    const facts = await gatherContextFacts(
+      request({ messages: [message('<refer_topic name="Earlier" id="tpc_ref" />')] }),
+      { findTopic, listTopicMessages },
+    );
+
+    expect(facts.step.topicReferences?.[0]?.recentMessages).toEqual([
+      { content: 'recent note', role: 'user' },
+    ]);
+    // The current topic once for its title, the referenced one once for both reads.
+    expect(findTopic.mock.calls.map(([id]) => id)).toEqual(['tpc_1', 'tpc_ref']);
+  });
+
+  it('skips topic references already present in the messages', async () => {
     const findTopic = vi.fn();
-    const getOnboardingContext = vi.fn();
     await gatherContextFacts(
       request({
-        enabledToolIds: ['lobe-web-onboarding'],
-        messages: [
-          message(
-            '<topic_reference_context>…</topic_reference_context> <onboarding_context>…</onboarding_context>',
-          ),
-        ],
+        messages: [message('<topic_reference_context>…</topic_reference_context>')],
       }),
-      { findTopic, getOnboardingContext },
+      { findTopic },
     );
     // The current topic is still looked up for its title; no referenced topic is.
     expect(findTopic.mock.calls.map(([id]) => id)).toEqual(['tpc_1']);
-    expect(getOnboardingContext).not.toHaveBeenCalled();
   });
 
   it('reads the documents of the agent being edited while the builder is active', async () => {
@@ -426,6 +432,39 @@ describe('gatherContextFacts', () => {
       const types = new Set(ctx.availablePlugins?.map((p) => p.type));
       expect(types).toEqual(new Set(['builtin', 'composio', 'lobehub-skill', 'custom']));
       expect(ctx.availablePlugins?.map((p) => p.identifier)).not.toContain('lobe-agent-builder');
+    });
+
+    // Regression: providers came in database order and only five were kept, so a
+    // user with old rows for aihubmix/azure/bedrock/... never saw LobeHub, and the
+    // builder created agents on a provider the workspace had no key for.
+    it('puts LobeHub first, with the default model first, before the provider cap', async () => {
+      const others = ['aihubmix', 'azure', 'bedrock', 'deepseek', 'google', 'groq'].map((id) => ({
+        id,
+        models: [{ id: `${id}-model`, name: id }],
+        name: id,
+      }));
+      const lobehub = {
+        id: 'lobehub',
+        models: [
+          { id: 'deepseek-pro', name: 'Pro' },
+          { id: DEFAULT_MODEL, name: 'Default' },
+        ],
+        name: 'LobeHub',
+      };
+      const facts = await gatherContextFacts(
+        request({ enabledToolIds: ['lobe-agent-management'] }),
+        { listEnabledProviders: async () => [...others, lobehub] },
+      );
+
+      const providers = facts.step.agentManagementContext!.availableProviders!;
+      expect(providers.map((p) => p.id)).toEqual([
+        'lobehub',
+        'aihubmix',
+        'azure',
+        'bedrock',
+        'deepseek',
+      ]);
+      expect(providers[0].models.map((m) => m.id)).toEqual([DEFAULT_MODEL, 'deepseek-pro']);
     });
 
     it('carries mentioned agents even without the tool or auto mode', async () => {
@@ -550,11 +589,11 @@ describe('which tool counts as reaching the sandbox', () => {
   const persistence = { cwd: 'lobehub-dev', mode: 'persistent' as const };
 
   it('describes the persistent workspace for a run that only has the always-on skills tool', async () => {
-    // `lobe-skills` runCommand opens the same session in the same directory as
+    // `builtin-skills` runCommand opens the same session in the same directory as
     // the cloud-sandbox tool, and it ships with every run. Gating the placement
     // on the optional tool left a skills-driven run reading the ephemeral
     // wording while its commands ran in a persistent workspace.
-    const facts = await gatherContextFacts(request({ enabledToolIds: ['lobe-skills'] }), {
+    const facts = await gatherContextFacts(request({ enabledToolIds: ['builtin-skills'] }), {
       resolveSandboxPersistence: async () => persistence,
     });
 
@@ -588,10 +627,10 @@ describe('which tool counts as reaching the sandbox', () => {
     expect(resolveSandboxPersistence).not.toHaveBeenCalled();
   });
 
-  it('skips sandbox persistence lookup when lobe-skills is routed to a local device without cloud-sandbox', async () => {
+  it('skips sandbox persistence lookup when builtin-skills is routed to a local device without cloud-sandbox', async () => {
     const resolveSandboxPersistence = vi.fn(async () => persistence);
     await gatherContextFacts(
-      request({ activeDeviceId: 'dev_1', enabledToolIds: ['lobe-skills'] }),
+      request({ activeDeviceId: 'dev_1', enabledToolIds: ['builtin-skills'] }),
       { resolveSandboxPersistence },
     );
 

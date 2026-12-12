@@ -220,6 +220,20 @@ class DeviceService {
     return terminalClient(scope).device.writeTerminal.mutate(input);
   }
 
+  getShellCommandStatus(
+    input: Parameters<DeviceClient['getShellCommandStatus']['mutate']>[0],
+    scope?: DeviceScope,
+  ) {
+    return terminalClient(scope).device.getShellCommandStatus.mutate(input);
+  }
+
+  killShellCommand(
+    input: Parameters<DeviceClient['killShellCommand']['mutate']>[0],
+    scope?: DeviceScope,
+  ) {
+    return terminalClient(scope).device.killShellCommand.mutate(input);
+  }
+
   readTerminal(input: Parameters<DeviceClient['readTerminal']['mutate']>[0], scope?: DeviceScope) {
     return terminalClient(scope).device.readTerminal.mutate(input);
   }

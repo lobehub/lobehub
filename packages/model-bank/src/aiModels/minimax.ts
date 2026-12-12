@@ -23,6 +23,38 @@ const minimaxChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 1_000_000,
     description:
+      'MiniMax M4 is MiniMax’s flagship multimodal model for long-horizon coding and agentic work, with native image and video understanding and tunable thinking depth.',
+    displayName: 'MiniMax M4',
+    enabled: true,
+    family: 'minimax',
+    generation: 'minimax-m4',
+    id: 'MiniMax-M4',
+    isOfficial: true,
+    maxOutput: 262_144,
+    pricing: {
+      currency: 'USD',
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.05, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.8, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 3.1, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-03',
+    settings: {
+      disabledParams: ['temperature'],
+      reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      video: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
       'MiniMax M3.1 Flash is a fast, low-cost multimodal model with native image and video understanding and tunable thinking depth.',
     displayName: 'MiniMax M3.1 Flash',
     enabled: true,

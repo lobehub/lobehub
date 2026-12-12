@@ -16,6 +16,7 @@ import {
 } from 'react';
 
 import type { OpenCreateAgentIdentityModalOptions } from '@/features/AgentIdentityModal';
+import { resolveCreatedAgentPath } from '@/features/AgentIdentityModal/createDevice';
 import EditingPopover from '@/features/EditingPopover';
 import type {
   CreateAgentModalSubmitOptions,
@@ -172,8 +173,9 @@ interface CreateAgentIdentityRendererProps {
 }
 
 /**
- * New agents start from the identity form (avatar, name, role, description,
- * slug) and land on their profile page, where the rest is configured.
+ * New agents start from the identity form (avatar, name, role, device) and
+ * land on their chat, or on their profile page when they have no device to
+ * run on.
  */
 const CreateAgentIdentityRenderer = memo<CreateAgentIdentityRendererProps>(
   ({ groupId, onClose, visibility }) => {
@@ -183,7 +185,7 @@ const CreateAgentIdentityRenderer = memo<CreateAgentIdentityRendererProps>(
     openArgsRef.current = {
       groupId,
       onClosed: onClose,
-      onCreated: (agentId) => navigate(`/agent/${agentId}/profile`),
+      onCreated: (agentId, { device }) => navigate(resolveCreatedAgentPath(agentId, device)),
       visibility,
     };
 

@@ -19,6 +19,7 @@ import type {
 import { type MessageModel } from '@/database/models/message';
 import { redisService } from '@/server/services/redis';
 
+import { RUNTIME_HISTORY_WINDOW } from '../historyWindow';
 import {
   createConversationParentMissingError,
   isMidOperationReferenceMissingError,
@@ -156,20 +157,29 @@ export class ServerMessageTransport implements MessageTransport {
     };
   }
 
+  /**
+   * Every server step starts with `queryStepEntryMessages`, which overwrites
+   * `state.messages` from the DB (`AgentRuntimeService/messages.ts`).
+   */
+  readonly rehydratesAtStepEntry = true;
+
   async query(
     params?: QueryMessagesInput,
     options?: QueryMessagesOptions,
   ): Promise<UIChatMessage[]> {
     const messages = (
-      await this.messageModel.query(params, {
-        // Executors only ever read the operation's own, already-authorized topic.
-        // An agent-share visitor run executes under the CREATOR's identity, so
-        // without this opt-in `query()`'s creator-facing agent-share exclusion
-        // would blank the visitor's conversation mid-run (see `tool.ts`, which
-        // re-reads `state.messages` from the DB after every tool call).
-        allowShareVisitor: true,
-        postProcessUrl: options?.resolveAssetUrls ? this.options.postProcessUrl : undefined,
-      })
+      await this.messageModel.query(
+        { ...RUNTIME_HISTORY_WINDOW, ...params },
+        {
+          // Executors only ever read the operation's own, already-authorized topic.
+          // An agent-share visitor run executes under the CREATOR's identity, so
+          // without this opt-in `query()`'s creator-facing agent-share exclusion
+          // would blank the visitor's conversation mid-run (see `tool.ts`, which
+          // re-reads `state.messages` from the DB after every tool call).
+          allowShareVisitor: true,
+          postProcessUrl: options?.resolveAssetUrls ? this.options.postProcessUrl : undefined,
+        },
+      )
     ).map(omitToolWorkRegistration);
 
     if (!options?.flatten) return messages;

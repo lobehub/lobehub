@@ -56,6 +56,7 @@ describe('heteroOperationCapabilities', () => {
       'hetero:ingest',
       'hetero:finish',
       'hetero:intervention:read',
+      'tools:exec',
       'work:write',
     ]);
     expect(heteroOperationCapabilities(undefined)).not.toContain('goal:manage');
@@ -81,17 +82,37 @@ describe('heteroOperationCapabilities', () => {
   ])('lets %s register its own Works', (_, options) => {
     expect(heteroOperationCapabilities('make the deck', options)).toContain('work:write');
   });
+
+  it.each([
+    ['an ordinary run', {}],
+    ['a Task run', { taskId: 'task_1' }],
+    ['a Channel dispatch', { channel: true }],
+    ['a user turn', { userTurn: true }],
+  ])('lets %s run its agent’s LobeHub tools', (_, options) => {
+    expect(heteroOperationCapabilities('look up the issue', options)).toContain('tools:exec');
+  });
 });
 
 describe('heteroOperationCapabilities for a share visitor', () => {
   it.each([
     ['a /goal prompt', '/goal ship the report', { userTurn: true }],
     ['a task', 'do the step', { taskId: 'task_1', userTurn: true }],
-    ['a channel', 'read the discussion', { channel: true }],
     ['a chat turn', 'send tj a message', { userTurn: true }],
   ])('grants only the run callbacks and its own Works for %s', (_, prompt, options) => {
     expect(heteroOperationCapabilities(prompt, { ...options, shareVisitor: true })).toEqual([
       'hetero:ingest',
+      'hetero:finish',
+      'hetero:intervention:read',
+      'work:write',
+    ]);
+  });
+
+  it('lets a Channel run reach only the Agent’s owner, without reading or messaging Channels', () => {
+    expect(
+      heteroOperationCapabilities('tell your owner', { channel: true, shareVisitor: true }),
+    ).toEqual([
+      'hetero:ingest',
+      'channel:owner',
       'hetero:finish',
       'hetero:intervention:read',
       'work:write',

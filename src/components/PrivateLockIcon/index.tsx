@@ -6,6 +6,8 @@ import { LockIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 /**
  * Marks a private row in a workspace list that shows private and shared rows
  * together: the sidebar's Agents section, and the device, subscription
@@ -28,7 +30,7 @@ const PrivateLockIcon = memo(() => {
           verticalAlign: 'middle',
         }}
       >
-        <Icon icon={LockIcon} size={12} />
+        <Icon icon={LockIcon} size={ICON_SIZE.xs} />
       </span>
     </Tooltip>
   );

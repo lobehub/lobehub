@@ -240,15 +240,15 @@ describe('ArtboardService comment delivery', () => {
 describe('ArtboardService.unreadCommentNotices', () => {
   it('lists the artboards of a conversation that have unread threads', async () => {
     const { artboard } = await create();
-    expect(await asUser().unreadCommentNotices(projectId, topicId)).toEqual([]);
+    expect(await asUser().unreadCommentNotices(topicId)).toEqual([]);
 
     await asUser().addComment(artboard.id, { clientId: 'c1', content: '一' });
     await asUser().addComment(artboard.id, { clientId: 'c2', content: '二' });
 
-    expect(await asUser().unreadCommentNotices(projectId, topicId)).toEqual([
+    expect(await asUser().unreadCommentNotices(topicId)).toEqual([
       { id: artboard.id, threads: 2, title: '画板' },
     ]);
-    expect(await asUser().unreadCommentNotices(projectId, 'tpc_other')).toEqual([]);
+    expect(await asUser().unreadCommentNotices('tpc_other')).toEqual([]);
   });
 });
 

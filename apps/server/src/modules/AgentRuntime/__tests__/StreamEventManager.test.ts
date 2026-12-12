@@ -184,6 +184,25 @@ describe('StreamEventManager', () => {
     });
   });
 
+  describe('publish failure logging', () => {
+    it('logs the error message, not the ReplyError that carries the event payload', async () => {
+      const error = Object.assign(new Error('OOM command not allowed'), {
+        command: { args: ['secret-conversation-payload'], name: 'xadd' },
+      });
+      mockRedis.xadd.mockRejectedValueOnce(error);
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(
+        streamManager.publishAgentRuntimeInit('op-1', { createdAt: '', status: 'idle' } as any),
+      ).rejects.toThrow('OOM command not allowed');
+
+      const logged = JSON.stringify(spy.mock.calls);
+      expect(logged).toContain('OOM command not allowed');
+      expect(logged).not.toContain('secret-conversation-payload');
+      spy.mockRestore();
+    });
+  });
+
   describe('publishAgentRuntimeEnd', () => {
     it('should publish agent runtime end event with correct data', async () => {
       const operationId = 'test-operation-id';

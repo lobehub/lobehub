@@ -591,7 +591,7 @@ describe('activatorRuntime', () => {
     }, 20_000);
   });
 
-  describe('activateTools — full skill source parity with lobe-skills', () => {
+  describe('activateTools — full skill source parity with builtin-skills', () => {
     it('resolves agent-document, project filesystem, and user-library skills via fallback', async () => {
       mocks.getAgentSkills.mockResolvedValue([
         {

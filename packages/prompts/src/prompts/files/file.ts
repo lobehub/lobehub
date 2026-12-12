@@ -101,7 +101,9 @@ const filePrompt = (
     forcePreview: previewFileIds?.has(item.id),
     originalChars: item.originalCharCount,
   });
-  return addUrl
+  // Only network URLs can be fetched on the execution device. In particular,
+  // a data: URL would copy the original binary into every model turn.
+  return addUrl && /^https?:\/\//i.test(item.url)
     ? `<file id="${item.id}" name="${item.name}" type="${item.fileType}" size="${item.size}" url="${item.url}"${attributes}>${body}</file>`
     : `<file id="${item.id}" name="${item.name}" type="${item.fileType}" size="${item.size}"${attributes}>${body}</file>`;
 };

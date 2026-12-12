@@ -12,7 +12,7 @@ import { InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient, type TrpcClient } from '../../api/client';
-import { resolveServerUrl } from '../../settings';
+import { resolveWebUrl } from '../../settings/webUrl';
 import { outputJson, printTable, timeAgo, truncate } from '../../utils/format';
 import { log } from '../../utils/logger';
 import { resolveUrlBuilder, resourcePath, withUrl, withUrls } from '../resourceUrl';
@@ -230,7 +230,7 @@ export function registerAcceptanceCommands(parent: Command, options?: { deprecat
         warnIfFiledElsewhere(project, result);
         const acceptanceUrl = new URL(
           `/acceptance/${encodeURIComponent(result.id)}`,
-          resolveServerUrl(),
+          resolveWebUrl(),
         ).toString();
 
         if (options.json !== undefined) {

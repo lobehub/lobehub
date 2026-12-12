@@ -12,6 +12,7 @@ vi.mock('@/server/services/deviceGateway', () => ({
 }));
 
 vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
+  getRunSelectableDevices: mocks.getScopedOnlineDevices,
   getScopedOnlineDevices: mocks.getScopedOnlineDevices,
 }));
 
@@ -79,6 +80,24 @@ describe('remoteDeviceRuntime — managed cloud devices', () => {
 
     expect(result.success).toBe(true);
     expect(result.state).toMatchObject({ metadata: { activeDeviceId: 'managed-a' } });
+  });
+
+  it('wakes a workspace cloud device under the run workspace after a personal device was activated', async () => {
+    mocks.getScopedOnlineDevices.mockResolvedValue([{ ...managedAsleep, scope: 'workspace' }]);
+    mocks.startManagedDeviceForActivation.mockResolvedValue('starting');
+
+    const runtime = remoteDeviceRuntime.factory({
+      ...context,
+      activeDeviceScope: 'personal',
+      workspaceId: 'ws-1',
+    }) as any;
+    const result = await runtime.activateDevice({ deviceId: 'managed-a' });
+
+    expect(result.success).toBe(true);
+    expect(mocks.startManagedDeviceForActivation).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-1', workspaceId: 'ws-1' }),
+      'managed-a',
+    );
   });
 
   it('reports the device offline when it cannot be started', async () => {

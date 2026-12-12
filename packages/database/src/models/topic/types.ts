@@ -25,6 +25,22 @@ export interface SettleRunningOperationOptions {
    * triggered by an early or mirrored terminal event.
    */
   rejectInFlightOperation?: boolean;
+  /**
+   * Also settle a root topic left `waitingForHuman`. Only for the producer's
+   * own end of the run: a client settles a run parked for approval and must
+   * keep that status, while a run that ended has nothing left to answer.
+   */
+  settleWaitingForHuman?: boolean;
+}
+
+export interface TopicUpdateOptions {
+  /**
+   * The run this write belongs to. The write is dropped once that run has
+   * settled the topic (`metadata.lastSettledOperationId`), so a run-status
+   * write that lands after the settle cannot put a finished run back to
+   * `running` / `waitingForHuman`.
+   */
+  runOperationId?: string;
 }
 
 export interface TopicListItem extends TopicItem {
@@ -103,7 +119,7 @@ export interface CreateTopicParams {
    *
    * Topic reads always exclude senderId rows. When a share enables
    * `allowCreatorViewSessions`, the creator reads the visitor's Channel instead
-   * (`repositories/channel/shareVisitors.ts`), never these run topics.
+   * (the channel repository's share visitors, in Cloud), never these run topics.
    */
   senderId?: string | null;
   sessionId?: string | null;
@@ -195,9 +211,9 @@ export interface QueryTopicParams {
   /**
    * When true, the SELECT also returns the heavier card-detail columns used
    * by the per-agent Topics management page: `firstUserMessage` (subquery),
-   * `messageCount` (subquery), `description`, `trigger`, and the topic's
-   * `cost` / `tokenUsage` totals. Defaults to false so sidebar paths stay
-   * cheap.
+   * `messageCount` (subquery), `description`, and the topic's `cost` /
+   * `tokenUsage` totals. Defaults to false so sidebar paths stay cheap.
+   * `trigger` is always returned: the sidebar marks webhook topics with it.
    */
   withDetails?: boolean;
 }

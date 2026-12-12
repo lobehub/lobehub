@@ -139,7 +139,7 @@ const BasicInfoCard: FC<BasicInfoCardProps> = ({ canEdit, detail, onSubmit }) =>
                 disabled={logoUploading}
                 htmlType={'submit'}
                 loading={saving}
-                type={'primary'}
+                variant={'primary'}
               >
                 {t('oauthApp.detail.save')}
               </Button>

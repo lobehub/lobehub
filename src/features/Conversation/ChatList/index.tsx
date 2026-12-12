@@ -287,10 +287,17 @@ const ChatListContent = memo<ChatListProps>(
     const isSharePage = !!context.topicShareId || !!context.agentShareId;
     // TODO: Migrate Agent Signal receipts behind a dedicated user-visible receipt capability.
     const canShowAgentSignalReceipts = enableSelfLearning && !isSharePage;
+    // Server-side runs can outlive the local operation, so the topic status counts too.
+    const isTopicRunning = useChatStore((s) =>
+      context.topicId
+        ? topicSelectors.getTopicById(context.topicId)(s)?.status === 'running'
+        : false,
+    );
     const { receiptsByAnchor } = useAgentSignalReceipts({
       agentId: canShowAgentSignalReceipts ? activeAgentId : undefined,
       displayMessages,
       enabled: canShowAgentSignalReceipts,
+      holdLatestTurn: isStreaming || isTopicRunning,
       pollingSignal: latestMessageId,
       topicId: canShowAgentSignalReceipts ? context.topicId : undefined,
     });

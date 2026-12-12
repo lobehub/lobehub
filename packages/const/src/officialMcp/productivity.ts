@@ -104,16 +104,6 @@ export const PRODUCTIVITY_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
-    author: 'Feishu',
-    category: 'productivity',
-    description: 'Work with Feishu docs, messages and groups',
-    icon: favicon('feishu.cn'),
-    identifier: 'feishu',
-    label: 'Feishu',
-    url: 'https://mcp.feishu.cn/mcp',
-  },
-  {
-    auth: 'oauth',
     author: 'Fellow',
     category: 'productivity',
     description: 'Review meeting notes and action items in Fellow',

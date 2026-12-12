@@ -44,11 +44,13 @@ const mockScheduleOpportunisticInterventionExpirySweep = vi.hoisted(() => vi.fn(
 // Lets a test force the step-boundary flush to report a timeout; undefined
 // means use the real implementation.
 const flushOverride = vi.hoisted(() => ({ settled: undefined as boolean | undefined }));
+const mockHoldUntilSettled = vi.hoisted(() => vi.fn());
 
 vi.mock('@/server/utils/scheduleAfterResponse', async (importOriginal) => {
   const actual = await importOriginal<typeof ScheduleAfterResponseModule>();
   return {
     ...actual,
+    holdUntilSettled: mockHoldUntilSettled,
     flushScheduledWork: (options?: { timeoutMs?: number }) =>
       flushOverride.settled === undefined
         ? actual.flushScheduledWork(options)
@@ -327,6 +329,38 @@ describe('runStep handler', () => {
       upstashRetried: '3',
     });
     warnSpy.mockRestore();
+  });
+
+  describe('outliving the request', () => {
+    // A proxy cuts the response long before a step is done (CloudFront at
+    // 120s). The step keeps running, so it has to be held on its own: a
+    // draining server stops counting a cut connection as open.
+    it('holds the step until it settles, before the step finishes', async () => {
+      mockGetOperationMetadata.mockResolvedValue({ userId: 'user-1' });
+      let finishStep!: (value: unknown) => void;
+      mockExecuteStep.mockReturnValueOnce(new Promise((resolve) => (finishStep = resolve)));
+      const { ctx } = buildContext({ body: validBody });
+
+      const response = runStep(ctx);
+
+      expect(mockHoldUntilSettled).toHaveBeenCalledTimes(1);
+      expect(mockHoldUntilSettled.mock.calls[0][0]).toBe(response);
+
+      await vi.waitFor(() => expect(mockExecuteStep).toHaveBeenCalledTimes(1));
+      finishStep(initialDoneResult());
+      const res = await response;
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({ completed: true, operationId: 'op-1' });
+    });
+
+    it('holds early rejections too, without changing the response', async () => {
+      const { ctx } = buildContext({ jsonThrows: true });
+
+      const res = await runStep(ctx);
+
+      expect(mockHoldUntilSettled).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(400);
+    });
   });
 
   it('steps through AiAgentService scoped to the operation workspace', async () => {

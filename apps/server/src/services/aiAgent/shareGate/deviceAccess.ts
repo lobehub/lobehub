@@ -1,10 +1,10 @@
 import debug from 'debug';
 
+import { isChannelEnabled } from '@/business/server/channel/featureGate';
 import { getAddressBook } from '@/business/server/contact/addressBook';
 import { AgentShareModel } from '@/database/models/agentShare';
 import type { AgentShareConfig } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { isChannelEnabled } from '@/server/services/channel/featureGate';
 
 import { DEVICE_TOOL_IDENTIFIERS, REMOTE_DEVICE_TOOL_IDENTIFIERS } from '../deviceToolRegistry';
 

@@ -68,7 +68,7 @@ RunRoutes.post(
   routeDoc({
     data: CreateRunResultSchema,
     description:
-      'Stores the input as a user message and starts the agent in the background. Answers 202 with the run id; follow it through `GET /runs/{id}/events`. With `scheduledAt` the run is only scheduled: the response has status `scheduled` and no run id.',
+      "Stores the input as a user message and starts the agent in the background. Answers 202 with the run id; follow it through `GET /runs/{id}/events`. With `scheduledAt` the run is only scheduled: the response has status `scheduled` and no run id. `model` + `provider` run it on another model than the agent's own.",
     // 404: agent, group or topic not found; 409: the conversation is busy.
     errors: [404, 409],
     operationId: 'runs.create',
@@ -197,7 +197,7 @@ RunRoutes.post(
   routeDoc({
     data: SubmitRunToolResultsResultSchema,
     description:
-      'Results of your own function tools (`pendingToolCalls`) for a run in `waiting_for_tool_results`. Send one for every pending call; the run resumes under the same id.',
+      'Results of your own function tools (`pendingToolCalls`) for a run in `waiting_for_tool_results`. Send one for every pending call; the run resumes under the same id. A result can carry already-uploaded images (`fileIds`), which a vision model sees with its output.',
     // 409: the run is not waiting for these results; 503: `contexts` could not be stored.
     errors: [404, 409, 503],
     operationId: 'runs.submitToolResults',

@@ -106,7 +106,7 @@ const OAuthCredForm: FC<OAuthCredFormProps> = ({ credsApi, disabled, onCancel, o
       <Flexbox gap={16}>
         <Empty description={t('creds.oauth.noConnections')} />
         <CredFormFooter>
-          <Button type="fill" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel}>
             {t('creds.form.cancel')}
           </Button>
         </CredFormFooter>
@@ -145,14 +145,14 @@ const OAuthCredForm: FC<OAuthCredFormProps> = ({ credsApi, disabled, onCancel, o
       )}
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={disabled}
           htmlType="submit"
           loading={createMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.submit')}
         </Button>

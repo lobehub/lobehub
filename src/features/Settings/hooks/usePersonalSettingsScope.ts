@@ -13,6 +13,10 @@ export const PERSONAL_SETTINGS_SPACE_KEY = 'personal';
 /**
  * Active tab of `/settings/*` and which settings set it belongs to: the
  * account set or the personal space set.
+ *
+ * The personal account never splits its sidebar: every user, workspace member
+ * or not, gets one list under "Settings" with no switch card. Only a
+ * workspace's `/:slug/settings` splits into its account and workspace sets.
  */
 export const usePersonalSettingsScope = () => {
   const categoryGroups = useCategory();
@@ -36,6 +40,7 @@ export const usePersonalSettingsScope = () => {
     activeTab,
     groups: categoryGroups,
     spaceKey: PERSONAL_SETTINGS_SPACE_KEY,
+    split: false,
     tabUrl,
   });
 

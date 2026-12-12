@@ -44,6 +44,7 @@ apps/cli/src/
 │   ├── device.ts             # Manage connected devices
 │   ├── doc.ts                # Document management
 │   ├── doctor.ts             # Machine diagnostics (runtime, endpoints, credentials, readiness)
+│   ├── emoji/                # Custom emojis (stickers): draw, add, import, list, save, remove
 │   ├── eval.ts               # Evaluation workflows & benchmarks
 │   ├── file.ts               # File management
 │   ├── generate/             # Content generation (text/image/video/tts/asr)

@@ -5,6 +5,7 @@ import { ServerCrash } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { useToolStore } from '@/store/tool';
 import { type DiscoverSkillItem } from '@/types/discover';
@@ -49,7 +50,7 @@ const MarketSkillList = memo<MarketSkillListProps>(({ keywords }) => {
   if (error && items.length === 0) {
     return (
       <Center gap={12} padding={40}>
-        <Icon icon={ServerCrash} size={80} />
+        <Icon icon={ServerCrash} size={ICON_DISPLAY_SIZE.xxl} />
         <Text type={'secondary'}>{errorMessage}</Text>
         <Button onClick={retry}>{t('retry', { ns: 'common' })}</Button>
       </Center>

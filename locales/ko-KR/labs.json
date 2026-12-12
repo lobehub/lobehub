@@ -28,8 +28,6 @@
   "features.imessage.title": "iMessage 채널",
   "features.inAppBrowser.desc": "대화 사이드 패널에 브라우저 탭을 표시합니다: 검색 결과를 해당 위치에서 열고 상담원이 눈에 보이게 탐색할 수 있는 내장 브라우저입니다.",
   "features.inAppBrowser.title": "인앱 브라우저",
-  "features.messageTextSelectionActions.desc": "채팅 메시지에서 텍스트를 선택할 때 빠른 작업을 표시하여 선택한 텍스트를 다음 대화 컨텍스트에 추가할 수 있습니다.",
-  "features.messageTextSelectionActions.title": "메시지 텍스트 선택 작업",
   "features.oauthApps.desc": "개인 및 워크스페이스 설정에서 OAuth 앱 관리를 표시합니다. 이 기능은 기본적으로 숨겨져 있습니다.",
   "features.oauthApps.title": "OAuth 앱",
   "features.pageCollab.desc": "작업 공간 페이지를 실시간으로 함께 편집하고 페이지에 함께 있는 다른 사람을 확인하세요. 끄면 페이지는 정상적으로 저장되며 새로고침 후 팀원의 변경 사항이 표시됩니다.",

@@ -39,7 +39,6 @@
     "@lobechat/builtin-tool-task": "workspace:*",
     "@lobechat/builtin-tool-video-generation": "workspace:*",
     "@lobechat/builtin-tool-web-browsing": "workspace:*",
-    "@lobechat/builtin-tool-web-onboarding": "workspace:*",
     "@lobechat/builtin-tools": "workspace:*",
     "@lobechat/business-const": "workspace:*",
     "@lobechat/const": "workspace:*",

@@ -6,41 +6,46 @@ This is Phase 0: the rule set is a private workspace package (`@lobechat/alint`)
 
 ## Rules
 
-| Rule                               | Severity | Scope                                                         | Source of the rule                                                      |
-| ---------------------------------- | -------- | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `pmap-over-promise-all`            | error    | `apps/server/src`, `packages/database`                        | fan-out over a runtime-sized list needs `pMap`                          |
-| `no-transactions-in-models`        | error    | `packages/database/src/models`                                | cross-aggregate write transactions use repositories                     |
-| `no-effect-fetching`               | error    | `src/**/*.tsx`                                                | `data-fetching-architecture` skill                                      |
-| `no-dynamic-import-in-server`      | error    | `apps/server/src`, `packages/database`                        | backend code uses static top-level imports                              |
-| `no-mode-flags`                    | warn     | `src/**/*.tsx`                                                | `compose-atoms` skill                                                   |
-| `no-unguarded-response-field`      | error    | `src/**/*.tsx`                                                | a newer client must survive an older server omitting a response field   |
-| `no-inferred-service-types`        | warn     | `src/**/*.{ts,tsx}`                                           | payload types live in `@lobechat/types`, not `Awaited<ReturnType<…>>`   |
-| `no-inferred-schema-types`         | warn     | `packages/*/src`, `apps/server/src`, `src` (not `schemas/`)   | row types live in `@lobechat/types`, not `typeof table.$inferSelect`    |
-| `no-node-in-browser`               | error    | browser code in `src/` (not `app/`, `libs/`), package `*.tsx` | no Node-only npm package where the SPA runs it (paths: ESLint)          |
-| `no-benchmark-in-tests`            | warn     | `**/*.test.ts(x)` except `packages/database`                  | a unit test asserts on behaviour, not on a wall-clock measurement       |
-| `no-unsafe-user-url-fetch`         | warn     | `apps/server/src`                                             | user-controlled URLs must use SSRF-safe transport (#16601)              |
-| `no-unscoped-resource-mutation`    | warn     | database models/repositories                                  | ownership checks for resource and junction mutations (#13683, #16586)   |
-| `no-untrusted-path-io`             | warn     | server and Electron main process                              | confine uploaded/remote filenames before filesystem IO (#13684, #13937) |
-| `no-shell-command-injection`       | warn     | server, desktop main, CLI, agent/file-shell adapters          | shell interpolation and interpreter command strings (RCE)               |
-| `no-untrusted-code-execution`      | warn     | server, desktop main, agent/file-shell adapters               | untrusted eval/Function/vm/interpreter execution (RCE)                  |
-| `no-unsafe-html-execution`         | warn     | web, server, shared utilities                                 | HTML/SVG and artifact iframe XSS-to-RCE (#13529)                        |
-| `no-unsafe-raw-sql`                | warn     | server and database                                           | raw values/identifiers entering SQL                                     |
-| `no-secret-exposure`               | warn     | server, desktop main, CLI, web, env                           | credentials in logs, responses, public config (#19452)                  |
-| `no-auth-verification-bypass`      | warn     | server, web auth shells/helpers                               | unverified JWT identity and fail-open signed webhooks                   |
-| `no-unvalidated-redirect`          | warn     | server and web                                                | unvalidated return/callback targets                                     |
-| `no-prototype-pollution`           | warn     | server, desktop main, shared utilities                        | untrusted keys/paths reaching prototype setters                         |
-| `no-privileged-untrusted-electron` | warn     | Electron main/preload                                         | remote content with Node privileges or unrestricted IPC bridges         |
-| `no-removal-only-tests`            | warn     | app/package/client test and spec files                        | tests should prove behavior, not merely that a retired option is absent |
-| `no-constant-stub-tests`           | warn     | app/package/client test and spec files                        | fixed responses from inert endpoints do not add behavior coverage       |
-| `no-self-proving-tests`            | warn     | app/package/client test and spec files                        | mock round-trips, copied implementations and private declaration replay |
-| `no-redundant-test-cases`          | warn     | app/package/client test and spec files                        | a stronger same-file check already proves the same outcome and state    |
-| `no-redundant-api-copy`            | warn     | usage guides, builtin skills, CLI commands, public schemas    | keep ordinary instructions focused on supported actions                 |
-| `static-app-image-namespace`       | warn     | web client, image URL helpers and asset packaging             | fixed product images use `/static/app-images`                           |
-| `no-hot-path-full-read`            | warn     | `apps/server/src`, `packages/database`                        | per-step/event reads select only what they use (DB egress, #23144)      |
-| `no-redis-blob-for-field`          | warn     | `apps/server/src`                                             | read one state field without the whole blob (Redis bandwidth, #23210)   |
-| `no-unbounded-refetch`             | warn     | `src/`, Electron main                                         | client polls stop, dedupe and coalesce (invocations + DB, #23745)       |
-| `no-duplicate-persisted-payload`   | warn     | tool runtimes, builtin tools, hetero adapters, agent runtime  | persist each large tool payload once (#23860, #23170)                   |
-| `no-volatile-prompt-prefix`        | warn     | context engine, prompts, server Mecha                         | the cached prompt prefix stays byte-identical across steps (#22965)     |
+| Rule                                  | Severity | Scope                                                         | Source of the rule                                                                                                |
+| ------------------------------------- | -------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `pmap-over-promise-all`               | error    | `apps/server/src`, `packages/database`                        | fan-out over a runtime-sized list needs `pMap`                                                                    |
+| `no-transactions-in-models`           | error    | `packages/database/src/models`                                | cross-aggregate write transactions use repositories                                                               |
+| `no-effect-fetching`                  | error    | `src/**/*.tsx`                                                | `data-fetching-architecture` skill                                                                                |
+| `no-dynamic-import-in-server`         | error    | `apps/server/src`, `packages/database`                        | backend code uses static top-level imports                                                                        |
+| `no-mode-flags`                       | warn     | `src/**/*.tsx`                                                | `compose-atoms` skill                                                                                             |
+| `no-unguarded-response-field`         | error    | `src/**/*.tsx`                                                | a newer client must survive an older server omitting a response field                                             |
+| `no-inferred-service-types`           | warn     | `src/**/*.{ts,tsx}`                                           | payload types live in `@lobechat/types`, not `Awaited<ReturnType<…>>`                                             |
+| `no-inferred-schema-types`            | warn     | `packages/*/src`, `apps/server/src`, `src` (not `schemas/`)   | row types live in `@lobechat/types`, not `typeof table.$inferSelect`                                              |
+| `no-node-in-browser`                  | error    | browser code in `src/` (not `app/`, `libs/`), package `*.tsx` | no Node-only npm package where the SPA runs it (paths: ESLint)                                                    |
+| `no-benchmark-in-tests`               | warn     | `**/*.test.ts(x)` except `packages/database`                  | a unit test asserts on behaviour, not on a wall-clock measurement                                                 |
+| `no-unsafe-user-url-fetch`            | warn     | `apps/server/src`                                             | user-controlled URLs must use SSRF-safe transport (#16601)                                                        |
+| `no-unscoped-resource-mutation`       | warn     | database models/repositories                                  | ownership checks for resource and junction mutations (#13683, #16586)                                             |
+| `no-unguarded-topic-read`             | warn     | server routers, services, modules; OpenAPI services           | by-id topic reads go through the shared topic view check (T-15570)                                                |
+| `no-untrusted-path-io`                | warn     | server and Electron main process                              | confine uploaded/remote filenames before filesystem IO (#13684, #13937)                                           |
+| `no-shell-command-injection`          | warn     | server, desktop main, CLI, agent/file-shell adapters          | shell interpolation and interpreter command strings (RCE)                                                         |
+| `no-untrusted-code-execution`         | warn     | server, desktop main, agent/file-shell adapters               | untrusted eval/Function/vm/interpreter execution (RCE)                                                            |
+| `no-unsafe-html-execution`            | warn     | web, server, shared utilities                                 | HTML/SVG and artifact iframe XSS-to-RCE (#13529)                                                                  |
+| `no-unsafe-raw-sql`                   | warn     | server and database                                           | raw values/identifiers entering SQL                                                                               |
+| `no-secret-exposure`                  | warn     | server, desktop main, CLI, web, env                           | credentials in logs, responses, public config (#19452)                                                            |
+| `no-auth-verification-bypass`         | warn     | server, web auth shells/helpers                               | unverified JWT identity and fail-open signed webhooks                                                             |
+| `no-unvalidated-redirect`             | warn     | server and web                                                | unvalidated return/callback targets                                                                               |
+| `no-prototype-pollution`              | warn     | server, desktop main, shared utilities                        | untrusted keys/paths reaching prototype setters                                                                   |
+| `no-privileged-untrusted-electron`    | warn     | Electron main/preload                                         | remote content with Node privileges or unrestricted IPC bridges                                                   |
+| `no-removal-only-tests`               | warn     | app/package/client test and spec files                        | tests should prove behavior, not merely that a retired option is absent                                           |
+| `no-constant-stub-tests`              | warn     | app/package/client test and spec files                        | fixed responses from inert endpoints do not add behavior coverage                                                 |
+| `no-self-proving-tests`               | warn     | app/package/client test and spec files                        | mock round-trips, copied implementations and private declaration replay                                           |
+| `no-redundant-test-cases`             | warn     | app/package/client test and spec files                        | a stronger same-file check already proves the same outcome and state                                              |
+| `no-redundant-api-copy`               | warn     | usage guides, builtin skills, CLI commands, public schemas    | keep ordinary instructions focused on supported actions                                                           |
+| `static-app-image-namespace`          | warn     | web client, image URL helpers and asset packaging             | fixed product images use `/static/app-images`                                                                     |
+| `no-hot-path-full-read`               | warn     | `apps/server/src`, `packages/database`                        | per-step/event reads select only what they use (DB egress, #23144)                                                |
+| `no-redis-blob-for-field`             | warn     | `apps/server/src`                                             | read one state field without the whole blob (Redis bandwidth, #23210)                                             |
+| `no-business-error-as-500`            | warn     | `apps/server/src/{routers,services}`, `src/business/server`   | expected business outcomes answer a 4xx, not a 500 (#24818)                                                       |
+| `no-unbounded-refetch`                | warn     | `src/`, Electron main                                         | client polls stop, dedupe and coalesce (invocations + DB, #23745)                                                 |
+| `no-duplicate-persisted-payload`      | warn     | tool runtimes, builtin tools, hetero adapters, agent runtime  | persist each large tool payload once (#23860, #23170)                                                             |
+| `no-volatile-prompt-prefix`           | warn     | context engine, prompts, server Mecha                         | the cached prompt prefix stays byte-identical across steps (#22965)                                               |
+| `prefer-stdlib-and-vetted-libs`       | warn     | `apps/cli/**/*.ts`, `packages/**/*.ts`                        | prefer workspace deps, Node/Web stdlib, and vetted community libs over hand-rolled solved infrastructure (#24730) |
+| `reuse-signal-and-lifecycle-wrappers` | warn     | `apps/cli/**/*.ts`, `packages/**/*.ts`                        | prefer shared `SIGINT`/`SIGTERM` lifecycle wrappers over ad-hoc inline abort or wait-for-signal cleanup (#24730)  |
+| `docker-layer-cache`                  | warn     | `Dockerfile`s                                                 | stable layers (runtime, ffmpeg, deps) before the app, so a code change re-uploads only the app (#24874)           |
 
 Package-level rules, kept next to the package they describe:
 
@@ -170,6 +175,12 @@ The `alint ·` steps at the end of the "ALint & Test Desktop App" job in `.githu
 - Weekly release PRs (head branch `release/weekly-*`) and pushes to `main` skip the steps and post a notice instead: their diff is a whole cycle of canary changes that were already linted on their own PRs. Other `release/*` and `hotfix/*` PRs still run, since they start from `main` and their new or cherry-picked changes land on that branch itself.
 - When `alint.config.toml` or anything under `packages/alint` changed, the fixture suite runs too, so a rule edit is calibrated before it lands.
 - `.alintcache` is restored from the latest run whatever the rule set. Since alint 0.7.2 each cached result is keyed by its rule's own text, include/exclude lists and severity, so editing, adding or re-levelling one rule re-runs only that rule; everything else stays cached.
+
+## Business errors as 500
+
+`no-business-error-as-500` holds "禁止把业务错误当 500 返回": an outcome the code expects (out of credits, state conflict, not found, bad input) answers a 4xx. tRPC answers 500 for an explicit `INTERNAL_SERVER_ERROR` and for anything thrown that is not a `TRPCError`, including a model-runtime refusal object, which arrives with an empty message. It comes from production logs of 2026-12-11: `channel.createAwayDigest` answered 500 when the reader's mini model was refused for `InsufficientBudgetForModel`, and `aiAgent.resolveAgentInterventionBySource` answered 500 for approval-target and busy-topic conflicts; #24818 fixed the same shape in the workflow workers. Unexpected failures (invariants, failed writes, missing configuration, upstream faults) and the last-resort `catch` fallback stay 500 and are carve-outs. Workflows and Hono workers are not in scope: their status drives QStash retries, which #24818 handles on its own terms.
+
+The rule is at `warn`. It is promoted to `error` only after a cold fixture run and a read of its findings on real PRs at zero false positives.
 
 ## Cost and behaviour, measured 2026-09-20
 

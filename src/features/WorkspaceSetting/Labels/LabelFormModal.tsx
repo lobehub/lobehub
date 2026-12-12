@@ -172,7 +172,7 @@ const LabelFormContent = memo<LabelFormModalOptions>(({ assignTo, label, restore
         <Button
           disabled={!name.trim() || !isValidLabelColor(color)}
           loading={loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleSave}
         >
           {t('ok', { defaultValue: 'OK', ns: 'common' })}

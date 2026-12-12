@@ -77,4 +77,25 @@ describe('QueueTray', () => {
     expect(screen.queryByText('inputQueue.steerMergeHint')).toBeNull();
     for (const label of actionLabels) expect(screen.getAllByLabelText(label)).toHaveLength(1);
   });
+
+  it('says what each row does when one was sent the other way (Cmd/Ctrl+Enter)', () => {
+    setQueue([
+      serverQueued(),
+      serverQueued({ followUpMode: 'queue', id: 'q2' }),
+      serverQueued({ followUpMode: 'queue', id: 'q3' }),
+    ]);
+    render(<QueueTray />);
+
+    // The setting is Steer: the unmarked row joins the run, the two sent to queue wait.
+    expect(screen.getAllByText('inputQueue.steerHint')).toHaveLength(1);
+    expect(screen.getAllByText('inputQueue.queuedOneByOneHint')).toHaveLength(2);
+  });
+
+  it('says a row behind one sent to queue waits too, as the queue keeps its order', () => {
+    setQueue([serverQueued({ followUpMode: 'queue' }), serverQueued({ id: 'q2' })]);
+    render(<QueueTray />);
+
+    expect(screen.queryByText('inputQueue.steerHint')).toBeNull();
+    expect(screen.getAllByText('inputQueue.queuedOneByOneHint')).toHaveLength(2);
+  });
 });

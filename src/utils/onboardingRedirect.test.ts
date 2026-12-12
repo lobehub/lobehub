@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildOnboardingRedirectUrl,
@@ -10,6 +10,19 @@ import {
   stashOnboardingCallbackUrl,
   toAbsoluteAuthCallbackUrl,
 } from './onboardingRedirect';
+
+/** An app with sign-in pages of its own; the open-source default lists none. */
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BUSINESS_OIDC_APP_SIGN_INS: [
+    {
+      appName: 'Example',
+      clientIds: ['example-desktop', 'example-mobile'],
+      signInPath: '/signin/example',
+      signUpPath: '/signup/example',
+    },
+  ],
+}));
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -72,19 +85,19 @@ describe('buildOnboardingRedirectUrl', () => {
     expect(buildOnboardingRedirectUrl('/onboarding/agent')).toBe('/onboarding/agent');
   });
 
-  it('should send Lobot sign-ups straight back to the authorization', () => {
-    const desktop = '/oidc/auth?client_id=lobot-desktop&response_type=code&state=s';
+  it('should send sign-ups from an app with its own sign-in straight back to the authorization', () => {
+    const desktop = '/oidc/auth?client_id=example-desktop&response_type=code&state=s';
     expect(buildOnboardingRedirectUrl(desktop)).toBe(desktop);
     expect(buildOnboardingRedirectUrl(`${window.location.origin}${desktop}`)).toBe(desktop);
-    const mobile = '/oidc/auth?client_id=lobot-mobile&state=s';
+    const mobile = '/oidc/auth?client_id=example-mobile&state=s';
     expect(buildOnboardingRedirectUrl(mobile)).toBe(mobile);
   });
 
-  it('should keep onboarding for other OIDC clients and unsafe Lobot targets', () => {
+  it('should keep onboarding for other OIDC clients and unsafe app targets', () => {
     expect(buildOnboardingRedirectUrl('/oidc/auth?client_id=lobehub-desktop')).toBe(
       '/onboarding?callbackUrl=%2Foidc%2Fauth%3Fclient_id%3Dlobehub-desktop',
     );
-    expect(buildOnboardingRedirectUrl('https://evil.com/oidc/auth?client_id=lobot-desktop')).toBe(
+    expect(buildOnboardingRedirectUrl('https://evil.com/oidc/auth?client_id=example-desktop')).toBe(
       '/onboarding',
     );
   });

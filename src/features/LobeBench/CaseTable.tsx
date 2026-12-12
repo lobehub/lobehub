@@ -327,12 +327,12 @@ const CaseTable = memo<CaseTableProps>(
                     <Text fontSize={12} type={'secondary'}>
                       {t('lobeBench.picks.selected', { count: checked.size })}
                     </Text>
-                    <Button size={'small'} type={'text'} onClick={() => setChecked(new Set())}>
+                    <Button size={'small'} variant={'ghost'} onClick={() => setChecked(new Set())}>
                       {t('lobeBench.picks.clear')}
                     </Button>
                     <Button
                       size={'small'}
-                      type={'primary'}
+                      variant={'primary'}
                       onClick={() => createDataset([...checked])}
                     >
                       {t('lobeBench.picks.create')}
@@ -348,7 +348,7 @@ const CaseTable = memo<CaseTableProps>(
                     <Button loading={busy} size={'small'} onClick={draftFromConversation}>
                       {t('lobeBench.case.fromConversation')}
                     </Button>
-                    <Button size={'small'} type={'default'} onClick={() => setEditor({})}>
+                    <Button size={'small'} onClick={() => setEditor({})}>
                       {t('lobeBench.case.new')}
                     </Button>
                   </>

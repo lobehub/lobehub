@@ -3,6 +3,7 @@ import type { ConversationContext } from '@lobechat/types';
 import type { ChatStore } from '@/store/chat/store';
 
 import { getRestartUnsteerableRun } from './followUpMode';
+import { leadingSteerCount } from './queuedFollowUpMode';
 import { isWaitingQueuedMessage, sendQueuedMessagesNow } from './sendQueuedNow';
 
 export interface SteerRestartOptions {
@@ -67,15 +68,18 @@ export const createSteerRestart = ({
     if (!operation.metadata.steerUnsupported || !getRestartUnsteerableRun()) return;
     if (restarting.has(contextKey)) return;
 
+    // Only what steers restarts the run: a follow-up sent in Queue mode, and
+    // everything behind it, waits for the run end.
     const waiting = (get().queuedMessages[contextKey] ?? []).filter(isWaitingQueuedMessage);
-    if (waiting.length === 0) return;
+    const steering = waiting.slice(0, leadingSteerCount(waiting));
+    if (steering.length === 0) return;
 
     restarting.add(contextKey);
     sendQueuedMessagesNow({
       context,
       contextKey,
       getChat: get,
-      msgs: waiting,
+      msgs: steering,
       // The send resolves only when a local run ends; the run it started may
       // need restarting before that.
       onAccepted: () => release(contextKey),

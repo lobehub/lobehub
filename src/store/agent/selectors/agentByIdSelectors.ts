@@ -7,6 +7,10 @@ import {
 } from '@lobechat/const';
 import { type AgentBuilderContext } from '@lobechat/context-engine';
 import {
+  isExternalAgentType,
+  usesHeterogeneousAgentSystemRole,
+} from '@lobechat/heterogeneous-agents';
+import {
   type AgentMode,
   getActivePluginIds,
   getOptedInPluginIds,
@@ -212,6 +216,29 @@ const isAgentHeterogeneousById =
     !!getAgencyConfigById(agentId)(s)?.heterogeneousProvider;
 
 /**
+ * Whether the agent is a hosted External Agent — one that runs on its own platform and takes its
+ * runs from its agent inbox (`delivery: 'inbox'`) — by agentId. Mirrors the server's `isInboxAgent`.
+ */
+const isAgentHostedById =
+  (agentId: string) =>
+  (s: AgentStoreState): boolean => {
+    const provider = getAgencyConfigById(agentId)(s)?.heterogeneousProvider;
+    return !!provider && isExternalAgentType(provider.type) && provider.delivery === 'inbox';
+  };
+
+/**
+ * Whether the agent's core instruction (`systemRole`) reaches the model it runs
+ * on: every LobeHub agent, and a heterogeneous one that appends it to its own
+ * system prompt (Claude Code) — by agentId.
+ */
+const isAgentSystemRoleAppliedById =
+  (agentId: string) =>
+  (s: AgentStoreState): boolean => {
+    const provider = getAgencyConfigById(agentId)(s)?.heterogeneousProvider;
+    return !provider || usesHeterogeneousAgentSystemRole(provider.type);
+  };
+
+/**
  * Whether a shared agent is exempt from the share model-provider restriction
  * (a Claude Code / Codex agent) — by agentId. Mirrors the server check.
  */
@@ -260,7 +287,9 @@ export const agentByIdSelectors = {
   hasAgentConfigInScope,
   isAgentConfigLoadingById,
   isAgentHeterogeneousById,
+  isAgentHostedById,
   isAgentNotFoundById,
   isAgentShareModelRestrictionExemptById,
+  isAgentSystemRoleAppliedById,
   isWorkspaceAgentById,
 };

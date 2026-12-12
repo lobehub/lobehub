@@ -1,0 +1,114 @@
+// Generated from @lobehub/a2ui: catalogIndex(A2UI_AUTHORING_CATALOG_DOCUMENT). guideCatalog.test.ts fails when it drifts.
+export const inlineVisualsCatalogIndex = `### Components (\`?\` marks optional props; \`id\` refers to another component by its id):
+- Text(text: string, variant?: "caption"|"body", …)
+- Image(url: string, description?: string, fit?: "contain"|"cover"|"fill"|"none"|"scaleDown", variant?: "icon"|"avatar"|"smallFeature"|"mediumFeature"|"largeFeature"|"header", …)
+- Icon(name: "accountCircle"|"add"|"arrowBack"|"arrowForward"|"attachFile"|"calendarToday"|…|string|{svgPath}, …) — A small muted line icon by a basic name, or a Lucide icon as 'lucide:<name>' (e.g. 'lucide:rocket').
+- Video(url: string, posterUrl?: string, …)
+- AudioPlayer(url: string, description?: string, …)
+- Row(children: id[]|template, …) — A layout component that arranges its children horizontally.
+- Column(children: id[]|template, …) — A layout component that arranges its children vertically.
+- List(items?: string|{label, description?, icon?, value?}[], children?: id[]|template, action?: action, direction?: "vertical"|"horizontal", marker?: "bullet"|"number"|"rich"|"none", connector?: "none"|"solid", start?: number, maxMarkerSize?: number, …) — A list in a Card or next to another component; a plain list of text is markdown.
+- Card(child: id, action?: action, …) — A card around one child; nested, a filled tile.
+- Tabs(tabs: {title, child}[], …)
+- Modal(trigger: id, content: id, …)
+- Divider(axis?: "horizontal"|"vertical", …)
+- Button(child: id, variant?: "default"|"primary"|"borderless", action: action, checks?: check[], …)
+- TextField(label: string, value: string, placeholder?: string, variant?: "longText"|"number"|"shortText"|"obscured", checks?: check[], …)
+- CheckBox(label: string, value: bool, checks?: check[], …)
+- ChoicePicker(label?: string, variant?: "multipleSelection"|"mutuallyExclusive", options: {label, value}[], value: string[], displayStyle?: "checkbox"|"chips", filterable?: bool, checks?: check[], …) — A component that allows selecting one or more options from a list.
+- Slider(label?: string, min?: number, max: number, value: number, steps?: number, checks?: check[], …)
+- DateTimeInput(value: string, enableDate?: bool, enableTime?: bool, min?: object, max?: object, label?: string, checks?: check[], …)
+- Heading(text: string, eyebrow?: string, subtitle?: string, level?: "1"|"2"|"3") — Surface title with optional eyebrow and subtitle.
+- Section(eyebrow?: string, title: string, description?: string, children: id[]|template) — Titled group with eyebrow, title, description, and children.
+- Title(text: string, color?: string, size?: "sm"|"md"|"lg"|"xl"|"2xl"|"3xl"|"4xl"|"5xl", …) — A heading in a Card or next to another component; a heading alone is markdown.
+- Caption(text: string|number, color?: string, size?: "sm"|"md"|"lg", …) — Small secondary text: a hint under a control, or a label in a Row. \`text\` reads inline Markdown: \`code\`, **bold**, ~~strike~~ and [text](...
+- Markdown(text: string, streaming?: bool) — A block of GitHub-flavored markdown.
+- Stat(label: string, value: string|number, delta?: string, trend?: "up"|"down"|"flat", caption?: string, tone?: "default"|"positive"|"negative"|"warning"|"info"|"accent", icon?: string) — One numeric KPI: label, short value (number or <10 chars like '$84k'), optional delta (e.g. '+4.2%'), caption.
+- StatGroup(items: {label, value, delta?, trend?}[]) — Compact strip of several KPIs in one card.
+- Sparkline(label?: string, values: number[], value?: string, delta?: string, tone?: "positive"|"negative"|"default") — Tiny trend with label and latest value; a compact KPI with history, fits in a Grid instead of Stat. values: numbers.
+- DataTable(title?: string, columns: {key, label, format?, align?}[], rows: object[], searchable?: bool, pageSize?: number) — Sortable, filterable table (TanStack Table) whose "link" cells open a PR, branch, issue or other https page in a new tab.
+- KeyValueList(title?: string, items: {label, value, hint?}[], columns?: number) — Label/value rows, e.g. specs or order details.
+- Timeline(items: {title, time?, description?, status?, icon?}[]) — Vertical timeline of dated events or steps with status.
+- Agenda(title?: string, days: {date, label?, events}[]) — Calendar agenda: days with timed events (conference, week plan, schedule).
+- ComparisonTable(title?: string, options: string[], rows: {feature, values}[], highlight?: number) — Feature matrix comparing options side by side. options are the option names as strings; rows [{feature, values}] with one value per optio...
+- Progress(label?: string, value: number, caption?: string, tone?: "accent"|"default"|"error"|"info"|"negative"|"positive"|"success"|"warning") — Labelled progress bar, value 0-100: goals, budgets used, completion, coverage.
+- RadialProgress(label?: string, value: number, display?: string, tone?: "default"|"positive"|"negative"|"warning"|"info"|"accent") — Ring with centered value, value 0-100: a single score or percent complete.
+- Rating(value: number, count?: number, label?: string) — Star rating (0-5) with optional review count: products, places, reviews.
+- Avatar(name?: string, image?: string, subtitle?: string, size?: "sm"|"md"|"lg"|number, status?: "online"|"away"|"offline") — Person avatar (initials if no image) with name and subtitle: authors, owners, reviewers.
+- AvatarGroup(people: {name, image?}[], max?: number, label?: string) — Overlapping avatar stack with +N overflow: attendees, team members, reviewers.
+- TagList(tags: string[], tone?: "default"|"positive"|"negative"|"warning"|"info"|"accent") — Wrapping list of tags/chips.
+- Badge(label: string, variant?: "soft"|"solid"|"outline", color?: "secondary"|"success"|"danger"|"warning"|"info"|"discovery", size?: "sm"|"md"|"lg", pill?: bool, …) — A small status pill.
+- LineChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {x, y, series?}[], curve?: bool, highlight?: string, …) — Trend over ordered x. data [{x,y,series?}]; one line per series.
+- AreaChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {x, y, series?}[], stacked?: bool, highlight?: string, …) — Filled trend for volumes or cumulative totals (traffic, signups); series stack. data [{x,y,series?}].
+- BarChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {x, y, series?}[], stacked?: bool, horizontal?: bool, highlight?: string, …) — Compare categories. data [{x,y,series?}]; series grouped side by side, or stacked:true. horizontal for long labels.
+- PieChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {label, value}[], donut?: bool, centerLabel?: string, …) — Part-to-whole. data [{label,value}]; donut:true for a ring with center total.
+- ScatterChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {x, y, label?, size?, series?}[], xLabel?: string, yLabel?: string, …) — Relationship between two numbers (price vs rating, effort vs impact). data [{x,y,label?,size?,series?}].
+- RadarChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {axis, value, series?}[], max?: number, …) — Multi-axis profile (scores per criterion for 2-3 options or people). data [{axis,value,series?}], values on a shared scale.
+- Heatmap(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {x, y, value}[], …) — Matrix of values, e.g. day x hour. data [{x,y,value}] with x,y categories.
+- Gauge(title?: string, value: number, min?: number, max?: number, label?: string, format?: "number"|"currency"|"percent"|"compact") — Half-ring gauge for a single value within min..max (score, utilization).
+- Treemap(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {name, value, group?}[], …) — Nested part-to-whole as rectangles. data [{name,value,group?}].
+- SankeyChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, links: {source, target, value}[], …) — Flows between stages, e.g. budget or funnel paths. links [{source,target,value}].
+- CandlestickChart(title?: string, subtitle?: string, format?: "number"|"currency"|"percent"|"compact", unit?: string, data: {date, open, high, low, close}[], …) — OHLC price candles. data [{date,open,high,low,close}].
+- Alert(title: string, message?: string, tone?: "info"|"success"|"warning"|"error") — Inline alert with icon, title and message.
+- Callout(title?: string, text?: string, icon?: string, actionLabel?: string, onAction?: action) — Highlighted tip or note with optional emoji/icon and a call to action.
+- EmptyState(title: string, description?: string, icon?: string, actionLabel?: string, onAction?: action) — Empty or zero-results state with icon, title, hint and optional action: no matches, nothing scheduled, inbox zero.
+- CodeBlock(code: string, language?: string, filename?: string) — Syntax-colored code with language label and copy button.
+- Quote(text: string, author?: string, …) — Pull quote with attribution: testimonial, review, reviewer comment.
+- Kbd(keys: string[], label?: string) — Keyboard shortcut chips, e.g. keys ['Cmd','K'] with a label.
+- Link(text: string, href: string, title?: string) — A link.
+- LinkCard(href: string, title: string, onClick?: action, description?: string, image?: string, domain?: string, favicon?: bool) — A preview of a URL: favicon and domain, title, description, thumbnail.
+- Accordion(items: {title, text?, child?}[], multiple?: bool) — Collapsible items (FAQs, details, per-file notes); each has a title and either text or a child id.
+- Grid(children: id[]|template, columns?: number, …) — Children in equal columns, e.g. two options side by side or a set of small cards.
+- ListItem(label?: string, value?: string|number, action?: action, children?: id[]|template, description?: string, icon?: string, marker?: string, markerSize?: number, disabled?: bool) — An item of a List, with a label, a value on the right, a description, an icon and children.
+- EntityCard(title: string, actions?: {label, href?, variant?}[], onAction?: action, onClick?: action, subtitle?: string, description?: string, image?: string, meta?: string, badge?: {label, color?}, rating?: number, ratingCount?: number, href?: string, layout?: "vertical"|"horizontal", …) — A card for one product, place, person or listing: image, title, subtitle, description, a price or meta line, badge, rating and up to thre...
+- FollowUp(items?: string|{label, message?}[], onFollowUp?: action, title?: string) — Suggested next prompts as pills; a click sends the pill's message as the user's next turn, no event needed.
+- Citation(index?: number, title?: string, url?: string, label?: string, snippet?: string, source?: string) — An inline source marker ([1]) showing title, snippet and link on hover or click.
+- Form(children?: id[]|template, onSubmit?: action, label?: string, …) — A layout container that is a form.
+- Label(text: string|number, htmlFor?: string, color?: string, size?: "3xs"|"2xs"|"xs"|"sm"|"md"|"lg", …) — The label of a form field.
+- Select(label?: string, options?: string|{value, label?, description?}[], value?: string, checks?: {condition?, message?}[], placeholder?: string, name?: string, required?: bool, disabled?: bool, clearable?: bool, clearLabel?: string, searchable?: bool, icon?: string, block?: bool, size?: "sm"|"md"|"lg"|"xl", pill?: bool) — A dropdown list of options.
+- RadioGroup(label?: string, options?: string|{value, label?, description?}[], value?: string, checks?: {condition?, message?}[], name?: string, direction?: "row"|"col", variant?: "list"|"pills"|"cards", disabled?: bool, required?: bool) — A group of radio buttons.
+- Radio(label?: string, value?: string, disabled?: bool, required?: bool) — One radio button.
+- SegmentedControl(label?: string, options?: string|{value, label?, description?}[], value?: string, checks?: {condition?, message?}[], block?: bool, variant?: "solid"|"soft"|"outline"|"ghost", disabled?: bool, size?: "sm"|"md"|"lg"|"xl", pill?: bool) — A row of segments.
+- TextArea(label?: string, value?: string, checks?: {condition?, message?}[], placeholder?: string, rows?: number, maxRows?: number, autoResize?: bool, name?: string, required?: bool, disabled?: bool, invalid?: bool, size?: "sm"|"md"|"lg"|"xl", …) — A multi-line text input.
+- Switch(label: string, value?: bool, description?: string) — On/off toggle with label and description.
+- ChipSelect(label?: string, value?: string[], options: {value, label}[]) — Multi-select chips bound to a string-list path: extras, interests, dietary needs.
+- DatePicker(label?: string, value?: string, placeholder?: string) — Date picker with calendar popover; value ISO date bound to a path.
+- Combobox(label?: string, value?: string, options: {value, label}[], placeholder?: string) — Searchable dropdown for long option lists (countries, cities, timezones).
+- ButtonGroup(label?: string, value?: string, options: {value, label}[]) — Segmented single-choice control; value bound to a path.
+- Tooltip(trigger?: ComponentId, content?: ComponentId) — Shows \`content\` when the user points at or focuses \`trigger\`. \`trigger\`: one child id, a Text, Icon or Badge (not a Button or Link). \`con...
+- Popover(children?: id[]|template, open?: bool, showOnHover?: bool, hoverOpenDelay?: number) — A small overlay: exactly two children, one PopoverTrigger then one PopoverContent.
+- PopoverTrigger(children?: id[]|template, block?: bool) — The trigger of a Popover.
+- PopoverContent(children?: id[]|template, side?: "top"|"bottom"|"left"|"right", sideOffset?: number, …) — The body of a Popover.
+- Skeleton(lines?: number, variant?: "text"|"card"|"chart") — Loading placeholder lines/blocks.
+- Carousel(children?: id[]|template, activeIndex?: number, label?: string, visibleItems?: number, showArrows?: bool, previousLabel?: string, nextLabel?: string, snap?: "none"|"proximity"|"mandatory", snapAlign?: "start"|"center"|"end", …) — A horizontally scrolling row that snaps to its CarouselItem or CarouselMediaItem children, with arrows.
+- CarouselItem(children?: id[]|template, …) — A slide of a Carousel.
+- CarouselMediaItem(url: string, children?: id[]|template, onClick?: action, description?: string, href?: string, size?: "sm"|"md"|"lg", …) — A Carousel slide: an image with its children (a Caption, a Text) under it. size "sm" 160px, "md" 240px (default), "lg" 320px wide.
+- ImageGallery(images: {url, caption?}[], columns?: number) — Grid of images with captions.
+- ImageGrid(images?: {url, description?, caption?, href?}[], columns?: number, layout?: "grid"|"bento", …) — A gallery of images in a grid.
+- VideoEmbed(url: string, title?: string) — Embedded YouTube/Vimeo video by URL.
+- Math(value: string, block?: bool) — A TeX math formula, typeset with KaTeX.
+- ProfileCard(name: string, company?: string, avatar?: string, location?: string, bio?: string, email?: string, phone?: string, website?: string, tags?: string[], stats?: {label, value}[], …) — Person card: avatar, name, role, company, location, bio, contacts, tags, stats.
+- EventCard(title: string, date: string, time?: string, venue?: string, host?: string, description?: string, attendees?: number, image?: string, tags?: string[], actionLabel?: string, onAction?: action) — Event: date block, title, time, venue, host, attendees count, tags, RSVP action.
+- ReceiptCard(merchant: string, orderId?: string, date?: string, status?: string, items: {name, qty?, price, note?}[], currency?: string, tax?: number, shipping?: number, discount?: number, payment?: string) — Order receipt: merchant, order id, date, line items with qty and price, subtotal/tax/total, status.
+- RecipeCard(title: string, image?: string, time?: string, servings?: number, difficulty?: string, ingredients: string[], steps: string[], tags?: string[]) — Recipe: title, time/servings/difficulty, ingredient checklist and numbered steps.
+- WeatherCard(location: string, temp: number, condition: string, icon?: string, high?: number, low?: number, feels?: number, humidity?: number, wind?: number, unit?: "C"|"F", hourly?: {label, temp, icon?, precip?}[], daily?: {label, min, max, icon?, precip?}[]) — Current weather hero with condition icon, temp, high/low, details, an hourly strip and daily forecast. icon: sun|cloud-sun|cloud|fog|driz...
+- StockTicker(symbol: string, name?: string, price: number, change?: number, changePct?: number, currency?: string, series?: number[], stats?: {label, value}[], sample?: bool) — Stock quote header: symbol, name, price, change and % change, sparkline, key stats. sample:true labels illustrative data.
+- MapView(title?: string, markers: {id?, name, lat, lon, description?, category?}[], zoom?: number, …) — Interactive map (MapLibre) with numbered markers; fits all markers. markers [{name,lat,lon,description?}].
+- LocationCard(name: string, address?: string, lat: number, lon: number, category?: string, rating?: number, hours?: string) — Single place (venue, hotel, office): mini map, name, address, category, rating, actions.
+- PlaceList(title?: string, places: {id?, name, lat, lon, description?, category?, address?, distanceKm?, rating?}[], source?: string, selected?: number, basemap?: "dark"|"streets"|"liberty", …) — Split view: ranked list of places linked to a map; hovering/clicking a row highlights its marker. selected (row index) starts with that r...
+- RouteMap(title?: string, from: string, to: string, coordinates: number[][], distance?: string, duration?: string, …) — Map with a route line through coordinates [[lon,lat],...] plus start/end pins and distance/duration.
+### Functions (\`{"@call": name, "args": {...}}\` wherever a dynamic value is accepted):
+- required(value) → validationResult — Checks that the value is not null, undefined, or empty.
+- regex(value, pattern) → validationResult — Checks that the value matches a regular expression string.
+- length(value, min?, max?) → validationResult — Checks string length constraints.
+- numeric(value, min?, max?) → validationResult — Checks numeric range constraints.
+- email(value) → validationResult — Checks that the value is a valid email address.
+- formatString(value) → string — Performs string interpolation of data model values and other functions in the catalog functions list and returns the resulting string.
+- formatNumber(value, decimals?, grouping?) → string — Formats a number with the specified grouping and decimal precision.
+- formatCurrency(value, currency, decimals?, grouping?) → string — Formats a number as a currency string.
+- formatDate(value, format) → string — Formats a timestamp into a string using a pattern.
+- pluralize(value, zero?, one?, two?, few?, many?, other) → string — Returns a localized string based on the Common Locale Data Repository (CLDR) plural category of the count (zero, one, two, few, many, oth...
+- openUrl(url) → void — Opens the specified URL in a browser or handler (requires user activation).
+- and(values) → boolean — Performs a logical AND operation on a list of boolean values.
+- or(values) → boolean — Performs a logical OR operation on a list of boolean values.
+- not(value) → boolean — Performs a logical NOT operation on a boolean value.`;

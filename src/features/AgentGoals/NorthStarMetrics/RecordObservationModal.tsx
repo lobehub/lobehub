@@ -73,7 +73,7 @@ const RecordObservationContent = memo<{ goalId: string; metricKey: string; metri
           <Button
             disabled={!Number.isFinite(Number(value)) || value.trim() === ''}
             loading={busy}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void submit()}
           >
             {t('goalProcess.northStar.record.submit')}

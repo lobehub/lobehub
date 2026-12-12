@@ -130,14 +130,14 @@ const KVCredForm: FC<KVCredFormProps> = ({
       )}
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={disabled}
           htmlType="submit"
           loading={createMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.submit')}
         </Button>

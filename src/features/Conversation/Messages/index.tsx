@@ -13,8 +13,6 @@ import { memo, Suspense, useCallback } from 'react';
 
 import BubblesLoading from '@/components/BubblesLoading';
 import SafeBoundary from '@/components/ErrorBoundary';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { sx } from '@/styles/sx';
 
 import History from '../components/History';
@@ -30,7 +28,11 @@ import PendingRetryTurn from './components/PendingRetryTurn';
 import TextSelectionActionLayer from './components/TextSelectionActionLayer';
 import CompressedGroupMessage from './CompressedGroup';
 import GroupTasksMessage from './GroupTasks';
-import { getMessageContextMenuAction, getMessageInteractionState } from './messageInteraction';
+import {
+  canUseTextSelectionActions,
+  getMessageContextMenuAction,
+  getMessageInteractionState,
+} from './messageInteraction';
 import TaskMessage from './Task';
 import TaskCallbackMessage from './TaskCallback';
 import TasksMessage from './Tasks';
@@ -84,9 +86,6 @@ const MessageItem = memo<MessageItemProps>(
     isLatestItem,
   }) => {
     const topic = useConversationStore((s) => s.context.topicId);
-    const enableMessageTextSelectionActions = useUserStore(
-      labPreferSelectors.enableMessageTextSelectionActions,
-    );
 
     // Get message from ConversationStore
     const message = useConversationStore(dataSelectors.getDisplayMessageById(id), isEqual);
@@ -112,8 +111,6 @@ const MessageItem = memo<MessageItemProps>(
     // render the same anchored footer (e.g. AgentSignalReceiptList) a second time.
     const shouldInjectFooter =
       role === 'assistant' || role === 'assistantGroup' || role === 'supervisor';
-    const supportsTextSelectionActions =
-      role === 'user' || role === 'assistant' || role === 'assistantGroup';
     const shouldDimCreatingMessage = isMessageCreating && role !== 'user';
 
     const onContextMenu = useCallback(
@@ -285,8 +282,11 @@ const MessageItem = memo<MessageItemProps>(
     );
 
     const selectableContent =
-      enableMessageTextSelectionActions && supportsTextSelectionActions ? (
-        <TextSelectionActionLayer>{content}</TextSelectionActionLayer>
+      message &&
+      canUseTextSelectionActions({ disableEditing: effectiveDisableEditing, editing, role }) ? (
+        <TextSelectionActionLayer message={message} messageId={id}>
+          {content}
+        </TextSelectionActionLayer>
       ) : (
         content
       );

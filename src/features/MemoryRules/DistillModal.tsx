@@ -394,7 +394,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
           {tab === 'text' &&
             (picked ? (
               <Flexbox horizontal align={'center'} gap={8}>
-                <Icon icon={FileTextIcon} size={14} />
+                <Icon icon={FileTextIcon} />
                 <span>{picked.name}</span>
                 <ActionIcon icon={XIcon} size={'small'} onClick={() => setPicked(undefined)} />
               </Flexbox>
@@ -465,7 +465,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
               </Button>
               {picked && (
                 <Flexbox horizontal align={'center'} gap={6}>
-                  <Icon icon={FileTextIcon} size={14} />
+                  <Icon icon={FileTextIcon} />
                   <span>{picked.name}</span>
                 </Flexbox>
               )}
@@ -475,7 +475,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
             <>
               <Input
                 placeholder={t('rules.distill.searchTopic')}
-                prefix={<Icon icon={MessageSquareTextIcon} size={14} />}
+                prefix={<Icon icon={MessageSquareTextIcon} />}
                 value={keywords}
                 onChange={(e) => setKeywords(e.target.value)}
               />
@@ -574,12 +574,9 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
                           ]}
                         >
                           <span className={styles.chip}>
-                            <Icon
-                              icon={draft.groupId === 'new' ? FolderPlusIcon : FolderIcon}
-                              size={12}
-                            />
+                            <Icon icon={draft.groupId === 'new' ? FolderPlusIcon : FolderIcon} />
                             {groupTitle(draft.groupId, candidate)}
-                            <Icon icon={ChevronDownIcon} size={12} />
+                            <Icon icon={ChevronDownIcon} />
                           </span>
                         </DropdownMenu>
                         <span
@@ -590,10 +587,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
                             })
                           }
                         >
-                          <Icon
-                            icon={draft.enforcement === 'block' ? ShieldCheckIcon : BellIcon}
-                            size={12}
-                          />
+                          <Icon icon={draft.enforcement === 'block' ? ShieldCheckIcon : BellIcon} />
                           {t(
                             draft.enforcement === 'block'
                               ? 'rules.enforcement.block'
@@ -627,7 +621,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
           <Button
             disabled={kept.length === 0}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void save()}
           >
             {t('rules.distill.save', { count: kept.length })}
@@ -636,7 +630,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
           <Button
             disabled={!source || uploading}
             loading={step === 'reading'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void read()}
           >
             {t('rules.distill.read')}

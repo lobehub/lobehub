@@ -75,6 +75,22 @@ const repo = { name: 'repo', owner: 'owner' };
 const env = { TOKEN: 'x' };
 
 const cases: RpcCase[] = [
+  {
+    address: address(30_000),
+    call: (g) =>
+      g.antigravityQuota({
+        ...base,
+        command: '/bin/agy',
+        env: { AGY_PROFILE: 'test' },
+        force: true,
+      }),
+    failure: UNDEFINED,
+    name: 'antigravityQuota',
+    payload: {
+      method: 'getAntigravityQuota',
+      params: { command: '/bin/agy', env: { AGY_PROFILE: 'test' }, force: true },
+    },
+  },
   // ─── git reads ───
   {
     address: address(15_000),
@@ -229,7 +245,7 @@ const cases: RpcCase[] = [
     payload: { method: 'removeGitWorktree', params: { path: '/p', worktreePath: '/w' } },
   },
   {
-    address: address(30_000),
+    address: address(75_000),
     call: (g) => g.addGitWorktree({ ...base, branch: 'b', path: '/p', worktreePath: '/w' }),
     failure: errorResult('Add worktree failed'),
     name: 'addGitWorktree',
@@ -239,7 +255,7 @@ const cases: RpcCase[] = [
     },
   },
   {
-    address: address(30_000),
+    address: address(75_000),
     call: (g) =>
       g.addGitWorktree({ ...base, branch: 'b', path: '/p', startPoint: 's', worktreePath: '/w' }),
     failure: errorResult('Add worktree failed'),

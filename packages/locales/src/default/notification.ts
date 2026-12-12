@@ -8,8 +8,17 @@ export default {
   'agent_cron_job_failed_insufficient_budget':
     'Your scheduled task "{{jobName}}" couldn\'t run because your account is out of usage. Top up or upgrade your plan to resume future runs.',
   'agent_cron_job_failed_insufficient_budget_title': 'Scheduled task paused: insufficient usage',
+  'agent_cron_job_failed_paid_model':
+    'Your scheduled task "{{jobName}}" couldn\'t run because its model is available on paid plans only. Upgrade your plan or switch the task to an available model.',
+  'agent_cron_job_failed_paid_model_title': 'Scheduled task failed: model needs a paid plan',
   'agent_cron_job_failed_paused':
     'Your scheduled task "{{jobName}}" was paused after {{count}} consecutive failures. Review the error and resume it when ready.',
+  'agent_cron_job_failed_paused_insufficient_budget':
+    'Your scheduled task "{{jobName}}" was paused because your account is out of usage. Upgrade your plan or top up, or wait for your usage to reset, then run it again.',
+  'agent_cron_job_failed_paused_insufficient_budget_title': 'Scheduled task paused: out of usage',
+  'agent_cron_job_failed_paused_paid_model':
+    'Your scheduled task "{{jobName}}" was paused because its model is available on paid plans only. Upgrade your plan or switch the task to an available model, then run it again.',
+  'agent_cron_job_failed_paused_paid_model_title': 'Scheduled task paused: model needs a paid plan',
   'agent_cron_job_failed_paused_title': 'Scheduled task paused',
   'agent_cron_job_failed_title': 'Scheduled task failed',
   'agent_intervention_required': '{{agent}} needs your input: {{summary}}',
@@ -100,7 +109,7 @@ export default {
   'email.footer.preference':
     'You received this email because of your notification settings on LobeHub.',
   'email.footer.system': 'This is an important account notification from LobeHub.',
-  'email.viewDetails': 'View Details',
+  'email.viewDetails': 'View details',
   'group_transfer_reassigned':
     'A workspace owner transferred your group "{{agentTitle}}" to {{recipientLabel}}.',
   'group_transfer_reassigned_title': 'Group reassigned',
@@ -129,6 +138,21 @@ export default {
   'inbox.title': 'Notifications',
   'inbox.unread': 'Unread',
   'inbox.viewDetail': 'View details',
+  'managed_device_funds_exhausted':
+    'Your cloud device time is used up, so {{suspended}} running cloud device(s) were paused. Their disks are kept. Upgrade your plan or add balance to keep using them.',
+  'managed_device_funds_exhausted_action': 'View usage',
+  'managed_device_funds_exhausted_title': 'Cloud device time used up',
+  'oauth_app_alert_device_approval_drop':
+    'Fewer than 30% of device sign-ins to {{app}} were completed in the last 24 hours, down from the past week. Users may be stuck on the confirmation page.',
+  'oauth_app_alert_device_approval_drop_title': '{{app}}: Device sign-ins are failing',
+  'oauth_app_alert_error_spike':
+    'At least a quarter of the API calls made by {{app}} failed in the last hour, more than twice the rate of the hours before.',
+  'oauth_app_alert_error_spike_title': '{{app}}: Error rate spiked',
+  'oauth_app_alert_idle_30d':
+    '{{app}} has not been used for 30 days. Disable it if it is no longer needed, so its credentials cannot be misused.',
+  'oauth_app_alert_idle_30d_title': '{{app}}: App unused for 30 days',
+  'oauth_app_alert_server_errors': '{{app}} received 10 or more server errors in the last hour.',
+  'oauth_app_alert_server_errors_title': '{{app}}: Server errors increased',
   'promotion_gift_granted': '${{credits}} in bonus balance has been added to your account.',
   'promotion_gift_granted_card_binding':
     'Thanks for adding a payment method — ${{credits}} in bonus balance has been added to your account.',
@@ -150,35 +174,53 @@ export default {
   'document_comment_activity_thread_title': 'New reply in your comment thread',
   'document_comment_mentioned': '{{actorLabel}} mentioned you in a comment on "{{documentTitle}}".',
   'document_comment_mentioned_title': 'You were mentioned in a document comment',
+  'channel_agent_message_title': 'Agent message',
   'channel_direct_message': '{{actorLabel}} sent you a message.',
   'channel_direct_message_title': 'New message',
   'channel_mentioned': '{{actorLabel}} mentioned you in the channel "{{channelTitle}}".',
   'channel_mentioned_title': 'You were mentioned in a channel',
+  'channel_opening_budget_exhausted_agent':
+    'The agent\'s budget is used up, so agents in "{{channelTitle}}" can\'t acknowledge your requests or open threads for them. They still answer where you asked. Ask a workspace admin to raise it.',
+  'channel_opening_budget_exhausted_member':
+    'Your member budget is used up, so agents in "{{channelTitle}}" can\'t acknowledge your requests or open threads for them. They still answer where you asked. Ask a workspace admin to raise it.',
+  'channel_opening_budget_exhausted_personal':
+    'Your account is out of usage, so agents in "{{channelTitle}}" can\'t acknowledge your requests or open threads for them. They still answer where you asked. Top up or upgrade your plan to restore it.',
+  'channel_opening_budget_exhausted_title': "Agents can't acknowledge your requests",
+  'channel_opening_budget_exhausted_workspace':
+    'The workspace is out of balance, so agents in "{{channelTitle}}" can\'t acknowledge your requests or open threads for them. They still answer where you asked. Top up the workspace to restore it.',
   'document_mentioned': '{{actorLabel}} mentioned you in "{{documentTitle}}".',
   'document_mentioned_title': 'You were mentioned in a document',
   'document_liked': '{{actorLabel}} liked your document "{{documentTitle}}".',
   'document_liked_title': 'Someone liked your document',
+  'subscription_cancelled':
+    'Your {{plan}} subscription has ended and your account is now on the Free plan. You can subscribe again anytime from the plans page.',
+  'subscription_cancelled_action': 'View plans',
+  'subscription_cancelled_payment_failed':
+    "We couldn't charge your payment method for your {{plan}} renewal, so the subscription was cancelled and your account is now on the Free plan. Subscribe again with another payment method to get your benefits back.",
+  'subscription_cancelled_payment_failed_action': 'View plans',
+  'subscription_cancelled_payment_failed_title': 'Your {{plan}} subscription was cancelled',
+  'subscription_cancelled_title': 'Your {{plan}} subscription has ended',
   'subscription_one_time_expired_action': 'Renew {{plan}}',
   'subscription_one_time_expired_detail':
-    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. Renew {{plan}} to get your benefits back.',
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} to get your benefits back, including its monthly cloud machine runtime.',
   'subscription_one_time_expired_discontinued':
-    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; see the plans page for the plans on sale.',
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits. {{plan}} is no longer offered; see the plans page for the plans on sale, which include cloud machine runtime every month.',
   'subscription_one_time_expired_discontinued_action': 'View plans',
   'subscription_one_time_expired_discontinued_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expiring_discontinued':
-    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; once it ends, see the plans page for the plans on sale.',
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits. {{plan}} is no longer offered; once it ends, see the plans page for the plans on sale, which include cloud machine runtime every month.',
   'subscription_one_time_expired_legacy':
-    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; {{successor}} is the plan that replaces it.',
+    'Your one-time {{plan}} plan has ended and your account is now on the Free plan, with lower usage limits. {{plan}} is no longer offered; {{successor}} is the plan that replaces it, with cloud machine runtime included every month.',
   'subscription_one_time_expired_legacy_action': 'View {{successor}}',
   'subscription_one_time_expired_legacy_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expired_title': 'Your {{plan}} plan has ended',
   'subscription_one_time_expiring':
-    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. Renew {{plan}} on the plans page once it ends to get these benefits back.',
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and no cloud machines. Renew {{plan}} on the plans page once it ends to get these benefits back, including its monthly cloud machine runtime.',
   'subscription_one_time_expiring_action': 'View plans',
   'subscription_one_time_expiring_final_action': 'View plans',
   'subscription_one_time_expiring_final_title': 'Your {{plan}} plan ends within 24 hours',
   'subscription_one_time_expiring_legacy':
-    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits and {{freeStorage}} of file storage instead of {{planStorage}}. {{plan}} is no longer offered; once it ends, {{successor}} is the plan that replaces it.',
+    'When your one-time {{plan}} plan ends, your account moves to the Free plan, with lower usage limits. {{plan}} is no longer offered; once it ends, {{successor}} is the plan that replaces it, with cloud machine runtime included every month.',
   'subscription_one_time_expiring_title': 'Your {{plan}} plan ends in {{days}} days',
   'subscription_payment_failed':
     'Your subscription renewal payment failed. Please update your payment method to keep your subscription active.',
@@ -211,9 +253,9 @@ export default {
   'topic_comment_mentioned': '{{actorLabel}} mentioned you in a comment.',
   'topic_comment_mentioned_title': 'You were mentioned in a comment',
   'topic_comment_removed_by_workspace_owner':
-    'Your comment was removed by a Workspace Owner. Open the discussion to view its place in the thread.',
+    'Your comment was removed by a workspace owner. Open the discussion to view its place in the thread.',
   'topic_comment_removed_by_workspace_owner_title': 'Comment removed',
-  'topic_comment_restored_by_workspace_owner': 'A Workspace Owner restored your comment.',
+  'topic_comment_restored_by_workspace_owner': 'A workspace owner restored your comment.',
   'topic_comment_restored_by_workspace_owner_title': 'Comment restored',
   'video_generation_completed': 'Your video "{{prompt}}" is ready.',
   'video_generation_completed_title': 'Video generation completed',
@@ -230,14 +272,14 @@ export default {
   'workspace_member_invited_title': 'Invitation to join {{workspaceName}}',
   'workspace_member_joined': '{{memberLabel}} joined workspace "{{workspaceName}}" as a {{role}}.',
   'workspace_member_joined_member':
-    '{{memberLabel}} joined workspace "{{workspaceName}}" as a Member.',
+    '{{memberLabel}} joined workspace "{{workspaceName}}" as a member.',
   'workspace_member_joined_member_title': 'New member joined {{workspaceName}}',
   'workspace_member_joined_owner':
-    '{{memberLabel}} joined workspace "{{workspaceName}}" as an Owner.',
+    '{{memberLabel}} joined workspace "{{workspaceName}}" as an owner.',
   'workspace_member_joined_owner_title': 'New member joined {{workspaceName}}',
   'workspace_member_joined_title': 'New member joined {{workspaceName}}',
   'workspace_member_joined_viewer':
-    '{{memberLabel}} joined workspace "{{workspaceName}}" as a Viewer.',
+    '{{memberLabel}} joined workspace "{{workspaceName}}" as a viewer.',
   'workspace_member_joined_viewer_title': 'New member joined {{workspaceName}}',
   'workspace_member_removed':
     'You have been removed from workspace "{{workspaceName}}" by the workspace owner.',
@@ -252,12 +294,12 @@ export default {
     'A payment method was removed from workspace "{{workspaceName}}". Add a card before the next renewal, otherwise the subscription will fail to renew.',
   'workspace_payment_method_removed_title': 'Payment method removed from {{workspaceName}}',
   'workspace_primary_ownership_transferred':
-    'You are now the Owner of workspace "{{workspaceName}}". Billing responsibility and full Owner privileges have been transferred to you.',
-  'workspace_primary_ownership_transferred_title': 'You are now the Owner of {{workspaceName}}',
+    'You are now the owner of workspace "{{workspaceName}}". Billing responsibility and full owner privileges have been transferred to you.',
+  'workspace_primary_ownership_transferred_title': 'You are now the owner of {{workspaceName}}',
   'workspace_subscription_expired':
     'The subscription for workspace "{{workspaceName}}" has ended. Renew within {{days}} days to restore full access before the workspace is downgraded.',
   'workspace_subscription_expired_title': 'Subscription ended for {{workspaceName}}',
   'workspace_waitlist_approved':
-    'Your Workspace beta access is ready. Head to LobeHub to create your first workspace and invite your team.',
+    'Your workspace beta access is ready. Head to LobeHub to create your first workspace and invite your team.',
   'workspace_waitlist_approved_title': 'Workspace beta access approved',
 };

@@ -7,7 +7,8 @@ import { deviceGateway } from './index';
 
 const log = debug('lobe-server:device-channels');
 
-const DESKTOP_CHANNELS = new Set(['desktop', 'desktop-dev']);
+export const isDesktopChannel = (channel?: string | null) =>
+  channel === 'desktop' || channel === 'desktop-dev';
 
 /**
  * What kind of client is live on a device:
@@ -36,7 +37,7 @@ export const clientKindFromChannels = (
 ): DeviceClientKind => {
   const channels = (deviceChannels ?? []).map((c) => c.channel).filter((c): c is string => !!c);
   if (channels.length === 0) return 'unknown';
-  const desktopChannels = channels.filter((c) => DESKTOP_CHANNELS.has(c)).length;
+  const desktopChannels = channels.filter(isDesktopChannel).length;
   if (desktopChannels === 0) return 'cli-only';
   return desktopChannels === channels.length ? 'desktop' : 'mixed';
 };

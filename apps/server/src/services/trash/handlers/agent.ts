@@ -1,13 +1,15 @@
 import { agentDisplayName } from '@lobechat/types';
 import { chunk } from 'es-toolkit/compat';
 
+import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
 import { MessageModel } from '@/database/models/message';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { SessionModel } from '@/database/models/session';
 import { TopicModel } from '@/database/models/topic';
 import { TrashModel } from '@/database/models/trash';
-import type { AgentItem } from '@/database/schemas';
+import { AgentStorageReleaseRepository } from '@/database/repositories/agentStorageRelease';
+import type { AgentItem, FileItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { SoftDeleteOptions } from '@/database/utils/softDelete';
 
@@ -91,17 +93,19 @@ export const softDeleteAgent = async (
 export const agentHandler: TrashHandler = {
   /**
    * One transaction across the agent, its legacy session shells, stale
-   * descendant roots and its sharing grants: a failure leaves the whole unit
-   * in place for the next retry, and a restore that won the race (nothing
-   * left stamped) keeps all of it.
+   * descendant roots, its sharing grants and the storage only it held (its
+   * documents' uploads, its share visitors' uploads, its tool-result images):
+   * a failure leaves the whole unit in place for the next retry, and a restore
+   * that won the race (nothing left stamped) keeps all of it. Storage objects
+   * go only after the rows are committed.
    */
   purge: async (ctx, root) => {
-    await ctx.db.transaction(async (tx) => {
+    const releasedFiles = await ctx.db.transaction(async (tx): Promise<FileItem[]> => {
       const db = tx as unknown as LobeChatDatabase;
       const agentModel = new AgentModel(db, ctx.userId, ctx.workspaceId);
 
       const agentIds = await agentModel.lockTrashedForPurge([root.resourceId]);
-      if (agentIds.length === 0) return;
+      if (agentIds.length === 0) return [];
       const topicModel = new TopicModel(db, ctx.userId, ctx.workspaceId);
       const trashModel = new TrashModel(db, ctx.userId, ctx.workspaceId);
       const sessionIds = await agentModel.findSessionIdsByAgentIds(agentIds);
@@ -119,24 +123,47 @@ export const agentHandler: TrashHandler = {
       if (hasWaitingWorktreeCleanup(waiting))
         throw new TrashPurgeBlockedError(WORKTREE_CLEANUP_WAITING_MESSAGE);
 
-      // Topics outside the cascade keep their messages and threads. Runs before
-      // the root cleanup so a message trashed on its own there keeps its entry.
-      await agentModel.detachFromSurvivingTopics(agentIds);
-      // Topics / messages trashed on their own before this agent keep separate
-      // roots; the deletes below remove them, so drop those rows first.
-      await trashModel.removeRootsUnderAgents({ agentIds, topicIds: stranded.topicIds });
-      await topicModel.purge(stranded.topicIds);
-      // FK cascades take the topics / messages / threads carrying the agent.
-      await agentModel.purge(agentIds);
-      const messageModel = new MessageModel(db, ctx.userId, ctx.workspaceId);
-      for (const ids of chunk(stranded.messageIds, PURGE_CHUNK_SIZE)) {
-        await messageModel.purgeMessages(ids);
-      }
-      await new SessionModel(db, ctx.userId, ctx.workspaceId).deleteEmptyShellsByIds(sessionIds);
-      if (ctx.workspaceId) {
-        await new ResourcePermissionModel(db, ctx.workspaceId).removeAll('agent', root.resourceId);
-      }
+      const release = await new AgentStorageReleaseRepository(
+        db,
+        ctx.userId,
+        ctx.workspaceId,
+      ).deleteAgents(
+        agentIds,
+        async () => {
+          // Topics outside the cascade keep their messages and threads. Runs before
+          // the root cleanup so a message trashed on its own there keeps its entry.
+          await agentModel.detachFromSurvivingTopics(agentIds);
+          // Topics / messages trashed on their own before this agent keep separate
+          // roots; the deletes below remove them, so drop those rows first.
+          await trashModel.removeRootsUnderAgents({ agentIds, topicIds: stranded.topicIds });
+          await topicModel.purge(stranded.topicIds);
+          // FK cascades take the topics / messages / threads carrying the agent.
+          await agentModel.purge(agentIds);
+          const messageModel = new MessageModel(db, ctx.userId, ctx.workspaceId);
+          for (const ids of chunk(stranded.messageIds, PURGE_CHUNK_SIZE)) {
+            await messageModel.purgeMessages(ids);
+          }
+          await new SessionModel(db, ctx.userId, ctx.workspaceId).deleteEmptyShellsByIds(
+            sessionIds,
+          );
+          if (ctx.workspaceId) {
+            await new ResourcePermissionModel(db, ctx.workspaceId).removeAll(
+              'agent',
+              root.resourceId,
+            );
+          }
+        },
+        {
+          extraScope: { messageIds: stranded.messageIds, topicIds: stranded.topicIds },
+          removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
+        },
+      );
+      return release.releasedFiles;
     });
+
+    if (releasedFiles.length > 0) {
+      await ctx.fileService.deleteFiles(releasedFiles.map((file) => file.url));
+    }
   },
   restore: async (ctx, root, children) => {
     const agentModel = new AgentModel(ctx.db, ctx.userId, ctx.workspaceId);

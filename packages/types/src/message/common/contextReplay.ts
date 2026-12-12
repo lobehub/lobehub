@@ -9,9 +9,17 @@ export interface ContextReplaySegment {
   sourceIds: string[];
 }
 
-/** One logical LLM invocation's immutable delta; stored before dispatch, never in Redis state. */
+/**
+ * The persisted execution choice a run started under: the topic's device pin,
+ * the agent's bound device and the agent's execution target. Dispatch compares
+ * it with the current persisted values to detect a change the user made after
+ * the run started — never with the device the run was routed to, which can
+ * legitimately differ (offline fallback, `auto` pick, wake-up, mid-run pick).
+ */
 export interface ContextReplayExecutionBinding {
   agentDeviceId: string | null;
+  /** Absent on snapshots written before it was recorded: "unknown", not "none". */
+  executionTarget?: 'auto' | 'device' | 'local' | 'none' | 'sandbox' | null;
   topicDeviceId: string | null;
 }
 
@@ -31,12 +39,30 @@ export interface ContextReplaySnapshot {
   version: 1;
 }
 
+/** What a history reset dropped and why; reported to the host as it is decided. */
+export interface ContextReplayHistoryReset {
+  /** Snapshots in the visible history the host invalidated when loading them. */
+  invalidatedSnapshots: number;
+  /** Top-level messages the model still sees, out of `totalMessages`. */
+  keptMessages: number;
+  /** The host asked for it (`resetHistory`), rather than a lost source forcing it. */
+  requested: boolean;
+  /** Sources whose lost access forced the reset. */
+  revokedSourceIds: string[];
+  totalMessages: number;
+}
+
 export interface ContextReplayInput {
   actorId?: string;
   committedSnapshot?: ContextReplaySnapshot;
   executionBinding?: ContextReplayExecutionBinding;
   historyStartId?: string;
   invocationId: string;
+  /**
+   * Called once when this build drops the history before the latest user turn. The request
+   * can still succeed with that shorter context, so this is the only record of the loss.
+   */
+  onHistoryReset?: (reset: ContextReplayHistoryReset) => void;
   resetHistory?: boolean;
   /** Current access decisions, checked again even when retrying a committed snapshot. */
   revokedSourceIds?: string[];
@@ -67,7 +93,11 @@ const ReplayMessageSchema = z.object({
 
 export const ContextReplaySnapshotSchema = z.object({
   executionBinding: z
-    .object({ agentDeviceId: z.string().nullable(), topicDeviceId: z.string().nullable() })
+    .object({
+      agentDeviceId: z.string().nullable(),
+      executionTarget: z.enum(['auto', 'device', 'local', 'none', 'sandbox']).nullable().optional(),
+      topicDeviceId: z.string().nullable(),
+    })
     .optional(),
   historyStartId: z.string().optional(),
   invalidated: z.boolean().optional(),

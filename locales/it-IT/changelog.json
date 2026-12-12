@@ -10,5 +10,15 @@
   "readDetails": "Leggi i dettagli",
   "title": "Changelog",
   "versionDetails": "Dettagli della versione",
-  "welcomeBack": "Bentornato!"
+  "welcomeBack": "Bentornato!",
+  "whatsNew.compactDensity.desc": "Gli elenchi, i menu e i pannelli ora usano una spaziatura più compatta, così sullo schermo entra più contenuto. Puoi tornare alla spaziatura precedente in qualsiasi momento da Impostazioni › Aspetto.",
+  "whatsNew.compactDensity.setting": "Interfaccia compatta",
+  "whatsNew.compactDensity.settingHint": "Disattiva per tornare a una spaziatura più ampia",
+  "whatsNew.compactDensity.title": "Un'interfaccia più compatta per impostazione predefinita",
+  "whatsNew.done": "Ho capito",
+  "whatsNew.eyebrow": "Novità",
+  "whatsNew.eyebrowStep": "Novità · {{current}} / {{total}}",
+  "whatsNew.next": "Avanti",
+  "whatsNew.prev": "Indietro",
+  "whatsNew.skip": "Salta"
 }

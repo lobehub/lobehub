@@ -1,5 +1,6 @@
 import type { Context } from 'hono';
 
+import { appEnv } from '@/envs/app';
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import {
   buildWorkflowPayloadInput,
@@ -16,21 +17,21 @@ import {
  * Header auth is applied by the `memoryWebhookAuth` middleware.
  */
 export const memoryExtractionWebhook = async (c: Context) => {
-  const { upstashWorkflowExtraHeaders } = parseMemoryExtractionConfig();
+  const { upstashWorkflowExtraHeaders, webhook } = parseMemoryExtractionConfig();
 
   try {
     const json = await c.req.json();
-    const origin = new URL(c.req.url).origin;
+    const baseUrl = webhook.baseUrl || appEnv.APP_URL;
 
     const payload = memoryExtractionPayloadSchema.parse({
       ...json,
-      baseUrl: json.baseUrl || origin,
+      baseUrl,
     });
     if (payload.fromDate && payload.toDate && payload.fromDate > payload.toDate) {
       return c.json({ error: '`fromDate` cannot be later than `toDate`' }, 400);
     }
 
-    const params = normalizeMemoryExtractionPayload(payload, origin);
+    const params = normalizeMemoryExtractionPayload(payload);
     if (params.mode === 'workflow') {
       const { workflowRunId } = await MemoryExtractionWorkflowService.triggerProcessUsers(
         buildWorkflowPayloadInput(params),

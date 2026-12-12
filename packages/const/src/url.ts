@@ -88,6 +88,10 @@ export const AGENT_SHARE_VISITORS_URL = (agentId: string) => urlJoin('/agent', a
 export const AGENT_SHARE_VISITOR_TOPIC_URL = (agentId: string, topicId: string) =>
   urlJoin('/agent', agentId, 'visitor', topicId);
 
+/** A run topic the Agent worked in for a Channel request, opened read-only from its topics page. */
+export const AGENT_CHANNEL_RUN_TOPIC_URL = (agentId: string, topicId: string) =>
+  urlJoin('/agent', agentId, 'channel-topic', topicId);
+
 export const AGENT_PROFILE_URL = (agentId: string) => `/agent/${agentId}/profile`;
 
 export const GROUP_CHAT_URL = (groupId: string) => `/group/${groupId}`;

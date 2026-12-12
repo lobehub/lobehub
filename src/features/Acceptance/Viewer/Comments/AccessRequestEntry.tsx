@@ -114,7 +114,7 @@ const AccessRequestEntry = ({
                 key={decision}
                 loading={pending === decision}
                 size={'small'}
-                type={decision === 'grant' ? 'primary' : 'default'}
+                variant={decision === 'grant' ? 'primary' : 'outline'}
                 onClick={() => void answer(decision)}
               >
                 {t(`acceptance.access.${decision}`)}

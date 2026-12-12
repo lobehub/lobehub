@@ -88,6 +88,56 @@ describe('ConnectorToolModel', () => {
     ).toEqual([]);
   });
 
+  it('publishes the complete catalog and restores local settings when a missing tool returns', async () => {
+    const model = new ConnectorToolModel(serverDB, userId);
+    await model.upsertMany(connectorId, [
+      tool({ toolName: 'A' }),
+      tool({ toolName: 'B' }),
+      tool({ toolName: 'approved', defaultPermission: ConnectorToolPermission.needs_approval }),
+      tool({ toolName: 'disabled', defaultPermission: ConnectorToolPermission.disabled }),
+      tool({ toolName: 'mandatory', metadata: { mandatoryApproval: true } }),
+    ]);
+    await model.replaceCatalog(connectorId, [tool({ toolName: 'B' }), tool({ toolName: 'C' })]);
+    for (const rows of [
+      await model.queryByConnector(connectorId),
+      await model.queryByConnectorIds([connectorId]),
+      await model.queryAllByConnectorIds([connectorId]),
+    ]) {
+      expect(rows.map((row) => row.toolName)).toEqual(['B', 'C']);
+    }
+    expect(await model.findByToolName('approved')).toBeUndefined();
+    const retained = await model.queryByConnector(connectorId, { includeUnavailable: true });
+    expect(retained.map((r) => r.toolName).sort()).toEqual([
+      'B',
+      'C',
+      'approved',
+      'disabled',
+      'mandatory',
+    ]);
+    await model.replaceCatalog(connectorId, []);
+    expect(await model.queryByConnector(connectorId)).toEqual([]);
+    await model.replaceCatalog(connectorId, [tool({ toolName: 'disabled' })]);
+    expect(await model.queryByConnector(connectorId)).toMatchObject([
+      { permission: ConnectorToolPermission.disabled, toolName: 'disabled' },
+    ]);
+    await expect(model.replaceCatalog(otherConnectorId, [])).rejects.toThrow(
+      'Connection not available',
+    );
+  });
+
+  it('keeps the previous complete catalog if writing a replacement fails', async () => {
+    const model = new ConnectorToolModel(serverDB, userId);
+    await model.replaceCatalog(connectorId, [tool({ toolName: 'old' })]);
+    // The tool name exceeds the column length. No part of this listing should be published.
+    await expect(
+      model.replaceCatalog(connectorId, [
+        tool({ toolName: 'new' }),
+        tool({ toolName: 'x'.repeat(256) }),
+      ]),
+    ).rejects.toThrow();
+    expect((await model.queryByConnector(connectorId)).map((row) => row.toolName)).toEqual(['old']);
+  });
+
   describe('upsertMany', () => {
     it('returns early without inserting when the tool list is empty', async () => {
       const model = new ConnectorToolModel(serverDB, userId);

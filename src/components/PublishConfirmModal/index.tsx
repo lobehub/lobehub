@@ -45,7 +45,7 @@ const PublishConfirmFooter = ({ okText, onOk }: { okText: string; onOk: () => vo
     >
       <Button onClick={() => close()}>{t('cancel')}</Button>
       <Button
-        type={'primary'}
+        variant={'primary'}
         onClick={() => {
           close();
           onOk();

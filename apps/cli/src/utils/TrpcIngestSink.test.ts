@@ -1,6 +1,8 @@
+import { ToolCallIdTooLongError } from '@lobechat/utils/toolCallIdIssue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { TrpcClient } from '../api/client';
+import { IngestTerminalError } from './BatchIngester';
 import { TrpcIngestSink } from './TrpcIngestSink';
 
 const setup = () => {
@@ -43,6 +45,31 @@ describe('heterogeneous completion delivery', () => {
     mutate.mockRejectedValue(error);
     await expect(sink.finish({ result: 'error' })).rejects.toBe(error);
     expect(mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes on the wire features the server advertises, and none from an older server', async () => {
+    const { ingestMutate, sink } = setup();
+
+    ingestMutate.mockResolvedValueOnce({
+      accepted: true,
+      ack: true,
+      capabilities: ['text-splice'],
+    });
+    await expect(sink.ingest([])).resolves.toMatchObject({ capabilities: ['text-splice'] });
+
+    ingestMutate.mockResolvedValueOnce({ ack: true });
+    expect((await sink.ingest([])).capabilities).toBeUndefined();
+  });
+
+  it('passes the channels the server asked to resync, ignoring unknown ones', async () => {
+    const { ingestMutate, sink } = setup();
+    ingestMutate.mockResolvedValueOnce({
+      accepted: true,
+      resyncSnapshots: ['text', 'bogus', 'reasoning'],
+    });
+    expect((await sink.ingest([])).resyncSnapshots).toEqual(['text', 'reasoning']);
+    ingestMutate.mockResolvedValueOnce({ accepted: true });
+    expect((await sink.ingest([])).resyncSnapshots).toBeUndefined();
   });
 
   it('reports the server verdict on an ingest batch, defaulting to accepted', async () => {
@@ -105,6 +132,32 @@ describe('heterogeneous completion delivery', () => {
     };
 
     await expect(sink.ingest([chunk] as any)).rejects.toBe(badRequest);
+    expect(ingestMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the run instead of resending a batch whose tool call id the server cannot store', async () => {
+    const { ingestMutate, sink } = setup();
+    const tooLong = Object.assign(
+      new ToolCallIdTooLongError(`call_1__thought__${'QUJD'.repeat(1500)}`),
+      { data: { code: 'BAD_REQUEST' } },
+    );
+    ingestMutate.mockRejectedValue(tooLong);
+    const chunk = {
+      data: {},
+      operationId: 'owned-op',
+      stepIndex: 0,
+      timestamp: 1,
+      type: 'stream_chunk',
+    };
+    const task = { ...chunk, type: 'background_task' };
+
+    const error = await sink.ingest([chunk, task] as any).catch((e: unknown) => e);
+
+    // Terminal: BatchIngester fails the stream at once, and the drain error
+    // (this message) becomes the run's error card.
+    expect(error).toBeInstanceOf(IngestTerminalError);
+    expect((error as Error).message).toBe(tooLong.message);
+    // Not mistaken for an old server refusing background tasks either.
     expect(ingestMutate).toHaveBeenCalledTimes(1);
   });
 

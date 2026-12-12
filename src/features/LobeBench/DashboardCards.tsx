@@ -8,6 +8,7 @@ import { ArrowRight, Beaker, Database, Play, User } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getBenchmarkIcon } from '@/features/LobeBench/benchmarkIcon';
 import type { RankedContender } from '@/features/LobeBench/benchmarkRanking';
 import {
@@ -127,7 +128,7 @@ const CardHead = memo<{
       </Flexbox>
     </Flexbox>
     <WorkspaceLink className={stylex.props(styles.detailLink).className} to={to}>
-      <Icon icon={ArrowRight} size={16} />
+      <Icon icon={ArrowRight} size={ICON_SIZE.md} />
     </WorkspaceLink>
   </Flexbox>
 ));
@@ -139,7 +140,7 @@ const CtaBand = memo<{
   title: string;
 }>(({ action, hint, icon, title }) => (
   <Flexbox align={'center'} className={stylex.props(styles.ctaBand).className} gap={8}>
-    <Icon icon={icon} size={24} style={{ color: cssVar.colorTextQuaternary }} />
+    <Icon icon={icon} size={ICON_SIZE.xxl} style={{ color: cssVar.colorTextQuaternary }} />
     <Flexbox align={'center'} gap={2}>
       <Text color={cssVar.colorTextTertiary}>{title}</Text>
       <Text color={cssVar.colorTextQuaternary} fontSize={12}>
@@ -188,7 +189,7 @@ export const BenchmarkCard = memo<BenchmarkCardProps>(
               >
                 <Icon
                   icon={own ? User : getBenchmarkIcon(benchmark.id)}
-                  size={22}
+                  size={ICON_SIZE.xl}
                   style={{ color: own ? cssVar.colorSuccess : cssVar.colorPrimary }}
                 />
               </div>
@@ -202,7 +203,7 @@ export const BenchmarkCard = memo<BenchmarkCardProps>(
               title={t('lobeBench.overview.card.noDataset')}
               action={
                 <WorkspaceLink style={{ textDecoration: 'none' }} to={to}>
-                  <Button size={'small'} type={'fill'}>
+                  <Button size={'small'} variant={'secondary'}>
                     {t('lobeBench.overview.card.openBenchmark')}
                   </Button>
                 </WorkspaceLink>
@@ -264,7 +265,7 @@ export const BenchmarkCard = memo<BenchmarkCardProps>(
                       : `${LOBE_BENCH_PATH}/experiments/new`
                   }
                 >
-                  <Button icon={Play} size={'small'} type={'fill'}>
+                  <Button icon={Play} size={'small'} variant={'secondary'}>
                     {t('lobeBench.overview.newExperiment')}
                   </Button>
                 </WorkspaceLink>
@@ -329,7 +330,7 @@ export const ExperimentCard = memo<ExperimentCardProps>(
               className={stylex.props(styles.iconBox).className}
               style={{ background: cssVar.colorInfoBg }}
             >
-              <Icon icon={Beaker} size={22} style={{ color: cssVar.colorInfo }} />
+              <Icon icon={Beaker} size={ICON_SIZE.xl} style={{ color: cssVar.colorInfo }} />
             </div>
           }
         />

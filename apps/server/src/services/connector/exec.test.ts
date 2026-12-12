@@ -152,6 +152,32 @@ describe('callConnectorToolById', () => {
     expect(mcpService.callTool).not.toHaveBeenCalled();
   });
 
+  it('refuses an unattended call to a tool that needs approval, and still runs it attended', async () => {
+    const ctx = makeCtx(
+      [connector],
+      [tool({ permission: ConnectorToolPermission.needs_approval })],
+    );
+    vi.mocked(mcpService.callTool).mockResolvedValue({ content: 'ok' } as any);
+
+    await expect(
+      callConnectorToolById({ identifier: 'my-conn', toolName: 'do_thing', unattended: true }, ctx),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', reason: 'approval_required' });
+    expect(mcpService.callTool).not.toHaveBeenCalled();
+
+    // The chat path keeps its own approval step: the call reaches the server.
+    await callConnectorToolById({ identifier: 'my-conn', toolName: 'do_thing' }, ctx);
+    expect(mcpService.callTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an unattended call to a tool marked for mandatory approval even when set to auto', async () => {
+    const ctx = makeCtx([connector], [tool({ metadata: { mandatoryApproval: true } })]);
+
+    await expect(
+      callConnectorToolById({ identifier: 'my-conn', toolName: 'do_thing', unattended: true }, ctx),
+    ).rejects.toMatchObject({ reason: 'approval_required' });
+    expect(mcpService.callTool).not.toHaveBeenCalled();
+  });
+
   it('refuses a model call to a tool only its view may call, and runs the view call', async () => {
     const ctx = makeCtx([connector], [tool({ metadata: { visibility: ['app'] } })]);
     vi.mocked(mcpService.callTool).mockResolvedValue({ content: 'ok' } as any);
@@ -797,6 +823,68 @@ describe('agent-scoped connectors of an agent the caller cannot see', () => {
     expect(ctx.connectorModel.resolveToolSets).not.toHaveBeenCalled();
     expect(ensureFreshConnectorToken).not.toHaveBeenCalled();
     expect(mcpService.callTool).not.toHaveBeenCalled();
+  });
+
+  describe('with a pinned connector row', () => {
+    // `/mcp-servers/{id}/tools/call` pins the row it addressed; the pin only
+    // picks among the rows the usual resolution reaches, never widens them.
+    const sibling = { ...connector, id: 'c0', mcpServerUrl: 'https://sibling.example.com' };
+    const pinned = (agentId?: string) => ({
+      agentId,
+      connectorId: 'c1',
+      identifier: 'my-conn',
+      toolName: 'do_thing',
+    });
+    const calledUrl = () =>
+      (vi.mocked(mcpService.callTool).mock.calls[0]?.[0] as any)?.clientParams?.url;
+
+    it("does not run a private agent's connector for a caller who cannot see it", async () => {
+      const ctx = makeCtx([{ ...connector, agentId: 'agt_private' }], [tool()], {
+        agentVisible: false,
+      });
+
+      await expect(callConnectorToolById(pinned('agt_private'), ctx)).rejects.toHaveProperty(
+        'code',
+        'NOT_FOUND',
+      );
+      expect(ctx.agentModel.existsById).toHaveBeenCalledWith('agt_private');
+      expect(mcpService.callTool).not.toHaveBeenCalled();
+    });
+
+    it("does not run a row the agent's resolution does not reach", async () => {
+      // The agent resolves only the sibling: the pinned row belongs elsewhere
+      const ctx = makeCtx([sibling], [tool()]);
+
+      await expect(callConnectorToolById(pinned('agt_mine'), ctx)).rejects.toHaveProperty(
+        'code',
+        'NOT_FOUND',
+      );
+      expect(mcpService.callTool).not.toHaveBeenCalled();
+    });
+
+    it('does not run a row outside the shared rows without an agent', async () => {
+      // A private or agent-bound row is not among the agentless shared rows
+      const ctx = makeCtx([sibling], [tool()]);
+
+      await expect(callConnectorToolById(pinned(), ctx)).rejects.toHaveProperty(
+        'code',
+        'NOT_FOUND',
+      );
+      expect(mcpService.callTool).not.toHaveBeenCalled();
+    });
+
+    it('runs the pinned row, not a sibling sharing its identifier', async () => {
+      vi.mocked(mcpService.callTool).mockResolvedValue({ success: true } as any);
+
+      await callConnectorToolById(pinned(), makeCtx([sibling, connector], [tool()]));
+      expect(calledUrl()).toBe(connector.mcpServerUrl);
+
+      vi.mocked(mcpService.callTool).mockClear();
+      const ctx = makeCtx([sibling, { ...connector, agentId: 'agt_1' }], [tool()]);
+      await callConnectorToolById(pinned('agt_1'), ctx);
+      expect(ctx.agentModel.existsById).toHaveBeenCalledWith('agt_1');
+      expect(calledUrl()).toBe(connector.mcpServerUrl);
+    });
   });
 
   it('does not read their views', async () => {

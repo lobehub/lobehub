@@ -128,7 +128,10 @@ export const createSelfIterationCompletionHandler =
 
     const { artifacts, marker, mutations, userId } = selfIteration;
     const sourceId = marker.sourceId ?? operationId;
-    const resolvedTopicId = topicId ?? marker.topicId ?? sourceId;
+    // Prefer `marker.topicId` (the originating user topic) over the execution
+    // `topicId`, because unanchored self-iteration runs execute in a separate
+    // builtin-agent topic to avoid polluting the user's chat history.
+    const resolvedTopicId = marker.topicId ?? topicId ?? sourceId;
 
     const receipts = buildSelfIterationReceipts({
       agentId,

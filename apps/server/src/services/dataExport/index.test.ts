@@ -17,9 +17,9 @@ const mocks = vi.hoisted(() => ({
   after: vi.fn(),
   createDownloadUrl: vi.fn(),
   deleteFile: vi.fn(),
-  exportTables: vi.fn(),
+  exportBatches: vi.fn(),
   notify: vi.fn(),
-  uploadBuffer: vi.fn(),
+  uploadStream: vi.fn(),
 }));
 
 vi.mock('@/server/services/file', () => ({
@@ -27,14 +27,14 @@ vi.mock('@/server/services/file', () => ({
     return {
       createDownloadUrl: mocks.createDownloadUrl,
       deleteFile: mocks.deleteFile,
-      uploadBuffer: mocks.uploadBuffer,
+      uploadStream: mocks.uploadStream,
     };
   }),
 }));
 
 vi.mock('@/database/repositories/dataExporter', () => ({
   DataExporterRepos: vi.fn().mockImplementation(function () {
-    return { export: mocks.exportTables };
+    return { exportBatches: mocks.exportBatches };
   }),
 }));
 
@@ -55,6 +55,13 @@ vi.mock('@/business/server/data-export/notifyDataExportResult', () => ({
 const db: LobeChatDatabase = await getTestDB();
 const userId = 'data-export-service-user';
 
+/** Stand-in for a stored object: the text the export wrote, keyed by storage key. */
+const stored = new Map<string, string>();
+
+async function* batchesOf(data: Record<string, any[]>) {
+  for (const [table, rows] of Object.entries(data)) yield { rows, table };
+}
+
 const getTask = async (id: string) =>
   (await db.select().from(asyncTasks).where(eq(asyncTasks.id, id)))[0];
 
@@ -63,8 +70,26 @@ beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   await db.delete(users).where(eq(users.id, userId));
   await db.insert(users).values({ id: userId });
-  mocks.exportTables.mockResolvedValue({ topics: [{ id: 't1' }] });
-  mocks.uploadBuffer.mockResolvedValue({ key: 'stored' });
+  stored.clear();
+  mocks.exportBatches.mockImplementation(() => batchesOf({ topics: [{ id: 't1' }] }));
+  // Like the real upload, stops (and stores nothing) once the signal aborts.
+  mocks.uploadStream.mockImplementation(
+    async (
+      key: string,
+      chunks: AsyncIterable<string>,
+      _contentType: string,
+      options: { abortSignal?: AbortSignal },
+    ) => {
+      let text = '';
+      for await (const chunk of chunks) {
+        options.abortSignal?.throwIfAborted();
+        text += chunk;
+      }
+      options.abortSignal?.throwIfAborted();
+      stored.set(key, text);
+      return { key, size: Buffer.byteLength(text) };
+    },
+  );
 });
 
 afterEach(async () => {
@@ -78,18 +103,19 @@ describe('DataExportService', () => {
 
     await service.run(taskId);
 
-    const [key, buffer, contentType, options] = mocks.uploadBuffer.mock.calls[0];
+    const [key, , contentType, options] = mocks.uploadStream.mock.calls[0];
     expect(key).toBe(`exports/${userId}/${taskId}.json`);
     expect(contentType).toBe('application/json');
     expect(options).toMatchObject({ private: true });
-    expect(JSON.parse(buffer.toString())).toEqual({
+    const text = stored.get(key)!;
+    expect(JSON.parse(text)).toEqual({
       data: { topics: [{ id: 't1' }] },
       mode: 'postgres',
       schemaHash: 'schema-hash',
     });
 
     expect(await service.getLatest()).toMatchObject({
-      fileSize: buffer.byteLength,
+      fileSize: Buffer.byteLength(text),
       id: taskId,
       status: 'success',
     });
@@ -102,11 +128,14 @@ describe('DataExportService', () => {
 
     await Promise.all([service.run(taskId), service.run(taskId)]);
 
-    expect(mocks.exportTables).toHaveBeenCalledTimes(1);
+    expect(mocks.exportBatches).toHaveBeenCalledTimes(1);
   });
 
   it('marks the export failed and notifies the user when building it fails', async () => {
-    mocks.exportTables.mockRejectedValue(new Error('db timeout'));
+    mocks.exportBatches.mockImplementation(async function* () {
+      yield { rows: [{ id: 't1' }], table: 'topics' };
+      throw new Error('db timeout');
+    });
     const service = new DataExportService(db, userId);
     const taskId = await service.createTask();
 
@@ -201,22 +230,24 @@ describe('DataExportService', () => {
   it('does not store an export that finishes after its deadline', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      let finishExport!: (data: object) => void;
-      mocks.exportTables.mockReturnValue(
-        new Promise((resolve) => {
-          finishExport = resolve;
-        }),
-      );
+      let finishExport!: () => void;
+      const exportDone = new Promise<void>((resolve) => {
+        finishExport = resolve;
+      });
+      mocks.exportBatches.mockImplementation(async function* () {
+        await exportDone;
+        yield { rows: [], table: 'topics' };
+      });
       const service = new DataExportService(db, userId);
       const taskId = await service.createTask();
 
       const run = service.run(taskId);
       await vi.advanceTimersByTimeAsync(DATA_EXPORT_RUN_DEADLINE_MS + 1);
       await run;
-      finishExport({ topics: [] });
+      finishExport();
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(mocks.uploadBuffer).not.toHaveBeenCalled();
+      expect(stored.size).toBe(0);
       expect((await getTask(taskId)).status).toBe(AsyncTaskStatus.Error);
     } finally {
       vi.useRealTimers();
@@ -226,7 +257,10 @@ describe('DataExportService', () => {
   it('reports a run that would outlive the host time limit as failed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      mocks.exportTables.mockReturnValue(new Promise(() => {}));
+      mocks.exportBatches.mockImplementation(async function* () {
+        await new Promise(() => {});
+        yield { rows: [], table: 'never' };
+      });
       const service = new DataExportService(db, userId);
       const taskId = await service.createTask();
 

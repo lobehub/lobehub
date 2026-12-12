@@ -39,6 +39,16 @@ export interface SandboxSelection {
 export const isPersistentSelection = (selection: SandboxSelection) =>
   !!selection.instanceId || selection.workingDirectory !== undefined;
 
+export const hasLegacyDriveBinding = (
+  selection: SandboxSelection,
+  drives: readonly ('personal' | 'public')[] | undefined,
+  workspaceId?: string | null,
+) =>
+  !!drives?.length &&
+  isPersistentSelection(selection) &&
+  (!!selection.instanceId ||
+    drives.includes(selection.drive ?? (workspaceId ? 'public' : 'personal')));
+
 /**
  * What the current conversation's cloud sandbox keeps, read and written from
  * one place — the composer's chip and the working panel's file tree must see

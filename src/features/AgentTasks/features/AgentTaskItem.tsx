@@ -4,6 +4,7 @@ import { ArchiveIcon, LockIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import TaskLabelChips from '@/features/TaskLabels/TaskLabelChips';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useTaskStore } from '@/store/task';
@@ -12,6 +13,7 @@ import { useDensityTokens } from '@/styles/density';
 
 import { taskDetailPath } from '../shared/taskDetailPath';
 import { useTaskListOriginState } from '../shared/taskListOrigin';
+import { useTaskHoverPrefetch } from '../shared/useTaskHoverPrefetch';
 import { formatTaskItemDate } from './formatTaskItemDate';
 import { TaskAssigneeCell } from './TaskAssigneeCell';
 import TaskPriorityTag from './TaskPriorityTag';
@@ -61,6 +63,7 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
   );
   const navigate = useWorkspaceAwareNavigate();
   const taskListOriginState = useTaskListOriginState();
+  const hoverPrefetch = useTaskHoverPrefetch(task.id);
 
   const time = formatTaskItemDate(task.updatedAt || task.createdAt, {
     formatOtherYear: t('time.formatOtherYear'),
@@ -116,13 +119,13 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
   const privacyBadge =
     task.visibility === 'private' ? (
       <Tooltip title={tChat('createTask.visibility.helperPrivate', { defaultValue: 'Private' })}>
-        <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={14} />
+        <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={ICON_SIZE.xs} />
       </Tooltip>
     ) : null;
 
   const archivedBadge = task.archivedAt ? (
     <Tooltip title={tChat('taskList.archived')}>
-      <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={14} />
+      <Icon color={cssVar.colorTextDescription} icon={ArchiveIcon} size={ICON_SIZE.xs} />
     </Tooltip>
   ) : null;
 
@@ -192,6 +195,9 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
           padding={cardPadding}
           variant={'borderless'}
           onClick={handleClick}
+          onMouseEnter={hoverPrefetch.onMouseEnter}
+          onMouseLeave={hoverPrefetch.onMouseLeave}
+          onPointerDown={hoverPrefetch.onPointerDown}
         >
           <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
             <Flexbox horizontal align={'center'} flex={'none'} gap={6}>
@@ -238,6 +244,9 @@ const AgentTaskItem = memo<TaskItemProps>((props) => {
         paddingInline={12}
         variant={'borderless'}
         onClick={handleClick}
+        onMouseEnter={hoverPrefetch.onMouseEnter}
+        onMouseLeave={hoverPrefetch.onMouseLeave}
+        onPointerDown={hoverPrefetch.onPointerDown}
       >
         <Flexbox horizontal align={'center'} gap={4} justify={'space-between'}>
           {titleRow}

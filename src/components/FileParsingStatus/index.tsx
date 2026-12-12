@@ -119,7 +119,7 @@ const FileParsingStatus = memo<FileParsingStatusProps>(
                     // or if preparing the embedding
                     preparingEmbedding ? null : (
                       <Button
-                        type={'link'}
+                        variant={'link'}
                         style={{
                           fontSize: 12,
                           height: 'auto',

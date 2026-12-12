@@ -20,7 +20,7 @@ const styles = createStaticStyles(({ css }) => ({
   bar: css`
     pointer-events: auto;
 
-    padding-block: 8px;
+    padding-block: ${densityVars.spaceSm};
     padding-inline: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: 999px;

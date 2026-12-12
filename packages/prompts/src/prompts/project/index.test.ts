@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildProjectContextPrompt } from './index';
+import {
+  buildCoordinatorHandoffPrompt,
+  buildProjectContextPrompt,
+  HETERO_ARTBOARD_RULES,
+} from './index';
 
 const input = {
   knowledgeBases: [
@@ -43,7 +47,7 @@ describe('buildProjectContextPrompt', () => {
   });
 
   it('points hand-off messages at Channels only when the run can message them', () => {
-    const rule = '`listChannels`, then `sendMessage`';
+    const rule = 'privately with `sendMessage`';
     expect(buildProjectContextPrompt({ ...input, currentAgentId: 'agt_coord' })).not.toContain(
       rule,
     );
@@ -54,6 +58,36 @@ describe('buildProjectContextPrompt', () => {
     });
     expect(prompt).toContain(rule);
     expect(prompt.indexOf(rule)).toBeLessThan(prompt.indexOf('</coordination_rules>'));
+  });
+
+  // "Have Cook do X" asked in a Channel was turned into a task run in its own topic, out of the
+  // Channel's sight; the coordinator relays it in the project's group Channel, where the team
+  // works, even when asked in a direct conversation, and keeps tasks for tracked work.
+  it("relays a hand-off in the project's group Channel before creating a task for it", () => {
+    const prompt = buildProjectContextPrompt({
+      ...input,
+      channelMessaging: true,
+      currentAgentId: 'agt_coord',
+      project: { ...input.project, id: 'prj_1' },
+    });
+    const relay = prompt.indexOf("relay it in the project's group Channel");
+    const dm = prompt.indexOf('Only when no group Channel of this project has that member');
+    const task = prompt.indexOf('Create tasks with `createTask` / `createTasks` only when');
+
+    expect(prompt).toContain('<project id="prj_1"');
+    expect(relay).toBeGreaterThan(-1);
+    expect(prompt).toContain('a direct conversation included');
+    expect(prompt).toContain("`projectId` this project's id");
+    expect(prompt).toContain("then `postMessage` to it with `@` and the member's name");
+    expect(prompt).toContain('Do not @mention it only where you are answering');
+    expect(dm).toBeGreaterThan(relay);
+    expect(task).toBeGreaterThan(dm);
+    expect(prompt).not.toContain('When the user asks for work that should be planned');
+    expect(prompt.match(/<coordination_rules>/g)).toHaveLength(1);
+
+    const outsideChannel = buildProjectContextPrompt({ ...input, currentAgentId: 'agt_coord' });
+    expect(outsideChannel).toContain('When the user asks for work that should be planned');
+    expect(outsideChannel).not.toContain("relay it in the project's group Channel");
   });
 
   it('marks a member agent and leaves the coordination rules out', () => {
@@ -166,5 +200,34 @@ describe('buildProjectContextPrompt', () => {
 
     expect(prompt).not.toContain('<runners');
     expect(prompt).not.toContain('<environment');
+  });
+});
+
+describe('buildCoordinatorHandoffPrompt', () => {
+  it('carries only the hand-off rules, scoped to the coordinated project', () => {
+    const prompt = buildCoordinatorHandoffPrompt({ project: { id: 'prj_1', name: 'Lobot' } });
+
+    expect(prompt).toContain('<project id="prj_1"');
+    expect(prompt).toContain('this conversation is not part of it');
+    expect(prompt).toContain("relay it in the project's group Channel");
+    expect(prompt).toContain('Only when no group Channel of this project has that member');
+    expect(prompt).not.toContain('createTask');
+    expect(prompt.match(/<coordination_rules>/g)).toHaveLength(1);
+  });
+});
+
+describe('HETERO_ARTBOARD_RULES', () => {
+  it('sends design work to the project artboard instead of an outside canvas', () => {
+    expect(HETERO_ARTBOARD_RULES.startsWith('<artboard_rules>')).toBe(true);
+    expect(HETERO_ARTBOARD_RULES.endsWith('</artboard_rules>')).toBe(true);
+    expect(HETERO_ARTBOARD_RULES).toContain('claude.ai Artifact');
+    expect(HETERO_ARTBOARD_RULES).toContain('lh artboard files write');
+    expect(HETERO_ARTBOARD_RULES).toContain('LOBEHUB_CLI');
+  });
+
+  it("asks for the artboard's link in the reply so the app can open it", () => {
+    expect(HETERO_ARTBOARD_RULES).toContain("put the artboard's link");
+    expect(HETERO_ARTBOARD_RULES).toContain('as the bare URL');
+    expect(HETERO_ARTBOARD_RULES).not.toContain('name the artboard and say');
   });
 });

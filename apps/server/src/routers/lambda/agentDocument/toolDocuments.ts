@@ -11,6 +11,7 @@ import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocum
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { resolveTaskOrThrow } from '@/server/services/task/utils';
 
+import { assertCanUseTopicTargets } from '../_helpers/conversationResourceGuard';
 import {
   agentDocumentProcedure,
   agentDocumentProcedureWrite,
@@ -237,6 +238,12 @@ export const toolDocumentsRouter = router({
         const topic = input.title.trim()
           ? undefined
           : await ctx.topicModel.findOwnTopicById(input.topicId);
+        // Workspace ownership matches every member's topics: the document is
+        // attached to this topic (and may copy its title), so it needs `use`.
+        await assertCanUseTopicTargets(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+          [topic ?? input.topicId],
+        );
         const title = input.title.trim() || topic?.title || '';
         const doc = await ctx.agentDocumentService.createForTopic(
           input.agentId,

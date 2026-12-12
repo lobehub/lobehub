@@ -78,7 +78,7 @@ const SecretContent: FC<SecretContentProps> = ({ clientSecret }) => {
         )}
       </span>
       <Flexbox horizontal justify={'flex-end'} style={{ marginTop: 4 }}>
-        <Button type={'primary'} onClick={close}>
+        <Button variant={'primary'} onClick={close}>
           {t('oauthApp.secret.dismiss')}
         </Button>
       </Flexbox>

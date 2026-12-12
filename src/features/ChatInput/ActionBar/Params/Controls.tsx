@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import type { PartialDeep } from 'type-fest';
 
 import InfoTooltip from '@/components/InfoTooltip';
+import { ICON_SIZE } from '@/const/iconSize';
 import ModelSelect from '@/features/ModelSelect';
 import ControlsForm from '@/features/ModelSwitchPanel/components/ControlsForm';
 import { usePermission } from '@/hooks/usePermission';
@@ -42,7 +43,6 @@ import { useChatInputResourceAccess } from '../../hooks/useChatInputResourceAcce
 import { useEffectiveAgentMode } from '../../hooks/useEffectiveAgentMode';
 import { useToggleAgentMode } from '../../hooks/useToggleAgentMode';
 import { useUpdateAgentConfig } from '../../hooks/useUpdateAgentConfig';
-import { useGatewayMode } from './useGatewayMode';
 import { useParamsModelConfig } from './useParamsModelConfig';
 
 interface ControlsProps {
@@ -364,7 +364,7 @@ const SectionHeader = memo<SectionHeaderProps>(({ onToggle, open, title }) => (
   >
     <Flexbox horizontal align={'center'} gap={12} justify={'space-between'}>
       <span {...stylex.props(styles.label, styles.sectionHeaderLabel)}>{title}</span>
-      <Icon icon={open ? ChevronUp : ChevronDown} size={18} />
+      <Icon icon={open ? ChevronUp : ChevronDown} size={ICON_SIZE.xs} />
     </Flexbox>
   </button>
 ));
@@ -412,7 +412,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
   const { t } = useTranslation(['setting', 'components', 'chat']);
   const agentId = useAgentId();
   const toggleAgentMode = useToggleAgentMode();
-  const gatewayMode = useGatewayMode();
   const { canUseResource } = useChatInputResourceAccess();
   const { canSelectAgentMode, currentMode, isAgentMode, isAgentModeUnavailable, isModeLocked } =
     useEffectiveAgentMode(agentId);
@@ -753,21 +752,6 @@ const Controls = ({ variant = 'popover' }: ControlsProps) => {
                       })
               }
             />
-            {gatewayMode.available && (
-              <ControlRow
-                title={t('gatewayMode.cardTitle', { ns: 'chat' })}
-                tooltip={t('gatewayMode.desc', { ns: 'chat' })}
-                action={
-                  <Switch
-                    aria-label={t('gatewayMode.cardTitle', { ns: 'chat' })}
-                    checked={gatewayMode.enabled}
-                    loading={gatewayMode.loading}
-                    size={'small'}
-                    onChange={gatewayMode.onChange}
-                  />
-                }
-              />
-            )}
             <ControlRow
               tag="compression"
               title={t('settingModel.params.panel.contextCompression')}

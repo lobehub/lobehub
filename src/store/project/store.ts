@@ -1,6 +1,7 @@
 import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn } from 'zustand/traditional';
 
+import { refreshChannelListIfEnabled } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import {
   arrayEntity,
@@ -17,7 +18,7 @@ import {
   type ProjectKnowledgeBaseBindingPatch,
   projectService,
 } from '@/services/project';
-import { refreshChannelListIfEnabled } from '@/store/channel/refreshIfEnabled';
+import { projectReviewService } from '@/services/projectReview';
 import { createDevtools } from '@/store/middleware/createDevtools';
 import { expose } from '@/store/middleware/expose';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
@@ -81,6 +82,8 @@ interface ProjectStore extends ProjectStoreState {
   removeProjectKnowledgeBase: (projectId: string, knowledgeBaseId: string) => Promise<void>;
   /** Make another agent the main agent; a dedicated coordinator hands over its history and goes. */
   replaceProjectCoordinator: (projectId: string, agentId: string) => Promise<void>;
+  /** Hand a workspace project to another active member; every loaded page shows the new creator. */
+  transferProject: (projectId: string, userId: string) => Promise<void>;
   updateProject: (
     id: string,
     input: Parameters<typeof projectService.update>[1],
@@ -236,6 +239,11 @@ export const useProjectStore = createWithEqualityFn<ProjectStore>()(
       },
       refreshProjectList: async () => {
         await refreshList();
+      },
+      transferProject: async (projectId, userId) => {
+        await projectReviewService.transferProject(projectId, userId);
+        await refreshDetail(projectId);
+        void refreshList();
       },
       moveProject: (id, ids) => {
         // After a failed move the visible order is stale until the refetch

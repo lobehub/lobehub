@@ -10,6 +10,7 @@ import { usePortalDocumentTitleState } from './titleContext';
 const styles = createStaticStyles(({ css }) => ({
   root: css`
     min-width: 0;
+    font-size: 13px;
   `,
   separator: css`
     flex-shrink: 0;
@@ -77,7 +78,7 @@ const Header = memo<HeaderProps>(({ onOpenDocumentsIndex }) => {
           {t('menu.allPages', { ns: 'file' })}
         </Text>
       )}
-      <Icon className={styles.separator} icon={ChevronRight} size={14} />
+      <Icon className={styles.separator} icon={ChevronRight} />
       {/* Display only — renaming goes through the `…` menu's dialog. */}
       <Text
         className={styles.title}

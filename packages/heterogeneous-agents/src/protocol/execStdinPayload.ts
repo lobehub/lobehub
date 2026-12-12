@@ -38,32 +38,51 @@ export interface HeteroExecImageRef {
  * `permissionMode` (Claude Code) rides the same
  * envelope for the same reason: an `lh` that predates it unwraps `content` and
  * keeps allowing everything, rather than failing on an unknown flag. The
- * Codex Plan switch (`collaborationMode`) rides it for the same reason.
+ * Codex Plan switch (`collaborationMode`) rides it for the same reason, and
+ * so does `systemPrompt`, which an older `lh` drops: the agent then runs on
+ * its own system prompt alone, as before. `denyToolPermissions` rides it too;
+ * an older `lh` drops it and keeps raising permission cards.
  */
 export const buildHeteroExecStdinPayload = (params: {
   collaborationMode?: CodexCollaborationMode;
+  /** Claude Code: deny tool permission requests instead of raising cards. */
+  denyToolPermissions?: boolean;
   imageList?: HeteroExecImageRef[];
   isNewSession?: boolean;
   permissionMode?: HeteroPermissionMode;
   prompt: string;
   resumeFallbackSystemContext?: string;
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (`SpawnAgentOptions.systemPrompt`),
+   * unlike `systemContext`, which opens the user's turn.
+   */
+  systemPrompt?: string;
 }): string => {
   const {
     collaborationMode,
+    denyToolPermissions,
     imageList = [],
     isNewSession,
     permissionMode,
     prompt,
     resumeFallbackSystemContext,
     systemContext,
+    systemPrompt,
   } = params;
   const blocks = buildHeterogeneousPrompt({ imageList, isNewSession, prompt, systemContext });
 
-  if (resumeFallbackSystemContext !== undefined || permissionMode || collaborationMode) {
+  if (
+    resumeFallbackSystemContext !== undefined ||
+    permissionMode ||
+    collaborationMode ||
+    systemPrompt ||
+    denyToolPermissions
+  ) {
     return JSON.stringify({
       ...(collaborationMode && { collaborationMode }),
       content: blocks,
+      ...(denyToolPermissions && { denyToolPermissions: true }),
       ...(permissionMode && { permissionMode }),
       resumeFallback:
         resumeFallbackSystemContext === undefined
@@ -74,6 +93,7 @@ export const buildHeteroExecStdinPayload = (params: {
               prompt,
               systemContext: resumeFallbackSystemContext,
             }),
+      ...(systemPrompt && { systemPrompt }),
     });
   }
 

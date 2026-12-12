@@ -6,6 +6,8 @@ import * as stylex from '@stylexjs/stylex';
 import { AudioLines, FileText, Film, type LucideIcon, Play, SquareTerminal } from 'lucide-react';
 import { memo, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import type { ResourceItem } from './resources';
 import { formatVideoClock } from './Video/videoTime';
 
@@ -142,7 +144,7 @@ const RecordingStage = ({ src, video }: { src: string; video: boolean }) => {
         />
       )}
       <span {...stylex.props(styles.play)}>
-        <Icon icon={video ? Play : AudioLines} size={20} />
+        <Icon icon={video ? Play : AudioLines} size={ICON_SIZE.xl} />
       </span>
       {duration !== undefined && (
         <span {...stylex.props(styles.duration)}>{formatVideoClock(duration)}</span>
@@ -159,7 +161,7 @@ const ResourceStage = ({ item, name }: { item: ResourceItem; name: string }) => 
     );
   if (kind === 'recording')
     return <RecordingStage src={evidence.fileUrl!} video={evidence.type === 'video'} />;
-  return <Icon icon={TYPE_GLYPH[evidence.type] ?? FileText} size={20} />;
+  return <Icon icon={TYPE_GLYPH[evidence.type] ?? FileText} size={ICON_SIZE.xl} />;
 };
 
 interface ResourceTileProps {

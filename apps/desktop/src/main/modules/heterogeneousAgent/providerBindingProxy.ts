@@ -3,7 +3,10 @@ import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'nod
 import type { AddressInfo } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 
-import type { HeterogeneousProviderBindingProtocol } from '@lobechat/heterogeneous-agents';
+import type {
+  ProviderBindingProxy,
+  StartProviderBindingProxy,
+} from '@lobechat/heterogeneous-agents/spawn';
 import { normalizeAnthropicSdkBaseURL } from '@lobechat/heterogeneous-agents/spawn';
 import { isRecord, pickString } from '@lobechat/utils/object';
 import { request } from 'undici';
@@ -11,23 +14,8 @@ import { request } from 'undici';
 import { createLogger } from '@/utils/logger';
 import { classifyProxyNetworkError } from '@/utils/proxy-network-error';
 
-type ProxyProtocol = Extract<
-  HeterogeneousProviderBindingProtocol,
-  'anthropic-messages' | 'openai-chat-completions'
->;
-
-interface StartProviderBindingProxyParams {
-  apiKey: string;
-  endpoint?: string;
-  protocol: ProxyProtocol;
-}
-
-export interface ProviderBindingProxy {
-  clientApiKey: string;
-  close: () => Promise<void>;
-  closeSync: () => void;
-  endpoint: string;
-}
+/** The proxy contract is the harness runtime's; Desktop only implements it. */
+type ProxyProtocol = Parameters<StartProviderBindingProxy>[0]['protocol'];
 
 const logger = createLogger('modules:heterogeneousAgent:providerBindingProxy');
 const MAX_ERROR_CAUSE_DEPTH = 5;
@@ -163,11 +151,11 @@ const writeProviderRequestFailure = (
  * an operation-local credential for this loopback relay, so Bash/MCP children
  * cannot print the upstream key into Kimi transcripts or LobeHub traces.
  */
-export const startProviderBindingProxy = async ({
+export const startProviderBindingProxy: StartProviderBindingProxy = async ({
   apiKey,
   endpoint,
   protocol,
-}: StartProviderBindingProxyParams): Promise<ProviderBindingProxy> => {
+}): Promise<ProviderBindingProxy> => {
   const clientApiKey = randomBytes(32).toString('base64url');
   const route = resolveProxyRoute(protocol, endpoint);
   const activeRequests = new Set<AbortController>();

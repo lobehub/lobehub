@@ -75,7 +75,7 @@ export const AskUserFooter = memo<AskUserFooterProps>(
           <Button
             disabled={submitting}
             icon={<Icon icon={PenLine} />}
-            type="text"
+            variant="ghost"
             onClick={noteOpen ? onRemoveNote : onAddNote}
           >
             {noteOpen ? labels.removeNote : labels.addNote}
@@ -99,7 +99,7 @@ export const AskUserFooter = memo<AskUserFooterProps>(
             disabled={primaryDisabled}
             icon={<Icon icon={action.kind === 'next' ? ArrowRight : Send} />}
             loading={submitting}
-            type="primary"
+            variant="primary"
             onClick={onPrimary}
           >
             {primaryLabel(action, labels, questions)}

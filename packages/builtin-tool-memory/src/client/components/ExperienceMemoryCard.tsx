@@ -197,7 +197,7 @@ export const ExperienceMemoryCard = memo<ExperienceMemoryCardProps>(({ data, loa
               style={{ paddingBlock: 16, paddingInline: 12 }}
             >
               <Text fontSize={12} weight={500}>
-                <span className={highlightTextStyles.gold}>Key Learning</span>
+                <span className={highlightTextStyles.gold}>Key learning</span>
               </Text>
               <div {...stylex.props(styles.keyLearning)}>{keyLearning}</div>
             </Flexbox>

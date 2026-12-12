@@ -31,7 +31,7 @@ describe('continueInNewTopic', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    useChatStore.setState({ openNewTopicOrSaveTopic } as any);
+    useChatStore.setState({ openNewTopicOrSaveTopic, pendingNewTopicModel: undefined } as any);
     useFileStore.setState({ moveChatComposerAttachments } as any);
   });
 
@@ -45,6 +45,14 @@ describe('continueInNewTopic', () => {
     expect(editor.clearContent).toHaveBeenCalledOnce();
     expect(moveChatComposerAttachments).toHaveBeenCalledWith(messageMapKey(context), toKey);
     expect(openNewTopicOrSaveTopic).toHaveBeenCalledOnce();
+  });
+
+  it('opens the blank topic on the model this conversation was switched to', async () => {
+    const model = { model: 'gemini-4-argon', provider: 'lobehub' };
+
+    await continueInNewTopic({ context, editor: createEditor(''), model });
+
+    expect(useChatStore.getState().pendingNewTopicModel).toEqual({ agentId: 'agent-1', ...model });
   });
 
   it('keeps the draft, attachments and topic when the draft cannot be saved', async () => {

@@ -3,6 +3,8 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDensityTokens } from '@/styles/density';
+
 import MarketAgentAction from './MarketAgentAction';
 import MarketAgentAvatar from './MarketAgentAvatar';
 import type { MarketAgentSummary } from './marketAgentCatalog';
@@ -21,6 +23,7 @@ const FeaturedAgentCard = memo<{ agent: MarketAgentSummary }>(({ agent }) => {
   const openAgent = useOpenAgent('new');
   const open = () => openAgent(agent.id);
   const [hovered, setHovered] = useState(false);
+  const { cardIconSize } = useDensityTokens();
 
   return (
     <MarketCard gap={8} onClick={open} onHoverChange={setHovered}>
@@ -34,7 +37,7 @@ const FeaturedAgentCard = memo<{ agent: MarketAgentSummary }>(({ agent }) => {
           avatar={agent.avatar}
           followPointer={hovered}
           identifier={agent.id}
-          size={48}
+          size={cardIconSize}
           title={agent.title}
         />
         <span {...stylex.props(styles.action)} onClick={(event) => event.stopPropagation()}>

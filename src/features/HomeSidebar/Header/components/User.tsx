@@ -8,6 +8,7 @@ import { memo, use } from 'react';
 
 import { useActiveIdentity } from '@/business/client/hooks/useActiveIdentity';
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { USER_DROPDOWN_ICON_ID } from '@/features/NavPanel/constants';
 import { NavPanelDensityContext, useNavItemMetrics } from '@/features/NavPanel/density';
 import UserAvatar from '@/features/User/UserAvatar';
@@ -34,7 +35,13 @@ const User = memo<{ lite?: boolean }>(({ lite }) => {
   // OSS builds fall back to the user-level display.
   const activeIdentity = useActiveIdentity();
   const compact = use(NavPanelDensityContext) === 'compact';
-  const { headerAvatarSize, headerLabelFontSize, headerLabelWeight } = useNavItemMetrics();
+  const {
+    gap,
+    headerAvatarSize,
+    headerLabelFontSize,
+    headerLabelWeight,
+    headerPaddingInlineStart,
+  } = useNavItemMetrics();
   const displayAvatar = activeIdentity?.avatar ?? undefined;
   const displayName = activeIdentity?.name ?? (nickname || username);
 
@@ -45,14 +52,14 @@ const User = memo<{ lite?: boolean }>(({ lite }) => {
         horizontal
         align={'center'}
         className={stylex.props(styles.trigger).className}
-        gap={8}
+        gap={gap}
         paddingBlock={2}
         variant={'borderless'}
         style={{
           minWidth: 32,
           overflow: 'hidden',
           paddingInlineEnd: lite ? 2 : 8,
-          paddingInlineStart: 2,
+          paddingInlineStart: headerPaddingInlineStart,
         }}
       >
         <UserAvatar
@@ -64,7 +71,11 @@ const User = memo<{ lite?: boolean }>(({ lite }) => {
         {!lite && (
           <Flexbox horizontal align={'center'} gap={4} style={{ overflow: 'hidden' }}>
             {!isSignedIn && !activeIdentity ? (
-              <ProductLogo color={cssVar.colorText} size={compact ? 22 : 28} type={'text'} />
+              <ProductLogo
+                color={cssVar.colorText}
+                size={compact ? ICON_SIZE.xl : ICON_DISPLAY_SIZE.xs}
+                type={'text'}
+              />
             ) : (
               <Text
                 ellipsis

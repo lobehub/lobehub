@@ -17,6 +17,8 @@ import {
 import { isRecord } from '@lobechat/utils/object';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
+import { getServerDB } from '@/database/core/db-adaptor';
+import { addServerDefaultRelayUsage } from '@/database/models/agentOperationRelayUsage';
 import type { ServerDefaultHeterogeneousAgentType } from '@/server/modules/ModelRuntime';
 import {
   initModelRuntimeFromServerConfig,
@@ -35,6 +37,7 @@ export { encodeAnthropicStream } from './heterogeneous-direct.stream';
 export const invokeServerDefaultModel = async (params: {
   agentType: ServerDefaultHeterogeneousAgentType;
   model: string;
+  operationId?: string;
   payload: ChatStreamPayload;
   signal: AbortSignal;
   userId: string;
@@ -105,7 +108,39 @@ export const invokeServerDefaultModel = async (params: {
       model,
       stream: true,
     },
-    { metadata: { trigger: RequestTrigger.Api }, signal: params.signal, user: params.userId },
+    {
+      metadata: { trigger: RequestTrigger.Api },
+      signal: params.signal,
+      user: params.userId,
+      callback: {
+        async onFinal(data) {
+          const operationId = params.operationId;
+          if (!operationId || !data.usage) return;
+          try {
+            const usage = data.usage;
+            const recorded = await addServerDefaultRelayUsage(
+              await getServerDB(),
+              { userId: params.userId, workspaceId: params.workspaceId },
+              operationId,
+              {
+                costUsd: usage.cost ?? 0,
+                inputTokens: usage.totalInputTokens ?? 0,
+                outputTokens: usage.totalOutputTokens ?? 0,
+                totalTokens: usage.totalTokens ?? 0,
+              },
+            );
+            if (!recorded) {
+              console.error('[hetero-relay] record relay usage failed', {
+                operationId,
+                error: 'no matching server-default operation',
+              });
+            }
+          } catch (error) {
+            console.error('[hetero-relay] record relay usage failed', { operationId, error });
+          }
+        },
+      },
+    },
   );
   if (!response.body) throw new Error('Model runtime returned an empty stream');
   return { model, response };

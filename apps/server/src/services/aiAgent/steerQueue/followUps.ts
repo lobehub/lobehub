@@ -38,6 +38,8 @@ export interface QueueFollowUpParams {
    */
   behindOperationId?: string;
   composer?: QueuedFollowUp['composer'];
+  /** The Follow-up behavior it was sent with, when not the user's setting. */
+  followUpMode?: QueuedFollowUp['followUpMode'];
   /** Client-minted entry id; a retry with the same id appends at most once. */
   id?: string;
   /** The fresh-send request, already folded and stripped of branch-only fields. */
@@ -110,6 +112,7 @@ export const queueFollowUp = async (
     audit: params.audit,
     composer: params.composer,
     createdAt: Date.now(),
+    ...(params.followUpMode && { followUpMode: params.followUpMode }),
     id: params.id ?? randomUUID(),
     request,
     userId: ctx.userId,
@@ -162,6 +165,7 @@ export interface ListedFollowUp {
   editorData?: Record<string, unknown>;
   fileIds?: string[];
   filesPreview?: Record<string, unknown>[];
+  followUpMode?: QueuedFollowUp['followUpMode'];
   id: string;
   mentionedAgents?: QueuedFollowUpRequest['mentionedAgents'];
   prompt: string;
@@ -203,6 +207,7 @@ export const listFollowUps = async (scope: SteerQueueScope): Promise<ListedFollo
       editorData: entry.composer?.editorData,
       fileIds: entry.request.fileIds,
       filesPreview: entry.composer?.filesPreview,
+      ...(entry.followUpMode && { followUpMode: entry.followUpMode }),
       id: entry.id,
       mentionedAgents: entry.request.mentionedAgents,
       prompt: entry.request.prompt,

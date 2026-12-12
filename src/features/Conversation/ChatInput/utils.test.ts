@@ -7,11 +7,13 @@ import type { UploadFileItem } from '@/types/files/upload';
 import {
   clearSentAttachments,
   createQueueSendNowGate,
+  createSendPreflightGate,
   getContextWindow,
   getConversationChatInputUiState,
   getConversationSendButtonProps,
   getInputTokenRatioAnchor,
   getQueuedHintKey,
+  getSendFollowUpMode,
   partitionSendableUploads,
   putQueuedMessageInEditor,
   toChatInputMessages,
@@ -330,7 +332,7 @@ describe('clearSentAttachments', () => {
     });
 
     const { sendable } = partitionSendableUploads(uploads);
-    clearSentAttachments(useFileStore.getState(), contextKey, sendable);
+    clearSentAttachments(useFileStore.getState(), contextKey, sendable, [{ id: 'sel' }]);
 
     const state = useFileStore.getState();
     expect(
@@ -339,6 +341,62 @@ describe('clearSentAttachments', () => {
         .map((f) => f.id),
     ).toEqual(['failed']);
     expect(fileChatSelectors.chatContextSelections(contextKey)(state)).toEqual([]);
+  });
+
+  /**
+   * @example Send with A.txt and one selection; B.txt and a second selection are
+   * added while the send waits on project preflight.
+   */
+  it('keeps what was attached or selected after Send', () => {
+    const contextKey = 'main_agent-1';
+    const chip = (id: string) =>
+      ({ file: new File([], `${id}.txt`), id, status: 'success' }) as UploadFileItem;
+    useFileStore.setState({
+      chatContextSelectionsByContext: {
+        [contextKey]: [{ id: 'sel-sent' } as any, { id: 'sel-new' } as any],
+      },
+      chatUploadFileListByContext: { [contextKey]: [chip('a'), chip('b')] },
+    });
+
+    clearSentAttachments(useFileStore.getState(), contextKey, [chip('a')], [{ id: 'sel-sent' }]);
+
+    const state = useFileStore.getState();
+    expect(
+      fileChatSelectors
+        .chatUploadFileList(contextKey)(state)
+        .map((f) => f.id),
+    ).toEqual(['b']);
+    expect(
+      fileChatSelectors
+        .chatContextSelections(contextKey)(state)
+        .map((item) => item.id),
+    ).toEqual(['sel-new']);
+  });
+});
+
+describe('createSendPreflightGate', () => {
+  it('admits one send per conversation until it is released', () => {
+    const gate = createSendPreflightGate();
+
+    const release = gate.acquire('topic-a');
+    expect(release).toBeTypeOf('function');
+    expect(gate.acquire('topic-a')).toBeUndefined();
+    expect(gate.acquire('topic-b')).toBeTypeOf('function');
+
+    release!();
+    expect(gate.acquire('topic-a')).toBeTypeOf('function');
+  });
+
+  it('never frees a later holder when an earlier one releases again', () => {
+    const gate = createSendPreflightGate();
+
+    const first = gate.acquire('topic-a')!;
+    first();
+    const second = gate.acquire('topic-a');
+    first();
+
+    expect(second).toBeTypeOf('function');
+    expect(gate.acquire('topic-a')).toBeUndefined();
   });
 });
 
@@ -473,5 +531,17 @@ describe('putQueuedMessageInEditor', () => {
     putQueuedMessageInEditor(editor, { content: 'text' });
 
     expect(editor.setDocument).toHaveBeenCalledWith('markdown', 'text');
+  });
+});
+
+describe('getSendFollowUpMode', () => {
+  it('sends with the opposite Follow-up behavior on the alternate send key', () => {
+    expect(getSendFollowUpMode(true, 'queue')).toBe('steer');
+    expect(getSendFollowUpMode(true, 'steer')).toBe('queue');
+  });
+
+  it('leaves a normal send to the setting', () => {
+    expect(getSendFollowUpMode(false, 'queue')).toBeUndefined();
+    expect(getSendFollowUpMode(undefined, 'steer')).toBeUndefined();
   });
 });

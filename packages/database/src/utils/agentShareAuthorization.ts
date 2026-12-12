@@ -41,6 +41,7 @@ export const AGENT_SHARE_SETTING_AUTHORIZATION_KIND = {
   seedDefaultGrants: null,
   skillGrants: 'agent_share.capabilities',
   slug: null,
+  tipStyle: null,
   tipsEnabled: null,
   toolGrants: 'agent_share.capabilities',
 } as const satisfies Record<

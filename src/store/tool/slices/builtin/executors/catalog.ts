@@ -46,7 +46,6 @@ import { skillStoreExecutor } from './lobe-skill-store';
 import { skillsExecutor } from './lobe-skills';
 import { userInteractionExecutor } from './lobe-user-interaction';
 import { webBrowsing } from './lobe-web-browsing';
-import { webOnboardingExecutor } from './lobe-web-onboarding';
 import { localSystemExecutorWithGitEffects } from './localSystem';
 import { pageAgentHookExecutor, withPageEditHooks } from './pageEdits';
 
@@ -98,6 +97,5 @@ export const builtinToolExecutors = [
   activatorExecutor,
   userInteractionExecutor,
   lobeAgentExecutor,
-  webOnboardingExecutor,
   webBrowsing,
 ] satisfies IBuiltinToolExecutor[];

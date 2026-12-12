@@ -39,7 +39,6 @@
     "@lobechat/builtin-tool-brief": "workspace:*",
     "@lobechat/builtin-tool-browser": "workspace:*",
     "@lobechat/builtin-tool-canvas": "workspace:*",
-    "@lobechat/builtin-tool-channel": "workspace:*",
     "@lobechat/builtin-tool-claude-code": "workspace:*",
     "@lobechat/builtin-tool-cloud-sandbox": "workspace:*",
     "@lobechat/builtin-tool-creds": "workspace:*",
@@ -67,9 +66,9 @@
     "@lobechat/builtin-tool-verify": "workspace:*",
     "@lobechat/builtin-tool-video-generation": "workspace:*",
     "@lobechat/builtin-tool-web-browsing": "workspace:*",
-    "@lobechat/builtin-tool-web-onboarding": "workspace:*",
     "@lobechat/builtin-tool-webhook": "workspace:*",
     "@lobechat/builtin-tool-work": "workspace:*",
+    "@lobechat/business-builtin-tools": "workspace:*",
     "@lobechat/const": "workspace:*",
     "@lobehub/icons": "^6.0.0"
   },

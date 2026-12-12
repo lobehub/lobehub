@@ -71,14 +71,14 @@ const EditMetaForm: FC<EditMetaFormProps> = ({ cred, credsApi, onCancel, onSucce
       </Form.Field>
 
       <CredFormFooter>
-        <Button type="fill" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           {t('creds.form.cancel')}
         </Button>
         <Button
           disabled={!canManageCredentials}
           htmlType="submit"
           loading={updateMutation.isPending}
-          type="primary"
+          variant="primary"
         >
           {t('creds.form.save')}
         </Button>

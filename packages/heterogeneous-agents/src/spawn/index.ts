@@ -13,6 +13,23 @@
  * that producers have no business pulling in).
  */
 export {
+  type AntigravityAcpLaunch,
+  buildAntigravityAcpLaunch,
+  getAntigravitySpawnEnv,
+} from '../adapters/antigravity/launch';
+export {
+  type AntigravityAcpPromptBlock,
+  AntigravityAcpSession,
+  type AntigravityAcpSessionOptions,
+  buildAntigravityAcpPrompt,
+  isAntigravityAcpSessionNotFoundError,
+} from '../adapters/antigravity/session';
+export {
+  buildClaudeSdkUserMessageFromStreamJson,
+  ClaudeAgentSdkSession,
+  type ClaudeAgentSdkSessionOptions,
+} from '../adapters/claudeCode/sdkSession';
+export {
   buildCodexAppServerArgs,
   buildCodexAppServerInput,
   buildCodexAppServerThreadParams,
@@ -27,58 +44,8 @@ export {
   getCodexAppServerUnsupportedArgs,
   isCodexAppServerCompatibilityError,
   pickCodexRunProvenance,
-} from '../codex';
-export type { UsageData } from '../types';
-export {
-  ACP_PROTOCOL_VERSION,
-  AcpAgentSession,
-  type AcpAgentSessionConfig,
-  type AcpAgentSessionOptions,
-  type AcpPermissionOption,
-  parseAcpPermissionOptions,
-  selectAcpPermissionOption,
-} from './acpAgentSession';
-export {
-  type AcpRpcErrorData,
-  type AcpRpcMessage,
-  AcpRpcResponseError,
-  AcpServerRequestError,
-  AcpStdioClient,
-  type AcpStdioClientOptions,
-} from './acpStdioClient';
-export {
-  AgentStreamPipeline,
-  type AgentStreamPipelineOptions,
-  type UploadHeterogeneousImage,
-} from './agentStreamPipeline';
-export {
-  type AntigravityAcpLaunch,
-  buildAntigravityAcpLaunch,
-  getAntigravitySpawnEnv,
-} from './antigravity';
-export {
-  type AntigravityAcpPromptBlock,
-  AntigravityAcpSession,
-  type AntigravityAcpSessionOptions,
-  buildAntigravityAcpPrompt,
-  isAntigravityAcpSessionNotFoundError,
-} from './antigravityAcpSession';
-export {
-  classifyHeteroProcessFailure,
-  type ClassifyHeteroProcessFailureParams,
-  HETERO_WORKING_DIRECTORY_NOT_FOUND,
-  isHeteroStatusGuideErrorData,
-} from './classifyProcessFailure';
-export {
-  buildClaudeSdkUserMessageFromStreamJson,
-  ClaudeAgentSdkSession,
-  type ClaudeAgentSdkSessionOptions,
-  type HeterogeneousAgentRuntimeState,
-  type HeterogeneousAgentRuntimeStatus,
-  type HeterogeneousAgentRuntimeTask,
-} from './claudeAgentSdkSession';
-export { type CliSpawnPlan, resolveCliSpawnPlan } from './cliSpawn';
-export { CodexFileChangeTracker } from './codexFileChangeTracker';
+} from '../adapters/codex/appServer';
+export { CodexFileChangeTracker } from '../adapters/codex/fileChangeTracker';
 export {
   type CodexInitialModelResolution,
   type CodexInitialModelSource,
@@ -88,7 +55,7 @@ export {
   parseCodexProfileFromArgs,
   readCodexSessionModel,
   resolveCodexInitialModel,
-} from './codexModel';
+} from '../adapters/codex/modelResolution';
 export {
   buildCodexLobeHubContextArgs,
   buildCodexShellEnvSetArgs,
@@ -98,7 +65,7 @@ export {
   LOBEHUB_JWT_FILE_ENV,
   refreshCodexJwtFiles,
   toTomlBasicString,
-} from './codexShellEnv';
+} from '../adapters/codex/shellEnv';
 export {
   buildCopilotAcpArgs,
   buildCopilotAcpPrompt,
@@ -112,7 +79,7 @@ export {
   listCopilotAcpModels,
   type ListCopilotAcpModelsOptions,
   parseCopilotAcpModelCatalog,
-} from './copilotAcpSession';
+} from '../adapters/copilot/session';
 export {
   buildCursorAcpArgs,
   buildCursorAcpPrompt,
@@ -121,7 +88,20 @@ export {
   type CursorAcpTextPromptBlock,
   isCursorAcpSessionNotFoundError,
   normalizeCursorQuestion,
-} from './cursorAcpSession';
+} from '../adapters/cursor/acpSession';
+export {
+  detectDshCommand,
+  DSH_ACP_PROFILE_ARGS,
+  DSH_COMMAND,
+  DSH_MIN_VERSION,
+  DSH_VERSION_PATTERN,
+  DshAcpSession,
+  type DshAcpSessionHandle,
+  type DshAcpSessionOptions,
+  resolveDshSpawnCommand,
+  spawnDshAcpSession,
+  type SpawnDshAcpSessionOptions,
+} from '../adapters/deepseekHarness/session';
 export {
   buildDevinAcpArgs,
   buildDevinAcpPrompt,
@@ -131,7 +111,7 @@ export {
   type DevinAcpSessionOptions,
   type DevinAcpTextPromptBlock,
   isDevinAcpSessionNotFoundError,
-} from './devinAcpSession';
+} from '../adapters/devin/session';
 export {
   buildDroidAcpArgs,
   buildDroidAcpPrompt,
@@ -145,32 +125,49 @@ export {
   listDroidAcpModels,
   type ListDroidAcpModelsOptions,
   parseDroidAcpModelCatalog,
-} from './droidAcpSession';
-export {
-  detectDshCommand,
-  DSH_ACP_PROFILE_ARGS,
-  DSH_COMMAND,
-  DSH_MIN_VERSION,
-  DSH_VERSION_PATTERN,
-  DshAcpSession,
-  type DshAcpSessionHandle,
-  type DshAcpSessionOptions,
-  resolveDshSpawnCommand,
-  spawnDshAcpSession,
-  type SpawnDshAcpSessionOptions,
-} from './dshAcpSession';
-export {
-  createFileStoreImageUploader,
-  type FileStoreCreateFileInput,
-  type FileStorePort,
-} from './fileStoreImageUploader';
+} from '../adapters/droid/session';
 export {
   buildGrokAcpArgs,
   buildGrokAcpPrompt,
   type GrokAcpContentBlock,
   GrokAcpSession,
   type GrokAcpSessionOptions,
-} from './grokAcpSession';
+} from '../adapters/grokBuild/session';
+export {
+  ACP_PROTOCOL_VERSION,
+  AcpAgentSession,
+  type AcpAgentSessionConfig,
+  type AcpAgentSessionOptions,
+  type AcpPermissionOption,
+  parseAcpPermissionOptions,
+  selectAcpPermissionOption,
+} from '../core/acp/agentSession';
+export {
+  type AcpRpcErrorData,
+  type AcpRpcMessage,
+  AcpRpcResponseError,
+  AcpServerRequestError,
+  AcpStdioClient,
+  type AcpStdioClientOptions,
+} from '../core/acp/stdioClient';
+export type { UsageData } from '../types';
+export {
+  AgentStreamPipeline,
+  type AgentStreamPipelineOptions,
+  type UploadHeterogeneousImage,
+} from './agentStreamPipeline';
+export {
+  classifyHeteroProcessFailure,
+  type ClassifyHeteroProcessFailureParams,
+  HETERO_WORKING_DIRECTORY_NOT_FOUND,
+  isHeteroStatusGuideErrorData,
+} from './classifyProcessFailure';
+export { type CliSpawnPlan, resolveCliSpawnPlan } from './cliSpawn';
+export {
+  createFileStoreImageUploader,
+  type FileStoreCreateFileInput,
+  type FileStorePort,
+} from './fileStoreImageUploader';
 export {
   type AgentContentBlock,
   type AgentImageBlock,
@@ -205,6 +202,7 @@ export {
 // `resolveCliSpawnPlan`), so pulling it in would break unrelated suites at
 // import time. Import it from the dedicated `@lobechat/heterogeneous-agents/
 // resolveCliCommand` subpath instead.
+export { AMP_BASE_ARGS } from '../adapters/amp/runtime';
 export {
   buildClaudeCodeDirectEnv,
   type BuildClaudeCodeDirectEnvInput,
@@ -212,7 +210,7 @@ export {
   normalizeAnthropicSdkBaseURL,
   sanitizeClaudeCodeDirectArgs,
   sanitizeClaudeCodeDirectEnv,
-} from './claudeCodeDirectEnv';
+} from '../adapters/claudeCode/directEnv';
 export {
   type ClaudeCodeControlRequest,
   type ClaudeCodeControlRequestHandle,
@@ -220,43 +218,67 @@ export {
   type ClaudeCodeLiveExit,
   ClaudeCodeLiveInput,
   resolveClaudeCodeLiveRuntimeEnd,
-} from './claudeCodeLiveInput';
-export { readClaudeCodeSessionCost } from './claudeCodeSessionCost';
-export { STOP_TASK_ANSWER_TIMEOUT_MS, stopClaudeCodeTask } from './claudeCodeStopTask';
+} from '../adapters/claudeCode/liveInput';
+export { CLAUDE_CODE_BASE_ARGS } from '../adapters/claudeCode/runtime';
+export { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
+export { STOP_TASK_ANSWER_TIMEOUT_MS, stopClaudeCodeTask } from '../adapters/claudeCode/stopTask';
+export {
+  CLAUDE_CODE_APPEND_SYSTEM_PROMPT_FILE_MIN_VERSION,
+  claudeCodeAppendsSystemPromptFile,
+  type ClaudeCodeSystemPrompt,
+  prepareClaudeCodeSystemPrompt,
+} from '../adapters/claudeCode/systemPrompt';
 export {
   ensureClaudeCodeResumeTranscript,
   type EnsureResumeTranscriptReason,
   type EnsureResumeTranscriptResult,
   findClaudeCodeTranscriptPath,
   resolveClaudeCodeTranscriptPath,
-} from './ensureResumeTranscript';
-export { getHeterogeneousAgentSpawnEnv } from './presetEnv';
+} from '../adapters/claudeCode/transcript/ensureResume';
+export { CODEBUDDY_BASE_ARGS } from '../adapters/codeBuddy/runtime';
 export {
-  AMP_BASE_ARGS,
-  buildQoderArgs,
-  CLAUDE_CODE_BASE_ARGS,
-  CODEBUDDY_BASE_ARGS,
   CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG,
   CODEX_DEFAULT_EXECUTION_ARGS,
   CODEX_EXECUTION_MODE_FLAGS,
   CODEX_REQUIRED_ARGS,
-  KIMI_CODE_BASE_ARGS,
-  OPENCODE_BASE_ARGS,
-  QODER_BASE_ARGS,
-  type QoderSpawnArgsOptions,
+} from '../adapters/codex/runtime';
+export { KIMI_CODE_BASE_ARGS } from '../adapters/kimiCode/runtime';
+export { OPENCODE_BASE_ARGS } from '../adapters/opencode/runtime';
+export { QODER_BASE_ARGS } from '../adapters/qoder/runtime';
+export { getHarnessArgsBuilder, getHarnessRuntime } from '../adapters/runtimes';
+export type {
+  HarnessConversationInput,
+  HarnessLaunchArgsParams,
+  HarnessRuntime,
+  PrepareProviderBindingContext,
+  PrepareServerDefaultBindingContext,
+  ProviderBindingFilePlan,
+  ProviderBindingPlan,
+  ProviderBindingProxy,
+  StartProviderBindingProxy,
+} from '../adapters/runtimeTypes';
+export {
+  buildTraeAcpArgs,
+  TraeAcpSession,
+  type TraeAcpSessionOptions,
+} from '../adapters/trae/session';
+export {
+  buildTraeAcpPrompt,
+  type TraeAcpImagePromptBlock,
+  type TraeAcpPromptBlock,
+  type TraeAcpTextPromptBlock,
+} from '../core/acp/prompt';
+export { getHeterogeneousAgentSpawnEnv } from './presetEnv';
+export {
+  type HeterogeneousAgentRuntimeState,
+  type HeterogeneousAgentRuntimeStatus,
+  type HeterogeneousAgentRuntimeTask,
+} from './runtimeStatus';
+export {
   spawnAgent,
   type SpawnAgentHandle,
   type SpawnAgentOptions,
   spawnTraeAcpAgent,
 } from './spawnAgent';
 export { toStreamEvent } from './streamEvent';
-export {
-  buildTraeAcpArgs,
-  buildTraeAcpPrompt,
-  type TraeAcpImagePromptBlock,
-  type TraeAcpPromptBlock,
-  TraeAcpSession,
-  type TraeAcpSessionOptions,
-  type TraeAcpTextPromptBlock,
-} from './traeAcpSession';
 export type { AgentStreamEvent, AgentStreamEventType } from '@lobechat/agent-gateway-client';

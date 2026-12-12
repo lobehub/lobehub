@@ -51,6 +51,16 @@ export default class ShellCommandCtr extends ControllerModule {
    * Apply the persisted Windows shell preference before any command runs, so
    * the local-file-shell detection chain honors it from the first execution.
    */
+  afterAppReady() {
+    processManager.onSettled((shellId, { exitCode, signal }) => {
+      this.app.browserManager.broadcastToAllWindows('shellCommandSettled', {
+        exitCode,
+        shellId,
+        signal,
+      });
+    });
+  }
+
   beforeAppReady() {
     if (process.platform !== 'win32') return;
     const mode = this.app.storeManager.get('windowsShellMode', 'auto');

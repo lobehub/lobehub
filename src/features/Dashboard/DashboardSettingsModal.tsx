@@ -247,7 +247,7 @@ const DashboardSettingsForm = ({ dashboard, level }: DashboardSettingsFormProps)
           data-dashboard-settings-save
           disabled={!trimmedTitle}
           loading={saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => void handleSave()}
         >
           {t('save', { ns: 'common' })}

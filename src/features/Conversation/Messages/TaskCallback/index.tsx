@@ -71,7 +71,7 @@ const TaskCallbackMessage = memo<TaskCallbackMessageProps>(({ id }) => {
   const openTask = () => openTaskDetail(callback.taskId ?? callback.identifier);
 
   const viewTaskButton = (
-    <Button icon={SquareArrowOutUpRight} size={'small'} type={'text'} onClick={openTask}>
+    <Button icon={SquareArrowOutUpRight} size={'small'} variant={'ghost'} onClick={openTask}>
       {t('taskCallback.viewTask')}
     </Button>
   );
@@ -81,7 +81,7 @@ const TaskCallbackMessage = memo<TaskCallbackMessageProps>(({ id }) => {
       <Flexbox className={stylex.props(styles.card).className} gap={8}>
         <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
           <Flexbox horizontal align={'center'} gap={8}>
-            <Icon color={cssVar[color]} icon={icon} size={18} />
+            <Icon color={cssVar[color]} icon={icon} />
             <Text strong>{t(i18nKey)}</Text>
             <span {...stylex.props(styles.identifier)}>{callback.identifier}</span>
           </Flexbox>

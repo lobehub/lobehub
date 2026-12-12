@@ -4,6 +4,7 @@ import * as stylex from '@stylexjs/stylex';
 import { ChevronRightIcon, ChevronsUpDownIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
@@ -168,8 +169,8 @@ export const OverviewRow = memo<OverviewRowProps>(
 OverviewRow.displayName = 'OverviewRow';
 
 export const PickerGlyph = () => (
-  <Icon icon={ChevronsUpDownIcon} size={13} style={{ opacity: 0.6 }} />
+  <Icon icon={ChevronsUpDownIcon} size={ICON_SIZE.xs} style={{ opacity: 0.6 }} />
 );
 export const ChevronRight = () => (
-  <Icon icon={ChevronRightIcon} size={14} style={{ opacity: 0.6 }} />
+  <Icon icon={ChevronRightIcon} size={ICON_SIZE.sm} style={{ opacity: 0.6 }} />
 );

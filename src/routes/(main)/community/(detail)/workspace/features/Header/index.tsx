@@ -78,7 +78,7 @@ const WorkspaceHeader = memo(() => {
                 <Button
                   icon={Settings}
                   shape={'round'}
-                  type={'primary'}
+                  variant={'primary'}
                   onClick={onEditWorkspaceProfile}
                 >
                   {t(isSetup ? 'user.setupWorkspaceProfile' : 'user.editWorkspaceProfile')}

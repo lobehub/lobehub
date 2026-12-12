@@ -16,7 +16,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as MechaModule from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import { AgentEvalConnectorService } from '@/server/services/agentEvalConnector';
-import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import {
+  getRunSelectableDevices,
+  getScopedOnlineDevices,
+} from '@/server/services/deviceGateway/scopedDevices';
 import {
   buildConnectorOwnershipPrompt,
   collectBorrowedConnectors,
@@ -100,6 +103,7 @@ vi.mock('@/server/services/deviceGateway', () => ({
   },
 }));
 vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
+  getRunSelectableDevices: vi.fn(async (_db, _userId, _workspaceId, scoped) => scoped ?? []),
   getScopedOnlineDevices: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/server/utils/connectorAttribution', () => ({
@@ -145,6 +149,7 @@ interface RunOptions {
   input?: Record<string, unknown>;
   installedPlugins?: unknown[];
   lobehubSkillManifests?: unknown[];
+  shareGate?: unknown;
   workspaceId?: string;
 }
 
@@ -195,7 +200,7 @@ const run = (options: RunOptions = {}) => {
         deviceSystemInfo: vi.fn().mockResolvedValue(undefined),
         userPreference: vi.fn().mockResolvedValue(undefined),
       },
-      shareGate: undefined,
+      shareGate: options.shareGate,
       topicId: undefined,
     } as never,
     {
@@ -617,6 +622,45 @@ describe('discoverTools — device routing', () => {
     expect(getScopedOnlineDevices).toHaveBeenCalledTimes(2);
     expect(result.activeDeviceId).toBe('dev-p');
     expect(result.activeDeviceScope).toBe('personal');
+  });
+
+  it("offers the caller's personal devices to the model in a workspace run without routing to them", async () => {
+    deviceGatewayState.isConfigured = true;
+    vi.mocked(getScopedOnlineDevices).mockResolvedValue([
+      { deviceId: 'dev-ws', online: true, scope: 'workspace' },
+      { deviceId: 'dev-ws-2', online: true, scope: 'workspace' },
+    ] as never);
+    vi.mocked(getRunSelectableDevices).mockImplementationOnce(
+      async (_db, _userId, _workspaceId, scoped) =>
+        [...(scoped ?? []), { deviceId: 'dev-p', online: true, scope: 'personal' }] as never,
+    );
+
+    const result = await run({
+      agentConfig: { agencyConfig: { executionTarget: 'auto' } },
+      canUseDevice: true,
+      workspaceId: 'ws-1',
+    }).promise;
+
+    expect(result.activeDeviceId).toBeUndefined();
+    const systemRole = result.toolManifestMap[RemoteDeviceManifest.identifier]?.systemRole;
+    expect(systemRole).toContain('dev-ws');
+    expect(systemRole).toContain('dev-p');
+    // Routing still reads the strict workspace pool.
+    expect(result.onlineDevices.map((d) => d.deviceId)).toEqual(['dev-ws', 'dev-ws-2']);
+  });
+
+  it("never offers the caller's personal devices to a share visitor", async () => {
+    deviceGatewayState.isConfigured = true;
+    vi.mocked(getScopedOnlineDevices).mockResolvedValue([] as never);
+    vi.mocked(getRunSelectableDevices).mockClear();
+
+    await run({
+      canUseDevice: true,
+      shareGate: { shareConfig: {} } as never,
+      workspaceId: 'ws-1',
+    }).promise;
+
+    expect(getRunSelectableDevices).not.toHaveBeenCalled();
   });
 
   it('does not route a device when device access is denied', async () => {

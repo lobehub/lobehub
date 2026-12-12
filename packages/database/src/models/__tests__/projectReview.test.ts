@@ -166,6 +166,21 @@ describe('ProjectMemberModel', () => {
     expect(await serverDB.select().from(projectMembers)).toEqual([]);
   });
 
+  it('flags a leftover override whose workspace membership is gone', async () => {
+    await members.add({ projectId, userId: guestId, role: 'admin' });
+    expect(await members.listWithDepartures(projectId)).toEqual([
+      expect.objectContaining({ left: false, userId: guestId }),
+    ]);
+    await serverDB
+      .update(workspaceMembers)
+      .set({ deletedAt: new Date() })
+      .where(eq(workspaceMembers.userId, guestId));
+    expect(await members.listWithDepartures(projectId)).toEqual([
+      expect.objectContaining({ left: true, userId: guestId }),
+    ]);
+    expect(await members.listByProject(projectId)).toEqual([]);
+  });
+
   it('revokes project access on workspace departure and does not restore it on rejoin', async () => {
     await members.add({ projectId, userId: guestId, role: 'admin' });
     const workspace = new WorkspaceMemberModel(serverDB, ownerId);

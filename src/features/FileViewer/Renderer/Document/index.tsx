@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
 import Loading from '@/components/Loading/CircleLoading';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { Document, Page, pdfjs } from '@/libs/pdfjs';
 import { localFileService } from '@/services/electron/localFileService';
 
@@ -160,7 +161,7 @@ const DocumentPreview = memo<DocumentPreviewProps>(
     return (
       <Center gap={16} height={'100%'} width={'100%'}>
         <Center className={styles.fallbackIcon}>
-          <FileIcon fileName={filename} size={40} />
+          <FileIcon fileName={filename} size={ICON_DISPLAY_SIZE.md} />
         </Center>
         <Flexbox align={'center'} gap={4}>
           <Text style={{ fontWeight: 500 }}>{filename}</Text>

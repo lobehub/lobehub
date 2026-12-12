@@ -3,7 +3,11 @@ import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
-import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
+import {
+  agentShareFileAccessScope,
+  ordinaryFileAccessScope,
+  resolveToolMode,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -25,6 +29,11 @@ import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
 import type { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
+import {
+  WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
+  webhookRouteGrantKey,
+} from '@/server/services/inboundWebhook/routeGrant';
+import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import type { MarketService } from '@/server/services/market';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
@@ -103,6 +112,7 @@ export const execAgentTurn = async (
   runFee: RunFeeClaim = {},
 ): Promise<ExecAgentResult> => {
   const {
+    [webhookRouteGrantKey]: webhookRouteGrant,
     additionalPluginIds,
     exclusivePluginIds,
     agentId,
@@ -114,11 +124,14 @@ export const execAgentTurn = async (
     botSender,
     createdThreadId,
     externalOrigin,
+    apiKeyId,
+    oauthClientId,
     clientIp,
     userAgent,
     deviceId: requestedDeviceId,
     requireDevice,
     localDeviceId,
+    sourceDeviceId,
     botPlatformContext,
     discordContext,
     existingMessageIds = [],
@@ -142,7 +155,10 @@ export const execAgentTurn = async (
     additionalContexts,
     evalContext,
     evalRuntime,
+    runtimePrompt,
+    toolChoice,
     maxSteps,
+    timeLimitMs,
     disableLocalSystem,
     initialLlmCalls,
     initialStepCount,
@@ -279,6 +295,7 @@ export const execAgentTurn = async (
     resolveRunAgentConfig(
       {
         db: deps.db,
+        includeShareVisitor: !!deps.topicModel.includesShareVisitors,
         resolveAgentConfigOrThrow: deps.resolveAgentConfigOrThrow,
         userId: deps.userId,
         workspaceId: deps.workspaceId,
@@ -299,6 +316,10 @@ export const execAgentTurn = async (
     ),
   );
 
+  // Never widen the conversation's Chat tool whitelist to accommodate a route.
+  if (webhookRouteGrant && resolveToolMode(agentConfig.chatConfig) === 'chat')
+    throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+
   // Share-visitor runs must never see the creator's files/knowledge bases.
   // Applied to the resolved config before anything downstream (knowledge
   // flags, tools engine, context snapshot) reads it.
@@ -311,6 +332,7 @@ export const execAgentTurn = async (
         agent: {
           autoSkillIds,
           chatConfig: agentConfig.chatConfig,
+          createdAt: agentConfig.createdAt,
           disabledPluginIds,
           plugins: agentConfig.plugins,
         },
@@ -412,6 +434,32 @@ export const execAgentTurn = async (
   );
 
   const onOperationCreated = async (id: string) => {
+    // A person approved these exact source rows on the card. A call the approval
+    // policy lets through never parks, so it never reaches this continuation;
+    // `authorizeDeviceCredential` records that grant itself after re-resolving it.
+    const refs = shareGate
+      ? []
+      : await approvedCredentialReferences(
+          approvedToolEntries,
+          deps.userId,
+          deps.workspaceId,
+          approvalSourceOperationId,
+          async (sourceId) => {
+            const source = await deps.agentOperationModel.findOwnOperationById(sourceId);
+            if (
+              source?.topicId === appContext?.topicId &&
+              source?.userId === deps.userId &&
+              source.workspaceId === (deps.workspaceId ?? null)
+            )
+              return source.metadata;
+          },
+        );
+    if (
+      refs.length &&
+      !(await deps.agentOperationModel.mergeMetadata(id, { managedCredentialApprovals: refs }))
+    ) {
+      throw new Error('Could not record managed credential approval');
+    }
     // Approval continuations execute tools owned by an earlier assistant. Persist
     // those exact sources before dispatch; provider IDs and client operation IDs
     // alone cannot authorize an elicitation checkpoint.
@@ -541,6 +589,7 @@ export const execAgentTurn = async (
         selectedSkillIds,
         selectedToolIds,
         shareGate,
+        sourceDeviceId,
         steer,
         throwIfExecutionAborted,
         title,
@@ -636,6 +685,12 @@ export const execAgentTurn = async (
   );
 
   if (isHeteroAgent) {
+    // External harnesses do not execute this server builtin. Use the actual
+    // dispatch decision (including a reused topic's model), not the agent default.
+    if (webhookRouteGrant) {
+      await updateAbortedAssistantMessage(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+      throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+    }
     const heteroResult = await traceSendStage('hetero_dispatch', () =>
       dispatchHeteroAgent(
         {
@@ -643,7 +698,7 @@ export const execAgentTurn = async (
             bindTopicWorkingDirectory({ topicModel: deps.topicModel }, p),
           db: deps.db,
           getMarketService: (options) => deps.getMarketService(runFacts, options),
-          includeShareVisitor: !!runContext.shareGate,
+          includeShareVisitor: !!runContext.shareGate || !!deps.topicModel.includesShareVisitors,
           messageModel: deps.messageModel,
           resolveDeviceWorkspaceId: deps.resolveDeviceWorkspaceId,
           topicModel: deps.topicModel,
@@ -718,7 +773,9 @@ export const execAgentTurn = async (
   const loadHistoryMessages = createHistoryMessagesLoader(
     {
       db: deps.db,
-      isShareVisitorRun: !!shareGate,
+      // Loads a visitor topic's history for a share run, and for a server entry
+      // point whose models were opted in to visitor topics.
+      isShareVisitorRun: !!shareGate || !!deps.topicModel.includesShareVisitors,
       messageModel: deps.messageModel,
       userId: deps.userId,
       workspaceId: deps.workspaceId,
@@ -890,6 +947,8 @@ export const execAgentTurn = async (
         acceptsArtboardWorks: params.acceptsArtboardWorks,
         acceptsFileWorks: params.acceptsFileWorks,
         acceptsMemberRuntimeEnd: params.acceptsMemberRuntimeEnd,
+        apiKeyId,
+        oauthClientId,
         approvalClaim,
         approvalSourceOperationId,
         approvalSourceToolMessageIds,
@@ -913,6 +972,8 @@ export const execAgentTurn = async (
         additionalContexts,
         evalContext,
         evalRuntime,
+        runtimePrompt,
+        toolChoice,
         hooks,
         init,
         initialLlmCalls,
@@ -920,6 +981,7 @@ export const execAgentTurn = async (
         maxSteps,
         operationId,
         operationTaskId,
+        timeLimitMs,
         parentOperationId,
         providedApprovalResolutionRequestId,
         queueRetries,
@@ -935,6 +997,7 @@ export const execAgentTurn = async (
         userAgent,
         userInterventionConfig,
         userTimezone,
+        webhookRouteGrant,
       },
     ),
   );

@@ -84,6 +84,8 @@ export interface ToolDiscoveryResult {
   agentPlugins: string[];
   builtinModels: Awaited<ReturnType<typeof loadModels>>;
   composioManifests: LobeToolManifest[];
+  /** The agent's own plugin choice for this run's tool mode, before any run-level additions. */
+  configuredPluginIds: string[];
   connectorManifests: ReturnType<typeof buildConnectorManifests>;
   /**
    * Tells the model whose connected account each borrowed tool runs on. Run

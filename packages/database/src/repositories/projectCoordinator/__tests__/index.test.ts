@@ -12,6 +12,7 @@ import {
   agents,
   briefs,
   channelMembers,
+  channels,
   chatGroups,
   chatGroupsAgents,
   dashboards,
@@ -23,7 +24,6 @@ import {
   users,
   widgets,
 } from '../../../schemas';
-import { ChannelRepository } from '../../channel';
 import { ProjectRepository } from '../../project';
 import { ProjectCoordinatorRepository } from '../index';
 
@@ -133,7 +133,7 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
 
     const updated = await repo.replaceCoordinator(project.id, lead.id);
 
-    expect(updated?.coordinatorAgentId).toBe(lead.id);
+    expect(updated?.project.coordinatorAgentId).toBe(lead.id);
     expect(await serverDB.select().from(agents).where(eq(agents.id, coordinatorId))).toEqual([]);
     expect(await serverDB.select().from(topics).where(eq(topics.id, topic.id))).toEqual([
       expect.objectContaining({ agentId: lead.id }),
@@ -219,11 +219,20 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
   it('keeps a coordinator that answers in a Channel when it is replaced', async () => {
     const project = await createProject({ name: 'Default channel' });
     const coordinatorId = project.coordinatorAgentId;
-    const { channel } = await new ChannelRepository(serverDB, userId).create({
-      agents: [{ agentId: coordinatorId }],
-      projectId: project.id,
-      title: 'General',
-    });
+    const [channel] = await serverDB
+      .insert(channels)
+      .values({ projectId: project.id, title: 'General', userId })
+      .returning();
+    await serverDB.insert(channelMembers).values([
+      { actorType: 'user', channelId: channel.id, role: 'owner', userId },
+      {
+        actorType: 'agent',
+        agentId: coordinatorId,
+        channelId: channel.id,
+        config: {},
+        name: 'Coordinator',
+      },
+    ]);
     const lead = await new AgentModel(serverDB, userId).create({ title: 'Lead' });
 
     await repo.replaceCoordinator(project.id, lead.id);
@@ -251,7 +260,7 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
     await repo.replaceCoordinator(project.id, first.id);
     const updated = await repo.replaceCoordinator(project.id, second.id);
 
-    expect(updated?.coordinatorAgentId).toBe(second.id);
+    expect(updated?.project.coordinatorAgentId).toBe(second.id);
     expect(await serverDB.select().from(agents).where(eq(agents.id, first.id))).toHaveLength(1);
     // The agent the project created is the user's own agent, so it stays too.
     expect(await model.listAgents(project.id)).toEqual([
@@ -276,7 +285,7 @@ describe('ProjectCoordinatorRepository.replaceCoordinator', () => {
 
     const updated = await repo.replaceCoordinator(project.id, lead.id);
 
-    expect(updated?.coordinatorAgentId).toBe(lead.id);
+    expect(updated?.project.coordinatorAgentId).toBe(lead.id);
     expect(await model.listAgents(project.id)).toEqual([
       expect.objectContaining({ agent: expect.objectContaining({ id: lead.id }) }),
     ]);

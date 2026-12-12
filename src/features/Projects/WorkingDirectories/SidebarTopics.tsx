@@ -178,7 +178,7 @@ function ProjectTopicList({ projectId, coordinatorAgentId, itemKey }: ProjectDir
           ) : filteredEmpty ? (
             <Flexbox align="flex-start" gap={4} paddingInline={8}>
               <Text type="secondary">{tTopic('filter.emptyFiltered')}</Text>
-              <Button size="small" type="text" onClick={() => filterState?.setFilter({})}>
+              <Button size="small" variant="ghost" onClick={() => filterState?.setFilter({})}>
                 {tTopic('filter.clear')}
               </Button>
             </Flexbox>

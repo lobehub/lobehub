@@ -1,7 +1,11 @@
 import { type BuiltinAgentSlug } from '@lobechat/builtin-agents';
 import { BUILTIN_AGENTS } from '@lobechat/builtin-agents';
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
-import { DEFAULT_MODEL, isAgentShareModelRestrictionExempt } from '@lobechat/const';
+import {
+  DEFAULT_MODEL,
+  isAgentShareModelRestrictionExempt,
+  isHeterogeneousAgentModelId,
+} from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type AgentItem,
@@ -10,6 +14,9 @@ import {
   isLiveAgentShareVisibility,
   type LobeAgentChatConfig,
   type LobeAgentConfig,
+  parsePlatformAgentSlug,
+  type PlatformAgentSummary,
+  toPlatformAgentSlug,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
@@ -20,6 +27,7 @@ import {
   getPersonalAgentDefaults,
   type PersonalAgentDefaults,
 } from '@/business/server/agentDefaults';
+import { listPlatformAgents } from '@/business/server/platformAgents';
 import { AgentModel } from '@/database/models/agent';
 import { AgentShareModel } from '@/database/models/agentShare';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
@@ -29,6 +37,7 @@ import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
 import { mergeAgentDefaultConfig } from '@/database/utils/agentConfig';
 import { normalizeInboxAgentAvatar, normalizeInboxAgentTitle } from '@/database/utils/inboxAgent';
 import { getRedisConfig } from '@/envs/redis';
+import { takesPlatformDefaultTarget } from '@/helpers/executionTarget';
 import { getServerDefaultAgentConfig } from '@/server/globalConfig';
 import {
   getJSONFromRedis,
@@ -40,6 +49,13 @@ import {
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { merge } from '@/utils/merge';
 
+import {
+  applyPlatformAgentOverlay,
+  getPlatformAgentPlugins,
+  PLATFORM_AGENT_LOCKED_FIELDS,
+  resolvePlatformAgentDefinition,
+  stripPlatformAgentLockedFields,
+} from './platformAgent';
 import { type UpdateAgentResult } from './type';
 
 interface DefaultAgentConfigLayers {
@@ -118,8 +134,23 @@ export class AgentService {
       });
     }
 
+    // A new agent picks an online device every run (`auto`) unless the caller
+    // chose a target. Hidden copies (a Market agent run from an @ mention) and
+    // heterogeneous agents keep their own runtime.
+    const config =
+      !input.config?.virtual &&
+      takesPlatformDefaultTarget(
+        input.config?.agencyConfig ?? undefined,
+        isHeterogeneousAgentModelId(input.config?.model ?? ''),
+      )
+        ? {
+            ...input.config,
+            agencyConfig: { ...input.config?.agencyConfig, executionTarget: 'auto' as const },
+          }
+        : input.config;
+
     const agent = await this.agentModel.create({
-      ...input.config,
+      ...config,
       sessionGroupId: input.groupId,
       ...(visibility || folderVisibility ? { visibility: visibility ?? folderVisibility } : {}),
     });
@@ -302,7 +333,7 @@ export class AgentService {
    */
   async getAgentConfig(idOrSlug: string): Promise<AgentConfigWithId | null> {
     const [agent, defaultAgentConfig] = await Promise.all([
-      this.agentModel.getAgentConfig(idOrSlug),
+      this.agentModel.getAgentConfig(idOrSlug).then((row) => row && applyPlatformAgentOverlay(row)),
       this.loadDefaultAgentConfig(),
     ]);
 
@@ -324,7 +355,9 @@ export class AgentService {
    */
   async getAgentConfigById(agentId: string) {
     const [agent, defaultAgentConfig, welcomeData] = await Promise.all([
-      this.agentModel.getAgentConfigById(agentId),
+      this.agentModel
+        .getAgentConfigById(agentId)
+        .then((row) => row && applyPlatformAgentOverlay(row)),
       this.loadDefaultAgentConfig(),
       this.getAgentWelcomeFromRedis(agentId),
     ]);
@@ -334,8 +367,9 @@ export class AgentService {
 
     const normalizedConfig = this.applyBuiltinIdentity(config);
 
-    // Merge AI-generated welcome data if available
-    if (welcomeData) {
+    // Merge AI-generated welcome data if available. A platform agent's opening
+    // messages are part of its definition, so they are never replaced.
+    if (welcomeData && !parsePlatformAgentSlug(agent?.slug)) {
       return {
         ...normalizedConfig,
         openingMessage: welcomeData.welcomeMessage,
@@ -433,6 +467,87 @@ export class AgentService {
     return { accountDefault, userDefault };
   }
 
+  /** The platform agents this deployment offers (none in the open-source build). */
+  async listPlatformAgents(): Promise<PlatformAgentSummary[]> {
+    return listPlatformAgents();
+  }
+
+  /**
+   * Add platform agent `id` to the current scope: an agent row with slug
+   * `platform:<id>` that holds only the user's own overrides. Idempotent — an
+   * existing row in scope is returned instead of a second one.
+   *
+   * The definition's identity is stored on the row as well, so list views that
+   * read the row directly, and the agent itself if the definition is later
+   * withdrawn, still show it.
+   */
+  async addPlatformAgent(id: string): Promise<{ agentId: string; created: boolean }> {
+    const slug = toPlatformAgentSlug(id);
+    const existing = await this.agentModel.resolveIdBySlug(slug);
+    if (existing) return { agentId: existing, created: false };
+
+    const definition = await resolvePlatformAgentDefinition(slug);
+    if (!definition) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: `Platform agent not found: ${id}` });
+    }
+
+    const agent = await this.agentModel.createPlatformAgent(slug, {
+      avatar: definition.avatar,
+      backgroundColor: definition.backgroundColor ?? null,
+      description: definition.description,
+      openingMessage: definition.openingMessage ?? null,
+      openingQuestions: definition.openingQuestions ?? [],
+      plugins: getPlatformAgentPlugins(definition),
+      systemRole: definition.systemRole,
+      tags: definition.tags ?? [],
+      title: definition.title,
+    });
+    if (!agent) {
+      // Lost a race against a concurrent add, or the slug is held by a row the
+      // caller cannot see (another member's private copy in a workspace).
+      const raced = await this.agentModel.resolveIdBySlug(slug);
+      if (raced) return { agentId: raced, created: false };
+      throw new TRPCError({ code: 'CONFLICT', message: `Platform agent already added: ${id}` });
+    }
+
+    if (this.workspaceId && agent.visibility !== 'private') {
+      await new ResourcePermissionModel(this.db, this.workspaceId).setAccessLevel(
+        'agent',
+        agent.id,
+        DEFAULT_RESOURCE_ACCESS_LEVELS.agent,
+        this.userId,
+      );
+    }
+    return { agentId: agent.id, created: true };
+  }
+
+  /**
+   * Duplicate an agent. A platform agent's copy is an ordinary agent carrying
+   * the definition's current config: it has no `platform:` slug, so later
+   * definition updates no longer reach it.
+   */
+  async duplicateAgent(agentId: string, newTitle?: string) {
+    const source = await this.agentModel.getSlugAndModelById(agentId);
+    const definition = await resolvePlatformAgentDefinition(source?.slug);
+    if (!source || !definition) return this.agentModel.duplicate(agentId, newTitle);
+
+    return this.agentModel.duplicate(agentId, newTitle, {
+      avatar: definition.avatar,
+      backgroundColor: definition.backgroundColor ?? null,
+      description: definition.description,
+      editorData: null,
+      // Resolved like a read: the user's choice, else the definition's default.
+      model: source.model || definition.model || null,
+      openingMessage: definition.openingMessage ?? null,
+      openingQuestions: definition.openingQuestions ?? [],
+      plugins: getPlatformAgentPlugins(definition),
+      provider: source.provider || definition.provider || null,
+      systemRole: definition.systemRole,
+      tags: definition.tags ?? [],
+      title: newTitle || `${definition.title} (Copy)`,
+    });
+  }
+
   /**
    * Update agent config and return the updated data
    * Pattern: update + query
@@ -458,6 +573,15 @@ export class AgentService {
     value: PartialDeep<AgentItem>,
     replaceWorkingDirDeviceIds?: string[],
   ): Promise<UpdateAgentResult> {
+    // A platform agent's identity, system role and tools belong to its
+    // definition; only the user-overridable settings are written.
+    if (
+      PLATFORM_AGENT_LOCKED_FIELDS.some((field) => field in value) &&
+      parsePlatformAgentSlug((await this.agentModel.getSlugAndModelById(agentId))?.slug)
+    ) {
+      value = stripPlatformAgentLockedFields(value);
+    }
+
     // The prompt editor prefers editorData over systemRole, so a systemRole-only
     // write must drop the old rich document or the editor shows stale content.
     if ('systemRole' in value && !('editorData' in value)) {

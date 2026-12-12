@@ -94,7 +94,7 @@ const TopBar = ({
           className={styles.zoomLabel}
           size={'small'}
           title={t('imageViewer.fitToScreen')}
-          type={'text'}
+          variant={'ghost'}
           onClick={onFit}
         >
           {percent}

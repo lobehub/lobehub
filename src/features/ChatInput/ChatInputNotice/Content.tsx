@@ -72,7 +72,7 @@ const NoticeAlert = ({ notice }: NoticeAlertProps) => {
       disabled={notice.actionDisabled}
       loading={notice.actionLoading}
       size={'small'}
-      type={'primary'}
+      variant={'primary'}
       onClick={() => void notice.onAction?.()}
     >
       {t('input.modelDisabled.action')}
@@ -145,9 +145,9 @@ export const ChatInputNoticeContent = memo(({ notices }: { notices: ChatInputNot
       <Button
         aria-label={summary}
         className={stylex.props(styles.summary).className}
-        icon={<Icon icon={AlertTriangle} size={14} />}
+        icon={<Icon icon={AlertTriangle} />}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
       >
         {notices.length}
       </Button>

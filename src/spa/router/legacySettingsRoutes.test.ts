@@ -1,7 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { createElement } from 'react';
-import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
+import { createMemoryRouter, type RouteObject, RouterProvider, useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
+
+import AdvancedSettings from '@/features/Settings/advanced';
 
 import { legacySettingsTabRedirects, legacyWorkspaceBillingRoute } from './legacySettingsRoutes';
 
@@ -11,6 +13,11 @@ const CurrentUrl = () => {
 };
 
 const currentUrl = createElement(CurrentUrl);
+const settingsPages: RouteObject[] = [
+  { element: currentUrl, index: true },
+  { element: createElement(AdvancedSettings), path: 'advanced' },
+  { element: currentUrl, path: ':tab' },
+];
 const workspacePage = (name: string) => createElement('div', { 'data-testid': 'url' }, name);
 
 /**
@@ -22,14 +29,14 @@ const renderAt = async (url: string) => {
   const router = createMemoryRouter(
     [
       {
-        children: [...legacySettingsTabRedirects, { element: currentUrl, path: ':tab' }],
+        children: [...legacySettingsTabRedirects, ...settingsPages],
         path: 'settings',
       },
       {
         children: [
           { element: workspacePage('workspace agent page'), path: 'agent' },
           { element: workspacePage('workspace image page'), path: 'image' },
-          { children: [{ element: currentUrl, path: ':tab' }], path: 'settings' },
+          { children: settingsPages, path: 'settings' },
           legacyWorkspaceBillingRoute,
         ],
         path: ':workspaceSlug',
@@ -45,6 +52,8 @@ const renderAt = async (url: string) => {
 
 describe('legacy settings links', () => {
   it.each([
+    ['/settings/advanced', '/settings'],
+    ['/acme/settings/advanced', '/acme/settings'],
     ['/settings/agent', '/settings/service-model'],
     ['/settings/image', '/settings/service-model'],
     ['/settings/tts', '/settings/service-model'],

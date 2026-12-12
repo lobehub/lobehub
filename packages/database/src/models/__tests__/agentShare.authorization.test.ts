@@ -4,10 +4,11 @@ import type {
   AgentShareAuthorizationChangeSet,
   AgentShareAuthorizationObserver,
 } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { agents, users, workspaces } from '../../schemas';
+import { agents, agentShareGrants, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { AgentShareModel } from '../agentShare';
 
@@ -262,6 +263,76 @@ describe('AgentShareModel authorization changes', () => {
     expect(await AgentShareModel.requestGrantedUserIds(serverDB, share.id, [visitorId])).toEqual([
       visitorId,
     ]);
+  });
+
+  // The card grant an approval took over is given back when the approval is revoked, so revoking
+  // a group approval does not also take away a card the owner sent.
+  it('gives back the card grant an approval took over when it is revoked', async () => {
+    const share = await ownerShares.create(agentId, 'card');
+    const card = { channelId: 'chn_test', messageId: 'msg_card', type: 'card' as const };
+    await AgentShareModel.grant(serverDB, {
+      issuedAt: new Date(),
+      shareId: share.id,
+      source: card,
+      userId: visitorId,
+    });
+    await approve(share.id, 'grant-1');
+    // A later approval keeps carrying it.
+    await approve(share.id, 'grant-2');
+    reported = [];
+
+    await expect(ownerShares.revokeRequestGrant(agentId, visitorId, 'grant-1')).resolves.toBe(
+      false,
+    );
+    await expect(ownerShares.revokeRequestGrant(agentId, visitorId, 'grant-2')).resolves.toBe(
+      'card_restored',
+    );
+
+    const [grant] = await serverDB
+      .select()
+      .from(agentShareGrants)
+      .where(eq(agentShareGrants.shareId, share.id));
+    expect(grant).toMatchObject({ revokedAt: null, source: card });
+    expect(await AgentShareModel.requestGrantedUserIds(serverDB, share.id, [visitorId])).toEqual(
+      [],
+    );
+    expect(changesFor(agentId)).toMatchObject([
+      { after: { source: 'card' }, before: { source: 'request' } },
+    ]);
+  });
+
+  // Codex review on #24419: the final write once matched the row by id alone, so an approval that
+  // landed between the read and the write was overwritten with the older derivation.
+  it('leaves a grant that a newer approval took over before the revoke wrote', async () => {
+    const share = await ownerShares.create(agentId, 'card');
+    await approve(share.id, 'grant-1');
+
+    await expect(
+      ownerShares.revokeRequestGrant(agentId, visitorId, 'grant-1', {
+        // Stands in for a newer approval committing between the read and the write.
+        handOverTo: async (tx) => {
+          await tx
+            .update(agentShareGrants)
+            .set({ source: { channelId: 'chn_test', grantId: 'grant-2', type: 'request' } })
+            .where(eq(agentShareGrants.shareId, share.id));
+          return undefined;
+        },
+      }),
+    ).resolves.toBe(false);
+
+    const [grant] = await serverDB
+      .select()
+      .from(agentShareGrants)
+      .where(eq(agentShareGrants.shareId, share.id));
+    expect(grant).toMatchObject({ revokedAt: null, source: { grantId: 'grant-2' } });
+  });
+
+  it('withdraws a grant that came from the revoked approval alone', async () => {
+    const share = await ownerShares.create(agentId, 'card');
+    await approve(share.id, 'grant-1');
+    await expect(ownerShares.revokeRequestGrant(agentId, visitorId, 'grant-1')).resolves.toBe(
+      'withdrawn',
+    );
   });
 
   it('reports one admission when the same approval arrives twice at once', async () => {

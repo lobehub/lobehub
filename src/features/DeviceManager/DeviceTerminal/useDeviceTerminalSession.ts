@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { DeviceTerminalSession } from '@/features/ChatTerminal/deviceTerminal';
 import { xtermManager } from '@/features/ChatTerminal/xtermManager';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 
 import { classifyTerminalOpenError, type TerminalOpenErrorKind } from './availability';
 
@@ -83,7 +84,7 @@ export const useDeviceTerminalSession = ({
       if (event.persisted) setAttempt((value) => value + 1);
     };
     // A hidden tab keeps its shell but reads it slowly (see setBackground).
-    const onVisibilityChange = () => session?.setBackground(document.hidden);
+    const onVisibilityChange = () => session?.setBackground(!isPageVisible());
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -106,7 +107,7 @@ export const useDeviceTerminalSession = ({
           setState({ status: 'exited' });
           return;
         }
-        opened.setBackground(document.hidden);
+        opened.setBackground(!isPageVisible());
         const openState = {
           cwd: opened.info.cwd,
           sessionId: opened.sessionId,

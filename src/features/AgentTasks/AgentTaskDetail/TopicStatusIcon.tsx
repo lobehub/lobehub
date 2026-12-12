@@ -3,6 +3,7 @@ import { CircleAlert, Stamp } from 'lucide-react';
 import { memo } from 'react';
 
 import { EXECUTION_STATUS_VISUALS, type ExecutionStatusVisual } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 
 type TopicRunStatus =
   | 'awaiting_acceptance'
@@ -68,7 +69,7 @@ interface TopicStatusIconProps {
   status?: string | null;
 }
 
-const TopicStatusIcon = memo<TopicStatusIconProps>(({ size = 16, status }) => {
+const TopicStatusIcon = memo<TopicStatusIconProps>(({ size = ICON_SIZE.md, status }) => {
   if (status === 'running') return <RunningIcon size={size} />;
   const key = (status ?? 'pending') as keyof typeof STATIC_META;
   const meta = STATIC_META[key] ?? STATIC_META.pending;

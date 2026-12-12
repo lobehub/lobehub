@@ -149,7 +149,7 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
               icon={CheckIcon}
               loading={saving}
               size="small"
-              type="primary"
+              variant="primary"
               onClick={handleSave}
             >
               {t('confirm')}

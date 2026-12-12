@@ -5,8 +5,8 @@ exports[`SkillContextProvider > should directly inject content for activated ski
 Use \`lh task\` to manage tasks.
 </task_guides>
 
-The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+The following skills are installed and provide specialized instructions for specific tasks.
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.
 
 <available_skills>
   <skill name="Artifacts">Generate interactive UI components</skill>
@@ -16,8 +16,8 @@ Use the activateSkill tool to load a skill when the user's task matches its desc
 exports[`SkillContextProvider > should handle all skills activated (no available_skills list) 1`] = `"Task skill content here"`;
 
 exports[`SkillContextProvider > should inject skill metadata when skills are provided 1`] = `
-"The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+"The following skills are installed and provide specialized instructions for specific tasks.
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.
 
 <available_skills>
   <skill name="Artifacts" location="/path/to/skills/artifacts/SKILL.md">Generate interactive UI components</skill>
@@ -28,8 +28,8 @@ Use the activateSkill tool to load a skill when the user's task matches its desc
 exports[`SkillContextProvider > should merge with existing system message 1`] = `
 "You are a helpful assistant.
 
-The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+The following skills are installed and provide specialized instructions for specific tasks.
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.
 
 <available_skills>
   <skill name="Artifacts" location="/path/to/skills/artifacts/SKILL.md">Generate interactive UI components</skill>
@@ -38,8 +38,8 @@ Use the activateSkill tool to load a skill when the user's task matches its desc
 `;
 
 exports[`SkillContextProvider > should only inject lightweight metadata without content field 1`] = `
-"The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+"The following skills are installed and provide specialized instructions for specific tasks.
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.
 
 <available_skills>
   <skill name="Artifacts" location="/path/to/skills/artifacts/SKILL.md">Generate interactive UI components</skill>
@@ -47,8 +47,8 @@ Use the activateSkill tool to load a skill when the user's task matches its desc
 `;
 
 exports[`SkillContextProvider > should render XML with location attribute 1`] = `
-"The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+"The following skills are installed and provide specialized instructions for specific tasks.
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.
 
 <available_skills>
   <skill name="PDF Processing" location="/path/to/skills/pdf-processing/SKILL.md">Extracts text from PDF files</skill>
@@ -57,8 +57,8 @@ Use the activateSkill tool to load a skill when the user's task matches its desc
 `;
 
 exports[`SkillContextProvider > should render XML without location when not provided 1`] = `
-"The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+"The following skills are installed and provide specialized instructions for specific tasks.
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.
 
 <available_skills>
   <skill name="My Skill">Custom skill description</skill>

@@ -3,6 +3,7 @@ import { Loader2Icon, type LucideIcon } from 'lucide-react';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityVars } from '@/styles/densityVars';
 
 import PathBreadcrumb from './PathBreadcrumb';
@@ -126,7 +127,7 @@ export const ToolbarActionButton = memo<ToolbarActionButtonProps>(
         type={'button'}
         onClick={onClick}
       >
-        <Icon icon={loading ? Loader2Icon : icon} size={14} spin={loading} />
+        <Icon icon={loading ? Loader2Icon : icon} size={ICON_SIZE.sm} spin={loading} />
         {label && <span className={styles.actionLabel}>{label}</span>}
       </button>
     );

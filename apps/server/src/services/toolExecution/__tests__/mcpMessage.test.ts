@@ -153,6 +153,9 @@ describe('MCP message ownership without elicitation', () => {
               ? 'authorization'
               : 'remote connection lost',
       );
+      expect((await messages.findMessagePlugin(children[0].id))?.state).toMatchObject({
+        mcpInvocationOperationId: identity.operationId,
+      });
       const assistant = rows.find((row) => row.id === identity.assistantMessageId)!;
       const collector = new MessageCollector(
         new Map(rows.map((row) => [row.id, row])),

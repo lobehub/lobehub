@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import Avatar from '@/components/Avatar';
 import type { SidebarAgentItem } from '@/database/repositories/home';
 import { usePermission } from '@/hooks/usePermission';
+import { agentOwnedSkillActions } from '@/store/agentOwnedSkill';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useDiscoverStore } from '@/store/discover';
@@ -26,6 +27,7 @@ import { AssistantSorts, SkillSorts } from '@/types/discover';
 
 import { useAgentId } from '../hooks/useAgentId';
 import { useChatInputStore } from '../store';
+import { useAgentSkillChoices } from './ActionTag/agentSkillChoices';
 import { useInstalledSkillsAndTools } from './ActionTag/useInstalledSkillsAndTools';
 import type { MarketInstallVisibility } from './marketMention';
 import {
@@ -106,6 +108,15 @@ export const useMentionSourceSync = (enabled: boolean) => {
   const useFetchAgentSkills = useToolStore((s) => s.useFetchAgentSkills);
   useFetchAgentSkills(enabled);
 
+  // The agent's own skills (registry skills and legacy document bundles), the
+  // same per-agent replicas the `/` menu and the sidebar's skills tab read.
+  // Group chats mention members instead, so they fetch neither list.
+  const agentId = useAgentId();
+  const isGroupChat = useChatInputStore((s) => !!s.mentionItems);
+  const ownSkillsAgentId = enabled && !isGroupChat ? agentId : undefined;
+  useToolStore((s) => s.useFetchAgentDocumentSkills)(ownSkillsAgentId);
+  agentOwnedSkillActions.useFetchSkillList(ownSkillsAgentId);
+
   const useAssistantList = useDiscoverStore((s) => s.useFetchAssistantList);
   const useSkillList = useDiscoverStore((s) => s.useFetchSkillList);
   useAssistantList(MARKET_AGENT_QUERY, { enabled: enabled && agentsEnabled });
@@ -141,6 +152,8 @@ export const useMentionCategories = (): MentionSource => {
   const isGroupChat = !!externalMentionItems;
 
   const enabledSkills = useInstalledSkillsAndTools();
+  // Group chats mention members, not this agent's own skills.
+  const agentSkills = useAgentSkillChoices(isGroupChat ? undefined : currentAgentId);
 
   // `MentionSourceSync` keeps these lists synced; read only the stored rows.
   const { agentsEnabled: marketAgentsEnabled, skillsEnabled: canInstall } = useMarketMentionScope();
@@ -273,7 +286,7 @@ export const useMentionCategories = (): MentionSource => {
       if (privateItems.length > 0) {
         categories.push({
           id: 'agent-private',
-          icon: <Icon icon={Lock} size={16} />,
+          icon: <Icon icon={Lock} />,
           items: privateItems,
           label: t('mention.category.privateAgents'),
         });
@@ -290,7 +303,7 @@ export const useMentionCategories = (): MentionSource => {
             : t('mention.category.agents');
         categories.push({
           id,
-          icon: <Icon icon={Bot} size={16} />,
+          icon: <Icon icon={Bot} />,
           items: workspaceItems,
           label,
         });
@@ -301,12 +314,12 @@ export const useMentionCategories = (): MentionSource => {
       // difference between the two.
       agentCategory = isCurrentContextPrivate
         ? {
-            icon: <Icon icon={Lock} size={16} />,
+            icon: <Icon icon={Lock} />,
             id: 'agent-private',
             label: t('mention.category.privateAgents'),
           }
         : {
-            icon: <Icon icon={Bot} size={16} />,
+            icon: <Icon icon={Bot} />,
             id: privateItems.length > 0 ? 'agent-workspace' : 'agent',
             label:
               privateItems.length > 0
@@ -339,7 +352,7 @@ export const useMentionCategories = (): MentionSource => {
       if (items.length > 0) {
         categories.push({
           id: 'member',
-          icon: <Icon icon={Users} size={16} />,
+          icon: <Icon icon={Users} />,
           items,
           label: t('mention.category.members'),
         });
@@ -355,7 +368,7 @@ export const useMentionCategories = (): MentionSource => {
           const label =
             title.length > MAX_TOPIC_LABEL ? `${title.slice(0, MAX_TOPIC_LABEL)}...` : title;
           return {
-            icon: <Icon icon={MessageSquareText} size={16} />,
+            icon: <Icon icon={MessageSquareText} />,
             key: `topic-${topic.id}`,
             label,
             metadata: {
@@ -370,7 +383,7 @@ export const useMentionCategories = (): MentionSource => {
       if (items.length > 0) {
         categories.push({
           id: 'topic',
-          icon: <Icon icon={MessageSquareText} size={16} />,
+          icon: <Icon icon={MessageSquareText} />,
           items,
           label: t('mention.category.topics'),
         });
@@ -378,30 +391,47 @@ export const useMentionCategories = (): MentionSource => {
     }
 
     // --- Skills ---
+    // The agent's own skills first (registry and legacy document bundles, one
+    // per `agent-skills:<name>` identifier), then the installed ones.
+    const agentSkillItems = agentSkills.map((skill) => ({
+      icon: <MentionItemIcon category={'skill'} label={skill.label} />,
+      key: `agent-skill-${skill.identifier}`,
+      label: skill.label,
+      metadata: {
+        actionCategory: 'agentSkill' as const,
+        actionType: skill.identifier,
+        description: skill.description,
+        timestamp: 0,
+        type: 'skill' as const,
+      },
+    }));
     const skillItems = enabledSkills.filter((s) => s.category === 'skill');
-    if (skillItems.length > 0) {
+    if (agentSkillItems.length > 0 || skillItems.length > 0) {
       categories.push({
         id: 'skill',
-        icon: <Icon icon={SkillsIcon} size={16} />,
-        items: skillItems.map((item) => ({
-          icon: <MentionItemIcon avatar={item.icon} category={'skill'} label={item.label} />,
-          key: `skill-${item.type}`,
-          label: item.label,
-          metadata: {
-            actionCategory: item.category,
-            actionType: item.type,
-            description: item.description,
-            timestamp: 0,
-            type: 'skill' as const,
-          },
-        })),
+        icon: <Icon icon={SkillsIcon} />,
+        items: [
+          ...agentSkillItems,
+          ...skillItems.map((item) => ({
+            icon: <MentionItemIcon avatar={item.icon} category={'skill'} label={item.label} />,
+            key: `skill-${item.type}`,
+            label: item.label,
+            metadata: {
+              actionCategory: item.category,
+              actionType: item.type,
+              description: item.description,
+              timestamp: 0,
+              type: 'skill' as const,
+            },
+          })),
+        ],
         label: t('mention.category.skills'),
       });
     }
 
     const installedSkills = new Set(skillItems.map((item) => item.type));
     const skillCategory: Omit<MentionCategory, 'items'> = {
-      icon: <Icon icon={SkillsIcon} size={16} />,
+      icon: <Icon icon={SkillsIcon} />,
       id: 'skill',
       label: t('mention.category.skills'),
     };
@@ -423,7 +453,7 @@ export const useMentionCategories = (): MentionSource => {
     if (toolItems.length > 0) {
       categories.push({
         id: 'tool',
-        icon: <Icon icon={Wrench} size={16} />,
+        icon: <Icon icon={Wrench} />,
         items: toolItems.map((item) => ({
           icon: <MentionItemIcon avatar={item.icon} category={'tool'} label={item.label} />,
           key: `tool-${item.type}`,
@@ -465,6 +495,7 @@ export const useMentionCategories = (): MentionSource => {
     isGroupChat,
     externalMentionItems,
     enabledSkills,
+    agentSkills,
     canInstall,
     marketAgentsEnabled,
     marketAgents,

@@ -12,6 +12,7 @@ import { type LobeToolManifest } from '@lobechat/context-engine';
 import {
   type AgentModelConfig,
   type AgentModelOverride,
+  applyMemberModelOverrideToHeterogeneousProvider,
   type ChatCompletionTool,
   type ConversationMode,
   getActivePluginIds,
@@ -20,6 +21,7 @@ import {
   type LobeAgentConfig,
   type MessageMapScope,
   resolveAgentModelConfig,
+  resolveEffectiveMemberModelOverride,
   resolveToolMode,
   withConversationMode,
 } from '@lobechat/types';
@@ -311,20 +313,33 @@ export const resolveAgentConfig = (
       ? snapshot.memberModelOverride
       : undefined;
   const memberModeOverride = usesWorkspaceMemberSelection ? snapshot.memberModeOverride : undefined;
-  const agentConfig = {
+  const sharedModelConfig = {
     ...sharedAgentConfig,
-    ...resolveAgentModelConfig(
-      {
-        ...sharedAgentConfig,
-        canManage,
-        personalModelSelection,
-        visibility: agent?.visibility,
-        workspaceId: agent?.workspaceId,
-      },
-      memberModelOverride,
-      modelOverride,
-    ),
+    canManage,
+    personalModelSelection,
+    visibility: agent?.visibility,
+    workspaceId: agent?.workspaceId,
   };
+  // A heterogeneous Agent's row model is a runtime wrapper (e.g. `claude-code`);
+  // the CLI model lives in `heterogeneousProvider`. A member's choice for it
+  // names a CLI model, so it lands there and never replaces the wrapper.
+  const sharedHeterogeneousProvider = sharedAgentConfig?.agencyConfig?.heterogeneousProvider;
+  const agentConfig = sharedHeterogeneousProvider
+    ? {
+        ...sharedAgentConfig,
+        ...resolveAgentModelConfig(sharedModelConfig, undefined, modelOverride),
+        agencyConfig: {
+          ...sharedAgentConfig.agencyConfig,
+          heterogeneousProvider: applyMemberModelOverrideToHeterogeneousProvider(
+            sharedHeterogeneousProvider,
+            resolveEffectiveMemberModelOverride(sharedModelConfig, memberModelOverride),
+          ),
+        },
+      }
+    : {
+        ...sharedAgentConfig,
+        ...resolveAgentModelConfig(sharedModelConfig, memberModelOverride, modelOverride),
+      };
   // Runtime templates render `{{model}}` for the model the run will actually use.
   const model = ctx.model ?? agentConfig.model;
   const sharedChatConfig = snapshot.chatConfig;

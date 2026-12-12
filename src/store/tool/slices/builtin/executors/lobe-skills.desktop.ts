@@ -8,6 +8,7 @@ import { SkillsExecutionRuntime } from '@lobechat/builtin-tool-skills/executionR
 import { SkillsExecutor } from '@lobechat/builtin-tool-skills/executor';
 import type { BuiltinToolContext } from '@lobechat/types';
 
+import { agentSkillRegistryService } from '@/services/agentSkillRegistry';
 import { desktopSkillRuntimeService } from '@/services/electron/desktopSkillRuntime';
 import { localFileService } from '@/services/electron/localFileService';
 import { agentSkillService } from '@/services/skill';
@@ -17,6 +18,11 @@ import { clientSkillCatalog } from './clientSkillCatalog';
 const runtime = (ctx: BuiltinToolContext) => {
   const { builtinSkills, lookup } = clientSkillCatalog(ctx);
   return new SkillsExecutionRuntime({
+    // The authoring APIs always write for the run's own agent; a run without
+    // one gets the runtime's "not available" refusal.
+    authoring: ctx.agentId
+      ? { agentId: ctx.agentId, operationId: ctx.operationId, service: agentSkillRegistryService }
+      : undefined,
     builtinSkills,
     service: {
       execScript: async (command, options) => {

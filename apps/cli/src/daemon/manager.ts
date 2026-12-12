@@ -44,6 +44,8 @@ export interface DaemonStatus {
   gatewaySource?: string;
   gatewayUrl: string;
   lastRequestAt?: string;
+  /** `external` when started by `lh connect external` to serve external agents only. */
+  mode?: 'external';
   pid: number;
   startedAt: string;
 }

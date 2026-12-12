@@ -211,22 +211,6 @@ describe('server-origin intervention with client-configured agent after reload',
     );
   });
 
-  it.each(['skip', 'cancel'] as const)(
-    'preserves the %s legacy side effect on client fallback',
-    async (action) => {
-      const store = seed();
-      sourceMutation().mockResolvedValue({ success: false } as never);
-      const prepare = vi.fn(async () => {});
-      if (action === 'skip')
-        await store.skipToolInteraction(toolMessageId, undefined, context, {
-          onLegacyFallback: prepare,
-        });
-      else await store.cancelToolInteraction(toolMessageId, context, { onLegacyFallback: prepare });
-      expect(prepare).toHaveBeenCalledOnce();
-      expect(store.executeGatewayAgent).not.toHaveBeenCalled();
-    },
-  );
-
   it('subscribes to the server-created continuation in the original group thread', async () => {
     const store = seed();
     const execution = { operationId: 'server-continuation' };

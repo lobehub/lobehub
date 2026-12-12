@@ -1,8 +1,8 @@
-import { ChannelApiName, ChannelIdentifier } from '@lobechat/builtin-tool-channel';
 import {
   AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS,
   isBuiltinToolIdentifier,
 } from '@lobechat/builtin-tools';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 
 /**
  * See `AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS`'s JSDoc in
@@ -33,16 +33,12 @@ export const isGovernedByBuiltinAllowlist = isBuiltinToolIdentifier;
  * Agents as the owner.
  * Exempt from the owner's `toolGrants`, which picks the Agent's tools, not the Channel's.
  */
-const SHARE_VISITOR_CHANNEL_APIS = new Set<string>([
+export const SHARE_VISITOR_CHANNEL_APIS: ReadonlySet<string> = new Set<string>([
   ChannelApiName.listChannels,
   ChannelApiName.postMessage,
   ChannelApiName.readMessage,
   ChannelApiName.readMessages,
 ]);
-
-export const SHARE_VISITOR_CHANNEL_BLOCKED_APIS = new Set<string>(
-  Object.values(ChannelApiName).filter((name) => !SHARE_VISITOR_CHANNEL_APIS.has(name)),
-);
 
 export const isShareVisitorChannelTool = (identifier: string) => identifier === ChannelIdentifier;
 

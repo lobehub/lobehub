@@ -1,7 +1,10 @@
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SteerQueueUnavailableError } from '@/server/services/redis/steerQueue';
+
 import {
+  drainOwnFollowUps,
   mergeQueuedFollowUps,
   type QueuedFollowUp,
   queuedUserMessageId,
@@ -164,6 +167,44 @@ describe('takeSameSenderFollowUps', () => {
   });
 });
 
+describe('drainOwnFollowUps', () => {
+  const scope = { threadId: null, topicId: 'tpc-1', userId: 'user-1' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    boundOperations.mockResolvedValue({ operationIds: ['op-1'], total: 1 });
+  });
+
+  it('reads a failed drain back once with the same id', async () => {
+    drain
+      .mockRejectedValueOnce(new Error('Command timed out'))
+      .mockResolvedValueOnce([followUp('a', 1, {})]);
+
+    const drained = await drainOwnFollowUps(ctx, scope, 'op-1');
+
+    expect(drained.entries.map((entry) => entry.id)).toEqual(['a']);
+    expect(drain.mock.calls[0][3]).toBe(drain.mock.calls[1][3]);
+  });
+
+  it('reports the sent drain failing, not a clean outage, when the read-back finds no Redis', async () => {
+    const timedOut = new Error('Command timed out');
+    drain
+      .mockRejectedValueOnce(timedOut)
+      .mockRejectedValueOnce(new SteerQueueUnavailableError('drain queued follow-ups'));
+
+    await expect(drainOwnFollowUps(ctx, scope, 'op-1')).rejects.toBe(timedOut);
+  });
+
+  it('reports a clean outage when no command was sent', async () => {
+    boundOperations.mockRejectedValue(new SteerQueueUnavailableError('read queued follow-ups'));
+
+    await expect(drainOwnFollowUps(ctx, scope, 'op-1')).rejects.toBeInstanceOf(
+      SteerQueueUnavailableError,
+    );
+    expect(drain).not.toHaveBeenCalled();
+  });
+});
+
 describe('startQueuedFollowUp', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -199,6 +240,32 @@ describe('startQueuedFollowUp', () => {
     );
   });
 
+  it('starts a head sent to queue (Cmd/Ctrl+Enter) alone in Steer mode', async () => {
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'queue' as const },
+      followUp('b', 2, {}),
+    ]);
+
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }));
+
+    expect(startComposerRun.mock.calls[0][1].prompt).toBe('a');
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['b']);
+  });
+
+  it('merges the leading Steer follow-ups up to one sent to queue', async () => {
+    readFollowUpMode.mockResolvedValue('queue');
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'steer' as const },
+      { ...followUp('b', 2, {}), followUpMode: 'steer' as const },
+      followUp('c', 3, {}),
+    ]);
+
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }));
+
+    expect(startComposerRun.mock.calls[0][1].prompt).toBe('a\n\nb');
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['c']);
+  });
+
   it('starts the drained follow-ups as their own turn on the same surface', async () => {
     drain.mockResolvedValue([followUp('a', 1, {}), followUp('b', 2, {})]);
 
@@ -212,6 +279,8 @@ describe('startQueuedFollowUp', () => {
       // Only the run confirmed ended; the live one and the finishing run itself are not orphans.
       ['op-ended'],
       expect.any(String),
+      // A join-only follow-up it never took is not started: it stays for whoever queued it.
+      { joinOnly: false },
     );
     expect(isRunAlive).not.toHaveBeenCalledWith(expect.anything(), 'user-1', 'op-1');
     expect(startComposerRun).toHaveBeenCalledWith(

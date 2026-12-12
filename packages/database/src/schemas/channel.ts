@@ -18,6 +18,7 @@ import type {
   ChannelMemberMetadata,
   ChannelMemberRole,
   ChannelMemberStatus,
+  ChannelMessageFavoriteSnapshot,
   ChannelMessageKind,
   ChannelMessageMetadata,
   ChannelMessageRoutingSource,
@@ -28,9 +29,10 @@ import type {
   ChannelThreadStatus,
   ChannelVisibility,
 } from '@lobechat/types';
-import { sql } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn, PgTableExtraConfigValue } from 'drizzle-orm/pg-core';
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -99,10 +101,30 @@ export const channels = pgTable(
      * of both Agents; it watches the exchange without being part of it.
      */
     agentPairKey: text('agent_pair_key'),
+    /**
+     * The group Channel a conversation between Agents was asked from, which is part of its
+     * `agentPairKey`: each group gets its own, and that group's active members read it without
+     * joining. NULL for one asked from a person's own conversation, which only its owner reads.
+     */
+    agentPairOriginId: text('agent_pair_origin_id').references((): AnyPgColumn => channels.id, {
+      onDelete: 'set null',
+    }),
 
     title: text('title').notNull(),
+    /**
+     * A custom picture a channel admin sets: an emoji or an image URL. Wins over every derived
+     * avatar (project logo, member avatars, "#"); NULL keeps the derived one.
+     */
+    avatar: text('avatar'),
     /** Last allocated message sequence; incremented under the row lock when a message lands. */
     sequence: integer('sequence').notNull().default(0),
+    /**
+     * Sync cursor: incremented under the row lock on every change a member's view can see (a
+     * message sent, edited, deleted or reacted to; a Thread, member or job changing). The changed
+     * row takes the new value as its own `version`, so a client that holds version N reads the
+     * rows above N instead of the whole view. Unlike `sequence`, it orders changes, not messages.
+     */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
     /** Lifecycle (`ChannelStatus`); trashing is the separate `is_deleted` below. */
     status: text('status').$type<ChannelStatus>().notNull().default('active'),
 
@@ -189,6 +211,12 @@ export const channelMembers = pgTable(
     /** This person's sidebar section; NULL falls back to the built-in section. */
     sectionId: uuid('section_id').references(() => channelSections.id, { onDelete: 'set null' }),
     /**
+     * This person's own order of the conversation inside its section, ascending; NULL until they
+     * drag it, and cleared when it moves to another section. Unordered rows lead the section by
+     * latest activity.
+     */
+    sectionSort: integer('section_sort'),
+    /**
      * @deprecated Unused duplicate of `pinnedAt`, which carries both the pin and its order. Kept
      * only so dropping it needs no migration; read and write `pinnedAt` instead.
      */
@@ -197,6 +225,16 @@ export const channelMembers = pgTable(
     hidden: boolean('hidden').notNull().default(false),
     /** When this person pinned the conversation atop their own list; NULL when not pinned. */
     pinnedAt: timestamptz('pinned_at'),
+    /**
+     * This person's private name for the conversation, shown only to them in place of its title;
+     * NULL when they set none.
+     */
+    remark: text('remark'),
+    /**
+     * What this person goes by in this conversation, shown to everyone in it ahead of their
+     * workspace nickname and account name; NULL when they set none.
+     */
+    nickname: text('nickname'),
 
     // Agent members
     /** NULL after Agent deletion; keep membership and authored history. */
@@ -210,11 +248,14 @@ export const channelMembers = pgTable(
 
     /** Former members keep their row for job and Thread references (`ChannelMemberStatus`). */
     status: text('status').$type<ChannelMemberStatus>().notNull().default('active'),
+    /** `channels.version` of the last change to this row; 0 for rows untouched since it was added. */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique('channel_members_scope_unique').on(t.channelId, t.id),
+    index('channel_members_channel_version_idx').on(t.channelId, t.version),
     uniqueIndex('channel_members_channel_user_unique')
       .on(t.channelId, t.userId)
       .where(sql`${t.userId} IS NOT NULL`),
@@ -409,6 +450,8 @@ export const channelThreads = pgTable(
      */
     status: text('status').$type<ChannelThreadStatus>().notNull().default('active'),
     metadata: jsonb('metadata').$type<ChannelThreadMetadata>().default({}),
+    /** `channels.version` of the last change to this row; 0 for rows untouched since it was added. */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
     /** Recycle bin — see `schemas/trash.ts`. */
     ...softDeleteColumns(),
     createdAt: createdAt(),
@@ -416,6 +459,7 @@ export const channelThreads = pgTable(
   // Threads and messages reference each other; the annotation breaks the type cycle.
   (t): PgTableExtraConfigValue[] => [
     unique('channel_threads_scope_unique').on(t.channelId, t.id),
+    index('channel_threads_channel_version_idx').on(t.channelId, t.version),
     // One live Thread per root message; a trashed Thread keeps its row until restore or purge.
     uniqueIndex('channel_threads_root_unique')
       .on(t.channelId, t.rootMessageId)
@@ -467,15 +511,23 @@ export const channelMessages = pgTable(
     /** Agent member ids that actually received a job for this message. */
     recipientMemberIds: jsonb('recipient_member_ids').$type<string[]>().notNull().default([]),
     metadata: jsonb('metadata').$type<ChannelMessageMetadata>().default({}),
+    /**
+     * `channels.version` of the last change to this message, its reactions or its attachments;
+     * 0 for messages untouched since it was added.
+     */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
 
     createdAt: createdAt(),
   },
   // Threads and messages reference each other; the annotation breaks the type cycle.
   (t): PgTableExtraConfigValue[] => [
     unique('channel_messages_scope_unique').on(t.channelId, t.id),
+    index('channel_messages_channel_version_idx').on(t.channelId, t.version),
     uniqueIndex('channel_messages_sequence_unique').on(t.channelId, t.sequence),
     uniqueIndex('channel_messages_request_key_unique').on(t.channelId, t.requestKey),
     index('channel_messages_thread_sequence_idx').on(t.channelId, t.threadId, t.sequence),
+    // Lookup for the ON DELETE action when an agent is hard-deleted (recycle-bin purge).
+    index('channel_messages_agent_id_idx').on(t.agentId).where(isNotNull(t.agentId)),
     /** Latest request per branch, without scanning Agent replies. */
     index('channel_messages_request_sequence_idx')
       .on(t.channelId, t.threadId, t.sequence)
@@ -554,6 +606,39 @@ export const channelMessageReactions = pgTable(
 );
 
 /**
+ * A message one person saved to their own favorites. The snapshot is taken when they save it, so
+ * the favorite stays readable after they leave the Channel or the message or Channel is deleted
+ * (the references then turn NULL). Opening the original goes through the normal access checks.
+ */
+export const channelMessageFavorites = pgTable(
+  'channel_message_favorites',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    userId: text('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    messageId: uuid('message_id').references(() => channelMessages.id, { onDelete: 'set null' }),
+    channelId: text('channel_id').references(() => channels.id, { onDelete: 'set null' }),
+    /** What the message looked like when it was saved; see `ChannelMessageFavoriteSnapshot`. */
+    snapshot: jsonb('snapshot').$type<ChannelMessageFavoriteSnapshot>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('channel_message_favorites_user_message_unique')
+      .on(t.userId, t.messageId)
+      .where(sql`${t.messageId} IS NOT NULL`),
+    index('channel_message_favorites_user_created_idx').on(t.userId, t.createdAt.desc()),
+    // Lookups for the ON DELETE actions when a message or a Channel is purged.
+    index('channel_message_favorites_message_id_idx')
+      .on(t.messageId)
+      .where(sql`${t.messageId} IS NOT NULL`),
+    index('channel_message_favorites_channel_id_idx')
+      .on(t.channelId)
+      .where(sql`${t.channelId} IS NOT NULL`),
+  ],
+);
+
+/**
  * One delivery of one message to one Agent member; each member drains its jobs FIFO.
  *
  * Claiming a job reserves one canonical `agent_operations` row in a normal Agent
@@ -628,12 +713,15 @@ export const channelJobs = pgTable(
     /** A revoked job never publishes. Set by stops, failures and isolation. */
     publicationRevoked: boolean('publication_revoked').notNull().default(false),
     publishedMessageId: uuid('published_message_id'),
+    /** `channels.version` of the last change to this row; 0 for rows untouched since it was added. */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
 
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique('channel_jobs_scope_unique').on(t.channelId, t.id),
+    index('channel_jobs_channel_version_idx').on(t.channelId, t.version),
     uniqueIndex('channel_jobs_delivery_unique').on(t.messageId, t.memberId),
     index('channel_jobs_channel_status_idx').on(t.channelId, t.status),
     index('channel_jobs_continuation_idx').on(
@@ -689,4 +777,5 @@ export type NewChannelAgentGrant = typeof channelAgentGrants.$inferInsert;
 export type ChannelThreadItem = typeof channelThreads.$inferSelect;
 export type ChannelMessageItem = typeof channelMessages.$inferSelect;
 export type NewChannelMessage = typeof channelMessages.$inferInsert;
+export type ChannelMessageFavoriteItem = typeof channelMessageFavorites.$inferSelect;
 export type ChannelJobItem = typeof channelJobs.$inferSelect;

@@ -15,13 +15,32 @@ import type {
 import type {
   ActivateSkillParams,
   CommandResult,
+  CreateSkillArgs,
   ExecScriptActivatedSkill,
   ExecScriptParams,
   ExportFileParams,
+  GetSkillArgs,
+  ListSkillsArgs,
   ReadReferenceParams,
   RunCommandOptions,
   RunCommandParams,
+  UpdateSkillArgs,
 } from '../types';
+import {
+  type SkillAuthoringContext,
+  SkillAuthoringRuntime,
+  type SkillAuthoringService,
+} from './authoring';
+
+export {
+  type AgentSkillDetail,
+  type AgentSkillSummary,
+  type AgentSkillWriteResult,
+  type SkillAuthoringContext,
+  SkillAuthoringRuntime,
+  type SkillAuthoringService,
+} from './authoring';
+export { LEARNING_LOG_PATH, LEARNING_LOG_TEMPLATE, withLearningLog } from '../learningLog';
 
 /**
  * Unified skill service interface for dependency injection.
@@ -113,6 +132,15 @@ export interface DeviceFileAccess {
   readFile: (path: string) => Promise<string>;
 }
 
+/**
+ * What the authoring APIs write through, resolved by the caller that owns the
+ * run. Absent where the run must not author skills (an Agent Share visitor's
+ * run, or a host with no skill registry): every authoring call is then refused.
+ */
+export interface SkillAuthoringOptions extends SkillAuthoringContext {
+  service: SkillAuthoringService;
+}
+
 export interface SkillsExecutionRuntimeOptions {
   /**
    * Activated skills resolved by the caller from the conversation history.
@@ -122,6 +150,8 @@ export interface SkillsExecutionRuntimeOptions {
    * instead.
    */
   activatedSkills?: ExecScriptActivatedSkill[];
+  /** The skill registry the authoring APIs write to, for the run's own agent. */
+  authoring?: SkillAuthoringOptions;
   builtinSkills?: BuiltinSkill[];
   /** Reads project skill files from the device (local-system over the gateway). */
   deviceFileAccess?: DeviceFileAccess;
@@ -218,16 +248,17 @@ const rankByResemblance = <T extends { name: string }>(items: T[], requested: st
 /**
  * Hint appended to activated filesystem-skill content so the model knows how to
  * discover the rest of the skill's directory. We deliberately don't enumerate
- * the tree here — the model has `local-system.globFiles` available and can
+ * the tree here — the model has Local System `globFiles` available and can
  * call it on demand, which keeps the op-param payload small.
  */
 const buildProjectDirectoryHint = (skillName: string, skillDir: string): string =>
   `## Skill resources
 
-This filesystem skill lives in \`${skillDir}\`. Use \`local-system.globFiles\` with scope="${skillDir}" and pattern="**/*" to discover reference files, then \`readReference\` with id="${skillName}" + the relative path to load any of them.`;
+This filesystem skill lives in \`${skillDir}\`. Use the Local System \`globFiles\` (\`lobe-local-system\`) with scope="${skillDir}" and pattern="**/*" to discover reference files, then \`readReference\` with id="${skillName}" + the relative path to load any of them.`;
 
 export class SkillsExecutionRuntime {
   private activatedSkills?: ExecScriptActivatedSkill[];
+  private authoring?: { context: SkillAuthoringContext; runtime: SkillAuthoringRuntime };
   private builtinSkills: BuiltinSkill[];
   private projectSkills: ProjectSkillRuntimeItem[];
   private deviceFileAccess?: DeviceFileAccess;
@@ -238,6 +269,10 @@ export class SkillsExecutionRuntime {
   constructor(options: SkillsExecutionRuntimeOptions) {
     this.service = options.service;
     this.activatedSkills = options.activatedSkills;
+    if (options.authoring) {
+      const { service, ...context } = options.authoring;
+      this.authoring = { context, runtime: new SkillAuthoringRuntime(service) };
+    }
     this.builtinSkills = options.builtinSkills || [];
     this.projectSkills = options.projectSkills || [];
     this.deviceFileAccess = options.deviceFileAccess;
@@ -256,6 +291,35 @@ export class SkillsExecutionRuntime {
     if (resolved) this.builtinSkills = [...this.builtinSkills, resolved];
     return resolved;
   };
+
+  private authoringUnavailable(): BuiltinServerRuntimeOutput {
+    const message = 'Creating or changing skills is not available in this conversation.';
+    return {
+      content: message,
+      error: { message, type: 'SKILL_AUTHORING_UNAVAILABLE' },
+      success: false,
+    };
+  }
+
+  listSkills = async (args?: ListSkillsArgs): Promise<BuiltinServerRuntimeOutput> =>
+    this.authoring
+      ? this.authoring.runtime.listSkills(args, this.authoring.context)
+      : this.authoringUnavailable();
+
+  getSkill = async (args: GetSkillArgs): Promise<BuiltinServerRuntimeOutput> =>
+    this.authoring
+      ? this.authoring.runtime.getSkill(args, this.authoring.context)
+      : this.authoringUnavailable();
+
+  createSkill = async (args: CreateSkillArgs): Promise<BuiltinServerRuntimeOutput> =>
+    this.authoring
+      ? this.authoring.runtime.createSkill(args, this.authoring.context)
+      : this.authoringUnavailable();
+
+  updateSkill = async (args: UpdateSkillArgs): Promise<BuiltinServerRuntimeOutput> =>
+    this.authoring
+      ? this.authoring.runtime.updateSkill(args, this.authoring.context)
+      : this.authoringUnavailable();
 
   async execScript(
     args: ExecScriptParams,
@@ -573,6 +637,11 @@ export class SkillsExecutionRuntime {
         content += '\n\n' + resourcesTreePrompt(skill.name, skill.resources);
       }
 
+      // A registry skill one agent owns is that agent's skill, not the user's
+      // library: label it like an agent-document skill.
+      const isAgentSkill =
+        !!skill.ownerAgentId || skill.identifier?.startsWith(AGENT_SKILLS_IDENTIFIER_PREFIX);
+
       return {
         content,
         state: {
@@ -580,7 +649,7 @@ export class SkillsExecutionRuntime {
           hasResources,
           id: skill.id,
           name: skill.name,
-          source: 'user',
+          source: isAgentSkill ? 'agent' : 'user',
         },
         success: true,
       };

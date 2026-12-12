@@ -126,6 +126,11 @@
   "responseLanguage.title": "どの言語で会話しましょうか？",
   "responseLanguage.title2": "言葉から始まる、本当の理解。",
   "responseLanguage.title3": "はっきり伝えて、しっかり聞き取れるように～",
+  "scenario.personal.desc": "自分専用に — 自分だけのアシスタントをセットアップ",
+  "scenario.personal.title": "個人",
+  "scenario.team.desc": "ワークスペースを作成してチームを一緒にセットアップ",
+  "scenario.team.title": "チームまたは会社",
+  "scenario.title": "主にどのように使用しますか？",
   "telemetry.agreement": "収集されるデータはすべて匿名で、製品体験の最適化のみに使用されます。改善に協力することで、<terms>利用規約</terms>および<privacy>プライバシーポリシー</privacy>に同意したものとみなされます。",
   "telemetry.desc": "私はあなたのAIアシスタント執事。いつでも一緒に考え、創造し、あなたのAgentチームを管理します。",
   "telemetry.next": "はじめましょう",
@@ -146,5 +151,13 @@
   "username.placeholder": "お名前を入力してください...",
   "username.title": "そうだ、お名前は何とお呼びすれば？",
   "username.title2": "まずは自己紹介から始めましょう！",
-  "username.title3": "これからもっと気軽にお話しできますね～"
+  "username.title3": "これからもっと気軽にお話しできますね～",
+  "workspaceCreate.addDescription": "説明を追加",
+  "workspaceCreate.customized.description": "説明",
+  "workspaceCreate.desc": "ワークスペースは、チームでエージェント、ファイル、ナレッジを共有する場所です。名前は後で変更できます。",
+  "workspaceCreate.hint": "無料で始められます。次のステップでチームメンバーを招待し、プランを選択できます。",
+  "workspaceCreate.limitReached": "無料ワークスペースの上限に達しました。既存のワークスペースをアップグレードするか、削除して新しく作成してください。",
+  "workspaceCreate.placeholder": "例：Acme デザインチーム",
+  "workspaceCreate.submit": "ワークスペースを作成",
+  "workspaceCreate.title": "チームの名前は何にしますか？"
 }

@@ -170,7 +170,7 @@ const GithubRepositoryButton = ({
         icon={<Icon icon={ArrowRightIcon} />}
         iconPosition={'end'}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={onConnect}
       >
         {t(
@@ -200,7 +200,7 @@ const GithubRepositoryButton = ({
       }
       onOpenChange={onOpenChange}
     >
-      <Button icon={<Github size={14} />} size={'small'}>
+      <Button icon={<Github size="1em" />} size={'small'}>
         {t('createFromGithub.chooseFromGithub')}
       </Button>
     </Popover>
@@ -216,7 +216,7 @@ const RepositoryItem = ({ onRemove, repository }: RepositoryItemProps) => {
   const { t } = useTranslation('project');
   return (
     <div {...stylex.props(styles.item)}>
-      <Github size={14} />
+      <Github size="1em" />
       <Text ellipsis style={{ flex: 1 }} weight={500}>
         {repository.fullName}
       </Text>
@@ -319,7 +319,7 @@ export const AdvancedRepositories = ({
         <Button
           icon={<Icon icon={open ? ChevronDownIcon : ChevronRightIcon} />}
           size={'small'}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setOpen((current) => !current)}
         >
           {extras.length > 0

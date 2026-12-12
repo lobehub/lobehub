@@ -1,5 +1,6 @@
 import {
   type ProjectToolEnvironment,
+  type ProjectToolPersonalDevice,
   type ProjectToolRunner,
   type ProjectToolService,
   SANDBOX_RUNNER_ID,
@@ -16,7 +17,7 @@ import { ProjectEnvironmentRepository } from '@/database/repositories/projectEnv
 import { configurationSchema } from '@/server/routers/lambda/_schema/environment';
 import { describeProjectEnvironment } from '@/server/services/aiAgent/pipeline/projectRunners';
 import { deviceGateway } from '@/server/services/deviceGateway';
-import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import { getRunSelectableDevices } from '@/server/services/deviceGateway/scopedDevices';
 
 interface ProjectToolScope {
   projectId: string;
@@ -33,6 +34,18 @@ const describeEnvironment = (
 };
 
 type DirectoryRow = Awaited<ReturnType<ProjectWorkingDirectoryModel['list']>>[number];
+
+type TopicRow = NonNullable<Awaited<ReturnType<TopicModel['findById']>>>;
+
+/**
+ * A project conversation `switchToPersonalDevice` moved: no project folder,
+ * yet pinned to a device and folder of its own.
+ */
+const isOnPersonalDevice = (topic: TopicRow) =>
+  !topic.projectWorkingDirectoryId &&
+  topic.metadata?.deviceBindingPinned === true &&
+  !!topic.metadata.boundDeviceId &&
+  !!topic.metadata.workingDirectory;
 
 /**
  * The project tool's data access: the same models, repositories and device
@@ -63,6 +76,30 @@ export const createProjectToolService = (
     if (!allowed) throw new Error('You do not have permission to change this project');
   };
 
+  /**
+   * The devices this conversation may use: the project's pool (workspace
+   * devices in a workspace project) plus, in a workspace, the caller's own
+   * personal devices, which are marked `personal`. A personal device is never
+   * a project runner — the project and its other members cannot reach it —
+   * so it is only a `switchToPersonalDevice` target.
+   */
+  const readDevices = async () =>
+    (await getRunSelectableDevices(db, userId, workspaceId).catch(() => [])).map((device) => ({
+      ...device,
+      personal: !!workspaceId && device.scope === 'personal',
+    }));
+
+  /** Moves a conversation, like the conversation header does. */
+  const assertCanMoveTopic = async () => {
+    if (!topicId) throw new Error('Moving works only inside a conversation');
+    if (!workspaceId) return;
+    const allowed = await new RbacModel(db, userId).hasAnyPermission(
+      [RBAC_PERMISSIONS.TOPIC_UPDATE_ALL, RBAC_PERMISSIONS.TOPIC_UPDATE_OWNER],
+      { workspaceId },
+    );
+    if (!allowed) throw new Error('You do not have permission to move this conversation');
+  };
+
   const readRunners = async (): Promise<ProjectToolRunner[]> => {
     const [directories, order, presence, topic] = await Promise.all([
       directoryModel.list(projectId),
@@ -73,10 +110,12 @@ export const createProjectToolService = (
     const online = presence
       ? new Set(presence.filter((device) => device.online).map((device) => device.deviceId))
       : undefined;
-    // A project conversation without a folder runs in the cloud sandbox.
+    // A project conversation without a folder runs in the cloud sandbox,
+    // unless it was moved to a personal device (`readPersonalDevice`).
     const currentId =
       topic?.projectId === projectId
-        ? (topic.projectWorkingDirectoryId ?? SANDBOX_RUNNER_ID)
+        ? (topic.projectWorkingDirectoryId ??
+          (isOnPersonalDevice(topic) ? undefined : SANDBOX_RUNNER_ID))
         : undefined;
     const pendingId =
       topic?.projectId === projectId ? topic.metadata?.pendingProjectWorkingDirectoryId : undefined;
@@ -117,6 +156,11 @@ export const createProjectToolService = (
   return {
     addRunner: async ({ deviceId, path }) => {
       await assertCanChange();
+      // The project and its other members cannot reach a personal device.
+      if (workspaceId && (await readDevices()).some((d) => d.deviceId === deviceId && d.personal))
+        throw new Error(
+          "That is the user's personal device, not shared into this workspace, so it cannot be a project runner. Use switchToPersonalDevice to move only this conversation there.",
+        );
       // Same gate as the settings dialog: a definite "not there" is refused;
       // an unreachable device cannot be checked and stays addable.
       const stat = await deviceGateway.statPath({ deviceId, path, userId, workspaceId });
@@ -142,17 +186,48 @@ export const createProjectToolService = (
       describeEnvironment((await environmentRepo.get(projectId)).configuration),
 
     listRunners: async () => {
-      const [runners, devices] = await Promise.all([
+      const [runners, devices, topic] = await Promise.all([
         readRunners(),
-        getScopedOnlineDevices(db, userId, workspaceId).catch(() => []),
+        readDevices(),
+        topicId ? new TopicModel(db, userId, workspaceId).findById(topicId) : undefined,
       ]);
+      const deviceName = (deviceId: string) => {
+        const device = devices.find((item) => item.deviceId === deviceId);
+        return device ? device.friendlyName || device.hostname || device.deviceId : undefined;
+      };
+      const presence = (deviceId: string) =>
+        devices.find((item) => item.deviceId === deviceId)?.online;
+      let personalDevice: ProjectToolPersonalDevice | undefined;
+      if (topic?.projectId === projectId) {
+        const pending = topic.metadata?.pendingPersonalDeviceMove;
+        if (pending)
+          personalDevice = {
+            deviceId: pending.deviceId,
+            deviceName: deviceName(pending.deviceId),
+            online: presence(pending.deviceId),
+            path: pending.path,
+            pending: true,
+          };
+        else if (isOnPersonalDevice(topic))
+          personalDevice = {
+            current: true,
+            deviceId: topic.metadata!.boundDeviceId!,
+            deviceName: deviceName(topic.metadata!.boundDeviceId!),
+            online: presence(topic.metadata!.boundDeviceId!),
+            path: topic.metadata!.workingDirectory!,
+          };
+      }
       return {
         devices: devices.map((device) => ({
           deviceId: device.deviceId,
           name: device.friendlyName || device.hostname || device.deviceId,
           online: device.online,
+          ownedByCaller: device.ownedByCaller,
+          ownerName: device.ownerName,
+          ...(device.personal && { personal: true }),
           platform: device.platform,
         })),
+        personalDevice,
         runners,
       };
     },
@@ -169,15 +244,8 @@ export const createProjectToolService = (
     },
 
     switchRunner: async ({ runnerId }) => {
-      if (!topicId) throw new Error('switchRunner works only inside a conversation');
       // Same permission as moving a conversation from its header.
-      if (workspaceId) {
-        const allowed = await new RbacModel(db, userId).hasAnyPermission(
-          [RBAC_PERMISSIONS.TOPIC_UPDATE_ALL, RBAC_PERMISSIONS.TOPIC_UPDATE_OWNER],
-          { workspaceId },
-        );
-        if (!allowed) throw new Error('You do not have permission to move this conversation');
-      }
+      await assertCanMoveTopic();
       const directory = await directoryModel.resolve(runnerId, projectId);
       // Same reachability gate as moving from the header: the next turn drops
       // the session on the current device, so a folder the target device
@@ -190,8 +258,32 @@ export const createProjectToolService = (
       });
       if (!stat?.exists || !stat.isDirectory)
         throw new Error('That device is offline or the folder is not available on it');
-      await directoryRepo.requestTopicMove(topicId, directory.id);
+      await directoryRepo.requestTopicMove(topicId!, directory.id);
       return readRunners();
+    },
+
+    switchToPersonalDevice: async ({ deviceId, path }) => {
+      await assertCanMoveTopic();
+      // Only the caller's own personal device: a colleague's machine, or a
+      // workspace device, is a project runner (`switchRunner`), never this.
+      const device = (await readDevices()).find((item) => item.deviceId === deviceId);
+      if (!device || device.scope !== 'personal' || device.ownedByCaller === false)
+        throw new Error(
+          "That device is not one of the user's own personal devices; use switchRunner for a project runner",
+        );
+      if (!device.online) throw new Error('That device is offline');
+      // Addressed through the caller's personal pool, not the workspace's.
+      const stat = await deviceGateway.statPath({ deviceId, path, userId });
+      if (!stat?.exists || !stat.isDirectory)
+        throw new Error(`${path} does not exist on this device or is not a folder`);
+      await directoryRepo.requestTopicPersonalDeviceMove(topicId!, { deviceId, path });
+      return {
+        deviceId,
+        deviceName: device.friendlyName || device.hostname || deviceId,
+        online: true,
+        path,
+        pending: true,
+      };
     },
 
     updateEnvironment: async (edit) => {

@@ -297,6 +297,27 @@ describe('createLocalSteer', () => {
     expect(h.getQueue().map((m) => m.id)).toEqual(['q1']);
   });
 
+  it('steers a message sent to steer (Cmd/Ctrl+Enter) while the setting is Queue', async () => {
+    mode.value = 'queue';
+    const h = createHarness([queued('q1', 'first', { followUpMode: 'steer' }), queued('q2', 'b')]);
+
+    await vi.waitFor(() =>
+      expect(heterogeneousAgentService.steerSession).toHaveBeenCalledWith(
+        expect.objectContaining({ prompt: 'first' }),
+      ),
+    );
+    expect(h.getQueue().map((m) => m.content)).toEqual(['first', 'b']);
+    expect(h.getQueue()[0]).toMatchObject({ followUpMode: 'steer', localSteer: 'delivering' });
+  });
+
+  it('leaves a message sent to queue, and what follows it, for the run end in Steer mode', async () => {
+    const h = createHarness([queued('q1', 'later', { followUpMode: 'queue' }), queued('q2', 'b')]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(heterogeneousAgentService.steerSession).not.toHaveBeenCalled();
+    expect(h.getQueue().map((m) => m.id)).toEqual(['q1', 'q2']);
+  });
+
   it('marks a steer still being written when the run ends as uncertain, never resent', async () => {
     let answer!: (value: { status: 'accepted' | 'rejected' }) => void;
     vi.mocked(heterogeneousAgentService.steerSession).mockReturnValue(
@@ -379,7 +400,12 @@ describe('startLocalSteer', () => {
 
   it('leaves a Claude Code run started in Queue mode queued: it was not spawned to take messages', () => {
     mode.value = 'queue';
+    vi.mocked(watchSteerRestart).mockClear();
     expect(start('claude-code')).toBeUndefined();
+    // A follow-up sent to steer anyway (Cmd/Ctrl+Enter) treats it as a run that can't steer.
+    expect(watchSteerRestart).toHaveBeenCalledWith(
+      expect.objectContaining({ contextKey: 'key', operationId: 'op-1' }),
+    );
 
     mode.value = 'steer';
     const cc = start('claude-code');

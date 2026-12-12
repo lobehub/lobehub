@@ -1,6 +1,5 @@
 import type { AgentStreamEvent, OperationSubscription } from '@lobechat/agent-gateway-client';
 import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
-import urlJoin from 'url-join';
 
 import { log } from './logger';
 
@@ -290,13 +289,16 @@ class GatewayWakeChannel implements WakeChannel {
 
   connect() {
     if (this.stopped) return;
-    const url = urlJoin(
-      this.options.gatewayUrl.replace(/^http/, 'ws'),
-      `/ws?operationId=${encodeURIComponent(this.options.operationId)}`,
-    );
     let socket: WebSocket;
     try {
-      socket = new WebSocket(url);
+      const base = this.options.gatewayUrl.endsWith('/')
+        ? this.options.gatewayUrl
+        : `${this.options.gatewayUrl}/`;
+      const wsUrl = new URL('ws', base);
+      if (wsUrl.protocol === 'http:') wsUrl.protocol = 'ws:';
+      else if (wsUrl.protocol === 'https:') wsUrl.protocol = 'wss:';
+      wsUrl.searchParams.set('operationId', this.options.operationId);
+      socket = new WebSocket(wsUrl.href);
     } catch (error) {
       this.reconnect(toError(error));
       return;

@@ -229,3 +229,17 @@ describe('mobileRouter Docs routes', () => {
     expect(getRouteMetaFromHandle(works.handle)?.titleKey).toBe('navigation.resourceWorks');
   });
 });
+
+describe('mobileRouter project channel links', () => {
+  // Channels have no mobile layout: a project's Channel link opens the project home.
+  it.each([
+    '/project/prj_1/channels/chn_1',
+    '/project/prj_1/channels/chn_1/settings',
+    '/acme/project/prj_1/channels/chn_1/threads/cht_1',
+  ])('redirects %s to the project home', (pathname) => {
+    const leaf = matchRoutes(mobileRoutes, pathname)?.at(-1)?.route;
+
+    expect(leaf?.path).toBe('channels/*');
+    expect((leaf?.element as ReactElement<{ to?: string }>).props.to).toBe('..');
+  });
+});

@@ -8,6 +8,7 @@ import { agentManagementRuntime } from '../agentManagement';
 
 const {
   mockCountAgents,
+  mockCreateAgent,
   mockGetAssistantList,
   mockGetAssistantDetail,
   mockQueryAgents,
@@ -27,6 +28,7 @@ const {
   mockUpdatePlugin,
 } = vi.hoisted(() => ({
   mockCountAgents: vi.fn(),
+  mockCreateAgent: vi.fn(),
   mockCreatePlugin: vi.fn(),
   mockFindById: vi.fn(),
   mockGetMcpList: vi.fn(),
@@ -56,6 +58,7 @@ vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn(function () {
     return {
       countAgents: mockCountAgents,
+      create: mockCreateAgent,
       existsById: mockExistsById,
       getAgentConfigById: mockGetAgentConfigById,
       queryAgents: mockQueryAgents,
@@ -166,6 +169,25 @@ describe('agentManagementRuntime', () => {
 
     expect(AgentModel).toHaveBeenCalledWith(expect.anything(), 'user-1', 'workspace-1');
     expect(PluginModel).toHaveBeenCalledWith(expect.anything(), 'user-1', 'workspace-1');
+  });
+
+  describe('createAgent', () => {
+    beforeEach(() => mockCreateAgent.mockResolvedValue({ id: 'agt_new' }));
+
+    it('defaults the new agent to auto device selection', async () => {
+      const result = await createRuntime().createAgent({ title: 'Env test' } as any);
+
+      expect(result.success).toBe(true);
+      expect(mockCreateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ agencyConfig: { executionTarget: 'auto' }, title: 'Env test' }),
+      );
+    });
+
+    it('leaves a heterogeneous agent to its own runtime', async () => {
+      await createRuntime().createAgent({ model: 'claude-code', title: 'CC' } as any);
+
+      expect(mockCreateAgent.mock.calls[0][0]).not.toHaveProperty('agencyConfig');
+    });
   });
 
   describe('existence guard (0-row silent no-op)', () => {

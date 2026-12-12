@@ -160,27 +160,33 @@ scope 定义在 [`packages/const/src/apiKeyScope.ts`](https://github.com/lobehub
 
 ### 已可用的 scope
 
-| Scope                                | 授予                                                   |
-| ------------------------------------ | ---------------------------------------------------- |
-| `*`                                  | 完全访问：创建者能做的一切，但不包括下文所列、上线后仅可显式授予的 scope              |
-| `agent:read` / `agent:write`         | Agent、Agent 群组、任务、目标、插件、技能                           |
-| `agent:credential:write`             | 为 Agent 账户设置密码、令牌或签名密钥（还需要 `agent:write`）            |
-| `chat:read` / `chat:write`           | 话题、消息、子话题、会话、翻译                                      |
-| `model:invoke`                       | 调用模型：`POST /responses`、聊天、图像、视频、语音、转写。这是会消耗额度的 scope |
-| `model:read` / `model:write`         | 模型服务商与模型配置                                           |
-| `file:read` / `file:write`           | 文件、上传、解析和分块                                          |
-| `knowledge:read` / `knowledge:write` | 资源库（知识库）、文档、分块                                       |
-| `mcp:read` / `mcp:write`             | MCP 服务器配置                                            |
-| `eval:read` / `eval:write`           | 评测、Benchmark、数据集、测试用例                                |
-| `usage:read`                         | 用量与额度配额                                              |
-| `workspace:read` / `workspace:write` | 工作区详情、成员、审计日志                                        |
-| `user:read` / `user:write`           | 用户资料、设置、记忆、通知                                        |
+| Scope                                  | 授予                                                                                                                                                             |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `*`                                    | 完全访问：创建者能做的一切，但不包括下文所列、上线后仅可显式授予的 scope                                                                                                                        |
+| `agent:read` / `agent:write`           | Agent、Agent 群组、任务、目标、插件、技能                                                                                                                                     |
+| `agent:credential:write`               | 为 Agent 账户设置密码、令牌或签名密钥（还需要 `agent:write`）                                                                                                                      |
+| `agent:transfer`                       | 将 Agent 转移到其他工作区或成员（还需要 `agent:write`）                                                                                                                         |
+| `chat:read` / `chat:write`             | 话题、消息、子话题、会话、翻译                                                                                                                                                |
+| `model:invoke`                         | 在对话中调用模型：`POST /responses`、`/chat`、消息回复与翻译，以及启动或恢复 Agent 运行。会消耗额度                                                                                              |
+| `model:read` / `model:write`           | 模型服务商与模型配置                                                                                                                                                     |
+| `generation:read` / `generation:write` | 文本、JSON 对象、图像、视频、语音合成与转写：`/text`、`/objects`、`/images`、`/videos`、`/generations`、`/audio`。`generation:write` 用于发起生成（会消耗额度）和删除生成的资源；`generation:read` 用于读取生成状态与结果 |
+| `run:read` / `run:write`               | `/runs` 下的 Agent 运行。`run:read` 读取运行状态、事件、待处理的介入和排队消息；`run:write` 用于取消运行、处理介入、提交工具结果、追加或移除排队消息，以及替换运行上下文                                                        |
+| `file:read` / `file:write`             | 文件、上传、解析和分块                                                                                                                                                    |
+| `knowledge:read` / `knowledge:write`   | 资源库（知识库）、文档、分块                                                                                                                                                 |
+| `mcp:read` / `mcp:write`               | MCP 服务器配置                                                                                                                                                      |
+| `tool:invoke`                          | 以 Key 所属用户的身份调用已安装的连接器或 MCP 工具：`POST /tools/call`、`POST /mcp-servers/{id}/tools/call`。需要人工审批的工具会被拒绝                                                            |
+| `eval:read` / `eval:write`             | 评测、Benchmark、数据集、测试用例                                                                                                                                          |
+| `usage:read`                           | 用量与额度配额                                                                                                                                                        |
+| `workspace:read` / `workspace:write`   | 工作区详情、成员、审计日志                                                                                                                                                  |
+| `user:read` / `user:write`             | 用户资料、设置、记忆、通知                                                                                                                                                  |
 
-部分操作需要多个 scope。例如 `POST /responses` 需要 `model:invoke`、`chat:write` 和 `agent:write`，因为它会运行 Agent 并写入对话。
+部分操作需要多个 scope。例如 `POST /responses` 需要 `model:invoke`、`chat:write` 和 `agent:write`，因为它会运行 Agent 并写入对话。启动运行（`POST /runs`）、处理介入、提交工具结果和追加排队消息，除 `run:write` 外还需要 `model:invoke`；因此只持有 `run:*` scope 的 Key 可以查看和引导运行，但不会产生消耗。通过 `fileId` 转写已存储的文件时，还需要 `file:read`。
+
+文本与 JSON 对象生成（`/text`、`/objects`）以及语音合成（`POST /audio/speech`）也接受以 `model:invoke` 签发的 Key。
 
 受限 Key 无论持有哪些 scope，都无法访问 API Key 管理、角色与 RBAC 管理或计费。
 
-scope 校验失败时返回 `403`。统一错误码上线后，错误码为 `insufficient_scope`；见[错误](/zh/docs/development/api/conventions#error-codes)。
+scope 校验失败时返回 `403` `insufficient_scope`；见[错误码](/zh/docs/development/api/conventions#error-codes)。OpenAPI 规范中的每个操作都在 `x-required-scopes` 下列出所需 scope，TypeScript SDK 也在每个方法的文档中展示这些 scope。
 
 ### 即将推出的 scope
 
@@ -188,12 +194,8 @@ scope 校验失败时返回 `403`。统一错误码上线后，错误码为 `ins
 
 | Scope                                                                                                                                      | 端点                                               | Pull Request                                            |
 | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------- |
-| `run:read` / `run:write`                                                                                                                   | `/runs`（Agent 运行、事件、取消、引导、审批）                    | [#23253](https://github.com/lobehub/lobehub/pull/23253) |
 | `webhook:read` / `webhook:write`                                                                                                           | `/webhooks`                                      | [#23272](https://github.com/lobehub/lobehub/pull/23272) |
 | `document:read` / `document:write`                                                                                                         | `/documents`、`/notebooks`                        | [#23255](https://github.com/lobehub/lobehub/pull/23255) |
-| `generation:read` / `generation:write`                                                                                                     | `/images`、`/videos`、`/generations`、`/audio`      | [#23267](https://github.com/lobehub/lobehub/pull/23267) |
-| `tool:invoke`                                                                                                                              | `POST /tools/call`                               | [#23274](https://github.com/lobehub/lobehub/pull/23274) |
-| `agent:transfer`                                                                                                                           | 将 Agent 转移到其他工作区或成员                              | [#23292](https://github.com/lobehub/lobehub/pull/23292) |
 | `share:read` / `share:write`                                                                                                               | 公开分享链接                                           | [#23301](https://github.com/lobehub/lobehub/pull/23301) |
 | `project:read` / `project:write`、`widget:read` / `widget:write` / `widget:publish`、`dashboard:read` / `dashboard:write`、`artifact:publish` | `/projects`、`/widgets`、`/dashboards`、Artifact 发布 | [#23311](https://github.com/lobehub/lobehub/pull/23311) |
 | `oauth_app:read` / `oauth_app:write`、`trash:read` / `trash:write`                                                                          | `/oauth-apps`、`/trash`                           | [#23315](https://github.com/lobehub/lobehub/pull/23315) |
@@ -201,5 +203,3 @@ scope 校验失败时返回 `403`。统一错误码上线后，错误码为 `ins
 | `bot:read` / `bot:write`                                                                                                                   | `/bots`                                          | [#23332](https://github.com/lobehub/lobehub/pull/23332) |
 
 `device:operate` 计划作为**显式** scope：完全访问不包含它，创建 Key 时必须单独勾选。
-
-[#23246](https://github.com/lobehub/lobehub/pull/23246) 上线后，OpenAPI 规范中的每个操作都会在 `x-required-scopes` 下列出所需 scope，SDK 也会在每个方法的文档中展示这些 scope。

@@ -9,6 +9,7 @@ import { Fragment, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import RepositoryAvatar from '@/components/RepositoryAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import OptionRow from '@/features/ChatInput/ControlBar/OptionRow';
 import {
   repositoriesLabel,
@@ -251,7 +252,7 @@ const ProjectWorkLocationPicker = ({
       {canManage && (
         <OptionRow
           compact
-          icon={<Icon icon={SettingsIcon} size={16} />}
+          icon={<Icon icon={SettingsIcon} size={ICON_SIZE.xs} />}
           label={t('environment.configure')}
           onClick={configureEnvironment}
         />
@@ -276,7 +277,7 @@ const ProjectWorkLocationPicker = ({
               active={onThisMachine && folder.id === directory?.id}
               // A path is long: on its own line, so the folder's name stays whole.
               desc={folder.path}
-              icon={<Icon icon={FolderIcon} size={16} />}
+              icon={<Icon icon={FolderIcon} size={ICON_SIZE.xs} />}
               key={folder.id}
               label={folder.name}
               onClick={() => pickDirectory(folder.id, next, deviceId)}
@@ -291,7 +292,7 @@ const ProjectWorkLocationPicker = ({
         {canManage && (
           <OptionRow
             compact
-            icon={<Icon icon={PlusIcon} size={16} />}
+            icon={<Icon icon={PlusIcon} size={ICON_SIZE.xs} />}
             label={t('settings.addDirectory')}
             onClick={() => addDirectory(next, deviceId)}
           />
@@ -408,7 +409,7 @@ const ProjectWorkLocationPicker = ({
           {showRepositories && canManage && (
             <OptionRow
               compact
-              icon={<Icon icon={PlusIcon} size={16} />}
+              icon={<Icon icon={PlusIcon} size={ICON_SIZE.xs} />}
               label={t('settings.addDirectory')}
               onClick={() => addDirectory('device')}
             />
@@ -435,7 +436,7 @@ const ProjectWorkLocationPicker = ({
     >
       {chipIcon}
       {!compact && <span {...stylex.props(workingDirectoryChipStyles.label)}>{chipLabel}</span>}
-      {interactive && <Icon icon={ChevronDownIcon} size={12} />}
+      {interactive && <Icon icon={ChevronDownIcon} />}
     </button>
   );
 

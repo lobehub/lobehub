@@ -1,6 +1,7 @@
 import type { InputTokenRatioAnchor } from '@lobechat/context-engine';
 import { getSlicedMessages } from '@lobechat/context-engine';
 import type { FollowUpBehavior, OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
+import { oppositeFollowUpBehavior } from '@lobechat/types';
 
 import type { PlaceholderVariant } from '@/features/ChatInput/InputEditor/Placeholder';
 import type { ContextWindow, SendButtonProps } from '@/features/ChatInput/store/initialState';
@@ -102,6 +103,16 @@ export const getQueuedHintKey = ({
     return merged ? 'inputQueue.steerUnsupportedMergeHint' : 'inputQueue.steerUnsupportedHint';
   return merged ? 'inputQueue.steerMergeHint' : 'inputQueue.steerHint';
 };
+
+/**
+ * The Follow-up behavior a composer send carries: the opposite of the setting
+ * when sent with the alternate send key (Cmd/Ctrl+Enter during a run),
+ * otherwise none, so the setting decides at each decision.
+ */
+export const getSendFollowUpMode = (
+  alternate: boolean | undefined,
+  setting: FollowUpBehavior,
+): FollowUpBehavior | undefined => (alternate ? oppositeFollowUpBehavior(setting) : undefined);
 
 const isSupportedChatInputMessage = (
   message: UIChatMessage,
@@ -228,19 +239,54 @@ export const partitionSendableUploads = <T extends Pick<UploadFileItem, 'status'
 };
 
 /**
- * Empty the composer of what a send took: the sent attachments and the context
- * selections. A failed or cancelled upload was not sent, so it stays to retry or remove.
+ * Empty the composer of what a send took: the sent attachments and the sent context
+ * selections. A failed or cancelled upload was not sent, so it stays to retry or remove,
+ * and so does anything attached or selected after Send was pressed.
  */
 export const clearSentAttachments = (
-  fileStore: Pick<FileStore, 'clearChatContextSelections' | 'clearChatUploadFileList'>,
+  fileStore: Pick<FileStore, 'clearChatUploadFileList' | 'removeChatContextSelection'>,
   contextKey: string,
   sentFiles: Pick<UploadFileItem, 'id'>[],
+  sentSelections: { id: string }[],
 ) => {
   fileStore.clearChatUploadFileList(
     contextKey,
     sentFiles.map((file) => file.id),
   );
-  fileStore.clearChatContextSelections(contextKey);
+  for (const { id } of sentSelections) fileStore.removeChatContextSelection({ contextKey, id });
+};
+
+/**
+ * Admits one Send per conversation while it waits to dispatch.
+ *
+ * Use when:
+ * - A send awaits (project preflight, a git step, a scheduled-send request)
+ *   before the composer is cleared, so the same draft is still on screen and
+ *   Send can be pressed again.
+ *
+ * Expects:
+ * - The caller releases once the send is handed to the runtime (or abandoned),
+ *   not after the run: follow-ups typed during generation must still send.
+ *
+ * Returns:
+ * - `acquire(key)`: a release function, or `undefined` while that key is held.
+ *   Releasing twice is harmless and never frees a later holder.
+ */
+export const createSendPreflightGate = () => {
+  const held = new Set<string>();
+
+  return {
+    acquire: (key: string): (() => void) | undefined => {
+      if (held.has(key)) return;
+      held.add(key);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        held.delete(key);
+      };
+    },
+  };
 };
 
 export interface ConversationChatInputUiState {

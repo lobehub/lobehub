@@ -15,7 +15,7 @@ export interface PlanAttachmentPreviewsParams {
   messages: UIChatMessage[];
   /**
    * Drift-adjusted token limit the request should stay under — the compression
-   * threshold. Attachments only use the room the rest of the context leaves.
+   * threshold. Attachments are previewed once the full request exceeds it.
    */
   threshold: number;
   /** Tool definitions sent with the request. */
@@ -29,21 +29,11 @@ export interface AttachmentPreviewPlan {
   previewFileIds: Set<string>;
 }
 
-interface Candidate {
-  id: string;
-  /** Tokens saved by sending every occurrence of the file as a preview. */
-  savings: number;
-}
+/** Files whose text would be inlined in full and that a preview would shorten. */
+const collectPreviewCandidates = (messages: UIChatMessage[]): Set<string> => {
+  const candidates = new Set<string>();
 
-/**
- * Collect files whose text would be inlined in full, newest message first. A file
- * attached to several messages is inlined in each of them, so its cost adds up.
- */
-const collectInlineCandidates = (messages: UIChatMessage[]): Candidate[] => {
-  const candidates = new Map<string, Candidate>();
-
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i];
+  for (const msg of messages) {
     if (msg.role !== 'user' || !msg.fileList?.length) continue;
 
     for (const file of msg.fileList) {
@@ -53,16 +43,11 @@ const collectInlineCandidates = (messages: UIChatMessage[]): Candidate[] => {
       if (isOversizedFileContent(content.length, file.originalCharCount)) continue;
 
       const preview = previewLongFileContent(content, { fileId: file.id, forcePreview: true });
-      const savings = estimateTextTokens(content) - estimateTextTokens(preview.body);
-      if (savings <= 0) continue;
-
-      const existing = candidates.get(file.id);
-      if (existing) existing.savings += savings;
-      else candidates.set(file.id, { id: file.id, savings });
+      if (estimateTextTokens(content) > estimateTextTokens(preview.body)) candidates.add(file.id);
     }
   }
 
-  return [...candidates.values()];
+  return candidates;
 };
 
 /**
@@ -71,11 +56,17 @@ const collectInlineCandidates = (messages: UIChatMessage[]): Candidate[] => {
  *
  * Attachment text is re-sent on every turn, and compression only keeps a
  * summary of older messages, so letting attachments trigger compression loses
- * their content. Instead, attachments get the room the rest of the context
- * leaves under the threshold: files are inlined newest first while they fit,
- * and the rest are sent as a preview plus file id for `readAttachment`. When
- * everything fits, nothing is previewed. Compression then only fires when the
- * conversation itself (with every attachment previewed) exceeds the threshold.
+ * their content. When everything fits, nothing is previewed. Once it does not,
+ * every attachment is sent as a preview plus file id for `readAttachment`.
+ * Compression then only fires when the conversation itself (with every
+ * attachment previewed) exceeds the threshold.
+ *
+ * The decision is all-or-nothing on purpose. Fitting attachments into the room
+ * left on each step flipped one more (older) file to a preview whenever the
+ * conversation grew, rewriting that message and busting the provider prompt
+ * cache from it onwards on step after step. Previewing all of them at once
+ * changes each file's rendering at most once, at the step that crosses the
+ * threshold; the conversation only grows after that, so it stays previewed.
  */
 export const planAttachmentPreviews = ({
   driftMultiplier = DEFAULT_DRIFT_MULTIPLIER,
@@ -89,20 +80,8 @@ export const planAttachmentPreviews = ({
   const full = count();
   if (full.adjustedTotal <= threshold) return { accounting: full, previewFileIds: new Set() };
 
-  const candidates = collectInlineCandidates(messages);
-  if (candidates.length === 0) return { accounting: full, previewFileIds: new Set() };
-
-  const previewFileIds = new Set(candidates.map((candidate) => candidate.id));
-  const allPreviewed = count(previewFileIds);
-
-  // Raw-token room left under the threshold with every candidate previewed.
-  let room = Math.floor(threshold / driftMultiplier) - allPreviewed.rawTotal;
-
-  for (const candidate of candidates) {
-    if (candidate.savings > room) continue;
-    previewFileIds.delete(candidate.id);
-    room -= candidate.savings;
-  }
+  const previewFileIds = collectPreviewCandidates(messages);
+  if (previewFileIds.size === 0) return { accounting: full, previewFileIds };
 
   return { accounting: count(previewFileIds), previewFileIds };
 };

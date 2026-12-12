@@ -9,6 +9,19 @@ describe('buildRemoteDeviceHeteroContext', () => {
     expect(buildRemoteDeviceHeteroContext({ conversationHistory: [] })).toBeUndefined();
   });
 
+  it('identifies the requested repositories without claiming a checkout or exposing URL credentials', () => {
+    const result = buildRemoteDeviceHeteroContext({
+      repos: [
+        'org/private',
+        'https://github.com/org/other.git',
+        'https://secret@github.com/org/leak',
+      ],
+    });
+    expect(result).toContain('org/private');
+    expect(result).toContain('org/other');
+    expect(result).not.toContain('secret');
+  });
+
   it('puts the agent static context first', () => {
     const result = buildRemoteDeviceHeteroContext({ agentSystemContext: 'Follow the repo rules.' });
     expect(result).toBe('Follow the repo rules.');

@@ -102,6 +102,7 @@ export const resolveConnectorAccount = async (
   linkId?: string,
 ): Promise<{
   accountCount: number;
+  linkIds: string[];
   connector: DecryptedConnector;
   /** The account used, as stored; none for a connector without accounts. */
   link?: DecryptedConnectorLink;
@@ -115,11 +116,13 @@ export const resolveConnectorAccount = async (
   if (!link)
     return {
       accountCount: links.length,
+      linkIds: links.map((item) => item.id),
       connector: await ensureFreshConnectorToken(connector, rowContext.connectorModel),
     };
   const fresh = await ensureFreshLinkToken(connector, link, rowContext.connectorModel);
   return {
     accountCount: links.length,
+    linkIds: links.map((item) => item.id),
     connector: withLinkCredentials(connector, fresh),
     link,
     linkId: link.id,

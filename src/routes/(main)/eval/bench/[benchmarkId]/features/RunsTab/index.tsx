@@ -93,7 +93,7 @@ const RunsTab = memo<RunsTabProps>(({ benchmarkId }) => {
               onChange={setStatusFilter}
             />
           </Flexbox>
-          <Button icon={Plus} size="small" type="primary" onClick={() => createRun()}>
+          <Button icon={Plus} size="small" variant="primary" onClick={() => createRun()}>
             {createLabel}
           </Button>
         </Flexbox>

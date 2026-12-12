@@ -1037,9 +1037,9 @@ const PlatformDetail = memo<PlatformDetailProps>(
                       })}
                     </span>
                     <Button
-                      icon={<ExternalLink size={14} />}
+                      icon={<ExternalLink size="1em" />}
                       size={'small'}
-                      type={'primary'}
+                      variant={'primary'}
                       onClick={handlePaidFeatureUpgrade}
                     >
                       {t(`channel.paidFeature.cta.${paidFeatureScope}`)}

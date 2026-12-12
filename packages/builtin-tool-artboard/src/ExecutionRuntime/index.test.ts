@@ -80,7 +80,7 @@ describe('ArtboardExecutionRuntime', () => {
       artboard: snapshot(),
       changedIds: ['abg_1', 'brd-1'],
       ok: true,
-      task: { createdTask: true, identifier: 'PRJ-3' },
+      task: { identifier: 'PRJ-3' },
     });
     const onWorkRegistration = vi.fn();
     const result = await new ArtboardExecutionRuntime(service({ create })).createArtboard(

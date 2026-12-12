@@ -11,6 +11,10 @@ import type {
   HeterogeneousProviderBindingReference,
 } from '@lobechat/heterogeneous-agents';
 import type {
+  AntigravityQuotaParams,
+  AntigravityQuotaSnapshot,
+} from '@lobechat/heterogeneous-agents/quota';
+import type {
   CodexCollaborationMode,
   HeterogeneousAgentModelCatalog,
   HeteroPermissionMode,
@@ -70,6 +74,8 @@ class HeterogeneousAgentService {
     resumeReplayMessages?: HeteroSessionImportMessage[];
     sessionId: string;
     systemContext?: string;
+    /** (Claude Code only) The agent's core instruction, appended to its system prompt. */
+    systemPrompt?: string;
     topicId?: string;
   }) {
     return this.ipc.heterogeneousAgent.sendPrompt(params);
@@ -157,6 +163,10 @@ class HeterogeneousAgentService {
     params: ListHeterogeneousAgentModelsParams,
   ): Promise<HeterogeneousAgentModelCatalog> {
     return this.ipc.heterogeneousAgent.listModels(params);
+  }
+
+  async getAntigravityQuota(params?: AntigravityQuotaParams): Promise<AntigravityQuotaSnapshot> {
+    return this.ipc.heterogeneousAgent.getAntigravityQuota(params);
   }
 
   async getCodexQuota(params?: {

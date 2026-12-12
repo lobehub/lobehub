@@ -3,6 +3,7 @@
 import { Flexbox } from '@lobehub/ui';
 import {
   ClipboardListIcon,
+  FrameIcon,
   HardDriveIcon,
   HouseIcon,
   LibraryBigIcon,
@@ -16,14 +17,17 @@ import { Link } from 'react-router';
 import { useBusinessResourceCategories } from '@/business/client/features/ResourceCategories';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { useArtboardFeature } from '@/features/Artboard/useArtboardFeature';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
+import { useSandboxDriveEntitlement } from '@/hooks/useSandboxDriveEntitlement';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import {
+  ARTBOARDS_PATH,
   type DocsSection,
   DRIVE_PATH,
   LIBRARY_INDEX_PATH,
@@ -64,7 +68,11 @@ const CategoryMenu = memo(() => {
   // where the drive service runs — a self-hosted deployment has none.
   const workspaceId = useActiveWorkspaceId();
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const showSandboxStorage = !!workspaceId || enableBusinessFeatures;
+  const hasStorageService = !!workspaceId || enableBusinessFeatures;
+  const { entitled, migration } = useSandboxDriveEntitlement(hasStorageService);
+  const { enabled: showArtboards } = useArtboardFeature();
+  const showSandboxStorage =
+    hasStorageService && entitled !== undefined && (!migration || migration.drives.length > 0);
 
   const items = useMemo<SectionItem[]>(
     () => [
@@ -75,7 +83,9 @@ const CategoryMenu = memo(() => {
             {
               icon: ServerIcon,
               key: 'sandboxStorage' as const,
-              title: t('docs.section.sandboxStorage'),
+              title: migration
+                ? t('docs.section.sandboxMigration')
+                : t('docs.section.sandboxStorage'),
               url: SANDBOX_STORAGE_PATH,
             },
           ]
@@ -86,9 +96,19 @@ const CategoryMenu = memo(() => {
         title: t('docs.section.library'),
         url: LIBRARY_INDEX_PATH,
       },
+      ...(showArtboards
+        ? [
+            {
+              icon: FrameIcon,
+              key: 'artboards' as const,
+              title: t('docs.section.artboards'),
+              url: ARTBOARDS_PATH,
+            },
+          ]
+        : []),
       { icon: ClipboardListIcon, key: 'works', title: t('docs.section.works'), url: WORKS_PATH },
     ],
-    [showSandboxStorage, t],
+    [showArtboards, showSandboxStorage, migration, t],
   );
 
   return (

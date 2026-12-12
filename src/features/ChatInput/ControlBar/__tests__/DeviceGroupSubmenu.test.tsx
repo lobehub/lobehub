@@ -1,4 +1,5 @@
 import type { DeviceListItem } from '@lobechat/types';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -95,5 +96,30 @@ describe('DeviceGroupSubmenu', () => {
 
     fireEvent.click(screen.getByText('zeabur'));
     expect(onSelect).toHaveBeenCalledWith('zeabur');
+  });
+
+  it('keeps sleeping wakeable cloud machines visible instead of folding them under offline', () => {
+    const sleepingCloud = {
+      channels: [],
+      deviceId: 'cloud-1',
+      friendlyName: 'test',
+      hostname: 'cloud-1',
+      identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+      managedPhase: 'suspended',
+      online: false,
+    } as unknown as DeviceListItem;
+
+    render(
+      <DeviceGroupSubmenu
+        devices={[sleepingCloud]}
+        kind={'cloud'}
+        label={'Cloud machines'}
+        renderDevice={(d) => <div key={d.deviceId}>row:{d.deviceId}</div>}
+      />,
+    );
+
+    expect(screen.getByTestId('device-group-cloud').textContent).toBe('Cloud machines');
+    expect(screen.getByTestId('submenu').textContent).toContain('row:cloud-1');
+    expect(screen.queryByRole('button', { expanded: false })).toBeNull();
   });
 });

@@ -1,8 +1,8 @@
 import type { AgentRuntimeContext, AgentState } from '@lobechat/agent-runtime';
 import {
+  isExternalAgentType,
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
-  isRemoteHeterogeneousType,
 } from '@lobechat/heterogeneous-agents';
 import debug from 'debug';
 import { and, asc, eq, gte, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
@@ -66,7 +66,7 @@ const DEFAULT_MAX_RUN_AGE_MS = 7 * 24 * 60 * 60_000;
 const isHeterogeneousProvider = (provider: string | null | undefined): boolean =>
   !!provider &&
   (isLocalHeterogeneousType(provider) ||
-    isRemoteHeterogeneousType(provider) ||
+    isExternalAgentType(provider) ||
     isLocalRuntimeHeterogeneousType(provider));
 
 /** Bound how many overlapping topics one sweep reports. */

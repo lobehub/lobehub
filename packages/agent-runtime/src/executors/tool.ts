@@ -27,6 +27,7 @@ import {
   createAgentFileBatchSeen,
   hasSkillsTool,
 } from '../utils/discoveredAgentFiles';
+import { hasNonPersistedMessage } from '../utils/messagePersistence';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
 import { settleAbortedToolRows } from './abortedToolRows';
 import { persistActivatedTools } from './persistActivatedTools';
@@ -1093,21 +1094,40 @@ export const callToolsBatch =
       stepCount: state.stepCount,
     });
 
-    newState.messages = await host.transports.messages.query(
-      {
-        agentId: state.origin?.agentId,
-        groupId: state.origin?.groupId,
-        threadId: state.origin?.threadId,
-        topicId: state.origin?.topicId,
-      },
-      { flatten: true, resolveAssetUrls: true },
-    );
-    newState.lastModified = nowIso();
-
     // Deferred tools stay out of this: they are alive elsewhere (device /
     // sub-agent) with placeholder rows already written, and cancelling them is
     // a separate concern from settling calls that will never run.
     const pendingTools = aborted ? deferredTools : [...deferredTools, ...clientTools];
+
+    // A host that rebuilds `state.messages` from the DB at every step entry
+    // discards this read before the next `call_llm` uses it: about 12% of
+    // production full-row message reads (T-15307). Skip it and leave the host
+    // to refresh the list if the step stops here instead (`messagesStale`).
+    // Keep it when this batch already ends the step (abort, pause) or the host
+    // will not rehydrate this working set.
+    const skipRead =
+      host.transports.messages.rehydratesAtStepEntry === true &&
+      !!state.origin?.agentId &&
+      !!state.origin?.topicId &&
+      !hasNonPersistedMessage(state.messages) &&
+      !aborted &&
+      toSettle.length === 0 &&
+      pendingTools.length === 0;
+    if (skipRead) {
+      newState.messagesStale = true;
+    } else {
+      newState.messages = await host.transports.messages.query(
+        {
+          agentId: state.origin?.agentId,
+          groupId: state.origin?.groupId,
+          threadId: state.origin?.threadId,
+          topicId: state.origin?.topicId,
+        },
+        { flatten: true, resolveAssetUrls: true },
+      );
+    }
+    newState.lastModified = nowIso();
+
     if (pendingTools.length > 0) {
       const pauseReason = deferredTools.length > 0 ? 'async_tool' : 'client_tool_execution';
 

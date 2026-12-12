@@ -22,7 +22,12 @@ import { messengerAccountLinks } from '../schemas/messengerAccountLink';
 import { projectMembers } from '../schemas/projectReview';
 import { tasks } from '../schemas/task';
 import { users } from '../schemas/user';
-import { workspaceInvitations, workspaceMembers, workspaceTeamMembers } from '../schemas/workspace';
+import {
+  workspaceAuditLogs,
+  workspaceInvitations,
+  workspaceMembers,
+  workspaceTeamMembers,
+} from '../schemas/workspace';
 import type { LobeChatDatabase } from '../type';
 import { ilikeContains as containsIgnoreCase } from '../utils/like';
 import { memberNicknameSql } from '../utils/workspaceMemberNickname';
@@ -148,6 +153,118 @@ export class WorkspaceMemberModel {
         ? eq(workspaceMembers.workspaceId, workspaceId)
         : and(eq(workspaceMembers.workspaceId, workspaceId), isNull(workspaceMembers.deletedAt)),
     });
+  };
+
+  /**
+   * Members that were removed (or left): soft-deleted rows, newest first, with
+   * their profile and — from the audit log — who removed them. `reason` is
+   * `null` when no audit entry survives (rows removed before auditing).
+   */
+  listRemovedMembers = async (workspaceId: string) => {
+    const rows = await this.db
+      .select({
+        avatar: users.avatar,
+        email: users.email,
+        fullName: users.fullName,
+        removedAt: workspaceMembers.deletedAt,
+        role: workspaceMembers.role,
+        userId: workspaceMembers.userId,
+        username: users.username,
+      })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(users.id, workspaceMembers.userId))
+      .where(
+        and(eq(workspaceMembers.workspaceId, workspaceId), isNotNull(workspaceMembers.deletedAt)),
+      )
+      .orderBy(desc(workspaceMembers.deletedAt));
+
+    if (rows.length === 0) return [];
+
+    const audits = await this.db
+      .select({
+        action: workspaceAuditLogs.action,
+        actorId: workspaceAuditLogs.userId,
+        createdAt: workspaceAuditLogs.createdAt,
+        resourceId: workspaceAuditLogs.resourceId,
+      })
+      .from(workspaceAuditLogs)
+      .where(
+        and(
+          eq(workspaceAuditLogs.workspaceId, workspaceId),
+          inArray(workspaceAuditLogs.action, ['member.removed', 'member.left']),
+          inArray(
+            workspaceAuditLogs.resourceId,
+            rows.map((row) => row.userId),
+          ),
+        ),
+      )
+      .orderBy(desc(workspaceAuditLogs.createdAt));
+
+    // Newest entry per member wins, but only when it belongs to the current
+    // removal: an entry written before the member was last restored describes
+    // an earlier removal cycle and must not be attributed to this one.
+    const removedAtByUser = new Map(rows.map((row) => [row.userId, row.removedAt]));
+    const latest = new Map<string, (typeof audits)[number]>();
+    for (const audit of audits) {
+      if (!audit.resourceId || latest.has(audit.resourceId)) continue;
+      const removedAt = removedAtByUser.get(audit.resourceId);
+      // The audit row is written after the removal commits, so it can trail
+      // `deletedAt` by a moment but never precede it.
+      if (removedAt && audit.createdAt.getTime() < removedAt.getTime() - 1000) continue;
+      latest.set(audit.resourceId, audit);
+    }
+
+    return rows.map((row) => {
+      const audit = latest.get(row.userId);
+      return {
+        ...row,
+        reason: audit
+          ? audit.action === 'member.left'
+            ? ('left' as const)
+            : ('removed' as const)
+          : null,
+        removedBy: audit?.action === 'member.removed' ? audit.actorId : null,
+      };
+    });
+  };
+
+  /**
+   * Bring a removed member back under `role`. Resolves `undefined` when the
+   * member is not currently removed, so an active member is never touched.
+   * Grants, teams and profile were cleared by `removeMember` and stay cleared.
+   */
+  restoreRemovedMember = async (workspaceId: string, userId: string, role: MemberRole) => {
+    const [row] = await this.db
+      .update(workspaceMembers)
+      .set({ deletedAt: null, joinedAt: new Date(), role })
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, userId),
+          isNotNull(workspaceMembers.deletedAt),
+        ),
+      )
+      .returning();
+    return row;
+  };
+
+  /**
+   * Hard-delete a removed member's row. Only soft-deleted rows qualify, so an
+   * active member can never be purged through this path. Returns whether a row
+   * was deleted.
+   */
+  purgeRemovedMember = async (workspaceId: string, userId: string) => {
+    const deleted = await this.db
+      .delete(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, userId),
+          isNotNull(workspaceMembers.deletedAt),
+        ),
+      )
+      .returning({ userId: workspaceMembers.userId });
+    return deleted.length > 0;
   };
 
   /**

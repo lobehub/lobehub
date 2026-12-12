@@ -13,11 +13,16 @@ const mocks = vi.hoisted(() => {
   const userState = { userId: 'current-user-id' as string | undefined };
   const isOwner = { current: false };
   const isViewer = { current: false };
-  return { isOwner, isViewer, userState };
+  const isAdmin = { current: false };
+  return { isAdmin, isOwner, isViewer, userState };
 });
 
 vi.mock('@/business/client/hooks/useIsWorkspaceOwner', () => ({
   useIsWorkspaceOwner: () => mocks.isOwner.current,
+}));
+
+vi.mock('@/business/client/hooks/useIsWorkspaceAdmin', () => ({
+  useIsWorkspaceAdmin: () => mocks.isAdmin.current,
 }));
 
 vi.mock('@/business/client/hooks/useIsWorkspaceViewer', () => ({
@@ -67,6 +72,7 @@ describe('useCanEditDevice', () => {
   beforeEach(() => {
     mocks.userState.userId = 'current-user-id';
     mocks.isOwner.current = false;
+    mocks.isAdmin.current = false;
   });
 
   describe('personal scope', () => {
@@ -86,6 +92,17 @@ describe('useCanEditDevice', () => {
   });
 
   describe('workspace scope', () => {
+    it('lets an admin edit a public managed cloud device only', () => {
+      mocks.isAdmin.current = true;
+      const { result } = renderHook(() => useCanEditDevice());
+      const base = buildDevice({ enroller: buildEnroller('other'), scope: 'workspace' });
+      expect(result.current({ ...base, identitySource: 'managed-cloud-device' })).toBe(true);
+      expect(result.current(base)).toBe(false);
+      expect(
+        result.current({ ...base, identitySource: 'managed-cloud-device', visibility: 'private' }),
+      ).toBe(false);
+    });
+
     it('is editable when the caller is a workspace owner on a persisted row', () => {
       mocks.isOwner.current = true;
       const { result } = renderHook(() => useCanEditDevice());

@@ -26,6 +26,18 @@ export interface DeviceAttachment {
    */
   managed?: boolean;
   online: boolean;
+  /**
+   * True when the device belongs to the user running this conversation: a
+   * personal device, or a workspace device they enrolled / shared themselves.
+   * False for a workspace device another member made public. Unset on legacy
+   * callers that did not resolve ownership.
+   */
+  ownedByCaller?: boolean;
+  /**
+   * Display name of the member who owns the device, set only when
+   * `ownedByCaller` is false, so the model can say whose machine it is.
+   */
+  ownerName?: string | null;
   platform: string;
   /**
    * Whether this device is the caller's personal machine or a device enrolled

@@ -1,8 +1,6 @@
-import {
-  type AgentTemplate,
-  MarketplaceCategory,
-} from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
 import { describe, expect, it } from 'vitest';
+
+import { type AgentTemplate, MarketplaceCategory } from '@/types/agentTemplate';
 
 import {
   fromCommunity,

@@ -86,16 +86,40 @@ vi.mock('@/server/services/market', () => ({
   },
 }));
 
-const { getAllModels, loadModels } = vi.hoisted(() => ({
-  getAllModels: vi.fn(),
-  loadModels: vi.fn(),
-}));
-vi.mock('@/database/models/aiModel', () => ({
-  AiModelModel: class {
-    getAllModels = getAllModels;
+const { aiInfraArgs, getAiProviderRuntimeState, getHiddenBuiltinModelsForUser, loadModels } =
+  vi.hoisted(() => ({
+    aiInfraArgs: vi.fn(),
+    getAiProviderRuntimeState: vi.fn(),
+    getHiddenBuiltinModelsForUser: vi.fn(),
+    loadModels: vi.fn(),
+  }));
+vi.mock('@/database/repositories/aiInfra', () => ({
+  AiInfraRepos: class {
+    constructor(...args: unknown[]) {
+      aiInfraArgs(...args);
+    }
+    getAiProviderRuntimeState = getAiProviderRuntimeState;
   },
 }));
+vi.mock('@/business/server/aiProvider', () => ({
+  getHiddenBuiltinModelsForUser,
+  getModelRedirects: async () => ({}),
+}));
+vi.mock('@/server/globalConfig', () => ({
+  getServerGlobalConfig: async () => ({ aiProvider: { lobehub: { enabled: true } } }),
+}));
 vi.mock('@/business/client/model-bank/loadModels', () => ({ loadModels }));
+
+const { canViewTopic, topicFindById } = vi.hoisted(() => ({
+  canViewTopic: vi.fn(),
+  topicFindById: vi.fn(),
+}));
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: class {
+    findById = topicFindById;
+  },
+}));
+vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', () => ({ canViewTopic }));
 
 const source = (state: Record<string, unknown> = {}) => ({
   ctx: { serverDB: {}, userId: 'owner-1', workspaceId: 'ws-1' } as never,
@@ -483,17 +507,37 @@ describe('createServerContextFactProviders', () => {
       id: 'deepseek-flash',
       providerId: 'deepseek',
     };
-    const row = (abilities: unknown) => ({
-      abilities,
+    const model = (over: Record<string, unknown>) => ({
+      abilities: {},
       enabled: true,
       id: 'deepseek-flash',
       providerId: 'deepseek',
       type: 'chat',
+      ...over,
     });
-    const listAbilities = async (abilities: unknown) => {
-      getAllModels.mockResolvedValue([row(abilities)]);
+    const runtimeState = (
+      enabledChatAiProviders: { id: string; name: string }[],
+      enabledAiModels: unknown[],
+    ) => ({
+      enabledAiModels,
+      enabledAiProviders: enabledChatAiProviders,
+      enabledChatAiProviders,
+      enabledImageAiProviders: [],
+      enabledVideoAiProviders: [],
+      runtimeConfig: {},
+    });
+    const list = () => createServerContextFactProviders(source()).listEnabledProviders!();
+
+    beforeEach(() => {
+      getHiddenBuiltinModelsForUser.mockResolvedValue([]);
       loadModels.mockResolvedValue([card]);
-      const result = await createServerContextFactProviders(source()).listEnabledProviders!();
+    });
+
+    const listAbilities = async (abilities: unknown) => {
+      getAiProviderRuntimeState.mockResolvedValue(
+        runtimeState([{ id: 'deepseek', name: 'DeepSeek' }], [model({ abilities })]),
+      );
+      const result = await list();
       return result![0].models[0].abilities;
     };
 
@@ -509,6 +553,59 @@ describe('createServerContextFactProviders', () => {
         video: false,
         vision: false,
       });
+    });
+
+    // Regression: the list was built from saved `ai_models` rows alone, so it
+    // listed models of disabled providers (an `aihubmix` with no key) and left out
+    // LobeHub's default models, which nobody had saved a row for.
+    it('lists the enabled chat models of enabled providers in the run workspace', async () => {
+      getAiProviderRuntimeState.mockResolvedValue(
+        runtimeState(
+          [
+            { id: 'lobehub', name: 'LobeHub' },
+            { id: 'deepseek', name: 'DeepSeek' },
+            { id: 'openai', name: 'OpenAI' },
+          ],
+          [
+            model({ id: 'deepseek-flash', providerId: 'lobehub' }),
+            model({ id: 'lobe-image', providerId: 'lobehub', type: 'image' }),
+            model({ id: 'deepseek-chat', providerId: 'deepseek' }),
+            model({ id: 'gpt-image', providerId: 'openai', type: 'image' }),
+          ],
+        ),
+      );
+
+      const result = await list();
+
+      expect(aiInfraArgs).toHaveBeenLastCalledWith(
+        expect.anything(),
+        'owner-1',
+        { lobehub: { enabled: true } },
+        'ws-1',
+      );
+      expect(result!.map((p) => [p.id, p.models.map((m) => m.id)])).toEqual([
+        ['lobehub', ['deepseek-flash']],
+        ['deepseek', ['deepseek-chat']],
+      ]);
+    });
+
+    it('hides builtin models the user may not use', async () => {
+      getHiddenBuiltinModelsForUser.mockResolvedValue([
+        { id: 'deepseek-pro', providerId: 'lobehub' },
+      ]);
+      getAiProviderRuntimeState.mockResolvedValue(
+        runtimeState(
+          [{ id: 'lobehub', name: 'LobeHub' }],
+          [
+            model({ id: 'deepseek-flash', providerId: 'lobehub' }),
+            model({ id: 'deepseek-pro', providerId: 'lobehub' }),
+          ],
+        ),
+      );
+
+      const result = await list();
+
+      expect(result![0].models.map((m) => m.id)).toEqual(['deepseek-flash']);
     });
   });
 
@@ -538,6 +635,59 @@ describe('createServerContextFactProviders', () => {
       expect(mockResolveSandboxSessionConfig).toHaveBeenLastCalledWith(
         expect.objectContaining({ topicId: 'tpc_1', workspaceId: 'ws-from-origin' }),
       );
+    });
+  });
+
+  describe('findTopic', () => {
+    const topicRow = (id: string) => ({
+      agentId: 'agent-1',
+      groupId: null,
+      historySummary: `summary of ${id}`,
+      id,
+      senderId: null,
+      title: id,
+      userId: 'someone-else',
+      workspaceId: 'ws-1',
+    });
+
+    beforeEach(() => {
+      topicFindById.mockReset();
+      canViewTopic.mockReset();
+      topicFindById.mockImplementation(async (id: string) => topicRow(id));
+    });
+
+    it('hides a referenced topic the run user may not view', async () => {
+      canViewTopic.mockResolvedValue(false);
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_private')).resolves.toBeNull();
+      expect(canViewTopic).toHaveBeenCalledWith(
+        { db: {}, userId: 'owner-1', workspaceId: 'ws-1' },
+        expect.objectContaining({ id: 'tpc_private' }),
+      );
+    });
+
+    it('returns a referenced topic the run user may view', async () => {
+      canViewTopic.mockResolvedValue(true);
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_shared')).resolves.toMatchObject({
+        historySummary: 'summary of tpc_shared',
+        id: 'tpc_shared',
+      });
+    });
+
+    it("reads the run's own topic without another access check", async () => {
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_run')).resolves.toMatchObject({ id: 'tpc_run' });
+      expect(canViewTopic).not.toHaveBeenCalled();
     });
   });
 });

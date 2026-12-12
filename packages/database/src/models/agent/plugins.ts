@@ -3,6 +3,7 @@ import { type AgentPluginEntry, type AgentPluginMode, getPluginMode } from '@lob
 import { and, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { agents } from '../../schemas';
+import { normalizeWorkspaceId } from '../../utils/workspace';
 import { type AgentModelContext } from './context';
 
 export interface AgentPluginModeItem {
@@ -107,4 +108,34 @@ export const setPluginMode = async (
     .returning({ id: agents.id, plugins: agents.plugins });
 
   return rows.map(({ id, plugins }) => ({ id, plugins: (plugins ?? []) as AgentPluginEntry[] }));
+};
+
+/**
+ * Removes a plugin or skill from every agent of the library's scope: all agents of the workspace,
+ * other members' private ones and trashed ones included, or the personal agents outside one. Used
+ * once the library no longer holds the skill, so a later install starts from the default instead
+ * of switching itself back on. Not an edit of the agents: `updatedAt` is kept, so they keep their
+ * place in recent lists.
+ */
+export const removePluginFromLibraryAgents = async (
+  ctx: AgentModelContext,
+  identifier: string,
+): Promise<void> => {
+  const workspaceId = normalizeWorkspaceId(ctx.workspaceId);
+  await ctx.db
+    .update(agents)
+    .set({
+      plugins: sql`(SELECT coalesce(jsonb_agg(e.value ORDER BY e.ord), '[]'::jsonb)
+             FROM jsonb_array_elements(${agents.plugins}) WITH ORDINALITY AS e(value, ord)
+             WHERE NOT ${isEntryFor(identifier)})` as unknown as AgentPluginEntry[],
+      updatedAt: sql`${agents.updatedAt}` as unknown as Date,
+    })
+    .where(
+      and(
+        workspaceId
+          ? eq(agents.workspaceId, workspaceId)
+          : and(isNull(agents.workspaceId), eq(agents.userId, ctx.userId)),
+        carriesPlugin(identifier),
+      ),
+    );
 };

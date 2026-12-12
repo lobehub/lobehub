@@ -48,6 +48,7 @@ import { AgentRuntimeError } from '../../utils/createError';
 import { debugStream } from '../../utils/debugStream';
 import { getModelPricing } from '../../utils/getModelPricing';
 import { StreamingResponse } from '../../utils/response';
+import { systemPromptText as joinSystemPrompts } from '../../utils/systemPromptText';
 import { stripUnsupportedClaudeAssistantPrefill } from '../anthropic/claudePrefill';
 import { normalizeClaudeThinkingHistoryMessages } from '../anthropic/claudeThinkingHistory';
 import { rejectsDisabledThinkingAtEffort, resolveAnthropicEffort } from '../anthropic/modelId';
@@ -293,15 +294,10 @@ export class LobeBedrockAI implements LobeRuntimeAI {
     } = payload;
     const effort = resolveAnthropicEffort(model, payload.effort, payload.reasoning_effort);
     const inputStartAt = Date.now();
-    const system_message = messages.find((m) => m.role === 'system');
     const user_messages = normalizeClaudeThinkingHistoryMessages(
       messages.filter((m) => m.role !== 'system'),
     );
-    // Filter out empty/whitespace-only system prompts — Anthropic API rejects them
-    const systemPromptText =
-      typeof system_message?.content === 'string' && system_message.content.trim()
-        ? system_message.content
-        : undefined;
+    const systemPromptText = joinSystemPrompts(messages);
 
     const { bedrock: bedrockModels } = await import('model-bank');
 

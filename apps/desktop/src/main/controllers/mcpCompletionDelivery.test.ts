@@ -1,7 +1,7 @@
+import { McpInvocationRegistry } from '@lobechat/device-mcp';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { McpCompletionDelivery } from './mcpCompletionDelivery';
-import { McpInvocationRegistry } from './mcpInvocation';
 
 afterEach(() => vi.useRealTimers());
 

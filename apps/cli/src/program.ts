@@ -1,5 +1,3 @@
-import { Command } from 'commander';
-
 import { registerAcceptanceCommands } from './commands/acceptance';
 import { registerVerifyCommand } from './commands/acceptance/deprecatedVerify';
 import { registerAgentCommand } from './commands/agent';
@@ -20,11 +18,13 @@ import { registerDashboardCommand } from './commands/dashboard';
 import { registerDeviceCommand } from './commands/device';
 import { registerDocCommand } from './commands/doc';
 import { registerDoctorCommand } from './commands/doctor';
+import { registerEmojiCommand } from './commands/emoji';
 import { registerEvalCommand } from './commands/eval';
 import { registerFileCommand } from './commands/file';
 import { registerGenerateCommand } from './commands/generate';
 import { registerGoalCommand } from './commands/goal';
 import { registerHeteroCommand } from './commands/hetero';
+import { registerInboxCommand } from './commands/inbox';
 import { registerKbCommand } from './commands/kb';
 import { registerLoginCommand } from './commands/login';
 import { registerLogoutCommand } from './commands/logout';
@@ -47,26 +47,22 @@ import { registerSessionGroupCommand } from './commands/session-group';
 import { registerSkillCommand } from './commands/skill';
 import { registerStatusCommand } from './commands/status';
 import { registerTaskCommand } from './commands/task';
+import { registerTermCommand } from './commands/term';
 import { registerThreadCommand } from './commands/thread';
 import { registerTopicCommand } from './commands/topic';
 import { registerTraceCommand } from './commands/trace';
 import { registerUpdateCommand } from './commands/update';
 import { registerUserCommand } from './commands/user';
+import { registerVaultCommand } from './commands/vault';
 import { registerWebhookCommand } from './commands/webhook';
 import { registerWidgetCommand } from './commands/widget';
 import { registerWorkCommand } from './commands/work';
 import { registerWorkspaceCommand } from './commands/workspace';
-import { CLI_DISPLAY_NAME, CLI_PRIMARY_BIN, CLI_PRODUCT_NAME } from './constants/identity';
-import { cliVersion } from './pkg';
+import { createBaseProgram } from './programBase';
 import { executeToolCall } from './tools';
 
 export function createProgram() {
-  const program = new Command();
-
-  program
-    .name(CLI_PRIMARY_BIN)
-    .description(`${CLI_DISPLAY_NAME} - manage and connect to ${CLI_PRODUCT_NAME} services`)
-    .version(cliVersion);
+  const program = createBaseProgram();
 
   const internalToolWorker = program
     .command('tool-worker')
@@ -112,7 +108,9 @@ export function createProgram() {
   registerBotCommand(program);
   registerArtboardCommand(program);
   registerChannelCommand(program);
+  registerInboxCommand(program);
   registerCardCommand(program);
+  registerEmojiCommand(program);
   registerGenerateCommand(program);
   registerGoalCommand(program);
   registerFileCommand(program);
@@ -121,6 +119,7 @@ export function createProgram() {
   registerSkillCommand(program);
   registerSessionGroupCommand(program);
   registerTaskCommand(program);
+  registerTermCommand(program);
   registerThreadCommand(program);
   registerTopicCommand(program);
   registerWorkCommand(program);
@@ -135,6 +134,7 @@ export function createProgram() {
   registerWidgetCommand(program);
   registerLegacyPluginCommand(program);
   registerConnectorCommand(program);
+  registerVaultCommand(program);
   registerWebhookCommand(program);
   registerAutomationCommand(program);
   registerWorkspaceCommand(program);

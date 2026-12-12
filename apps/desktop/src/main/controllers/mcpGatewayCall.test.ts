@@ -55,4 +55,29 @@ describe('MCP device gateway invocation identity', () => {
       else expect(runStdioMcpTool.mock.calls[0][0]).toMatchObject(mcpCall);
     },
   );
+
+  it.each(['http', 'stdio'] as const)(
+    'bounds the questions of a %s call by the connection that delivered it',
+    async (type) => {
+      const runHttpMcpTool = vi.fn().mockResolvedValue({ success: true });
+      const runStdioMcpTool = vi.fn().mockResolvedValue({ success: true });
+      const controller = { runHttpMcpTool, runStdioMcpTool } as unknown as McpCtr;
+      const context = { cancelOn: new AbortController().signal };
+      await executeMcpGatewayCall(
+        controller,
+        {
+          apiName: 'form',
+          arguments: '{}',
+          identifier: 'fixture',
+          params:
+            type === 'http'
+              ? { type, name: 'fixture', url: 'http://127.0.0.1:1/mcp' }
+              : { type, name: 'fixture', command: 'node', args: [] },
+        },
+        context,
+      );
+      if (type === 'http') expect(runHttpMcpTool.mock.calls[0][5]).toBe(context);
+      else expect(runStdioMcpTool.mock.calls[0][1]).toBe(context);
+    },
+  );
 });

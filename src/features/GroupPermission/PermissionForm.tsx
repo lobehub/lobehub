@@ -166,7 +166,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={UsersIcon} size={16} />
+                <Icon icon={UsersIcon} />
               </span>
             ),
             children: (
@@ -194,7 +194,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
                 {
                   avatar: (
                     <span className={styles.rowIcon}>
-                      <Icon icon={Share2} size={16} />
+                      <Icon icon={Share2} />
                     </span>
                   ),
                   children: (
@@ -226,7 +226,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={Bot} size={16} />
+                <Icon icon={Bot} />
               </span>
             ),
             children: (
@@ -245,7 +245,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={MonitorSmartphone} size={16} />
+                <Icon icon={MonitorSmartphone} />
               </span>
             ),
             children: (
@@ -272,7 +272,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
           {
             avatar: (
               <span className={styles.rowIcon}>
-                <Icon icon={UserRoundPlus} size={16} />
+                <Icon icon={UserRoundPlus} />
               </span>
             ),
             children: (

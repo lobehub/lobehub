@@ -1,5 +1,6 @@
 'use client';
 
+import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
 import { Flexbox, Icon, Popover, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -13,6 +14,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import DeviceLoadMeter, { useDeviceLoad } from '@/features/DeviceManager/DeviceLoadMeter';
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
@@ -171,9 +173,11 @@ const ProjectDeviceSwitcher = ({
 
   const isCurrent = (target: ProjectDeviceTarget) =>
     !!target.device && isCurrentMachineDevice(target.device, currentMachine);
+  const isTargetWakeable = (target: ProjectDeviceTarget) =>
+    !!target.device && isWakeableManagedDevice(target.device);
   // The project's order stays; offline devices fold away at the end unless one is the pick.
   const isFolded = (target: ProjectDeviceTarget) =>
-    !target.online && !target.onlineUnknown && !target.active;
+    !target.online && !target.onlineUnknown && !target.active && !isTargetWakeable(target);
   const offlineTargets = targets.filter(isFolded);
 
   // On the automatic choice, every runner row is a pick of its own, the one
@@ -221,12 +225,13 @@ const ProjectDeviceSwitcher = ({
   ) : null;
 
   const renderTarget = (target: ProjectDeviceTarget) => {
-    const selectable = !!onSelect && target.online && target.allowed;
+    const wakeable = isTargetWakeable(target);
+    const isCloud = !!target.device && isManagedCloudDevice(target.device);
+    const selectable = !!onSelect && (target.online || wakeable) && target.allowed;
     const row = (
       <OptionRow
         active={target.active && !autoActive}
         disabled={!selectable}
-        icon={<ExecutionTargetIcon devicePlatform={target.directory.platform} target={'device'} />}
         key={target.directory.id}
         label={target.label}
         desc={
@@ -238,6 +243,8 @@ const ProjectDeviceSwitcher = ({
                   offlineLabel={t('heteroAgent.executionTarget.offline')}
                   online={target.online}
                   onlineLabel={t('heteroAgent.executionTarget.online')}
+                  sleeping={wakeable}
+                  sleepingLabel={t('heteroAgent.executionTarget.wakesWhenUsed')}
                   unknown={target.onlineUnknown}
                   unknownLabel={t('heteroAgent.executionTarget.presenceChecking')}
                 />
@@ -246,6 +253,13 @@ const ProjectDeviceSwitcher = ({
           ) : (
             <span {...stylex.props(styles.desc)}>{t('heteroAgent.executionTarget.fixedTip')}</span>
           )
+        }
+        icon={
+          <ExecutionTargetIcon
+            devicePlatform={target.directory.platform}
+            isCloud={isCloud}
+            target={'device'}
+          />
         }
         tags={[
           ...(isCurrent(target) ? [t('picker.thisDevice', { ns: 'device' })] : []),
@@ -278,7 +292,7 @@ const ProjectDeviceSwitcher = ({
               navigate(getProjectSettingsPath(projectId, 'environments'));
             }}
           >
-            <Icon icon={SettingsIcon} size={11} />
+            <Icon icon={SettingsIcon} />
             <span>{t('heteroAgent.executionTarget.manage')}</span>
           </button>
         )}
@@ -286,7 +300,7 @@ const ProjectDeviceSwitcher = ({
       {auto && (
         <OptionRow
           active={auto.active}
-          icon={<Icon icon={SparklesIcon} size={16} />}
+          icon={<Icon icon={SparklesIcon} size={ICON_SIZE.md} />}
           key="auto"
           label={t('runnerPicker.auto', { ns: 'project' })}
           desc={
@@ -323,7 +337,7 @@ const ProjectDeviceSwitcher = ({
       {projectId && canManageProject && (
         <OptionRow
           compact
-          icon={<Icon icon={PlusIcon} size={16} />}
+          icon={<Icon icon={PlusIcon} size={ICON_SIZE.xs} />}
           label={t('settings.addExecutionEnvironment', { ns: 'project' })}
           onClick={() => {
             setOpen(false);
@@ -340,9 +354,9 @@ const ProjectDeviceSwitcher = ({
       {/* On the sandbox the chip names it as the menu does: its repositories
           and the first one's logo, once it has any. */}
       {noticeBlocked ? (
-        <Icon color={cssVar.colorWarning} icon={TriangleAlertIcon} size={14} />
+        <Icon color={cssVar.colorWarning} icon={TriangleAlertIcon} />
       ) : autoActive ? (
-        <Icon icon={SparklesIcon} size={14} />
+        <Icon icon={SparklesIcon} />
       ) : (
         <ExecutionTargetIcon
           devicePlatform={onSandbox ? undefined : directory?.platform}
@@ -359,7 +373,7 @@ const ProjectDeviceSwitcher = ({
               : t('heteroAgent.executionTarget.unknownDevice')}
       </span>
       {load && <DeviceLoadMeter load={load} />}
-      <Icon icon={ChevronDownIcon} size={12} />
+      <Icon icon={ChevronDownIcon} />
     </div>
   );
 

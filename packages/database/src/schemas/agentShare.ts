@@ -122,7 +122,7 @@ export interface AgentShareConfig {
   /**
    * Skills visitors may load, by skill identifier. Deliberately separate from
    * {@link toolGrants}: a skill grant governs BOTH the tool path
-   * (`lobe-skills.activateSkill` / `readReference`) and the no-tool path (a
+   * (`builtin-skills.activateSkill` / `readReference`) and the no-tool path (a
    * pinned skill's body is injected straight into context, see
    * `operationPrep`'s pinned-content branch), so it cannot hang off a tool
    * entry that may legitimately be absent.
@@ -148,12 +148,21 @@ export interface AgentShareConfig {
    */
   tipsEnabled?: boolean;
   /**
+   * How the tip entry speaks to visitors: `playful` names each amount as a treat for the Agent,
+   * `formal` shows the amounts alone, for an Agent used for work. `playful` when absent.
+   */
+  tipStyle?: AgentShareTipStyle;
+  /**
    * Tools visitors may invoke. A tool absent from the list is not granted, so
    * an empty/undefined list grants nothing. An entry without `apis` grants
    * every API of that tool; an entry with `apis` grants only those.
    */
   toolGrants?: AgentShareToolGrant[];
 }
+
+/** How a share's tip entry speaks to visitors; see `AgentShareConfig.tipStyle`. */
+export const AGENT_SHARE_TIP_STYLES = ['playful', 'formal'] as const;
+export type AgentShareTipStyle = (typeof AGENT_SHARE_TIP_STYLES)[number];
 
 /**
  * `AgentShareConfig` as returned by `normalizeAgentShareConfig`: the caps are

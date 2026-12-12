@@ -1,12 +1,14 @@
 import { Hono } from 'hono';
 
+import { registerChannelRoutes } from '@/business/server/channel/honoRoutes';
+
+import { noStore } from '../middlewares/noStore';
 import { agentAccountDigestFlush } from './handlers/agentAccountDigestFlush';
 import { agentAccountWebhook, agentAccountWebhookBodyLimit } from './handlers/agentAccountWebhook';
 import { agentInboxReport } from './handlers/agentInboxReport';
 import { botCallback } from './handlers/botCallback';
 import { botReplay } from './handlers/botReplay';
 import { botWakeFlush } from './handlers/botWakeFlush';
-import { channelAdvance, channelCallback, channelWatchReport } from './handlers/channel';
 import { deviceToolCompletion } from './handlers/deviceToolCompletion';
 import {
   documentAccess,
@@ -53,6 +55,8 @@ import { serviceTokenAuth } from './middlewares/serviceTokenAuth';
  */
 const app = new Hono().basePath('/api/agent');
 
+app.use('*', noStore());
+
 // POST /api/agent — start a new agent operation (QStash sig OR API key)
 app.post('/', qstashOrApiKeyAuth(), execAgent);
 
@@ -62,9 +66,7 @@ app.post('/mcp-elicitation-resume', mcpQueueAuth(), mcpElicitationResume);
 app.post('/mcp-elicitation-expire', mcpQueueAuth(), mcpElicitationExpire);
 app.get('/run', runStepHealth);
 
-app.post('/channel/advance', qstashAuth(), channelAdvance);
-app.post('/channel/watch-report', qstashAuth(), channelWatchReport);
-app.post('/webhooks/channel-callback', qstashAuth(), channelCallback);
+registerChannelRoutes(app);
 
 // POST /api/agent/webhooks/inbox-report — a mail-woken run finished: post its answer to the
 // owner's direct Channel (QStash)

@@ -3,7 +3,7 @@ import type { RegisterArtboardWorkParams } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { projects, projectWorks, tasks } from '../../../schemas';
+import { projects, projectWorks, tasks, works } from '../../../schemas';
 import { ArtboardModel } from '../../artboard';
 import { WorkModel } from '..';
 import {
@@ -187,14 +187,64 @@ describe('WorkModel · artboard publish', () => {
     expect((await new WorkModel(serverDB, userId).findArtboardWork(artboardId))?.url).toBeNull();
   });
 
-  it('maps deployments back to their boards', async () => {
+  it('returns null when the board Work is missing', async () => {
+    const model = new WorkModel(serverDB, userId);
+
+    expect(await model.findArtboardWork('art-missing')).toBeNull();
+    expect(await model.clearArtboardPublish('art-missing')).toBeNull();
+  });
+
+  it('lists the share links of the boards asked for, and nothing else', async () => {
     const model = new WorkModel(serverDB, userId);
     await model.registerArtboard(params());
+    await model.recordArtboardPublish(artboardId, publish);
+
+    const unpublished = await new ArtboardModel(serverDB, userId).create({
+      projectId,
+      title: '未发布',
+    });
+
+    expect(await model.findArtboardPublishedUrls([])).toEqual(new Map());
+    expect([...(await model.findArtboardPublishedUrls([artboardId, unpublished.id]))]).toEqual([
+      [artboardId, 'https://board.lobe.page'],
+    ]);
+    // Another user's Work stays out of scope even for the same board id.
+    expect(await new WorkModel(serverDB, userId2).findArtboardPublishedUrls([artboardId])).toEqual(
+      new Map(),
+    );
+  });
+
+  it('skips a Work whose share link or publish metadata is missing', async () => {
+    const model = new WorkModel(serverDB, userId);
+    const work = await model.registerArtboard(params());
+
+    // Publish metadata without a link.
+    await serverDB
+      .update(works)
+      .set({ metadata: { artboardPublish: { deploymentId: 'dep_1' } }, url: null })
+      .where(eq(works.id, work.id));
+    expect(await model.findArtboardPublishedUrls([artboardId])).toEqual(new Map());
+
+    // A bare link without publish metadata is not a share either.
+    await serverDB
+      .update(works)
+      .set({ metadata: {}, url: 'https://board.lobe.page' })
+      .where(eq(works.id, work.id));
+    expect(await model.findArtboardPublishedUrls([artboardId])).toEqual(new Map());
+  });
+
+  it('maps deployments back to their boards', async () => {
+    const model = new WorkModel(serverDB, userId);
+    const work = await model.registerArtboard(params());
     await model.recordArtboardPublish(artboardId, publish);
 
     expect(await model.findArtboardIdsByDeploymentIds(['dep_1', 'dep_missing'])).toEqual({
       dep_1: artboardId,
     });
     expect(await model.findArtboardIdsByDeploymentIds([])).toEqual({});
+
+    // A Work whose backing artboard was detached (resourceId NULL) is not mapped.
+    await serverDB.update(works).set({ resourceId: null }).where(eq(works.id, work.id));
+    expect(await model.findArtboardIdsByDeploymentIds(['dep_1'])).toEqual({});
   });
 });

@@ -13,6 +13,7 @@
   "devDependencies": {
     "@react-router/dev": "^8.3.0",
     "isbot": "^5.1.32",
+    "vite": "8.4.0",
     "vite-tsconfig-paths": "^6.1.1",
     "wrangler": "^4.123.0"
   }

@@ -64,6 +64,40 @@ describe('MCPClient', () => {
     );
 
     it(
+      'refreshes all pages past a fresh SDK cache entry and rejects a nonterminating listing',
+      async () => {
+        const page = (name: string, nextCursor?: string) => ({
+          nextCursor,
+          tools: [{ name, inputSchema: { type: 'object' as const } }],
+          ttlMs: 60_000,
+        });
+        const request = vi.spyOn(mcpClient['mcp'], 'request');
+        try {
+          request.mockResolvedValueOnce(page('A'));
+          await expect(mcpClient.listTools()).resolves.toMatchObject([{ name: 'A' }]);
+          request.mockResolvedValueOnce(page('B', 'page-2')).mockResolvedValueOnce(page('C'));
+          await expect(mcpClient.listTools({ refreshCatalog: true })).resolves.toMatchObject([
+            { name: 'B' },
+            { name: 'C' },
+          ]);
+          request
+            .mockResolvedValueOnce(page('D', 'again'))
+            .mockResolvedValueOnce(page('D', 'again'));
+          await expect(mcpClient.listTools({ refreshCatalog: true })).rejects.toThrow(
+            'repeated pagination cursor',
+          );
+          await expect(mcpClient.listTools()).resolves.toMatchObject([
+            { name: 'B' },
+            { name: 'C' },
+          ]);
+        } finally {
+          request.mockRestore();
+        }
+      },
+      TIMEOUT,
+    );
+
+    it(
       'should call the "echo" tool via stdio',
       async () => {
         const toolName = 'echo';

@@ -2,7 +2,13 @@
 
 import { Flexbox } from '@lobehub/ui';
 import { BotPromptIcon } from '@lobehub/ui/icons';
-import { DnaIcon, ListTodoIcon, MessageSquarePlusIcon, SearchIcon } from 'lucide-react';
+import {
+  CalendarClockIcon,
+  DnaIcon,
+  ListTodoIcon,
+  MessageSquarePlusIcon,
+  SearchIcon,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
@@ -20,6 +26,7 @@ import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
+import { resolveAgentTaskNavEntry } from './agentTaskNavEntry';
 import { isAgentProfileRoute } from './isAgentProfileRoute';
 
 interface NavProps {
@@ -33,15 +40,14 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
   const { t: tSelfLearning } = useTranslation('selfLearning');
   const params = useActiveRouteParams();
   const agentId = params.aid;
-  const { pathname } = useActiveLocation();
+  const { pathname, search } = useActiveLocation();
   // The profile entry owns a group of sub-views — profile / channels /
   // statistics / share. On mobile they stay switched by a Segmented while this
   // list remains in the drawer, so every one of them keeps this entry lit.
   // 下钻页 /self-evolving/:domainId 也算在这个入口下，否则点进去侧边栏就失焦了
   const isSelfLearningActive = pathname.includes('/self-evolving');
   const isProfileActive = isAgentProfileRoute(pathname) && !isSelfLearningActive;
-  const isGoalsActive = pathname.endsWith('/goals') || pathname.includes('/goal/');
-  const isTasksActive = pathname.endsWith('/tasks') || pathname.includes('/task/');
+  const taskNavEntry = resolveAgentTaskNavEntry({ pathname, search });
   const router = useQueryRoute();
   const { allowed: canCreateTopic } = usePermission('create_content');
   const toggleCommandMenu = useGlobalStore((s) => s.toggleCommandMenu);
@@ -101,12 +107,25 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
         />
       )}
       <NavItem
-        active={isTasksActive || isGoalsActive}
+        active={taskNavEntry === 'goalsAndTasks'}
         icon={ListTodoIcon}
         title={t('tab.goalsAndTasks')}
         onClick={() => {
           switchTopic(null, { skipRefreshMessage: true });
-          router.push(urlJoin('/agent', agentId!, 'tasks'));
+          // push() carries the current query over; drop the scheduled collection
+          // so leaving the scheduled entry for this one lands on the task list.
+          router.push(urlJoin('/agent', agentId!, 'tasks'), { query: { collection: null } });
+        }}
+      />
+      <NavItem
+        active={taskNavEntry === 'scheduled'}
+        icon={CalendarClockIcon}
+        title={t('taskList.scheduled.title')}
+        onClick={() => {
+          switchTopic(null, { skipRefreshMessage: true });
+          router.push(urlJoin('/agent', agentId!, 'tasks'), {
+            query: { collection: 'scheduled' },
+          });
         }}
       />
     </Flexbox>

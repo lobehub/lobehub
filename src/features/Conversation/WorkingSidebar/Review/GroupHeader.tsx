@@ -177,7 +177,7 @@ const GroupHeader = memo<GroupHeaderProps>(
           </span>
           <ChevronDownIcon
             {...stylex.props(styles.chevron, collapsed && styles.chevronCollapsed)}
-            size={12}
+            size="1em"
           />
           {(totalAdditions > 0 || totalDeletions > 0) && (
             <span {...stylex.props(styles.stats)}>

@@ -22,8 +22,12 @@ export type ChannelReplyErrorAction = 'request_access' | 'resume' | 'retry' | 's
  * - `no_reply`: the run ended normally but wrote no reply.
  * - `quota_credit`: the CLI's subscription is out of credits.
  * - `quota_usage`: the CLI's plan window is spent; it reopens by itself.
+ * - `share_attachment_too_large`: a visitor's message carried more or larger files than a share
+ *   accepts; sending it with fewer files works.
+ * - `share_file_storage`: the share has no room left for visitor attachments.
  * - `share_funding`: a shared Agent spent what pays for its visitors' runs.
  * - `share_message_limit`: a shared Agent's visitor sent all the messages its creator allows.
+ * - `share_prompt_too_long`: a visitor's message is longer than a share accepts.
  * - `share_spend_limit`: a shared Agent spent the usage its share allows.
  * - `silence`: the CLI on the device produced no output for too long and was stopped there.
  * - `watchdog`: the platform found the run without progress for too long and abandoned it.
@@ -40,8 +44,11 @@ export const CHANNEL_REPLY_FAILURE_KINDS = [
   'no_reply',
   'quota_credit',
   'quota_usage',
+  'share_attachment_too_large',
+  'share_file_storage',
   'share_funding',
   'share_message_limit',
+  'share_prompt_too_long',
   'share_spend_limit',
   'silence',
   'watchdog',

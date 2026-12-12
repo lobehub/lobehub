@@ -21,6 +21,7 @@ import {
   getVerificationEmailTemplate,
   getVerificationOTPEmailTemplate,
 } from '@/libs/better-auth/email-templates';
+import { createExistingUserSignUpNotifier } from '@/libs/better-auth/existing-user-sign-up';
 import { changeEmailUniqueness } from '@/libs/better-auth/plugins/change-email-uniqueness';
 import { deferredSessionRefresh } from '@/libs/better-auth/plugins/deferred-session-refresh';
 import { emailWhitelist } from '@/libs/better-auth/plugins/email-whitelist';
@@ -36,6 +37,7 @@ import { parseSSOProviders } from '@/libs/better-auth/utils/server';
 import { clearMismatchedOIDCSession } from '@/libs/oidc-provider/session-cleanup';
 import { EmailService } from '@/server/services/email';
 import { UserService } from '@/server/services/user';
+import { findAppSignInForEmailLink } from '@/utils/oidcAppSignIn';
 
 const LOCAL_NO_PROXY_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
@@ -132,6 +134,8 @@ interface CustomBetterAuthOptions {
 export function defineConfig(customOptions: CustomBetterAuthOptions) {
   const cookieDomain = resolveCookieDomain(customOptions.cookieDomain);
 
+  const secondaryStorage = createSecondaryStorage();
+
   const options = {
     account: {
       accountLinking: {
@@ -152,6 +156,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       maxPasswordLength: 64,
       minPasswordLength: 8,
       requireEmailVerification: authEnv.AUTH_EMAIL_VERIFICATION,
+      onExistingUserSignUp: createExistingUserSignUpNotifier(secondaryStorage),
       revokeSessionsOnPasswordReset: true,
 
       // Compatible with bcrypt password hashes migrated from Clerk; after login, you can re-hash in the backend using BetterAuth's default scrypt.
@@ -183,6 +188,13 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
     emailVerification: {
       autoSignInAfterVerification: true,
       expiresIn: VERIFICATION_LINK_EXPIRES_IN,
+      /**
+       * A correct-password sign-in with an unverified email is rejected with
+       * EMAIL_NOT_VERIFIED, and the sign-in page then opens /verify-email, which tells the
+       * user a verification email was sent. Better Auth only sends that email on sign-in
+       * when this is enabled; without it the page claimed an email that never went out.
+       */
+      sendOnSignIn: true,
       sendVerificationEmail: async ({ user, url }, request) => {
         // Skip sending verification link email for mobile clients (Expo/React Native)
         // Mobile clients use OTP verification instead, triggered manually via emailOTP plugin
@@ -192,6 +204,8 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
 
         // Use different template for change-email vs signup verification
         const isChangeEmail = request?.url?.includes('/change-email');
+        // A sign-up started on an app's own sign-in pages is branded as that app.
+        const app = findAppSignInForEmailLink(url);
         const template = isChangeEmail
           ? getChangeEmailVerificationTemplate({
               expiresInSeconds: VERIFICATION_LINK_EXPIRES_IN,
@@ -199,6 +213,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
               userName: user.name,
             })
           : getVerificationEmailTemplate({
+              app: app?.logoUrl ? { logoUrl: app.logoUrl, name: app.appName } : undefined,
               expiresInSeconds: VERIFICATION_LINK_EXPIRES_IN,
               url,
               userName: user.name,
@@ -220,7 +235,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       // Joined account/session queries need the complete relation schema.
       schema,
     }),
-    secondaryStorage: createSecondaryStorage(),
+    secondaryStorage,
     /**
      * Run user bootstrap for every newly created account (email, magic link, OAuth/social, etc.).
      * Using Better Auth database hooks ensures we catch social flows that bypass /sign-up/* routes.

@@ -66,9 +66,9 @@ const ForeignTaskDetail = memo(() => {
         <Text fontSize={20} weight={600}>
           {task.name || task.identifier}
         </Text>
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon color={status.color} icon={status.icon} size={14} />
-          <Text fontSize={13} type={'secondary'}>
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13 }}>
+          <Icon color={status.color} icon={status.icon} />
+          <Text type={'secondary'}>
             {t(`taskDetail.${status.labelKey}`, { defaultValue: status.label })}
           </Text>
         </Flexbox>

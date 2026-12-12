@@ -21,6 +21,7 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { ModelInfoTags } from '@/components/ModelSelect';
 import NewModelBadge from '@/components/ModelSelect/NewModelBadge';
 import RoutingBadge from '@/components/ModelSelect/RoutingBadge';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -170,7 +171,7 @@ const ModelItem = memo<ModelItemProps>(
         width={'100%'}
       >
         <Flexbox horizontal align={'center'} flex={1} gap={16} style={{ minWidth: 0 }}>
-          <ModelIcon model={id} size={32} />
+          <ModelIcon model={id} size={ICON_DISPLAY_SIZE.sm} />
           <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8}>
               {displayName || id}
@@ -207,7 +208,7 @@ const ModelItem = memo<ModelItemProps>(
         width={'100%'}
       >
         <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
-          <ModelIcon model={id} size={compact ? 24 : 32} />
+          <ModelIcon model={id} size={compact ? ICON_SIZE.xxl : ICON_DISPLAY_SIZE.sm} />
           <Flexbox flex={1} gap={compact ? 0 : 2} style={{ minWidth: 0 }}>
             <Flexbox
               horizontal

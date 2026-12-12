@@ -364,6 +364,24 @@ export class ProjectModel {
     }));
   }
 
+  /**
+   * The projects this agent leads by name (`coordinatorAgentId` set to it), readable here and
+   * not archived. Projects falling back to LobeAI are left out: they never named a lead.
+   */
+  async listCoordinatedBy(agentId: string, limit = 2) {
+    return this.db
+      .select({ id: projects.id, name: projects.name })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.coordinatorAgentId, agentId),
+          ne(projects.status, 'archived'),
+          this.readable(),
+        ),
+      )
+      .limit(limit);
+  }
+
   async findById(id: string) {
     const [project] = await this.db
       .select()
@@ -505,6 +523,22 @@ export class ProjectModel {
         })
         .where(and(inArray(projects.id, order), scope));
     });
+  }
+
+  /**
+   * Make another user the creator of a workspace project the caller can see.
+   * Whether the caller may hand it over, and whether the new owner can hold it,
+   * is decided by the caller — see `ProjectOwnershipRepository`.
+   */
+  async transferOwner(id: string, userId: string) {
+    const workspaceId = normalizeWorkspaceId(this.workspaceId);
+    if (!workspaceId) return null;
+    const [project] = await this.db
+      .update(projects)
+      .set({ updatedAt: new Date(), userId })
+      .where(and(eq(projects.id, id), eq(projects.workspaceId, workspaceId), this.readable()))
+      .returning({ id: projects.id, userId: projects.userId });
+    return project ?? null;
   }
 
   async update(id: string, input: UpdateProjectInput) {

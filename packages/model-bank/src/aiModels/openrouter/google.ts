@@ -84,6 +84,35 @@ export const openrouterGoogleModels: AIChatModelCard[] = [
       reasoning: true,
       vision: true,
     },
+    contextWindowTokens: 131_072 + 65_536,
+    description:
+      'Nano Banana 3 is Google’s most precise image model, editing a single object while keeping the rest of the scene intact, with transparent backgrounds, layer decomposition and stronger multi-turn consistency.',
+    displayName: 'Nano Banana 3',
+    family: 'gemini',
+    id: 'google/gemini-nano-banana-3',
+    maxOutput: 65_536,
+    pricing: {
+      approximatePricePerImage: 0.038,
+      units: [
+        { name: 'imageOutput', rate: 30, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 7.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-08',
+    settings: {
+      // The API rejects `512`, so use `imageResolution` (1K / 2K / 4K) instead of `imageResolution2`.
+      extendParams: ['imageAspectRatio2', 'imageResolution'],
+      reasoningEffort: { default: 'medium', levels: ['minimal', 'medium', 'high'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      imageOutput: true,
+      reasoning: true,
+      vision: true,
+    },
     contextWindowTokens: 65_536 + 65_536,
     description:
       'Gemini 3.1 Flash Image Preview, a.k.a. "Nano Banana 2," is Google’s latest state of the art image generation and editing model, delivering Pro-level visual quality at Flash speed. It combines advanced contextual understanding with fast, cost-efficient inference, making complex image generation and iterative edits significantly more accessible.',

@@ -10,6 +10,7 @@ import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AvatarUpload from '@/components/AvatarUpload';
+import { ICON_SIZE } from '@/const/iconSize';
 import { densityTokens } from '@/styles/density.stylex';
 import { type CreateOAuthAppParams } from '@/types/oauthApp';
 
@@ -90,15 +91,11 @@ const TypeSelect: FC<TypeSelectProps> = ({ onChange, options, value }) => (
         >
           <Flexbox horizontal align={'center'} gap={8}>
             <span {...stylex.props(styles.typeIcon)}>
-              <Icon icon={option.icon} size={16} />
+              <Icon icon={option.icon} size={ICON_SIZE.md} />
             </span>
             <Text weight={500}>{option.title}</Text>
             {selected && (
-              <Icon
-                className={stylex.props(styles.typeCheck).className}
-                icon={CheckIcon}
-                size={16}
-              />
+              <Icon className={stylex.props(styles.typeCheck).className} icon={CheckIcon} />
             )}
           </Flexbox>
           <span {...stylex.props(styles.typeDesc)}>{option.description}</span>
@@ -234,7 +231,12 @@ const CreateAppModalContent: FC<CreateAppModalContentProps> = ({ onSubmit }) => 
 
         <Flexbox horizontal gap={8} justify={'flex-end'} style={{ marginTop: 8 }}>
           <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
-          <Button disabled={logoUploading} htmlType={'submit'} loading={loading} type={'primary'}>
+          <Button
+            disabled={logoUploading}
+            htmlType={'submit'}
+            loading={loading}
+            variant={'primary'}
+          >
             {t('oauthApp.form.submit')}
           </Button>
         </Flexbox>

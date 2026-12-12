@@ -204,6 +204,39 @@ describe('applyModelExtendParams', () => {
 
     expect(result.thinking).toEqual({ type: 'disabled' });
   });
+
+  describe('image resolution', () => {
+    it('forwards 8K when the card lists it', () => {
+      const result = applyModelExtendParams({
+        chatConfig: chatConfig({ imageResolution: '8K' }),
+        extendParams: ['imageResolution'],
+        imageResolutions: ['1K', '2K', '4K', '8K'],
+        model: 'gemini-nano-banana-3',
+      });
+
+      expect(result.imageResolution).toBe('8K');
+    });
+
+    it('drops a level the current model does not list, after switching from an 8K model', () => {
+      const result = applyModelExtendParams({
+        chatConfig: chatConfig({ imageResolution: '8K' }),
+        extendParams: ['imageResolution'],
+        model: 'gemini-nano-banana-2.1',
+      });
+
+      expect(result).not.toHaveProperty('imageResolution');
+    });
+
+    it('keeps the default levels for cards without a resolution list', () => {
+      const result = applyModelExtendParams({
+        chatConfig: chatConfig({ imageResolution: '4K' }),
+        extendParams: ['imageResolution'],
+        model: 'gemini-3-pro-image-preview',
+      });
+
+      expect(result.imageResolution).toBe('4K');
+    });
+  });
 });
 
 describe('resolveDefaultEnableAdaptiveThinkingForModel', () => {

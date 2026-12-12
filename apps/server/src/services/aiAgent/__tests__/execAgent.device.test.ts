@@ -868,29 +868,35 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       expect(createOpArgs.activeDeviceId).toBe('device-001');
     });
 
-    // The Project tool's switchRunner records a folder mid-turn; the next turn
-    // a user message opens moves there before resolving where it runs.
-    it('moves to a pending project folder before routing the next turn', async () => {
+    // switchRunner / switchToPersonalDevice record a target mid-turn; the next
+    // turn a user message opens moves there before resolving where it runs.
+    const personalMove = { deviceId: 'device-002', path: '/o', userId: 'u' };
+    it.each([
+      [{ pendingProjectWorkingDirectoryId: 'dir-2' }, 'dir-2'],
+      [{ pendingPersonalDeviceMove: personalMove }, null],
+    ])('moves to a pending target before routing the next turn (%o)', async (pending, dirId) => {
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice, onlineDevice2]);
       topicMock.findById.mockResolvedValue({
         id: 'topic-1',
-        metadata: { boundDeviceId: 'device-001', pendingProjectWorkingDirectoryId: 'dir-2' },
+        metadata: { boundDeviceId: 'device-001', ...pending },
         projectId: 'project-1',
         projectWorkingDirectoryId: 'dir-1',
       });
       mockApplyPendingTopicMove.mockResolvedValueOnce({
+        agentId: 'agent-1',
         id: 'topic-1',
-        metadata: { boundDeviceId: 'device-002', workingDirectory: '/other' },
+        metadata: { boundDeviceId: 'device-002', deviceBindingPinned: !dirId },
         projectId: 'project-1',
-        projectWorkingDirectoryId: 'dir-2',
+        projectWorkingDirectoryId: dirId,
       });
-      mockResolveProjectDirectoryForTopic.mockResolvedValueOnce({
-        deviceId: 'device-002',
-        path: '/other',
-        permission: 'readWrite',
-        platform: 'darwin',
-      });
+      if (dirId)
+        mockResolveProjectDirectoryForTopic.mockResolvedValueOnce({
+          deviceId: 'device-002',
+          path: '/other',
+          permission: 'readWrite',
+          platform: 'darwin',
+        });
 
       await service.execAgent({
         agentId: 'agent-1',

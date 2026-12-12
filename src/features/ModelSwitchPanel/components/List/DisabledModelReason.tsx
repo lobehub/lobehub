@@ -30,7 +30,7 @@ const styles = stylex.create({
 export const DisabledModelReason = memo<{ reason: string }>(({ reason }) => (
   <div role={'note'} {...stylex.props(styles.reason)}>
     <span {...stylex.props(styles.icon)}>
-      <Icon icon={LockIcon} size={14} />
+      <Icon icon={LockIcon} />
     </span>
     <span>{reason}</span>
   </div>

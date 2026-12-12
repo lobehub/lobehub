@@ -5,6 +5,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import StarterAgentsCard from '@/business/client/features/StarterAgentsCard';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -19,14 +20,13 @@ import CreateAgentButton from '../CreateAgentButton';
 import { resolveAgentListContentState } from './agentListContentState';
 import Group from './Group';
 import InboxItem from './InboxItem';
-import { liftInboxRow, withoutInboxInGroups } from './inboxRow';
 import SessionList from './List';
 import SortableList from './SortableList';
 import { useWorkspaceAgentSections } from './useWorkspaceAgentSections';
 
 /**
  * The merged workspace "Agents" section body (replacing the former separate
- * "Workspace" and "Private" accordions): Lobe AI → pinned → folders → the rest.
+ * "Workspace" and "Private" accordions): pinned → folders → the rest.
  * Pinned is the member's own list, which the workspace's default pins only
  * seed once (server side); the member moves or unpins any row in it, and
  * dragging never changes another member's order. Private rows carry a lock
@@ -50,20 +50,7 @@ const WorkspaceAgentListContent = memo<{ hideInbox?: boolean }>(({ hideInbox }) 
 
   const hasInboxAgent = useHomeStore(homeAgentListSelectors.hasInboxAgent);
   const sectionsWithInbox = useWorkspaceAgentSections();
-  // Lobe AI (the inbox) leads the sidebar wherever its row sits — a pin, a
-  // folder or the rest — so it is taken out of the sections and rendered first.
-  const { inboxItem, resolved } = useMemo(() => {
-    const folders = withoutInboxInGroups(sectionsWithInbox.folders);
-    const { inbox, lists } = liftInboxRow({
-      pinned: sectionsWithInbox.pinned,
-      rest: sectionsWithInbox.rest,
-    });
-
-    return {
-      inboxItem: inbox ?? folders.inbox,
-      resolved: { ...lists, folders: folders.groups },
-    };
-  }, [sectionsWithInbox]);
+  const resolved = sectionsWithInbox;
   const sections = useMemo(
     () => ({
       ...resolved,
@@ -93,7 +80,6 @@ const WorkspaceAgentListContent = memo<{ hideInbox?: boolean }>(({ hideInbox }) 
   return (
     <>
       {showStandaloneInbox && <InboxItem />}
-      {inboxItem && <SessionList dataSource={[inboxItem]} />}
       {pinned.length > 0 && (
         <Flexbox data-testid={'sidebar-pinned'} gap={1}>
           <SortableList dataSource={pinned} onReorder={reorderMyPinned} />
@@ -115,6 +101,7 @@ const WorkspaceAgentListContent = memo<{ hideInbox?: boolean }>(({ hideInbox }) 
       {/* New agents from the sidebar start private, the safe default; the
           "+" menu also offers a workspace agent. */}
       <CreateAgentButton visibility={'private'} />
+      <StarterAgentsCard />
     </>
   );
 });

@@ -43,6 +43,15 @@ export interface QueryMessageParams {
    */
   includeFileWorks?: boolean;
   /**
+   * Leave a tool result body over 64 KB in the database: it comes back empty,
+   * with its original length as `contentLength` and `payloadOmitted: 'render'`,
+   * exactly what `projectToolViewModels` makes of any tool body. The card
+   * fetches the stored payload when it opens (`message.getToolResultPayload`).
+   * Only for readers that project every row they return; never for a read that
+   * feeds a model context, which needs the body.
+   */
+  omitOversizedToolContent?: boolean;
+  /**
    * Project away `reasoning.content` (and protocol replay fields like
    * `signature` / `responseItems`) in SQL for settled messages, keeping only
    * `duration`, `isMultimodal`, and `contentOmitted: true`. Opt-in for UI
@@ -67,6 +76,17 @@ export interface QueryMessageParams {
    * initial page load and the terminal agent_runtime_end refetch instead.
    */
   skipWorks?: boolean;
+  /**
+   * Drop the oldest rows of an over-`pageSize` topic in multiples of this many
+   * rows instead of keeping exactly the newest `pageSize`. The loaded window
+   * then holds between `pageSize - stableHeadChunkSize + 1` and `pageSize` rows,
+   * and its oldest row stays the same while the topic grows by fewer than
+   * `stableHeadChunkSize` rows. For readers that send the window to a model on
+   * every step, such as the agent runtime: a head that moves with every new
+   * round invalidates the provider's prompt cache for the whole history. Must be
+   * below `pageSize`; ignored for `before`/`current` paging.
+   */
+  stableHeadChunkSize?: number;
   threadId?: string | null;
   topicId?: string | null;
   /**

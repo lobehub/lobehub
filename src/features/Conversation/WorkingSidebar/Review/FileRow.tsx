@@ -8,6 +8,7 @@ import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
 import { type KeyboardEvent, memo, useCallback } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
@@ -147,7 +148,7 @@ const FileRow = memo<FileRowProps>(
             <ChevronRightIcon
               {...stylex.props(styles.chevron)}
               data-expanded={expanded ? 'true' : 'false'}
-              size={12}
+              size={ICON_SIZE.xs}
             />
           </span>
           <FileItemHeader

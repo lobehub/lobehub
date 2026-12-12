@@ -91,6 +91,25 @@ describe('sendMessage behind a running Gateway run', () => {
     expect(result.current.executeGatewayAgent).not.toHaveBeenCalled();
   });
 
+  it('keeps the behavior a follow-up was sent with (Cmd/Ctrl+Enter) here and on the server', async () => {
+    const { result } = renderHook(() => useChatStore());
+    const append = vi
+      .spyOn(aiAgentService, 'appendQueuedFollowUp')
+      .mockResolvedValue({ id: 'x', length: 1, queued: true });
+
+    await act(async () => {
+      await result.current.sendMessage({
+        context,
+        followUpMode: 'queue',
+        message: 'after this run',
+      });
+    });
+
+    await vi.waitFor(() => expect(append).toHaveBeenCalledOnce());
+    expect(useChatStore.getState().queuedMessages[contextKey][0].followUpMode).toBe('queue');
+    expect(append.mock.calls[0][0].followUpMode).toBe('queue');
+  });
+
   it('carries the content attached from the conversation or a page with the queued request', async () => {
     const { result } = renderHook(() => useChatStore());
     const append = vi

@@ -172,9 +172,15 @@ vi.mock('@/store/global', () => ({
     }),
 }));
 
+const userSettingsMock = vi.hoisted(() => ({ general: {} as Record<string, unknown> }));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ preference: { lab: {} }, user: { id: 'self-user' } }),
+    selector({
+      preference: { lab: {} },
+      settings: { general: userSettingsMock.general },
+      user: { id: 'self-user' },
+    }),
 }));
 
 // The label picker reads the label registry; its own behavior is covered by
@@ -327,6 +333,7 @@ describe('CreateTaskInlineEntry', () => {
     editorMarkdownMock.value = '';
     editorJsonMock.value = {};
     insertNewlineMock.mockReset();
+    userSettingsMock.general = {};
     localStorage.clear();
   });
 
@@ -351,15 +358,15 @@ describe('CreateTaskInlineEntry', () => {
     expect(screen.getByTestId('visibility-trigger')).toHaveAttribute('data-locked', 'false');
   });
 
-  it('uses compact editor padding and aligned action controls', () => {
+  it('uses the compact default editor padding and aligned action controls', () => {
     const { container } = render(<CreateTaskInlineEntry variant="hero" />);
 
     const editor = screen.getByTestId('task-editor');
-    expect(editor.parentElement).toHaveStyle({ padding: '12px 16px 0' });
-    expect(editor).toHaveAttribute('data-padding-bottom', '12');
+    expect(editor.parentElement).toHaveStyle({ padding: '8px 12px 0' });
+    expect(editor).toHaveAttribute('data-padding-bottom', '8');
 
     const assigneeControl = screen.getByText('createTask.assignee').parentElement;
-    expect(assigneeControl?.style.getPropertyValue('--lobe-flex-height')).toBe('24px');
+    expect(assigneeControl?.style.getPropertyValue('--lobe-flex-height')).toBe('22px');
     expect(assigneeControl?.style.getPropertyValue('--lobe-flex-padding-block')).toBe('3px');
 
     const attachmentAction = container
@@ -372,6 +379,19 @@ describe('CreateTaskInlineEntry', () => {
 
     const visibilityTrigger = screen.getByTestId('visibility-trigger');
     expect(visibilityTrigger.nextElementSibling).toHaveTextContent('createTask.submit');
+  });
+
+  it('keeps the roomier editor padding and chips when the user chose loose density', () => {
+    userSettingsMock.general = { interfaceDensity: 'loose' };
+
+    render(<CreateTaskInlineEntry variant="hero" />);
+
+    const editor = screen.getByTestId('task-editor');
+    expect(editor.parentElement).toHaveStyle({ padding: '12px 16px 0' });
+    expect(editor).toHaveAttribute('data-padding-bottom', '12');
+
+    const assigneeControl = screen.getByText('createTask.assignee').parentElement;
+    expect(assigneeControl?.style.getPropertyValue('--lobe-flex-height')).toBe('24px');
   });
 
   it('captures Cmd+Enter before the editor inserts a newline and submits the task', async () => {

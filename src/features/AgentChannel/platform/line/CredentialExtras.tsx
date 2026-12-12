@@ -58,11 +58,10 @@ const CredentialExtras = memo<PlatformCredentialExtrasProps>(({ disabled }) => {
   return (
     <>
       <Button
-        icon={<Download size={14} />}
+        icon={<Download size="1em" />}
         loading={loading}
         size="small"
         style={{ alignSelf: 'flex-start', marginBlockEnd: 12 }}
-        type="default"
         disabled={
           disabled || !channelAccessToken?.trim() || isMaskedBotCredential(channelAccessToken)
         }

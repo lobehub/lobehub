@@ -142,6 +142,28 @@ export const uploadMediaBlocks = (
     }),
   );
 
+/** An uploaded image, as tool-result state carries it for vision models. */
+export interface McpResultImage {
+  mediaType: string;
+  url: string;
+}
+
+/**
+ * The uploaded images of processed blocks, at the URLs their markdown links:
+ * the `state.images` a chat forwards to a vision model as image input (or a
+ * visual-analysis ref for a model without vision), as for `readFile` and
+ * browser screenshots.
+ */
+export const uploadedImagesOf = (
+  blocks: ToolCallContent[],
+  getHTTPURL: McpMediaUrlResolver,
+): Promise<McpResultImage[]> =>
+  Promise.all(
+    blocks
+      .filter((block): block is ImageContent => block.type === 'image')
+      .map(async (block) => ({ mediaType: block.mimeType, url: await getHTTPURL(block.data) })),
+  );
+
 /** Render processed content blocks as the markdown the model reads. */
 export const contentBlocksToMarkdown = async (
   blocks: ToolCallContent[] | null | undefined,

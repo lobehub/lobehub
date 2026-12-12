@@ -1,9 +1,5 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
-import type {
-  DataExportTaskMetadata,
-  DataExportView,
-  ImportPgDataStructure,
-} from '@lobechat/types';
+import type { DataExportTaskMetadata, DataExportView } from '@lobechat/types';
 import {
   AsyncTaskError,
   AsyncTaskErrorType,
@@ -19,6 +15,8 @@ import { DataExporterRepos } from '@/database/repositories/dataExporter';
 import type { AsyncTaskSelectItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { FileService } from '@/server/services/file';
+
+import { serializeDataExport } from './serialize';
 
 /**
  * An export still queued or running after this long is shown as failed. The
@@ -57,9 +55,6 @@ const withDeadline = async <T>(
     clearTimeout(timer);
   }
 };
-
-/** Rows exported per table query, matching the former synchronous export. */
-const EXPORT_PAGE_CONCURRENCY = 5;
 
 /** How long a download link stays valid; the page asks for a new one per click. */
 const DOWNLOAD_URL_EXPIRES_IN_SECONDS = 10 * 60;
@@ -200,28 +195,33 @@ export class DataExportService {
     return { fileName, url };
   };
 
+  /**
+   * Streams the export into storage batch by batch: rows are read a page at a
+   * time, stringified per batch and uploaded in parts, so memory stays at
+   * about one batch plus one upload part however large the account is.
+   */
   private buildFile = async (taskId: string, fileService: FileService, signal: AbortSignal) => {
-    const data = await new DataExporterRepos(this.db, this.userId, this.workspaceId).export(
-      EXPORT_PAGE_CONCURRENCY,
-    );
     const schemaHash = await new DrizzleMigrationModel(this.db).getLatestMigrationHash();
     signal.throwIfAborted();
-    const content: ImportPgDataStructure = { data, mode: 'postgres', schemaHash };
-    const buffer = Buffer.from(JSON.stringify(content));
+    const batches = new DataExporterRepos(this.db, this.userId, this.workspaceId).exportBatches({
+      signal,
+    });
 
     const fileKey = `exports/${this.workspaceId ?? this.userId}/${taskId}.json`;
     // A full account dump is only ever served through short-lived signed links.
-    await fileService.uploadBuffer(fileKey, buffer, 'application/json', {
-      abortSignal: signal,
-      private: true,
-    });
+    const { size } = await fileService.uploadStream(
+      fileKey,
+      serializeDataExport(batches, schemaHash),
+      'application/json',
+      { abortSignal: signal, private: true },
+    );
     if (signal.aborted) {
       // The upload landed after the task was failed; nothing references this file anymore.
       await fileService.deleteFile(fileKey).catch(() => {});
       signal.throwIfAborted();
     }
 
-    return { fileKey, fileSize: buffer.byteLength };
+    return { fileKey, fileSize: size };
   };
 
   private removeOlderExports = async (keepTaskId: string, fileService: FileService) => {

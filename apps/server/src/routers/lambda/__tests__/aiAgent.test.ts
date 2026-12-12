@@ -18,6 +18,7 @@ import { eq } from 'drizzle-orm';
 import type * as ModelBankModule from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SILENT_TRPC_ERROR_LOG_KEY } from '@/libs/trpc/utils/errorLogger';
 import type * as InternalJwtModule from '@/libs/trpc/utils/internalJwt';
 import { AiAgentService } from '@/server/services/aiAgent';
 import {
@@ -719,6 +720,20 @@ describe('AI Agent Router Integration Tests', () => {
       });
       return topic.id;
     };
+
+    it('answers NOT_FOUND without an error log when the topic has no running operation', async () => {
+      const [topic] = await serverDB
+        .insert(topics)
+        .values({ title: 'Idle', userId, workspaceId })
+        .returning();
+      const caller = aiAgentRouter.createCaller({ ...createTestContext(), workspaceId });
+
+      const error = await caller.refreshGatewayToken({ topicId: topic.id }).catch((e) => e);
+
+      expect(error).toMatchObject({ code: 'NOT_FOUND' });
+      expect(error.cause).toMatchObject({ [SILENT_TRPC_ERROR_LOG_KEY]: true });
+      expect(mockSignUserJWT).not.toHaveBeenCalled();
+    });
 
     it("refuses a teammate's live run instead of signing a token the gateway rejects", async () => {
       const topicId = await seedRunningTopic(teammateId);

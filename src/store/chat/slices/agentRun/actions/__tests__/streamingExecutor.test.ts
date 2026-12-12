@@ -1497,7 +1497,7 @@ describe('StreamingExecutor actions', () => {
           uninstalledBuiltinTools: [],
         });
         expect(agentConfig.enabledToolIds).toContain('lobe-skill-store');
-        expect(agentConfig.enabledToolIds).toContain('lobe-skills');
+        expect(agentConfig.enabledToolIds).toContain('builtin-skills');
         expect(agentConfig.enabledToolIds).toContain('lobe-activator');
       },
     );

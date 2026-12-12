@@ -128,6 +128,7 @@ vi.mock('@/server/services/sandbox', async () => ({
   ...(await vi.importActual<object>('@/server/services/sandbox/binding')),
   ...(await vi.importActual<object>('@/server/services/sandbox/driveAccess')),
   ...(await vi.importActual<object>('@/server/services/sandbox/driveUsage')),
+  ...(await vi.importActual<object>('@/server/services/sandbox/errors')),
   forgetDriveFolders: vi.fn(),
   resolveSandboxSessionConfig: mockResolveSessionConfig,
   resolveSandboxStorageClaim: mockResolveClaim,
@@ -980,6 +981,51 @@ describe('sandboxStorageRouter', () => {
       await expect(caller.listFiles({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
       expect(mockInstanceCreate).not.toHaveBeenCalled();
       expect(mockListFiles).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resolveSessionPlacement', () => {
+    it('describes a run that keeps its files on the drive', async () => {
+      mockResolveSessionConfig.mockResolvedValue({
+        claim: { key: 'ws-org-1', quotaBytes: 1024 },
+        cwd: 'reports',
+        drive: 'public',
+        mode: 'drive',
+      });
+
+      await expect(
+        sandboxStorageRouter.createCaller(ctx).resolveSessionPlacement({ topicId: 'tpc-1' }),
+      ).resolves.toEqual({ cwd: 'reports', drive: 'public', mode: 'drive' });
+    });
+
+    it('answers null for a topic with no drive at all', async () => {
+      mockResolveSessionConfig.mockResolvedValue({
+        claim: null,
+        drive: 'public',
+        mode: 'ephemeral',
+      });
+
+      await expect(
+        sandboxStorageRouter.createCaller(ctx).resolveSessionPlacement({ topicId: 'tpc-1' }),
+      ).resolves.toBeNull();
+    });
+
+    // A pick on a drive that has gone read-only is not "no drive": read as
+    // one, the Files panel listed a temporary sandbox the topic is refused.
+    it('names a retired drive instead of answering null', async () => {
+      mockResolveSessionConfig.mockResolvedValue({
+        claim: null,
+        drive: 'public',
+        executionBlocked: 'This sandbox drive is no longer writable.',
+        mode: 'ephemeral',
+      });
+
+      await expect(
+        sandboxStorageRouter.createCaller(ctx).resolveSessionPlacement({ topicId: 'tpc-1' }),
+      ).resolves.toEqual({ blocked: 'SANDBOX_DRIVE_RETIRED', drive: 'public', mode: 'ephemeral' });
+      expect(mockResolveSessionConfig).toHaveBeenCalledWith(
+        expect.not.objectContaining({ forExecution: true }),
+      );
     });
   });
 

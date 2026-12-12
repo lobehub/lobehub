@@ -8,10 +8,7 @@ import SettingsPageSkeleton from '@/components/Skeleton/Settings/Page';
 import { useSettingsIndexUrl } from './hooks/useSettingsIndexUrl';
 
 /**
- * `/settings` index: opens the personal space's own settings on its first tab
- * instead of the account set, the same way a workspace's `/:slug/settings`
- * opens Workspace › General. Account settings stay one click away on the
- * sidebar's bottom card.
+ * `/settings` index: opens the first tab of the personal sidebar's one list.
  */
 const SettingsIndexRedirect = memo(() => {
   const destination = useSettingsIndexUrl();

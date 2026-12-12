@@ -67,7 +67,7 @@ const DocumentItem = memo<DocumentItemProps>(({ document, topicId }) => {
 
   return (
     <Flexbox horizontal className={styles.container} gap={8} onClick={handleClick}>
-      <FileTextIcon size={16} />
+      <FileTextIcon size="1em" />
       <Flexbox gap={4} style={{ flex: 1, minWidth: 0 }}>
         <Flexbox horizontal align={'center'} distribution={'space-between'}>
           <Text ellipsis className={styles.title}>

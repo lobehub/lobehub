@@ -22,7 +22,7 @@ A webhook gives an agent a URL. When another system sends a request to it, such 
    - **Auto-approve tool calls**: see [Approvals](#approvals).
 3. Copy the URL and the key from the confirmation and give both to the system that should call the agent.
 
-The key is shown only this once: LobeHub stores it encrypted and cannot show it again. The URL never changes and can be copied from the webhook at any time. Anyone with the key can wake the agent, so keep it private. If you lose it or it leaks, use **Generate new key**: the old key stops working at once, and the URL stays the same.
+The key is shown only this once: LobeHub stores it encrypted and cannot show it again. The URL never changes and can be copied from the webhook at any time. Anyone with the key can wake the agent, so keep it private. If you lose it or it leaks, use **Generate new key**: the old key stops working at once, and the URL stays the same. A caller that has the key in its URL (`?key=`) needs the new key there.
 
 ## Call it
 
@@ -34,8 +34,8 @@ curl -X POST 'https://your-lobehub/api/webhooks/inbound/<id>' \
   -d 'Disk almost full on web-1'
 ```
 
-- **Any body**: JSON, a form or plain text, up to 256 KB. Query parameters are passed to the agent too.
-- **Key**: always send it as `Authorization: Bearer <key>`. The URL holds no key.
+- **Any body**: JSON, a form or plain text, up to 256 KB. Query parameters are passed to the agent too, except `thread` and `key`.
+- **Key**: send it as `Authorization: Bearer <key>`. A sender that can only take a URL (such as Zoho Mail) can add `?key=<key>` to the URL instead. Prefer the header when the sender allows it, since URLs end up in logs. When both are sent, only the header counts.
 - **Threads**: add `?thread=<key>` (or the `X-Thread-Key` header). Calls with the same key continue the same topic, which is useful for one ticket or one pull request.
 - **Retries**: send an `Idempotency-Key` header. A retry with the same key is acknowledged without running the agent again.
 

@@ -4,7 +4,11 @@ import type {
   ExtendParamsType,
   ResolvedReasoningEffortSettings,
 } from 'model-bank/aiModel';
-import { MODEL_REASONING_CONFIG_KEYS, resolveReasoningEffortLevel } from 'model-bank/aiModel';
+import {
+  MODEL_REASONING_CONFIG_KEYS,
+  resolveChatImageResolutions,
+  resolveReasoningEffortLevel,
+} from 'model-bank/aiModel';
 
 import { isAdaptiveThinkingDefaultOnModel } from '../providers/anthropic/modelId';
 
@@ -115,6 +119,10 @@ export interface ApplyModelExtendParamsContext {
    * The model's supported extend params (`settings.extendParams` from its model card).
    */
   extendParams: ExtendParamsType[] | undefined;
+  /**
+   * The resolutions the model's card lists (`parameters.resolution.enum`); 1K / 2K / 4K when absent.
+   */
+  imageResolutions?: readonly string[] | null;
   model: string;
   /**
    * The model's reasoning effort control with its default resolved
@@ -133,7 +141,12 @@ export interface ApplyModelExtendParamsContext {
  * to the model. Callers are responsible for looking up the `extendParams` list.
  */
 export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): ModelExtendParams => {
-  const { extendParams: modelExtendParams = [], chatConfig, reasoningEffort } = ctx;
+  const {
+    extendParams: modelExtendParams = [],
+    chatConfig,
+    imageResolutions,
+    reasoningEffort,
+  } = ctx;
   const extendParams: ModelExtendParams = {};
 
   if (modelExtendParams.length === 0 && !reasoningEffort) {
@@ -279,7 +292,13 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     extendParams.imageAspectRatio = chatConfig.imageAspectRatio2;
   }
 
-  if (modelExtendParams.includes('imageResolution') && chatConfig.imageResolution) {
+  // One `imageResolution` is shared by every model of the agent: a level picked on another
+  // model (8K on Nano Banana 3) is dropped so the provider falls back to its default size.
+  if (
+    modelExtendParams.includes('imageResolution') &&
+    chatConfig.imageResolution &&
+    resolveChatImageResolutions(imageResolutions).includes(chatConfig.imageResolution)
+  ) {
     extendParams.imageResolution = chatConfig.imageResolution;
   }
 

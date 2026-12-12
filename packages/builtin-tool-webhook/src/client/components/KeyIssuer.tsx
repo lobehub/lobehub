@@ -65,7 +65,7 @@ const KeyIssuer = ({ first, webhookId }: KeyIssuerProps) => {
       loading={issuing}
       size={'small'}
       style={{ alignSelf: 'flex-start' }}
-      type={first ? 'primary' : 'default'}
+      variant={first ? 'primary' : 'outline'}
       onClick={issue}
     >
       {t(first ? 'builtins.lobe-webhook.key.generate' : 'builtins.lobe-webhook.key.regenerate')}

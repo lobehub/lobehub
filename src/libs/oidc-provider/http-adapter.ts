@@ -6,8 +6,9 @@ import { cookies } from 'next/headers';
 import { type NextRequest } from 'next/server';
 import urlJoin from 'url-join';
 
-import { appEnv } from '@/envs/app';
 import { OIDC_DISCOVERY_PATH } from '@/libs/oidc-provider/routes';
+
+import { oidcIssuerOrigin } from './issuer';
 
 const log = debug('lobe-oidc:http-adapter');
 
@@ -29,16 +30,16 @@ export const convertHeadersToNodeHeaders = (nextHeaders: Headers): Record<string
  * verification, discovery endpoints, ...) from the forwarded host. Behind a
  * rewrite such as lobehub.com → the Vercel deployment, that host is the
  * deployment's own domain, so the CLI was told to open `*.vercel.app`. Pin the
- * host to APP_URL, the same origin the issuer is built from.
+ * host to the issuer's origin (see `oidcIssuerOrigin`), which the issuer is built from.
  */
-const pinHostToAppUrl = (headers: Record<string, string>): Record<string, string> => {
-  const appUrl = new URL(appEnv.APP_URL!);
+const pinHostToIssuer = (headers: Record<string, string>): Record<string, string> => {
+  const issuer = new URL(oidcIssuerOrigin());
 
   return {
     ...headers,
-    'host': appUrl.host,
-    'x-forwarded-host': appUrl.host,
-    'x-forwarded-proto': appUrl.protocol.replace(':', ''),
+    'host': issuer.host,
+    'x-forwarded-host': issuer.host,
+    'x-forwarded-proto': issuer.protocol.replace(':', ''),
   };
 };
 
@@ -82,7 +83,7 @@ export const createNodeRequest = async (req: NextRequest): Promise<IncomingMessa
    */
   const nodeRequest = Object.assign(bodyStream, {
     // Basic properties
-    headers: pinHostToAppUrl(convertHeadersToNodeHeaders(req.headers)),
+    headers: pinHostToIssuer(convertHeadersToNodeHeaders(req.headers)),
 
     method: req.method,
     // Add extra properties expected by the Node.js server
@@ -229,7 +230,7 @@ export const createContextForInteractionDetails = async (
   uid: string,
 ): Promise<{ req: IncomingMessage; res: ServerResponse }> => {
   log('Creating context for interaction details for uid: %s', uid);
-  const baseUrl = appEnv.APP_URL!;
+  const baseUrl = oidcIssuerOrigin();
   log('Using base URL: %s', baseUrl);
 
   // Extract hostname and protocol from baseUrl for headers

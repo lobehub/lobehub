@@ -25,6 +25,7 @@ export type StepRunStepDeps = Pick<
   | 'parkForClientLlm'
   | 'publishSubAgentProgress'
   | 'queryUiMessages'
+  | 'refreshMessagesFromDB'
   | 'shouldContinueExecution'
   | 'streamManager'
 >;
@@ -97,6 +98,17 @@ export async function runAndReconcileStep(
   logToolCallPc(operationId, stepIndex, 'post.latest_state_loaded', () => ({
     interrupted: wasInterrupted,
   }));
+
+  // An executor skipped its re-read and left the list to the next step entry
+  // (`messagesStale`). A step that stops here has no next entry, so read now:
+  // the abort path, the terminal save and the completion read this list.
+  if (
+    stepResult.newState.messagesStale &&
+    (wasInterrupted || !deps.shouldContinueExecution(stepResult.newState, stepResult.nextContext))
+  ) {
+    stepResult.newState.messages = await deps.refreshMessagesFromDB(stepResult.newState);
+    delete stepResult.newState.messagesStale;
+  }
   if (wasInterrupted) {
     // Stop can be persisted after a client-tool executor's last local
     // signal check but before this reconciliation read. If that executor

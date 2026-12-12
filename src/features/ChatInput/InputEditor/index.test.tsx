@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
     }),
     getMessages: vi.fn(() => []),
     inputCompletionError: undefined as { message: string } | undefined,
+    resolveAlternateSend: undefined as (() => boolean) | undefined,
     inputCompletionErrorDismissed: false,
     pauseInputCompletion: vi.fn((error: { message: string }) => {
       chatInputState.inputCompletionError = error;
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => {
     chainInputCompletion: vi.fn(),
     chatInputState,
     generateJSON: vi.fn(),
+    handleSendButton: vi.fn(),
     inputCompletionConfig: {
       enabled: false,
       model: 'gpt-4o-mini',
@@ -50,6 +52,8 @@ const mocks = vi.hoisted(() => {
       syncEnabled: [] as boolean[],
     },
     recordTracingFeedback: vi.fn(),
+    /** What the editor's `getRootElement()` returns once it is mounted. */
+    rootElement: null as HTMLElement | null,
   };
 });
 
@@ -110,7 +114,7 @@ vi.mock('@lobechat/prompts', () => ({
 vi.mock('@lobechat/utils', () => ({
   isRecord: (value: unknown): value is Record<PropertyKey, unknown> =>
     Boolean(value) && typeof value === 'object' && !Array.isArray(value),
-  isCommandPressed: vi.fn(() => false),
+  isCommandPressed: vi.fn((event: Partial<KeyboardEvent>) => !!event.metaKey),
   merge: vi.fn((...args) => Object.assign({}, ...args)),
 }));
 vi.mock('@lobehub/editor', () => ({
@@ -223,13 +227,14 @@ vi.mock('../hooks/useLargeFileLocalPath', () => ({
 vi.mock('../store', () => {
   const editor = {
     dispatchCommand: vi.fn(),
+    getRootElement: () => mocks.rootElement,
   };
   const state = {
     disableMention: true,
     disableSlash: true,
     editor,
     expand: false,
-    handleSendButton: vi.fn(),
+    handleSendButton: mocks.handleSendButton,
     slashMenuRef: { current: null },
     slashPlacement: 'top',
     updateMarkdownContent: vi.fn(),
@@ -306,6 +311,7 @@ describe('ChatInput InputEditor', () => {
     mocks.inputCompletionConfig.provider = 'openai';
     mocks.chatInputState.inputCompletionError = undefined;
     mocks.chatInputState.inputCompletionErrorDismissed = false;
+    mocks.rootElement = null;
     mocks.chainInputCompletion.mockReturnValue({
       messages: [],
       schema: {
@@ -315,10 +321,63 @@ describe('ChatInput InputEditor', () => {
     });
   });
 
+  describe('Cmd/Ctrl+Enter where Enter sends', () => {
+    const pressCommandEnter = async () => {
+      render(<InputEditor />);
+      const { onPressEnter } = (await getEditorProps()) as {
+        onPressEnter: (params: { event: Partial<KeyboardEvent> }) => boolean | undefined;
+      };
+      let handled: boolean | undefined;
+      act(() => {
+        handled = onPressEnter({ event: { ctrlKey: true, metaKey: true, shiftKey: false } });
+      });
+      return handled;
+    };
+
+    beforeEach(() => {
+      mocks.handleSendButton.mockClear();
+      mocks.chatInputState.resolveAlternateSend = undefined;
+    });
+
+    it('sends the alternate way when the host offers it now', async () => {
+      mocks.chatInputState.resolveAlternateSend = () => true;
+
+      expect(await pressCommandEnter()).toBe(true);
+      expect(mocks.handleSendButton).toHaveBeenCalledWith({ alternate: true });
+    });
+
+    it('breaks the line as before when the host does not offer it now', async () => {
+      mocks.chatInputState.resolveAlternateSend = () => false;
+
+      expect(await pressCommandEnter()).toBeUndefined();
+      expect(mocks.handleSendButton).not.toHaveBeenCalled();
+    });
+
+    it('breaks the line as before when the host has no alternate send', async () => {
+      expect(await pressCommandEnter()).toBeUndefined();
+      expect(mocks.handleSendButton).not.toHaveBeenCalled();
+    });
+  });
+
   it('renders as read-only when create-content permission is denied', () => {
     render(<InputEditor />);
 
     expect(screen.getByTestId('mock-editor')).toHaveAttribute('data-editable', 'false');
+  });
+
+  it('focuses the editor on mount without scrolling the page to it', async () => {
+    // A scrolled Home page jumped back to the top when this editor replaced the
+    // loading placeholder: the editor's `autoFocus` scrolls the input into view.
+    const root = document.createElement('div');
+    const focus = vi.spyOn(root, 'focus');
+    mocks.rootElement = root;
+
+    const { rerender } = render(<InputEditor />);
+    rerender(<InputEditor />);
+
+    expect((await getEditorProps()).autoFocus).toBeUndefined();
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it('initializes the editor with content captured by a fallback input', () => {

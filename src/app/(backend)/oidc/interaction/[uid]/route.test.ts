@@ -9,6 +9,7 @@ import { GET } from './route';
 const mocks = vi.hoisted(() => ({
   authEnv: { ENABLE_OIDC: true },
   getConsentClientMetadata: vi.fn(),
+  getOIDCClientAccess: vi.fn(),
   getInteractionDetails: vi.fn(),
   getUserAuth: vi.fn(),
   resolveReviewAccess: vi.fn(),
@@ -16,6 +17,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@lobechat/utils/server', () => ({
   getUserAuth: mocks.getUserAuth,
+}));
+
+vi.mock('@/business/server/oidcClientAccess', () => ({
+  getOIDCClientAccess: mocks.getOIDCClientAccess,
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -52,6 +57,8 @@ describe('GET /oidc/interaction/[uid]', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.authEnv.ENABLE_OIDC = true;
+    mocks.getUserAuth.mockResolvedValue({ userId: 'user-1' });
+    mocks.getOIDCClientAccess.mockResolvedValue({ allowed: true });
   });
 
   it('returns 404 when OIDC is not enabled', async () => {
@@ -82,6 +89,7 @@ describe('GET /oidc/interaction/[uid]', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      clientAccess: { allowed: true },
       clientId: 'lobehub-desktop',
       clientMetadata: {
         clientName: 'LobeHub Desktop',
@@ -95,6 +103,26 @@ describe('GET /oidc/interaction/[uid]', () => {
     });
     expect(mocks.getInteractionDetails).toHaveBeenCalledWith('uid-1');
     expect(mocks.getConsentClientMetadata).toHaveBeenCalledWith('lobehub-desktop');
+  });
+
+  it('tells the consent page when the user may not authorize a gated client', async () => {
+    mocks.getInteractionDetails.mockResolvedValue({
+      params: { client_id: 'gated-client', scope: 'openid' },
+      prompt: { name: 'consent' },
+    });
+    mocks.getConsentClientMetadata.mockResolvedValue({ isFirstParty: true });
+    mocks.getOIDCClientAccess.mockResolvedValue({ allowed: false, reason: 'codeRequired' });
+
+    const response = await GET(createRequest('uid-3'), createProps('uid-3'));
+
+    expect((await response.json()).clientAccess).toEqual({
+      allowed: false,
+      reason: 'codeRequired',
+    });
+    expect(mocks.getOIDCClientAccess).toHaveBeenCalledWith({
+      clientId: 'gated-client',
+      userId: 'user-1',
+    });
   });
 
   it('passes through third-party client metadata with developer info', async () => {

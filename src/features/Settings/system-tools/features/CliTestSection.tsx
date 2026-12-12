@@ -55,7 +55,7 @@ const CliTestSection = memo(() => {
           disabled={!customCmd}
           loading={running}
           size="small"
-          type="primary"
+          variant="primary"
           onClick={() => runCommand(customCmd)}
         >
           Run

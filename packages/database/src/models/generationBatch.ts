@@ -1,12 +1,6 @@
-import type {
-  Generation,
-  GenerationBatch,
-  GenerationConfig,
-  ImageGenerationAsset,
-  VideoGenerationAsset,
-} from '@lobechat/types';
+import type { Generation, GenerationBatch, GenerationConfig } from '@lobechat/types';
 import debug from 'debug';
-import { and, desc, eq, exists } from 'drizzle-orm';
+import { and, desc, eq, exists, sql } from 'drizzle-orm';
 
 import { FileService } from '@/server/services/file';
 
@@ -17,10 +11,15 @@ import type {
 } from '../schemas/generation';
 import { generationBatches, generationTopics } from '../schemas/generation';
 import type { LobeChatDatabase } from '../type';
+import type { DeletedGeneration, GenerationTopicType } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { GenerationModel } from './generation';
 
 const log = debug('lobe-image:generation-batch-model');
+
+/** `created_at` cut to milliseconds, the precision a JS Date cursor can carry. */
+const createdAtMs = (column: typeof generationBatches.createdAt) =>
+  sql<Date>`date_trunc('milliseconds', ${column})`;
 
 type GenerationBatchColumns = Pick<
   typeof generationBatches,
@@ -176,7 +175,16 @@ export class GenerationBatchModel {
       return [];
     }
 
-    // Transform the database result to match our frontend types
+    const result = await this.transformBatches(batchesWithGenerations);
+
+    log('Feed construction complete for topic: %s, returning %d batches', topicId, result.length);
+    return result;
+  }
+
+  /** Turn batch rows (with generations and user) into the frontend feed shape. */
+  private async transformBatches(
+    batchesWithGenerations: GenerationBatchWithGenerations[],
+  ): Promise<GenerationBatch[]> {
     const result: GenerationBatch[] = await Promise.all(
       batchesWithGenerations.map(async (batch) => {
         const [generations, config] = await Promise.all([
@@ -236,33 +244,106 @@ export class GenerationBatchModel {
       }),
     );
 
-    log('Feed construction complete for topic: %s, returning %d batches', topicId, result.length);
     return result;
   }
 
   /**
-   * Delete a generation batch and return associated file URLs for cleanup
+   * One page of the most recent batches in this space, newest first, across all topics.
+   * `cursor` is the last item of the previous page; `nextCursor` is null on the last page.
+   */
+  async queryRecentWithGenerations({
+    cursor,
+    limit,
+    type,
+  }: {
+    cursor?: { createdAt: Date; id: string };
+    limit: number;
+    type?: GenerationTopicType;
+  }): Promise<{
+    items: (GenerationBatch & { generationTopicId: string })[];
+    nextCursor: { createdAt: Date; id: string } | null;
+  }> {
+    log('Fetching recent generation batches (type: %s) for user: %s', type, this.userId);
+
+    const cursorAt = cursor ? sql`${cursor.createdAt.toISOString()}::timestamptz` : undefined;
+
+    const rows = (await this.db.query.generationBatches.findMany({
+      limit: limit + 1,
+      // The cursor travels as a JS Date (milliseconds) while the column has microseconds, so
+      // order and compare on the millisecond-truncated value or rows near a page edge are lost.
+      orderBy: (table, { desc }) => [desc(createdAtMs(table.createdAt)), desc(table.id)],
+      where: (table, { and, eq, lt, or, exists }) =>
+        and(
+          this.ownership(table),
+          type
+            ? exists(
+                this.db
+                  .select({ id: generationTopics.id })
+                  .from(generationTopics)
+                  .where(
+                    and(
+                      eq(generationTopics.id, table.generationTopicId),
+                      eq(generationTopics.type, type),
+                    ),
+                  ),
+              )
+            : undefined,
+          cursorAt && cursor
+            ? or(
+                lt(createdAtMs(table.createdAt), cursorAt),
+                and(eq(createdAtMs(table.createdAt), cursorAt), lt(table.id, cursor.id)),
+              )
+            : undefined,
+        ),
+      with: {
+        generations: {
+          orderBy: (table, { asc }) => [asc(table.createdAt), asc(table.id)],
+          with: { asyncTask: true },
+        },
+        user: { columns: { avatar: true, fullName: true, id: true, username: true } },
+      },
+    })) as unknown as GenerationBatchWithGenerations[];
+
+    const page = rows.slice(0, limit);
+    const feed = await this.transformBatches(page);
+    const items = feed.map((batch, i) => ({
+      ...batch,
+      generationTopicId: page[i].generationTopicId,
+    }));
+    const last = page.at(-1);
+    return {
+      items,
+      nextCursor:
+        rows.length > limit && last ? { createdAt: last.createdAt, id: last.id } : null,
+    };
+  }
+
+  /**
+   * Delete a generation batch; its generations go with it through the FK cascade.
    *
-   * This method follows the "database first, files second" deletion principle:
-   * 1. First queries the batch with its generations to collect asset file URLs
-   * 2. Then deletes the database record (cascade delete handles related generations)
-   * 3. Returns the deleted batch data and file URLs for cleanup
+   * The generations' `files` rows are another aggregate, so releasing them is left to
+   * `GenerationDeletionRepo`, which runs this delete and that release in one transaction.
    *
    * @param id - The batch ID to delete
-   * @returns Object containing deleted batch data and file URLs to clean, or undefined if batch not found or access denied
+   * @returns The deleted batch and the asset / file of each generation it took with it, or
+   * undefined if the batch is not found or not accessible
    */
-  async delete(
-    id: string,
-  ): Promise<{ deletedBatch: GenerationBatchItem; filesToDelete: string[] } | undefined> {
+  async delete(id: string): Promise<
+    | {
+        deletedBatch: GenerationBatchItem;
+        generations: DeletedGeneration[];
+      }
+    | undefined
+  > {
     log('Deleting generation batch: %s for user: %s', id, this.userId);
 
-    // 1. First, get generations with their assets to collect file URLs for cleanup
     const batchWithGenerations = await this.db.query.generationBatches.findFirst({
       where: (table, { and, eq }) => and(eq(table.id, id), this.ownership(table)),
       with: {
         generations: {
           columns: {
             asset: true,
+            fileId: true,
           },
         },
       },
@@ -273,32 +354,15 @@ export class GenerationBatchModel {
       return undefined;
     }
 
-    // 2. Collect asset file URLs that need to be deleted (video, cover, thumbnail)
-    const filesToDelete: string[] = [];
-    for (const gen of batchWithGenerations.generations) {
-      const asset = gen.asset as ImageGenerationAsset | VideoGenerationAsset | null;
-      if (asset?.url) filesToDelete.push(asset.url);
-      if (asset?.thumbnailUrl) filesToDelete.push(asset.thumbnailUrl);
-      if (asset && 'coverUrl' in asset && asset.coverUrl) {
-        filesToDelete.push(asset.coverUrl);
-      }
-    }
-
-    // 3. Delete the batch record (this will cascade delete all associated generations)
     const [deletedBatch] = await this.db
       .delete(generationBatches)
       .where(and(eq(generationBatches.id, id), this.ownership()))
       .returning();
 
-    log(
-      'Generation batch %s deleted successfully with %d files to clean',
-      id,
-      filesToDelete.length,
-    );
+    if (!deletedBatch) return undefined;
 
-    return {
-      deletedBatch,
-      filesToDelete,
-    };
+    log('Generation batch %s deleted successfully', id);
+
+    return { deletedBatch, generations: batchWithGenerations.generations };
   }
 }

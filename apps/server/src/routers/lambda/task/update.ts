@@ -445,12 +445,14 @@ export const updateRouter = router({
           checkpointTriggered,
           allSubtasksDone,
           parentTaskId,
+          cancellationDeferred,
           completionDeferred,
         } = result;
         return {
           data: task,
           message: `Task ${input.status}`,
           success: true,
+          ...(cancellationDeferred && { cancellationDeferred: true }),
           ...(completionDeferred && { completionDeferred: true }),
           ...(unlocked.length > 0 && { unlocked }),
           unlockedTasks: result.unlockedTasks,

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import type { buildMcpToolMetadata } from '@lobechat/const/mcpApp';
 import {
@@ -13,14 +13,14 @@ import {
   DeviceMcpRuntime,
   type McpCallOptions,
   type MCPClientParams,
+  mcpInvocationFingerprint,
+  McpInvocationRegistry,
   type McpSessionOptions,
   type McpTool,
   type McpToolOutput,
-  serializeMcpClientParams,
   withStdioOutput,
 } from '@lobechat/device-mcp';
 import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
-import { safeParseJSON } from '@lobechat/utils';
 import {
   deserializeMcpIpcPayload,
   type McpIpcPayload,
@@ -41,7 +41,6 @@ import {
   runNativeMcpElicitation,
 } from './McpCtr/elicitation';
 import { checkDeployOption } from './mcpInstallCheck';
-import { McpInvocationRegistry } from './mcpInvocation';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 const logger = createLogger('controllers:McpCtr');
@@ -144,6 +143,12 @@ export interface HttpCallToolInput extends McpCallOptions {
 }
 
 export type CallToolInput = StdioCallToolInput | HttpCallToolInput;
+
+/** How a call the device gateway delivered is bounded by that delivery. */
+export interface GatewayMcpCallContext {
+  /** Aborts once the connection that must carry the result back is lost: pending questions end with `cancel`. */
+  cancelOn?: AbortSignal;
+}
 
 /** List a stdio or local-network HTTP server's tools, as the server declares them. */
 export type ListToolsInput = McpSessionOptions &
@@ -501,7 +506,10 @@ export default class McpCtr extends ControllerModule {
    * result envelope; callers serialize as needed. Throws on failure so each
    * caller can shape its own error response.
    */
-  async runStdioMcpTool(input: StdioCallToolInput): Promise<McpToolOutput> {
+  async runStdioMcpTool(
+    input: StdioCallToolInput,
+    gateway: GatewayMcpCallContext = {},
+  ): Promise<McpToolOutput> {
     return this.runMcpTool(
       {
         args: input.params.args || [],
@@ -514,6 +522,7 @@ export default class McpCtr extends ControllerModule {
       input.args,
       input.elicitation,
       { fromApp: input.fromApp, fromEntrypoint: input.fromEntrypoint, mcpApps: input.mcpApps },
+      gateway,
     );
   }
 
@@ -533,6 +542,7 @@ export default class McpCtr extends ControllerModule {
     rawArgs: unknown,
     elicitation?: McpElicitationCall,
     options: McpCallOptions = {},
+    gateway: GatewayMcpCallContext = {},
   ): Promise<McpToolOutput> {
     return this.runMcpTool(
       { auth: input.auth, headers: input.headers, name: input.name, type: 'http', url: input.url },
@@ -540,6 +550,7 @@ export default class McpCtr extends ControllerModule {
       rawArgs,
       elicitation,
       options,
+      gateway,
     );
   }
 
@@ -549,21 +560,14 @@ export default class McpCtr extends ControllerModule {
     rawArgs: unknown,
     elicitation: McpElicitationCall | undefined,
     options: McpCallOptions,
+    { cancelOn }: GatewayMcpCallContext = {},
   ): Promise<McpToolOutput> {
     if (!elicitation) return this.runtime.runTool(params, toolName, rawArgs, options);
     const config = this.app.getController(RemoteServerConfigCtr);
     return runNativeMcpElicitation({
       config,
       elicitation,
-      fingerprint: createHash('sha256')
-        .update(
-          JSON.stringify([
-            serializeMcpClientParams(params),
-            toolName,
-            typeof rawArgs === 'string' ? safeParseJSON(rawArgs) : rawArgs,
-          ]),
-        )
-        .digest('hex'),
+      fingerprint: mcpInvocationFingerprint(params, toolName, rawArgs),
       producerId: this.mcpProducerId,
       invocations: this.mcpInvocations,
       completions: this.mcpCompletions,
@@ -574,7 +578,7 @@ export default class McpCtr extends ControllerModule {
           timeoutMs,
           interaction: {
             continuation: elicitation.continuation,
-            host: createNativeMcpElicitationHost(config, elicitation, owner)!,
+            host: createNativeMcpElicitationHost(config, elicitation, owner, cancelOn)!,
             signal: AbortSignal.timeout(timeoutMs),
           },
         });

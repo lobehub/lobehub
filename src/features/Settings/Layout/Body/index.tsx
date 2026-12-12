@@ -1,9 +1,11 @@
 'use client';
 
-import { Accordion, Flexbox } from '@lobehub/ui';
+import { Accordion, cssVar, Flexbox, Icon } from '@lobehub/ui';
+import { ArrowUpRight } from 'lucide-react';
 import { Fragment, memo, useMemo } from 'react';
 import { Link } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import { SearchSection } from '@/features/SettingsSearch';
@@ -23,18 +25,20 @@ const PERSONAL_SPACE = { kind: 'personal' } as const;
 
 const Body = memo(() => {
   const sectionTriggerStyle = useSectionTriggerStyle();
-  const { activeTab, categoryGroups, scopeGroups, tabUrl } = usePersonalSettingsScope();
+  const { activeTab, categoryGroups, scopeGroups, split, tabUrl } = usePersonalSettingsScope();
   const accountTitle = useSettingsScopeTitle('account', PERSONAL_SPACE);
   const spaceTitle = useSettingsScopeTitle('space', PERSONAL_SPACE);
-  // Search covers both sets; each result names the set it lives in, and
-  // opening it switches the sidebar to that set.
+  // Search covers both sets; when the sidebar is split, each result names the
+  // set it lives in, and opening it switches the sidebar to that set.
   const searchGroups = useMemo(
     () =>
-      categoryGroups.map((group) => ({
-        ...group,
-        title: `${group.scope === 'account' ? accountTitle : spaceTitle} › ${group.title}`,
-      })),
-    [categoryGroups, accountTitle, spaceTitle],
+      split
+        ? categoryGroups.map((group) => ({
+            ...group,
+            title: `${group.scope === 'account' ? accountTitle : spaceTitle} › ${group.title}`,
+          }))
+        : categoryGroups,
+    [categoryGroups, accountTitle, spaceTitle, split],
   );
   const searchScope = usePersonalSettingsSearchScope(searchGroups);
   const navigate = useWorkspaceAwareNavigate();
@@ -76,9 +80,22 @@ const Body = memo(() => {
                         }}
                       >
                         <NavItem
-                          active={activeTab === item.key && !activeSubSection}
+                          active={!item.href && activeTab === item.key && !activeSubSection}
                           icon={item.icon}
                           title={item.label}
+                          slots={
+                            item.external
+                              ? {
+                                  titleSuffix: (
+                                    <Icon
+                                      color={cssVar.colorTextQuaternary}
+                                      icon={ArrowUpRight}
+                                      size={ICON_SIZE.sm}
+                                    />
+                                  ),
+                                }
+                              : undefined
+                          }
                         />
                       </Link>
                       {item.key === SettingsTabs.Memory && activeTab === item.key && (

@@ -112,7 +112,7 @@ const CatalogPageHeader = memo<CatalogPageHeaderProps>(
               disabled={add.disabled}
               icon={Plus}
               shape={'round'}
-              type={'primary'}
+              variant={'primary'}
               onClick={() => setShowAddConnector(true)}
             >
               {viewMode === 'mcp'
@@ -126,7 +126,7 @@ const CatalogPageHeader = memo<CatalogPageHeaderProps>(
           disabled={add.disabled}
           icon={Import}
           shape={'round'}
-          type={'primary'}
+          variant={'primary'}
           onClick={openSkillImportModal}
         >
           {t('agentSkillModal.title')}

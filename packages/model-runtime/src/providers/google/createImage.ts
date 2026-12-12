@@ -4,6 +4,7 @@ import type {
   GenerateContentResponse,
   GoogleGenAI,
   Part,
+  ThinkingLevel,
 } from '@google/genai';
 
 import { convertGoogleAIUsage } from '../../core/usageConverters/google-ai';
@@ -18,6 +19,7 @@ import { getModelPricing } from '../../utils/getModelPricing';
 import { parseGoogleErrorMessage } from '../../utils/googleErrorParser';
 import { referenceImageUrlToBase64 } from '../../utils/referenceImageCache';
 import { parseDataUri } from '../../utils/uriParser';
+import { normalizeGoogleModelId } from './modelId';
 
 // Maximum number of images allowed for processing
 const MAX_IMAGE_COUNT = 10;
@@ -348,10 +350,18 @@ async function generateImageByChatModel(
     imageConfig.imageSize = params.resolution;
   }
 
+  const modelId = normalizeGoogleModelId(actualModel);
+  // Pro uses a fixed thinking level, including when replaying saved generation parameters.
+  const isNanoBananaPro =
+    modelId === 'gemini-3-pro-image' || modelId === 'gemini-3-pro-image-preview';
+  const thinkingLevel =
+    !isNanoBananaPro && typeof params.thinkingLevel === 'string' ? params.thinkingLevel : undefined;
+
   const config: GenerateContentConfig = {
     responseModalities: ['TEXT', 'IMAGE'],
     systemInstruction: GOOGLE_IMAGE_GENERATION_SYSTEM_PROMPT,
     ...(Object.keys(imageConfig).length > 0 ? { imageConfig } : {}),
+    ...(thinkingLevel ? { thinkingConfig: { thinkingLevel: thinkingLevel as ThinkingLevel } } : {}),
   };
 
   const response = await client.models.generateContent({

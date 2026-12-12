@@ -416,4 +416,35 @@ describe('aiModelSelectors', () => {
       expect(result).toBeUndefined();
     });
   });
+
+  describe('modelChatImageResolutions', () => {
+    const resolutionState = (
+      enabledAiModels: AIProviderStoreState['enabledAiModels'],
+    ): AIProviderStoreState => ({ ...mockState, enabledAiModels });
+
+    it("offers the chat card's parameters.resolution levels", () => {
+      const state = resolutionState([
+        {
+          id: 'gemini-nano-banana-3',
+          parameters: { resolution: { default: '1K', enum: ['1K', '2K', '4K', '8K'] } },
+          providerId: 'google',
+          type: 'chat',
+        },
+      ] as AIProviderStoreState['enabledAiModels']);
+
+      expect(
+        aiModelSelectors.modelChatImageResolutions('gemini-nano-banana-3', 'google')(state),
+      ).toEqual(['1K', '2K', '4K', '8K']);
+    });
+
+    it('falls back to 1K / 2K / 4K for a card without a list', () => {
+      const state = resolutionState([
+        { id: 'gemini-nano-banana-2.1', providerId: 'google', type: 'chat' },
+      ] as AIProviderStoreState['enabledAiModels']);
+
+      expect(
+        aiModelSelectors.modelChatImageResolutions('gemini-nano-banana-2.1', 'google')(state),
+      ).toEqual(['1K', '2K', '4K']);
+    });
+  });
 });

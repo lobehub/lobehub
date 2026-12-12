@@ -3,8 +3,9 @@ import { RequestTrigger } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import {
-  applySoleOwnDeviceDefault,
   applyTopicDeviceBinding,
+  applyWebDefaultTarget,
+  isSandboxDefaultAvailable,
   resolveExecutionPlan,
   resolveExecutionTarget,
   resolveSoleOwnDeviceId,
@@ -105,13 +106,100 @@ describe('unset execution target takes the platform default', () => {
         resolveExecutionPlan({ ...params, agencyConfig: cfg({ executionTarget: 'none' }) }),
       ).toEqual({ kind: 'none', target: 'none' });
       // hetero agents keep their own runtime
-      expect(applySoleOwnDeviceDefault(cfg(), 'device-b', true)).toEqual(cfg());
+      expect(
+        applyWebDefaultTarget(cfg(), {
+          isHetero: true,
+          sandboxAvailable: true,
+          soleOwnDeviceId: 'device-b',
+        }),
+      ).toEqual(cfg());
+    });
+
+    it('runs a web request in the cloud sandbox when the user can run one', () => {
+      const web = { ...gateway, agencyConfig: cfg(), defaultSandboxAvailable: true };
+      expect(resolveExecutionPlan(web)).toEqual({ kind: 'sandbox', target: 'sandbox' });
+      expect(resolveExecutionPlan({ ...web, agencyConfig: undefined })).toEqual({
+        kind: 'sandbox',
+        target: 'sandbox',
+      });
+      // the only own device still comes first
+      expect(resolveExecutionPlan({ ...web, soleOwnDeviceId: 'device-a' })).toEqual({
+        deviceId: 'device-a',
+        kind: 'device',
+        target: 'device',
+      });
+      // an explicit `none` stays no device
+      expect(
+        resolveExecutionPlan({ ...web, agencyConfig: cfg({ executionTarget: 'none' }) }),
+      ).toEqual({ kind: 'none', target: 'none' });
+      // a desktop request keeps this machine, a bot keeps auto
+      expect(resolveExecutionPlan({ ...web, localDeviceId: 'device-a' })).toEqual({
+        deviceId: 'device-a',
+        kind: 'device',
+        target: 'local',
+      });
+      expect(resolveExecutionPlan({ ...web, trigger: RequestTrigger.Bot })).toEqual({
+        deviceId: 'device-a',
+        kind: 'device',
+        target: 'auto',
+      });
+      // chat mode never gets an execution environment
+      expect(
+        resolveExecutionPlan({ ...web, chatConfig: { enableAgentMode: false } as any }),
+      ).toEqual({ kind: 'none', target: 'none' });
+    });
+
+    it('keeps no device when the sandbox is unavailable', () => {
+      expect(
+        resolveExecutionPlan({ ...gateway, agencyConfig: cfg(), defaultSandboxAvailable: false }),
+      ).toEqual({ kind: 'none', target: 'none' });
     });
 
     it('leaves a leftover binding routing to its device', () => {
       expect(
         resolveExecutionPlan({ ...gateway, agencyConfig: cfg({ boundDeviceId: 'device-a' }) }),
       ).toEqual({ deviceId: 'device-a', kind: 'device', target: 'local' });
+    });
+  });
+
+  it('defaults to the sandbox only where the deployment offers it to every user', () => {
+    expect(isSandboxDefaultAvailable('onlyboxes', false)).toBe(true);
+    expect(isSandboxDefaultAvailable('market', true)).toBe(true);
+    expect(isSandboxDefaultAvailable('market', false)).toBe(false);
+    expect(isSandboxDefaultAvailable('unconfigured', true)).toBe(false);
+    expect(isSandboxDefaultAvailable(undefined, true)).toBe(false);
+  });
+
+  describe('applyWebDefaultTarget', () => {
+    it('picks the only own device, then the sandbox, then leaves the config unset', () => {
+      expect(
+        applyWebDefaultTarget(cfg(), {
+          isHetero: false,
+          sandboxAvailable: true,
+          soleOwnDeviceId: 'a',
+        }),
+      ).toEqual({ boundDeviceId: 'a', executionTarget: 'device' });
+      expect(applyWebDefaultTarget(cfg(), { isHetero: false, sandboxAvailable: true })).toEqual({
+        executionTarget: 'sandbox',
+      });
+      expect(applyWebDefaultTarget(cfg(), { isHetero: false, sandboxAvailable: false })).toEqual(
+        cfg(),
+      );
+    });
+
+    it('never overrides a stored target or a leftover binding', () => {
+      const none = cfg({ executionTarget: 'none' });
+      expect(applyWebDefaultTarget(none, { isHetero: false, sandboxAvailable: true })).toBe(none);
+      const bound = cfg({ boundDeviceId: 'a' });
+      expect(applyWebDefaultTarget(bound, { isHetero: false, sandboxAvailable: true })).toBe(bound);
+    });
+
+    it('resolves to the sandbox on web, including an unmerged workspace row', () => {
+      const applied = applyWebDefaultTarget(cfg(), { isHetero: false, sandboxAvailable: true });
+      expect(resolveExecutionTarget(applied, { clientExecutionAvailable: false })).toBe('sandbox');
+      expect(
+        resolveExecutionTarget(applied, { clientExecutionAvailable: true, workspaceScoped: true }),
+      ).toBe('sandbox');
     });
   });
 

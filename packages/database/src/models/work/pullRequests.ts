@@ -181,6 +181,11 @@ export const listTopicsByPullRequest = (ctx: WorkContext, identifier: string) =>
       sessionId: topics.sessionId,
       title: topics.title,
       topicId: topics.id,
+      // Read with the row so the caller can decide topic view access without
+      // reading each topic again.
+      userId: topics.userId,
+      visibility: topics.visibility,
+      workspaceId: topics.workspaceId,
     })
     .from(topics)
     .where(

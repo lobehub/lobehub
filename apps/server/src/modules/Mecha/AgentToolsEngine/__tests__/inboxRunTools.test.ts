@@ -5,7 +5,7 @@ import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { resolveInvocationToolIds } from '@lobechat/mecha';
 import { describe, expect, it } from 'vitest';
 
-import { INBOX_RUN_PLUGIN_IDS } from '@/server/services/agentIdentity/ownerChannel';
+import { INBOX_RUN_PLUGIN_IDS } from '@/server/services/agentIdentity/inboxRun';
 
 import { createServerAgentToolsEngine } from '../index';
 import type { ServerAgentToolsContext } from '../types';

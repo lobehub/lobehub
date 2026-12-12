@@ -87,7 +87,7 @@ const ImageEditTools = () => {
           icon={PencilLineIcon}
           label={t('imageViewer.tool.annotate')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => enter('annotate')}
         />
         <BarButton
@@ -95,7 +95,7 @@ const ImageEditTools = () => {
           icon={MessageSquarePlusIcon}
           label={t('imageViewer.tool.comment')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           extra={
             comments.length > 0 && (
               <Badge
@@ -113,7 +113,7 @@ const ImageEditTools = () => {
           icon={WandSparklesIcon}
           label={t('imageViewer.tool.removeBackground')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => enter('removeBackground')}
         />
         <BarButton
@@ -121,7 +121,7 @@ const ImageEditTools = () => {
           icon={EraserIcon}
           label={t('imageViewer.tool.erase')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => enter('erase')}
         />
         <BarButton
@@ -129,7 +129,7 @@ const ImageEditTools = () => {
           icon={CropIcon}
           label={t('imageViewer.tool.resize')}
           title={reason}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => enter('resize')}
         />
         {hasMarkup && (

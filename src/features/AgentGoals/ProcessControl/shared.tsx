@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import type { GoalGraphNodeKind } from '../Experiments/model';
 
 /**
@@ -108,8 +110,10 @@ export const MonoText = memo<{ children: React.ReactNode; title?: string }>(
 
 MonoText.displayName = 'GoalMonoText';
 
-export const KindIcon = memo<{ kind: GoalGraphNodeKind; size?: number }>(({ kind, size = 14 }) => (
-  <Icon color={KIND_COLOR[kind].line} icon={KIND_ICON[kind]} size={size} />
-));
+export const KindIcon = memo<{ kind: GoalGraphNodeKind; size?: number }>(
+  ({ kind, size = ICON_SIZE.sm }) => (
+    <Icon color={KIND_COLOR[kind].line} icon={KIND_ICON[kind]} size={size} />
+  ),
+);
 
 KindIcon.displayName = 'GoalKindIcon';

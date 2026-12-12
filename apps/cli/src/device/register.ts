@@ -2,6 +2,7 @@ import os from 'node:os';
 
 import type { DeviceIdentity } from '@lobechat/device-identity';
 import { deriveDeviceId, deriveScopedFallbackId } from '@lobechat/device-identity';
+import { delay } from 'es-toolkit';
 
 import { createLambdaClient } from '../api/client';
 import { cliVersion } from '../pkg';
@@ -15,9 +16,9 @@ async function withWorkspaceTokenRetry<T>(operation: () => Promise<T>): Promise<
     try {
       return await operation();
     } catch (error) {
-      const delay = WORKSPACE_TOKEN_RETRY_DELAYS_MS[attempt];
-      if (delay === undefined || !isTransientNetworkError(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      const retryDelayMs = WORKSPACE_TOKEN_RETRY_DELAYS_MS[attempt];
+      if (retryDelayMs === undefined || !isTransientNetworkError(error)) throw error;
+      await delay(retryDelayMs);
     }
   }
 }

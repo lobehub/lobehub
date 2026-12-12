@@ -189,7 +189,7 @@ const LobeBenchBenchmark = memo(() => {
                   key={dataset.id}
                   to={`${LOBE_BENCH_PATH}/datasets/${dataset.id}`}
                 >
-                  <Database size={18} style={{ color: cssVar.colorTextSecondary, flex: 'none' }} />
+                  <Database size="1em" style={{ color: cssVar.colorTextSecondary, flex: 'none' }} />
                   <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                     <Text ellipsis weight={500}>
                       {dataset.name}
@@ -221,7 +221,7 @@ const LobeBenchBenchmark = memo(() => {
           <Button
             icon={Plus}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() =>
               navigate(
                 madeOf[0]

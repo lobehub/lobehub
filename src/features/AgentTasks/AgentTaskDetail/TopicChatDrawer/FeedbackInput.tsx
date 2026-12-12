@@ -135,7 +135,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
       return (
         <Flexbox gap={8}>
           <OpStatusTray seamless />
-          <Button block icon={MessageCirclePlus} type={'fill'} onClick={expand}>
+          <Button block icon={MessageCirclePlus} variant={'secondary'} onClick={expand}>
             {t('taskDetail.sendFollowUp')}
           </Button>
         </Flexbox>
@@ -163,7 +163,12 @@ const FeedbackInput = memo<FeedbackInputProps>(
               left={
                 <Flexbox horizontal align={'center'} gap={2}>
                   {!disableCollapse && !hasQueuedMessages && (
-                    <Button icon={ChevronDownIcon} size={'small'} type={'text'} onClick={collapse}>
+                    <Button
+                      icon={ChevronDownIcon}
+                      size={'small'}
+                      variant={'ghost'}
+                      onClick={collapse}
+                    >
                       {t('taskDetail.collapseReply')}
                     </Button>
                   )}

@@ -7,6 +7,7 @@ import { gitRouter } from './git';
 import { operateRouter } from './operate';
 import { projectFilesRouter } from './projectFiles';
 import { registryRouter } from './registry';
+import { shellCommandRouter } from './shellCommand';
 import { workspaceRouter } from './workspace';
 
 export const deviceRouter = mergeRouters(
@@ -15,6 +16,7 @@ export const deviceRouter = mergeRouters(
   gitRouter,
   projectFilesRouter,
   operateRouter,
+  shellCommandRouter,
   workspaceRouter,
   router({
     ...workspaceDeviceWorkingDirProcedures,

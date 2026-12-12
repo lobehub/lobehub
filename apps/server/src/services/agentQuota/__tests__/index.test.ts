@@ -103,6 +103,30 @@ describe('AgentQuotaService.ingestSnapshot', () => {
     expect(latest!.sampleCount).toBeGreaterThanOrEqual(3);
   });
 
+  it('does not append a sample it already stored', async () => {
+    const sample: QuotaLimitReading[] = [
+      {
+        capturedAt: samples[0].start + HOUR,
+        limitType: 'session',
+        resetsAt: null,
+        scopeKey: '',
+        utilization: 10,
+      },
+      {
+        capturedAt: samples[0].start + HOUR,
+        limitType: 'session',
+        resetsAt: null,
+        scopeKey: 'codex_other',
+        utilization: 90,
+      },
+    ];
+    const account = await service.ingestSnapshot({ identity, provider: 'codex', readings: sample });
+    await service.ingestSnapshot({ identity, provider: 'codex', readings: sample });
+
+    const series = await service.listSnapshotSeries(account.id, new Date(0));
+    expect(series).toHaveLength(2);
+  });
+
   it('writes no calibration when nothing recorded our spend', async () => {
     // Guards the inverse: with an empty ledger every window reads as "meter moved
     // but we spent nothing" → contaminated → excluded, so we emit no capacity

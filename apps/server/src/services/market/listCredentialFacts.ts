@@ -1,0 +1,18 @@
+import type { MarketSDK } from '@lobehub/market-sdk';
+
+/** The agent needs names and ownership, never a decrypted settings-page preview. */
+export const listCredentialFacts = async (market: MarketSDK, workspaceId?: string | null) => {
+  const creds = workspaceId ? market.organizations.creds({ workspaceId }) : market.creds;
+  const result = await creds.list({ headers: { 'x-lobe-credential-view': 'metadata' } });
+  return (result?.data ?? []).map(
+    ({ description, key, name, ownerDisplayName, ownerType, type, visibility }) => ({
+      description,
+      key,
+      name,
+      ownerDisplayName,
+      ownerType,
+      type,
+      visibility,
+    }),
+  );
+};

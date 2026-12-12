@@ -24,6 +24,7 @@ import { uploadFileListReducer } from '@/store/file/reducers/uploadFileList';
 import { type StoreSetter } from '@/store/types';
 import { type FileListItem } from '@/types/files';
 import { type UploadFileItem } from '@/types/files/upload';
+import { getImageDimensions } from '@/utils/client/imageDimensions';
 import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
 import { sleep } from '@/utils/sleep';
 import { setNamespace } from '@/utils/storeDebug';
@@ -62,6 +63,11 @@ const getErrorMessage = (error: unknown): string => {
 };
 
 export interface ChatUploadOptions {
+  /**
+   * Upload in place of this chip: the new chip takes its position once prepared, so a
+   * retried image keeps its place and the `[Image #N]` numbers stay with their images.
+   */
+  replaceId?: string;
   /**
    * Upload as an agent-share VISITOR: files go through the share-scoped
    * endpoints onto the CREATOR's account and storage quota (see
@@ -189,6 +195,12 @@ const UNSETTLED_UPLOAD_STATUSES = new Set<UploadFileItem['status']>([
   'uploading',
 ]);
 
+const IN_FLIGHT_UPLOAD_STATUSES = new Set<UploadFileItem['status']>([
+  'pending',
+  'processing',
+  'uploading',
+]);
+
 export class FileActionImpl {
   readonly #get: () => FileStore;
   readonly #set: Setter;
@@ -201,6 +213,11 @@ export class FileActionImpl {
   readonly #inFlightUploads = new Set<{ contextKey: string }>();
   /** Cancels an upload when its chip is removed, keyed by the chip's pending id. */
   readonly #uploadAbortControllers = new Map<string, AbortController>();
+  /**
+   * Where a single in-flight chip reports to after `takeChatUploadFiles` handed it to another
+   * key, by pending id. Takes precedence over its batch's key, since a batch can be split.
+   */
+  readonly #uploadRoutes = new Map<string, string>();
 
   constructor(set: Setter, get: () => FileStore, _api?: unknown) {
     void _api;
@@ -244,6 +261,24 @@ export class FileActionImpl {
       { chatContextSelectionsByContext: { ...currentMap, [contextKey]: next } },
       false,
       n('addChatContextSelection'),
+    );
+  };
+
+  setChatReplySelection = ({
+    contextKey,
+    selection,
+  }: {
+    contextKey: string;
+    selection: ChatContextContent;
+  }): void => {
+    const currentMap = this.#get().chatContextSelectionsByContext;
+    const current = currentMap[contextKey] ?? [];
+    const next = [selection, ...current.filter((item) => item.source !== 'message')];
+
+    this.#set(
+      { chatContextSelectionsByContext: { ...currentMap, [contextKey]: next } },
+      false,
+      n('setChatReplySelection'),
     );
   };
 
@@ -345,6 +380,33 @@ export class FileActionImpl {
     this.moveChatUploadFileList(fromContextKey, toContextKey);
   };
 
+  /**
+   * Hand the chips `ids` (in-flight ones included) from one key to another, e.g. from the
+   * composer to a message that is being sent while its images upload. Their uploads keep
+   * reporting to the chips at the new key; everything else stays where it was.
+   */
+  takeChatUploadFiles = (fromContextKey: string, ids: string[], toContextKey: string): void => {
+    if (fromContextKey === toContextKey || ids.length === 0) return;
+
+    const idSet = new Set(ids);
+    const source = this.#getChatUploadFileList(fromContextKey);
+    const taken = source.filter((file) => idSet.has(file.id));
+    if (taken.length === 0) return;
+
+    for (const file of taken) {
+      // Only a running upload reports again; its route is dropped once that upload ends.
+      if (IN_FLIGHT_UPLOAD_STATUSES.has(file.status)) this.#uploadRoutes.set(file.id, toContextKey);
+    }
+
+    const target = this.#getChatUploadFileList(toContextKey).filter((file) => !idSet.has(file.id));
+    this.#setChatUploadFileList(
+      fromContextKey,
+      source.filter((file) => !idSet.has(file.id)),
+      n('takeChatUploadFiles/source'),
+    );
+    this.#setChatUploadFileList(toContextKey, [...target, ...taken], n('takeChatUploadFiles'));
+  };
+
   moveChatContextSelections = (fromContextKey: string, toContextKey: string): void => {
     if (fromContextKey === toContextKey) return;
 
@@ -433,8 +495,10 @@ export class FileActionImpl {
     const item = this.#getChatUploadFileList(contextKey).find((file) => file.id === id);
     if (!item?.agentId || item.retryable === false) return;
 
-    this.#get().dispatchChatUploadFileList(contextKey, { id, type: 'removeFile' });
-    await this.uploadChatFiles(contextKey, [item.file], item.agentId, { shareId: item.shareId });
+    await this.uploadChatFiles(contextKey, [item.file], item.agentId, {
+      replaceId: id,
+      shareId: item.shareId,
+    });
   };
 
   startAsyncTask = async (
@@ -481,11 +545,11 @@ export class FileActionImpl {
     agentId: string,
     options: ChatUploadOptions = {},
   ): Promise<void> => {
-    const { shareId } = options;
+    const { replaceId, shareId } = options;
     const upload = { contextKey };
     this.#inFlightUploads.add(upload);
     try {
-      await this.#uploadChatFilesTo(upload, rawFiles, agentId, shareId);
+      await this.#uploadChatFilesTo(upload, rawFiles, agentId, shareId, replaceId);
     } finally {
       this.#inFlightUploads.delete(upload);
     }
@@ -496,10 +560,17 @@ export class FileActionImpl {
     rawFiles: File[],
     agentId: string,
     shareId: string | undefined,
+    replaceId?: string,
   ): Promise<void> => {
     // The chip may be handed to another key mid-upload; dispatch to wherever it is now.
-    const dispatchChatUploadFileList = (payload: UploadFileListDispatch) =>
-      this.#get().dispatchChatUploadFileList(upload.contextKey, payload);
+    const dispatchChatUploadFileList = (payload: UploadFileListDispatch) => {
+      const routed = 'id' in payload ? this.#uploadRoutes.get(payload.id) : undefined;
+      this.#get().dispatchChatUploadFileList(routed ?? upload.contextKey, payload);
+    };
+    // A retry that ends before adding a chip (the file was refused) drops the failed one.
+    const dropReplaced = () => {
+      if (replaceId) dispatchChatUploadFileList({ id: replaceId, type: 'removeFile' });
+    };
     // 0. skip file in blacklist
     const filteredFiles = rawFiles.filter((file) => !FILE_UPLOAD_BLACKLIST.includes(file.name));
 
@@ -549,7 +620,10 @@ export class FileActionImpl {
         ? supportedFiles.filter((file) => !tooLarge.includes(file))
         : supportedFiles;
 
-    if (admittedFiles.length === 0) return;
+    if (admittedFiles.length === 0) {
+      dropReplaced();
+      return;
+    }
 
     // 1. compress images and add files with base64. Images are hashed first, since
     // compression re-encodes them and the same picture must hash the same every time.
@@ -569,6 +643,8 @@ export class FileActionImpl {
       prepared.map(async ({ contentHash, file }) => {
         let previewUrl: string | undefined = undefined;
         let base64Url: string | undefined = undefined;
+        // Known before the upload ends, so a message sent meanwhile lays its images out by ratio.
+        const dimensions = await getImageDimensions(file);
 
         // only image and video can be previewed, we create a previewUrl and base64Url for them
         if (file.type.startsWith('image') || file.type.startsWith('video')) {
@@ -584,6 +660,7 @@ export class FileActionImpl {
           agentId,
           base64Url,
           contentHash,
+          ...(dimensions && { dimensions }),
           file,
           id: createPendingUploadId(file),
           previewUrl,
@@ -600,8 +677,17 @@ export class FileActionImpl {
       preparedItems,
     );
 
-    if (uploadFiles.length > 0)
-      dispatchChatUploadFileList({ files: uploadFiles, type: 'addFiles' });
+    const current = this.#getChatUploadFileList(upload.contextKey);
+    const replaceIndex = replaceId ? current.findIndex((item) => item.id === replaceId) : -1;
+    if (replaceIndex >= 0 && uploadFiles.length > 0) {
+      const next = [...current];
+      next.splice(replaceIndex, 1, ...uploadFiles);
+      this.#setChatUploadFileList(upload.contextKey, next, n('retryChatUploadFile'));
+    } else {
+      dropReplaced();
+      if (uploadFiles.length > 0)
+        dispatchChatUploadFileList({ files: uploadFiles, type: 'addFiles' });
+    }
     const repastedAt = Date.now();
     for (const id of repastedIds)
       dispatchChatUploadFileList({ id, type: 'updateFile', value: { repastedAt } });
@@ -622,6 +708,7 @@ export class FileActionImpl {
         });
       } finally {
         this.#uploadAbortControllers.delete(uploadId);
+        this.#uploadRoutes.delete(uploadId);
       }
     });
 

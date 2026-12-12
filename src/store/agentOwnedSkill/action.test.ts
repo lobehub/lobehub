@@ -1,0 +1,92 @@
+/**
+ * @vitest-environment happy-dom
+ */
+import { act } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { agentSkillService } from '@/services/skill';
+
+import { agentOwnedSkillActions } from './action';
+import { initialState } from './initialState';
+import { agentOwnedSkillSelectors } from './selectors';
+import { useAgentOwnedSkillStore } from './store';
+
+const refreshAgentSkills = vi.hoisted(() => vi.fn());
+
+vi.mock('@/store/tool', () => ({
+  getToolStoreState: () => ({ refreshAgentSkills }),
+}));
+
+const AGENT_ID = 'agent-1';
+const skill = {
+  description: 'Builds the weekly report',
+  files: [],
+  id: 'skill-1',
+  identifier: 'agent-skills:weekly-report',
+  latestVersion: 3,
+  name: 'weekly-report',
+  updatedAt: new Date(),
+};
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  refreshAgentSkills.mockReset();
+  refreshAgentSkills.mockResolvedValue(undefined);
+  useAgentOwnedSkillStore.setState(initialState, true);
+});
+
+describe('agentOwnedSkillActions.promoteSkill', () => {
+  it('drops the skill from the agent list and refreshes the library', async () => {
+    const promote = vi
+      .spyOn(agentSkillService, 'promoteAgentOwned')
+      .mockResolvedValue({ id: skill.id, identifier: skill.identifier, name: skill.name });
+    vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([]);
+
+    await act(() =>
+      agentOwnedSkillActions.promoteSkill({
+        agentId: AGENT_ID,
+        skillId: skill.id,
+        visibility: 'public',
+      }),
+    );
+
+    expect(promote).toHaveBeenCalledWith({ agentId: AGENT_ID, id: skill.id, visibility: 'public' });
+    expect(refreshAgentSkills).toHaveBeenCalled();
+    expect(
+      agentOwnedSkillSelectors.getSkillList(AGENT_ID)(useAgentOwnedSkillStore.getState()),
+    ).toEqual([]);
+    expect(agentOwnedSkillSelectors.isPromoting(skill.id)(useAgentOwnedSkillStore.getState())).toBe(
+      false,
+    );
+  });
+
+  it('rethrows a failed promotion and clears the pending flag', async () => {
+    vi.spyOn(agentSkillService, 'promoteAgentOwned').mockRejectedValue(new Error('conflict'));
+    const list = vi.spyOn(agentSkillService, 'listAgentOwned');
+
+    await expect(
+      agentOwnedSkillActions.promoteSkill({
+        agentId: AGENT_ID,
+        skillId: skill.id,
+        visibility: 'private',
+      }),
+    ).rejects.toThrow('conflict');
+
+    expect(list).not.toHaveBeenCalled();
+    expect(refreshAgentSkills).not.toHaveBeenCalled();
+    expect(useAgentOwnedSkillStore.getState().promotingSkillIds).toEqual([]);
+  });
+});
+
+describe('agentOwnedSkillActions.syncSkillChange', () => {
+  it('fetches the agent list fresh after a change made elsewhere', async () => {
+    const list = vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([skill] as never);
+
+    await act(() => agentOwnedSkillActions.syncSkillChange(AGENT_ID, skill.id));
+
+    expect(list).toHaveBeenCalledWith(AGENT_ID);
+    expect(
+      agentOwnedSkillSelectors.getSkillList(AGENT_ID)(useAgentOwnedSkillStore.getState()),
+    ).toEqual([skill]);
+  });
+});

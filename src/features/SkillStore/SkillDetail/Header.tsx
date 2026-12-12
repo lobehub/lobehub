@@ -84,7 +84,7 @@ const Header = memo<HeaderProps>(({ type }) => {
 
     if (isConnecting) {
       return (
-        <Button disabled loading type="default">
+        <Button disabled loading>
           {t('tools.composio.connect', { defaultValue: 'Connect' })}
         </Button>
       );
@@ -95,7 +95,7 @@ const Header = memo<HeaderProps>(({ type }) => {
         <Button
           disabled={!canCreate || !canEdit || !canManage}
           icon={<Icon icon={SquareArrowOutUpRight} />}
-          type="primary"
+          variant="primary"
           onClick={handleConnectWithTracking}
         >
           {t('tools.composio.connect', { defaultValue: 'Connect' })}

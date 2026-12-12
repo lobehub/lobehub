@@ -77,18 +77,39 @@ describe('Windows install locations off PATH', () => {
     readFileMock.mockResolvedValue(
       '@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0agent.ps1" %*\r\n',
     );
-    answerExecFile((file, args) =>
-      file.endsWith('powershell.exe') && args.includes(script) && args.at(-1) === '--help'
-        ? 'Usage: agent [options] [command] [prompt...]\n\nStart the Cursor Agent'
-        : undefined,
-    );
+    answerExecFile((file, args) => {
+      if (!file.endsWith('powershell.exe') || !args.includes(script)) return;
+      if (args.at(-1) === '--version') return '2026.12.3';
+      if (args.at(-1) !== '--help') return;
+      return args.at(-2) === 'acp'
+        ? 'Usage: agent acp [options]'
+        : 'Usage: agent [options] [command] [prompt...]\n\nStart the Cursor Agent';
+    });
 
     const { detectHeterogeneousCliCommand } = await importModule();
 
     await expect(detectHeterogeneousCliCommand('cursor', 'agent')).resolves.toMatchObject({
       available: true,
       path: launcher,
+      version: '2026.12.3',
     });
+  });
+
+  it('finds the standalone CodeBuddy CLI without a PATH entry', async () => {
+    const cli = path.win32.join(localAppData, 'codebuddy', 'bin', 'codebuddy.exe');
+    existingPaths(cli);
+    answerExecFile((file, args) =>
+      file === cli && args[0] === '--version' ? '2.188.1' : undefined,
+    );
+
+    const { detectHeterogeneousCliCommand } = await importModule();
+
+    await expect(detectHeterogeneousCliCommand('codebuddy', 'codebuddy')).resolves.toMatchObject({
+      available: true,
+      path: cli,
+      version: '2.188.1',
+    });
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it('finds a global npm install of the DeepSeek Harness CLI', async () => {
@@ -113,7 +134,7 @@ describe('Windows install locations off PATH', () => {
       return undefined;
     });
 
-    const { detectDshCommand } = await import('./dshAcpSession');
+    const { detectDshCommand } = await import('../adapters/deepseekHarness/session');
 
     await expect(detectDshCommand()).resolves.toMatchObject({ available: true, path: shim });
   });
@@ -145,7 +166,9 @@ describe('Windows install locations off PATH', () => {
     answerExecFile((file, args) => {
       if (file === 'where' && args[0] === 'cursor-agent') return `${alias}\r\n`;
       if (file === alias && args.at(-1) === '--help') {
-        return 'Usage: cursor-agent [options] [command] [prompt...]\n\nStart the Cursor Agent';
+        return args.at(-2) === 'acp'
+          ? 'Usage: cursor-agent acp [options]'
+          : 'Usage: cursor-agent [options] [command] [prompt...]\n\nStart the Cursor Agent';
       }
       return undefined;
     });
@@ -155,6 +178,35 @@ describe('Windows install locations off PATH', () => {
     await expect(detectHeterogeneousCliCommand('cursor', 'agent')).resolves.toMatchObject({
       available: true,
       path: alias,
+    });
+  });
+
+  it('rejects Cursor when the installed CLI does not expose the ACP subcommand', async () => {
+    const cli = 'C:\\tools\\agent.exe';
+    existingPaths(cli);
+    answerExecFile((file, args) => {
+      if (file === 'where' && args[0] === 'agent') return `${cli}\r\n`;
+      if (file === cli && args[0] === '--help') return 'Usage: agent [options]\nCursor Agent';
+    });
+
+    const { detectHeterogeneousCliCommand } = await importModule();
+    await expect(detectHeterogeneousCliCommand('cursor', 'agent')).resolves.toMatchObject({
+      available: false,
+    });
+  });
+
+  it('launches Qoder by its current executable when only qoder is installed', async () => {
+    const cli = 'C:\\tools\\qoder.exe';
+    existingPaths(cli);
+    answerExecFile((file, args) => {
+      if (file === 'where' && args[0] === 'qoder') return `${cli}\r\n`;
+      if (file === cli && args[0] === '--version') return '1.1.104';
+    });
+
+    const { resolveHeteroSpawnCommand } = await importModule();
+    await expect(resolveHeteroSpawnCommand('qoder')).resolves.toMatchObject({
+      command: cli,
+      version: '1.1.104',
     });
   });
 

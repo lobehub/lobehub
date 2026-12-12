@@ -25,7 +25,7 @@ export const InputCompletionErrorAlertContent = memo<{
 
   const action = businessAlert.action ?? (
     <Flexbox horizontal align={'center'} gap={8}>
-      <Button size={'small'} type={'primary'} onClick={clearInputCompletionError}>
+      <Button size={'small'} variant={'primary'} onClick={clearInputCompletionError}>
         {t('input.inputCompletionError.retry')}
       </Button>
       <Link to={'/settings/agent'}>

@@ -27,6 +27,17 @@ export const isAuthorizedForScope = (server: LobehubSkillServer | undefined): bo
   server?.status === LobehubSkillStatus.CONNECTED && !server.reference;
 
 /**
+ * Whether a viewer may replace a workspace row's borrowed personal
+ * authorization with the workspace's own. Only admins may, and members do not
+ * see the entry at all; a row the workspace authorized itself has nothing to
+ * replace.
+ */
+export const canReplaceBorrowedAuthorization = (
+  server: LobehubSkillServer | undefined,
+  canManage: boolean,
+): boolean => canManage && server?.status === LobehubSkillStatus.CONNECTED && !!server.reference;
+
+/**
  * Row-level manage gate of a workspace-shared connection, mirroring the server's
  * `assertComposioRowManageable`: members co-maintain shared connectors unless a
  * workspace owner or admin restricted it, in which case the row stays visible

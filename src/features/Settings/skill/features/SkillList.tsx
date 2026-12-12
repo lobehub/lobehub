@@ -486,6 +486,7 @@ const SkillList = memo<SkillListProps>(
         const brokenAccounts = countAccountsNeedingReauth(c.links);
         return (
           <McpSkillItem
+            avatar={typeof c.metadata?.avatar === 'string' ? c.metadata.avatar : undefined}
             identifier={c.identifier}
             isSelected={selectedIdentifier === c.identifier}
             key={c.id}
@@ -669,7 +670,7 @@ const SkillList = memo<SkillListProps>(
               toggleSection(key);
             }}
           >
-            {isCollapsed ? <ChevronRightIcon size={10} /> : <ChevronDownIcon size={10} />}
+            {isCollapsed ? <ChevronRightIcon size="1em" /> : <ChevronDownIcon size="1em" />}
             {label}
           </div>
           {!isCollapsed && children}

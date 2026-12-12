@@ -154,27 +154,33 @@ Scopes are defined in [`packages/const/src/apiKeyScope.ts`](https://github.com/l
 
 ### Available Scopes
 
-| Scope                                | Grants                                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `*`                                  | Full access: everything the creator can do, except the explicit-only scopes listed below once they ship             |
-| `agent:read` / `agent:write`         | Agents, Agent groups, tasks, goals, plugins, skills                                                                 |
-| `agent:credential:write`             | Setting a password, token, or signing key on an Agent account (needs `agent:write` as well)                         |
-| `chat:read` / `chat:write`           | Topics, messages, threads, sessions, translations                                                                   |
-| `model:invoke`                       | Calling models: `POST /responses`, chat, image, video, speech, transcription. This is the scope that spends credits |
-| `model:read` / `model:write`         | Providers and model configuration                                                                                   |
-| `file:read` / `file:write`           | Files, uploads, parsing, and chunks                                                                                 |
-| `knowledge:read` / `knowledge:write` | Libraries (knowledge bases), documents, chunks                                                                      |
-| `mcp:read` / `mcp:write`             | MCP server configuration                                                                                            |
-| `eval:read` / `eval:write`           | Evaluations, Benchmarks, Datasets, Test Cases                                                                       |
-| `usage:read`                         | Usage and credit quota                                                                                              |
-| `workspace:read` / `workspace:write` | Workspace details, members, audit log                                                                               |
-| `user:read` / `user:write`           | The user profile, settings, Memory, notifications                                                                   |
+| Scope                                  | Grants                                                                                                                                                                                                                                                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `*`                                    | Full access: everything the creator can do, except the explicit-only scopes listed below once they ship                                                                                                                                                                                |
+| `agent:read` / `agent:write`           | Agents, Agent groups, tasks, goals, plugins, skills                                                                                                                                                                                                                                    |
+| `agent:credential:write`               | Setting a password, token, or signing key on an Agent account (needs `agent:write` as well)                                                                                                                                                                                            |
+| `agent:transfer`                       | Moving an Agent to another Workspace or member (needs `agent:write` as well)                                                                                                                                                                                                           |
+| `chat:read` / `chat:write`             | Topics, messages, threads, sessions, translations                                                                                                                                                                                                                                      |
+| `model:invoke`                         | Calling models in conversations: `POST /responses`, `/chat`, message replies and translations, and starting or resuming Agent runs. Spends credits                                                                                                                                     |
+| `model:read` / `model:write`           | Providers and model configuration                                                                                                                                                                                                                                                      |
+| `generation:read` / `generation:write` | Text, JSON object, image, video, speech, and transcription generation: `/text`, `/objects`, `/images`, `/videos`, `/generations`, `/audio`. `generation:write` starts generations, which spend credits, and deletes generated assets; `generation:read` reads their status and results |
+| `run:read` / `run:write`               | Agent runs at `/runs`. `run:read` reads a run's status, events, interventions, and queued messages; `run:write` cancels it, resolves interventions, submits tool results, queues or removes messages, and replaces its context                                                         |
+| `file:read` / `file:write`             | Files, uploads, parsing, and chunks                                                                                                                                                                                                                                                    |
+| `knowledge:read` / `knowledge:write`   | Libraries (knowledge bases), documents, chunks                                                                                                                                                                                                                                         |
+| `mcp:read` / `mcp:write`               | MCP server configuration                                                                                                                                                                                                                                                               |
+| `tool:invoke`                          | Calling an installed connector or MCP tool as the key's user: `POST /tools/call`, `POST /mcp-servers/{id}/tools/call`. Approval-gated tools are refused                                                                                                                                |
+| `eval:read` / `eval:write`             | Evaluations, Benchmarks, Datasets, Test Cases                                                                                                                                                                                                                                          |
+| `usage:read`                           | Usage and credit quota                                                                                                                                                                                                                                                                 |
+| `workspace:read` / `workspace:write`   | Workspace details, members, audit log                                                                                                                                                                                                                                                  |
+| `user:read` / `user:write`             | The user profile, settings, Memory, notifications                                                                                                                                                                                                                                      |
 
-Some operations need several scopes. For example `POST /responses` needs `model:invoke`, `chat:write`, and `agent:write`, because it runs an Agent and writes the conversation.
+Some operations need several scopes. For example `POST /responses` needs `model:invoke`, `chat:write`, and `agent:write`, because it runs an Agent and writes the conversation. Starting a run (`POST /runs`), resolving an intervention, submitting tool results, and queueing a message need `model:invoke` next to `run:write`, so a key with only the `run:*` scopes can watch and steer runs without spending. Transcribing a stored file by `fileId` also needs `file:read`.
+
+Text and JSON object generation (`/text`, `/objects`) and speech (`POST /audio/speech`) also accept keys issued with `model:invoke`.
 
 Restricted keys can never reach API key management, roles and RBAC administration, or billing, whatever scopes they hold.
 
-A scope check failure returns `403`. Once unified error codes ship, the code is `insufficient_scope`; see [Errors](/docs/development/api/conventions#error-codes).
+A scope check failure returns `403` `insufficient_scope`; see [Error Codes](/docs/development/api/conventions#error-codes). Each operation in the OpenAPI spec lists the scopes it needs under `x-required-scopes`, and the TypeScript SDK shows them in each method's documentation.
 
 ### Coming Soon Scopes
 
@@ -182,12 +188,8 @@ These scopes are added by open pull requests together with the endpoints that ne
 
 | Scope                                                                                                                                         | Endpoints                                                   | Pull request                                            |
 | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------- |
-| `run:read` / `run:write`                                                                                                                      | `/runs` (Agent runs, events, cancel, steer, approvals)      | [#23253](https://github.com/lobehub/lobehub/pull/23253) |
 | `webhook:read` / `webhook:write`                                                                                                              | `/webhooks`                                                 | [#23272](https://github.com/lobehub/lobehub/pull/23272) |
 | `document:read` / `document:write`                                                                                                            | `/documents`, `/notebooks`                                  | [#23255](https://github.com/lobehub/lobehub/pull/23255) |
-| `generation:read` / `generation:write`                                                                                                        | `/images`, `/videos`, `/generations`, `/audio`              | [#23267](https://github.com/lobehub/lobehub/pull/23267) |
-| `tool:invoke`                                                                                                                                 | `POST /tools/call`                                          | [#23274](https://github.com/lobehub/lobehub/pull/23274) |
-| `agent:transfer`                                                                                                                              | Moving an Agent to another Workspace or member              | [#23292](https://github.com/lobehub/lobehub/pull/23292) |
 | `share:read` / `share:write`                                                                                                                  | Public share links                                          | [#23301](https://github.com/lobehub/lobehub/pull/23301) |
 | `project:read` / `project:write`, `widget:read` / `widget:write` / `widget:publish`, `dashboard:read` / `dashboard:write`, `artifact:publish` | `/projects`, `/widgets`, `/dashboards`, artifact publishing | [#23311](https://github.com/lobehub/lobehub/pull/23311) |
 | `oauth_app:read` / `oauth_app:write`, `trash:read` / `trash:write`                                                                            | `/oauth-apps`, `/trash`                                     | [#23315](https://github.com/lobehub/lobehub/pull/23315) |
@@ -195,5 +197,3 @@ These scopes are added by open pull requests together with the endpoints that ne
 | `bot:read` / `bot:write`                                                                                                                      | `/bots`                                                     | [#23332](https://github.com/lobehub/lobehub/pull/23332) |
 
 `device:operate` is planned as an **explicit** scope: full access does not include it, and it must be ticked by name when the key is created.
-
-After [#23246](https://github.com/lobehub/lobehub/pull/23246) ships, each operation in the OpenAPI spec lists the scopes it needs under `x-required-scopes`, and the SDK shows them in each method's documentation.

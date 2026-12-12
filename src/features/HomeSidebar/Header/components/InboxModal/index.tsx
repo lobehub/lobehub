@@ -313,7 +313,7 @@ const InboxModalContent = memo(() => {
                 icon={CheckCheckIcon}
                 loading={bulkAction === 'read'}
                 size="small"
-                type="text"
+                variant="ghost"
                 disabled={
                   markableUnreadCount === 0 ||
                   !!bulkAction ||

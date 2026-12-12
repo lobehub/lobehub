@@ -19,7 +19,9 @@ const mocks = vi.hoisted(() => ({
     useFetchAssistantList: vi.fn(() => ({})),
     useFetchSkillList: vi.fn(() => ({})),
   },
+  useFetchAgentDocumentSkills: vi.fn(),
   useFetchAgentSkills: vi.fn(),
+  useFetchOwnedSkillList: vi.fn(),
 }));
 
 vi.mock('@/hooks/usePermission', () => ({
@@ -31,7 +33,16 @@ vi.mock('@/store/discover', () => ({
 }));
 vi.mock('@/store/tool', () => ({
   useToolStore: (selector: (s: object) => unknown) =>
-    selector({ useFetchAgentSkills: mocks.useFetchAgentSkills }),
+    selector({
+      agentDocumentSkillsMap: {},
+      useFetchAgentDocumentSkills: mocks.useFetchAgentDocumentSkills,
+      useFetchAgentSkills: mocks.useFetchAgentSkills,
+    }),
+}));
+vi.mock('@/store/agentOwnedSkill', () => ({
+  agentOwnedSkillActions: { useFetchSkillList: mocks.useFetchOwnedSkillList },
+  agentOwnedSkillSelectors: { getSkillList: () => () => undefined },
+  useAgentOwnedSkillStore: (selector: (s: object) => unknown) => selector({}),
 }));
 vi.mock('@/store/home', () => ({ useHomeStore: () => [] }));
 vi.mock('@/store/global', async () => {
@@ -97,6 +108,8 @@ describe('mention sources', () => {
     const { result } = renderHook(() => useMentionCategories());
 
     expect(mocks.useFetchAgentSkills).not.toHaveBeenCalled();
+    expect(mocks.useFetchAgentDocumentSkills).not.toHaveBeenCalled();
+    expect(mocks.useFetchOwnedSkillList).not.toHaveBeenCalled();
     expect(mocks.discoverState.useFetchAssistantList).not.toHaveBeenCalled();
     expect(mocks.discoverState.useFetchSkillList).not.toHaveBeenCalled();
 
@@ -109,6 +122,9 @@ describe('mention sources', () => {
     renderHook(() => useMentionSourceSync(true));
 
     expect(mocks.useFetchAgentSkills).toHaveBeenCalledWith(true);
+    // The agent's own skills: legacy document bundles and registry skills.
+    expect(mocks.useFetchAgentDocumentSkills).toHaveBeenCalledWith('agt_1');
+    expect(mocks.useFetchOwnedSkillList).toHaveBeenCalledWith('agt_1');
     expect(mocks.discoverState.useFetchAssistantList).toHaveBeenCalledWith(
       { page: 1, pageSize: MARKET_MENTION_FETCH_SIZE, sort: AssistantSorts.Recommended },
       { enabled: true },
@@ -127,6 +143,8 @@ describe('mention sources', () => {
     });
 
     expect(mocks.useFetchAgentSkills).toHaveBeenLastCalledWith(false);
+    expect(mocks.useFetchAgentDocumentSkills).toHaveBeenLastCalledWith(undefined);
+    expect(mocks.useFetchOwnedSkillList).toHaveBeenLastCalledWith(undefined);
     expect(mocks.discoverState.useFetchAssistantList).toHaveBeenLastCalledWith(expect.anything(), {
       enabled: false,
     });
@@ -137,6 +155,7 @@ describe('mention sources', () => {
     rerender({ enabled: true });
 
     expect(mocks.useFetchAgentSkills).toHaveBeenLastCalledWith(true);
+    expect(mocks.useFetchOwnedSkillList).toHaveBeenLastCalledWith('agt_1');
     expect(mocks.discoverState.useFetchAssistantList).toHaveBeenLastCalledWith(expect.anything(), {
       enabled: true,
     });

@@ -9,6 +9,7 @@ import type { MouseEvent } from 'react';
 import { memo, useCallback } from 'react';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useTopicRemoteDeviceId } from '@/features/LocalFile/useTopicRemoteDeviceId';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -98,7 +99,7 @@ const Render = memo<MarkdownElementProps<LocalFileLinkProperties>>(({ node }) =>
       <Tooltip mouseEnterDelay={0.1} placement={'topLeft'} title={title}>
         <span {...stylex.props(styles.reference)} data-file-path={parsed?.filePath}>
           <span aria-hidden {...stylex.props(styles.icon)}>
-            <FileIcon fileName={iconFileName} size={16} variant={'raw'} />
+            <FileIcon fileName={iconFileName} size={ICON_SIZE.sm} variant={'raw'} />
           </span>
           <span>{label}</span>
         </span>
@@ -115,7 +116,7 @@ const Render = memo<MarkdownElementProps<LocalFileLinkProperties>>(({ node }) =>
         onClick={handleClick}
       >
         <span aria-hidden {...stylex.props(styles.icon)}>
-          <FileIcon fileName={iconFileName} size={16} variant={'raw'} />
+          <FileIcon fileName={iconFileName} size={ICON_SIZE.sm} variant={'raw'} />
         </span>
         <span>{label}</span>
       </A>

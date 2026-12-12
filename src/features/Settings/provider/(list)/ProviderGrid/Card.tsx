@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { BrandingProviderCard } from '@/business/client/features/BrandingProviderCard';
 import { ProviderCombine, ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsDark } from '@/hooks/useIsDark';
 import { useDensityTokens } from '@/styles/density';
 import { type AiProviderListItem } from '@/types/aiProvider';
@@ -73,7 +74,7 @@ const ProviderCard = memo<ProviderCardProps>(
                       <Flexbox horizontal align={'center'} gap={12}>
                         <ProviderIcon
                           provider={id}
-                          size={24}
+                          size={ICON_SIZE.xxl}
                           style={{ borderRadius: 6 }}
                           type={'avatar'}
                         />
@@ -98,7 +99,7 @@ const ProviderCard = memo<ProviderCardProps>(
                     ) : (
                       <ProviderIcon
                         provider={id}
-                        size={24}
+                        size={ICON_SIZE.xxl}
                         style={{ borderRadius: 6 }}
                         type={'avatar'}
                       />

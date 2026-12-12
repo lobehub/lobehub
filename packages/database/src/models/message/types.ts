@@ -72,6 +72,8 @@ export interface QueryMessagesOptions {
    * `QueryMessageParams.includeFileWorks`).
    */
   includeFileWorks?: boolean;
+  /** See `QueryMessageParams.omitOversizedToolContent`. */
+  omitOversizedToolContent?: boolean;
   /** See `QueryMessageParams.omitReasoningContent`. */
   omitReasoningContent?: boolean;
   /**
@@ -91,6 +93,8 @@ export interface QueryMessagesOptions {
    * Skip the Work-summary assembly (see `QueryMessageParams.skipWorks`).
    */
   skipWorks?: boolean;
+  /** See `QueryMessageParams.stableHeadChunkSize`. */
+  stableHeadChunkSize?: number;
   timing?: ModelTimingContext;
   /**
    * Topic ID for MessageGroup aggregation queries
@@ -168,6 +172,8 @@ export interface QueryTopicByCursorParams {
   /** See {@link QueryMessageParams.includeFileWorks}. */
   includeArtboardWorks?: boolean;
   includeFileWorks?: boolean;
+  /** See {@link QueryMessageParams.omitOversizedToolContent}. */
+  omitOversizedToolContent?: boolean;
   /** See {@link QueryMessageParams.omitReasoningContent}. */
   omitReasoningContent?: boolean;
   /** How many rounds to load per page (the current round is always whole). */

@@ -80,7 +80,7 @@ const VisibilityTabs = memo<VisibilityTabsProps>(({ value, onChange }) => {
               onChange(option.key);
             }}
           >
-            <Icon icon={OptionIcon} size={14} />
+            <Icon icon={OptionIcon} />
             <span>{t(option.labelKey as never)}</span>
           </button>
         );

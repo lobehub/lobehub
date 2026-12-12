@@ -249,6 +249,37 @@ describe('withHeteroSteer', () => {
     expect(wait).toHaveBeenCalledTimes(1);
   });
 
+  it('stops polling once the server says the operation has already ended', async () => {
+    const wait = vi.fn(async () => {
+      throw Object.assign(new Error('Operation has already ended'), {
+        data: { code: 'CONFLICT' },
+      });
+    });
+    const client = {
+      aiAgent: { returnHeteroSteer: { mutate: vi.fn() }, waitHeteroSteer: { mutate: wait } },
+    } as unknown as HeteroSteerClient;
+    const stream = createStream();
+
+    vi.useFakeTimers();
+    try {
+      const out = collect(
+        withHeteroSteer(
+          { events: stream.events, sendUserMessage: async () => true },
+          { getTrpcClient: async () => client, operationId: 'op-1' },
+        ),
+      );
+      // The local session outlives the server's run: several retry intervals pass.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(wait).toHaveBeenCalledTimes(1);
+
+      stream.end();
+      await out;
+    } finally {
+      stream.end();
+      vi.useRealTimers();
+    }
+  });
+
   it('stops polling, and never marks the run, when the server says it is not steerable', async () => {
     const wait = vi.fn(async () => ({ message: null, steerable: false as const }));
     const client = {

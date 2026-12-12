@@ -1,6 +1,7 @@
 import type { CodexQuotaSnapshot } from '@lobechat/heterogeneous-agents/quota';
 
 import { getAgentQuotaStoreState } from '@/store/agentQuota';
+import { getElectronStoreState } from '@/store/electron';
 
 import { agentQuotaService } from './agentQuota';
 import { buildCodexPanelSnapshot } from './codexQuotaViewModel';
@@ -118,6 +119,9 @@ export const createCodexQuotaReader = (source: CodexQuotaSource) => {
         try {
           ingested = true;
           account = await agentQuotaService.ingestCodexSnapshot({
+            // The login was sampled on this desktop: record it there, so an
+            // account pool can route a run of that account to it.
+            deviceId: await getElectronStoreState().resolveGatewayDeviceId(),
             identity: live.identity!,
             readings: fresh,
           });

@@ -117,7 +117,15 @@ export class McpElicitationClient {
       try {
         if (signal.aborted) return { action: 'cancel' as const };
         validateMcpElicitationRequest(request.params);
-        const result = await requestInput(host, request.params, { signal });
+        let result: ElicitResult;
+        try {
+          result = await requestInput(host, request.params, { signal });
+        } catch (error) {
+          // The call was cancelled or ran out of time while the person had not
+          // answered: the server learns the question was dismissed.
+          if (signal.aborted) return { action: 'cancel' as const };
+          throw error;
+        }
         const errors = validateMcpElicitationResponse(request.params, result);
         if (errors.length) throw new Error(errors.join('\n'));
         return result;

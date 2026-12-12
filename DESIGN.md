@@ -121,7 +121,7 @@ Applying tokens in components. The text ramp and the functional tints are full t
 
 Spacing follows a 4px scale via lobe-ui padding/margin tokens: `XXS` 4, `XS` 8, `SM` 12, base 16, `MD` 20, `LG` 24, `XL` 32. Keep a clear rhythm — tight space inside a group (8px), more between groups (16px), most between sections (24–32px). Cards use 16–24px padding.
 
-The 4px scale governs gaps, padding, and margins — and only those. Two things are deliberately not on it: radius is a separate scale (see [Shapes](#shapes); it includes a 6px step, `borderRadiusSM`), so never reuse a radius value as spacing; and icon pixel sizes (12 / 14 / 16 / 18 / 20) and 1px hairline borders are dimensions, not spacing. Off-scale spacing values (6, 10, 13…) are drift — round to the nearest scale step. Reserve a one-off off-scale value for genuine optical tuning, never as a default.
+The 4px scale governs gaps, padding, and margins — and only those. Two things are deliberately not on it: radius is a separate scale (see [Shapes](#shapes); it includes a 6px step, `borderRadiusSM`), so never reuse a radius value as spacing; and icon pixel sizes and 1px hairline borders are dimensions, not spacing. Icon sizes come from `ICON_SIZE` (10 / 12 / 14 / 16 / 18 / 20 / 24) and `ICON_DISPLAY_SIZE` (28 – 96) in `@lobechat/const/iconSize`; an icon beside a text label omits its size and inherits the label's font-size, so it is never larger than the label. Off-scale spacing values (6, 10, 13…) are drift — round to the nearest scale step. Reserve a one-off off-scale value for genuine optical tuning, never as a default.
 
 Layouts must work across appearances and form factors: every surface ships light and dark and desktop and mobile variants. Mobile is not an afterthought — `src/routes/(mobile)` and `.mobile`/`.desktop` component variants exist for exactly this. Center primary content and let side padding grow at wider breakpoints.
 
@@ -173,8 +173,9 @@ Copy is part of the design — precise, calm, and free of filler. The voice is y
 - Prefer plain words over jargon; when a technical term is unavoidable, gloss it in plain English.
 - Clarity first — short sentences, strong verbs, few adjectives. No hype ("revolutionary", "epic", "100%").
 - Layered, not split — one main line that is simple and actionable, plus an optional second line (subtitle, helper text, tooltip) for precision or boundaries. Don't ship "simple vs pro" variants.
-- Consistent verbs — reuse the same verb for the same action everywhere: Create / Connect / Run / Pause / Retry / View details / Clear Memory.
-- Every message tells the user what to do next. Name actions with a verb and a noun (`Create Agent`, `Delete Session`), never a bare `Confirm`, `OK`, or `Submit`.
+- Consistent verbs — reuse the same verb for the same action everywhere: Create / Connect / Run / Pause / Retry / View details / Clear memory.
+- Write English UI text in sentence case: capitalize only the first word and proper nouns (`Start new topic`, `Scheduled tasks`, `Create API key`). Product concepts in the canonical list are ordinary nouns in running text (`agent`, `topic`, `workspace`). Keep the capitals of brands, products and named destinations (LobeHub, GitHub, Claude Code, Marketplace, Eval Lab), plan names (Free, Pro) and a third-party console's own field names.
+- Every message tells the user what to do next. Name actions with a verb and a noun (`Create agent`, `Delete session`), never a bare `Confirm`, `OK`, or `Submit`.
 - Confirm outcomes by naming the specific thing that changed; skip "successfully" and superlatives.
 - In-progress states use a present participle with an ellipsis (`Generating…`, `Saving…`).
 

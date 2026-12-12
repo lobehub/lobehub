@@ -2,11 +2,6 @@ import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo, type ReactNode } from 'react';
 
-import { useAgentStore } from '@/store/agent';
-import { builtinAgentSelectors } from '@/store/agent/selectors';
-import { isDev } from '@/utils/env';
-
-import { contextSelectors, useConversationStore } from '../../store';
 import { revealStyles } from '../revealStyles';
 import type { ChatItemProps } from '../type';
 
@@ -18,10 +13,6 @@ export interface ActionsProps {
 }
 
 const Actions = memo<ActionsProps>(({ actionAddon, leading, placement, actions }) => {
-  const onboardingAgentId = useAgentStore(builtinAgentSelectors.webOnboardingAgentId);
-  const conversationAgentId = useConversationStore(contextSelectors.agentId);
-  if (!isDev && onboardingAgentId && conversationAgentId === onboardingAgentId) return null;
-
   const isUser = placement === 'right';
   return (
     <Flexbox

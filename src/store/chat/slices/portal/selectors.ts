@@ -82,6 +82,9 @@ const agentDetailId = (s: ChatStoreState): string | undefined => {
   return view?.agentId;
 };
 
+const artboardId = (s: ChatStoreState): string | undefined =>
+  getViewData(s, PortalViewType.Artboard)?.artboardId;
+
 const memoryDetailView = (s: ChatStoreState) => getViewData(s, PortalViewType.MemoryDetail);
 
 // Artifact selectors
@@ -346,6 +349,8 @@ export const chatPortalSelectors = {
 
   // Agent detail data
   agentDetailId,
+
+  artboardId,
 
   // Artifact data
   currentArtifact,

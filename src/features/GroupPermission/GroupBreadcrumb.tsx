@@ -47,7 +47,7 @@ const GroupBreadcrumb = memo<GroupBreadcrumbProps>(({ groupId, title }) => {
   return (
     <Breadcrumb
       className={styles.breadcrumb}
-      separator={<Icon icon={ChevronRight} size={14} />}
+      separator={<Icon icon={ChevronRight} />}
       items={[
         {
           title: (

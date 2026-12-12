@@ -139,7 +139,6 @@ export const CheckRowSide = memo<CheckRowSideProps>(
             <span {...stylex.props(styles.historyToggle)} onClick={onHistoryToggle}>
               <Icon
                 icon={ChevronRight}
-                size={12}
                 style={{
                   transform: historyOpen ? 'rotate(90deg)' : 'none',
                   transition: 'transform 0.2s',
@@ -154,7 +153,7 @@ export const CheckRowSide = memo<CheckRowSideProps>(
             <Button
               icon={<Icon icon={Route} />}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={(event) => {
                 event.stopPropagation();
                 void onOpenTrace(traceId);
@@ -182,7 +181,7 @@ export const CheckRowSide = memo<CheckRowSideProps>(
           <div {...stylex.props(styles.verdictBar)}>
             <div {...stylex.props(styles.verdictLine)}>
               <span {...stylex.props(styles.verdictLabel)}>
-                <Icon color={headColor} icon={headIcon} size={16} style={{ flex: 'none' }} />
+                <Icon color={headColor} icon={headIcon} style={{ flex: 'none' }} />
                 <Text weight={500}>{verdictLabel}</Text>
               </span>
               {check.result?.toulmin?.evidence && (
@@ -262,7 +261,7 @@ export const CheckRowSide = memo<CheckRowSideProps>(
               <Button
                 icon={<Icon icon={Route} />}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={(event) => {
                   event.stopPropagation();
                   void onOpenTrace(check.result!.verifierOperationId!);
@@ -289,10 +288,9 @@ export const CheckRowSide = memo<CheckRowSideProps>(
         decision, never an appendix to one already made. */}
         {desktop && canDecide && canMarkEvidence(check, desktop) && (
           <Button
-            outdent
             icon={<Icon icon={Images} />}
             style={{ alignSelf: 'flex-start' }}
-            type={'text'}
+            variant={'text'}
             onClick={(event) => {
               event.stopPropagation();
               openReject();
@@ -305,7 +303,6 @@ export const CheckRowSide = memo<CheckRowSideProps>(
           <span {...stylex.props(styles.historyToggle)} onClick={onHistoryToggle}>
             <Icon
               icon={ChevronRight}
-              size={12}
               style={{
                 transform: historyOpen ? 'rotate(90deg)' : 'none',
                 transition: 'transform 0.2s',
@@ -370,7 +367,7 @@ export const CheckRowSide = memo<CheckRowSideProps>(
                 icon={<Icon icon={Check} />}
                 loading={accepting}
                 size={'large'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleAccept}
               >
                 {t('acceptance.review.accept')}

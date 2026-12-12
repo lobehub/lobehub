@@ -677,6 +677,7 @@ class MCPService {
         // Same routing as the manifest fetch: the server relay can't reach it
         const serialized = serializeMcpIpcPayload({
           args: safeParseJSON(args) ?? {},
+          elicitation: elicitation ? { ...elicitation, relayResult: true } : undefined,
           ...(fromMcpApp && { fromApp: true }),
           ...(fromEntrypoint && { fromEntrypoint: true, agentId }),
           http: { auth: params.auth, headers: params.headers, name: params.name, url: params.url },

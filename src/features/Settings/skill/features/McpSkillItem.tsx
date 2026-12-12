@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import MCPTag from '@/components/Plugins/MCPTag';
 import PluginTag from '@/components/Plugins/PluginTag';
+import { ICON_SIZE } from '@/const/iconSize';
 import McpDetail from '@/features/MCP/MCPDetail';
 import McpDetailLoading from '@/features/MCP/MCPDetail/Loading';
 import { createPluginDetailModal } from '@/features/PluginDetailModal';
@@ -128,7 +129,7 @@ const McpSkillItem = memo<McpSkillItemProps>(
               {avatar && avatar !== 'MCP_AVATAR' ? (
                 <Avatar avatar={avatar} shape={'square'} size={16} />
               ) : (
-                <Icon icon={McpIcon} size={16} />
+                <Icon icon={McpIcon} size={ICON_SIZE.md} />
               )}
             </div>
             {/* lobe-design-ignore LOBE-DIV-CLICK: legacy compact row; its Actions menu is the keyboard path to the same detail */}

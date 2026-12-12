@@ -1,7 +1,3 @@
-import {
-  WebOnboardingApiName,
-  WebOnboardingIdentifier,
-} from '@lobechat/builtin-tool-web-onboarding';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -12,37 +8,9 @@ import {
   isImageOutputTool,
   isImageReadTool,
   isMcpAppTool,
-  shouldRenderToolCall,
+  isViewTool,
+  registerViewTool,
 } from './toolRenderRules';
-
-describe('shouldRenderToolCall', () => {
-  it('hides the onboarding completion tool call', () => {
-    expect(
-      shouldRenderToolCall({
-        apiName: WebOnboardingApiName.finishOnboarding,
-        identifier: WebOnboardingIdentifier,
-      }),
-    ).toBe(false);
-  });
-
-  it('keeps other onboarding tool calls visible', () => {
-    expect(
-      shouldRenderToolCall({
-        apiName: WebOnboardingApiName.saveUserQuestion,
-        identifier: WebOnboardingIdentifier,
-      }),
-    ).toBe(true);
-  });
-
-  it('keeps non-onboarding tool calls visible', () => {
-    expect(
-      shouldRenderToolCall({
-        apiName: 'search',
-        identifier: 'lobe-web-browsing',
-      }),
-    ).toBe(true);
-  });
-});
 
 describe('isImageBearingTool', () => {
   const cc = (state?: unknown) =>
@@ -193,5 +161,45 @@ describe('Codex proposed plan', () => {
     expect(getBreakoutPredicate({ showImageReads: false })(plan)).toBe(true);
     expect(getBreakoutPredicate({ enableMcpApps: true })(plan)).toBe(true);
     expect(getBreakoutPredicate({})({ ...plan, identifier: 'claude-code' })).toBe(false);
+  });
+});
+
+describe('views the turn delivers', () => {
+  const card = (state?: unknown, apiName = 'renderUI') =>
+    ({
+      apiName,
+      id: 'card-1',
+      identifier: 'lobe-a2ui',
+      result: { content: 'x', id: 'r', state },
+    }) as any;
+  const drawn = { surface: { operations: [], surfaceId: 'profile' } };
+
+  it('is a card the Agent drew, not a failed draw or a docs read', () => {
+    expect(isViewTool(card(drawn))).toBe(true);
+    expect(isViewTool(card())).toBe(false);
+    expect(isViewTool(card({}))).toBe(false);
+    expect(isViewTool(card(undefined, 'readCardDocs'))).toBe(false);
+  });
+
+  it('is a registered API of another tool once its result settled without error', () => {
+    registerViewTool('board-demo', ['createBoard']);
+    const board = (apiName: string, result?: unknown) =>
+      ({ apiName, id: 'b', identifier: 'board-demo', result }) as any;
+
+    expect(isViewTool(board('createBoard', { content: 'x', id: 'r', state: { id: 'a' } }))).toBe(
+      true,
+    );
+    expect(isViewTool(board('createBoard'))).toBe(false);
+    expect(
+      isViewTool(board('createBoard', { content: 'x', error: { message: 'no' }, id: 'r' })),
+    ).toBe(false);
+    expect(isViewTool(board('listBoards', { content: 'x', id: 'r', state: {} }))).toBe(false);
+  });
+
+  it('breaks out of a collapsed run without the mcp_apps flag, and leaves the fold to lifting', () => {
+    expect(getBreakoutPredicate({})(card(drawn))).toBe(true);
+    expect(getBreakoutPredicate({ showImageReads: false })(card(drawn))).toBe(true);
+    expect(isBreakoutTool(card(drawn))).toBe(true);
+    expect(isDeliverableTool(card(drawn))).toBe(false);
   });
 });

@@ -29,7 +29,9 @@ export const A2uiManifest: BuiltinToolManifest = {
     },
   ],
   identifier: A2uiIdentifier,
-  meta: { ...A2UI_TOOL_META },
+  // The package's 🧩 reads as "plugin" among the other tools; a chart says what the cards hold.
+  // Title and description are localized as `tools.builtins.lobe-a2ui.*`.
+  meta: { ...A2UI_TOOL_META, avatar: '📊' },
   systemRole: systemPrompt,
   type: 'builtin',
 };

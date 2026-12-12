@@ -35,6 +35,36 @@ const PUBLIC_READ_ACL_HEADER = 'public-read';
 const DELETE_OBJECTS_MAX_KEYS = 1000;
 // A multipart upload has at most 10,000 parts, so the part-number marker advances at most that often.
 const MAX_LIST_PARTS_PAGES = 10_000;
+/**
+ * Part size for `uploadStream`. Above S3's 5 MiB minimum, and every part but
+ * the last has exactly this size, which Cloudflare R2 requires. 10,000 parts
+ * of 8 MiB allow files up to about 78 GiB.
+ */
+const STREAM_UPLOAD_PART_SIZE = 8 * 1024 * 1024;
+
+/** Settles like `promise`, or rejects with the signal's reason as soon as it aborts. */
+const raceAbort = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(signal.reason);
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+};
 
 const encodeContentDispositionFilename = (fileName: string) =>
   encodeURIComponent(fileName || 'download').replaceAll(
@@ -245,10 +275,17 @@ export class S3 {
     };
   }
 
-  public async createMultipartUpload(key: string, contentType?: string): Promise<string> {
+  public async createMultipartUpload(
+    key: string,
+    contentType?: string,
+    options?: {
+      /** Never grant public read, even when S3_SET_ACL makes uploads public. */
+      private?: boolean;
+    },
+  ): Promise<string> {
     const response = await this.client.send(
       new CreateMultipartUploadCommand({
-        ACL: this.setAcl ? PUBLIC_READ_ACL_HEADER : undefined,
+        ACL: this.setAcl && !options?.private ? PUBLIC_READ_ACL_HEADER : undefined,
         Bucket: this.bucket,
         ContentType: contentType || undefined,
         Key: key,
@@ -441,6 +478,118 @@ export class S3 {
     });
 
     return this.client.send(command, { abortSignal: options?.abortSignal });
+  }
+
+  /**
+   * Upload content produced piece by piece, holding at most one part in memory.
+   *
+   * Content that fits in one part is sent with a single PutObject. Larger
+   * content goes up as a multipart upload while `chunks` is still being
+   * produced; the next chunk is only pulled once the previous part is stored.
+   * On any failure, including a failure of `chunks` itself, the multipart
+   * upload is aborted so no partial object is left behind.
+   */
+  public async uploadStream(
+    path: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType?: string,
+    options?: {
+      abortSignal?: AbortSignal;
+      /** Mainly for tests; parts below 5 MiB are rejected by S3. */
+      partSize?: number;
+      /** Never grant public read, even when S3_SET_ACL makes uploads public (e.g. data exports). */
+      private?: boolean;
+    },
+  ): Promise<{ size: number }> {
+    const partSize = options?.partSize ?? STREAM_UPLOAD_PART_SIZE;
+    const abortSignal = options?.abortSignal;
+    const parts: Array<{ ETag: string; PartNumber: number }> = [];
+    let uploadId: string | undefined;
+    const pending: Buffer[] = [];
+    let pendingBytes = 0;
+    let size = 0;
+
+    const uploadPart = async (body: Buffer) => {
+      uploadId ??= await this.createMultipartUpload(path, contentType, {
+        private: options?.private,
+      });
+      const PartNumber = parts.length + 1;
+      const { ETag } = await this.client.send(
+        new UploadPartCommand({
+          Body: body,
+          Bucket: this.bucket,
+          Key: path,
+          PartNumber,
+          UploadId: uploadId,
+        }),
+        { abortSignal },
+      );
+      if (!ETag) throw new Error(`S3 did not return an ETag for part ${PartNumber} of ${path}`);
+      parts.push({ ETag, PartNumber });
+    };
+
+    const iterator = chunks[Symbol.asyncIterator]();
+    try {
+      while (true) {
+        // Raced against the signal so a producer stuck on a slow query cannot
+        // keep an aborted upload, and its stored parts, alive.
+        const next = await raceAbort(iterator.next(), abortSignal);
+        if (next.done) break;
+
+        const chunk = next.value;
+        const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
+        if (buffer.byteLength === 0) continue;
+
+        size += buffer.byteLength;
+        pending.push(buffer);
+        pendingBytes += buffer.byteLength;
+
+        // Each part copies only its own bytes; the rest of a chunk larger than
+        // a part stays a view into that chunk instead of being copied again.
+        while (pendingBytes >= partSize) {
+          const pieces: Buffer[] = [];
+          let taken = 0;
+          while (taken < partSize) {
+            const head = pending[0];
+            const take = Math.min(head.byteLength, partSize - taken);
+            pieces.push(head.subarray(0, take));
+            taken += take;
+            if (take === head.byteLength) pending.shift();
+            else pending[0] = head.subarray(take);
+          }
+          pendingBytes -= partSize;
+          await uploadPart(Buffer.concat(pieces, partSize));
+        }
+      }
+      abortSignal?.throwIfAborted();
+
+      const last = Buffer.concat(pending, pendingBytes);
+      if (!uploadId) {
+        await this.uploadBuffer(path, last, contentType, undefined, {
+          abortSignal,
+          private: options?.private,
+        });
+        return { size };
+      }
+
+      if (last.byteLength > 0) await uploadPart(last);
+      await this.client.send(
+        new CompleteMultipartUploadCommand({
+          Bucket: this.bucket,
+          Key: path,
+          MultipartUpload: { Parts: parts },
+          UploadId: uploadId,
+        }),
+        { abortSignal },
+      );
+      return { size };
+    } catch (error) {
+      // Not awaited: a producer suspended on a pending query only finishes
+      // after that query does.
+      iterator.return?.().catch(() => {});
+      if (uploadId) await this.abortMultipartUpload(path, uploadId).catch(() => {});
+      throw error;
+    }
   }
 
   public async uploadContent(path: string, content: string) {

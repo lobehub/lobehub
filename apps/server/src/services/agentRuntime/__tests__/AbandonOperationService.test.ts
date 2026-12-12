@@ -215,7 +215,7 @@ describe('AbandonOperationService', () => {
       content: '',
       error: expect.objectContaining({
         message: expect.stringContaining('inactivity_watchdog'),
-        type: 'AgentRuntimeError',
+        type: 'OperationInactivityTimeout',
       }),
     });
   });
@@ -934,7 +934,7 @@ describe('AbandonOperationService', () => {
     expect(store.save).toHaveBeenCalledTimes(1);
     const saved = store.save.mock.calls[0][0];
     expect(saved.operationId).toBe('op_x');
-    expect(saved.error?.type).toBe('AgentRuntimeError');
+    expect(saved.error?.type).toBe('OperationInactivityTimeout');
     expect(saved.error?.message).toContain('inactivity_5m');
     expect(saved.completionReason).toBe('error');
     // failedStep synthesized at lastIndex+1
@@ -950,7 +950,7 @@ describe('AbandonOperationService', () => {
     expect(messageUpdateMock).toHaveBeenCalledWith('msg_assist_1', {
       error: expect.objectContaining({
         message: expect.stringContaining('inactivity_5m'),
-        type: 'AgentRuntimeError',
+        type: 'OperationInactivityTimeout',
       }),
     });
     expect(topicSettleRunningOperationMock).toHaveBeenCalledWith('tpc_x', 'op_x');
@@ -959,7 +959,7 @@ describe('AbandonOperationService', () => {
       expect.objectContaining({
         error: expect.objectContaining({
           message: expect.stringContaining('inactivity_5m'),
-          type: 'AgentRuntimeError',
+          type: 'OperationInactivityTimeout',
         }),
         status: 'error',
       }),

@@ -135,24 +135,24 @@ const DiffAllToolbar = memo<DiffAllToolbarProps>(({ documentId, editor }) => {
         <Flexbox horizontal align={'center'} gap={8}>
           <Button
             size={'small'}
-            type="text"
+            variant="ghost"
             onClick={async () => {
               resolveAllDiffs(editor, DiffAction.Reject);
               await handleSave();
             }}
           >
-            <Icon icon={X} size={16} />
+            <Icon icon={X} />
             {t('modifier.rejectAll')}
           </Button>
           <Button
             size={'small'}
-            type="fill"
+            variant="secondary"
             onClick={async () => {
               resolveAllDiffs(editor, DiffAction.Accept);
               await handleSave();
             }}
           >
-            <Icon color={'green'} icon={Check} size={16} />
+            <Icon color={'green'} icon={Check} />
             {t('modifier.acceptAll')}
           </Button>
         </Flexbox>

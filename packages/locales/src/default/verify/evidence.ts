@@ -69,7 +69,7 @@ export const verifyEvidenceMessages = {
   'report.evidence.medium.transcript': 'Transcript',
   'report.evidence.medium.video': 'Video',
   'report.terminal.authoredNotice':
-    'Example output, not an execution. A person or an Agent wrote it, so it does not show that the command ran.',
+    'Example output, not an execution. A person or an agent wrote it, so it does not show that the command ran.',
   'report.terminal.commandUnknown': '(command not recorded)',
   'report.terminal.copy': 'Copy output',
   'report.terminal.copyCommand': 'Copy command',
@@ -139,7 +139,7 @@ export const verifyEvidenceMessages = {
   'report.terminal.search.placeholder': 'Search output',
   'report.terminal.source.authored': 'Example',
   'report.terminal.source.authoredHint':
-    'Written by a person or an Agent. It can explain, but it does not show that the command ran.',
+    'Written by a person or an agent. It can explain, but it does not show that the command ran.',
   'report.terminal.source.captured': 'Captured',
   'report.terminal.source.capturedHint':
     'Declared as recorded by the capturer while the command ran.',

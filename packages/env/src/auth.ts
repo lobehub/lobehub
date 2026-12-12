@@ -114,6 +114,13 @@ declare global {
        * Can be generated using `node scripts/generate-oidc-jwk.mjs`.
        */
       JWKS_KEY?: string;
+
+      /**
+       * Origin of the built-in OIDC issuer (`<origin>/oidc`), when it differs from APP_URL: e.g. a
+       * deployment whose sign-in pages live on another host that proxies `/oidc`. Defaults to
+       * APP_URL. The provider keeps answering on APP_URL as well.
+       */
+      OIDC_ISSUER_ORIGIN?: string;
     }
   }
 }
@@ -209,6 +216,7 @@ export const getAuthConfig = () => {
       // Generic JWKS key for signing/verifying JWTs
       JWKS_KEY: z.string().optional(),
       ENABLE_OIDC: z.boolean(),
+      OIDC_ISSUER_ORIGIN: z.string().url().optional(),
 
       // Internal JWT expiration time (e.g., '10s', '1m', '1h')
       INTERNAL_JWT_EXPIRATION: z
@@ -310,6 +318,7 @@ export const getAuthConfig = () => {
 
       JWKS_KEY: process.env.JWKS_KEY,
       ENABLE_OIDC: !!process.env.JWKS_KEY,
+      OIDC_ISSUER_ORIGIN: process.env.OIDC_ISSUER_ORIGIN || undefined,
 
       // Internal JWT expiration time
       INTERNAL_JWT_EXPIRATION: process.env.INTERNAL_JWT_EXPIRATION,

@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { createServerAgentToolsEngine } from '../index';
 
 it('preserves fixed loaders despite legacy user preferences, but honors optional tool disables', () => {
-  const disabled = ['lobe-skills', 'lobe-activator', 'lobe-skill-store'].map((identifier) => ({
+  const disabled = ['builtin-skills', 'lobe-activator', 'lobe-skill-store'].map((identifier) => ({
     identifier,
     mode: 'disabled' as const,
   }));
@@ -23,8 +23,8 @@ it('preserves fixed loaders despite legacy user preferences, but honors optional
     provider: 'deepseek',
     toolIds: [],
   });
-  expect(enabledToolIds).toContain('lobe-skills');
+  expect(enabledToolIds).toContain('builtin-skills');
   expect(enabledToolIds).toContain('lobe-activator');
   expect(engine.getAvailablePlugins()).not.toContain('lobe-skill-store');
-  expect(getUserDisabledToolIds(disabled, { toolMode: 'custom' })).toContain('lobe-skills');
+  expect(getUserDisabledToolIds(disabled, { toolMode: 'custom' })).toContain('builtin-skills');
 });

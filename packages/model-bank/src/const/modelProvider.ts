@@ -39,6 +39,7 @@ export enum ModelProvider {
   Jina = 'jina',
   KimiCodingPlan = 'kimicodingplan',
   LMStudio = 'lmstudio',
+  LobeBase = 'lobebase',
   LobeHub = 'lobehub',
   LongCat = 'longcat',
   Magpie = 'magpie',
