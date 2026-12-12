@@ -39,11 +39,14 @@ const row = (agentId: string, agentName: string | null, id: string, name: string
   updatedAt: new Date(),
 });
 
-const renderAt = (path: string) =>
+const renderAt = (path: string, filter: { agentId?: string; keyword?: string } = {}) =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route element={<SkillList />} path="/skills/:id" />
+        <Route
+          element={<SkillList agentId={filter.agentId} keyword={filter.keyword ?? ''} />}
+          path="/skills/:id"
+        />
       </Routes>
     </MemoryRouter>,
   );
@@ -55,7 +58,7 @@ beforeEach(() => {
 });
 
 describe('AgentOwnedSkill sidebar list', () => {
-  it('lists every skill under its agent and links each to its page', () => {
+  it('lists every skill with its agent avatar and links each to its page', () => {
     swr.data = [
       row('agent-a', 'Ada', 'skill-1', 'weekly-report'),
       row('agent-a', 'Ada', 'skill-2', 'triage'),
@@ -64,8 +67,8 @@ describe('AgentOwnedSkill sidebar list', () => {
 
     renderAt('/skills/skill-2');
 
-    expect(screen.getByText('Ada')).toBeInTheDocument();
-    expect(screen.getByText('untitledAgent')).toBeInTheDocument();
+    expect(screen.getAllByTitle('Ada')).toHaveLength(2);
+    expect(screen.getByTitle('untitledAgent')).toBeInTheDocument();
     expect(screen.getByText('release-notes').closest('a')).toHaveAttribute(
       'href',
       '/skills/skill-3',
@@ -74,6 +77,28 @@ describe('AgentOwnedSkill sidebar list', () => {
       'href',
       '/skills/skill-1',
     );
+  });
+
+  it('shows only the rows the filter keeps', () => {
+    swr.data = [
+      row('agent-a', 'Ada', 'skill-1', 'weekly-report'),
+      row('agent-a', 'Ada', 'skill-2', 'triage'),
+      row('agent-b', 'Bob', 'skill-3', 'release-notes'),
+    ];
+
+    renderAt('/skills/skill-1', { agentId: 'agent-a', keyword: 'tri' });
+
+    expect(screen.getByText('triage')).toBeInTheDocument();
+    expect(screen.queryByText('weekly-report')).not.toBeInTheDocument();
+    expect(screen.queryByText('release-notes')).not.toBeInTheDocument();
+  });
+
+  it('says so when the filter keeps nothing', () => {
+    swr.data = [row('agent-a', 'Ada', 'skill-1', 'weekly-report')];
+
+    renderAt('/skills/skill-1', { keyword: 'nothing-like-this' });
+
+    expect(screen.getByText('agentOwnedSkill.sidebar.noMatch')).toBeInTheDocument();
   });
 
   it('says so when no agent owns a skill', () => {
