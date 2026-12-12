@@ -84,8 +84,9 @@ const applyProjection = (message: UIChatMessage, projection: ToolProjection): UI
     // Presence checks (the tool status icon, the assistant group's "is this
     // tool settled" test) read the body's length, not the body. Preserve it
     // from the ORIGINAL content so a trimmed body never reads as "returned
-    // nothing".
-    contentLength: message.content?.length ?? 0,
+    // nothing". A body the database already left out (`omitOversizedToolContent`)
+    // arrives empty with its length pinned, so that length wins.
+    contentLength: message.contentLength ?? message.content?.length ?? 0,
     ...(replacedContent && { content: projection.content ?? '' }),
     // Tells the client the stored payload is larger than what it holds, and
     // which surface has to fetch it back.
