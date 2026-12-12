@@ -28,7 +28,10 @@ const WORKTREE_HOME_MAX_AGE_MS = 10 * 60 * 1000;
  */
 const requireDeviceAnswer = <T>(result: T | undefined, what: string): T => {
   if (result === undefined)
-    throw new TRPCError({ code: 'BAD_GATEWAY', message: `The device could not list ${what}.` });
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: `The device could not list ${what}.`,
+    });
   return result;
 };
 

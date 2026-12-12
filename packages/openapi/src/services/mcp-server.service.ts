@@ -45,7 +45,7 @@ export const toMcpUpstreamError = (error: unknown) => {
     return new ApiException(503, 'service_unavailable', `MCP server unavailable: ${reason}`);
   }
   if ((error as Error)?.name === 'TRPCError' && code !== 'INTERNAL_SERVER_ERROR') return error;
-  return new ApiException(502, 'upstream_error', `MCP server request failed: ${reason}`);
+  return new ApiException(500, 'upstream_error', `MCP server request failed: ${reason}`);
 };
 
 export class McpServerService extends BaseService {
@@ -195,7 +195,7 @@ export class McpServerService extends BaseService {
    * Ask the server itself, with the connector's (refreshed) credentials.
    * `mcpService` reports failures as tRPC errors: an unreachable server is
    * `SERVICE_UNAVAILABLE`/`TIMEOUT` (503), refused upstream auth `FORBIDDEN`
-   * (kept), anything the server got wrong `INTERNAL_SERVER_ERROR` (502).
+   * (kept), anything the server got wrong `INTERNAL_SERVER_ERROR` (500 `upstream_error`).
    */
   private async withLiveServer<T>(
     id: string,

@@ -68,10 +68,10 @@ describe('terminal relay errors', () => {
     'DEVICE_GATEWAY_UNREACHABLE: connect ECONNREFUSED',
     'DEVICE_RESPONSE_TIMEOUT: The operation was aborted due to timeout',
     'Device gateway is not configured on this deployment.',
-  ])('keeps 502 for gateway and timeout failures: %s', async (reason) => {
+  ])('answers 500 for gateway and timeout failures: %s', async (reason) => {
     mocks.readTerminal.mockRejectedValue(new Error(reason));
 
-    await expect(read()).rejects.toMatchObject({ code: 'BAD_GATEWAY', message: reason });
+    await expect(read()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR', message: reason });
   });
 
   it('applies the same mapping when opening a shell', async () => {

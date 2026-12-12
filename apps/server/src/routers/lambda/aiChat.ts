@@ -85,6 +85,9 @@ const getRuntimeErrorType = (error: unknown): number | string | undefined => {
 
 const getTRPCErrorCodeFromStatus = (status: number): TRPCErrorCode => {
   const code = getStatusKeyFromCode(status as TRPCStatusCode) as TRPCErrorCode;
+  // A gateway status (an upstream's 502 / 504) is not ours to answer: the edge
+  // in front of the app replaces those with its own page and drops the message.
+  if (code === 'BAD_GATEWAY' || code === 'GATEWAY_TIMEOUT') return 'INTERNAL_SERVER_ERROR';
   if (code !== 'INTERNAL_SERVER_ERROR') return code;
 
   return status >= 400 && status < 500 ? 'BAD_REQUEST' : 'INTERNAL_SERVER_ERROR';
