@@ -104,7 +104,7 @@ const ChannelRunTopicSidebarNav = () => {
               title={t('channelRunTopics.backToTopics')}
               onClick={() => navigateToAgentTopics(agentId, 'channel')}
             />
-            <ToggleLeftPanelButton />
+            <ToggleLeftPanelButton drawerOnly />
           </Flexbox>
           <Flexbox paddingBlock={'0 8px'} paddingInline={6}>
             <Agent />

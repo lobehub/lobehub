@@ -101,7 +101,7 @@ const AgentDocumentSidebarContent = memo(() => {
         <Icon icon={ChevronLeftIcon} />
         {t('agentDocument.backToAgent', { name: agentTitle })}
       </a>
-      <ToggleLeftPanelButton />
+      <ToggleLeftPanelButton drawerOnly />
     </Flexbox>
   );
 

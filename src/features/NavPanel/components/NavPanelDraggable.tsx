@@ -12,6 +12,7 @@ import { USER_DROPDOWN_ICON_ID } from '@/features/NavPanel/constants';
 import { TOGGLE_BUTTON_ID } from '@/features/NavPanel/ToggleLeftPanelButton';
 import { useGlobalStore } from '@/store/global';
 import {
+  NAV_PANEL_COLLAPSE_THRESHOLD,
   NAV_PANEL_MAX_WIDTH,
   NAV_PANEL_MIN_WIDTH,
   systemStatusSelectors,
@@ -152,6 +153,7 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
     <DraggablePanel
       className={draggableStyles.panel}
       classNames={classNames}
+      collapseThreshold={NAV_PANEL_COLLAPSE_THRESHOLD}
       defaultSize={defaultSize}
       expand={expand}
       expandable={false}
