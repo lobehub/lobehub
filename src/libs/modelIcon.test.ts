@@ -4,6 +4,16 @@ import { describe, expect, it } from 'vitest';
 
 import { ModelIcon } from './modelIcon';
 
+describe('Spark model icons', () => {
+  it.each(['spark-x2.6', 'spark-x2.6-4b', 'Spark-X2.6-4B', 'spark-x2'])(
+    'renders Spark artwork for %s',
+    (model) => {
+      const avatar = renderToStaticMarkup(createElement(ModelIcon, { model, type: 'avatar' }));
+      expect(avatar).toContain('<title>Spark</title>');
+    },
+  );
+});
+
 describe('TTS model icons', () => {
   it.each(['eleven_v4', 'eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_turbo_v2_5'])(
     'renders the ElevenLabs avatar for the %s model',

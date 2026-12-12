@@ -5,6 +5,17 @@ import { describe, expect, it } from 'vitest';
 import { ProviderCombine, ProviderIcon } from './providerIcon';
 
 describe('provider artwork', () => {
+  it.each(['sparkmaas', 'SparkMaaS', 'spark'])(
+    'renders the Spark family avatar for %s',
+    (provider) => {
+      const avatar = renderToStaticMarkup(
+        createElement(ProviderIcon, { provider, type: 'avatar' }),
+      );
+      expect(avatar).toContain('<title>Spark</title>');
+      expect(avatar).not.toContain('lucide-provider');
+    },
+  );
+
   it.each([
     { provider: 'unsloth', title: 'Unsloth' },
     { provider: 'Unsloth', title: 'Unsloth' },

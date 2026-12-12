@@ -16,6 +16,34 @@ const resolvedEffortDefault = (providerId: string, id: string) => {
 };
 
 describe('loadModels', () => {
+  it('loads the two SparkMaaS models separately from the existing Spark provider', async () => {
+    const models = await loadModels();
+    const maas = models.filter((model) => model.providerId === ModelProvider.SparkMaaS);
+    expect(maas.map((model) => model.id)).toEqual(['spark-x2.6', 'spark-x2.6-4b']);
+    for (const model of maas) {
+      expect(model).toMatchObject({
+        abilities: { functionCall: true, reasoning: true },
+        contextWindowTokens: 1_024_000,
+        maxOutput: 262_144,
+        settings: { disabledParams: ['temperature', 'top_p'], extendParams: ['thinking'] },
+      });
+      expect(model.config?.deploymentName).toBeUndefined();
+      expect(model.abilities?.search).not.toBe(true);
+      expect(model.pricing?.currency).toBe('CNY');
+    }
+    expect(maas[0].pricing?.units).toEqual([
+      { name: 'textInput', rate: 0.9, strategy: 'fixed', unit: 'millionTokens' },
+      { name: 'textInput_cacheRead', rate: 0.08, strategy: 'fixed', unit: 'millionTokens' },
+      { name: 'textOutput', rate: 3.6, strategy: 'fixed', unit: 'millionTokens' },
+    ]);
+    expect(
+      maas[1].pricing?.units.every((unit) => unit.strategy === 'fixed' && unit.rate === 0),
+    ).toBe(true);
+    expect(
+      models.some((model) => model.providerId === ModelProvider.Spark && model.id === 'lite'),
+    ).toBe(true);
+  });
+
   it('returns the static model list by default', async () => {
     await expect(loadModels()).resolves.toBe(LOBE_DEFAULT_MODEL_LIST);
   });

@@ -1,0 +1,31 @@
+---
+title: 在 LobeHub 中使用 SparkMaaS
+description: 配置独立的 SparkMaaS API Key，使用 Spark-X2.6 和 Spark-X2.6-4B。
+tags:
+  - LobeHub
+  - SparkMaaS
+  - API Key
+---
+
+# 在 LobeHub 中使用 SparkMaaS
+
+[SparkMaaS](https://maas.xfyun.cn/modelSquare) 提供 tokenspark 星火模型的 API 服务。LobeHub 内置 **Spark-X2.6** 和 **Spark-X2.6-4B**，支持文本生成、推理和工具调用。
+
+## 配置步骤
+
+1. 访问 [SparkMaaS 官网](https://maas.xfyun.cn)，申请 API 服务并获取所需模型的 API Key。模型输入输出免费不代表无需开通服务。
+2. 打开 **应用设置 → AI 服务商 → SparkMaaS**，启用服务商并填写 SparkMaaS API Key。
+3. 使用 **Spark-X2.6-4B** 检查连接，确认账号已开通该模型。检查失败时展开错误详情，核对密钥和模型权限。
+4. 在助手中选择任一模型开始对话，使用思考设置选择开启、关闭或自动思考。
+
+SparkMaaS 使用独立配置。原有 **Spark** 入口继续支持旧平台，各入口分别填写对应平台的凭据。
+
+默认 API 基址为 `https://maas-api.cn-huabei-1.xf-yun.com/v2`，本次接入使用 **Chat Completions**。服务端固定温度和 top-p，不能通过界面调节。
+
+## 价格
+
+截至 2026 年 12 月 9 日，Spark-X2.6-4B 输入输出免费。Spark-X2.6 限时优惠价为输入 0.9 元、缓存命中输入 0.08 元、输出 3.6 元，单位均为每百万 tokens。优惠截止时间为 **2026 年 12 月 31 日 10:00，北京时间（UTC+8）**。最新价格和服务开通信息请查看[模型广场](https://maas.xfyun.cn/modelSquare)。
+
+## 自部署
+
+可设置 `SPARKMAAS_API_KEY` 提供服务端密钥，也可由用户在设置中填写自己的密钥。可选的 `SPARKMAAS_PROXY_URL` 和 `SPARKMAAS_MODEL_LIST` 遵循通用服务商配置规则，详见[环境变量说明](/docs/self-hosting/environment-variables/model-provider#sparkmaas)。
