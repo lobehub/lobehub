@@ -75,7 +75,7 @@ The Layer Extractor extracts the specific content worth persisting as long-term 
 ### `MEMORY_USER_MEMORY_LAYER_EXTRACTOR_CONTEXT_LIMIT`
 
 - Type: Optional
-- Description: Token limit for the model's context. For example, if the model's context limit is `27200` tokens, it's recommended to set this to 60%~75% of that limit, leaving the rest of the budget for the generated content
+- Description: Token limit for the model's context. For example, if the model's context limit is `27200` tokens, it's recommended to set this to 60%\~75% of that limit, leaving the rest of the budget for the generated content
 - Default: -
 - Example: `20000`
 
@@ -125,10 +125,18 @@ The Layer Extractor extracts the specific content worth persisting as long-term 
 
 Embedding converts the extracted memory content into vectors for subsequent semantic retrieval.
 
+Memory extraction, memory search, and memory tools all embed with the same deployment default, resolved in this order:
+
+1. `MEMORY_USER_MEMORY_EMBEDDING_MODEL` / `MEMORY_USER_MEMORY_EMBEDDING_PROVIDER`
+2. The `embedding_model` of [`DEFAULT_FILES_CONFIG`](/docs/self-hosting/advanced/knowledge-base), e.g. `DEFAULT_FILES_CONFIG=embedding_model=ollama/nomic-embed-text`
+3. The built-in default `openai/text-embedding-3-small`
+
+The server reads these variables at startup and logs the result once, e.g. `[user-memory] embedding model: ollama/nomic-embed-text (DEFAULT_FILES_CONFIG)`. After changing them, restart the server. Changing the model does not re-embed existing memories: they keep their old vectors and may match poorly in memory search.
+
 ### `MEMORY_USER_MEMORY_EMBEDDING_CONTEXT_LIMIT`
 
 - Type: Optional
-- Description: Token limit for the embedding model. For example, if an OpenAI embedding model has a limit of `8192` tokens, it's recommended to set this to 75%~90% of that limit. You can set it higher when using an embedding model with a larger context window, such as Voyage
+- Description: Token limit for the embedding model. For example, if an OpenAI embedding model has a limit of `8192` tokens, it's recommended to set this to 75%\~90% of that limit. You can set it higher when using an embedding model with a larger context window, such as Voyage
 - Default: -
 - Example: `5000`
 

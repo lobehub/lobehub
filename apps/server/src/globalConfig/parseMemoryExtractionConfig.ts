@@ -1,12 +1,15 @@
 import { DEFAULT_MINI_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MINI_MODEL, DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 
+import { knowledgeEnv } from '@/envs/knowledge';
 import {
   type GlobalMemoryExtractionConfig,
   type GlobalMemoryLayer,
   type MemoryAgentPublicConfig,
   type MemoryLayerExtractorPublicConfig,
 } from '@/types/serverConfig';
+
+import { parseFilesConfig } from './parseFilesConfig';
 
 const MEMORY_LAYERS: GlobalMemoryLayer[] = [
   'activity',
@@ -175,28 +178,115 @@ const parseLayerExtractorAgent = (fallbackModel: string): MemoryLayerExtractorCo
   };
 };
 
+type MemoryEmbeddingModelSource =
+  'MEMORY_USER_MEMORY_EMBEDDING_*' | 'DEFAULT_FILES_CONFIG' | 'built-in default';
+
+interface DeploymentMemoryEmbeddingModel {
+  model: string;
+  provider: string;
+  source: MemoryEmbeddingModelSource;
+}
+
+/**
+ * Embedding model an explicit `DEFAULT_FILES_CONFIG=embedding_model=...` names. An unset variable
+ * or one without `embedding_model` yields `undefined`. An invalid value is logged and ignored here
+ * so the memory config (part of the client bootstrap) stays readable; file indexing still fails
+ * loudly on it where it runs.
+ */
+const getFilesConfigEmbeddingModel = () => {
+  const raw = knowledgeEnv.DEFAULT_FILES_CONFIG;
+  if (!raw?.trim()) return undefined;
+
+  try {
+    return parseFilesConfig(raw).embeddingModel;
+  } catch (error) {
+    console.error(
+      '[user-memory] ignoring invalid DEFAULT_FILES_CONFIG for memory embedding',
+      error,
+    );
+    return undefined;
+  }
+};
+
+/**
+ * Deployment default of the user-memory embedding model, shared by background extraction and by
+ * memory search / tool writes so both embed into the same vector space.
+ *
+ * Precedence:
+ * 1. `MEMORY_USER_MEMORY_EMBEDDING_MODEL` / `MEMORY_USER_MEMORY_EMBEDDING_PROVIDER`
+ * 2. `DEFAULT_FILES_CONFIG=embedding_model=<provider>/<model>`
+ * 3. the built-in default
+ *
+ * A memory model without a memory provider keeps its historical provider, the layer extractor's.
+ */
+const resolveDeploymentMemoryEmbeddingModel = (
+  layerExtractorProvider: string,
+): DeploymentMemoryEmbeddingModel => {
+  const envModel = process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL?.trim();
+  const envProvider = process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER?.trim();
+  const filesModel = getFilesConfigEmbeddingModel();
+  const builtIn = DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
+
+  if (envModel || envProvider) {
+    return {
+      model:
+        envModel ||
+        (filesModel && (!envProvider || filesModel.provider === envProvider)
+          ? filesModel.model
+          : builtIn.model),
+      provider: envProvider || layerExtractorProvider,
+      source: 'MEMORY_USER_MEMORY_EMBEDDING_*',
+    };
+  }
+
+  if (filesModel?.model && filesModel.provider) {
+    return {
+      model: filesModel.model,
+      provider: filesModel.provider,
+      source: 'DEFAULT_FILES_CONFIG',
+    };
+  }
+
+  return { model: builtIn.model, provider: builtIn.provider, source: 'built-in default' };
+};
+
+const loggedEmbeddingModels = new Set<string>();
+
+/** Logs each distinct deployment embedding model once per process, so a restart shows the change. */
+const logDeploymentMemoryEmbeddingModel = ({
+  model,
+  provider,
+  source,
+}: DeploymentMemoryEmbeddingModel) => {
+  const key = `${provider}/${model} (${source})`;
+  if (loggedEmbeddingModels.has(key)) return;
+  loggedEmbeddingModels.add(key);
+  console.info(`[user-memory] embedding model: ${key}`);
+};
+
 const parseEmbeddingAgent = (
-  fallbackModel: string,
-  fallbackProvider: string,
-  fallbackApiKey?: string,
+  layerExtractorProvider: string,
+  memoryAgentApiKey?: string,
 ): MemoryAgentConfig => {
-  const { model: defaultModel, provider: defaultProvider } =
-    DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
-  const model = process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL || fallbackModel || defaultModel;
-  const provider =
-    process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER ||
-    fallbackProvider ||
-    defaultProvider ||
-    DEFAULT_MINI_PROVIDER;
+  const resolved = resolveDeploymentMemoryEmbeddingModel(layerExtractorProvider);
+  logDeploymentMemoryEmbeddingModel(resolved);
+
+  // The memory agents' shared key only belongs to their own provider; a provider picked by
+  // `DEFAULT_FILES_CONFIG` must use its own credentials instead of another provider's key.
+  const inheritsApiKey =
+    resolved.source === 'MEMORY_USER_MEMORY_EMBEDDING_*' ||
+    resolved.provider.toLowerCase() === layerExtractorProvider.toLowerCase();
 
   return {
-    apiKey: process.env.MEMORY_USER_MEMORY_EMBEDDING_API_KEY ?? fallbackApiKey,
+    apiKey:
+      process.env.MEMORY_USER_MEMORY_EMBEDDING_API_KEY ??
+      (inheritsApiKey ? memoryAgentApiKey : undefined),
     baseURL: process.env.MEMORY_USER_MEMORY_EMBEDDING_BASE_URL,
     // Embedding providers often have a smaller per-input limit than chat models.
     // Keep this below the provider's single-input embedding window.
     contextLimit: parseTokenLimitEnv(process.env.MEMORY_USER_MEMORY_EMBEDDING_CONTEXT_LIMIT),
-    model,
-    provider,
+    model: resolved.model,
+    provider: resolved.provider,
   };
 };
 
@@ -293,7 +383,6 @@ export const parseMemoryExtractionConfig = (): MemoryExtractionPrivateConfig => 
       ? Number(nightlyHourRaw)
       : undefined;
   const embedding = parseEmbeddingAgent(
-    agentLayerExtractor.model,
     agentLayerExtractor.provider || DEFAULT_MINI_PROVIDER,
     agentGateKeeper.apiKey || agentLayerExtractor.apiKey,
   );
@@ -411,5 +500,18 @@ export const getPublicMemoryExtractionConfig = (): GlobalMemoryExtractionConfig 
     },
     concurrency: privateConfig.concurrency,
     embedding: sanitizeAgent(privateConfig.embedding),
+  };
+};
+
+/**
+ * Provider and model that memory search and memory tool writes embed with: the deployment
+ * default background extraction uses, so queries and stored memories share one vector space.
+ */
+export const getUserMemoryEmbeddingModel = (): { model: string; provider: string } => {
+  const { embedding } = parseMemoryExtractionConfig();
+
+  return {
+    model: embedding.model,
+    provider: embedding.provider || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM.provider,
   };
 };
