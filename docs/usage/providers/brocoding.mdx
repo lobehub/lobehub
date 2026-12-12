@@ -1,0 +1,61 @@
+---
+title: Using Brocoding in LobeHub
+description: >-
+  Use Claude, GPT, Gemini, DeepSeek and Grok models in LobeHub with one Brocoding API key.
+tags:
+  - Brocoding
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using Brocoding in LobeHub
+
+[Brocoding](https://brocod.ing) is an OpenAI-compatible AI API gateway. One API key reaches Claude, GPT, Gemini, DeepSeek, Grok and other models, and usage is billed per token.
+
+<Steps>
+  ### Create a Brocoding API key
+
+  - Sign in at [brocod.ing](https://brocod.ing).
+  - Add credit to your account, then create a key on the [API keys page](https://brocod.ing/keys).
+
+  ### Configure Brocoding in LobeHub
+
+  - Open **Settings → Provider** and select **Brocoding**.
+  - Paste the API key and click **Check** to verify the connection.
+  - Leave **API Proxy URL** empty to use `https://brocod.ing/v1`.
+
+  ### Choose a model
+
+  - Click **Fetch models** to load the models your key can call.
+  - Enable the models you want, then pick one in the chat model selector and start chatting.
+</Steps>
+
+## Model selection
+
+Brocoding serves models from several families behind one endpoint, and its catalog changes over time. **Fetch models** reads the current list from `/v1/models`; the full catalog with per-token prices is on the [Brocoding models page](https://brocod.ing/models).
+
+<Callout type={'warning'}>
+  You may incur charges while using the API. Refer to the [Brocoding
+  documentation](https://brocod.ing/docs) and the model list for current per-token prices.
+</Callout>
+
+## API configuration
+
+Brocoding uses the OpenAI-compatible API format. The base URL is:
+
+```
+https://brocod.ing/v1
+```
+
+Requests authenticate with a Bearer API key and support `/v1/chat/completions` and `/v1/models`. Any OpenAI-compatible client can use this endpoint with your Brocoding key.
+
+## Server-side configuration
+
+An administrator can supply one key for every user of the deployment with `BROCODING_API_KEY`, point requests at another endpoint with `BROCODING_PROXY_URL`, or turn the provider off with `ENABLED_BROCODING=0`. Brocoding requires the key for `/v1/models` as well as for chat requests. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#brocoding).
+
+## Troubleshooting
+
+- **401 Unauthorized**: the key is missing or deleted. Create a new key on the [API keys page](https://brocod.ing/keys).
+- **402 or insufficient balance**: add credit to your Brocoding account.
+- **Model not available**: your key may not have access to that model. Fetch the model list again to see the models it can call.
+- **Rate limited**: requests are throttled per account. Retry later or upgrade your plan.
