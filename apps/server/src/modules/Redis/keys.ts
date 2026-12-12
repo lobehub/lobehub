@@ -26,6 +26,11 @@ export const RedisKeyNamespace = {
    */
   AGENT_SIGNAL: 'agent-signal',
   /**
+   * An agent's lifetime profile figures (tokens, delivered tasks, mean task time),
+   * cached so opening the profile does not re-aggregate every run of the agent.
+   */
+  AGENT_STATS: 'agentStats',
+  /**
    * Leases on the agent runs a user has in flight, used to cap how many run at once.
    */
   AGENT_RUN: 'agentRun',
@@ -235,6 +240,16 @@ export const RedisKeys = {
      * its events. Full key: agentTrace:hetero_log:v1:{operationId}
      */
     heteroLog: (operationId: string): string => `hetero_log:v1:${operationId}`,
+  },
+  /** Agent profile figures scope — see {@link RedisKeyNamespace.AGENT_STATS}. */
+  agentStats: {
+    /**
+     * One agent's profile figures as one caller's data scope sees them. `{scope}` is the
+     * workspace id, or `personal` outside one.
+     * Full key: agentStats:profile:v1:{userId}:{scope}:{agentId}
+     */
+    profile: (userId: string, scope: string, agentId: string): string =>
+      `profile:v1:${userId}:${scope}:${agentId}`,
   },
   /**
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
@@ -515,6 +530,7 @@ export const RedisKeyScopeNamespace = {
   agentRun: RedisKeyNamespace.AGENT_RUN,
   contextReplay: RedisKeyNamespace.AGENT_RUN,
   agentSignal: RedisKeyNamespace.AGENT_SIGNAL,
+  agentStats: RedisKeyNamespace.AGENT_STATS,
   agentSteer: RedisKeyNamespace.AGENT_STEER,
   agentTrace: RedisKeyNamespace.AGENT_TRACE,
   aiGeneration: RedisKeyNamespace.AI_GENERATION,
