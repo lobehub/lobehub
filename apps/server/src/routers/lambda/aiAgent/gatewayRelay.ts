@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { router } from '@/libs/trpc/lambda';
+import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
 
@@ -76,10 +77,14 @@ export const gatewayRelayRouter = router({
         !runningOperation ||
         !(await ctx.topicModel.isRunningOperationAlive(ctx.serverDB, runningOperation))
       ) {
-        throw new TRPCError({
+        // An expected answer, not a server fault: keep it out of the error log.
+        const error = new TRPCError({
+          cause: new Error('No running operation found on this topic'),
           code: 'NOT_FOUND',
           message: 'No running operation found on this topic',
         });
+        markSilentTRPCErrorLog(error.cause);
+        throw error;
       }
 
       // A workspace member can read a teammate's topic, but the gateway only
