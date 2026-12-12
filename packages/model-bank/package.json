@@ -34,6 +34,7 @@
     "./deepseek": "./src/aiModels/deepseek.ts",
     "./doubaospeech": "./src/aiModels/doubaospeech.ts",
     "./elevenlabs": "./src/aiModels/elevenlabs.ts",
+    "./empiriolabs": "./src/aiModels/empiriolabs.ts",
     "./fal": "./src/aiModels/fal.ts",
     "./fireworksai": "./src/aiModels/fireworksai.ts",
     "./fishaudio": "./src/aiModels/fishaudio.ts",

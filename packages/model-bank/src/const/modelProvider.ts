@@ -21,6 +21,7 @@ export enum ModelProvider {
   DeepSeek = 'deepseek',
   DoubaoSpeech = 'doubaospeech',
   ElevenLabs = 'elevenlabs',
+  EmpirioLabs = 'empiriolabs',
   Fal = 'fal',
   FireworksAI = 'fireworksai',
   FishAudio = 'fishaudio',

@@ -23,6 +23,7 @@ import ComfyUIProvider from './comfyui';
 import DeepSeekProvider from './deepseek';
 import DoubaoSpeechProvider from './doubaospeech';
 import ElevenLabsProvider from './elevenlabs';
+import EmpirioLabsProvider from './empiriolabs';
 import FalProvider from './fal';
 import FireworksAIProvider from './fireworksai';
 import FishAudioProvider from './fishaudio';
@@ -241,6 +242,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   MagpieProvider,
   StreamLakeProvider,
   AntGroupProvider,
+  EmpirioLabsProvider,
 ];
 
 // Business builds serve hosted models through LobeHub; LobeBase is for self-hosted deployments.
@@ -349,6 +351,7 @@ export { default as ComfyUIProviderCard } from './comfyui';
 export { default as DeepSeekProviderCard } from './deepseek';
 export { default as DoubaoSpeechProviderCard } from './doubaospeech';
 export { default as ElevenLabsProviderCard } from './elevenlabs';
+export { default as EmpirioLabsProviderCard } from './empiriolabs';
 export { default as FalProviderCard } from './fal';
 export { default as FireworksAIProviderCard } from './fireworksai';
 export { default as FishAudioProviderCard } from './fishaudio';
