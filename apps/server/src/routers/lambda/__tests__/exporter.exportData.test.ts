@@ -15,6 +15,7 @@ vi.mock('@/database/repositories/dataExporter', () => ({
   }),
 }));
 
+const { createTRPCErrorLogger } = await import('@/libs/trpc/utils/errorLogger');
 const { SYNC_EXPORT_RETIRED_MESSAGE, exporterRouter } = await import('../exporter');
 
 describe('exporterRouter.exportData', () => {
@@ -34,5 +35,21 @@ describe('exporterRouter.exportData', () => {
       message: SYNC_EXPORT_RETIRED_MESSAGE,
     });
     expect(mocks.exportTables).not.toHaveBeenCalled();
+  });
+
+  it('keeps the expected rejection out of the tRPC error log', async () => {
+    const caller = exporterRouter.createCaller(ctx);
+    const error = await caller.exportData().catch((e) => e);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => {});
+
+    try {
+      createTRPCErrorLogger('lambda')({ error, path: 'exporter.exportData', type: 'mutation' });
+
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+      consoleInfo.mockRestore();
+    }
   });
 });

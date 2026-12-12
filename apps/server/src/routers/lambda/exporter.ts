@@ -204,13 +204,15 @@ export const exporterRouter = router({
    * and hands out a download link instead.
    */
   exportData: workspaceExportProcedure.mutation((): never => {
-    const error = new TRPCError({
+    // Expected for every old client that tries it, so it stays out of the error
+    // log. The shared tRPC error logger only checks the cause for the marker.
+    const cause = new Error(SYNC_EXPORT_RETIRED_MESSAGE);
+    markSilentTRPCErrorLog(cause);
+    throw new TRPCError({
+      cause,
       code: 'METHOD_NOT_SUPPORTED',
       message: SYNC_EXPORT_RETIRED_MESSAGE,
     });
-    // Expected for every old client that tries it, so it stays out of the error log.
-    markSilentTRPCErrorLog(error);
-    throw error;
   }),
 
   exportPdf: workspaceExportProcedure
