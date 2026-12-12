@@ -212,7 +212,7 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     cliCommands: ['channel archive-thread', 'channel unarchive-thread'],
     group: 'threads',
     guide: () =>
-      'Archive a finished Thread when the person, or a routine they set up, asks for it; your requester must be a Channel owner or admin. Archive only Threads the request names or its rule clearly selects, never to tidy up on your own.',
+      'Archive a finished Thread when the person, or a routine they set up, asks for it; your requester must be a member of the Channel. Archive only Threads the request names or its rule clearly selects, never to tidy up on your own.',
     native: ['archiveThread'],
     title: 'Archive a Thread',
   },
