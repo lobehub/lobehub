@@ -455,6 +455,7 @@ describe('recent direct-provider models', () => {
     ['openai', 'gpt-6-astra', 'medium'],
     ['azure', 'gpt-6.2-astra', 'medium'],
     ['azure', 'gpt-6.2-sol', 'medium'],
+    ['openrouter', 'openai/gpt-6.3-astra', 'medium'],
     ['openrouter', 'openai/gpt-6.2-astra', 'medium'],
     ['openrouter', 'openai/gpt-6.2-sol', 'medium'],
     ['google', 'gemini-3.8-flash', 'medium'],
@@ -482,10 +483,11 @@ describe('recent direct-provider models', () => {
   });
 });
 
-describe('GPT-6.2 reseller cards', () => {
+describe('GPT-6.2+ reseller cards', () => {
   it.each([
     ['azure', 'gpt-6.2-astra', 'gpt-6.2-astra'],
     ['azure', 'gpt-6.2-sol', 'gpt-6.2-sol'],
+    ['openrouter', 'openai/gpt-6.3-astra', 'gpt-6.3-astra'],
     ['openrouter', 'openai/gpt-6.2-astra', 'gpt-6.2-astra'],
     ['openrouter', 'openai/gpt-6.2-sol', 'gpt-6.2-sol'],
   ])('prices %s/%s at the official OpenAI list price', (providerId, id, officialId) => {
