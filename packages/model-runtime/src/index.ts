@@ -68,6 +68,7 @@ export { LobeGroq } from './providers/groq';
 export { LobeKimiCodingPlanAI } from './providers/kimiCodingPlan';
 export { LobeLobeBaseAI } from './providers/lobebase';
 export { LobeHubAI } from './providers/lobehub';
+export { LobeJalapenoCloudAI } from './providers/jalapenocloud';
 export { LobeLongCatAI } from './providers/longcat';
 export { LobeMinimaxAI } from './providers/minimax';
 export { LobeMinimaxCodingPlanAI } from './providers/minimaxCodingPlan';
