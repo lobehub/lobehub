@@ -4693,7 +4693,7 @@ export class Text extends HeyApiClient {
     /**
      * Generate text
      *
-     * Generates text with an LLM in a single completion — no tools, nothing stored as a conversation. Pass `prompt` (and optionally `system`), or a `messages` list. `model` + `provider` pick the model; omit both for the platform's default chat model. The answer is in `text`; a reasoning model's reasoning comes back separately in `reasoning`, never spliced into `text`. Provider failures answer 502 `upstream_error` with the provider's reason; budget and quota refusals keep their own status (402 / 429).
+     * Generates text with an LLM in a single completion — no tools, nothing stored as a conversation. Pass `prompt` (and optionally `system`), or a `messages` list. `model` + `provider` pick the model; omit both for the platform's default chat model. The answer is in `text`; a reasoning model's reasoning comes back separately in `reasoning`, never spliced into `text`. Provider failures answer 502 `upstream_error` with the provider's reason; without `stream`, a generation still running after 110 seconds stops and answers 504 `upstream_timeout`; budget and quota refusals keep their own status (402 / 429).
      *
      * **API key scopes:** `generation:write`.
      */
@@ -4711,7 +4711,7 @@ export class Objects extends HeyApiClient {
     /**
      * Generate a JSON object
      *
-     * Generates a JSON object that matches `schema` (structured output, single completion) — the same path `lh generate json` uses. The root of `schema` must be `type: "object"`; `strict: true` asks providers that support it to enforce the schema exactly (every property required, `additionalProperties: false`). `model` + `provider` pick the model; omit both for the platform's default. A reply that is not a JSON object for the schema answers 422 `unprocessable_entity`; provider failures answer 502 `upstream_error`.
+     * Generates a JSON object that matches `schema` (structured output, single completion) — the same path `lh generate json` uses. The root of `schema` must be `type: "object"`; `strict: true` asks providers that support it to enforce the schema exactly (every property required, `additionalProperties: false`). `model` + `provider` pick the model; omit both for the platform's default. A reply that is not a JSON object for the schema answers 422 `unprocessable_entity`; provider failures answer 502 `upstream_error`; without `stream`, a generation still running after 110 seconds stops and answers 504 `upstream_timeout`.
      *
      * **API key scopes:** `generation:write`.
      */
