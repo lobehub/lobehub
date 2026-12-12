@@ -1,10 +1,8 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { LobeChatDatabase } from '@lobechat/database';
-import {
-  isLocalHeterogeneousType,
-  isRemoteHeterogeneousType,
-} from '@lobechat/heterogeneous-agents';
-import { ThreadStatus } from '@lobechat/types';
+import { isExternalAgentType, isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import type { FollowUpBehavior } from '@lobechat/types';
+import { isAgentOperationInFlight, ThreadStatus } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import debug from 'debug';
 
@@ -22,9 +20,25 @@ import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { STOPPED_TOOL_CONTENT } from '../helpers/agentFactory';
+import { readHeteroDeviceRoute } from '../pipeline/heteroDispatch/deviceRoute';
 import { releaseHeteroSteers } from '../steerQueue/hetero';
 
 const log = debug('lobe-server:ai-agent-service');
+
+/**
+ * What a device CLI released before the process-table lookup answers when it
+ * tracks no process for the operation (and what a Windows device still
+ * answers). Matched on the device's own `state`, so a gateway failure or an
+ * offline device — which carries no such state — never reads as one.
+ */
+const LEGACY_NOT_FOUND_MESSAGE_PREFIX = 'No task found with taskId:';
+
+const isLegacyNotFoundAnswer = (state: unknown): boolean =>
+  isRecord(state) &&
+  state.success === false &&
+  state.exited === undefined &&
+  typeof state.message === 'string' &&
+  state.message.startsWith(LEGACY_NOT_FOUND_MESSAGE_PREFIX);
 
 interface InterventionControllerDeps {
   agentOperationModel: AgentOperationModel;
@@ -79,11 +93,16 @@ export class InterventionController {
    * - `success: false` when the operation is unknown or not owned by this user.
    */
   async setQueuedMessages(params: {
+    followUpMode?: FollowUpBehavior;
     operationId: string;
     pending: boolean;
   }): Promise<{ success: boolean }> {
-    const { operationId, pending } = params;
-    const success = await this.deps.agentRuntimeService.setQueuedMessages(operationId, pending);
+    const { followUpMode, operationId, pending } = params;
+    const success = await this.deps.agentRuntimeService.setQueuedMessages(
+      operationId,
+      pending,
+      followUpMode,
+    );
     log('setQueuedMessages: operationId=%s, pending=%s, success=%s', operationId, pending, success);
 
     return { success };
@@ -144,9 +163,19 @@ export class InterventionController {
     // bot/messenger stop). Recover it from the owner-scoped operation row so
     // device cancellation is symmetric across every caller.
     let resolvedTopicId = topicId;
+    let operationRow: Awaited<ReturnType<AgentOperationModel['findById']>> | undefined;
+    // Best-effort: without the row there is just no topic or device route to use.
+    const readOperationRow = async () => {
+      operationRow ??= await this.deps.agentOperationModel
+        .findById(resolvedOperationId!)
+        .catch((error: unknown) => {
+          log('interruptTask: reading operation %s failed: %O', resolvedOperationId, error);
+          return undefined;
+        });
+      return operationRow;
+    };
     if (!resolvedTopicId) {
-      const operation = await this.deps.agentOperationModel.findById(resolvedOperationId);
-      resolvedTopicId = operation?.topicId ?? undefined;
+      resolvedTopicId = (await readOperationRow())?.topicId ?? undefined;
     }
 
     // 2. Cancel a device-hosted hetero process if applicable.
@@ -171,15 +200,19 @@ export class InterventionController {
             }>;
           }
         | undefined;
+      // A background sub-agent outlives its parent's marker entry; its own
+      // operation row keeps the device route.
       const targetOperation =
-        runningOp?.operationId === resolvedOperationId
+        (runningOp?.operationId === resolvedOperationId
           ? runningOp
-          : runningOp?.childOperations?.find((child) => child.operationId === resolvedOperationId);
+          : runningOp?.childOperations?.find(
+              (child) => child.operationId === resolvedOperationId,
+            )) ?? readHeteroDeviceRoute((await readOperationRow())?.metadata);
 
       if (
         targetOperation?.deviceId &&
         targetOperation.heteroType &&
-        (isRemoteHeterogeneousType(targetOperation.heteroType) ||
+        (isExternalAgentType(targetOperation.heteroType) ||
           isLocalHeterogeneousType(targetOperation.heteroType))
       ) {
         const taskId = targetOperation.operationId ?? resolvedOperationId;
@@ -200,7 +233,12 @@ export class InterventionController {
           },
           {
             apiName: 'cancelHeteroTask',
-            arguments: JSON.stringify({ signal: 'SIGINT', taskId }),
+            // The type lets the device prove a run it no longer tracks gone.
+            arguments: JSON.stringify({
+              heteroType: targetOperation.heteroType,
+              signal: 'SIGINT',
+              taskId,
+            }),
             identifier: 'cancelHeteroTask',
           },
           // The device first gives the wrapper/native CLI 2s to stop
@@ -208,14 +246,28 @@ export class InterventionController {
           10_000,
         );
 
-        if (isLocalHeterogeneousType(targetOperation.heteroType)) {
-          deviceCancellationConfirmed =
-            cancelResult.success &&
+        // A device on an older CLI answers "not found" for an operation it no
+        // longer tracks, without checking for a detached survivor. That is an
+        // exit only once the run has already ended on this side — a previous
+        // stop or its terminal callback settled the row; while the row is
+        // still in flight the process may be orphaned and stays unconfirmed.
+        const settledRunNotFound =
+          isLegacyNotFoundAnswer(cancelResult.state) &&
+          (await readOperationRow().then((row) => !!row && !isAgentOperationInFlight(row.status)));
+        const deviceConfirmed =
+          (cancelResult.success &&
             isRecord(cancelResult.state) &&
-            cancelResult.state.exited === true;
+            cancelResult.state.exited === true) ||
+          settledRunNotFound;
+
+        if (isLocalHeterogeneousType(targetOperation.heteroType)) {
+          deviceCancellationConfirmed = deviceConfirmed;
         }
 
-        if (!cancelResult.success || deviceCancellationConfirmed === false) {
+        if (
+          (!cancelResult.success && !settledRunNotFound) ||
+          deviceCancellationConfirmed === false
+        ) {
           log(
             'interruptTask: device cancellation unconfirmed taskId=%s success=%s state=%O error=%s',
             taskId,

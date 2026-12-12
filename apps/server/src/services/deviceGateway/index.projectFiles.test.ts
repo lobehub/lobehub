@@ -19,8 +19,6 @@ const createReadProjectFileInput = () => ({
 
 const createProjectSkillItem = () => ({
   description: 'spa',
-  fileCount: 3,
-  files: ['SKILL.md'],
   name: 'spa-routes',
   path: '/proj/.agents/skills/spa-routes/SKILL.md',
   previewRoot: '/proj',
@@ -71,8 +69,7 @@ describe('DeviceGateway', () => {
             createProjectSkillItem(),
             {
               description: 'device',
-              fileCount: 2,
-              files: ['SKILL.md', 'refs.md'],
+              disableModelInvocation: true,
               name: 'device-writer',
               path: '/home/.agents/skills/device-writer/SKILL.md',
               previewRoot: '/home/.agents/skills',
@@ -99,6 +96,7 @@ describe('DeviceGateway', () => {
           },
           {
             description: 'device',
+            disableModelInvocation: true,
             name: 'device-writer',
             path: '/home/.agents/skills/device-writer/SKILL.md',
             scope: 'device',
@@ -191,7 +189,7 @@ describe('DeviceGateway', () => {
       expect(result).toBeUndefined();
     });
 
-    it('forwards a custom timeout', async () => {
+    it('routes the scan to the requested desktop channel with its timeout', async () => {
       configure();
       mockClient.invokeRpc.mockResolvedValue({
         data: { instructions: [], skills: [] },
@@ -200,6 +198,7 @@ describe('DeviceGateway', () => {
 
       const proxy = new DeviceGateway();
       await proxy.initWorkspace({
+        channel: 'desktop-dev',
         deviceId: 'dev-1',
         scope: '/proj',
         timeout: 60_000,
@@ -207,7 +206,7 @@ describe('DeviceGateway', () => {
       });
 
       expect(mockClient.invokeRpc).toHaveBeenCalledWith(
-        { deviceId: 'dev-1', timeout: 60_000, userId: 'user-1' },
+        { channel: 'desktop-dev', deviceId: 'dev-1', timeout: 60_000, userId: 'user-1' },
         { method: 'initWorkspace', params: { scope: '/proj' } },
       );
     });

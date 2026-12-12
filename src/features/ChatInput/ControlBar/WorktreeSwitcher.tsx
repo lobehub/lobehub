@@ -36,7 +36,9 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { gitService } from '@/services/git';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 import { openCreateWorktreeModal } from './CreateWorktreeModal';
 import { gitMenuTriggerStyles } from './gitMenuTrigger';
@@ -100,10 +102,11 @@ const styles = stylex.create({
     display: 'flex',
     gap: '8px',
     alignItems: 'center',
-    paddingBlock: '6px',
+    minHeight: sidebarRow.controlHeight,
+    paddingBlock: '4px',
     paddingInline: '8px',
-    borderRadius: '8px',
-    fontSize: '13px',
+    borderRadius: sidebarRow.radius,
+    fontSize: sidebarRow.textFontSize,
     color: cssVar.colorText,
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: { 'default': null, ':hover': 'none' },
@@ -134,7 +137,7 @@ const styles = stylex.create({
     minWidth: '44px',
   },
   emptyState: {
-    paddingBlock: '16px',
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
     fontSize: '12px',
     color: cssVar.colorTextTertiary,
     textAlign: 'center',
@@ -145,11 +148,11 @@ const styles = stylex.create({
     gridTemplateColumns: 'minmax(0, 1fr) minmax(44px, auto) 20px',
     gap: '10px',
     alignItems: 'center',
-    minHeight: '48px',
-    paddingBlock: '6px',
+    minHeight: sidebarRow.listRowHeight,
+    paddingBlock: '4px',
     paddingInline: '8px',
-    borderRadius: '8px',
-    fontSize: '13px',
+    borderRadius: sidebarRow.radius,
+    fontSize: sidebarRow.textFontSize,
     color: cssVar.colorText,
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
     backgroundImage: { 'default': null, ':hover': 'none' },
@@ -221,7 +224,7 @@ const styles = stylex.create({
   },
   searchBar: {
     paddingBlock: '4px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorSplit,
@@ -584,7 +587,7 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
         {...stylex.props(styles.trigger)}
         role="button"
       >
-        <Icon icon={triggerIcon} size={13} />
+        <Icon icon={triggerIcon} size={ICON_SIZE.xs} />
       </div>
     );
 
@@ -612,7 +615,7 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                   <Input
                     autoFocus
                     placeholder={t('workingDirectory.worktreeSearchPlaceholder')}
-                    prefix={<Icon icon={SearchIcon} size={14} />}
+                    prefix={<Icon icon={SearchIcon} />}
                     size="small"
                     style={{ paddingInline: 0 }}
                     value={search}
@@ -634,7 +637,7 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                     >
                       <Icon
                         icon={RefreshCwIcon}
-                        size={12}
+                        size={ICON_SIZE.xs}
                         className={
                           isRefreshing ? stylex.props(styles.spinning).className : undefined
                         }
@@ -722,7 +725,6 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                               <Icon
                                 className={stylex.props(styles.check).className}
                                 icon={CheckIcon}
-                                size={14}
                               />
                             ) : (
                               removable && (
@@ -733,7 +735,7 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                                     role="button"
                                     onClick={(event) => handleRemoveWorktree(event, worktree)}
                                   >
-                                    <Icon icon={Trash2Icon} size={13} />
+                                    <Icon icon={Trash2Icon} size={ICON_SIZE.xs} />
                                   </div>
                                 </Tooltip>
                               )
@@ -754,7 +756,6 @@ const WorktreeSwitcher = memo<WorktreeSwitcherProps>(
                     <Icon
                       className={stylex.props(styles.createItemIcon).className}
                       icon={FolderPlusIcon}
-                      size={14}
                     />
                     <div>{t('workingDirectory.createWorktreeAction')}</div>
                   </DropdownMenuItem>

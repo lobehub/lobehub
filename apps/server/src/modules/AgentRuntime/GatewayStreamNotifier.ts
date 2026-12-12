@@ -14,12 +14,11 @@ import { projectGatewayEventData, toMirroredEvent } from './gatewayEventProjecti
 import {
   buildPublicEndEventData,
   buildPublicInitEventData,
-  FULL_STRIP_REDACTION,
   type GatewayVisitorRedaction,
-  isShareVisitorInit,
   resolveRedactionFromState,
   sanitizeGatewayEventData,
 } from './gatewayVisitorRedaction';
+import { InflightGate } from './InflightGate';
 import {
   getDefaultReasonDetail,
   type StreamChunkData,
@@ -35,6 +34,16 @@ const log = debug('lobe-server:agent-runtime:gateway-notifier');
 
 const POST_TIMEOUT = 5000; // 5s per request
 const MAX_INFLIGHT = 20; // bounded concurrency
+const MAX_WAITERS = 500; // bounded wait queue for stored-event pushes
+
+/**
+ * Extra tries for the run's terminal push. Every other event has a later one or
+ * a refetch to cover for it; `agent_runtime_end` is the last thing the run says,
+ * and a client whose socket stays open never learns the run ended without it
+ * (lobehub#24202). Only a failed POST is retried (network error, timeout, 5xx).
+ */
+const TERMINAL_PUSH_RETRIES = 2;
+const TERMINAL_PUSH_RETRY_DELAY_MS = 500;
 
 /**
  * Op-routing fields the Gateway persists from `init` (protocol v2 §3.2) so the
@@ -106,7 +115,7 @@ export interface GatewayStreamNotifierOptions {
 }
 
 export class GatewayStreamNotifier implements IStreamEventManager {
-  private inflight = 0;
+  private readonly gate = new InflightGate(MAX_INFLIGHT, MAX_WAITERS);
 
   /**
    * The gateway answered 404 for the LLM relay routes (self-hosted Go gateway,
@@ -170,18 +179,16 @@ export class GatewayStreamNotifier implements IStreamEventManager {
   private memberEndTargets = new Map<string, Promise<boolean>>();
 
   /**
-   * `operationId → visitor redaction policy` for confirmed shared-agent visitor
+   * `operationId → true` for confirmed shared-agent visitor
    * runs. `step_start` events carry neither `streamOwnerUserId` (only on
    * `agent_runtime_init`'s `initialState`) nor `finalState` (only on
    * `agent_runtime_end` / `step_complete`), so this per-operation entry is the
    * only signal `pushEvent` has for scrubbing `uiMessages` on those events.
    * Mirrors `mirrorTargets`'s two population paths:
    *  - fast path: set at `publishAgentRuntimeInit` / `publishAgentRuntimeEnd`
-   *    from the state's `metadata.agentShareVisitor`, so the share's real
-   *    `showModelInfo` / `showErrorDetails` config is honored.
+   *    from the state.
    *  - queue path: lazily resolved from persisted op metadata via
-   *    `resolvePersistedShareVisitor`, which can only tell share-or-not — it
-   *    therefore falls back to {@link FULL_STRIP_REDACTION}.
+   *    `resolvePersistedShareVisitor`.
    * Cleared at `publishAgentRuntimeEnd`.
    */
   private shareVisitorOps = new Map<string, GatewayVisitorRedaction>();
@@ -201,8 +208,8 @@ export class GatewayStreamNotifier implements IStreamEventManager {
      */
     private resolveMirrorTarget?: (operationId: string) => Promise<string | undefined>,
     /**
-     * Resolves an op's persisted share-visitor redaction policy (from
-     * `streamOwnerUserId` + `visitorRedaction` on op metadata); `null` for a
+     * Resolves whether an op is a share-visitor run (from `streamOwnerUserId`
+     * on op metadata); `false` for a
      * normal run. Lets a queue worker — which never ran the op's init — still
      * scrub events for that op. Omitted ⇒ in-process map only (safe: init
      * always precedes events for the op it created).
@@ -222,6 +229,59 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
   ): Promise<string> {
     const result = await this.inner.publishStreamEvent(operationId, event);
+    await this.pushPublished(operationId, event);
+    return result;
+  }
+
+  /**
+   * Batch counterpart of {@link publishStreamEvent}: the inner manager stores
+   * the batch in one round trip (when it can), then each stored event is pushed
+   * to the gateway in order with exactly the per-event ordering rules. Pushes
+   * only start once storage is done; when the batch partly failed, the stored
+   * events are still pushed before the failure is rethrown, because the caller
+   * latches them as published and a retry will not send them again.
+   */
+  async publishStreamEvents(
+    operationId: string,
+    events: Array<Omit<StreamEvent, 'operationId' | 'timestamp'>>,
+    onStored?: (index: number) => void,
+  ): Promise<string[]> {
+    const inner = this.inner;
+    if (!inner.publishStreamEvents) {
+      // The sequential path already pushed each event as it was stored.
+      const ids: string[] = [];
+      for (const [index, event] of events.entries()) {
+        ids.push(await this.publishStreamEvent(operationId, event));
+        onStored?.(index);
+      }
+      return ids;
+    }
+
+    const stored = new Set<number>();
+    let ids: string[] = [];
+    let failure: unknown;
+    try {
+      ids = await inner.publishStreamEvents(operationId, events, (index) => {
+        stored.add(index);
+        onStored?.(index);
+      });
+    } catch (error) {
+      failure = error;
+    }
+    for (const [index, event] of events.entries()) {
+      if (failure === undefined || stored.has(index)) {
+        await this.pushPublished(operationId, event);
+      }
+    }
+    if (failure !== undefined) throw failure;
+    return ids;
+  }
+
+  /** Push one stored event to the gateway, keeping its ordering guarantees. */
+  private async pushPublished(
+    operationId: string,
+    event: Omit<StreamEvent, 'operationId' | 'timestamp'>,
+  ): Promise<void> {
     const gatewayEvent = { ...event, operationId, timestamp: Date.now() };
     // `visible_output_end` may be published immediately after `stream_end`.
     // These two are ordering barriers so the client applies
@@ -230,9 +290,27 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // revision check. Ordering comes from `issuePush`; waiting is only
     // skipped for a caller that drains before its invocation ends.
     const barrier = event.type === 'stream_end' || event.type === 'message_patch';
-    const push = this.issuePush(operationId, gatewayEvent, { barrier });
+    // `stream_start` names the assistant message the events after it render
+    // into, so none of them may reach the gateway first. A heterogeneous run
+    // publishes it in the same batch as the step's first output, and a chunk
+    // that overtook it was shown on the previous message (replaced only by a
+    // later refetch). Ordering is all it needs: the push stays unawaited, as
+    // it always was, so a step does not wait a gateway round trip for it.
+    const ordered = barrier || event.type === 'stream_start';
+    // A heterogeneous run ends through this path (`heteroFinish` publishes its
+    // `agent_runtime_end` as a stored event), not `publishAgentRuntimeEnd`, so
+    // its terminal needs the same treatment: nothing else covers for a lost one
+    // (lobehub#24202), and as a barrier it lands after every chunk issued before.
+    if (event.type === 'agent_runtime_end') {
+      await this.issuePush(operationId, gatewayEvent, {
+        barrier: true,
+        lossless: true,
+        retries: TERMINAL_PUSH_RETRIES,
+      });
+      return;
+    }
+    const push = this.issuePush(operationId, gatewayEvent, { barrier: ordered, lossless: true });
     if (barrier && !this.options.deferPushes) await push;
-    return result;
   }
 
   /** Storage-only: clients already received the removed entries live. */
@@ -285,13 +363,9 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // `initialState` here) so every later event for this op — including
     // `step_start`, which carries neither `streamOwnerUserId` nor `finalState`
     // — is sanitized without re-resolving.
-    const initRedaction = resolveRedactionFromState(initialState);
-    const isShareInit = isShareVisitorInit(initialState);
-    if (initRedaction || isShareInit) {
-      // Fail closed: `streamOwnerUserId` alone (without a readable
-      // `metadata.agentShareVisitor`) still means a visitor is on the other end.
-      this.shareVisitorOps.set(operationId, initRedaction ?? FULL_STRIP_REDACTION);
-    }
+    // `streamOwnerUserId` alone (without a readable `principal.actor.shareVisitor`)
+    // still means a visitor is on the other end.
+    if (resolveRedactionFromState(initialState)) this.shareVisitorOps.set(operationId, true);
     this.shareVisitorResolved.add(operationId);
 
     try {
@@ -359,7 +433,6 @@ export class GatewayStreamNotifier implements IStreamEventManager {
           rawErrorType === undefined
             ? undefined
             : ({ message: finalState?.error?.message, type: rawErrorType } as ChatMessageError),
-          endRedaction,
         )
       : undefined;
     const effectiveReasonDetail = endRedaction
@@ -371,7 +444,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // so record it before pushing — covers the case where this runs in a
     // process that never saw the op's `publishAgentRuntimeInit` (queue mode)
     // without waiting on the async metadata resolver.
-    if (endRedaction) this.shareVisitorOps.set(operationId, endRedaction);
+    if (endRedaction) this.shareVisitorOps.set(operationId, true);
     this.shareVisitorResolved.add(operationId);
 
     // Forward `uiMessages` to the gateway push channel so terminal-state
@@ -412,7 +485,9 @@ export class GatewayStreamNotifier implements IStreamEventManager {
         timestamp: Date.now(),
         type: 'agent_runtime_end',
       },
-      { barrier: true },
+      // Stored like every other event, so it waits for a slot instead of being
+      // dropped at MAX_INFLIGHT, and a failed POST is tried again.
+      { barrier: true, lossless: true, retries: TERMINAL_PUSH_RETRIES },
     );
 
     // Terminal event has been forwarded (including any mirror); drop the mapping
@@ -618,7 +693,12 @@ export class GatewayStreamNotifier implements IStreamEventManager {
 
   // ─── Gateway HTTP helpers ───
 
-  private async pushEvent(operationId: string, event: Record<string, unknown>): Promise<void> {
+  private async pushEvent(
+    operationId: string,
+    event: Record<string, unknown>,
+    lossless = false,
+    retries = 0,
+  ): Promise<void> {
     // Resolve share-visitor status BEFORE building the sanitized payload — the
     // synchronous fast path (the common case: `publishAgentRuntimeInit` /
     // `publishAgentRuntimeEnd` always mark this resolved before calling
@@ -650,10 +730,12 @@ export class GatewayStreamNotifier implements IStreamEventManager {
             ),
           };
     const pushes: Promise<void>[] = [
-      this.httpPost('/api/operations/push-event', {
-        event: sanitizedEvent,
-        operationId,
-      }),
+      this.httpPost(
+        '/api/operations/push-event',
+        { event: sanitizedEvent, operationId },
+        lossless,
+        retries,
+      ),
     ];
 
     // Single-connection multiplexing: also deliver to the mirror op's channel so
@@ -662,7 +744,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     // back to the right member column. Only the delivery channel changes.
     const mirrorTo = this.mirrorTargets.get(operationId);
     if (mirrorTo) {
-      pushes.push(this.mirrorPush(mirrorTo, sanitizedEvent));
+      pushes.push(this.mirrorPush(mirrorTo, sanitizedEvent, lossless, retries));
       await Promise.all(pushes);
       return;
     }
@@ -672,7 +754,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     if (!this.mirrorResolved.has(operationId)) {
       pushes.push(
         this.resolveMirror(operationId).then(async (target) => {
-          if (target) await this.mirrorPush(target, sanitizedEvent);
+          if (target) await this.mirrorPush(target, sanitizedEvent, lossless, retries);
         }),
       );
     }
@@ -688,7 +770,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
   private issuePush(
     operationId: string,
     event: Record<string, unknown>,
-    options?: { barrier?: boolean },
+    options?: { barrier?: boolean; lossless?: boolean; retries?: number },
   ): Promise<void> {
     const barrier = this.pushBarriers.get(operationId);
     const pending = this.pendingPushes.get(operationId) ?? new Set<Promise<void>>();
@@ -697,7 +779,7 @@ export class GatewayStreamNotifier implements IStreamEventManager {
       : (barrier ?? Promise.resolve());
 
     const settled = waitFor.then(() =>
-      this.pushEvent(operationId, event).catch((error) => {
+      this.pushEvent(operationId, event, options?.lossless, options?.retries).catch((error) => {
         log('Gateway push failed for %s (%s): %O', operationId, event.type, error);
       }),
     );
@@ -732,15 +814,22 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     }
   }
 
-  private async mirrorPush(mirrorTo: string, event: Record<string, unknown>): Promise<void> {
+  private async mirrorPush(
+    mirrorTo: string,
+    event: Record<string, unknown>,
+    lossless = false,
+    retries = 0,
+  ): Promise<void> {
     const mirrored =
       event.type === 'agent_runtime_end' && (await this.acceptsMemberRuntimeEnd(mirrorTo))
         ? toMirroredEvent(event)
         : event;
-    return this.httpPost('/api/operations/push-event', {
-      event: mirrored,
-      operationId: mirrorTo,
-    });
+    return this.httpPost(
+      '/api/operations/push-event',
+      { event: mirrored, operationId: mirrorTo },
+      lossless,
+      retries,
+    );
   }
 
   private acceptsMemberRuntimeEnd(target: string): Promise<boolean> {
@@ -802,8 +891,8 @@ export class GatewayStreamNotifier implements IStreamEventManager {
   private isShareVisitorKnown(operationId: string): GatewayVisitorRedaction | undefined {
     const cached = this.shareVisitorOps.get(operationId);
     if (cached) return cached;
-    if (this.shareVisitorResolved.has(operationId)) return null;
-    if (!this.resolvePersistedShareVisitor) return null;
+    if (this.shareVisitorResolved.has(operationId)) return false;
+    if (!this.resolvePersistedShareVisitor) return false;
     return undefined;
   }
 
@@ -814,13 +903,13 @@ export class GatewayStreamNotifier implements IStreamEventManager {
    * Deduped so concurrent events for the same unresolved op share one metadata
    * read.
    *
-   * Fails closed: a resolution error returns the full strip rather than risk
+   * Fails closed: a resolution error treats the op as a share run rather than risk
    * leaking the creator's identity, and deliberately does NOT cache that
    * outcome as resolved, so the next event retries once the transient failure
    * clears.
    */
   private resolveShareVisitor(operationId: string): Promise<GatewayVisitorRedaction> {
-    if (!this.resolvePersistedShareVisitor) return Promise.resolve(null);
+    if (!this.resolvePersistedShareVisitor) return Promise.resolve(false);
 
     let pending = this.shareVisitorResolving.get(operationId);
     if (!pending) {
@@ -828,14 +917,14 @@ export class GatewayStreamNotifier implements IStreamEventManager {
         .then((resolved) => {
           this.shareVisitorResolved.add(operationId);
           this.shareVisitorResolving.delete(operationId);
-          if (!resolved) return null;
-          this.shareVisitorOps.set(operationId, resolved);
-          return resolved;
+          if (!resolved) return false;
+          this.shareVisitorOps.set(operationId, true);
+          return true;
         })
         .catch((error) => {
           this.shareVisitorResolving.delete(operationId);
           log('[%s] Share visitor resolution failed, failing closed: %O', operationId, error);
-          return FULL_STRIP_REDACTION;
+          return true;
         });
       this.shareVisitorResolving.set(operationId, pending);
     }
@@ -887,13 +976,45 @@ export class GatewayStreamNotifier implements IStreamEventManager {
     }
   }
 
-  private async httpPost(path: string, body: Record<string, unknown>): Promise<void> {
-    if (this.inflight >= MAX_INFLIGHT) {
-      log('Gateway %s dropped: max inflight (%d) reached', path, MAX_INFLIGHT);
-      return;
-    }
+  /**
+   * Stored events (`lossless`) wait in FIFO order for a free slot: the caller
+   * already latched them as published, so a drop is never retried and the Web
+   * live would miss that tool card or `stream_start` until a refetch. Lossy
+   * pushes (`stream_chunk`, superseded by the next chunk or a refetch) keep
+   * dropping at MAX_INFLIGHT so a slow gateway cannot pile up chunks. A wait
+   * ends after POST_TIMEOUT and the queue is bounded, so nothing hangs.
+   */
+  private async httpPost(
+    path: string,
+    body: Record<string, unknown>,
+    lossless = false,
+    retries = 0,
+  ): Promise<void> {
+    // One slot per attempt, not per push: a retry gives its slot back for the
+    // backoff and queues again behind earlier waiters, so terminals retrying
+    // against a stalled gateway cannot hold every slot until other runs'
+    // terminals time out in `acquire` without a single POST.
+    for (let attempt = 0; ; attempt += 1) {
+      const acquired = lossless ? await this.gate.acquire(POST_TIMEOUT) : this.gate.tryAcquire();
+      if (!acquired) {
+        log('Gateway %s dropped: max inflight (%d) reached', path, MAX_INFLIGHT);
+        return;
+      }
 
-    this.inflight++;
+      let delivered: boolean;
+      try {
+        delivered = await this.postOnce(path, body);
+      } finally {
+        this.gate.release();
+      }
+      if (delivered || attempt >= retries) return;
+      log('Gateway %s retrying (%d/%d)', path, attempt + 1, retries);
+      await new Promise((resolve) => setTimeout(resolve, TERMINAL_PUSH_RETRY_DELAY_MS));
+    }
+  }
+
+  /** One POST. False only when a retry could help: network error, timeout or 5xx. */
+  private async postOnce(path: string, body: Record<string, unknown>): Promise<boolean> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), POST_TIMEOUT);
 
@@ -910,12 +1031,14 @@ export class GatewayStreamNotifier implements IStreamEventManager {
 
       if (!res.ok) {
         log('Gateway %s returned %d: %s', path, res.status, await res.text());
+        return res.status < 500;
       }
+      return true;
     } catch (error) {
       log('Gateway %s failed: %O', path, error);
+      return false;
     } finally {
       clearTimeout(timer);
-      this.inflight--;
     }
   }
 }

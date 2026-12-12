@@ -2,6 +2,7 @@
 import type { AgentIdentityContext, FileContent, KnowledgeBaseInfo } from '@lobechat/prompts';
 import type {
   AgentAccountContext,
+  ContextReplayInput,
   ExpertiseContextSnapshot,
   RuntimeAdditionalContextFragment,
   RuntimeInitialContext,
@@ -26,10 +27,11 @@ import type { DocumentReferenceItem } from '../../providers/DocumentReferenceCon
 import type { EvalContext } from '../../providers/EvalContextSystemInjector';
 import type { GroupAgentBuilderContext } from '../../providers/GroupAgentBuilderContextInjector';
 import type { GroupMemberInfo } from '../../providers/GroupContextInjector';
-import type { OnboardingContext } from '../../providers/OnboardingContextInjector';
 import type { Plan } from '../../providers/PlanInjector';
 import type { ProjectInstructionFile } from '../../providers/ProjectInstructionsInjector';
+import type { SandboxChangesByMessage } from '../../providers/SandboxChangesInjector';
 import type { SkillMeta } from '../../providers/SkillContextProvider';
+import type { SkillChangesByMessage } from '../../providers/SkillIndexSnapshot';
 import type { TodoList } from '../../providers/TodoInjector';
 import type { ToolDiscoveryMeta } from '../../providers/ToolDiscoveryProvider';
 import type { TopicReferenceItem } from '../../providers/TopicReferenceContextInjector';
@@ -66,6 +68,8 @@ export interface KnowledgeConfig {
  * Tools configuration
  */
 export interface ToolsConfig {
+  /** Prepare optional prompt edits for a transport that can declare tools mid-conversation. */
+  anchorActivatedTools?: boolean;
   /** Tool identifiers that must be removed from historical tool calls in this runtime scope */
   disabledToolIdentifiers?: string[];
   /** Tool manifests with systemRole and API definitions */
@@ -227,6 +231,7 @@ export interface PlanTodoConfig {
  * MessagesEngine main parameters
  */
 export interface MessagesEngineParams {
+  contextReplay?: ContextReplayInput;
   enableMcpAppContext?: boolean;
   // ========== Required parameters ==========
   /** Original message list */
@@ -239,6 +244,9 @@ export interface MessagesEngineParams {
   modelKnowledgeCutoff?: string;
   /** Provider ID */
   provider: string;
+
+  /** Whether to inject the current model's name, cutoff and media capabilities (default: true) */
+  enableModelInfo?: boolean;
 
   // ========== System date ==========
   /** Whether to inject current date into system message (default: true) */
@@ -319,6 +327,17 @@ export interface MessagesEngineParams {
   // ========== Skills ==========
   /** Skills configuration */
   skillsConfig?: SkillsConfig;
+  /**
+   * Skill-index change notes keyed by the user message each belongs to.
+   * The host passes them when `skillsConfig.enabledSkills` renders
+   * `<available_skills>` from a snapshot (see `resolveSkillIndex`).
+   */
+  skillChanges?: SkillChangesByMessage;
+  /**
+   * Cloud-sandbox change notes keyed by the user message each belongs to. The
+   * host passes them when the sandbox prompt blocks render from a snapshot.
+   */
+  sandboxChanges?: SandboxChangesByMessage;
   /** Skills explicitly selected by the user for the current request */
   selectedSkills?: RuntimeSelectedSkill[];
   /** Tools explicitly selected by the user for the current request */
@@ -341,6 +360,7 @@ export interface MessagesEngineParams {
   agentBuilderContext?: AgentBuilderContext;
   /** Bot platform context for injecting platform capabilities (e.g. markdown support) */
   botPlatformContext?: BotPlatformContext;
+  inlineVisuals?: boolean;
   /**
    * Where the conversation lives (app origin + workspace slug), so the model
    * writes in-app links that resolve to the right scope.
@@ -354,8 +374,6 @@ export interface MessagesEngineParams {
   evalContext?: EvalContext;
   /** A project's root instruction files (`AGENTS.md` / `CLAUDE.md`). */
   projectInstructions?: ProjectInstructionFile[];
-  /** Onboarding context for injecting phase guidance and documents */
-  onboardingContext?: OnboardingContext;
   /** Agent Management context */
   agentManagementContext?: AgentManagementContext;
   /** Agent group configuration for multi-agent scenarios */

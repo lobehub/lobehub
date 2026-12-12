@@ -15,6 +15,8 @@ export const WORKSPACE_MIRRORED_ROOT_SEGMENTS: ReadonlySet<string> = new Set([
   'acceptance',
   'agent',
   'agents',
+  // An artboard's own page; the list stays under `resource`.
+  'artboards',
   'billing',
   'channels',
   'community',
@@ -24,6 +26,8 @@ export const WORKSPACE_MIRRORED_ROOT_SEGMENTS: ReadonlySet<string> = new Set([
   'goals',
   'group',
   'image',
+  // Formerly `community`, which stays mirrored as a redirect route.
+  'marketplace',
   'memory',
   'music',
   'page',
@@ -31,6 +35,8 @@ export const WORKSPACE_MIRRORED_ROOT_SEGMENTS: ReadonlySet<string> = new Set([
   'projects',
   'resource',
   'settings',
+  // An agent-owned skill's own page.
+  'skills',
   'task',
   'tasks',
   'video',

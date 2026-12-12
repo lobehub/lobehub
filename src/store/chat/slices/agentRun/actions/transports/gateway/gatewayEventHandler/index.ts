@@ -44,9 +44,11 @@ import {
 } from '../runtimeEndReason';
 import { applyStepMetrics } from '../stepMetrics';
 import { resolveStepSideEvent } from '../stepSideEvent';
-import { insertStreamStartSeeds, streamStartOperationMetadata } from '../streamStartSeed';
+import { applyStreamStartMetadata, insertStreamStartSeeds } from '../streamStartSeed';
 import type { RuntimeEndData } from './runtimeEndMessages';
 import { reconcileRuntimeEndMessages } from './runtimeEndMessages';
+import { createSnapshotApplier } from './streamedSnapshot';
+import { createTopicRefreshGate } from './topicRefreshGate';
 
 // Lazy-loaded to break the import cycle:
 //   gateway.ts → gatewayEventHandler/index.ts → executors/index.ts (which pulls in
@@ -99,11 +101,6 @@ const fetchAndReplaceMessages = async (
   get().replaceMessages(messages, { context, preserveWorks: skipWorks });
   return messages;
 };
-
-const shouldSkipMessageFetch = (
-  event: AgentStreamEvent,
-  runtimeType: 'gateway' | 'hetero',
-): boolean => runtimeType === 'hetero' && event.data?.skipMessageFetch === true;
 
 const getToolId = (tool: unknown): string | undefined =>
   isRecord(tool) ? pickNonEmptyString(tool.id) : undefined;
@@ -358,14 +355,10 @@ export const createGatewayEventHandler = (
   // Accumulated content from stream chunks (reset on each stream_start)
   let accumulatedContent = '';
   let accumulatedReasoning = '';
-  // Last applied `replace`-snapshot seqs. Operation-monotonic (the producer
-  // never resets them across messages), so unlike the accumulators they are
-  // NOT reset on stream boundaries — a seq ≤ these is a redelivered duplicate.
-  let lastTextSnapshotSeq = 0;
-  let lastReasoningSnapshotSeq = 0;
   let lastMessagePatchRevision = 0;
   // Set even when the step_start read fails, so Stop can tell which step it landed in.
   let lastStepStartRevision = 0;
+  const refreshGate = createTopicRefreshGate(runtimeType);
   const latestToolStateByCallId = new Map<string, ToolStateChunkData & { operationId: string }>();
   const toolStateBootstrapPromiseByCallId = new Map<string, Promise<void>>();
   const lastAppliedToolStateSeqByCallId = new Map<string, number>();
@@ -427,6 +420,12 @@ export const createGatewayEventHandler = (
   const refreshMessagesFromDb = (options?: { isSuperseded?: () => boolean; skipWorks?: boolean }) =>
     fetchAndReplaceMessages(get, context, { ...options, snapshotGeneration });
 
+  const snapshots = createSnapshotApplier(() => ({
+    messageId: currentAssistantMessageId,
+    readStored: (id) => dbMessageSelectors.getDbMessageById(id)(get()),
+    refetch: () => refreshMessagesFromDb({ skipWorks: true }),
+  }));
+
   const applyPushedSnapshot = (
     messages: UIChatMessage[],
     params: { action?: string; preserveWorks?: boolean },
@@ -435,11 +434,13 @@ export const createGatewayEventHandler = (
     get().replaceMessages(messages, { context, ...params });
   };
 
+  // A queued resume write can outlive the run; `running` after the end would undo the settle.
   const writeTopicStatus = (status: 'running' | 'waitingForHuman') => {
-    if (!context.topicId) return;
+    if (!context.topicId || terminalState) return;
     const statusWrite = get().updateTopicStatus?.({
       agentId: context.agentId,
       groupId: context.groupId,
+      runOperationId: gatewayOperationId,
       ...(context.scope === 'group' || context.scope === 'group_agent'
         ? { scope: context.scope }
         : {}),
@@ -700,7 +701,7 @@ export const createGatewayEventHandler = (
               dispatchContext,
             );
           }
-          get().updateOperationMetadata(operationId, streamStartOperationMetadata(data));
+          applyStreamStartMetadata(get, { context, operationId }, data);
 
           // Native gateway streams carry `assistantMessage.id` directly on
           // stream_start and the shell-insert above guarantees a valid chunk
@@ -768,27 +769,16 @@ export const createGatewayEventHandler = (
             return;
           }
 
-          if (data.chunkType === 'text' && data.content) {
-            // `lh hetero exec` coalesces main-agent text into full-text
-            // `replace` snapshots; native gateway runs stream plain deltas.
-            const snapshotSeq =
-              data.snapshotMode === 'replace' && typeof data.snapshotSeq === 'number'
-                ? data.snapshotSeq
-                : undefined;
-
-            if (snapshotSeq !== undefined && snapshotSeq <= lastTextSnapshotSeq) {
-              // Redelivered snapshot (producer batch retry / duplicate on the
-              // stream) — already applied, appending it would duplicate text.
-            } else {
+          // `lh hetero exec` sends `replace`/`splice` text snapshots (a splice may be empty);
+          // native gateway runs stream plain deltas. Redelivered seqs are dropped.
+          if (data.chunkType === 'text' && (data.content || data.snapshotMode === 'splice')) {
+            const next = snapshots.apply(data, 'content', accumulatedContent);
+            const text = typeof next === 'string' || next === undefined ? next : await next;
+            if (text !== undefined) {
               // Text after reasoning marks the end of the thinking pass — see
               // `StreamingHandler.handleText` for the same transition.
               endReasoningIfNeeded();
-              if (snapshotSeq === undefined) {
-                accumulatedContent += data.content;
-              } else {
-                lastTextSnapshotSeq = snapshotSeq;
-                accumulatedContent = data.content;
-              }
+              accumulatedContent = text;
               hasStreamedContent = true;
               get().internal_dispatchMessage(
                 {
@@ -801,26 +791,15 @@ export const createGatewayEventHandler = (
             }
           }
 
-          if (data.chunkType === 'reasoning' && data.reasoning) {
-            // Same snapshot semantics as text above: `lh hetero exec`
-            // coalesces reasoning into `replace` snapshots; redelivered seqs
-            // are dropped instead of appended (which would duplicate the
-            // thinking text on a server-side batch retry).
-            const snapshotSeq =
-              data.snapshotMode === 'replace' && typeof data.snapshotSeq === 'number'
-                ? data.snapshotSeq
-                : undefined;
-
-            if (snapshotSeq !== undefined && snapshotSeq <= lastReasoningSnapshotSeq) {
-              // Redelivered snapshot — already applied.
-            } else {
+          if (
+            data.chunkType === 'reasoning' &&
+            (data.reasoning || data.snapshotMode === 'splice')
+          ) {
+            const next = snapshots.apply(data, 'reasoning', accumulatedReasoning);
+            const text = typeof next === 'string' || next === undefined ? next : await next;
+            if (text !== undefined) {
               startReasoningIfNeeded();
-              if (snapshotSeq === undefined) {
-                accumulatedReasoning += data.reasoning;
-              } else {
-                lastReasoningSnapshotSeq = snapshotSeq;
-                accumulatedReasoning = data.reasoning;
-              }
+              accumulatedReasoning = text;
               hasStreamedContent = true;
               get().internal_dispatchMessage(
                 {
@@ -1012,11 +991,11 @@ export const createGatewayEventHandler = (
 
         pendingInterventionToolCallIds.delete(data.toolCallId);
         enqueue(async () => {
-          // Successful Web submits, explicit cancellation, producer timeout,
-          // and session teardown all converge on the durable tool row before
-          // this refresh. Do not infer the terminal state from identifier.
+          // Submits, cancellation, producer timeout and teardown all converge on the durable tool
+          // row before this refresh; never infer the terminal state from the identifier. A run
+          // that ended meanwhile was settled by the server: `running` would pin its spinner.
           await refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
-          if (pendingInterventionToolCallIds.size === 0) writeTopicStatus('running');
+          if (!terminalState && !pendingInterventionToolCallIds.size) writeTopicStatus('running');
         });
         break;
       }
@@ -1031,6 +1010,7 @@ export const createGatewayEventHandler = (
         };
 
         if (typeof data?.messageRevision === 'number') lastStepStartRevision = data.messageRevision;
+        if (typeof data?.messageRevision === 'number') refreshGate.markRevisionSeen();
         if (
           typeof data?.messageRevision === 'number' &&
           data.messageRevision !== lastMessagePatchRevision
@@ -1074,6 +1054,7 @@ export const createGatewayEventHandler = (
 
       case 'message_patch': {
         const patch = event.data as MessagePatchData;
+        refreshGate.markRevisionSeen();
         if (patch.revision <= lastMessagePatchRevision) break;
 
         const current = get().dbMessagesMap[messageMapKey(context)] ?? [];
@@ -1148,10 +1129,11 @@ export const createGatewayEventHandler = (
           completedToolStateCallIds.add(completedToolCallId);
           latestToolStateByCallId.delete(completedToolCallId);
         }
+        const toolEndNeedsRefresh = refreshGate.toolEnd(event);
         enqueue(async () => {
-          const maybeRefresh = shouldSkipMessageFetch(event, runtimeType)
-            ? Promise.resolve()
-            : refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
+          const maybeRefresh = toolEndNeedsRefresh()
+            ? refreshMessagesFromDb({ skipWorks: true }).catch(console.error)
+            : Promise.resolve();
           const payload = unwrapToolPayload(data?.payload);
           const result = data?.result as
             { state?: unknown; workRegistration?: unknown } | undefined;
@@ -1189,7 +1171,7 @@ export const createGatewayEventHandler = (
 
         applyStepMetrics(get().updateOperationMetadata, operationId, undefined, data?.llmCalls);
 
-        // Refresh on execution_complete to ensure final step state is consistent
+        // Refresh on execution_complete unless message revisions settle the run
         if (data?.phase === 'execution_complete') {
           enqueue(async () => {
             void emitAgentSignal({
@@ -1202,7 +1184,7 @@ export const createGatewayEventHandler = (
               sourceId: `${operationId}:gateway:step_complete:${event.stepIndex}`,
               sourceType: 'client.gateway.step_complete',
             });
-            if (!shouldSkipMessageFetch(event, runtimeType)) {
+            if (refreshGate.completionNeedsRefresh(event)) {
               await refreshMessagesFromDb({ skipWorks: true }).catch(console.error);
             }
           });

@@ -28,6 +28,8 @@ export interface LobeChatPluginApi {
 
 export interface LobeToolManifest {
   api: LobeChatPluginApi[];
+  /** A connector row's tool set: its row and the base identifier it serves. */
+  connector?: { id: string; identifier: string };
   connectorLinks?: { connectorId: string; param: string };
   identifier: string;
   meta: any;
@@ -186,8 +188,22 @@ export type ActivationSource = 'active_tools' | 'mention' | 'device' | 'discover
 export interface OperationToolSet {
   /** Tool IDs that may be restored from historical explicit activations for this run. */
   activatableToolIds?: string[];
+  /**
+   * Full manifests of tools the operation starts with narrowed or left out,
+   * keyed by identifier. An activation of one of these ids replaces whatever
+   * `manifestMap` holds for it. They are not offered in `<available_tools>`:
+   * the runtime activates them itself once the run comes to need them.
+   */
+  deferredManifestMap?: Record<string, LobeToolManifest>;
   enabledToolIds: string[];
   executorMap?: Record<string, ToolExecutor>;
+  /**
+   * Enabled tools the run granted itself beyond the agent's own plugin choice:
+   * internal injections (`additionalPluginIds`, such as the verifier's verdict
+   * tool), @-mentioned tools and server defaults. The dispatch check accepts
+   * them for this run even when the agent's custom tool set does not list them.
+   */
+  grantedToolIds?: string[];
   manifestMap: Record<string, LobeToolManifest>;
   sourceMap: Record<string, ToolSource>;
   tools: UniformTool[];
@@ -198,6 +214,8 @@ export interface OperationToolSet {
  */
 export interface ActivatedStepTool {
   activatedAtStep: number;
+  /** Absent for initially available tools and older persisted operations. */
+  afterToolCallId?: string;
   id: string;
   manifest?: LobeToolManifest;
   source: ActivationSource;

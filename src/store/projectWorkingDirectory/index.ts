@@ -3,6 +3,13 @@ import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn, type UseBoundStoreWithEqualityFn } from 'zustand/traditional';
 
 import {
+  liveRefreshInterval,
+  type RealtimeTopic,
+  RUN_LIVE_REFRESH_MS,
+  useRealtimeStatus,
+  useRealtimeTopic,
+} from '@/libs/realtime';
+import {
   createReplicaSlice,
   createReplicaState,
   recordLens,
@@ -35,6 +42,7 @@ export type {
 
 /** Poll cadence for the project topic list while a conversation is in flight. */
 export const PROJECT_TOPICS_POLL_INTERVAL = 5000;
+const ANY_RUN: RealtimeTopic = { kind: 'operation' };
 
 /** Statuses the server can still move on its own. */
 const IN_FLIGHT_STATUSES = new Set(['running', 'waitingForHuman']);
@@ -91,20 +99,12 @@ interface ProjectDirectoryStore extends ProjectDirectoryStoreState {
   associateTopic: (
     ...args: ServiceParams<'associateTopic'>
   ) => Promise<ServiceData<'associateTopic'>>;
-  /** Link an environment to a project. */
-  attachEnvironment: (...args: ServiceParams<'attachEnvironment'>) => Promise<void>;
-  /** Link a GitHub repository to a project, making its environment when needed. */
-  attachRepository: (
-    ...args: ServiceParams<'attachRepository'>
-  ) => Promise<ServiceData<'attachRepository'>>;
   /** Register a working directory, absorbing the conversations it covers. */
   bind: (...args: ServiceParams<'bind'>) => Promise<ServiceData<'bind'>>;
   /** Open a project conversation outside any directory binding. */
   createProjectTopic: (
     ...args: ServiceParams<'createProjectTopic'>
   ) => Promise<ServiceData<'createProjectTopic'>>;
-  /** Unlink an environment from a project; the environment itself is kept. */
-  detachEnvironment: (...args: ServiceParams<'detachEnvironment'>) => Promise<void>;
   /** Move a directory conversation to its project's directory on another device. */
   moveTopic: (...args: ServiceParams<'moveTopic'>) => Promise<ServiceData<'moveTopic'>>;
   /**
@@ -125,12 +125,20 @@ interface ProjectDirectoryStore extends ProjectDirectoryStoreState {
   ) => Promise<ServiceData<'saveEnvironment'>>;
   /** Start a conversation inside one directory. */
   startTopic: (id: string, agentId: string, title: string) => Promise<ServiceData<'startTopic'>>;
+  /**
+   * Edit the project's environment — its repositories, setup and variables.
+   * The project's environment list and its folders (which carry the
+   * environment's definition) follow.
+   */
+  updateProjectEnvironment: (
+    ...args: ServiceParams<'updateEnvironment'>
+  ) => Promise<ServiceData<'updateEnvironment'>>;
   /** Fetch orchestration only; read the rows with `useProjectDirectories`. */
   useFetchDirectories: (projectId?: string, enabled?: boolean) => ProjectListSyncResult;
   /** Fetch orchestration only; read the rows with `useDirectoryTopics`. */
   useFetchDirectoryTopics: (id?: string) => ProjectListSyncResult;
   /** Fetch orchestration only; read the rows with `useProjectEnvironments`. */
-  useFetchEnvironments: (projectId?: string) => ProjectListSyncResult;
+  useFetchEnvironments: (projectId?: string, enabled?: boolean) => ProjectListSyncResult;
   /** Fetch orchestration only; read the rows with `useEnvironmentTopics`. */
   useFetchEnvironmentTopics: (directoryIds: string[]) => ProjectListSyncResult;
   /** Fetch orchestration only; read the rows with `useProjectTopics`. */
@@ -284,31 +292,11 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
       await Promise.all([environments.revalidate(), directories.revalidate()]);
       return result.data;
     },
-    attachEnvironment: async (projectId, environmentId) => {
-      await projectWorkingDirectoryService.attachEnvironment(projectId, environmentId);
-      await Promise.all([
-        environments.revalidate(projectId),
-        // Relinking makes the project's folders made from it runnable again.
-        directories.revalidate(ALL_PROJECTS_KEY),
-        directories.revalidate(projectId),
-        // The scope-wide list gained the environment instanced by the attach.
-        environments.revalidate(ALL_PROJECTS_KEY),
-      ]);
-    },
-    detachEnvironment: async (projectId, environmentId) => {
-      await projectWorkingDirectoryService.detachEnvironment(projectId, environmentId);
-      await Promise.all([
-        environments.revalidate(projectId),
-        // The project's folders made from it lose their runnable environment.
-        directories.revalidate(ALL_PROJECTS_KEY),
-        directories.revalidate(projectId),
-      ]);
-    },
-    attachRepository: async (input) => {
-      const result = await projectWorkingDirectoryService.attachRepository(input);
+    updateProjectEnvironment: async (input) => {
+      const result = await projectWorkingDirectoryService.updateEnvironment(input);
       await Promise.all([
         environments.revalidate(input.projectId),
-        environments.revalidate(ALL_PROJECTS_KEY),
+        directories.revalidate(input.projectId),
       ]);
       return result.data;
     },
@@ -344,9 +332,14 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
       const shouldPoll = useProjectDirectoryStore((state) =>
         projectId ? hasInFlightTopic(state.projectTopicsMap[projectId]) : false,
       );
+      const realtime = useRealtimeStatus();
       const sync = projectTopics.useSync(projectId, {
-        refreshInterval: shouldPoll ? PROJECT_TOPICS_POLL_INTERVAL : 0,
+        refreshInterval: shouldPoll
+          ? liveRefreshInterval(realtime, PROJECT_TOPICS_POLL_INTERVAL, RUN_LIVE_REFRESH_MS)
+          : 0,
       });
+      // While a listed topic runs, its run ending is what changes the row: re-read on it.
+      useRealtimeTopic(shouldPoll ? ANY_RUN : null, () => sync.revalidate());
       const hasData = useProjectDirectoryStore((state) =>
         projectId ? state.projectTopicsMap[projectId] !== undefined : false,
       );
@@ -358,9 +351,9 @@ export const useProjectDirectoryStore: UseBoundStoreWithEqualityFn<
       const hasData = useProjectDirectoryStore((state) => state.directoriesMap[key] !== undefined);
       return { ...sync, hasData };
     },
-    useFetchEnvironments: (projectId) => {
+    useFetchEnvironments: (projectId, enabled = true) => {
       const key = projectId ?? ALL_PROJECTS_KEY;
-      const sync = environments.useSync(key);
+      const sync = environments.useSync(key, { enabled });
       const hasData = useProjectDirectoryStore((state) => state.environmentsMap[key] !== undefined);
       return { ...sync, hasData };
     },

@@ -17,16 +17,13 @@ type LabFeatureI18nKey =
   | 'agentGraphConfig'
   | 'agentIdentity'
   | 'artifactDeployment'
-  | 'betterCodingExperience'
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
   | 'deviceTunnel'
   | 'evalCapture'
-  | 'goals'
   | 'heteroSessionImport'
   | 'imessage'
-  | 'messageTextSelectionActions'
   | 'oauthApps'
   | 'pageCollab'
   | 'projects'
@@ -74,12 +71,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableMessageTextSelectionActions',
-    i18nKey: 'messageTextSelectionActions',
-    searchKeywords: ['text selection', 'quote'],
-    stage: 'alpha',
-  },
-  {
     flag: 'enableSelfLearning',
     i18nKey: 'selfLearning',
     noteI18nKey: 'selfLearning',
@@ -108,21 +99,9 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableGoals',
-    i18nKey: 'goals',
-    searchKeywords: ['goal', 'goals', 'objective'],
-    stage: 'beta',
-  },
-  {
     flag: 'enableDeviceTunnel',
     i18nKey: 'deviceTunnel',
     searchKeywords: ['tunnel', 'port forwarding', 'dev server', 'localhost'],
-    stage: 'alpha',
-  },
-  {
-    flag: 'enableBetterCodingExperience',
-    i18nKey: 'betterCodingExperience',
-    searchKeywords: ['coding', 'code', 'developer', 'programming', 'IDE'],
     stage: 'alpha',
   },
   {

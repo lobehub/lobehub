@@ -15,8 +15,8 @@ interface NavSection {
 }
 
 const SKILL_SECTIONS: NavSection[] = [
-  { key: 'skillGroup.builtinSkills', rows: 6 },
-  { key: 'skillGroup.communitySkills', rows: 4 },
+  { key: 'skillGroup.communitySkills', rows: 6 },
+  { key: 'skillGroup.customSkills', rows: 4 },
 ];
 
 /**
@@ -79,7 +79,7 @@ export const SkillNavListSkeleton = ({
                 paddingBlock: '12px 4px',
               }}
             >
-              <ChevronDownIcon size={10} />
+              <ChevronDownIcon size="1em" />
               {t(key as any)}
             </Flexbox>
             {Array.from({ length: rows }, (_, index) => (

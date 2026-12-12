@@ -351,6 +351,17 @@ describe('MessageModel.listToolCallIndexByTopic', () => {
 
     expect(rows.map((row) => row.id)).toEqual(['plug-index-in-scope']);
   });
+
+  it('leaves toolCallId undefined for a row stored without one', async () => {
+    await seedToolMessage({ id: 'plug-index-no-call', toolCallId: null });
+
+    const [row] = await messageModel.listToolCallIndexByTopic('plugin-topic', {
+      interventionStateKey,
+    });
+
+    expect(row.id).toBe('plug-index-no-call');
+    expect(row.toolCallId).toBeUndefined();
+  });
 });
 
 describe('MessageModel.listMessagePluginsByIds', () => {
@@ -440,6 +451,67 @@ describe('MessageModel.listMessagePluginsByIds', () => {
         topicId: 'plugin-visitor-topic',
       }),
     ).resolves.toEqual([]);
+  });
+});
+
+describe('MessageModel.getInterventionSnapshot', () => {
+  const snapshot = (ids: string[]) =>
+    messageModel.getInterventionSnapshot({ ids, topicId: 'plugin-topic' });
+
+  it('returns each card status and null for a card outside the topic or owner', async () => {
+    await seedToolMessage({ id: 'snap-pending', intervention: { status: 'pending' } });
+    await seedToolMessage({ id: 'snap-plain' });
+    await seedToolMessage({ id: 'snap-other-topic', topicId: 'plugin-topic-2' });
+    await seedToolMessage({ id: 'snap-theirs', ownerId: otherUserId });
+
+    const { statuses } = await snapshot([
+      'snap-pending',
+      'snap-plain',
+      'snap-other-topic',
+      'snap-theirs',
+      'snap-missing',
+    ]);
+
+    expect(statuses).toEqual({
+      'snap-missing': null,
+      'snap-other-topic': null,
+      'snap-pending': 'pending',
+      'snap-plain': null,
+      'snap-theirs': null,
+    });
+  });
+
+  it('moves the revision when a message is added or a card argument is edited', async () => {
+    await seedToolMessage({
+      arguments: '{"q":1}',
+      id: 'snap-card',
+      intervention: { status: 'pending' },
+    });
+    const initial = (await snapshot(['snap-card'])).revision;
+    expect((await snapshot(['snap-card'])).revision).toBe(initial);
+
+    // Plugin rows do not bump the message updatedAt, so the arguments must count.
+    await serverDB
+      .update(messagePlugins)
+      .set({ arguments: '{"q":2}' })
+      .where(eq(messagePlugins.id, 'snap-card'));
+    const edited = (await snapshot(['snap-card'])).revision;
+    expect(edited).not.toBe(initial);
+
+    await seedAssistantMessage('snap-new-row');
+    expect((await snapshot(['snap-card'])).revision).not.toBe(edited);
+  });
+
+  it('reports a bare revision for no cards and a topic that holds no message', async () => {
+    const { revision, statuses } = await messageModel.getInterventionSnapshot({
+      ids: [],
+      topicId: 'plugin-topic-without-messages',
+    });
+
+    expect(statuses).toEqual({});
+    // `max(updatedAt)` is NULL for a topic with no message; the probe must not
+    // leak `null` into the revision string.
+    expect(revision).toBe('0||');
   });
 });
 

@@ -37,12 +37,14 @@ import {
 } from '@/types/asyncTask';
 import { type ProviderConfig } from '@/types/user/settings';
 import { resolveImageModelSelection } from '@/utils/defaultImageModel';
+import { normalizeImageGenerationParams } from '@/utils/normalizeImageGenerationParams';
 import { generateUniqueSeeds } from '@/utils/number';
 
 import { buildEnabledImageProviderModels } from './defaultModel';
 import {
   applyLookupPricingParamDefaults,
   findUnsupportedImageParams,
+  findUnsupportedLookupPricingParam,
   validateNoUrlsInConfig,
 } from './utils';
 
@@ -117,7 +119,8 @@ export const imageRouter = router({
     .mutation(async ({ input, ctx }) => {
       const { userId, serverDB, asyncTaskModel, fileService, generationTopicModel } = ctx;
       const wsId = ctx.workspaceId ?? undefined;
-      const { generationTopicId, imageNum, params } = input;
+      const { generationTopicId, imageNum } = input;
+      let params = input.params;
 
       log('Starting image creation process, input: %O', input);
 
@@ -190,6 +193,10 @@ export const imageRouter = router({
           });
         }
       }
+
+      // Old clients and API callers may still send a static size with GIF output. Keep the
+      // stored batch and queued request consistent with the runtime's automatic GIF sizing.
+      params = normalizeImageGenerationParams(params, resolvedModelId);
 
       // Normalize reference image addresses, store S3 keys uniformly (avoid storing expiring presigned URLs in database)
       let configForDatabase = { ...params };
@@ -276,6 +283,20 @@ export const imageRouter = router({
         resolvedModelId,
         provider,
       );
+
+      // Reject lookup-priced values the price table has no entry for (e.g. `resolution: "1k"`
+      // when prices are keyed `1K`) before charging, instead of an opaque cost-computation 400.
+      // Only where precharge computes a price: without business features nothing is priced, and
+      // provider-valid values the table omits (e.g. xAI `quality: "auto"`) must keep working.
+      const unsupportedLookup = ENABLE_BUSINESS_FEATURES
+        ? await findUnsupportedLookupPricingParam(generationParams, resolvedModelId, provider)
+        : undefined;
+      if (unsupportedLookup) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `Unsupported ${unsupportedLookup.param} "${unsupportedLookup.value}" for ${model}. Supported values: ${unsupportedLookup.supported.join(', ')}`,
+        });
+      }
 
       const generationTopic = await generationTopicModel.findById(generationTopicId);
       if (!generationTopic) {

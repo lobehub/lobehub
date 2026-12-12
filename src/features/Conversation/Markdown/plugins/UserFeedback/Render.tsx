@@ -5,11 +5,17 @@ import { MessageSquareText } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { densityTokens } from '@/styles/density.stylex';
+
 import { type MarkdownElementProps } from '../type';
 import { type ParsedUserFeedbackComment, parseUserFeedback } from './parseUserFeedback';
 
 const styles = stylex.create({
-  body: { paddingBlockStart: '12px', paddingInlineStart: '44px' },
+  body: {
+    paddingBlockStart: densityTokens['--lobe-density-content-gap'],
+    paddingInlineStart: '44px',
+  },
   comment: {
     fontSize: '13px',
     lineHeight: 1.6,
@@ -46,7 +52,7 @@ const styles = stylex.create({
     marginBlockStart: 0,
     marginBlockEnd: '12px',
     paddingBlockStart: 0,
-    paddingBlockEnd: '12px',
+    paddingBlockEnd: densityTokens['--lobe-density-content-gap'],
     paddingInline: 0,
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
@@ -87,7 +93,7 @@ const Render = memo<MarkdownElementProps>(({ children }) => {
       <summary {...stylex.props(styles.summary)}>
         <Flexbox horizontal align={'center'} gap={12}>
           <span {...stylex.props(styles.headerIcon)}>
-            <MessageSquareText size={16} />
+            <MessageSquareText size={ICON_SIZE.md} />
           </span>
           <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
             <Text ellipsis weight={500}>

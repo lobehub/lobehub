@@ -28,6 +28,7 @@ import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { createLocalFileTabId } from '@/store/chat/slices/portal/helpers';
 import { useLocalFilePreview, useLocalFilePreviewStore } from '@/store/localFilePreview';
+import { densityVars } from '@/styles/densityVars';
 import {
   parseSkillMarkdownFrontmatter,
   parseSkillMarkdownMetadata,
@@ -101,7 +102,7 @@ const frontmatterStyles = createStaticStyles(({ css }) => ({
   `,
   row: css`
     padding-block: 8px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
 
     &:not(:last-child) {
       border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -324,12 +325,12 @@ const TextPreviewPane = memo<TextPreviewPaneProps>(
                     variant={'outlined'}
                     options={[
                       {
-                        icon: <EyeIcon size={14} />,
+                        icon: <EyeIcon size="1em" />,
                         label: t('workingPanel.localFile.preview.render'),
                         value: 'render',
                       },
                       {
-                        icon: <CodeIcon size={14} />,
+                        icon: <CodeIcon size="1em" />,
                         label: t(
                           isHtml
                             ? 'workingPanel.localFile.preview.source'

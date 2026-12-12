@@ -4,7 +4,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import { getDraft, saveDraft } from '@/features/ChatInput/draftStorage';
 import type { SendButtonHandler } from '@/features/ChatInput/store/initialState';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -21,11 +20,7 @@ const clearContentMock = vi.hoisted(() => vi.fn());
 const clearChatUploadFileListMock = vi.hoisted(() => vi.fn());
 const clearChatContextSelectionsMock = vi.hoisted(() => vi.fn());
 const restoreChatContextSelectionsMock = vi.hoisted(() => vi.fn());
-const createTaskMock = vi.hoisted(() => vi.fn());
-const runTaskMock = vi.hoisted(() => vi.fn());
-const toggleTaskAgentPanelMock = vi.hoisted(() => vi.fn());
 const messageErrorMock = vi.hoisted(() => vi.fn());
-const messageSuccessMock = vi.hoisted(() => vi.fn());
 
 const chatState = vi.hoisted(() => ({
   activeAgentId: '' as string,
@@ -77,13 +72,7 @@ const globalState = vi.hoisted(() => ({
   systemStatus: {
     homeSelectedAgentIdByScope: {} as Record<string, string>,
   },
-  toggleTaskAgentPanel: toggleTaskAgentPanelMock,
   updateSystemStatus: vi.fn(),
-}));
-
-const taskState = vi.hoisted(() => ({
-  createTask: createTaskMock,
-  runTask: runTaskMock,
 }));
 
 const homeDailyBriefState = vi.hoisted(() => ({
@@ -96,21 +85,14 @@ const homeDailyBriefState = vi.hoisted(() => ({
 const activeWorkspaceSlugMock = vi.hoisted(() => ({
   value: null as string | null,
 }));
-const activeWorkspaceIdMock = vi.hoisted(() => ({
-  value: null as string | null,
-}));
 
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  toast: { error: messageErrorMock, success: messageSuccessMock },
+  toast: { error: messageErrorMock },
 }));
 
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({ allowed: true, reason: '' }),
-}));
-
-vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
-  useActiveWorkspaceId: () => activeWorkspaceIdMock.value,
 }));
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
@@ -184,17 +166,6 @@ vi.mock('@/store/home', () => {
   return { useHomeStore };
 });
 
-vi.mock('@/store/task', () => ({
-  useTaskStore: (selector: (state: typeof taskState) => unknown) => selector(taskState),
-}));
-
-const weeklyReportSubmission = (): Parameters<SendButtonHandler>[0] => ({
-  clearContent: vi.fn(),
-  editor: {} as Parameters<SendButtonHandler>[0]['editor'],
-  getEditorData: () => ({ type: 'doc' }),
-  getMarkdownContent: () => 'Prepare the weekly report',
-});
-
 describe('Home InputArea useSend', () => {
   beforeEach(() => {
     routerMock.push.mockReset();
@@ -214,11 +185,7 @@ describe('Home InputArea useSend', () => {
     );
     clearChatContextSelectionsMock.mockReset();
     restoreChatContextSelectionsMock.mockReset();
-    createTaskMock.mockReset();
-    runTaskMock.mockReset();
-    toggleTaskAgentPanelMock.mockReset();
     messageErrorMock.mockReset();
-    messageSuccessMock.mockReset();
     homeDailyBriefState.advance.mockReset();
     homeDailyBriefState.currentPair = undefined;
     chatState.inputMessage = 'hello';
@@ -233,245 +200,7 @@ describe('Home InputArea useSend', () => {
     globalState.systemStatus.homeSelectedAgentIdByScope = {};
     delete agentState.agentMap.agt_custom;
     activeWorkspaceSlugMock.value = null;
-    activeWorkspaceIdMock.value = null;
   });
-
-  it('creates a private workspace task without starting it', async () => {
-    activeWorkspaceIdMock.value = 'workspace-1';
-    globalState.systemStatus.homeSelectedAgentIdByScope = { [CACHE_SCOPE]: 'agt_custom' };
-    homeState.ungroupedAgents = [{ id: 'agt_custom', type: 'agent' }];
-    agentState.agentMap.agt_custom = {};
-    createTaskMock.mockResolvedValue({
-      assigneeAgentId: 'agt_custom',
-      id: 'task_26',
-      identifier: 'T-26',
-    });
-    const { result } = renderHook(() => useSend('task'));
-    const params: Parameters<SendButtonHandler>[0] = weeklyReportSubmission();
-
-    await act(async () => {
-      await result.current.send(params);
-    });
-
-    expect(createTaskMock).toHaveBeenCalledWith({
-      assigneeAgentId: 'agt_custom',
-      editorData: { type: 'doc' },
-      instruction: 'Prepare the weekly report',
-      name: 'Prepare the weekly report',
-      visibility: 'private',
-    });
-    // Task mode records the task; it must not launch a run, open the task
-    // panel, or navigate away from Home.
-    expect(runTaskMock).not.toHaveBeenCalled();
-    expect(toggleTaskAgentPanelMock).not.toHaveBeenCalled();
-    expect(routerMock.push).not.toHaveBeenCalled();
-    expect(sendMessageMock).not.toHaveBeenCalled();
-    expect(messageSuccessMock).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'dashboard.task.created' }),
-    );
-    // The toast is the only handle on the task once the composer is cleared, so
-    // its action must open that task rather than just dismiss the toast.
-    const [{ actions }] = messageSuccessMock.mock.calls.at(-1) as [
-      { actions: { label: string; onClick: () => void }[] },
-    ];
-    expect(actions).toHaveLength(1);
-    expect(actions[0].label).toBe('taskIntent.openCreated');
-    actions[0].onClick();
-    expect(routerMock.push).toHaveBeenCalledWith(
-      taskDetailPath('T-26', 'agt_custom', 'Prepare the weekly report'),
-    );
-    expect(clearContentMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the complete draft when the task row could not be created', async () => {
-    createTaskMock.mockResolvedValue(null);
-    const { result } = renderHook(() => useSend('task'));
-    const params: Parameters<SendButtonHandler>[0] = {
-      clearContent: vi.fn(),
-      editor: {} as Parameters<SendButtonHandler>[0]['editor'],
-      getEditorData: () => undefined,
-      getMarkdownContent: () => 'Prepare the weekly report',
-    };
-
-    await act(async () => {
-      await result.current.send(params);
-    });
-
-    expect(runTaskMock).not.toHaveBeenCalled();
-    expect(routerMock.push).not.toHaveBeenCalled();
-    expect(clearContentMock).not.toHaveBeenCalled();
-    expect(clearChatUploadFileListMock).not.toHaveBeenCalled();
-    expect(clearChatContextSelectionsMock).not.toHaveBeenCalled();
-    expect(messageErrorMock).toHaveBeenCalledWith('dashboard.submitFailed');
-  });
-
-  it('keeps the draft and stays on Home when task creation throws', async () => {
-    fileState.chatUploadFileList = [
-      {
-        id: 'file-1',
-        file: new File(['report'], 'report.pdf'),
-        fileUrl: 'https://example.com/f/file-1',
-        status: 'success',
-      },
-    ] as any;
-    createTaskMock.mockRejectedValue(new Error('create failed'));
-    const { result } = renderHook(() => useSend('task'));
-    const params: Parameters<SendButtonHandler>[0] = weeklyReportSubmission();
-
-    await act(async () => {
-      await result.current.send(params);
-    });
-
-    expect(runTaskMock).not.toHaveBeenCalled();
-    expect(routerMock.push).not.toHaveBeenCalled();
-    expect(clearContentMock).not.toHaveBeenCalled();
-    expect(clearChatUploadFileListMock).not.toHaveBeenCalled();
-    expect(messageSuccessMock).not.toHaveBeenCalled();
-    expect(messageErrorMock).toHaveBeenCalledWith('dashboard.submitFailed');
-  });
-
-  it('persists uploaded attachments when creating a task', async () => {
-    fileState.chatUploadFileList = [
-      {
-        id: 'file-1',
-        file: new File(['report'], 'report.pdf', { type: 'application/pdf' }),
-        fileUrl: 'https://example.com/f/file-1',
-        status: 'success',
-      },
-    ] as any;
-    createTaskMock.mockResolvedValue({ identifier: 'T-27' });
-    const { result } = renderHook(() => useSend('task'));
-    const params: Parameters<SendButtonHandler>[0] = weeklyReportSubmission();
-
-    await act(async () => {
-      await result.current.send(params);
-    });
-
-    expect(createTaskMock).toHaveBeenCalledTimes(1);
-    const created = createTaskMock.mock.calls[0][0];
-    expect(created.editorData.root.children).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          children: [
-            expect.objectContaining({
-              type: 'file',
-              fileUrl: 'https://example.com/f/file-1',
-              name: 'report.pdf',
-              status: 'uploaded',
-            }),
-          ],
-        }),
-      ]),
-    );
-    expect(clearChatUploadFileListMock).toHaveBeenCalledTimes(1);
-    expect(messageErrorMock).not.toHaveBeenCalled();
-  });
-
-  it('preserves uploads added while task creation is pending', async () => {
-    const submittedFile = {
-      id: 'submitted',
-      file: new File(['first'], 'first.txt'),
-      fileUrl: 'https://example.com/first',
-      status: 'success',
-    };
-    const newFile = {
-      id: 'new-upload',
-      file: new File(['second'], 'second.txt'),
-      status: 'uploading',
-    };
-    fileState.chatUploadFileList = [submittedFile] as any;
-    let completeCreation!: (value: { identifier: string }) => void;
-    createTaskMock.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          completeCreation = resolve;
-        }),
-    );
-    const { result } = renderHook(() => useSend('task'));
-    const params: Parameters<SendButtonHandler>[0] = {
-      clearContent: vi.fn(),
-      editor: {} as Parameters<SendButtonHandler>[0]['editor'],
-      getEditorData: () => undefined,
-      getMarkdownContent: () => 'First task',
-    };
-    let submission!: Promise<void>;
-    act(() => {
-      submission = Promise.resolve(result.current.send(params));
-    });
-    fileState.chatUploadFileList = [submittedFile, newFile] as any;
-    await act(async () => {
-      completeCreation({ identifier: 'T-28' });
-      await submission;
-    });
-    expect(fileState.chatUploadFileList).toEqual([newFile]);
-    expect(JSON.stringify(createTaskMock.mock.calls[0][0].editorData)).not.toContain('second.txt');
-  });
-
-  it('creates a task from an attachment-only submission', async () => {
-    chatState.inputMessage = '';
-    fileState.chatUploadFileList = [
-      {
-        id: 'file-1',
-        file: new File(['report'], 'report.pdf', { type: 'application/pdf' }),
-        fileUrl: 'https://example.com/f/file-1',
-        status: 'success',
-      },
-    ] as any;
-    createTaskMock.mockResolvedValue({ identifier: 'T-27' });
-    const { result } = renderHook(() => useSend('task'));
-    const params: Parameters<SendButtonHandler>[0] = {
-      clearContent: vi.fn(),
-      editor: {} as Parameters<SendButtonHandler>[0]['editor'],
-      getEditorData: () => ({ type: 'doc' }),
-      getMarkdownContent: () => '',
-    };
-
-    await act(async () => {
-      await result.current.send(params);
-    });
-
-    expect(createTaskMock).toHaveBeenCalledTimes(1);
-    const created = createTaskMock.mock.calls[0][0];
-    expect(created.instruction).toBe('report.pdf');
-    expect(created.name).toBe('report.pdf');
-    expect(created.editorData.root.children).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          children: [
-            expect.objectContaining({
-              type: 'file',
-              fileUrl: 'https://example.com/f/file-1',
-              name: 'report.pdf',
-              status: 'uploaded',
-            }),
-          ],
-        }),
-      ]),
-    );
-    expect(clearChatUploadFileListMock).toHaveBeenCalledTimes(1);
-    expect(messageErrorMock).not.toHaveBeenCalled();
-  });
-
-  it.each(['pending', 'uploading', 'error'])(
-    'retains the attachment draft when upload is %s',
-    async (status) => {
-      fileState.chatUploadFileList = [
-        { id: 'file-1', file: new File(['report'], 'report.pdf'), status },
-      ] as any;
-      const { result } = renderHook(() => useSend('task'));
-      await act(async () => {
-        await result.current.send({
-          clearContent: vi.fn(),
-          editor: {} as Parameters<SendButtonHandler>[0]['editor'],
-          getMarkdownContent: () => 'Report',
-        });
-      });
-      expect(createTaskMock).not.toHaveBeenCalled();
-      expect(clearContentMock).not.toHaveBeenCalled();
-      expect(clearChatUploadFileListMock).not.toHaveBeenCalled();
-      expect(messageErrorMock).toHaveBeenCalledWith('dashboard.task.attachmentsNotReady');
-    },
-  );
 
   it('routes cold homepage sends to the created topic instead of relying on ChatHydration timing', async () => {
     const { result } = renderHook(() => useSend());
@@ -602,7 +331,7 @@ describe('Home InputArea useSend', () => {
     homeState.ungroupedAgents = [{ id: 'agt_custom', type: 'agent' }];
     agentState.agentMap.agt_custom = {};
 
-    const { result } = renderHook(() => useSend('chat'));
+    const { result } = renderHook(() => useSend());
     const params: Parameters<SendButtonHandler>[0] = {
       clearContent: vi.fn(),
       editor: {} as Parameters<SendButtonHandler>[0]['editor'],

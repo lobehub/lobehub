@@ -109,6 +109,17 @@ export class TopicModel {
   }
 
   /**
+   * Whether this instance was opted in to share-visitor topics (see
+   * {@link TopicModelOptions.includeShareVisitor}). Run pipelines read it so a
+   * server entry point that drives a visitor topic (an Agent share run, or a
+   * Channel run of a personal Agent connected to a workspace group) is not
+   * rejected by the guards that keep ordinary runs off visitor topics.
+   */
+  get includesShareVisitors(): boolean {
+    return this.ctx.includeShareVisitor ?? false;
+  }
+
+  /**
    * Binds an operation module function to this instance's context. The context
    * is read at call time, so the bound methods can be class fields even though
    * the context is assigned in the constructor body.
@@ -121,10 +132,12 @@ export class TopicModel {
 
   query = this.withContext(list.query);
   queryTopics = this.withContext(list.queryTopics);
+  listChildTopicAgentIds = this.withContext(list.listChildTopicAgentIds);
 
   // **************** Read *************** //
 
   findById = this.withContext(find.findById);
+  resolveConversationMode = this.withContext(update.resolveConversationMode);
   findOwnTopicById = this.withContext(find.findOwnTopicById);
   findShareVisitorTopicIds = this.withContext(find.findShareVisitorTopicIds);
   findByIds = this.withContext(find.findByIds);
@@ -151,7 +164,7 @@ export class TopicModel {
   // **************** Agent Share (visitor-scoped) *************** //
 
   queryBySender = this.withContext(shareVisitor.queryBySender);
-  countBySender = this.withContext(shareVisitor.countBySender);
+  countMessagesBySender = this.withContext(shareVisitor.countMessagesBySender);
   countShareVisitors = this.withContext(shareVisitor.countShareVisitors);
 
   // **************** Create *************** //

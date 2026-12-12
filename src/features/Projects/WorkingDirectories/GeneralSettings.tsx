@@ -31,7 +31,7 @@ const SaveButton = ({
   const { t } = useTranslation('common');
 
   return (
-    <Button disabled={disabled || loading} loading={loading} type="primary" onClick={onClick}>
+    <Button disabled={disabled || loading} loading={loading} variant="primary" onClick={onClick}>
       {t('save')}
     </Button>
   );

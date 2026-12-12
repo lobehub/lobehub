@@ -39,7 +39,6 @@ vi.mock('./hooks/useCategory', () => ({
         { key: 'profile', label: 'Jane Doe' },
         { key: 'appearance', label: 'Appearance' },
         { key: 'hotkey', label: 'Hotkeys' },
-        { key: 'messenger', label: 'Messenger' },
         { key: 'labs', label: 'Labs' },
         { key: 'advanced', label: 'Advanced' },
         { key: 'about', label: 'About' },
@@ -77,7 +76,6 @@ describe('WorkspaceSettingsContentLayout', () => {
     ['usage', 'Usage'],
     ['appearance', 'Appearance'],
     ['hotkey', 'Hotkeys'],
-    ['messenger', 'Messenger'],
     ['labs', 'Labs'],
     ['about', 'About'],
     // The Profile nav item is labelled with the user's name; the header keeps
@@ -92,8 +90,8 @@ describe('WorkspaceSettingsContentLayout', () => {
     expect(html).toContain('<div>Page content</div></main>');
   });
 
-  it('keeps the devices tab in the shared 1024 column and spans only the account list', () => {
-    expect(renderLayout('devices')).toContain('<main data-max-width="1024">');
+  it('spans the devices grid and the account list across the pane, keeping others at 1024', () => {
+    expect(renderLayout('devices')).toContain('<main data-max-width="100%">');
     expect(renderLayout('members')).toContain('<main data-max-width="1024">');
     expect(renderLayout('subscription-accounts')).toContain('<main data-max-width="100%">');
   });

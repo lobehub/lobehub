@@ -77,6 +77,23 @@ describe('nextWorkingDirs', () => {
     expect(result.some((d) => d.path === `/p${WORKING_DIRS_MAX - 1}`)).toBe(false); // oldest dropped
   });
 
+  it('evicts the oldest ~/.lobehub/worktrees entries before repositories', () => {
+    const worktree = (name: string) => entry(`/Users/me/.lobehub/worktrees/app-1a2b3c4d/${name}`);
+    // Oldest last: a repo at the tail, worktrees in between.
+    const current = [
+      ...Array.from({ length: WORKING_DIRS_MAX - 3 }, (_, i) => entry(`/p${i}`)),
+      worktree('wt-new'),
+      worktree('wt-old'),
+      entry('/repo-oldest'),
+    ];
+    const result = nextWorkingDirs(entry('/new'), current);
+    expect(result).toHaveLength(WORKING_DIRS_MAX);
+    expect(result[0]).toEqual(entry('/new'));
+    expect(result.at(-1)).toEqual(entry('/repo-oldest'));
+    expect(result.some((d) => d.path.endsWith('wt-old'))).toBe(false);
+    expect(result.some((d) => d.path.endsWith('wt-new'))).toBe(true);
+  });
+
   it('trims the path and ignores a blank one', () => {
     expect(nextWorkingDirs(entry('  /a  '), [entry('/b')])).toEqual([entry('/a'), entry('/b')]);
     expect(nextWorkingDirs(entry('   '), [entry('/b')])).toEqual([entry('/b')]);

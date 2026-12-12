@@ -11,6 +11,8 @@ import * as m from 'motion/react-m';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityVars } from '@/styles/densityVars';
+
 import Item from './Item';
 import {
   groupDockTasks,
@@ -55,7 +57,7 @@ const styles = createStaticStyles(({ css }) => ({
   head: css`
     cursor: pointer;
     padding-block: 9px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
   `,
   headDivider: css`
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -151,13 +153,13 @@ const TaskDock = memo(() => {
   const icon = useMemo(() => {
     switch (status) {
       case 'success': {
-        return <Icon color={cssVar.colorSuccess} icon={CheckIcon} size={16} />;
+        return <Icon color={cssVar.colorSuccess} icon={CheckIcon} />;
       }
       case 'error': {
-        return <Icon color={cssVar.colorError} icon={TriangleAlertIcon} size={16} />;
+        return <Icon color={cssVar.colorError} icon={TriangleAlertIcon} />;
       }
       case 'cancelled': {
-        return <Icon color={cssVar.colorTextDescription} icon={CircleSlashIcon} size={16} />;
+        return <Icon color={cssVar.colorTextDescription} icon={CircleSlashIcon} />;
       }
       default: {
         return <Spin size="small" />;
@@ -184,6 +186,7 @@ const TaskDock = memo(() => {
         align={'center'}
         className={`${styles.head} ${expand ? styles.headDivider : ''}`}
         gap={10}
+        style={{ fontSize: 14 }}
         onClick={() => setExpand(!expand)}
       >
         {icon}

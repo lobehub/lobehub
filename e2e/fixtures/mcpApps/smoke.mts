@@ -163,6 +163,34 @@ try {
     const resource = await client.readResource({ uri: resourceUri });
     assert.ok(resource.contents[0]?.mimeType?.startsWith('text/html'));
   }
+  const elicitingClient = new Client(
+    { name: 'mcp-apps-fixture-smoke-elicitation', version: '1.0.0' },
+    { capabilities: { elicitation: { form: {} } } },
+  );
+  elicitingClient.setRequestHandler('elicitation/create', async () => ({
+    action: 'accept',
+    content: { confirm: true },
+  }));
+  await elicitingClient.connect(
+    new StreamableHTTPClientTransport(new URL(fixture.streamingEndpoint)),
+  );
+  const elicitingResult = await elicitingClient.callTool({
+    name: 'fixture_eliciting_app_action',
+    arguments: {},
+  });
+  assert.equal(
+    (elicitingResult.structuredContent as any)?.elicitationAction,
+    'accept',
+    'the streaming endpoint must complete a form elicitation round trip',
+  );
+  const elicitingResource = await elicitingClient.readResource({
+    uri: 'ui://mcp-apps/elicitation-panel',
+  });
+  const elicitingHtml = elicitingResource.contents[0]?.text as string;
+  assert.ok(elicitingHtml.includes('fixture_eliciting_app_action'));
+  assert.ok(elicitingHtml.includes('tools/call'));
+  await elicitingClient.close();
+
   const sessionsResponse = await fetch(`http://localhost:${fixture.port}/__fixture/sessions`);
   const sessions = (await sessionsResponse.json()) as { count: number; sessionIds: string[] };
   assert.ok(

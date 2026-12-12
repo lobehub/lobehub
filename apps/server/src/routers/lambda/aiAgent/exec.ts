@@ -51,7 +51,7 @@ import { assertCanUseAgentRunConversation } from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
 import { aiAgentWriteProcedure } from './procedures';
-import { acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
+import { acceptsArtboardWorksOf, acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
 
@@ -60,8 +60,12 @@ const SubmitWorktreeTurnSchema = z.object({
   assistantMessageId: z.string().regex(entityIdPattern('messages')),
   fileIds: z.array(z.string()).optional(),
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /** The model the new topic pins instead of the agent's; see `ExecAgentFieldsSchema.model`. */
+  model: z.string().optional(),
   prompt: z.string(),
   projectId: z.string().optional(),
+  /** Provider of `model`. */
+  provider: z.string().optional(),
   projectWorkingDirectoryId: z.string().optional(),
   selectedSkillIds: z.array(z.string()).optional(),
   selectedToolIds: z.array(z.string()).optional(),
@@ -94,7 +98,11 @@ export const bridgeLegacyResumeToSourceIntervention = async (
   },
   ctx: AgentInterventionDispatchContext,
   /** Forwarded to {@link dispatchClaimedAgentIntervention}; see its `options`. */
-  options: { acceptsFileWorks?: boolean; acceptsMemberRuntimeEnd?: boolean } = {},
+  options: {
+    acceptsArtboardWorks?: boolean;
+    acceptsFileWorks?: boolean;
+    acceptsMemberRuntimeEnd?: boolean;
+  } = {},
 ): Promise<ExecAgentResult | undefined> => {
   const {
     messageModel,
@@ -142,11 +150,7 @@ export const bridgeLegacyResumeToSourceIntervention = async (
           sourceAction = { type: 'skip_interaction' };
         } else {
           const pluginState = resumeToolResult.pluginState as
-            | {
-                askUserAnswers?: Record<string, unknown>;
-                selectedAgentIds?: unknown;
-              }
-            | undefined;
+            { askUserAnswers?: Record<string, unknown> } | undefined;
           const answers = pluginState?.askUserAnswers;
           if (
             answers &&
@@ -160,19 +164,6 @@ export const bridgeLegacyResumeToSourceIntervention = async (
             sourceAction = {
               result: answers as Record<string, string | string[]>,
               type: 'submit_answers',
-            };
-          } else if (
-            plugins[0]?.identifier === 'lobe-web-onboarding' &&
-            plugins[0]?.apiName === 'showAgentMarketplace' &&
-            Array.isArray(pluginState?.selectedAgentIds) &&
-            pluginState.selectedAgentIds.every((id) => typeof id === 'string')
-          ) {
-            sourceAction = {
-              result: {
-                kind: 'agent_marketplace',
-                selectedTemplateIds: pluginState.selectedAgentIds as string[],
-              },
-              type: 'submit_custom',
             };
           }
         }
@@ -278,6 +269,8 @@ export const execRouter = router({
           ...(resumeApprovals ?? []).map((decision) => decision.parentMessageId),
           resumeToolResult?.parentMessageId,
         ],
+        // The topic this one is opened from receives its reports: authorize it too.
+        openedByTopicId: input.openedByTopicId,
         topicId: appContext?.topicId,
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
@@ -293,6 +286,7 @@ export const execRouter = router({
         },
         ctx,
         {
+          acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
         },
@@ -312,6 +306,7 @@ export const execRouter = router({
         },
         {
           ...request,
+          acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
           // A non-superseding start waits on the surface like a server-started
@@ -554,6 +549,7 @@ export const execRouter = router({
           workspaceId: ctx.workspaceId,
         });
         const result = await ctx.aiAgentService.execAgent({
+          acceptsArtboardWorks: acceptsArtboardWorksOf(task.streamFeatures),
           acceptsFileWorks: acceptsFileWorksOf(task.streamFeatures),
           acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(task.streamFeatures),
           clientProtocol: task.clientProtocol,

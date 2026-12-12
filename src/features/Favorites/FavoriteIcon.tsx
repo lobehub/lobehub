@@ -1,12 +1,13 @@
 'use client';
 
 import type { FavoriteType } from '@lobechat/types';
-import { Avatar, cssVar, Icon } from '@lobehub/ui';
+import { cssVar, Icon } from '@lobehub/ui';
 import {
   BotIcon,
   FileTextIcon,
   HashIcon,
   LayoutDashboardIcon,
+  LibraryBigIcon,
   LinkIcon,
   ListTodoIcon,
   type LucideIcon,
@@ -16,11 +17,15 @@ import {
 } from 'lucide-react';
 import { memo } from 'react';
 
+import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
+
 const TYPE_ICONS: Record<FavoriteType, LucideIcon> = {
   agent: BotIcon,
   dashboard: LayoutDashboardIcon,
   goal: TargetIcon,
   group: UsersIcon,
+  library: LibraryBigIcon,
   page: FileTextIcon,
   project: PackageIcon,
   route: LinkIcon,
@@ -36,7 +41,7 @@ interface FavoriteIconProps {
   type: FavoriteType;
 }
 
-const FavoriteIcon = memo<FavoriteIconProps>(({ icon, size = 16, title, type }) => {
+const FavoriteIcon = memo<FavoriteIconProps>(({ icon, size = ICON_SIZE.md, title, type }) => {
   if (icon) return <Avatar avatar={icon} shape={'square'} size={size + 2} title={title} />;
 
   return (

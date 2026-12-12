@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 
@@ -87,7 +88,7 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
           {typeFilter && (
             <Tag
               className={styles.backTag}
-              icon={<X size={12} />}
+              icon={<X size="1em" />}
               onClick={() => {
                 onTypeFilterChange();
                 setTypeFilter(undefined);
@@ -100,7 +101,11 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
       )}
       <div className={styles.inputWrapper}>
         {hasPages && !hasSelectedAgent && (
-          <Tag className={styles.backTag} icon={<ArrowLeft size={12} />} onClick={handleBack} />
+          <Tag
+            className={styles.backTag}
+            icon={<ArrowLeft size={ICON_SIZE.xs} />}
+            onClick={handleBack}
+          />
         )}
         {hasSelectedAgent && (
           <Tag

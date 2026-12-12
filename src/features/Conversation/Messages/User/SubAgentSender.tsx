@@ -69,7 +69,7 @@ export const SubAgentThreadLink = ({ callback }: { callback: MessageSubAgentCall
       <Button
         icon={ListTree}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={() =>
           isOpenInPortal
             ? closeThreadPortal()

@@ -12,6 +12,7 @@ import {
   ResourceSectionSkeleton,
 } from '@/components/Skeleton/ResourceHome';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
+import { useDensity } from '@/styles/density';
 
 import { libraryCardStyles } from './LibraryCard';
 
@@ -25,6 +26,7 @@ const AgentSpaceGallery = ({ onOpen }: AgentSpaceGalleryProps) => {
   const useFetchAgentSpaceList = useKnowledgeBaseStore((s) => s.useFetchAgentSpaceList);
   const { error, isHydrated, revalidate } = useFetchAgentSpaceList(true);
   const data = useKnowledgeBaseStore(knowledgeBaseSelectors.agentSpaceList);
+  const { tokens } = useDensity();
 
   return (
     <AsyncBoundary
@@ -53,7 +55,7 @@ const AgentSpaceGallery = ({ onOpen }: AgentSpaceGalleryProps) => {
               {...stylex.props(libraryCardStyles.card)}
               onClick={() => onOpen(space.id)}
             >
-              <Flexbox gap={10} padding={14} width={'100%'}>
+              <Flexbox gap={10} padding={tokens.spaceLg} width={'100%'}>
                 <AgentAvatar
                   agentId={space.agentId}
                   avatar={space.avatar}

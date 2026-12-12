@@ -42,8 +42,11 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { gitService } from '@/services/git';
 import { useFetchGitWorkingTreeStatus } from '@/store/device';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 import { openCreateBranchModal } from './CreateBranchModal';
 import { gitMenuTriggerStyles } from './gitMenuTrigger';
@@ -67,7 +70,7 @@ const styles = stylex.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: '0',
-    paddingBlock: '12px',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
     fontSize: '12px',
     color: cssVar.colorTextTertiary,
     textAlign: 'center',
@@ -83,11 +86,11 @@ const styles = stylex.create({
     gap: '8px',
     alignItems: 'center',
     height: 'auto',
-    minHeight: '32px',
+    minHeight: sidebarRow.controlHeight,
     paddingBlock: '4px',
     paddingInline: '8px',
-    borderRadius: '4px',
-    fontSize: '14px',
+    borderRadius: sidebarRow.radius,
+    fontSize: sidebarRow.textFontSize,
     lineHeight: '20px',
     color: cssVar.colorText,
   },
@@ -153,7 +156,7 @@ const styles = stylex.create({
   },
   searchBar: {
     paddingBlock: '4px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorSplit,
@@ -195,7 +198,7 @@ interface BranchSwitcherProps {
   /** Dropdown placement — the runtime bar opens upward, embedding panels open downward. */
   placement?: 'topLeft' | 'bottomLeft' | 'bottomRight';
   /**
-   * Pick-only mode (Better Coding Experience, before a topic's first send): a
+   * Pick-only mode (before a topic's first send): a
    * click records `onSelect` instead of checking out — the send switches, or
    * forks a worktree — and the create / rename / delete actions and the
    * footer are gone. A branch another worktree holds is pickable too; the send
@@ -235,6 +238,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
   }) => {
     const { t } = useTranslation('device');
     const { t: tCommon } = useTranslation('common');
+    const { controlHeight } = useDensityTokens();
     const [search, setSearch] = useState('');
     const [busyBranch, setBusyBranch] = useState<string | null>(null);
     const currentRowRef = useRef<HTMLDivElement>(null);
@@ -474,7 +478,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                   <Input
                     autoFocus
                     placeholder={t('workingDirectory.branchSearchPlaceholder')}
-                    prefix={<Icon icon={SearchIcon} size={14} />}
+                    prefix={<Icon icon={SearchIcon} size={ICON_SIZE.sm} />}
                     size="small"
                     style={{ paddingInline: 0 }}
                     value={search}
@@ -495,7 +499,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                     <Icon
                       className={isRefreshing ? stylex.props(styles.spinning).className : undefined}
                       icon={RefreshCwIcon}
-                      size={12}
+                      size={ICON_SIZE.xs}
                     />
                   </div>
                 </div>
@@ -525,11 +529,13 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                   // refresh that adds branches while the dropdown is open
                   // would otherwise leave the extra rows (often the current
                   // branch, last) undrawn. Remount when the count changes.
-                  key={filtered.length}
-                  listItemHeight={32}
+                  key={`${filtered.length}:${controlHeight}`}
+                  listItemHeight={controlHeight}
                   style={
                     selection
-                      ? { height: Math.min(filtered.length, PICK_LIST_MAX_ROWS) * 32 + 8 }
+                      ? {
+                          height: Math.min(filtered.length, PICK_LIST_MAX_ROWS) * controlHeight + 8,
+                        }
                       : undefined
                   }
                 >
@@ -550,7 +556,6 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                       >
                         <Icon
                           icon={isBusy ? LoaderIcon : owner ? GitForkIcon : GitBranchIcon}
-                          size={14}
                           className={
                             stylex.props(styles.itemIcon, isBusy && styles.spinning).className
                           }
@@ -581,7 +586,6 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                           <Icon
                             className={stylex.props(styles.itemCheck).className}
                             icon={CheckIcon}
-                            size={14}
                           />
                         )}
                         <div {...stylex.props(styles.rowActions)}>
@@ -592,7 +596,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                               role="button"
                               onClick={(e) => void handleCopy(e, branch.name)}
                             >
-                              <Icon icon={CopyIcon} size={13} />
+                              <Icon icon={CopyIcon} size={ICON_SIZE.xs} />
                             </div>
                           </Tooltip>
                           {!selection && (
@@ -602,7 +606,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                                 role="button"
                                 onClick={(e) => handleRename(e, branch.name)}
                               >
-                                <Icon icon={PencilIcon} size={13} />
+                                <Icon icon={PencilIcon} size={ICON_SIZE.xs} />
                               </div>
                             </Tooltip>
                           )}
@@ -613,7 +617,7 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                                 role="button"
                                 onClick={(e) => handleDelete(e, branch.name)}
                               >
-                                <Icon icon={Trash2Icon} size={13} />
+                                <Icon icon={Trash2Icon} size={ICON_SIZE.xs} />
                               </div>
                             </Tooltip>
                           )}
@@ -633,7 +637,6 @@ const BranchSwitcher = memo<BranchSwitcherProps>(
                     <Icon
                       className={stylex.props(styles.itemIcon).className}
                       icon={GitBranchPlusIcon}
-                      size={14}
                     />
                     <div {...stylex.props(styles.itemMain)}>
                       {t('workingDirectory.createBranchAction')}

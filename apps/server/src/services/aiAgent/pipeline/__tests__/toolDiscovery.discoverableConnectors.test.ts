@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildToolDiscoveryConfig } from '@/server/modules/AgentRuntime/executorHelpers';
 import { scheduleStaleConnectorToolsRefresh } from '@/server/services/connector/refresh';
 
+import { toolSetsFrom } from '../../__tests__/helpers/connectorToolSets';
 import { discoverTools } from '../toolDiscovery';
 
 const explicitConnectorInput = (toolId: string) => ({
@@ -68,12 +69,15 @@ const connectorTools = [
 ];
 
 interface RunOptions {
+  agentCreatedAt?: Date | string;
   agentId?: string;
   /** The agent's `auto` entries: what turns a connector on without a legacy pin. */
   autoSkillIds?: string[];
   chatConfig?: Record<string, unknown>;
   /** Override the connector's transport (`http` by default). */
   connection?: { mcpConnectionType: string; mcpServerUrl: string | null };
+  connectorCreatedAt?: Date | string;
+  disabledPluginIds?: string[];
   installed?: boolean;
   metadata?: Record<string, unknown>;
   /** The agent's legacy pinned entries, which also read as on. */
@@ -88,12 +92,17 @@ interface RunOptions {
 const connectorModel = {
   resolveAll: vi.fn(),
   resolveByIdentifiers: vi.fn(),
+  resolveToolSets: toolSetsFrom(
+    (ids: string[], target: unknown) => connectorModel.resolveByIdentifiers(ids, target),
+    (target: unknown) => connectorModel.resolveAll(target),
+  ),
 };
 
 const run = (options: RunOptions = {}) => {
   const connector = {
     ...customConnector,
     ...options.connection,
+    ...(options.connectorCreatedAt && { createdAt: options.connectorCreatedAt }),
     ...(options.metadata && { metadata: options.metadata }),
     agentId: options.agentId ?? null,
     sourceType: options.sourceType ?? 'custom',
@@ -124,7 +133,11 @@ const run = (options: RunOptions = {}) => {
       userId: 'user-1',
     } as never,
     {
-      agentConfig: { chatConfig: options.chatConfig ?? {}, plugins: options.plugins ?? [] },
+      agentConfig: {
+        chatConfig: options.chatConfig ?? {},
+        createdAt: options.agentCreatedAt,
+        plugins: options.plugins ?? [],
+      },
       appContext: undefined,
       autoSkillIds: options.autoSkillIds ?? [],
       canUseDevice: false,
@@ -132,6 +145,7 @@ const run = (options: RunOptions = {}) => {
       prompt: '470008 呢',
       provider: 'test-provider',
       resolvedAgentId: 'agent-1',
+      topicId: 'tpc-1',
       runFacts: {
         deviceSystemInfo: vi.fn().mockResolvedValue(undefined),
         userPreference: vi.fn().mockResolvedValue(undefined),
@@ -139,7 +153,7 @@ const run = (options: RunOptions = {}) => {
       shareGate: options.shareGate,
     } as never,
     {
-      disabledPluginIds: [],
+      disabledPluginIds: options.disabledPluginIds ?? [],
       globalMemoryEnabled: false,
       hasMentionedAgents: false,
       isFixedDeviceTarget: false,
@@ -165,7 +179,7 @@ const offeredToolNames = (result: { tools?: { function: { name: string } }[] }) 
 /** The agent turned the connector on: an `auto` entry in its plugins. */
 const ON = { autoSkillIds: [YINGMI] };
 
-describe('discoverTools — custom MCP connectors are opt-in per agent', () => {
+describe('discoverTools — custom MCP connector discovery', () => {
   it.each([
     ON,
     { plugins: [YINGMI] },
@@ -295,56 +309,109 @@ describe('discoverTools — custom MCP connectors are opt-in per agent', () => {
     expect(result.toolManifestMap[YINGMI]).toBeUndefined();
   });
 
-  it('keeps a connector the agent never turned on out of the run', async () => {
-    const result = await run();
+  it('keeps an explicitly disabled connector out of the run', async () => {
+    const result = await run({ disabledPluginIds: [YINGMI] });
 
     expect(result.toolManifestMap[YINGMI]).toBeUndefined();
     expect(result.toolSourceMap[YINGMI]).toBeUndefined();
     expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
-    // Off means never read: its credentials are not decrypted for this run.
-    expect(connectorModel.resolveAll).not.toHaveBeenCalled();
+    expect(connectorModel.resolveToolSets).toHaveBeenCalledWith(
+      expect.anything(),
+      undefined,
+      gateKeeper,
+      expect.arrayContaining([YINGMI]),
+    );
     expect(connectorModel.resolveByIdentifiers).not.toHaveBeenCalled();
     // …and a previous turn's activation cannot bring it back.
     const restored = result.toolsEngine!.generateToolsDetailed(explicitConnectorInput(YINGMI));
     expect(restored.enabledToolIds).not.toContain(YINGMI);
   });
 
+  it('keeps a user-defined MCP the agent never turned on out of the run', async () => {
+    const result = await run({});
+
+    expect(result.toolManifestMap[YINGMI]).toBeUndefined();
+    expect(result.toolSourceMap[YINGMI]).toBeUndefined();
+    expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
+    // …and a previous turn's activation cannot bring it back.
+    const restored = result.toolsEngine!.generateToolsDetailed(explicitConnectorInput(YINGMI));
+    expect(restored.enabledToolIds).not.toContain(YINGMI);
+  });
+
   it.each([
+    {
+      agentCreatedAt: '2026-11-25T00:00:00Z',
+      connectorCreatedAt: '2026-11-20T00:00:00Z',
+      discoverable: true,
+      label: 'existing agent + pre-cutoff custom MCP',
+    },
+    {
+      agentCreatedAt: '2026-11-25T00:00:00Z',
+      connectorCreatedAt: '2026-12-07T00:00:00Z',
+      discoverable: true,
+      label: 'existing agent + migrated legacy customPlugin',
+      metadata: { migratedFromCustomPlugin: true },
+    },
+    {
+      agentCreatedAt: '2026-12-07T00:00:00Z',
+      connectorCreatedAt: '2026-11-20T00:00:00Z',
+      discoverable: false,
+      label: 'new agent + pre-cutoff custom MCP',
+    },
+    {
+      agentCreatedAt: '2026-11-25T00:00:00Z',
+      connectorCreatedAt: '2026-12-07T00:00:00Z',
+      discoverable: false,
+      label: 'existing agent + newly added custom MCP',
+    },
+    {
+      agentCreatedAt: '2026-11-25T00:00:00Z',
+      connectorCreatedAt: '2026-11-20T00:00:00Z',
+      disabledPluginIds: [YINGMI],
+      discoverable: false,
+      label: 'existing agent that explicitly turned off the pre-cutoff MCP',
+    },
+  ])('handles legacy compatibility for $label', async (scenario) => {
+    const result = await run(scenario);
+
+    expect(Boolean(result.toolManifestMap[YINGMI])).toBe(scenario.discoverable);
+    expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
+  });
+
+  it.each([
+    { label: 'inherits from the catalog', options: { installed: true, sourceType: 'marketplace' } },
     { label: 'turned on', options: ON },
     { label: 'pinned', options: { plugins: [YINGMI] } },
-  ])('keeps a connector the agent $label discoverable without enabling it', async ({ options }) => {
-    // The follow-up turn after an @-mention: no mention this turn. The
-    // activator used to answer "Not found: yingmi" here.
-    const result = await run(options);
+  ] as const)(
+    'keeps a connector the agent $label discoverable without enabling it',
+    async ({ options }) => {
+      // The follow-up turn after an @-mention: no mention this turn. The
+      // activator used to answer "Not found: yingmi" here.
+      const result = await run(options);
 
-    // Resolved by identifier only — never the user's whole connector list.
-    expect(connectorModel.resolveAll).not.toHaveBeenCalled();
-    expect(connectorModel.resolveByIdentifiers).toHaveBeenCalledTimes(1);
-    expect(connectorModel.resolveByIdentifiers.mock.calls[0][0]).toEqual([YINGMI]);
-
-    expect(result.toolManifestMap[YINGMI]).toBeDefined();
-    expect(result.toolSourceMap[YINGMI]).toBe('mcp');
-    expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
-      YINGMI,
-    );
-    expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
-    expect(offeredToolNames(result).some((name) => name.startsWith(`${YINGMI}____`))).toBe(false);
-  });
+      expect(result.toolManifestMap[YINGMI]).toBeDefined();
+      expect(result.toolSourceMap[YINGMI]).toBe('mcp');
+      expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
+        YINGMI,
+      );
+      expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
+      expect(offeredToolNames(result).some((name) => name.startsWith(`${YINGMI}____`))).toBe(false);
+    },
+  );
 
   it.each([
     { label: 'turned on', options: ON },
     { label: 'pinned', options: { plugins: [YINGMI] } },
   ])(
-    'enables a connector the agent $label directly when manual mode strips the activator',
+    'defers a connector the agent $label even with a legacy manual preference',
     async ({ options }) => {
       const result = await run({ ...options, chatConfig: { skillActivateMode: 'manual' } });
 
-      expect(result.toolsResult.enabledToolIds).toContain(YINGMI);
-      expect(
-        offeredToolNames(result).some((name) =>
-          name.startsWith(`${YINGMI}____BatchGetFundNavHistory`),
-        ),
-      ).toBe(true);
+      expect(result.toolsResult.enabledToolIds).toContain('lobe-activator');
+      expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
+      expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
+        YINGMI,
+      );
     },
   );
 
@@ -370,15 +437,19 @@ describe('discoverTools — custom MCP connectors are opt-in per agent', () => {
     const activated = result.toolsEngine!.generateToolsDetailed(explicitConnectorInput(YINGMI));
     expect(offeredToolNames(activated)).toContain(`${YINGMI}____BatchGetFundNavHistory____mcp`);
     expect(
-      result.toolsEngine!.generateToolsDetailed(explicitConnectorInput('lobe-skills'))
+      result.toolsEngine!.generateToolsDetailed(explicitConnectorInput('builtin-skills'))
         .enabledToolIds,
     ).toEqual([]);
   });
 
-  it('keeps a connector the agent never turned on out of a manual-mode run too', async () => {
-    const result = await run({ chatConfig: { skillActivateMode: 'manual' } });
+  it('keeps an inherited connector discoverable with the retired manual preference', async () => {
+    const result = await run({
+      chatConfig: { skillActivateMode: 'manual' },
+      installed: true,
+      sourceType: 'marketplace',
+    });
 
-    expect(result.toolManifestMap[YINGMI]).toBeUndefined();
+    expect(result.toolManifestMap[YINGMI]).toBeDefined();
     expect(result.toolsResult.enabledToolIds).not.toContain(YINGMI);
   });
 
@@ -460,10 +531,11 @@ describe('discoverTools — custom MCP connectors are opt-in per agent', () => {
 
       // Resolved by identifier only — never the creator's whole connector list.
       expect(connectorModel.resolveAll).not.toHaveBeenCalled();
-      expect(connectorModel.resolveByIdentifiers).toHaveBeenCalledWith(
+      expect(connectorModel.resolveToolSets).toHaveBeenCalledWith(
+        { agentId: 'agent-1', topicId: 'tpc-1' },
         [YINGMI],
-        'agent-1',
         gateKeeper,
+        [],
       );
       expect(result.toolManifestMap[YINGMI]).toBeDefined();
       expect(result.toolSourceMap[YINGMI]).toBe('mcp');

@@ -1,13 +1,15 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import { RequestTrigger } from '@lobechat/types';
+import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import type { ComposerRunContext } from '../composerRun';
 import { createUserTurnAnchor } from '../pipeline/resolveUserMessageParentId';
 import { buildUserTurnMetadata } from '../pipeline/userTurnMetadata';
+import { createFollowUpModeResolver, takeLeadingSteers } from './entryFollowUpMode';
 import {
   ackFollowUps,
   checkFollowUpAccess,
@@ -46,6 +48,7 @@ const matchesRunningTurnSettings = (
   if (request.clientProtocol && request.clientProtocol !== (state.host?.clientProtocol ?? 1)) {
     return false;
   }
+  if (!!request.acceptsArtboardWorks !== !!state.host?.acceptsArtboardWorks) return false;
   if (!!request.acceptsFileWorks !== !!state.host?.acceptsFileWorks) return false;
 
   if (request.llmExecutor) {
@@ -107,8 +110,15 @@ export const injectQueuedFollowUp = async (
   const { entries } = drained;
   if (entries.length === 0) return;
 
-  const firstHeld = entries.findIndex((entry) => !canJoinRunningTurn(entry, state));
-  const joinable = firstHeld === -1 ? entries : entries.slice(0, firstHeld);
+  // A person's follow-up sent in Queue mode waits for the run end, and so does
+  // what follows it; a parent's steer of its sub-agent always joins.
+  const resolveMode = createFollowUpModeResolver(ctx.db, ctx.userId);
+  const joinable = await takeLeadingSteers(
+    entries,
+    resolveMode,
+    (entry) => canJoinRunningTurn(entry, state),
+    (entry) => !!entry.subAgentSteer,
+  );
   // One author per message: a different sender's follow-ups wait their turn.
   const { agentSender, taken: joining } = takeSameSenderFollowUps(joinable);
   const held = entries.filter((entry) => !joining.includes(entry));
@@ -128,6 +138,18 @@ export const injectQueuedFollowUp = async (
       );
       await ackFollowUps(scope, drained);
       return;
+    }
+
+    if (agentSender) {
+      const recorded = await new AgentOperationModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).mergeMetadata(operationId, channelRunMetadata({ requesterAuthored: false }));
+      if (!recorded) {
+        await returnFollowUps(scope, drained, joining, 'operation unavailable');
+        return;
+      }
     }
 
     const messageModel = new MessageModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);

@@ -442,6 +442,17 @@ export const buildAnthropicMessages = async (
     }
   }
 
+  if (options.enabledContextCaching) {
+    // The last message is wrapped in a block to carry cache_control. Anthropic merges a run of
+    // consecutive user strings into different tokens than blocks, so a message whose form flips
+    // once it is no longer last breaks the prefix cached up to it on the next turn.
+    for (const message of messages.slice(0, -1)) {
+      if (message.role === 'user' && typeof message.content === 'string') {
+        message.content = [{ text: message.content, type: 'text' }];
+      }
+    }
+  }
+
   const lastMessage = messages.at(-1);
   if (options.enabledContextCaching && !!lastMessage) {
     if (typeof lastMessage.content === 'string') {

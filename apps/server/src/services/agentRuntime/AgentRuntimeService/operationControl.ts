@@ -1,8 +1,12 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import { getLlmCallCount, isParkedStatus } from '@lobechat/agent-runtime';
+import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 
-import { readFollowUpMode } from '@/server/services/aiAgent/steerQueue/followUpMode';
+import {
+  createFollowUpModeResolver,
+  headEntryFollowUpMode,
+} from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
 import { redisService } from '@/server/services/redis';
 
 import { hookDispatcher } from '../hooks';
@@ -215,6 +219,19 @@ export async function acceptsFileWorks(
   }
 }
 
+export async function acceptsArtboardWorks(
+  deps: OperationControlDeps,
+  operationId: string,
+): Promise<boolean> {
+  try {
+    const state = await deps.coordinator.loadAgentState(operationId);
+    return state?.host?.acceptsArtboardWorks === true;
+  } catch (error) {
+    log('[%s] Failed to read the artboard Works declaration: %O', operationId, error);
+    return false;
+  }
+}
+
 /**
  * Whether the client that started this operation declared it handles
  * `member_runtime_end`. An unknown or expired operation reads as `false`, so
@@ -262,11 +279,13 @@ export async function setQueuedMessages(
   deps: OperationControlDeps,
   operationId: string,
   pending: boolean,
+  /** The Follow-up behavior of the first queued message; omitted by older clients. */
+  followUpMode?: FollowUpBehavior,
 ): Promise<boolean> {
   const metadata = await deps.coordinator.getOperationMetadata(operationId);
   if (!metadata || metadata.userId !== deps.userId) return false;
 
-  await deps.coordinator.setQueuedMessages(operationId, pending);
+  await deps.coordinator.setQueuedMessages(operationId, pending, followUpMode);
   log('[%s] Queued messages flag set to %s', operationId, pending);
   return true;
 }
@@ -285,14 +304,21 @@ export async function readQueuedMessagesFlag(
   state?: AgentState,
 ): Promise<boolean> {
   try {
+    // What the first waiting follow-up was sent with decides: one in Queue
+    // mode lets the run finish, and starts once it ends. The client names the
+    // behavior of what it holds; the server queue, of each entry it keeps.
+    const resolveMode = createFollowUpModeResolver(deps.serverDB, deps.userId);
+    if (await deps.coordinator.hasQueuedMessages(operationId)) {
+      const mode = (await deps.coordinator.getQueuedMessagesMode(operationId)) ?? 'setting';
+      if ((await resolveMode(mode)) === 'steer') return true;
+    }
     const scope = state && steerQueueScopeOf(state, deps.userId);
-    const pending =
-      (await deps.coordinator.hasQueuedMessages(operationId)) ||
-      (!!scope && (await redisService.steerQueue.length(scope, operationId)) > 0);
-    if (!pending) return false;
+    if (!scope || (await redisService.steerQueue.length(scope, operationId)) === 0) return false;
 
-    // Queue mode lets the run finish: its follow-ups start once it ends.
-    return (await readFollowUpMode(deps.serverDB, deps.userId)) !== 'queue';
+    return (
+      (await resolveMode((await headEntryFollowUpMode(scope, operationId)) ?? 'setting')) ===
+      'steer'
+    );
   } catch (error) {
     log('[%s][%d] Queued messages flag read failed: %O', operationId, stepIndex, error);
     return false;
@@ -362,9 +388,13 @@ export async function injectQueuedFollowUp(
 
   try {
     if ((await redisService.steerQueue.length(scope, operationId)) === 0) return;
-    // A person's follow-ups wait for the run to end in Queue mode; a parent's
-    // steer of its sub-agent always joins.
-    if (topLevelScope && (await readFollowUpMode(deps.serverDB, deps.userId)) === 'queue') return;
+    // A person's follow-up sent in Queue mode waits for the run to end, and so
+    // does what follows it; a parent's steer of its sub-agent always joins.
+    if (topLevelScope) {
+      const head = (await headEntryFollowUpMode(topLevelScope, operationId)) ?? 'setting';
+      const resolveMode = createFollowUpModeResolver(deps.serverDB, deps.userId);
+      if ((await resolveMode(head)) === 'queue') return;
+    }
 
     const injected = await deps.delegate.injectQueuedFollowUp({ operationId, scope, state });
     // It answers again with the steer in context, so it reads its queue again.
@@ -461,6 +491,44 @@ export async function releaseOperationLock(
 /**
  * Get operation status
  */
+/**
+ * Status of a run parked on a human answer whose runtime state already expired.
+ *
+ * Runtime state lives in Redis for two hours, but a question can stay
+ * unanswered for up to a day (`PARKED_INTERVENTION_TTL_MS`) while the durable
+ * row stays `waiting_for_human`. Answering `null` then made a client that
+ * missed the park's terminal frame keep waiting for a stream that never comes
+ * (lobehub#23933). Any other durable status keeps the `null` answer.
+ */
+async function parkedStatusFromDurableRow(
+  deps: OperationControlDeps,
+  operationId: string,
+): Promise<OperationStatusResult | null> {
+  const row = await deps.agentOperationModel.findById(operationId);
+  if (row?.status !== 'waiting_for_human') return null;
+
+  return {
+    currentState: {
+      lastModified: new Date(row.updatedAt).toISOString(),
+      status: row.status,
+      stepCount: row.stepCount ?? 0,
+    },
+    hasError: false,
+    isActive: true,
+    isCompleted: false,
+    metadata: null,
+    needsHumanInput: true,
+    operationId,
+    stats: {
+      lastActiveTime: Date.now() - new Date(row.updatedAt).getTime(),
+      totalCost: Number(row.totalCost ?? 0),
+      totalMessages: 0,
+      totalSteps: row.stepCount ?? 0,
+      uptime: Date.now() - new Date(row.createdAt).getTime(),
+    },
+  };
+}
+
 export async function getOperationStatus(
   deps: OperationControlDeps,
   params: {
@@ -483,7 +551,7 @@ export async function getOperationStatus(
     // Operation may have expired or does not exist, return null
     if (!currentState || !operationMetadata) {
       log('Operation %s not found (may have expired)', operationId);
-      return null;
+      return parkedStatusFromDurableRow(deps, operationId);
     }
 
     // Get execution history (if needed)

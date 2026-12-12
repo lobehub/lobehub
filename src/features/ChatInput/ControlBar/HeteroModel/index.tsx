@@ -1,28 +1,44 @@
 'use client';
 
 import type { ListHeterogeneousAgentModelsParams } from '@lobechat/types';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { usePermission } from '@/hooks/usePermission';
 
-import { useChatInputResourceAccess } from '../../hooks/useChatInputResourceAccess';
+import { useAgentModelSelection } from '../../hooks/useAgentModelSelection';
 import { ModelCatalogSelector } from './ModelCatalogSelector';
 import SelectorMenu from './SelectorMenu';
 import { resolveSelectorShape } from './selectorView';
 import { useEffectiveHeteroProvider } from './useEffectiveHeteroProvider';
+import type { HeteroMemberSelection } from './useHeteroProviderPatch';
 import { useHeteroProviderPatch } from './useHeteroProviderPatch';
 
 const HeteroModel = memo(() => {
+  const { t } = useTranslation('chat');
   const { agentId, effectiveProvider, provider, topicId, topicPin } = useEffectiveHeteroProvider();
-  const { allowed: canCreateContent, reason } = usePermission('create_content');
-  // Model, effort and speed picks are topic-scoped once a topic exists; mode
-  // still writes the shared heterogeneous-provider config.
-  const { canConfigureResource } = useChatInputResourceAccess();
-  const enabled = canCreateContent && canConfigureResource;
-  const patch = useHeteroProviderPatch({ agentId, enabled, provider });
-  const topicScoped = !!topicId;
+  const { reason } = usePermission('create_content');
+  // Same rules as a native Agent's model trigger: a member of a shared Workspace
+  // Agent picks their own model (when its policy allows), a manager edits the
+  // Agent default. See `useAgentModelSelection`.
+  const selection = useAgentModelSelection(agentId);
+  const isMember = selection.usesWorkspaceMemberSelection;
+  const canSelectMemberModel = isMember && selection.selectionPolicy === 'member';
+  const enabled = isMember ? selection.canDisplayModel : selection.canSelectModel;
+  const { selectModel } = selection;
+  const member = useMemo<HeteroMemberSelection | undefined>(
+    () => (isMember ? { canSelectModel: canSelectMemberModel, selectModel } : undefined),
+    [canSelectMemberModel, isMember, selectModel],
+  );
+  const modelLocked = isMember && !canSelectMemberModel ? t('input.modelFixedTip') : undefined;
+  const patch = useHeteroProviderPatch({ agentId, enabled, member, provider });
+  // A member's picks before the first send stay with the conversation they start.
+  const topicScoped = !!topicId || isMember;
 
-  const shape = resolveSelectorShape(effectiveProvider, enabled);
+  const shape = resolveSelectorShape(effectiveProvider, enabled, {
+    member: isMember,
+    modelLocked: !!modelLocked,
+  });
 
   if (shape.kind === 'none' || !effectiveProvider) return null;
 
@@ -42,6 +58,7 @@ const HeteroModel = memo(() => {
     <SelectorMenu
       agentId={agentId}
       capability={shape.capability}
+      modelLocked={modelLocked}
       patch={patch}
       permissionReason={reason}
       provider={effectiveProvider}

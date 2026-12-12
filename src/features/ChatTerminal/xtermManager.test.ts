@@ -52,6 +52,7 @@ vi.mock('@xterm/xterm', () => ({
     input = termInput;
     loadAddon = vi.fn();
     onData = vi.fn();
+    onResize = vi.fn();
     open = vi.fn();
     options = {};
     rows = 24;

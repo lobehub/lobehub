@@ -641,6 +641,22 @@ describe('connector command', () => {
       },
     );
 
+    it.each([
+      { mcpConnectionType: 'cloud', mcpServerUrl: null },
+      { mcpConnectionType: 'http', mcpServerUrl: null },
+      {},
+    ])('does not ask the server to refresh a connector with no MCP server (%o)', async (row) => {
+      mockTrpcClient.connector.list.query.mockResolvedValue([
+        { id: ID, identifier: 'notion', ...row },
+      ]);
+
+      await expect(run('refresh', 'notion')).rejects.toThrow('exit:1');
+
+      expect(mockTrpcClient.connector.syncTools.mutate).not.toHaveBeenCalled();
+      expect(mockTrpcClient.connector.syncToolsFromClientById.mutate).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no MCP server URL'));
+    });
+
     it('registers sync as an alias of refresh', () => {
       const refresh = createProgram()
         .commands.find((c) => c.name() === 'connector')!

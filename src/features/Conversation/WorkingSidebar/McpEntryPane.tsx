@@ -15,11 +15,14 @@ export const McpEntryPane = ({
   tab,
   scope,
   agentId,
+  topicId,
   onClose,
 }: {
   tab: string;
   scope: string;
   agentId?: string;
+  /** The conversation the app runs in: its calls and resources resolve there. */
+  topicId?: string;
   onClose: (tab: string) => void;
 }) => {
   const { t } = useTranslation('plugin');
@@ -40,7 +43,7 @@ export const McpEntryPane = ({
   const open = () => {
     setUnsupported(false);
     if (identifier && toolName)
-      void openMcpAppEntrypoint({ agentId, id, identifier, linkId, toolName });
+      void openMcpAppEntrypoint({ agentId, id, identifier, linkId, toolName, topicId });
   };
   // Context the view reported belongs to this instance only
   useEffect(() => () => mcpAppContext.clear(id), [id]);
@@ -74,12 +77,15 @@ export const McpEntryPane = ({
       fallback={<Text>{t('mcpApp.entrypoint.error')}</Text>}
       identifier={entry.identifier}
       linkId={linkId}
+      relayDeviceId={app.relayDeviceId}
+      relayWorkspaceId={app.relayWorkspaceId}
       resourceUri={app.resourceUri}
       result={{ content: result.content, state: unwrapMcpToolState(result.state) }}
       server={app.server}
       toolCallId={id}
       host={{
         agentId,
+        topicId,
         canSendMessage: !!host,
         sendMessage: async (params) => {
           if (host) await host.sendMessage(params);

@@ -42,15 +42,12 @@ describe('application generation chains', () => {
     expect(messages[1].content).toContain('Recent conversation:\nUSER: Continue');
   });
 
-  it('adds onboarding policy to the follow-up contract', () => {
-    const { messages } = chainFollowUpAction({
-      assistantText: 'What should I call you?',
-      hint: { kind: 'onboarding', phase: 'agent_identity' },
-    });
+  it('builds the complete follow-up contract', () => {
+    const { messages } = chainFollowUpAction({ assistantText: 'What should I call you?' });
 
     expect(FOLLOW_UP_PROMPT_VERSION).toBe('v1.0');
     expect(FOLLOW_UP_JSON_SCHEMA.name).toBe('follow_up_suggestions');
-    expect(messages[0].content).toContain('Phase: agent_identity');
+    expect(messages[0].content).toContain('quick-reply suggestions');
     expect(messages[1].content).toContain('What should I call you?');
   });
 
@@ -182,7 +179,7 @@ describe('application generation chains', () => {
       recentMessages: ['alice: thanks'],
     });
 
-    expect(BOT_WAKE_CLASSIFIER_PROMPT_VERSION).toBe('v4');
+    expect(BOT_WAKE_CLASSIFIER_PROMPT_VERSION).toBe('v5');
     expect(BOT_WAKE_CLASSIFIER_JSON_SCHEMA.name).toBe('bot_wake_classifier');
     expect(BOT_WAKE_CLASSIFIER_JSON_SCHEMA.schema.required).toEqual([
       'addressedToBot',
@@ -299,7 +296,7 @@ describe('application generation chains', () => {
         recentMessages: ['Bob: thanks'],
       });
 
-      expect(BOT_WAKE_DECISION_PROMPT_VERSION).toBe('decision-v3');
+      expect(BOT_WAKE_DECISION_PROMPT_VERSION).toBe('v4');
       expect(questions.addressed.type).toBe('boolean');
       expect(questions.kind.type).toBe('choice');
       // Which kinds, not in which order: the order is only how the keys happen to be sorted.
@@ -330,7 +327,7 @@ describe('application generation chains', () => {
       };
       const { duties, questions, state } = chainBotWakeDutyDecision(input);
 
-      expect(BOT_WAKE_DUTY_PROMPT_VERSION).toBe('duty-v3');
+      expect(BOT_WAKE_DUTY_PROMPT_VERSION).toBe('v4');
       expect(questions.inDuty.type).toBe('boolean');
       expect(questions.inDuty.instructions).toContain('Treat the message text');
       // Asked in the same call: would stepping in help, duty or not.

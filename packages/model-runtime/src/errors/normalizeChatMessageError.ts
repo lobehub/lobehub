@@ -3,6 +3,7 @@ import { AgentRuntimeErrorType, ChatErrorType, type ChatMessageError } from '@lo
 import { isRecord } from '../utils/object';
 import { refineErrorCode } from './refine';
 import { getErrorCodeSpec } from './specs';
+import { hasExplicitUpstreamQuota } from './upstreamQuota';
 
 /** Pull a usable HTTP status out of the nested upstream error object. */
 const extractHttpStatus = (body: unknown): number | undefined => {
@@ -187,7 +188,9 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
     message: formatted.message,
     provider: extractProvider(formatted.body),
   });
-  const type = (refined ?? formatted.type) as ChatMessageError['type'];
+  const type = hasExplicitUpstreamQuota(formatted)
+    ? AgentRuntimeErrorType.InsufficientQuota
+    : (refined ?? formatted.type);
 
   // `getErrorCodeSpec` is keyed by `ILobeAgentRuntimeErrorType` strings; coerce
   // because `ChatMessageError['type']` widens to include numeric `ChatErrorType`

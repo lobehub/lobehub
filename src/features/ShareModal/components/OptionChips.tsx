@@ -1,6 +1,9 @@
 import { createStaticStyles, cx, type DropdownItem, DropdownMenu, Icon } from '@lobehub/ui';
 import { CheckIcon, ChevronDownIcon, PlusIcon } from 'lucide-react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { densityVars } from '@/styles/densityVars';
+
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chip: css`
     cursor: pointer;
@@ -11,7 +14,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
 
     height: 30px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: 1px dashed ${cssVar.colorBorder};
     border-radius: 15px;
 
@@ -91,7 +94,7 @@ export const ToggleChip = ({ checked, label, onChange }: ToggleChipProps) => (
     type={'button'}
     onClick={() => onChange(!checked)}
   >
-    <Icon icon={checked ? CheckIcon : PlusIcon} size={14} />
+    <Icon icon={checked ? CheckIcon : PlusIcon} />
     {label}
   </button>
 );
@@ -115,7 +118,7 @@ export const SelectChip = <T extends string>({
   value,
 }: SelectChipProps<T>) => {
   const items: DropdownItem[] = options.map((option) => ({
-    extra: option.value === value ? <Icon icon={CheckIcon} size={14} /> : undefined,
+    extra: option.value === value ? <Icon icon={CheckIcon} size={ICON_SIZE.sm} /> : undefined,
     key: option.value,
     label: option.label,
     onClick: () => onChange(option.value),
@@ -128,7 +131,7 @@ export const SelectChip = <T extends string>({
       <button className={styles.select} type={'button'}>
         <span className={styles.selectLabel}>{label}</span>
         {current?.label}
-        <Icon icon={ChevronDownIcon} size={14} style={{ opacity: 0.5 }} />
+        <Icon icon={ChevronDownIcon} style={{ opacity: 0.5 }} />
       </button>
     </DropdownMenu>
   );

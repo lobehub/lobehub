@@ -9,6 +9,8 @@ import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import {
   buildConnectorMcpParams,
   buildHttpAuthFromCredentials,
+  ConnectorDeviceOwnerOnlyError,
+  ConnectorNoMcpEndpointError,
   syncConnectorToolsById,
 } from './sync';
 
@@ -294,7 +296,11 @@ describe('a connector bound to a device', () => {
           serverDB: {} as any,
           userId: 'another-member',
         }),
-      ).rejects.toThrow(/only the member who set it up/);
+      ).rejects.toSatisfy(
+        (error) =>
+          error instanceof ConnectorDeviceOwnerOnlyError &&
+          /only the member who set it up/.test(error.message),
+      );
     } finally {
       gateway.isConfigured = false;
     }
@@ -302,6 +308,24 @@ describe('a connector bound to a device', () => {
 });
 
 describe('syncConnectorToolsById', () => {
+  it('rejects a connector with no MCP server to list as a typed error, leaving its status', async () => {
+    vi.mocked(mcpService.listRawTools).mockClear();
+    const updateStatus = vi.fn();
+
+    const error = await syncConnectorToolsById('c1', {
+      connectorModel: {
+        findById: async () => ({ ...httpConnector(null), mcpServerUrl: null }),
+        updateStatus,
+      } as any,
+      connectorToolModel: { upsertMany: vi.fn() } as any,
+    }).catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(ConnectorNoMcpEndpointError);
+    expect(error).toMatchObject({ data: { code: 'NoMcpEndpoint' } });
+    expect(mcpService.listRawTools).not.toHaveBeenCalled();
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
   it("syncs view-only tools too, recording each tool's MCP Apps visibility", async () => {
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
       { description: 'Show', inputSchema: { type: 'object' }, name: 'show_dashboard' },
@@ -500,29 +524,27 @@ describe('syncConnectorToolsById', () => {
     },
   );
 
-  it('drops only the auto tools the server no longer lists when asked to', async () => {
+  it('replaces the complete catalog only on an authoritative sync', async () => {
     vi.mocked(mcpService.listRawTools).mockResolvedValue([
       { description: 'Kept', inputSchema: { type: 'object' }, name: 'kept' },
     ]);
-    const deleteToolsNotIn = vi.fn();
     const connectorToolModel = {
-      deleteToolsNotIn,
-      queryByConnector: async () => [
-        { permission: 'auto', toolName: 'kept' },
-        { permission: 'auto', toolName: 'gone' },
-        { permission: 'needs_approval', toolName: 'gated' },
-      ],
+      replaceCatalog: vi.fn(),
+      queryByConnector: async () => [],
       upsertMany: vi.fn(),
     };
     const connectorModel = { findById: async () => httpConnector(null), updateStatus: vi.fn() };
-
-    await syncConnectorToolsById('c1', { connectorModel, connectorToolModel } as any);
-    expect(deleteToolsNotIn).not.toHaveBeenCalled();
-
-    await syncConnectorToolsById('c1', { connectorModel, connectorToolModel } as any, {
-      pruneMissingAutoTools: true,
-    });
-    expect(deleteToolsNotIn).toHaveBeenCalledWith('c1', ['kept', 'gated']);
+    const ctx = { connectorModel, connectorToolModel } as any;
+    await syncConnectorToolsById('c1', ctx);
+    expect(connectorToolModel.replaceCatalog).not.toHaveBeenCalled();
+    await syncConnectorToolsById('c1', ctx, { refreshCatalog: true });
+    expect(connectorToolModel.replaceCatalog).toHaveBeenCalledWith('c1', [
+      expect.objectContaining({ toolName: 'kept' }),
+    ]);
+    expect(mcpService.listRawTools).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ refreshCatalog: true }),
+    );
   });
 
   it.each([true, false])(
@@ -564,7 +586,11 @@ describe('syncConnectorToolsById', () => {
     const setup = (links: ReturnType<typeof account>[]) => {
       const connectorModel = { findById: async () => oauthConnector(), updateStatus: vi.fn() };
       const connectorLinkModel = { listByConnectorIds: async () => links, updateStatus: vi.fn() };
-      const connectorToolModel = { queryByConnector: async () => [], upsertMany: vi.fn() };
+      const connectorToolModel = {
+        replaceCatalog: vi.fn(),
+        queryByConnector: async () => [],
+        upsertMany: vi.fn(),
+      };
       const ctx = { connectorLinkModel, connectorModel, connectorToolModel } as any;
       return { connectorLinkModel, connectorModel, connectorToolModel, ctx };
     };
@@ -583,7 +609,13 @@ describe('syncConnectorToolsById', () => {
       });
 
       expect(mcpService.listRawTools).toHaveBeenLastCalledWith(
-        expect.objectContaining({ auth: { accessToken: 'token-b', type: 'oauth2' } }),
+        expect.objectContaining({
+          auth: expect.objectContaining({
+            accessToken: 'token-b',
+            clientId: 'client-1',
+            type: 'oauth2',
+          }),
+        }),
         expect.anything(),
       );
       expect(connectorToolModel.upsertMany).toHaveBeenCalledWith('c1', [
@@ -591,6 +623,26 @@ describe('syncConnectorToolsById', () => {
       ]);
       expect(connectorLinkModel.updateStatus).toHaveBeenCalledWith('c1', 'lnk_b', 'connected');
       expect(connectorModel.updateStatus).toHaveBeenCalledWith('c1', 'connected');
+    });
+
+    it('publishes the union only when every linked account finishes listing', async () => {
+      const { ctx, connectorToolModel } = setup([account('lnk_a', 'a'), account('lnk_b', 'b')]);
+      const names = (values: string[]) =>
+        values.map((name) => ({ inputSchema: { type: 'object' as const }, name }));
+      const list = vi.mocked(mcpService.listRawTools);
+      list
+        .mockResolvedValueOnce(names(['A', 'B']))
+        .mockRejectedValueOnce(new Error('page two failed'));
+      await expect(syncConnectorToolsById('c1', ctx, { refreshCatalog: true })).rejects.toThrow(
+        'page two failed',
+      );
+      expect(connectorToolModel.replaceCatalog).not.toHaveBeenCalled();
+      list.mockResolvedValueOnce(names(['B'])).mockResolvedValueOnce(names(['B', 'C']));
+      await syncConnectorToolsById('c1', ctx, { refreshCatalog: true });
+      expect(connectorToolModel.replaceCatalog).toHaveBeenCalledExactlyOnceWith('c1', [
+        expect.objectContaining({ toolName: 'B' }),
+        expect.objectContaining({ toolName: 'C' }),
+      ]);
     });
 
     it('marks only the failing account when the connector has others', async () => {
@@ -680,6 +732,10 @@ describe('events capability synchronization', () => {
               userId: 'owner',
               workspaceId: null,
             }) as any,
+          // A personal row is read in its own scope (here: this model)
+          forRow() {
+            return this;
+          },
           update,
           updateStatus: vi.fn(),
         } as any,

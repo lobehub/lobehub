@@ -10,6 +10,7 @@ import AgentAvatar from '@/components/AgentAvatar';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 
 import SelectCircle from '../SelectCircle';
 import { useForwardTargets } from '../useForwardTargets';
@@ -19,7 +20,7 @@ const styles = stylex.create({
   body: { blockSize: '460px' },
   context: {
     flex: '1',
-    padding: '12px',
+    padding: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -152,7 +153,7 @@ export const TopicForwardContent = ({
         />
         <Flexbox horizontal gap={8} justify={'flex-end'}>
           <Button onClick={close}>{t('messageForward.bar.cancel')}</Button>
-          <Button disabled={selectedIds.length === 0} type={'primary'} onClick={handleForward}>
+          <Button disabled={selectedIds.length === 0} variant={'primary'} onClick={handleForward}>
             {selectedIds.length > 0
               ? t(
                   cancelSourceContinuation

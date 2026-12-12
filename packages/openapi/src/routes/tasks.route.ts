@@ -24,6 +24,7 @@ import {
   UpdateTaskRequestSchema,
   UpdateTaskStatusRequestSchema,
 } from '../types/task.type';
+import TaskAdvancedRoutes from './tasks-advanced.route';
 
 /**
  * Task routes.
@@ -120,6 +121,7 @@ TaskRoutes.patch(
 TaskRoutes.post(
   '/:id/runs',
   routeDoc({
+    operationId: 'tasks.run',
     data: TaskRunStartedSchema,
     description:
       'Starts the run and answers once the agent operation is accepted; follow it with `operationId`.',
@@ -168,5 +170,9 @@ TaskRoutes.delete(
   zValidator('param', TaskIdParamSchema),
   async (c) => new TaskController().deleteTask(c),
 );
+
+// Sub-resources: subtasks, dependencies, comments, documents, checkpoint /
+// review / verify configuration and archive.
+TaskRoutes.route('/', TaskAdvancedRoutes);
 
 export default TaskRoutes;

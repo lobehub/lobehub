@@ -32,6 +32,29 @@ describe('groupTopicsByDirectory', () => {
   });
 });
 
+describe('groupTopicsByDirectory section device', () => {
+  /** @example a plain folder's "+" starts on the machine the folder was used on. */
+  it('carries the newest topic device on a plain folder section only', () => {
+    const sections = groupTopicsByDirectory([
+      topic('p1', {
+        metadata: { boundDeviceId: 'device-b', workingDirectory: '/repo' },
+      } as Partial<ChatTopic>),
+      topic('p2', {
+        metadata: { boundDeviceId: 'device-c', workingDirectory: '/repo' },
+      } as Partial<ChatTopic>),
+      topic('a1', {
+        metadata: { boundDeviceId: 'device-b' },
+        projectWorkingDirectoryId: 'dir-a',
+      } as Partial<ChatTopic>),
+    ]);
+
+    expect(sections?.map((section) => [section.id, section.deviceId])).toEqual([
+      ['path:/repo', 'device-b'],
+      ['directory:dir-a', undefined],
+    ]);
+  });
+});
+
 describe('groupTopicsByDirectory without directories', () => {
   /** @example a device with only directory-less topics must not nest them under a lone "No directory". */
   it('returns undefined so the device lists its topics flat', () => {

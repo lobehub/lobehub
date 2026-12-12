@@ -30,6 +30,7 @@ import type { ExpertiseDomainItem } from '@/services/expertise';
 import { expertiseService } from '@/services/expertise';
 import { useAgentStore } from '@/store/agent';
 import { expertiseActions, useExpertiseStore } from '@/store/expertise';
+import { useHeaderActionSize } from '@/styles/density';
 
 import { countTiers, habitTier } from './helpers';
 import { useExpertiseOverview, useHistoryCount } from './hooks';
@@ -60,6 +61,7 @@ const styles = createStaticStyles(({ css }) => ({
  */
 const SelfLearning = memo(() => {
   const { t } = useTranslation('selfLearning');
+  const headerActionSize = useHeaderActionSize(true);
   const navigate = useWorkspaceAwareNavigate();
   const { domainId } = useParams();
   const activeAgentId = useAgentStore((s) => s.activeAgentId);
@@ -265,7 +267,7 @@ const SelfLearning = memo(() => {
               </Button>
               {/* Starting a new direction belongs to the overview, not to one direction's page. */}
               {!domainId && (
-                <Button type={'text'} onClick={openCreate}>
+                <Button variant={'ghost'} onClick={openCreate}>
                   {t('nav.newDomain')}
                 </Button>
               )}
@@ -274,6 +276,7 @@ const SelfLearning = memo(() => {
                   <ActionIcon
                     icon={MoreHorizontalIcon}
                     loading={warmup.starting}
+                    size={headerActionSize}
                     title={t('domain.more')}
                   />
                 </DropdownMenu>
@@ -299,7 +302,7 @@ const SelfLearning = memo(() => {
                   style={{ maxWidth: 420 }}
                   title={t('empty.title')}
                   action={
-                    <Button icon={PlusIcon} type={'primary'} onClick={openCreate}>
+                    <Button icon={PlusIcon} variant={'primary'} onClick={openCreate}>
                       {t('nav.newDomain')}
                     </Button>
                   }
@@ -330,8 +333,8 @@ const SelfLearning = memo(() => {
                             <Button
                               key={d.id}
                               size={'small'}
-                              type={
-                                (teachDomainId ?? scoped[0].id) === d.id ? 'primary' : 'default'
+                              variant={
+                                (teachDomainId ?? scoped[0].id) === d.id ? 'primary' : 'outline'
                               }
                               onClick={() => setTeachDomainId(d.id)}
                             >

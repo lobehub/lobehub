@@ -21,11 +21,13 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useFetchTaskLabels } from '@/hooks/useFetchTaskLabels';
 import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 import { taskLabelSelectors } from '@/store/task/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import TaskLabelDot from '../TaskLabelDot';
@@ -34,7 +36,7 @@ import { openTaskLabelFormModal } from './TaskLabelFormModal';
 const styles = stylex.create({
   row: {
     paddingBlock: 10,
-    paddingInlineEnd: 12,
+    paddingInlineEnd: densityTokens['--lobe-density-content-gap'],
     borderRadius: cssVar.borderRadius,
     backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
   },
@@ -107,7 +109,7 @@ const TaskLabelRow = memo<RowProps>(({ canManage, depth, label, manageBlockedRea
       {...sx(styles.row, { paddingInlineStart: 12 + depth * 24 })}
     >
       <Flexbox horizontal align={'center'} flex={1} gap={12} style={{ minWidth: 0 }}>
-        <TaskLabelDot color={label.color} size={10} />
+        <TaskLabelDot color={label.color} size={ICON_SIZE.xxs} />
         <Text ellipsis weight={500}>
           {label.name}
         </Text>
@@ -203,7 +205,7 @@ const TaskLabelsSettings = memo(() => {
           <Button
             disabled={!canManage}
             icon={PlusIcon}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => openTaskLabelFormModal()}
           >
             {t('taskLabels.actions.create')}

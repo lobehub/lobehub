@@ -511,6 +511,11 @@ export class ChatPortalActionImpl {
     this.#get().pushPortalView({ agentId, type: PortalViewType.AgentDetail });
   };
 
+  /** An artboard beside a surface that has no working sidebar to dock it in. */
+  openArtboardView = (artboardId: string): void => {
+    this.#get().pushPortalView({ artboardId, type: PortalViewType.Artboard });
+  };
+
   openDocument = (documentId: string, agentDocumentId?: string): void => {
     this.#get().pushPortalView({ agentDocumentId, documentId, type: PortalViewType.Document });
   };
@@ -519,8 +524,12 @@ export class ChatPortalActionImpl {
     this.#get().pushPortalView({ ...params, type: PortalViewType.MemoryDetail });
   };
 
-  openFilePreview = (file: PortalFile): void => {
-    this.#get().pushPortalView({ file, type: PortalViewType.FilePreview });
+  openFilePreview = (file: PortalFile, options?: { sourceTopicId?: string }): void => {
+    this.#get().pushPortalView({
+      file,
+      ...(options?.sourceTopicId ? { sourceTopicId: options.sourceTopicId } : {}),
+      type: PortalViewType.FilePreview,
+    });
   };
 
   openLocalFile = ({
@@ -869,6 +878,19 @@ export class ChatPortalActionImpl {
         'pushPortalView',
       );
     }
+  };
+
+  removeDocumentViews = (documentIds: ReadonlySet<string>): void => {
+    const { portalStack, showPortal } = this.#get();
+    const remaining = portalStack.filter(
+      (view) => view.type !== PortalViewType.Document || !documentIds.has(view.documentId),
+    );
+    if (remaining.length === portalStack.length) return;
+    this.#set(
+      { portalStack: remaining, showPortal: showPortal && remaining.length > 0 },
+      false,
+      'removeDocumentViews',
+    );
   };
 
   replacePortalView = (view: PortalViewData): void => {

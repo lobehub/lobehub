@@ -11,11 +11,16 @@ import {
 const labels = {
   'automations': 'tab.automations',
   'channel': 'tab.integration',
+  'deliveries': 'tab.deliveries',
   'engine': 'tab.engine',
   'environment': 'tab.environment',
+  'graph': 'agentTab.graph',
+  'inbox': 'tab.inbox',
   'instruction': 'tab.instruction',
   'knowledge': 'tab.knowledge',
   'mail': 'tab.mail',
+  'opening': 'agentTab.opening',
+  'permission': 'permission.page.entry',
   'profile': 'tab.profile',
   'self-evolving': 'title',
   'share': 'share',
@@ -43,7 +48,12 @@ describe('getAgentProfileTab', () => {
     ['/acme/agent/agt_1/statistics/', 'statistics'],
     ['/_dangerous_local_dev_proxy/acme/agent/agt_1/share', 'share'],
     ['/agent/agt_1/self-evolving', 'self-evolving'],
+    ['/acme/agent/agt_1/deliveries', 'deliveries'],
     ['/agent/agt_1/webhook', 'webhook'],
+    ['/acme/agent/agt_1/inbox', 'inbox'],
+    ['/acme/agent/agt_1/opening', 'opening'],
+    ['/agent/agt_1/graph', 'graph'],
+    ['/acme/agent/agt_1/permission', 'permission'],
     ['/acme/agent/agt_1/automations', 'automations'],
     ['/agent/agt_1/self-evolving/new', 'self-evolving'],
     ['/acme/agent/agt_1/self-evolving/dom_1/experience/les_1', 'self-evolving'],
@@ -79,6 +89,7 @@ describe('buildAgentProfileTabOptions', () => {
       'instruction',
       'knowledge',
       'engine',
+      'environment',
       'tools',
       'skills',
       'channel',
@@ -103,6 +114,7 @@ describe('buildAgentProfileTabOptions', () => {
       'instruction',
       'knowledge',
       'engine',
+      'environment',
       'tools',
       'skills',
       'channel',
@@ -168,6 +180,7 @@ describe('buildAgentProfileTabOptions', () => {
       'instruction',
       'knowledge',
       'engine',
+      'environment',
       'tools',
       'skills',
       'mail',
@@ -202,6 +215,39 @@ describe('buildAgentProfileTabOptions', () => {
     });
 
     expect(options.map((option) => option.value)).toEqual(['self-evolving', 'statistics']);
+  });
+
+  it('lists deliveries between self-evolving and statistics where supported, regardless of edit access', () => {
+    const options = buildAgentProfileTabOptions({
+      active: 'statistics',
+      canConfigure: false,
+      deliveriesSupported: true,
+      labels,
+      mailSupported: false,
+      selfLearningSupported: true,
+      shareSupported: false,
+      heterogeneous: false,
+    });
+
+    expect(options.map((option) => option.value)).toEqual([
+      'self-evolving',
+      'deliveries',
+      'statistics',
+    ]);
+  });
+
+  it('hides deliveries where the deployment does not record them', () => {
+    const options = buildAgentProfileTabOptions({
+      active: 'statistics',
+      canConfigure: true,
+      labels,
+      mailSupported: false,
+      selfLearningSupported: false,
+      shareSupported: false,
+      heterogeneous: false,
+    });
+
+    expect(options.map((option) => option.value)).not.toContain('deliveries');
   });
 
   it('drops mail for a member without edit access', () => {
@@ -239,6 +285,66 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       'channel',
       'statistics',
     ]);
+  });
+
+  it('lists instruction for a heterogeneous agent its core instruction reaches', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      heterogeneous: true,
+      instructionSupported: true,
+    });
+
+    expect(options.map((option) => option.value)).toEqual([
+      'profile',
+      'instruction',
+      'engine',
+      'environment',
+      'channel',
+      'statistics',
+    ]);
+  });
+
+  it('gives a hosted agent its inbox instead of environment, mail, IM bots and statistics', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      heterogeneous: true,
+      hosted: true,
+      mailSupported: true,
+    });
+
+    expect(options.map((option) => option.value)).toEqual(['profile', 'engine', 'inbox']);
+  });
+
+  it('keeps mail, IM bots or statistics on a hosted agent only while it owns the current page', () => {
+    for (const active of ['mail', 'channel', 'statistics'] as const) {
+      const options = buildAgentProfileTabOptions({
+        ...base,
+        active,
+        heterogeneous: true,
+        hosted: true,
+        mailSupported: true,
+      });
+
+      expect(options.map((option) => option.value)).toContain(active);
+    }
+  });
+
+  it('keeps the inbox off every agent that is not hosted', () => {
+    const options = buildAgentProfileTabOptions({ ...base, heterogeneous: true });
+
+    expect(options.map((option) => option.value)).not.toContain('inbox');
+  });
+
+  it('keeps the inbox for a hosted agent only for members who can configure it', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      active: 'profile',
+      canConfigure: false,
+      heterogeneous: true,
+      hosted: true,
+    });
+
+    expect(options.map((option) => option.value)).toEqual(['profile']);
   });
 
   it('keeps tools when it owns the current page even if the agent has none', () => {
@@ -280,7 +386,7 @@ describe('groupAgentProfileTabOptions', () => {
     value,
   });
 
-  it('keeps who-it-is on top, then the setup pages, then mail and IM bots under identity', () => {
+  it('keeps who-it-is on top, then capabilities, inbox, mail and IM bots under external connections, then growth', () => {
     const groups = groupAgentProfileTabOptions(
       (
         [
@@ -291,9 +397,11 @@ describe('groupAgentProfileTabOptions', () => {
           'environment',
           'tools',
           'skills',
+          'inbox',
           'mail',
           'channel',
           'self-evolving',
+          'deliveries',
           'statistics',
           'share',
         ] as const
@@ -304,15 +412,28 @@ describe('groupAgentProfileTabOptions', () => {
       ['profile', ['profile']],
       ['shape', ['instruction', 'knowledge']],
       ['setup', ['engine', 'environment', 'tools', 'skills']],
-      ['identity', ['mail', 'channel']],
-      ['general', ['self-evolving', 'statistics', 'share']],
+      ['connections', ['inbox', 'mail', 'channel']],
+      ['growth', ['self-evolving', 'deliveries', 'statistics']],
+      ['general', ['share']],
     ]);
+  });
+
+  it('lists every tab in one untitled section when flat', () => {
+    const groups = groupAgentProfileTabOptions(
+      (['profile', 'opening', 'engine', 'inbox'] as const).map(option),
+      { flat: true },
+    );
+
+    expect(groups.map((group) => [group.key, group.options.map((item) => item.value)])).toEqual([
+      ['general', ['profile', 'opening', 'engine', 'inbox']],
+    ]);
+    expect(groupAgentProfileTabOptions([], { flat: true })).toEqual([]);
   });
 
   it('leaves out a group with nothing to open', () => {
     const groups = groupAgentProfileTabOptions([option('statistics')]);
 
-    expect(groups.map((group) => group.key)).toEqual(['general']);
+    expect(groups.map((group) => group.key)).toEqual(['growth']);
   });
 });
 
@@ -325,7 +446,7 @@ describe('webhook tab', () => {
     heterogeneous: false,
   };
 
-  it('lists webhooks after channels for an editor where the feature is on', () => {
+  it('lists webhooks after channels, under Advanced, for an editor where the feature is on', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       active: 'profile',
@@ -336,9 +457,9 @@ describe('webhook tab', () => {
     expect(values.indexOf('webhook')).toBe(values.indexOf('channel') + 1);
     expect(
       groupAgentProfileTabOptions(options)
-        .find((group) => group.key === 'identity')
+        .find((group) => group.key === 'advanced')
         ?.options.map((option) => option.value),
-    ).toEqual(['channel', 'webhook']);
+    ).toEqual(['webhook']);
   });
 
   it('leaves webhooks out while the feature is off or the member cannot edit', () => {
@@ -370,18 +491,19 @@ describe('automations tab', () => {
     heterogeneous: false,
   };
 
-  it('lists the automations after channels under identity while webhooks are on', () => {
+  it('lists the automations under Advanced, leaving identity to mail and IM bots', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       active: 'profile',
       automationsSupported: true,
       canConfigure: true,
     });
-    expect(
-      groupAgentProfileTabOptions(options)
-        .find((group) => group.key === 'identity')
-        ?.options.map((option) => option.value),
-    ).toEqual(['channel', 'automations']);
+    const groups = groupAgentProfileTabOptions(options);
+    const tabsOf = (key: string) =>
+      groups.find((group) => group.key === key)?.options.map((option) => option.value);
+
+    expect(tabsOf('connections')).toEqual(['channel']);
+    expect(tabsOf('advanced')).toEqual(['automations']);
   });
 
   it('shows the list to a member who cannot edit the agent too', () => {
@@ -402,5 +524,128 @@ describe('automations tab', () => {
     expect(
       buildAgentProfileTabOptions({ ...off, active: 'automations' }).map((option) => option.value),
     ).toContain('automations');
+  });
+});
+
+describe('permission tab', () => {
+  const base = {
+    labels,
+    mailSupported: false,
+    selfLearningSupported: false,
+    shareSupported: true,
+    heterogeneous: false,
+  };
+
+  it('sits with the general entries, before share, for a workspace agent', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      active: 'profile',
+      canConfigure: true,
+      permissionSupported: true,
+    });
+
+    expect(
+      groupAgentProfileTabOptions(options)
+        .find((group) => group.key === 'general')
+        ?.options.map((option) => option.value),
+    ).toEqual(['permission', 'share']);
+  });
+
+  it('leaves the tab out without a workspace or edit access', () => {
+    for (const gate of [
+      { canConfigure: true, permissionSupported: false },
+      { canConfigure: false, permissionSupported: true },
+    ])
+      expect(
+        buildAgentProfileTabOptions({ ...base, active: 'profile', ...gate }).map((o) => o.value),
+      ).not.toContain('permission');
+  });
+
+  it('keeps the tab of the current page even when gated off', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      active: 'permission',
+      canConfigure: false,
+    });
+
+    expect(options.map((option) => option.value)).toContain('permission');
+  });
+});
+
+describe('opening and graph tabs', () => {
+  const base = {
+    labels,
+    mailSupported: false,
+    selfLearningSupported: false,
+    shareSupported: false,
+    heterogeneous: false,
+  };
+
+  it('lists opening under Shape and graph under its own Advanced section', () => {
+    const groups = groupAgentProfileTabOptions(
+      buildAgentProfileTabOptions({
+        ...base,
+        active: 'profile',
+        canConfigure: true,
+        graphSupported: true,
+        openingSupported: true,
+      }),
+    );
+    const tabsOf = (key: string) =>
+      groups.find((group) => group.key === key)?.options.map((option) => option.value);
+
+    expect(tabsOf('shape')).toEqual(['instruction', 'knowledge', 'opening']);
+    expect(tabsOf('setup')).toEqual(['engine', 'environment', 'tools', 'skills']);
+    expect(tabsOf('advanced')).toEqual(['graph']);
+    expect(groups.map((group) => group.key)).toEqual([
+      'profile',
+      'shape',
+      'setup',
+      'connections',
+      'advanced',
+      'growth',
+    ]);
+  });
+
+  it('drops the Advanced section when the graph option does not apply', () => {
+    const groups = groupAgentProfileTabOptions(
+      buildAgentProfileTabOptions({
+        ...base,
+        active: 'profile',
+        canConfigure: true,
+        openingSupported: true,
+      }),
+    );
+
+    expect(groups.map((group) => group.key)).not.toContain('advanced');
+  });
+
+  it('keeps opening for a heterogeneous agent', () => {
+    const options = buildAgentProfileTabOptions({
+      ...base,
+      active: 'profile',
+      canConfigure: true,
+      heterogeneous: true,
+      openingSupported: true,
+    });
+
+    expect(options.map((option) => option.value)).toContain('opening');
+  });
+
+  it.each([
+    ['opening', { canConfigure: false, openingSupported: true }],
+    ['opening', { canConfigure: true, openingSupported: false }],
+    ['graph', { canConfigure: false, graphSupported: true }],
+    ['graph', { canConfigure: true, graphSupported: false }],
+  ] as const)('leaves %s out when its gate is closed', (tab, gate) => {
+    const options = buildAgentProfileTabOptions({ ...base, active: 'profile', ...gate });
+
+    expect(options.map((option) => option.value)).not.toContain(tab);
+  });
+
+  it.each(['opening', 'graph'] as const)('keeps %s on its own page when gated off', (active) => {
+    const options = buildAgentProfileTabOptions({ ...base, active, canConfigure: false });
+
+    expect(options.map((option) => option.value)).toContain(active);
   });
 });

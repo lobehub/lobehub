@@ -27,3 +27,41 @@ describe('MCP App context formatting', () => {
     expect(output).not.toContain('x'.repeat(32_769));
   });
 });
+
+describe('message reply context formatting', () => {
+  it('names the replied message and sender, and escapes the quoted text', () => {
+    const output = formatContextSelections([
+      {
+        content: 'keys stay <hidden> until spend',
+        id: 'reply-1',
+        messageId: 'msg_abc',
+        senderName: 'Sienna "the agent"',
+        source: 'message',
+        surrounding: 'P2WSH: keys stay <hidden> until spend, unless reused.',
+      },
+    ]);
+
+    expect(output).toBe(`<user_context_selections count="1">
+<context_selection source="message" messageId="msg_abc" sender="Sienna &quot;the agent&quot;">
+<selected_text>keys stay &lt;hidden&gt; until spend</selected_text>
+<surrounding_text>P2WSH: keys stay &lt;hidden&gt; until spend, unless reused.</surrounding_text>
+</context_selection>
+</user_context_selections>`);
+  });
+
+  it('leaves out the surrounding text when there is none beyond the selection', () => {
+    const output = formatContextSelections([
+      {
+        content: 'only this',
+        id: 'reply-1',
+        messageId: 'msg_abc',
+        senderName: 'Sienna',
+        source: 'message',
+        surrounding: 'only this',
+      },
+    ]);
+
+    expect(output).not.toContain('<surrounding_text>');
+    expect(output).toContain('<selected_text>only this</selected_text>');
+  });
+});

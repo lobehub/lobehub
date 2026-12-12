@@ -1,5 +1,9 @@
 import { type AgentStreamEvent } from '@lobechat/agent-gateway-client';
-import { LocalExecutionHeterogeneousAgentTypeSchema } from '@lobechat/types';
+import {
+  CODEX_COLLABORATION_MODES,
+  HETERO_PERMISSION_MODES,
+  LocalExecutionHeterogeneousAgentTypeSchema,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
@@ -16,29 +20,32 @@ import { signHeteroOperationJWT } from '@/libs/trpc/utils/internalJwt';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { AiAgentService } from '@/server/services/aiAgent';
-import { readFollowUpMode } from '@/server/services/aiAgent/steerQueue/followUpMode';
+import {
+  createFollowUpModeResolver,
+  headEntryFollowUpMode,
+} from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
 import {
   renewHeteroSteers,
   returnHeteroSteer,
   takeHeteroSteer,
 } from '@/server/services/aiAgent/steerQueue/hetero';
+import { setHeteroCollaborationMode } from '@/server/services/aiAgent/steerQueue/heteroCollaborationMode';
 import {
   type HeteroControlMessage,
   reportHeteroControlResult,
   takeHeteroControl,
 } from '@/server/services/aiAgent/steerQueue/heteroControl';
+import { setHeteroPermissionMode } from '@/server/services/aiAgent/steerQueue/heteroPermissionMode';
 import { stopHeteroBackgroundTask } from '@/server/services/aiAgent/steerQueue/heteroStopTask';
 import { HeterogeneousAgentService } from '@/server/services/heterogeneousAgent';
 import {
   HeteroOperationPrincipalError,
   resolveActiveHeteroOperationPrincipal,
 } from '@/server/services/heterogeneousAgent/operationPrincipal';
+import { resolveHeteroRunShareVisitor } from '@/server/services/heterogeneousAgent/shareVisitor';
+import { HeteroToolBridge, HeteroToolBridgeError } from '@/server/services/heteroToolBridge';
 
-import {
-  assertCanUseOperationAgent,
-  resolveHeteroRunShareVisitor,
-  resolveHeteroTopicWorkspace,
-} from './guards';
+import { assertCanUseOperationAgent, resolveHeteroTopicWorkspace } from './guards';
 import {
   publishClaimedHeteroIntervention,
   submitHeteroInterventionAs,
@@ -127,7 +134,7 @@ const HeteroFinishSchema = z.object({
     })
     .optional(),
   operationId: z.string().min(1),
-  result: z.enum(['success', 'error', 'cancelled']),
+  result: z.enum(['success', 'error', 'cancelled', 'interrupted']),
   sessionId: z.string().optional(),
   topicId: z.string().min(1),
 });
@@ -178,6 +185,18 @@ const WaitHeteroSteerSchema = z.object({
 const StopHeteroBackgroundTaskSchema = z.object({
   operationId: z.string().min(1),
   taskId: z.string().min(1).max(256),
+});
+
+/** Schema for `aiAgent.setHeteroPermissionMode` — switch a running Claude Code's mode. */
+const SetHeteroPermissionModeSchema = z.object({
+  mode: z.enum(HETERO_PERMISSION_MODES),
+  operationId: z.string().min(1),
+});
+
+/** Schema for `aiAgent.setHeteroCollaborationMode` — the Codex Plan switch, mid-run. */
+const SetHeteroCollaborationModeSchema = z.object({
+  mode: z.enum(CODEX_COLLABORATION_MODES),
+  operationId: z.string().min(1),
 });
 
 /** Schema for `aiAgent.returnHeteroSteer` — the session could not take the message. */
@@ -283,7 +302,141 @@ const authorizeOperationCallback = async (
   }
 };
 
+/** Only the user who started the run, still allowed to use its agent, controls its live process. */
+const assertControlsHeteroRun = async (
+  ctx: { serverDB: LobeChatDatabase; userId: string; workspaceId?: string | null },
+  operationId: string,
+) => {
+  const [operation] = await ctx.serverDB
+    .select({ userId: agentOperations.userId })
+    .from(agentOperations)
+    .where(eq(agentOperations.id, operationId))
+    .limit(1);
+  if (operation?.userId !== ctx.userId) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'Operation not found or not owned by the caller',
+    });
+  }
+  await assertCanUseOperationAgent({
+    db: ctx.serverDB,
+    operationId,
+    userId: ctx.userId,
+    workspaceId: ctx.workspaceId,
+  });
+};
+
+/**
+ * The bridge for a call of `lobehub_search` / `lobehub_exec`: the run's own operation token
+ * needs `tools:exec`; a desktop's user session may only name its own running operation. The
+ * agent and topic always come from the operation row.
+ */
+const resolveToolBridge = async (
+  ctx: {
+    heteroAuthKind: string;
+    heteroOperation?: NonNullable<
+      Parameters<typeof resolveActiveHeteroOperationPrincipal>[0]['claims']
+    > | null;
+    serverDB: LobeChatDatabase;
+    userId: string;
+  },
+  input: { agentId?: string; operationId: string; topicId?: string },
+) => {
+  const { operationId } = input;
+  let userId = ctx.userId;
+  if (ctx.heteroAuthKind === 'operation') {
+    if (!ctx.heteroOperation) throw new TRPCError({ code: 'UNAUTHORIZED' });
+    try {
+      ({ userId } = await resolveActiveHeteroOperationPrincipal({
+        capability: 'tools:exec',
+        claims: ctx.heteroOperation,
+        db: ctx.serverDB,
+        operationId,
+      }));
+    } catch (error) {
+      if (!(error instanceof HeteroOperationPrincipalError)) throw error;
+      throw new TRPCError({
+        cause: error,
+        code:
+          error.status === 401 ? 'UNAUTHORIZED' : error.status === 409 ? 'CONFLICT' : 'FORBIDDEN',
+        message: error.message,
+      });
+    }
+  } else if (ctx.heteroAuthKind !== 'user') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'This token cannot run LobeHub tools' });
+  }
+
+  try {
+    const run = await HeteroToolBridge.resolveRun(ctx.serverDB, {
+      operationId,
+      // Only a user session may name the conversation of a run the server never recorded.
+      unrecordedRun:
+        ctx.heteroAuthKind === 'user' && input.agentId
+          ? { agentId: input.agentId, topicId: input.topicId }
+          : undefined,
+      userId,
+    });
+    return new HeteroToolBridge(ctx.serverDB, run);
+  } catch (error) {
+    throw toBridgeTRPCError(error);
+  }
+};
+
+const toBridgeTRPCError = (error: unknown) =>
+  error instanceof HeteroToolBridgeError
+    ? new TRPCError({ cause: error, code: error.code, message: error.message })
+    : error;
+
 export const heteroRouter = router({
+  /**
+   * `lobehub_search` of a heterogeneous run's builtin MCP: without a query, the categories of
+   * LobeHub tools the run's agent may use; with one, the best-matching tools and their
+   * parameter schemas.
+   */
+  heteroToolSearch: heteroAgentProcedure
+    .input(
+      z.object({
+        /** A desktop run without a server operation row names its conversation; see `resolveRun`. */
+        agentId: z.string().min(1).optional(),
+        category: z.string().min(1).max(200).optional(),
+        limit: z.number().int().min(1).max(20).optional(),
+        operationId: z.string().min(1),
+        query: z.string().max(500).optional(),
+        topicId: z.string().min(1).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const bridge = await resolveToolBridge(ctx, input);
+      try {
+        return await bridge.search(input);
+      } catch (error) {
+        throw toBridgeTRPCError(error);
+      }
+    }),
+  /**
+   * `lobehub_exec`: run one LobeHub tool for the run's agent, under the tool policy a native
+   * run of that agent dispatches with.
+   */
+  heteroToolExec: heteroAgentProcedure
+    .input(
+      z.object({
+        /** See `heteroToolSearch`. */
+        agentId: z.string().min(1).optional(),
+        api: z.string().min(1).max(255),
+        arguments: z.record(z.string(), z.unknown()).optional(),
+        identifier: z.string().min(1).max(255),
+        operationId: z.string().min(1),
+        topicId: z.string().min(1).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const bridge = await resolveToolBridge(ctx, input);
+      try {
+        return await bridge.exec(input);
+      } catch (error) {
+        throw toBridgeTRPCError(error);
+      }
+    }),
   /**
    * Ingest a batch of `AgentStreamEvent`s from a `lh hetero exec` producer
    * (CLI standalone, sandboxed CC, etc.) and republish them through the
@@ -471,12 +624,14 @@ export const heteroRouter = router({
    * op-scoped JWT + tRPC and never the server's Redis — pulls
    * `agent_intervention_response` events off the op's Redis stream through this
    * server-mediated read, then resolves its in-process `AskUserBridge`. One
-   * bounded `XREAD BLOCK` per call; the producer loops while a pending is in
-   * flight, threading `lastEventId` forward so nothing is missed between polls.
+   * call holds for up to `blockMs` and returns as soon as a response arrives
+   * (non-response stream events never end it early); the producer loops while a
+   * pending is in flight, threading `lastEventId` forward so nothing is missed
+   * between polls.
    */
   waitInterventionResponse: heteroAgentProcedure
     .input(WaitInterventionResponseSchema)
-    .query(async ({ input, ctx }) => {
+    .query(async ({ input, ctx, signal }) => {
       const { operationId, lastEventId, blockMs } = input;
 
       await authorizeOperationCallback(ctx, operationId, 'hetero:intervention:read');
@@ -506,18 +661,42 @@ export const heteroRouter = router({
       }
 
       const streamEventManager = createStreamEventManager();
-      const { events, lastEventId: nextEventId } = await streamEventManager.readEventsOnce(
-        operationId,
-        lastEventId,
-        blockMs,
-      );
 
-      // Only intervention responses matter to the producer; everything else on
-      // the stream is already going out via its own outbound ingest path.
-      return {
-        events: events.filter((e) => e.type === 'agent_intervention_response'),
-        lastEventId: nextEventId,
-      };
+      // Hold this request until `blockMs` runs out or an intervention response
+      // arrives. A single `XREAD BLOCK` wakes on ANY XADD to the op stream (CC
+      // output, step events), so returning after one read hands the producer an
+      // empty answer and makes it pay a full client round trip (~300 ms for a
+      // remote device) to re-block. A response published inside that gap then
+      // waits for the next request to reach Redis and the user's approve/reject
+      // lands 0.3-0.6 s late. Re-reading here, with the cursor advanced past the
+      // non-matching entries, closes the gap without ever skipping an entry.
+      const deadline = Date.now() + blockMs;
+      let cursor = lastEventId;
+      while (true) {
+        // `BLOCK 0` means "forever" in Redis, so never pass less than 1 ms.
+        const remainingMs = Math.max(1, deadline - Date.now());
+        const { events, lastEventId: nextEventId } = await streamEventManager.readEventsOnce(
+          operationId,
+          cursor,
+          remainingMs,
+        );
+        cursor = nextEventId;
+
+        // Only intervention responses matter to the producer; everything else on
+        // the stream is already going out via its own outbound ingest path.
+        const responses = events.filter((e) => e.type === 'agent_intervention_response');
+        // An empty read means the block timed out (or, for the non-blocking
+        // in-memory manager, nothing is buffered): return instead of spinning.
+        // Stop early too when the caller has gone away.
+        if (
+          responses.length > 0 ||
+          events.length === 0 ||
+          Date.now() >= deadline ||
+          signal?.aborted
+        ) {
+          return { events: responses, lastEventId: cursor };
+        }
+      }
     }),
   /**
    * Exec-side long-poll for steer messages. `lh hetero exec` calls this in a
@@ -589,8 +768,9 @@ export const heteroRouter = router({
         : undefined;
 
       if (scope) await renewHeteroSteers(operationId);
-      // Queue mode leaves the follow-ups to the run end; read once per poll.
-      const followUpMode = scope ? await readFollowUpMode(ctx.serverDB, ctx.userId) : 'legacy';
+      // A follow-up sent in Queue mode is left to the run end, with what follows
+      // it; the owner's setting, for one sent without its own, is read once per poll.
+      const resolveMode = createFollowUpModeResolver(ctx.serverDB, ctx.userId);
 
       const deadline = Date.now() + blockMs;
       for (;;) {
@@ -605,13 +785,18 @@ export const heteroRouter = router({
           const control = await takeHeteroControl(operationId);
           if (control) return answer(null, control);
         }
-        if (scope && followUpMode !== 'queue' && !holdSteer) {
+        // A head sent in Queue mode waits for the run end: the queue is left
+        // untouched. One the waiting list does not show (a delivery that lapsed
+        // back) follows the setting, as before.
+        const head =
+          scope && !holdSteer ? await headEntryFollowUpMode(scope, operationId) : undefined;
+        if (scope && !holdSteer && (await resolveMode(head ?? 'setting')) === 'steer') {
           const message = await takeHeteroSteer(storeCtx, {
             acceptsImageAttachments,
             acceptsImages,
             agentId: operation.agentId,
-            mode: followUpMode,
             operationId,
+            resolveMode,
             scope,
           });
           if (message) return answer(message);
@@ -700,25 +885,26 @@ export const heteroRouter = router({
   stopHeteroBackgroundTask: aiAgentWriteProcedure
     .input(StopHeteroBackgroundTaskSchema)
     .mutation(async ({ input, ctx }) => {
-      // Only the user who started the run controls its live process.
-      const [operation] = await ctx.serverDB
-        .select({ userId: agentOperations.userId })
-        .from(agentOperations)
-        .where(eq(agentOperations.id, input.operationId))
-        .limit(1);
-      if (operation?.userId !== ctx.userId) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: 'Operation not found or not owned by the caller',
-        });
-      }
-      await assertCanUseOperationAgent({
-        db: ctx.serverDB,
-        operationId: input.operationId,
-        userId: ctx.userId,
-        workspaceId: ctx.workspaceId,
-      });
+      await assertControlsHeteroRun(ctx, input.operationId);
       return stopHeteroBackgroundTask(input.operationId, input.taskId);
+    }),
+  /**
+   * Switch the permission mode of a running Claude Code hosted by
+   * `lh hetero exec` (the composer's mode chip). Rides the run's control
+   * channel; Claude Code's mode report then updates the topic.
+   */
+  setHeteroPermissionMode: aiAgentWriteProcedure
+    .input(SetHeteroPermissionModeSchema)
+    .mutation(async ({ input, ctx }) => {
+      await assertControlsHeteroRun(ctx, input.operationId);
+      return setHeteroPermissionMode(input.operationId, input.mode);
+    }),
+  /** Flip a running native Codex thread's Plan switch; it applies from the next turn. */
+  setHeteroCollaborationMode: aiAgentWriteProcedure
+    .input(SetHeteroCollaborationModeSchema)
+    .mutation(async ({ input, ctx }) => {
+      await assertControlsHeteroRun(ctx, input.operationId);
+      return setHeteroCollaborationMode(input.operationId, input.mode);
     }),
   /** Token-only atomic resolution path used by Mobile review/deep links. */
   resolveHeteroIntervention: aiAgentWriteProcedure

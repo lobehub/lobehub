@@ -8,6 +8,7 @@ import { getModelPropertyWithFallback } from '../../utils/getFallbackModelProper
 import { isDeepSeekV4FamilyModel } from '../../utils/modelParse';
 import { assertContextWithinWindow, resolveSafeMaxTokens } from '../../utils/resolveSafeMaxTokens';
 import { sanitizeAnthropicThinkingParts } from '../../utils/sanitizeAnthropicThinkingParts';
+import { forcedToolChoiceInstruction, isForcedToolChoice } from '../../utils/toolChoice';
 import { deepseekRuntimeModels } from './runtimeModels';
 import { sanitizeDeepSeekJsonPayload } from './sanitizePayload';
 
@@ -216,11 +217,17 @@ export const buildDeepSeekOpenAIPayload = (
   });
 
   // DeepSeek rejects `reasoning_effort` when thinking is explicitly disabled.
-  const { reasoning_effort, thinking, ...restPayload } = payload;
+  const { reasoning_effort, thinking, tool_choice, ...restPayload } = payload;
+  // Thinking mode refuses a forced tool choice, so the call is asked for in the prompt instead.
+  const forcedChoiceRefused =
+    isForcedToolChoice(tool_choice) && shouldForceAssistantReasoningContent;
 
   return sanitizeDeepSeekJsonPayload({
     ...restPayload,
-    messages,
+    messages: forcedChoiceRefused
+      ? [{ content: forcedToolChoiceInstruction(tool_choice!), role: 'system' }, ...messages]
+      : messages,
+    ...(tool_choice && { tool_choice: forcedChoiceRefused ? 'auto' : tool_choice }),
     ...(!thinkingExplicitlyDisabled && reasoning_effort && { reasoning_effort }),
     ...(thinking?.type === 'enabled' || thinking?.type === 'disabled'
       ? { thinking: { type: thinking.type } }

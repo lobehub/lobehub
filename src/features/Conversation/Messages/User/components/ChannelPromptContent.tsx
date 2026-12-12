@@ -1,7 +1,7 @@
 import { Flexbox, type MarkdownProps } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ChevronDown, ChevronRight, MessagesSquare, Reply } from 'lucide-react';
+import { ChevronDown, ChevronRight, MessagesSquare, Paperclip, Reply } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -73,7 +73,17 @@ const ContextRow = memo<{ message: ChannelPromptMessage }>(({ message }) => {
           </span>
         )}
       </Flexbox>
-      <div {...stylex.props(styles.text)}>{message.content}</div>
+      {message.content && <div {...stylex.props(styles.text)}>{message.content}</div>}
+      {message.files && (
+        <Flexbox horizontal align={'center'} gap={4} wrap={'wrap'}>
+          <Paperclip size={'1em'} />
+          {message.files.map((name, index) => (
+            <span key={index} {...stylex.props(styles.tag)}>
+              {name}
+            </span>
+          ))}
+        </Flexbox>
+      )}
     </Flexbox>
   );
 });
@@ -102,9 +112,9 @@ const ChannelContext = memo<{ prompt: ChannelPrompt }>(({ prompt }) => {
         {...stylex.props(styles.toggle)}
         onClick={() => setOpen((value) => !value)}
       >
-        <MessagesSquare size={12} />
+        <MessagesSquare size="1em" />
         <span>{summary}</span>
-        <Chevron size={12} />
+        <Chevron size="1em" />
       </button>
       {open && (
         <Flexbox className={stylex.props(styles.rows).className} gap={10}>
@@ -149,7 +159,7 @@ const ChannelPromptContent = memo<{ markdownProps: Partial<MarkdownProps>; promp
         )}
         {opening && (
           <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.meta)}>
-            <Reply size={12} />
+            <Reply size="1em" />
             <span>{t('messages.channelPrompt.opening', { content: opening })}</span>
           </Flexbox>
         )}

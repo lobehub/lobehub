@@ -8,6 +8,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useFetchTaskLabels } from '@/hooks/useFetchTaskLabels';
@@ -183,7 +184,9 @@ const TaskLabelPicker = memo<TaskLabelPickerProps>(({ children, disabled, onChan
           style={{ flexShrink: 0 }}
           title={label.name}
           extra={
-            selected ? <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={14} /> : null
+            selected ? (
+              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={ICON_SIZE.sm} />
+            ) : null
           }
           onClick={() => handleSelect({ key: label.id, kind: 'label', label })}
         />

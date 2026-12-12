@@ -36,6 +36,7 @@ import { DndContextWrapper } from '@/features/ResourceManager/DndContextWrapper'
 import { usePlatform } from '@/hooks/usePlatform';
 import CmdkLazy from '@/layout/GlobalProvider/CmdkLazy';
 import dynamic from '@/libs/next/dynamic';
+import AppShellSkeleton from '@/spa/BootShell/AppShellSkeleton';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import ClientLlmWaitResume from './ClientLlmWaitResume';
@@ -46,6 +47,7 @@ import { styles } from './style';
 
 const CloudBanner = dynamic(() => import('@/features/AlertBanner/CloudBanner'));
 const GlobalApprovalNotification = dynamic(() => import('@/features/GlobalApprovalNotification'));
+const WhatsNew = dynamic(() => import('@/features/WhatsNew'));
 
 const tabHostContainer: CSSProperties = { position: 'relative' };
 
@@ -62,7 +64,7 @@ const Layout: FC = () => {
     <HotkeysProvider initiallyActiveScopes={[HotkeyScopeEnum.Global]}>
       <DesktopAutoOidcOnFirstOpen />
       <AuthRequiredModal />
-      <WorkspaceContextSlot>
+      <WorkspaceContextSlot fallback={<AppShellSkeleton />}>
         <ActiveConversationBridge />
         <TabCacheBridges />
         <Suspense fallback={null}>
@@ -105,6 +107,7 @@ const Layout: FC = () => {
           <RegisterHotkeys />
           <CmdkLazy />
           <GlobalApprovalNotification />
+          <WhatsNew />
           <WorkspaceMentionNotifier />
         </Suspense>
       </WorkspaceContextSlot>

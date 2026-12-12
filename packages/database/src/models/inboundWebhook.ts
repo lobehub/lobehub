@@ -78,6 +78,13 @@ export interface InboundWebhookQuery {
   topicId?: string;
 }
 
+export class InboundWebhookConfigConflictError extends Error {
+  constructor() {
+    super('Webhook configuration changed. Reload the webhook and retry your edit.');
+    this.name = 'InboundWebhookConfigConflictError';
+  }
+}
+
 export class InboundWebhookLimitError extends Error {
   readonly code = 'limit_reached';
 
@@ -274,6 +281,8 @@ export class InboundWebhookModel {
   update = async (
     id: string,
     { config, ...patch }: InboundWebhookPatch,
+    /** For read-modify-write, pass the config used to compute the replacement, not a new read. */
+    expectedConfig?: InboundWebhookConfig,
   ): Promise<InboundWebhookView | undefined> => {
     const parsed = patchSchema.parse(patch);
     const configPatch = config === undefined ? undefined : parseForKinds('config', config);
@@ -288,12 +297,23 @@ export class InboundWebhookModel {
           this.ownership(),
           eq(inboundWebhooks.id, id),
           configPatch ? inArray(inboundWebhooks.kind, configPatch.kinds) : undefined,
+          expectedConfig ? eq(inboundWebhooks.config, expectedConfig) : undefined,
+          expectedConfig ? inArray(inboundWebhooks.status, VISIBLE_STATUSES) : undefined,
           parsed.status && parsed.status !== 'deleting'
             ? ne(inboundWebhooks.status, 'deleting')
             : undefined,
         ),
       )
       .returning(viewColumns);
+    if (!row && expectedConfig && configPatch) {
+      const current = await this.findById(id);
+      if (
+        current &&
+        VISIBLE_STATUSES.includes(current.status) &&
+        configPatch.kinds.includes(current.kind)
+      )
+        throw new InboundWebhookConfigConflictError();
+    }
     return row ? validateView(row) : undefined;
   };
 

@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FileUploadErrorActions } from '@/business/client/features/FileUploadErrorActions';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatInputUploadKey } from '@/features/ChatInput/hooks/useChatInputUpload';
 import { useEventCallback } from '@/hooks/useEventCallback';
 import { useFileStore } from '@/store/file';
@@ -51,7 +52,7 @@ const styles = stylex.create({
 type FileItemProps = UploadFileItem;
 
 const ContextItem = memo<FileItemProps>((props) => {
-  const { errorCode, file, id, status } = props;
+  const { error, errorCode, file, id, status } = props;
   const { t } = useTranslation(['chat', 'common']);
   const contextKey = useChatInputUploadKey();
   const removeChatUploadFile = useFileStore((s) => s.removeChatUploadFile);
@@ -91,13 +92,19 @@ const ContextItem = memo<FileItemProps>((props) => {
                 <Icon
                   aria-label={t('upload.preview.status.success')}
                   icon={CircleCheckIcon}
-                  size={12}
+                  size={ICON_SIZE.xs}
                   style={{ color: cssVar.colorSuccess }}
                 />
               ) : indicator === 'busy' ? (
-                <UploadIndicator label={t('upload.preview.status.uploading')} size={12} />
+                <UploadIndicator label={t('upload.preview.status.uploading')} size={ICON_SIZE.xs} />
               ) : (
-                <Icon icon={CircleAlertIcon} size={12} style={{ color: cssVar.colorError }} />
+                <Icon
+                  aria-label={error || t('upload.preview.status.error')}
+                  icon={CircleAlertIcon}
+                  role={'img'}
+                  size={ICON_SIZE.xs}
+                  style={{ color: cssVar.colorError }}
+                />
               )}
             </Flexbox>
           )}

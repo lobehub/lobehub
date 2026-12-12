@@ -6,6 +6,8 @@ import { ArrowUpIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import ChecksList from './ChecksList';
@@ -50,8 +52,8 @@ const styles = stylex.create({
   dock: {
     flexShrink: 0,
     paddingBlockStart: '10px',
-    paddingBlockEnd: '12px',
-    paddingInline: '16px',
+    paddingBlockEnd: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -62,9 +64,9 @@ const styles = stylex.create({
     overflow: 'hidden',
     flex: '1',
     minWidth: 0,
-    fontSize: '13px',
+    fontSize: sidebarRow.textFontSize,
     fontWeight: 600,
-    lineHeight: '20px',
+    lineHeight: sidebarRow.textLineHeight,
     color: cssVar.colorText,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
@@ -74,7 +76,7 @@ const styles = stylex.create({
   local: {
     flexShrink: 0,
     paddingBlock: '10px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -137,7 +139,7 @@ const MergeDock = memo<MergeDockProps>(
           >
             <span>{t('workingPanel.pr.reason.localAhead', { count: local?.ahead ?? 0 })}</span>
             <Button
-              icon={<Icon icon={ArrowUpIcon} size={12} />}
+              icon={<Icon icon={ArrowUpIcon} />}
               loading={busy === 'push'}
               size={'small'}
               onClick={() => void onPush()}
@@ -153,7 +155,7 @@ const MergeDock = memo<MergeDockProps>(
             <Icon
               color={TONE_COLOR[status.tone]}
               icon={DOCK_ICON[status.icon]}
-              size={14}
+              size={ICON_SIZE.sm}
               spin={status.icon === 'spinner'}
               {...sx(styles.icon, { marginBlockStart: 3 })}
             />
@@ -168,10 +170,10 @@ const MergeDock = memo<MergeDockProps>(
             </span>
             {isError && (
               <Flexbox horizontal className={stylex.props(styles.trailing).className} gap={2}>
-                <Button size={'small'} type={'text'} onClick={onDismissError}>
+                <Button size={'small'} variant={'ghost'} onClick={onDismissError}>
                   {t('workingPanel.pr.dismiss')}
                 </Button>
-                <Button size={'small'} type={'text'} onClick={onRetry}>
+                <Button size={'small'} variant={'ghost'} onClick={onRetry}>
                   {tCommon('retry')}
                 </Button>
               </Flexbox>
@@ -182,7 +184,7 @@ const MergeDock = memo<MergeDockProps>(
                 disabled={contextLoading}
                 loading={busy === 'disableAutoMerge'}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => void onAction({ type: 'disableAutoMerge' })}
               >
                 {t('workingPanel.pr.action.disableAutoMerge')}
@@ -193,7 +195,7 @@ const MergeDock = memo<MergeDockProps>(
             (hasFailedChecks ? (
               <details {...stylex.props(styles.checks, failedChecksMarker)}>
                 <summary {...stylex.props(styles.checksSummary)}>
-                  <Icon {...stylex.props(styles.checksChevron)} icon={ChevronRightIcon} size={12} />
+                  <Icon {...stylex.props(styles.checksChevron)} icon={ChevronRightIcon} />
                   {reasons}
                 </summary>
                 <ScrollArea

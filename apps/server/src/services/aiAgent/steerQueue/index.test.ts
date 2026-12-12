@@ -179,7 +179,7 @@ describe('startQueuedFollowUp', () => {
     assertCanUseAgentRunConversation.mockResolvedValue(undefined);
     startComposerRun.mockResolvedValue({ operationId: 'op-2' });
     findMessageById.mockResolvedValue(undefined);
-    readFollowUpMode.mockResolvedValue('legacy');
+    readFollowUpMode.mockResolvedValue('steer');
   });
 
   it('starts only the oldest follow-up in Queue mode; the rest wait for that turn to end', async () => {
@@ -199,6 +199,32 @@ describe('startQueuedFollowUp', () => {
     );
   });
 
+  it('starts a head sent to queue (Cmd/Ctrl+Enter) alone in Steer mode', async () => {
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'queue' as const },
+      followUp('b', 2, {}),
+    ]);
+
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }));
+
+    expect(startComposerRun.mock.calls[0][1].prompt).toBe('a');
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['b']);
+  });
+
+  it('merges the leading Steer follow-ups up to one sent to queue', async () => {
+    readFollowUpMode.mockResolvedValue('queue');
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'steer' as const },
+      { ...followUp('b', 2, {}), followUpMode: 'steer' as const },
+      followUp('c', 3, {}),
+    ]);
+
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }));
+
+    expect(startComposerRun.mock.calls[0][1].prompt).toBe('a\n\nb');
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['c']);
+  });
+
   it('starts the drained follow-ups as their own turn on the same surface', async () => {
     drain.mockResolvedValue([followUp('a', 1, {}), followUp('b', 2, {})]);
 
@@ -212,6 +238,8 @@ describe('startQueuedFollowUp', () => {
       // Only the run confirmed ended; the live one and the finishing run itself are not orphans.
       ['op-ended'],
       expect.any(String),
+      // A join-only follow-up it never took is not started: it stays for whoever queued it.
+      { joinOnly: false },
     );
     expect(isRunAlive).not.toHaveBeenCalledWith(expect.anything(), 'user-1', 'op-1');
     expect(startComposerRun).toHaveBeenCalledWith(

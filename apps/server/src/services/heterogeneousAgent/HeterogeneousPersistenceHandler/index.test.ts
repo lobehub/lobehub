@@ -47,7 +47,7 @@ describe('HeterogeneousPersistenceHandler', () => {
 
       expect(h.topicModel.findById).toHaveBeenCalledWith('topic-1');
       // Text chunks accumulate; flushed to DB at end of each batch (multi-replica fix)
-      expect(h.messageModel.update).toHaveBeenCalledWith('asst-seeded', {
+      expect(h.messageModel.updateStreamedContent).toHaveBeenCalledWith('asst-seeded', {
         content: 'hello world',
         metadata: { operationId: 'op-1' },
       });
@@ -114,7 +114,7 @@ describe('HeterogeneousPersistenceHandler', () => {
       });
 
       expect(isOperationLiveOnTopic).toHaveBeenCalledWith('op-1', 'topic-1');
-      expect(h.messageModel.update).toHaveBeenCalledWith('asst-1', {
+      expect(h.messageModel.updateStreamedContent).toHaveBeenCalledWith('asst-1', {
         content: 'kept',
         metadata: { operationId: 'op-1' },
       });
@@ -142,7 +142,7 @@ describe('HeterogeneousPersistenceHandler', () => {
         topicId: 'topic-1',
       });
 
-      expect(h.messageModel.update).toHaveBeenCalledWith('asst-1', {
+      expect(h.messageModel.updateStreamedContent).toHaveBeenCalledWith('asst-1', {
         content: 'kept',
         metadata: { operationId: 'op-1' },
       });
@@ -311,6 +311,87 @@ describe('HeterogeneousPersistenceHandler', () => {
       const asst = h.messages.get('asst-1')!;
       expect(asst.reasoning?.content).toBe('thinking hard'); // NOT doubled
       expect(asst.metadata?.heteroReasoningSnapshotSeq).toBe(1);
+    });
+
+    it('applies splice snapshots from the persisted row, so a cold replica never duplicates or loses text', async () => {
+      const h = createHarness(conversationAnchor());
+      const ingest = (events: AgentStreamEvent[]) =>
+        h.handler.ingest({ events, operationId: 'op-1', topicId: 'topic-1' });
+      const first = buildEvent('stream_chunk', 0, {
+        chunkType: 'text',
+        content: 'Hello ',
+        snapshotMode: 'replace',
+        snapshotSeq: 1,
+      });
+      const second = buildEvent(
+        'stream_chunk',
+        0,
+        {
+          chunkType: 'text',
+          content: 'world',
+          snapshotMode: 'splice',
+          snapshotOffset: 6,
+          snapshotSeq: 2,
+        },
+        1_700_000_000_100,
+      );
+      const third = buildEvent(
+        'stream_chunk',
+        0,
+        {
+          chunkType: 'text',
+          content: 'world!',
+          snapshotMode: 'splice',
+          snapshotOffset: 6,
+          snapshotSeq: 3,
+        },
+        1_700_000_000_200,
+      );
+
+      await ingest([first, second]);
+      expect(h.messages.get('asst-1')!.content).toBe('Hello world');
+
+      // A retry of that batch reaches a replica with no in-memory state, then
+      // the next batch reaches another cold one: only the row carries the text.
+      __resetOperationStatesForTesting();
+      await ingest([first, second]);
+      expect(h.messages.get('asst-1')!.content).toBe('Hello world');
+
+      __resetOperationStatesForTesting();
+      await ingest([third]);
+      expect(h.messages.get('asst-1')!.content).toBe('Hello world!');
+      expect(h.messages.get('asst-1')!.metadata?.heteroTextSnapshotSeq).toBe(3);
+
+      __resetOperationStatesForTesting();
+      await ingest([second, third]);
+      expect(h.messages.get('asst-1')!.content).toBe('Hello world!');
+    });
+
+    it('splices reasoning from the persisted row on a cold replica', async () => {
+      const h = createHarness(conversationAnchor());
+      const reasoning = (text: string, seq: number, offset?: number) =>
+        buildEvent(
+          'stream_chunk',
+          0,
+          {
+            chunkType: 'reasoning',
+            reasoning: text,
+            snapshotMode: offset === undefined ? 'replace' : 'splice',
+            ...(offset === undefined ? {} : { snapshotOffset: offset }),
+            snapshotSeq: seq,
+          },
+          1_700_000_000_000 + seq,
+        );
+      const ingest = (events: AgentStreamEvent[]) =>
+        h.handler.ingest({ events, operationId: 'op-1', topicId: 'topic-1' });
+
+      await ingest([reasoning('think ', 1)]);
+      __resetOperationStatesForTesting();
+      await ingest([reasoning('more', 2, 6)]);
+      __resetOperationStatesForTesting();
+      await ingest([reasoning('more', 2, 6)]);
+
+      expect(h.messages.get('asst-1')!.reasoning?.content).toBe('think more');
     });
 
     it('drops events with the same (stepIndex, type, timestamp, dataFingerprint) key', async () => {
@@ -493,6 +574,11 @@ describe('HeterogeneousPersistenceHandler', () => {
       h.messageModel.update.mockImplementation(async (id: string, patch: any) => {
         if (id === 'asst-1') order.push('update-asst');
         return origUpdate(id, patch);
+      });
+      const origFlush = h.messageModel.updateStreamedContent.getMockImplementation()!;
+      h.messageModel.updateStreamedContent.mockImplementation(async (id: string, input: any) => {
+        if (id === 'asst-1') order.push('update-asst');
+        return origFlush(id, input);
       });
       h.messageModel.create.mockImplementation(async (input: any, id?: string) => {
         order.push(input.role === 'tool' ? 'create-tool' : 'create-other');

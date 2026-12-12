@@ -1,15 +1,7 @@
 'use client';
 
 import type { GitWorkingTreePatch } from '@lobechat/electron-client-ipc';
-import {
-  ActionIcon,
-  Center,
-  type DropdownItem,
-  DropdownMenu,
-  Empty,
-  Flexbox,
-  Spin,
-} from '@lobehub/ui';
+import { ActionIcon, Center, type DropdownItem, DropdownMenu, Empty, Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -32,8 +24,10 @@ import path from 'path-browserify-esm';
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { useFetchGitBranch } from '@/store/device';
+import { sidebarRow } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import type { ComposerTarget } from '../../types';
@@ -143,6 +137,7 @@ const styles = stylex.create({
     gap: '6px',
     alignItems: 'center',
     minWidth: 0,
+    fontSize: '12px',
   },
   headRefText: {
     overflow: 'hidden',
@@ -188,12 +183,17 @@ const styles = stylex.create({
   subheader: {
     display: 'flex',
     flexShrink: 0,
-    gap: '8px',
+    gap: '4px',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBlockStart: '4px',
-    paddingBlockEnd: '8px',
-    paddingInline: '8px',
+    height: sidebarRow.toolbarHeight,
+    paddingInlineStart: sidebarRow.toolbarPaddingInlineStart,
+    paddingInlineEnd: sidebarRow.toolbarPaddingInlineEnd,
+  },
+  skeleton: {
+    paddingBlockStart: sidebarRow.paneBlockStart,
+    paddingBlockEnd: sidebarRow.paneBlockEnd,
+    paddingInline: sidebarRow.paneInline,
   },
   // Empty submodule group — pointer-only bump where the submodule's own
   // working tree is clean. We still surface the group so the user knows the
@@ -202,7 +202,7 @@ const styles = stylex.create({
   groupEmpty: {
     paddingBlockStart: '6px',
     paddingBlockEnd: '10px',
-    paddingInline: '10px',
+    paddingInline: sidebarRow.paddingInline,
     borderBlockStartWidth: { 'default': '1px', ':first-child': 'medium' },
     borderBlockStartStyle: { 'default': 'solid', ':first-child': 'none' },
     borderBlockStartColor: {
@@ -386,11 +386,7 @@ const Review = memo<ReviewProps>(
     };
 
     if (!data && isLoading) {
-      return (
-        <Center flex={1}>
-          <Spin size="large" />
-        </Center>
-      );
+      return <SkeletonList compact className={stylex.props(styles.skeleton).className} rows={6} />;
     }
 
     const totalEntryCount = allEntries.length;
@@ -412,14 +408,14 @@ const Review = memo<ReviewProps>(
 
     const moreMenuItems: DropdownItem[] = [
       {
-        icon: <RefreshCwIcon size={14} />,
+        icon: <RefreshCwIcon size="1em" />,
         key: 'refresh',
         label: t('workingPanel.review.refresh'),
         onClick: () => void invalidateReviewData(),
       },
       { type: 'divider' },
       {
-        icon: <WrapTextIcon size={14} />,
+        icon: <WrapTextIcon size="1em" />,
         key: 'wordWrap',
         label: wordWrap
           ? t('workingPanel.review.wordWrap.disable')
@@ -427,7 +423,7 @@ const Review = memo<ReviewProps>(
         onClick: () => setWordWrap((w) => !w),
       },
       {
-        icon: <WholeWordIcon size={14} />,
+        icon: <WholeWordIcon size="1em" />,
         key: 'textDiff',
         label: textDiff
           ? t('workingPanel.review.textDiff.disable')
@@ -435,7 +431,7 @@ const Review = memo<ReviewProps>(
         onClick: () => setTextDiff((v) => !v),
       },
       {
-        icon: viewMode === 'unified' ? <Columns2Icon size={14} /> : <Rows2Icon size={14} />,
+        icon: viewMode === 'unified' ? <Columns2Icon size="1em" /> : <Rows2Icon size="1em" />,
         key: 'viewMode',
         label:
           viewMode === 'unified'
@@ -475,7 +471,7 @@ const Review = memo<ReviewProps>(
             ? [
                 { type: 'divider' as const },
                 {
-                  icon: <RotateCcwIcon size={14} />,
+                  icon: <RotateCcwIcon size="1em" />,
                   key: 'reset',
                   label: t('workingPanel.review.baseRef.reset'),
                   onClick: () => setBaseOverride(undefined),
@@ -516,7 +512,7 @@ const Review = memo<ReviewProps>(
                 {mode === 'branch'
                   ? t('workingPanel.review.mode.branch')
                   : t('workingPanel.review.mode.unstaged')}
-                <ChevronDownIcon {...stylex.props(styles.caret)} size={12} />
+                <ChevronDownIcon {...stylex.props(styles.caret)} size="1em" />
               </span>
             </DropdownMenu>
             {mode === 'branch' && (baseRef || headRef) && (
@@ -530,12 +526,12 @@ const Review = memo<ReviewProps>(
                     <span {...stylex.props(styles.refName)}>
                       {baseRef ?? t('workingPanel.review.baseRef.unresolved')}
                     </span>
-                    <ChevronDownIcon {...stylex.props(styles.caret)} size={12} />
+                    <ChevronDownIcon {...stylex.props(styles.caret)} size="1em" />
                   </span>
                 </DropdownMenu>
                 {headRef && (
                   <>
-                    <ArrowLeftIcon {...stylex.props(styles.arrow)} size={12} />
+                    <ArrowLeftIcon {...stylex.props(styles.arrow)} size="1em" />
                     <span {...stylex.props(styles.headRefText)}>{headRef}</span>
                   </>
                 )}
@@ -587,7 +583,7 @@ const Review = memo<ReviewProps>(
           </Flexbox>
         </div>
         {isEmpty ? (
-          <Center flex={1} gap={8} paddingBlock={24}>
+          <Center flex={1} paddingBlock={24}>
             <Empty description={emptyText} icon={GitCompareIcon} />
           </Center>
         ) : (

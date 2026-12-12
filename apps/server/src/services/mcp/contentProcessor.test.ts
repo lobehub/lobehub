@@ -76,6 +76,23 @@ describe('contentProcessor', () => {
       );
     });
 
+    it('should keep a resource link without its metadata and icons', () => {
+      const blocks: ToolCallContent[] = [
+        {
+          _meta: { view: 'only' },
+          description: 'Weekly numbers',
+          icons: [{ src: 'https://example.com/csv.svg' }],
+          name: 'report.csv',
+          title: 'Report',
+          type: 'resource_link',
+          uri: 'https://example.com/report.csv',
+        },
+      ];
+      expect(contentBlocksToString(blocks)).toBe(
+        '<resource type="resource_link">{"description":"Weekly numbers","name":"report.csv","title":"Report","uri":"https://example.com/report.csv"}</resource>',
+      );
+    });
+
     it('should skip unknown content types', () => {
       const blocks = [{ type: 'unknown', data: 'test' }] as unknown as ToolCallContent[];
       expect(contentBlocksToString(blocks)).toBe('');

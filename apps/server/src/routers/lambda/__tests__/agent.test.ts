@@ -237,7 +237,10 @@ describe('agentRouter', () => {
     });
 
     agentServiceMock = {
+      addPlatformAgent: vi.fn(),
       createInbox: vi.fn(),
+      duplicateAgent: vi.fn(),
+      listPlatformAgents: vi.fn(),
     };
     vi.mocked(AgentService).mockImplementation(function () {
       return agentServiceMock;
@@ -313,6 +316,19 @@ describe('agentRouter', () => {
       visibility: 'public',
       workspaceId: 'ws-1',
     };
+
+    it('returns null from getAgentConfigById for an agent outside the caller scope', async () => {
+      // Another member's private agent is filtered out by the scoped lookup.
+      vi.mocked(resolveAgentReference).mockRejectedValueOnce(
+        new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' }),
+      );
+      agentServiceMock.getAgentConfigById = vi.fn();
+
+      const caller = agentRouter.createCaller({ ...mockCtx, serverDB: {}, workspaceId: 'ws-1' });
+
+      await expect(caller.getAgentConfigById({ agentId: 'agt_private' })).resolves.toBeNull();
+      expect(agentServiceMock.getAgentConfigById).not.toHaveBeenCalled();
+    });
 
     it('redacts getAgentConfigById for a member who can view but not edit', async () => {
       agentServiceMock.getAgentConfigById = vi.fn().mockResolvedValue(fullConfig);
@@ -597,14 +613,15 @@ describe('agentRouter', () => {
 
   describe('duplicateAgent', () => {
     it('allows a Workspace member to duplicate a public Agent without edit access', async () => {
-      agentModelMock.duplicate.mockResolvedValue({ agentId: 'copied-agent' });
+      agentServiceMock.duplicateAgent.mockResolvedValue({ agentId: 'copied-agent' });
 
       const caller = agentRouter.createCaller({ ...mockCtx, workspaceId: 'ws-1' });
       const result = await caller.duplicateAgent({ agentId: 'public-agent' });
 
       expect(result).toEqual({ agentId: 'copied-agent' });
       expect(assertCanEditResource).not.toHaveBeenCalled();
-      expect(agentModelMock.duplicate).toHaveBeenCalledWith('public-agent', undefined);
+      // The service detaches a platform agent's copy; see AgentService.duplicateAgent.
+      expect(agentServiceMock.duplicateAgent).toHaveBeenCalledWith('public-agent', undefined);
       expect(resourcePermissionModelMock.setAccessLevel).toHaveBeenCalledWith(
         'agent',
         'copied-agent',
@@ -614,6 +631,31 @@ describe('agentRouter', () => {
       // Folder placement is shared state, carried by AgentModel.duplicate's
       // `sessionGroupId` copy — no per-member bookkeeping on top.
       expect(workspaceUserSettingsModelMock.updatePreference).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('platform agents', () => {
+    it('lists the platform agents the deployment offers', async () => {
+      agentServiceMock.listPlatformAgents.mockResolvedValue([]);
+
+      expect(await agentRouter.createCaller(mockCtx).listPlatformAgents()).toEqual([]);
+    });
+
+    it('adds a platform agent and returns the existing one on a repeat add', async () => {
+      agentServiceMock.addPlatformAgent
+        .mockResolvedValueOnce({ agentId: 'agt-1', created: true })
+        .mockResolvedValueOnce({ agentId: 'agt-1', created: false });
+
+      const caller = agentRouter.createCaller(mockCtx);
+      expect(await caller.addPlatformAgent({ id: 'advisor' })).toEqual({
+        agentId: 'agt-1',
+        created: true,
+      });
+      expect(await caller.addPlatformAgent({ id: 'advisor' })).toEqual({
+        agentId: 'agt-1',
+        created: false,
+      });
+      expect(agentServiceMock.addPlatformAgent).toHaveBeenCalledWith('advisor');
     });
   });
 

@@ -25,6 +25,9 @@ export interface DeviceUnavailableErrorData {
 export type ProjectSkillScope = 'device' | 'project';
 export type ProjectSkillSource = '.agents/skills' | '.claude/skills' | '.codex/skills';
 
+/** A composer selection by filesystem skill name, before the execution scope is known. */
+export const FILESYSTEM_SKILL_SELECTION_PREFIX = 'projectSkill:';
+
 /**
  * A filesystem skill discovered on the execution device by the client at
  * request time. Project skills live under the current working directory;
@@ -36,6 +39,8 @@ export type ProjectSkillSource = '.agents/skills' | '.claude/skills' | '.codex/s
 export interface ProjectSkillMeta {
   /** Skill description from SKILL.md frontmatter. */
   description?: string;
+  /** SKILL.md declares that the model must not invoke this skill automatically. */
+  disableModelInvocation?: boolean;
   /** Skill name from frontmatter (falls back to the directory name). */
   name: string;
   /** Absolute path to the skill's SKILL.md on the device filesystem. */
@@ -62,7 +67,7 @@ export interface WorkspaceInstructions {
    */
   path?: string;
   /** Source file the instructions were read from. */
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 /**
@@ -88,7 +93,12 @@ export interface WorkspaceInitResult {
 }
 
 export * from './workingDir';
-export { deriveWorktreePath, type DeriveWorktreePathOptions } from './worktreePath';
+export {
+  capWorkingDirs,
+  deriveWorktreePath,
+  type DeriveWorktreePathOptions,
+  isCentralWorktreePath,
+} from './worktreePath';
 
 export interface WorkingDirEntry extends WorkingDirConfig {
   /**
@@ -287,6 +297,15 @@ export interface DeviceListItem {
    * offline. Never sent by the server.
    */
   onlineUnknown?: boolean;
+  /**
+   * True when the row belongs to the caller: every personal row, and a
+   * workspace row the caller enrolled or shared from their own machine. False
+   * for a workspace device another member made public. Lets agents and the CLI
+   * tell "my computer" apart from a colleague's shared machine without a
+   * separate identity lookup. `undefined` only on client-hydrated snapshots
+   * written before the field existed.
+   */
+  ownedByCaller?: boolean;
   platform: string | null;
   registered: boolean;
   /** Personal (own) vs. workspace-enrolled device — drives picker grouping. */
@@ -740,6 +759,20 @@ export interface DeviceProjectFileSearchResult {
   source: 'git' | 'glob';
 }
 
+/** Raw ceiling before base64 expansion in a single gateway preview/export response. */
+export const DEVICE_FILE_BYTES_LIMIT = 20 * 1024 * 1024;
+
+export interface DeviceFileExportParams {
+  approvedRoot: string;
+  path: string;
+  workingDirectory: string;
+}
+
+export interface DeviceFileExportBytes {
+  base64: string;
+  contentType: string;
+}
+
 export interface DeviceLocalFilePreviewText {
   content: string;
   contentType: string;
@@ -871,8 +904,6 @@ export interface DeviceTrashProjectFilesResult {
  */
 export interface DeviceProjectSkillItem {
   description?: string;
-  fileCount: number;
-  files: string[];
   name: string;
   /** Absolute path to the SKILL.md file on the device. */
   path: string;

@@ -22,7 +22,7 @@ const buttonStyle = (size: number) => ({
 
 /**
  * Stops the running turn. A plain square, still: the run itself is indicated once,
- * by `RunningIndicator` beside the model selector.
+ * by the host's status or `RunningIndicator`.
  */
 export const StopButton = memo<StateButtonProps & { onStop: () => void }>(
   ({ onStop, shape, size = 32 }) => {
@@ -36,7 +36,7 @@ export const StopButton = memo<StateButtonProps & { onStop: () => void }>(
         shape={shape}
         style={buttonStyle(size)}
         title={t('input.stop')}
-        type={'primary'}
+        variant={'primary'}
         icon={
           <svg aria-hidden height={glyph} viewBox="0 0 10 10" width={glyph}>
             <rect fill="currentColor" height="10" rx="2" width="10" />
@@ -70,7 +70,7 @@ export const PendingSendButton = memo<StateButtonProps>(({ shape, size = 32 }) =
       data-testid="chat-input-send-pending"
       shape={shape}
       style={{ ...buttonStyle(size), cursor: 'default', opacity: 1 }}
-      type={'primary'}
+      variant={'primary'}
     />
   );
 });

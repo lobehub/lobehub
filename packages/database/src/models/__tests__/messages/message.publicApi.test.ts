@@ -31,7 +31,6 @@ const PUBLIC_INSTANCE_METHODS = [
   'batchDeleteByAgentId',
   'count',
   'countApproximate',
-  'countByTopic',
   'countGroupByTopic',
   'countUpTo',
   'countWords',
@@ -115,6 +114,7 @@ describe('MessageModel public API', () => {
   it('keeps the runtime exports of the module entry', () => {
     expect(Object.keys(messageModule).sort()).toEqual([
       'HumanApprovalAlreadyResolvedError',
+      'HumanApprovalTargetNotFoundError',
       'MESSAGE_KEYWORD_SEARCH_MAX_LIMIT',
       'MessageModel',
       'redactCreatorPrivateBlob',

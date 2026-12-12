@@ -16,12 +16,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as MechaModule from '@/server/modules/Mecha';
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 import { AgentEvalConnectorService } from '@/server/services/agentEvalConnector';
-import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
+import {
+  getRunSelectableDevices,
+  getScopedOnlineDevices,
+} from '@/server/services/deviceGateway/scopedDevices';
 import {
   buildConnectorOwnershipPrompt,
   collectBorrowedConnectors,
 } from '@/server/utils/connectorAttribution';
 
+import { toolSetsFrom } from '../../__tests__/helpers/connectorToolSets';
 import { discoverTools } from '.';
 
 vi.mock('@/business/client/model-bank/loadModels', () => ({
@@ -99,6 +103,7 @@ vi.mock('@/server/services/deviceGateway', () => ({
   },
 }));
 vi.mock('@/server/services/deviceGateway/scopedDevices', () => ({
+  getRunSelectableDevices: vi.fn(async (_db, _userId, _workspaceId, scoped) => scoped ?? []),
   getScopedOnlineDevices: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/server/utils/connectorAttribution', () => ({
@@ -144,6 +149,7 @@ interface RunOptions {
   input?: Record<string, unknown>;
   installedPlugins?: unknown[];
   lobehubSkillManifests?: unknown[];
+  shareGate?: unknown;
   workspaceId?: string;
 }
 
@@ -160,6 +166,9 @@ const run = (options: RunOptions = {}) => {
       connectorModel: {
         resolveAll: vi.fn().mockResolvedValue([]),
         resolveByIdentifiers: vi.fn(async (ids: string[]) => options.connectorResolve?.(ids) ?? []),
+        resolveToolSets: toolSetsFrom(
+          async (ids: string[]) => options.connectorResolve?.(ids) ?? [],
+        ),
       },
       connectorToolModel: {
         queryAllByConnectorIds: vi.fn().mockResolvedValue([]),
@@ -191,7 +200,7 @@ const run = (options: RunOptions = {}) => {
         deviceSystemInfo: vi.fn().mockResolvedValue(undefined),
         userPreference: vi.fn().mockResolvedValue(undefined),
       },
-      shareGate: undefined,
+      shareGate: options.shareGate,
       topicId: undefined,
     } as never,
     {
@@ -324,7 +333,7 @@ describe('discoverTools — connector permissions and ownership', () => {
   });
 });
 
-describe('discoverTools — connectors are opt-in per agent', () => {
+describe('discoverTools — connector discovery', () => {
   const plugin = (identifier: string) => ({
     customParams: {},
     identifier,
@@ -342,14 +351,12 @@ describe('discoverTools — connectors are opt-in per agent', () => {
       (p: any) => p.identifier,
     );
 
-  it('keeps a connector the agent never turned on out of the run', async () => {
+  it('offers connected services and installed plugins to an ordinary agent by default', async () => {
     const result = await run(sources).promise;
-
-    expect(engineManifestIds()).toEqual([]);
-    expect(engineInstalledIds()).toEqual([]);
-    expect(result.lobehubSkillManifests).toEqual([]);
-    expect(result.composioManifests).toEqual([]);
-    expect(Object.keys(result.toolManifestMap)).not.toContain('community-mcp');
+    for (const id of ['lobehub-notion', 'composio-gmail', 'community-mcp']) {
+      expect(result.toolManifestMap).toHaveProperty(id);
+      expect(result.toolsResult.enabledToolIds).not.toContain(id);
+    }
   });
 
   it('lets a connector that is on be discovered without invoking it up front', async () => {
@@ -371,37 +378,35 @@ describe('discoverTools — connectors are opt-in per agent', () => {
       agentConfig: { plugins: ['lobehub-notion', 'community-mcp', 'lobe-image-generation'] },
     }).promise;
 
-    expect(engineManifestIds()).toEqual(['lobehub-notion']);
+    expect(engineManifestIds()).toEqual(['lobehub-notion', 'composio-gmail']);
     expect(engineInstalledIds()).toEqual(['community-mcp']);
     // A pinned builtin tool keeps its pin; only connectors lost that state.
     expect(result.agentPlugins).toEqual(['lobe-image-generation']);
   });
 
-  it('resolves only the connectors that are on as discoverable', async () => {
+  it('limits connector discovery to the custom toolset', async () => {
     const resolveByIdentifiers = vi.fn((_ids: string[]) => []);
 
     await run({
       ...sources,
+      agentConfig: { chatConfig: { toolMode: 'custom' }, plugins: ['lobe-activator'] },
       autoSkillIds: ['custom-mcp'],
       connectorResolve: resolveByIdentifiers,
     }).promise;
 
-    expect(resolveByIdentifiers).toHaveBeenCalledTimes(1);
-    expect(resolveByIdentifiers.mock.calls[0][0]).toEqual(['custom-mcp']);
+    expect(resolveByIdentifiers).toHaveBeenCalledWith(['lobe-activator', 'custom-mcp']);
   });
 
-  it('invokes a connector that is on directly when manual mode strips the activator', async () => {
+  it('keeps opted-in connectors discoverable despite a legacy manual preference', async () => {
     const result = await run({
       ...sources,
       agentConfig: { chatConfig: { skillActivateMode: 'manual' }, plugins: ['lobehub-notion'] },
       autoSkillIds: ['community-mcp'],
     }).promise;
 
-    expect(result.agentPlugins).toEqual(
-      expect.arrayContaining(['lobehub-notion', 'community-mcp']),
-    );
-    expect(result.agentPlugins).not.toContain('composio-gmail');
-    expect(engineManifestIds()).toEqual(['lobehub-notion']);
+    expect(result.agentPlugins).toEqual([]);
+    expect(engineInstalledIds()).toEqual(['community-mcp']);
+    expect(engineManifestIds()).toEqual(['lobehub-notion', 'composio-gmail']);
   });
 
   it('invokes a connector that is on directly in custom mode, which has no activator either', async () => {
@@ -425,6 +430,45 @@ describe('discoverTools — connectors are opt-in per agent', () => {
 
     expect(engineInstalledIds()).toEqual(['community-mcp']);
     expect(result.agentPlugins).toContain('community-mcp');
+  });
+
+  it('keeps tools and @agent delegation from earlier turns in the topic enabled on follow-up turns', async () => {
+    const result = await run({
+      ...sources,
+      input: {
+        loadHistoryMessages: vi.fn().mockResolvedValue([
+          {
+            content: '<mention name="Writer" id="agt_writer" /> Hello',
+            metadata: { selectedToolIds: ['community-mcp', 'lobe-agent-management'] },
+            role: 'user',
+          },
+          { content: 'How can I help?', role: 'assistant' },
+        ]),
+      },
+    }).promise;
+
+    expect(engineInstalledIds()).toEqual(['community-mcp']);
+    expect(result.agentPlugins).toEqual(
+      expect.arrayContaining(['community-mcp', 'lobe-agent-management']),
+    );
+  });
+
+  it('does not leak supervisor @-mentioned connectors from shared group history into an in-group member turn', async () => {
+    const result = await run({
+      ...sources,
+      appContext: { groupId: 'group-1', orchestrationRole: 'member' },
+      input: {
+        loadHistoryMessages: vi.fn().mockResolvedValue([
+          {
+            metadata: { selectedToolIds: ['community-mcp'] },
+            role: 'user',
+          },
+          { content: 'Delegating to member', role: 'assistant' },
+        ]),
+      },
+    }).promise;
+
+    expect(result.agentPlugins).not.toContain('community-mcp');
   });
 
   it('leaves an exact toolset untouched by the agent switches', async () => {
@@ -521,6 +565,30 @@ describe('discoverTools — device routing', () => {
     expect(result.toolManifestMap[RemoteDeviceManifest.identifier]).toBeUndefined();
   });
 
+  it("routes an unset target to the user's only online own device", async () => {
+    deviceGatewayState.isConfigured = true;
+    vi.mocked(getScopedOnlineDevices).mockResolvedValue([
+      { deviceId: 'dev-1', online: true, scope: 'personal' },
+      { deviceId: 'dev-old', online: false, scope: 'personal' },
+      { deviceId: 'cloud-1', managed: true, online: true, scope: 'personal' },
+    ] as never);
+
+    const result = await run({ agentConfig: { agencyConfig: {} }, canUseDevice: true }).promise;
+
+    expect(result.executionPlan).toEqual({ deviceId: 'dev-1', kind: 'device', target: 'device' });
+  });
+
+  it('keeps an unset target on no device when no own device is online', async () => {
+    deviceGatewayState.isConfigured = true;
+    vi.mocked(getScopedOnlineDevices).mockResolvedValue([
+      { deviceId: 'dev-old', online: false, scope: 'personal' },
+    ] as never);
+
+    const result = await run({ agentConfig: { agencyConfig: {} }, canUseDevice: true }).promise;
+
+    expect(result.executionPlan).toEqual({ kind: 'none', target: 'none' });
+  });
+
   it('lists every online device in the RemoteDevice systemRole when none is routed', async () => {
     deviceGatewayState.isConfigured = true;
     vi.mocked(getScopedOnlineDevices).mockResolvedValue([
@@ -554,6 +622,45 @@ describe('discoverTools — device routing', () => {
     expect(getScopedOnlineDevices).toHaveBeenCalledTimes(2);
     expect(result.activeDeviceId).toBe('dev-p');
     expect(result.activeDeviceScope).toBe('personal');
+  });
+
+  it("offers the caller's personal devices to the model in a workspace run without routing to them", async () => {
+    deviceGatewayState.isConfigured = true;
+    vi.mocked(getScopedOnlineDevices).mockResolvedValue([
+      { deviceId: 'dev-ws', online: true, scope: 'workspace' },
+      { deviceId: 'dev-ws-2', online: true, scope: 'workspace' },
+    ] as never);
+    vi.mocked(getRunSelectableDevices).mockImplementationOnce(
+      async (_db, _userId, _workspaceId, scoped) =>
+        [...(scoped ?? []), { deviceId: 'dev-p', online: true, scope: 'personal' }] as never,
+    );
+
+    const result = await run({
+      agentConfig: { agencyConfig: { executionTarget: 'auto' } },
+      canUseDevice: true,
+      workspaceId: 'ws-1',
+    }).promise;
+
+    expect(result.activeDeviceId).toBeUndefined();
+    const systemRole = result.toolManifestMap[RemoteDeviceManifest.identifier]?.systemRole;
+    expect(systemRole).toContain('dev-ws');
+    expect(systemRole).toContain('dev-p');
+    // Routing still reads the strict workspace pool.
+    expect(result.onlineDevices.map((d) => d.deviceId)).toEqual(['dev-ws', 'dev-ws-2']);
+  });
+
+  it("never offers the caller's personal devices to a share visitor", async () => {
+    deviceGatewayState.isConfigured = true;
+    vi.mocked(getScopedOnlineDevices).mockResolvedValue([] as never);
+    vi.mocked(getRunSelectableDevices).mockClear();
+
+    await run({
+      canUseDevice: true,
+      shareGate: { shareConfig: {} } as never,
+      workspaceId: 'ws-1',
+    }).promise;
+
+    expect(getRunSelectableDevices).not.toHaveBeenCalled();
   });
 
   it('does not route a device when device access is denied', async () => {
@@ -676,6 +783,29 @@ describe('discoverTools — credential snapshot', () => {
   });
 });
 
+it.each(['http', 'stdio'] as const)(
+  'keeps server-owned installed-plugin %s configuration through discovery and executor selection',
+  async (type) => {
+    const connection =
+      type === 'http'
+        ? { type, url: 'https://example.test/mcp', headers: { tenant: 'one' } }
+        : { type, command: 'fixture', args: ['--stdio'] };
+    const result = await run({
+      agentConfig: { plugins: ['installed-mcp'] },
+      installedPlugins: [
+        {
+          identifier: 'installed-mcp',
+          customParams: { mcp: connection },
+          manifest: { ...skillManifest('installed-mcp'), type: 'mcp' },
+        },
+      ],
+    }).promise;
+    expect(result.toolManifestMap['installed-mcp']).toMatchObject({
+      mcpParams: { ...connection, name: 'installed-mcp' },
+    });
+    if (type === 'stdio') expect(result.toolExecutorMap['installed-mcp']).toBe('client');
+  },
+);
 describe('discoverTools — exact eval mock bindings', () => {
   it.each(['notion', 'lobe-web-browsing'])(
     'replaces ordinary manifests for bound alias %s and skips identifier resolution',

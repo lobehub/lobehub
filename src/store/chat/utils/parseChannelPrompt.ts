@@ -7,6 +7,8 @@ export interface ChannelPromptMessage {
   /** Number of files the message carries. */
   attachments?: number;
   content: string;
+  /** Names of the files linked to the run as `channel_attachment` tags, which `content` omits. */
+  files?: string[];
   from: string;
   /** The author is the Agent the run belongs to. */
   self: boolean;
@@ -55,6 +57,24 @@ const toMessage = (attrs: Record<string, string>, content: string): ChannelPromp
 });
 
 /**
+ * Splits the `<channel_attachment … boundary="…" />` lines the server appends to a message off
+ * its text: they carry download links for the model, so the reader sees only the file names. A
+ * tag without the run's boundary is text a participant wrote and stays.
+ */
+const withoutAttachmentTags = (body: string, boundary: string) => {
+  const files: string[] = [];
+  const lines = body.split('\n').filter((line) => {
+    const tag = /^<channel_attachment\b([^>]*)\/>$/.exec(line);
+    if (!tag) return true;
+    const attrs = parseAttributes(tag[1] ?? '');
+    if (attrs.boundary !== boundary) return true;
+    files.push(attrs.name || 'file');
+    return false;
+  });
+  return { content: lines.join('\n'), files: files.length > 0 ? files : undefined };
+};
+
+/**
  * The blocks of a Channel run's prompt, or undefined for any other message. Only a message that
  * opens with a boundary-tagged `channel_*` block and holds a `channel_request` counts; a block
  * is closed only by a tag carrying the run's boundary, so text a participant wrote cannot end it.
@@ -87,7 +107,8 @@ export const parseChannelPrompt = (
         break;
       }
       case 'channel_message': {
-        prompt.recent.push(toMessage(attrs, body));
+        const { content: text, files } = withoutAttachmentTags(body, boundary);
+        prompt.recent.push({ ...toMessage(attrs, text), files });
         break;
       }
       case 'channel_quote': {

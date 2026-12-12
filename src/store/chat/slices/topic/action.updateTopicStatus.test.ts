@@ -60,4 +60,24 @@ describe('updateTopicStatus', () => {
 
     expect(updateSpy).toHaveBeenCalledWith('status-force-topic', { status: 'active' });
   });
+
+  it('sends the run id with a run-status write so the server can drop a late one', async () => {
+    seedActiveTopic('status-run-topic');
+    const updateSpy = vi.spyOn(topicService, 'updateTopic').mockResolvedValue(undefined as any);
+
+    await act(() =>
+      useChatStore.getState().updateTopicStatus({
+        agentId: 'agent-1',
+        runOperationId: 'server-op-1',
+        status: 'running',
+        topicId: 'status-run-topic',
+      }),
+    );
+
+    expect(updateSpy).toHaveBeenCalledWith(
+      'status-run-topic',
+      { status: 'running' },
+      { runOperationId: 'server-op-1' },
+    );
+  });
 });

@@ -15,6 +15,8 @@ import {
 } from '@/features/CanvasStorage/useCanvasStorage';
 import NavHeader from '@/features/NavHeader';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 import { isMobileSurface } from '@/utils/mobileSurface';
 import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
@@ -47,7 +49,7 @@ const styles = createStaticStyles(({ css }) => ({
   cardList: css`
     display: grid;
     grid-template-columns: repeat(3, minmax(280px, 1fr));
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
     width: 100%;
 
     @media (width >= 1600px) {
@@ -75,8 +77,8 @@ const styles = createStaticStyles(({ css }) => ({
     overflow: auto hidden;
     flex: none;
 
-    padding-block: 12px 10px;
-    padding-inline: 24px;
+    padding-block: ${densityVars.contentGap} 10px;
+    padding-inline: ${densityVars.pagePaddingInline};
 
     &::-webkit-scrollbar {
       display: none;
@@ -91,10 +93,10 @@ const styles = createStaticStyles(({ css }) => ({
     display: flex;
     gap: 10px;
     align-items: baseline;
-    margin-block-end: 12px;
+    margin-block-end: ${densityVars.spaceBase};
   `,
   groupTitle: css`
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 600;
     color: ${cssVar.colorText};
   `,
@@ -105,7 +107,7 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: center;
     justify-content: center;
 
-    padding-block: 16px;
+    padding-block: ${densityVars.cardPadding};
 
     font-size: 13px;
     color: ${cssVar.colorTextTertiary};
@@ -114,7 +116,7 @@ const styles = createStaticStyles(({ css }) => ({
     cursor: pointer;
 
     padding-block: 4px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorder};
     border-radius: 6px;
 
@@ -130,16 +132,16 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   typeBar: css`
     flex: none;
-    padding-block: 12px 0;
-    padding-inline: 24px;
+    padding-block: ${densityVars.contentGap} 0;
+    padding-inline: ${densityVars.pagePaddingInline};
   `,
   scroll: css`
     overflow: hidden auto;
     flex: 1;
 
     min-height: 0;
-    padding-block: 8px 24px;
-    padding-inline: 24px;
+    padding-block: 8px ${densityVars.pagePaddingBlockEnd};
+    padding-inline: ${densityVars.pagePaddingInline};
   `,
 }));
 
@@ -156,7 +158,7 @@ const AgentFilter = memo<AgentFilterProps>(({ active, agentId, onSelect }) => {
   return (
     <Button
       size={'small'}
-      type={'text'}
+      variant={'ghost'}
       className={cx(
         styles.agentFilter,
         styles.agentFilterWithAvatar,
@@ -187,6 +189,7 @@ interface WorkGalleryProps {
 const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
   const { t, i18n } = useTranslation('file');
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null);
+  const { tokens } = useDensity();
   useFetchAgentList();
 
   const { items, error, hasMore, isLoadingInitial, isLoadingMore, loadMore, reload } =
@@ -294,7 +297,7 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
 
     return (
       <>
-        <Flexbox gap={32}>
+        <Flexbox gap={tokens.space4xl}>
           {groups.map((group) => (
             <section key={group.key}>
               <div className={styles.groupHeader}>
@@ -370,7 +373,7 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
             <Button
               className={cx(styles.agentFilter, !activeAgentId && styles.agentFilterActive)}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setActiveAgentId(null)}
             >
               {t('work.agentFilter.all')}

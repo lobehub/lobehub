@@ -19,6 +19,7 @@ import {
   GenerationPromptBlockedNotice,
   GenerationPromptInput,
   GenerationVisibilitySelector,
+  useGenerationModelAction,
   useMusicGenerationModelNotice,
 } from '@/routes/(main)/(create)/features/GenerationInput';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -31,6 +32,8 @@ import {
 import { useMusicGenerationConfigParam } from '@/store/music/slices/generationConfig/hooks';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/slices/auth/selectors';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import MusicModelItem from '../ModelSelect/MusicModelItem';
 import AudioSettings, { useHasAudioSettings } from './AudioSettings';
@@ -41,7 +44,7 @@ const styles = stylex.create({
   // Same inset as the blocked-prompt notice so the hint does not touch the input border
   promptHint: {
     paddingBlockStart: '8px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
 });
 
@@ -81,6 +84,8 @@ const PromptInput = memo<PromptInputProps>(({ showTitle = false }) => {
   const { notice: modelNotice, isModelUnavailable } = useMusicGenerationModelNotice();
   const isLogin = useUserStore(authSelectors.isLogin);
   const hasAudioSettings = useHasAudioSettings();
+  const { modelAction, modelIconSize } = useGenerationModelAction();
+  const { space4xl } = useDensityTokens();
   useFetchAiMusicConfig();
 
   const isPromptBlocked = !!blockedPrompt && blockedPrompt === value;
@@ -121,7 +126,7 @@ const PromptInput = memo<PromptInputProps>(({ showTitle = false }) => {
     : newGenerationTopicVisibility;
 
   return (
-    <Flexbox gap={32} width={'100%'}>
+    <Flexbox gap={space4xl} width={'100%'}>
       {showTitle && <PromptTitle />}
       <GenerationModelNotice notice={modelNotice} ns={'music'} />
       <GenerationPromptInput
@@ -170,12 +175,9 @@ const PromptInput = memo<PromptInputProps>(({ showTitle = false }) => {
               }}
             >
               <ActionIcon
-                icon={<ModelIcon model={currentModel ?? ''} size={22} />}
+                icon={<ModelIcon model={currentModel ?? ''} size={modelIconSize} />}
+                size={modelAction}
                 title={t('config.model.label')}
-                size={{
-                  blockSize: 36,
-                  size: 20,
-                }}
               />
             </ModelSwitchPanel>
             {hasAudioSettings && (

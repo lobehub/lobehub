@@ -8,6 +8,8 @@ import { mergeQueuedMessages, type QueuedMessage } from '@/store/chat/slices/ope
 import { type ChatStore, useChatStore } from '@/store/chat/store';
 
 import { getFollowUpMode } from '../../lifecycle/followUpMode';
+import { leadingSteerCount } from '../../lifecycle/queuedFollowUpMode';
+import { watchSteerRestart } from '../../lifecycle/steerRestart';
 import { canSteerClientRun } from '../client/clientSteer';
 
 const log = debug('lobe-store:local-steer');
@@ -25,6 +27,7 @@ export const supportsLocalSteer = (
   agentType: HeterogeneousAgentType | string,
   options: { codexAppServer?: boolean },
 ): boolean =>
+  agentType === 'antigravity' ||
   agentType === 'claude-code' ||
   agentType === 'pi' ||
   (agentType === 'codex' && !!options.codexAppServer);
@@ -108,16 +111,17 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
   const markUnsupported = () => {
     stopped = true;
     get().updateOperationMetadata(operationId, { liveSteer: false, steerUnsupported: true });
+    void watchSteerRestart({ context, contextKey, get, operationId });
   };
 
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
 
   const pump = async () => {
     if (stopped || pending || pumping || options.isWaitingForUser()) return;
-    // Queue chosen meanwhile: what waits now goes once the run ends.
-    if (getFollowUpMode() !== 'steer') return;
+    // A head sent (or, unmarked, now set) to Queue: it and what follows go once the run ends.
+    if (!hasJoinable()) return;
     if (!options.isReady()) {
-      if (hasJoinable()) startupTimer ??= setTimeout(retryAfterStartup, STARTUP_RETRY_MS);
+      startupTimer ??= setTimeout(retryAfterStartup, STARTUP_RETRY_MS);
       return;
     }
     // Taking from the queue notifies its subscribers, this pump among them.
@@ -135,10 +139,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
   /** How many queued messages, from the head, can join a running turn. */
   const joinableCount = () => {
     const queue = get().queuedMessages[contextKey] ?? [];
-    const firstHeld = queue.findIndex(
-      (message) => !canSteerClientRun(message) || !!message.localSteer,
-    );
-    return firstHeld === -1 ? queue.length : firstHeld;
+    return leadingSteerCount(queue, (message) => canSteerClientRun(message) && !message.localSteer);
   };
   const hasJoinable = () => joinableCount() > 0;
 
@@ -171,6 +172,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
         editorData: merged.editorData,
         id: steer.messageId,
         interruptMode: 'soft',
+        followUpMode: 'steer',
         localSteer: 'delivering',
       },
     ]);
@@ -300,7 +302,8 @@ export type LocalSteer = ReturnType<typeof createLocalSteer>;
 /**
  * Set up steering for a local heterogeneous run when the Follow-up behavior is
  * Steer. A runtime with no native steer is marked instead, so the tray says
- * its queue waits for the run end.
+ * its queue waits for the run end, or — with "restart agents that can't steer"
+ * on — the run is stopped and restarted with what waits (`watchSteerRestart`).
  */
 export const startLocalSteer = (
   options: Omit<LocalSteerOptions, 'subscribe'> & {
@@ -309,19 +312,25 @@ export const startLocalSteer = (
   },
 ): LocalSteer | undefined => {
   const mode = getFollowUpMode();
-  if (mode === 'legacy') return;
 
-  const { contextKey, get, operationId } = options;
+  const { context, contextKey, get, operationId } = options;
   if (!supportsLocalSteer(options.agentType, { codexAppServer: options.codexAppServer })) {
     get().updateOperationMetadata(operationId, { steerUnsupported: true });
+    void watchSteerRestart({ context, contextKey, get, operationId });
     return;
   }
   // Claude Code keeps its input open in every mode, but a run takes messages
   // mid-run only when started in Steer (the SDK session replays what it reads
   // only then, which is how a steer is confirmed), so a run started in Queue
-  // mode stays queued. Codex app-server and Pi can take one at any point: their
-  // pump checks the mode before each delivery, so switching to Steer applies.
-  if (options.agentType === 'claude-code' && mode !== 'steer') return;
+  // mode cannot steer: a follow-up sent to steer anyway (Cmd/Ctrl+Enter) waits
+  // for the run end, or restarts it, as behind any agent that can't steer.
+  // Codex app-server and Pi can take one at any point: their pump checks each
+  // message's behavior before each delivery, so a switch to Steer applies.
+  if (options.agentType === 'claude-code' && mode !== 'steer') {
+    get().updateOperationMetadata(operationId, { steerUnsupported: true });
+    void watchSteerRestart({ context, contextKey, get, operationId });
+    return;
+  }
 
   get().updateOperationMetadata(operationId, { liveSteer: true });
   return createLocalSteer({

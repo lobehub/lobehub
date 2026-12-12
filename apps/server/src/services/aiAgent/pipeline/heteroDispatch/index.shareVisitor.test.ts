@@ -1,4 +1,11 @@
-import { ChatErrorType } from '@lobechat/types';
+import {
+  computerUsePrompt,
+  lobeHubIdentityPrompt,
+  persistentTerminalPrompt,
+  remoteViewerFilePrompt,
+  shareVisitorContextPrompt,
+} from '@lobechat/heterogeneous-agents';
+import { ChatErrorType, DENY_TOOL_PERMISSIONS_RUNTIME } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExecRunContext } from '../../types';
@@ -10,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   dispatchAgentRun: vi.fn(),
   finalizeHeteroDispatchError: vi.fn(),
   publishAgentRuntimeInit: vi.fn(),
+  readDeviceSystemInfo: vi.fn(),
   recordStart: vi.fn(),
   resolveDeviceDispatchAuthorizationFailure: vi.fn(),
   resolveSandboxSessionConfig: vi.fn(),
@@ -60,7 +68,7 @@ vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: {
     dispatchAgentRun: mocks.dispatchAgentRun,
     executeToolCall: vi.fn().mockResolvedValue({ success: true }),
-    readDeviceSystemInfo: vi.fn(),
+    readDeviceSystemInfo: mocks.readDeviceSystemInfo,
   },
 }));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
@@ -84,14 +92,15 @@ vi.mock('../finalizeHeteroDispatchError', () => ({
   finalizeHeteroDispatchError: mocks.finalizeHeteroDispatchError,
 }));
 vi.mock('./timeoutConfirmation', () => ({ scheduleTimedOutDispatchConfirmation: vi.fn() }));
-vi.mock('../codexDeviceRuntime', () => ({
+vi.mock('../codexDeviceRuntime', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   selectCodexDeviceDispatch: vi.fn().mockResolvedValue({ kind: 'exec' }),
 }));
 
 const shareGate = {
   agentId: 'agent-1',
   canUseDevice: true,
-  shareConfig: { showErrorDetails: false, showModelInfo: true },
+  shareConfig: {},
   shareId: 'share-1',
   visitorUserId: 'visitor-1',
 } as any;
@@ -155,6 +164,10 @@ beforeEach(() => {
   mocks.resolveDeviceDispatchAuthorizationFailure.mockResolvedValue(undefined);
   mocks.resolveSandboxSessionConfig.mockResolvedValue(undefined);
   mocks.dispatchAgentRun.mockResolvedValue({ success: true });
+  mocks.readDeviceSystemInfo.mockResolvedValue({
+    ok: true,
+    systemInfo: { supportedAgentRuntimes: [DENY_TOOL_PERMISSIONS_RUNTIME] },
+  });
   mocks.publishAgentRuntimeInit.mockResolvedValue('init');
   mocks.createOperationMetadata.mockResolvedValue(undefined);
 });
@@ -167,18 +180,13 @@ describe('dispatchHeteroAgent — share visitor run', () => {
     expect(mocks.signUserJWT).toHaveBeenCalledWith('visitor-1');
     expect(mocks.signUserJWT).not.toHaveBeenCalledWith('creator-1');
 
-    const redaction = { showErrorDetails: false, showModelInfo: true };
     expect(mocks.createOperationMetadata).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({
-        streamOwnerUserId: 'visitor-1',
-        userId: 'creator-1',
-        visitorRedaction: redaction,
-      }),
+      expect.objectContaining({ streamOwnerUserId: 'visitor-1', userId: 'creator-1' }),
     );
     expect(mocks.publishAgentRuntimeInit).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ streamOwnerUserId: 'visitor-1', visitorRedaction: redaction }),
+      expect.objectContaining({ streamOwnerUserId: 'visitor-1' }),
     );
   });
 
@@ -192,6 +200,75 @@ describe('dispatchHeteroAgent — share visitor run', () => {
         }),
       }),
     );
+  });
+
+  // The visitor runs the creator's agent on the creator's machine, whose own
+  // instructions describe the creator. Every visitor turn says who is writing
+  // and that deliverables reach them only as Works; nobody else gets it, and it
+  // rides the turn rather than the system prompt so every `lh` version carries it.
+  it('opens every share visitor turn with the visitor context and denies its permission requests', async () => {
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
+    const [visitorRun] = mocks.dispatchAgentRun.mock.calls.at(-1)!;
+    expect(visitorRun.systemContext.startsWith(shareVisitorContextPrompt)).toBe(true);
+    expect(visitorRun.systemPrompt).toBe(
+      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}`,
+    );
+    // Nobody may approve actions on the owner's machine for the visitor.
+    expect(visitorRun.denyToolPermissions).toBe(true);
+    // ...on the connection that said it honors that.
+    expect(visitorRun.clientKinds).toEqual(['cli']);
+
+    mocks.dispatchAgentRun.mockClear();
+    await dispatchHeteroAgent(
+      createDeps(),
+      { ...createCtx(deviceConfig), shareGate: undefined },
+      input,
+    );
+    const [ownerRun] = mocks.dispatchAgentRun.mock.calls.at(-1)!;
+    expect(ownerRun.systemContext ?? '').not.toContain(shareVisitorContextPrompt);
+    expect(ownerRun.denyToolPermissions).toBeUndefined();
+  });
+
+  // An older `lh` ignores the flag and raises cards the visitor could approve.
+  it('refuses a device whose app or CLI cannot deny permission requests', async () => {
+    mocks.readDeviceSystemInfo.mockResolvedValue({
+      ok: true,
+      systemInfo: { supportedAgentRuntimes: ['codex-account-routing-v1'] },
+    });
+
+    const result = await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
+
+    expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ detail: expect.stringContaining('too old') }),
+    );
+    expect(result).toMatchObject({ success: false });
+  });
+
+  it('reads an unanswered capability check as an unavailable device', async () => {
+    mocks.readDeviceSystemInfo.mockResolvedValue({ ok: false, reason: 'DEVICE_OFFLINE' });
+
+    const result = await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
+
+    expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ errorType: ChatErrorType.ShareHeteroDeviceUnavailable }),
+    );
+    expect(result).toMatchObject({ success: false });
+  });
+
+  it('pins the run to the desktop app when it is the client that can deny', async () => {
+    mocks.readDeviceSystemInfo.mockImplementation(async (_u, _d, _w, { clientKinds }) =>
+      clientKinds[0] === 'cli'
+        ? { ok: false, reason: 'NO_CAPABLE_CONNECTION' }
+        : { ok: true, systemInfo: { supportedAgentRuntimes: [DENY_TOOL_PERMISSIONS_RUNTIME] } },
+    );
+
+    await dispatchHeteroAgent(createDeps(), createCtx(deviceConfig), input);
+
+    expect(mocks.dispatchAgentRun.mock.calls.at(-1)![0].clientKinds).toEqual(['desktop']);
   });
 
   it('refuses to fall back to the cloud sandbox and never spawns one', async () => {

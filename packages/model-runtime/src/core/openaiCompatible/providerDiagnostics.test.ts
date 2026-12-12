@@ -4,6 +4,7 @@ import {
   initializeOpenAIDiagnostics,
   recordOpenAIChatCompletionChunk,
   recordOpenAIChatCompletionResponse,
+  recordOpenAIResponseMetadata,
 } from './providerDiagnostics';
 
 const createDiagnostics = () =>
@@ -52,5 +53,20 @@ describe('providerDiagnostics choices guard', () => {
 
     expect(diagnostics.textChars).toBe(5);
     expect(diagnostics.hasNonWhitespaceText).toBe(true);
+  });
+});
+
+describe('providerDiagnostics response ids', () => {
+  it('keeps the request id a lobebase gateway answers with', () => {
+    const diagnostics = createDiagnostics();
+
+    recordOpenAIResponseMetadata(diagnostics, {
+      response: new Response(null, { headers: { 'x-lobebase-request-id': 'req_lb_1' } }),
+    } as any);
+
+    expect(diagnostics.requestId).toBe('req_lb_1');
+    expect(diagnostics.headers).toEqual(
+      expect.objectContaining({ 'x-lobebase-request-id': 'req_lb_1' }),
+    );
   });
 });

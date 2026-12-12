@@ -13,7 +13,7 @@ vi.mock('@/libs/trpc/client', () => ({
 describe('Antigravity quota transport', () => {
   beforeEach(() => vi.clearAllMocks());
   it('queries the local Desktop with the configured command, environment and refresh flag', async () => {
-    const snapshot = { status: 'ok', groups: [] };
+    const snapshot = { groups: [], status: 'ok' };
     mocks.local.mockResolvedValue(snapshot);
     const params = { command: '/custom/agy', env: { HTTP_PROXY: 'proxy' }, force: true };
     expect(await antigravityQuotaService.getQuota(params)).toBe(snapshot);
@@ -21,8 +21,8 @@ describe('Antigravity quota transport', () => {
     expect(mocks.remote).not.toHaveBeenCalled();
   });
   it('queries the bound device and treats an offline or outdated device as an error', async () => {
-    const params = { deviceId: 'device-1', command: 'agy', force: true };
-    mocks.remote.mockResolvedValue({ status: 'ok', groups: [] });
+    const params = { command: 'agy', deviceId: 'device-1', force: true };
+    mocks.remote.mockResolvedValue({ groups: [], status: 'ok' });
     await antigravityQuotaService.getQuota(params);
     expect(mocks.remote).toHaveBeenCalledWith(params);
     expect(mocks.local).not.toHaveBeenCalled();

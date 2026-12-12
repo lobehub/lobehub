@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./errors": "./src/errors/index.ts",
     "./errors/specs": "./src/errors/specs.ts",
+    "./estimateChatCost": "./src/core/usageConverters/utils/estimateChatCost.ts",
     "./getModelPropertyWithFallback": "./src/utils/getFallbackModelProperty.ts",
     "./helpers/parseToolCalls": "./src/helpers/parseToolCalls.ts",
     "./providers/anthropic/modelId": "./src/providers/anthropic/modelId.ts",
@@ -41,6 +42,7 @@
     "@lobechat/business-model-runtime": "workspace:*",
     "@lobechat/const": "workspace:*",
     "@lobechat/ssrf-safe-fetch": "workspace:*",
+    "@lobechat/token-estimator": "workspace:*",
     "@lobechat/types": "workspace:*",
     "async-retry": "^1.3.3",
     "buffer.js": "npm:buffer@^6.0.3",
@@ -56,7 +58,6 @@
     "ollama": "^0.6.3",
     "openai": "^6.45.0",
     "replicate": "^1.4.0",
-    "tokenx": "^1.3.0",
     "type-fest": "^5.7.0",
     "url-join": "^5.0.0"
   },

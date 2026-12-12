@@ -13,6 +13,7 @@ export enum PortalViewType {
   Acceptance = 'acceptance',
   AcceptanceCheck = 'acceptanceCheck',
   AgentDetail = 'agentDetail',
+  Artboard = 'artboard',
   Artifact = 'artifact',
   Browser = 'browser',
   DashboardWidget = 'dashboardWidget',
@@ -109,6 +110,7 @@ export type PortalViewData =
   | { acceptanceId: string; type: PortalViewType.Acceptance }
   | { acceptanceId: string; checkId: string; type: PortalViewType.AcceptanceCheck }
   | { agentId: string; type: PortalViewType.AgentDetail }
+  | { artboardId: string; type: PortalViewType.Artboard }
   | { artifact: PortalArtifact; type: PortalViewType.Artifact }
   /**
    * The desktop side browser, for hosts without the working sidebar. `sessionId`
@@ -123,7 +125,16 @@ export type PortalViewData =
   | { runId?: string; type: PortalViewType.DashboardWidget; widgetId: string }
   | { agentDocumentId?: string; documentId: string; type: PortalViewType.Document }
   | { type: PortalViewType.Notebook }
-  | { file: PortalFile; type: PortalViewType.FilePreview }
+  | {
+      file: PortalFile;
+      /**
+       * The isolated conversation Topic whose message opened this preview. A
+       * floating host (the Task run drawer) shows its own previews in place
+       * instead of in a page portal it would cover.
+       */
+      sourceTopicId?: string;
+      type: PortalViewType.FilePreview;
+    }
   | { type: PortalViewType.LocalFile }
   /** `id` is the layer-specific row id (e.g. a preference id), not the base memory id. */
   | { id: string; layer: LayersEnum; type: PortalViewType.MemoryDetail }

@@ -1,5 +1,5 @@
 // Main parse function
-export { parse } from './parse';
+export { getActiveUserMessageIds, parse } from './parse';
 
 // Assistant group authored-content semantics
 export type {

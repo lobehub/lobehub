@@ -6,6 +6,7 @@ import type { DeviceUnavailableErrorData } from '../device';
 import { workingDirConfigSchema } from '../device';
 import type { EvalToolForwardingConfig } from '../eval/agentEval';
 import type { EvalMemoryReference } from '../eval/evalMemory';
+import { HETERO_PERMISSION_MODES } from '../heteroPermissionMode';
 import type { ComposerUserMessage, TaskDetail, UIChatMessage } from '../message';
 import type { ChatTopic } from '../topic';
 
@@ -24,6 +25,15 @@ export * from './modelFacts';
  * and the call still answers 200.
  */
 export const initialTopicMetadataSchema = z.object({
+  /**
+   * Claude Code permission mode the composer chip showed; the topic's first dispatched run starts in it.
+   */
+  heteroPermissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
+  /**
+   * Codex Plan switch the composer showed; the
+   * topic's first native turn sends `plan` / `default` from it.
+   */
+  heteroPlanMode: z.boolean().optional(),
   repos: z.array(z.string()).optional(),
   /**
    * Cloud-sandbox placement the composer chose before any topic existed — an
@@ -372,6 +382,13 @@ export interface ExecAgentParams {
   /** Override the agent's default model */
   model?: string;
   /**
+   * The conversation this NEW topic is opened from — its parent topic
+   * (`metadata.openedBy`). Resolved through the caller's own topic scope: an
+   * unknown or foreign topic records no link. Ignored when the run continues
+   * an existing topic.
+   */
+  openedByTopicId?: string;
+  /**
    * Parent operation ID when this run is a sub-agent invocation. Forwarded
    * to `agent_operations.parent_operation_id` so analytics can join the
    * sub-tree back to its root.
@@ -388,6 +405,14 @@ export interface ExecAgentParams {
   replacesOperationId?: string;
   /** The agent slug to run (either agentId or slug is required) */
   slug?: string;
+  /**
+   * The device the user sent this message from: the desktop app's own gateway
+   * device id, sent with every target. Kept only when the sender owns the
+   * device, then stamped on the user message (`metadata.sourceDevice`); the
+   * `auto` target routes to it while it is online. Unlike `localDeviceId` it
+   * never changes the target or pins the run.
+   */
+  sourceDeviceId?: string;
   /**
    * The operation the launcher's run belongs to, when another agent started this
    * run. Every runtime hands its process its own `LOBEHUB_OPERATION_ID` but
