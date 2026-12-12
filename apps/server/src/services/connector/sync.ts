@@ -11,7 +11,7 @@ import {
   resolveMcpUiToolMeta,
 } from '@lobechat/const/mcpApp';
 import { type LobeChatDatabase } from '@lobechat/database';
-import { needsConnectorReauthorization } from '@lobechat/types';
+import { ConnectorErrorCode, needsConnectorReauthorization } from '@lobechat/types';
 import {
   connectorConnectVia,
   connectorDeviceBinding,
@@ -35,6 +35,37 @@ import { listMcpToolsOnDevice } from '@/server/services/mcp/deviceTunnel';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
 import { getConnectorLinkModel, resolveConnectorAccount } from './links';
+
+/**
+ * The connector has no MCP server to list tools from: neither a URL nor stdio
+ * config (a marketplace-hosted or client-synced projection). A request the
+ * caller should not make, not a server fault. `data` reaches the client as
+ * `errorData`.
+ */
+export class ConnectorNoMcpEndpointError extends Error {
+  readonly data = { code: ConnectorErrorCode.NoMcpEndpoint };
+
+  constructor() {
+    super('Connector has no MCP server URL configured');
+    this.name = 'ConnectorNoMcpEndpointError';
+  }
+}
+
+/**
+ * A device-routed connector with no bound device can only be listed from the
+ * desktop app of the member who set it up. `data` reaches the client as
+ * `errorData`.
+ */
+export class ConnectorDeviceOwnerOnlyError extends Error {
+  readonly data = { code: ConnectorErrorCode.DeviceOwnerOnly };
+
+  constructor(connectorName: string) {
+    super(
+      `Connector '${connectorName}' connects through a device, and only the member who set it up can refresh its tools from their desktop app.`,
+    );
+    this.name = 'ConnectorDeviceOwnerOnlyError';
+  }
+}
 
 export interface ConnectorToolSyncContext {
   connectorLinkModel?: ConnectorLinkModel;
@@ -196,9 +227,7 @@ const listOnDevice = async (
     return undefined;
 
   if (!mcpParams.boundDevice && connector.userId !== ctx.userId) {
-    throw new Error(
-      `Connector '${connector.name}' connects through a device, and only the member who set it up can refresh its tools from their desktop app.`,
-    );
+    throw new ConnectorDeviceOwnerOnlyError(connector.name);
   }
 
   return listMcpToolsOnDevice({
@@ -281,7 +310,7 @@ export const listConnectorToolSyncInputs = async (
   if (!connector) throw new Error('Connector not found');
 
   if (!connector.mcpServerUrl && connector.mcpConnectionType !== ConnectorMcpConnectionType.stdio) {
-    throw new Error('Connector has no MCP server URL configured');
+    throw new ConnectorNoMcpEndpointError();
   }
 
   // Refresh the OAuth access token if it has expired before connecting.
