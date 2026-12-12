@@ -26,6 +26,12 @@ import type {
 import { GENERATION_KINDS, TERMINAL_GENERATION_STATUSES } from '../types/generation.type';
 
 const WAIT_POLL_INTERVAL_MS = 2000;
+/**
+ * The longest `wait` holds the request, whatever `waitTimeoutSeconds` asks: the
+ * CDN in front of the API drops a response that has sent nothing after 120
+ * seconds. Generations still running come back `pending` for the caller to poll.
+ */
+const MAX_WAIT_SECONDS = 100;
 
 const isTerminal = (status: string) =>
   (TERMINAL_GENERATION_STATUSES as readonly string[]).includes(status);
@@ -274,7 +280,7 @@ export class GenerationRestService extends BaseService {
     const rows = body.wait
       ? await this.waitForGenerations(
           generations.map((generation) => generation.id).filter((id): id is string => !!id),
-          body.waitTimeoutSeconds,
+          Math.min(body.waitTimeoutSeconds, MAX_WAIT_SECONDS),
         )
       : undefined;
     return this.batchPayload(batch.id as string, topic.id, generations, rows);

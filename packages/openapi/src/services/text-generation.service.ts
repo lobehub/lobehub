@@ -7,6 +7,7 @@ import {
 } from '@lobechat/model-runtime';
 import type { ModelUsage, OpenAIChatMessage } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { ReasoningEffortLevel } from 'model-bank/aiModel';
 
 import type { LobeChatDatabase } from '@/database/type';
@@ -87,6 +88,24 @@ const toApiError = (error: unknown): unknown => {
 };
 
 /**
+ * The answer for a generation its `signal` stopped. The controller's deadline
+ * (`TimeoutError`) is a 504 that points at `stream: true`; any other abort means
+ * the caller went away, and its 499 only labels the access log.
+ */
+const toAbortError = (signal: AbortSignal): ApiException =>
+  (signal.reason as { name?: unknown } | undefined)?.name === 'TimeoutError'
+    ? new ApiException(
+        504,
+        'upstream_timeout',
+        'The model did not finish within the time limit of a non-streaming request. Send `stream: true` for long generations.',
+      )
+    : new ApiException(
+        499 as ContentfulStatusCode,
+        'bad_request',
+        'The client closed the request before the model answered',
+      );
+
+/**
  * One-shot text and JSON generation over the same model runtime as the app's
  * `aiChat.outputJSON` (structured output) and server-side completions. Spend is
  * attributed to the public API; nothing is stored as a conversation.
@@ -160,7 +179,15 @@ export class TextGenerationRestService extends BaseService {
     ];
   }
 
-  async generateText(input: TextGenerationRequest, target?: ModelTarget): Promise<TextGeneration> {
+  /**
+   * `signal` stops the model call (and its fallbacks) when the caller goes away
+   * or the controller's deadline passes, so nothing keeps running for no one.
+   */
+  async generateText(
+    input: TextGenerationRequest,
+    target?: ModelTarget,
+    signal?: AbortSignal,
+  ): Promise<TextGeneration> {
     const { model, provider } = target ?? (await this.resolveModel(input));
     try {
       const result = await this.ai.generateText(
@@ -171,8 +198,10 @@ export class TextGenerationRestService extends BaseService {
           provider,
           temperature: input.temperature,
         },
-        { metadata: { trigger: RequestTrigger.Api } },
+        { metadata: { trigger: RequestTrigger.Api }, signal },
       );
+      // A stream the abort cut short can still end without an error: its text is partial.
+      signal?.throwIfAborted();
       return {
         finishReason: result.finishReason ?? null,
         model,
@@ -182,13 +211,14 @@ export class TextGenerationRestService extends BaseService {
         usage: toUsage(result.usage),
       };
     } catch (error) {
-      throw toApiError(error);
+      throw signal?.aborted ? toAbortError(signal) : toApiError(error);
     }
   }
 
   async generateObject(
     input: ObjectGenerationRequest,
     target?: ObjectTarget,
+    signal?: AbortSignal,
   ): Promise<ObjectGeneration> {
     const { model, provider, reasoning } = target ?? (await this.resolveObjectTarget(input));
     let object: unknown;
@@ -212,9 +242,11 @@ export class TextGenerationRestService extends BaseService {
           onUsage: (reported) => {
             usage = reported;
           },
+          signal,
         },
       );
     } catch (error) {
+      if (signal?.aborted) throw toAbortError(signal);
       if (error instanceof StructuredOutputError) object = undefined;
       else throw toApiError(error);
     }

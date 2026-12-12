@@ -30,8 +30,8 @@ TextRoutes.post(
   routeDoc({
     data: TextGenerationSchema,
     description:
-      "Generates text with an LLM in a single completion — no tools, nothing stored as a conversation. Pass `prompt` (and optionally `system`), or a `messages` list. `model` + `provider` pick the model; omit both for the platform's default chat model. The answer is in `text`; a reasoning model's reasoning comes back separately in `reasoning`, never spliced into `text`. Provider failures answer 502 `upstream_error` with the provider's reason; budget and quota refusals keep their own status (402 / 429).",
-    errors: [400, 402, 422, 429, 502],
+      "Generates text with an LLM in a single completion — no tools, nothing stored as a conversation. Pass `prompt` (and optionally `system`), or a `messages` list. `model` + `provider` pick the model; omit both for the platform's default chat model. The answer is in `text`; a reasoning model's reasoning comes back separately in `reasoning`, never spliced into `text`. Provider failures answer 502 `upstream_error` with the provider's reason; without `stream`, a generation still running after 110 seconds stops and answers 504 `upstream_timeout`; budget and quota refusals keep their own status (402 / 429).",
+    errors: [400, 402, 422, 429, 502, 504],
     operationId: 'text.generate',
     requestExample: example(TextGenerationRequestSchema, {
       model: 'deepseek-flash',

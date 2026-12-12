@@ -71,6 +71,7 @@ tags:
 | `internal_error`       | 500       | 意外错误                                                     | 是，配合退避                 |
 | `upstream_error`       | 502       | 模型服务商或其他上游失败                                             | 是，配合退避                 |
 | `service_unavailable`  | 503       | 某个依赖暂时不可用                                                | 是，配合退避                 |
+| `upstream_timeout`     | 504       | 非流式生成超过时限（110 秒）                                         | 是，改用 `"stream": true`  |
 
 `POST /responses` 保持 OpenResponses 的错误结构 `{ "error": { "type", "message", "code", "param" }, "requestId" }`，其中 `code` 取自同一目录。`POST /audio/speech` 的语音合成错误使用 OpenAI 的 `{ "error": { "message", "type", "code", "param" } }` 错误体，鉴权和权限错误仍使用上面的错误体。`/openai` 和 `/anthropic` 兼容路由保留各自厂商的错误体。
 

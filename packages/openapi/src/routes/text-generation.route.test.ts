@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * `POST /api/v1/text/generations` and `POST /api/v1/objects/generations` over
@@ -15,7 +15,7 @@ const holder = vi.hoisted(() => ({
   calls: [] as { ctor: unknown[]; input: any; kind: 'object' | 'text'; options: any }[],
   object: undefined as undefined | ((input: any, options: any) => Promise<unknown>),
   serverDB: undefined as unknown,
-  text: undefined as undefined | ((input: any) => Promise<unknown>),
+  text: undefined as undefined | ((input: any, options: any) => Promise<unknown>),
 }));
 
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -30,7 +30,7 @@ vi.mock('@/server/services/aiGeneration', () => ({
     async generateText(input: any, options: any) {
       holder.calls.push({ ctor: this.ctor, input, kind: 'text', options });
       return holder.text
-        ? holder.text(input)
+        ? holder.text(input, options)
         : { finishReason: 'stop', text: 'ok', usage: { totalTokens: 3 } };
     }
     async generateObject(input: any, options: any) {
@@ -50,6 +50,7 @@ const { userAuthMiddleware } = await import('../middleware/auth');
 const { workspaceAuthMiddleware } = await import('../middleware/workspace');
 const { ObjectGenerationSchema, TextGenerationSchema } =
   await import('../types/text-generation.type');
+const { GenerationController } = await import('../controllers/generation.controller');
 const TextRoutes = (await import('./text.route')).default;
 const ObjectRoutes = (await import('./objects.route')).default;
 
@@ -88,7 +89,7 @@ const SCHEMA = {
 const post = (
   path: 'objects' | 'text',
   body: unknown,
-  init: { key?: string; workspaceId?: string } = {},
+  init: { key?: string; signal?: AbortSignal; workspaceId?: string } = {},
 ) =>
   app.request(`/api/v1/${path}/generations`, {
     body: JSON.stringify(body),
@@ -98,6 +99,7 @@ const post = (
       ...(init.workspaceId ? { 'x-workspace-id': init.workspaceId } : {}),
     },
     method: 'POST',
+    signal: init.signal,
   });
 
 const json = async (res: Response) => (await res.json()) as any;
@@ -571,5 +573,100 @@ describe('stream: true', () => {
     expect(res.status).toBe(403);
     expect(res.headers.get('content-type')).toContain('application/json');
     expect(holder.calls).toEqual([]);
+  });
+});
+
+describe('deadline and client disconnect', () => {
+  const DEADLINE_MS = GenerationController.nonStreamingDeadlineMs;
+
+  /** A model call that runs until its signal aborts, then fails as the runtime does. */
+  const untilAborted = (_input: unknown, options: any) =>
+    new Promise<never>((_, reject) => {
+      options.signal.addEventListener('abort', () => reject(options.signal.reason), {
+        once: true,
+      });
+    });
+
+  afterEach(() => {
+    GenerationController.nonStreamingDeadlineMs = DEADLINE_MS;
+  });
+
+  it('answers 504 upstream_timeout when a plain object generation runs past the deadline', async () => {
+    GenerationController.nonStreamingDeadlineMs = 20;
+    holder.object = untilAborted;
+
+    const res = await post('objects', { prompt: 'hi', schema: SCHEMA }, { key: KEYS.write });
+
+    expect(res.status).toBe(504);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    const body = await json(res);
+    expect(body).toMatchObject({ code: 'upstream_timeout', success: false });
+    expect(body.message).toContain('stream: true');
+    expect(holder.calls[0].options.signal.aborted).toBe(true);
+  });
+
+  it('answers 504 for plain text too, even when the cut stream ends without an error', async () => {
+    GenerationController.nonStreamingDeadlineMs = 20;
+    // The aborted stream drains quietly with what it had so far.
+    holder.text = (_input, options) =>
+      new Promise((resolve) => {
+        options.signal.addEventListener(
+          'abort',
+          () => resolve({ finishReason: 'stop', text: 'partial' }),
+          { once: true },
+        );
+      });
+
+    const res = await post('text', { prompt: 'hi' }, { key: KEYS.write });
+
+    expect(res.status).toBe(504);
+    expect(await json(res)).toMatchObject({ code: 'upstream_timeout' });
+  });
+
+  it('stops the model call when the client goes away', async () => {
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => (started = resolve));
+    holder.object = (input, options) => {
+      started();
+      return untilAborted(input, options);
+    };
+
+    const client = new AbortController();
+    const pending = post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA },
+      {
+        key: KEYS.write,
+        signal: client.signal,
+      },
+    );
+    await running;
+    expect(holder.calls[0].options.signal.aborted).toBe(false);
+    client.abort();
+
+    const res = await pending;
+    expect(holder.calls[0].options.signal.aborted).toBe(true);
+    expect(res.status).toBe(499);
+  });
+
+  it('puts no deadline on a streamed generation, which only follows the client', async () => {
+    GenerationController.nonStreamingDeadlineMs = 20;
+    holder.object = async (_input, options) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(options.signal.aborted).toBe(false);
+      return { name: 'Peg hook' };
+    };
+
+    const res = await post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA, stream: true },
+      { key: KEYS.write },
+    );
+    const text = await res.text();
+
+    expect(text).toContain('event: generation.completed');
+    expect(text).not.toContain('event: error');
+    expect(holder.calls[0].options.signal).toBeInstanceOf(AbortSignal);
+    expect(holder.calls[0].options.signal.aborted).toBe(false);
   });
 });

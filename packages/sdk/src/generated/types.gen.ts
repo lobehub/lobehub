@@ -42,10 +42,11 @@ export type ApiError = {
  * - `unauthorized`: Authentication is missing, invalid or expired.
  * - `unprocessable_entity`: The request is valid but cannot be applied to the resource.
  * - `upstream_error`: An upstream provider failed while serving the request.
+ * - `upstream_timeout`: The upstream model did not answer within the time limit of a non-streaming request. Retry with `stream: true`, which has no such limit.
  * - `validation_error`: The request failed schema validation; `details` lists each failing field.
  * - `workspace_mismatch`: The `X-Workspace-Id` header does not match the API key, or the caller is not a member of that workspace.
  */
-export type ApiErrorCode = 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+export type ApiErrorCode = 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'upstream_timeout' | 'validation_error' | 'workspace_mismatch';
 
 export type AgentGroup = {
     createdAt: string;
@@ -19484,7 +19485,7 @@ export type PostApiV1ResponsesErrors = {
      */
     400: {
         error: {
-            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'upstream_timeout' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -19496,7 +19497,7 @@ export type PostApiV1ResponsesErrors = {
      */
     401: {
         error: {
-            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'upstream_timeout' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -19508,7 +19509,7 @@ export type PostApiV1ResponsesErrors = {
      */
     403: {
         error: {
-            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'upstream_timeout' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -19520,7 +19521,7 @@ export type PostApiV1ResponsesErrors = {
      */
     404: {
         error: {
-            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'upstream_timeout' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -19532,7 +19533,7 @@ export type PostApiV1ResponsesErrors = {
      */
     429: {
         error: {
-            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'upstream_timeout' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -19544,7 +19545,7 @@ export type PostApiV1ResponsesErrors = {
      */
     500: {
         error: {
-            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'validation_error' | 'workspace_mismatch';
+            code: 'approval_required' | 'bad_request' | 'conflict' | 'forbidden' | 'idempotency_conflict' | 'insufficient_scope' | 'internal_error' | 'not_found' | 'payload_too_large' | 'payment_required' | 'precondition_failed' | 'rate_limited' | 'service_unavailable' | 'unauthorized' | 'unprocessable_entity' | 'upstream_error' | 'upstream_timeout' | 'validation_error' | 'workspace_mismatch';
             message: string;
             param: string | null;
             type: 'invalid_request_error' | 'not_found' | 'rate_limit_error' | 'server_error';
@@ -25543,7 +25544,7 @@ export type PostApiV1ImagesGenerationsData = {
          */
         wait?: boolean;
         /**
-         * How long `wait` may hold the request, 1–120 seconds. Defaults to 60.
+         * How long `wait` may hold the request, 1–120 seconds. Defaults to 60. The wait never runs past 100 seconds; generations still running then come back with their current status.
          */
         waitTimeoutSeconds?: number;
         /**
@@ -25840,6 +25841,10 @@ export type PostApiV1TextGenerationsErrors = {
      * Upstream error
      */
     502: ApiError;
+    /**
+     * Upstream timeout
+     */
+    504: ApiError;
 };
 
 export type PostApiV1TextGenerationsError = PostApiV1TextGenerationsErrors[keyof PostApiV1TextGenerationsErrors];
@@ -26011,6 +26016,10 @@ export type PostApiV1ObjectsGenerationsErrors = {
      * Upstream error
      */
     502: ApiError;
+    /**
+     * Upstream timeout
+     */
+    504: ApiError;
 };
 
 export type PostApiV1ObjectsGenerationsError = PostApiV1ObjectsGenerationsErrors[keyof PostApiV1ObjectsGenerationsErrors];

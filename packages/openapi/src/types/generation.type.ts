@@ -76,7 +76,9 @@ export const CreateImageGenerationRequestSchema = z
       .min(1)
       .max(120)
       .default(60)
-      .describe('How long `wait` may hold the request, 1–120 seconds. Defaults to 60.'),
+      .describe(
+        'How long `wait` may hold the request, 1–120 seconds. Defaults to 60. The wait never runs past 100 seconds; generations still running then come back with their current status.',
+      ),
     width: z.number().int().positive().optional().describe('Image width in pixels.'),
   })
   .strict();

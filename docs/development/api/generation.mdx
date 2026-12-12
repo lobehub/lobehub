@@ -99,7 +99,7 @@ A reasoning model's reasoning comes back in `reasoning`, never inside `text`. `u
 
 ## Long Generations and Proxies
 
-A slow model can take longer than a proxy waits for the first byte; Cloudflare, for example, answers `524` after about 100 seconds. Send `"stream": true` on a text or object generation to avoid it. The response is then `text/event-stream`: the headers go out at once, a `: keepalive` comment follows every 15 seconds, and the result arrives as a single event.
+A slow model can take longer than a proxy waits for the first byte; Cloudflare, for example, answers `524` after about 100 seconds. A text or object generation without `stream` therefore stops after 110 seconds and answers `504` with code `upstream_timeout`. Send `"stream": true` on a text or object generation to avoid it. The response is then `text/event-stream`: the headers go out at once, a `: keepalive` comment follows every 15 seconds, and the result arrives as a single event.
 
 ```text
 : keepalive
@@ -114,7 +114,7 @@ On failure the single event is `error`, and its data is the usual [`ApiError`](/
 
 `POST /images/generations` takes `prompt` and optionally `model` and `provider` (the account's default image model when omitted), `n` (1–8), `width`, `height`, `seed`, `steps`, `cfg`, `imageUrls` for image-to-image models, and `params` for model-specific options such as `quality`. Options the model does not declare are rejected with `400`.
 
-By default the request waits for the images, up to `waitTimeoutSeconds` (1–120, default 60), and answers with `{ batchId, topicId, generations }`. Each finished generation has `status: "success"` and `asset.url`. Any still running come back with `pending` or `processing`; poll them as described below. Send `wait: false` to answer as soon as the work is queued.
+By default the request waits for the images, up to `waitTimeoutSeconds` (1–120, default 60; the wait never runs past 100 seconds), and answers with `{ batchId, topicId, generations }`. Each finished generation has `status: "success"` and `asset.url`. Any still running come back with `pending` or `processing`; poll them as described below. Send `wait: false` to answer as soon as the work is queued.
 
 Each request is added to `topicId`, or to a new generation topic, and appears on the Image page. A request your plan or credits refuse is recorded as generations that already failed: `status: "error"` with the reason in `error`.
 

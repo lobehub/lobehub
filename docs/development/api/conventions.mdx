@@ -70,6 +70,7 @@ Codes are only ever added, never renamed or removed. Treat an unknown code by it
 | `internal_error`       | 500       | Unexpected error                                                                                                 | Yes, with backoff               |
 | `upstream_error`       | 502       | A model provider or other upstream failed                                                                        | Yes, with backoff               |
 | `service_unavailable`  | 503       | A dependency is temporarily unavailable                                                                          | Yes, with backoff               |
+| `upstream_timeout`     | 504       | A non-streaming generation ran past its time limit (110 seconds)                                                 | Yes, with `"stream": true`      |
 
 `POST /responses` keeps the OpenResponses error shape, `{ "error": { "type", "message", "code", "param" }, "requestId" }`, with `code` taken from the same catalog. `POST /audio/speech` answers synthesis errors in OpenAI's `{ "error": { "message", "type", "code", "param" } }` body; its authentication and permission errors use the body above. The `/openai` and `/anthropic` compatible routes keep their vendors' error bodies.
 
