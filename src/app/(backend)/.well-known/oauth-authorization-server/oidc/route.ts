@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server';
 
 import { GET as oidcHandler } from '@/app/(backend)/oidc/[...oidc]/route';
-import { appEnv } from '@/envs/app';
 import { oidcDiscoveryUrl } from '@/libs/oidc-provider/discovery-metadata';
+import { oidcIssuerOrigin } from '@/libs/oidc-provider/issuer';
 
 /**
  * RFC 8414 authorization server metadata of the issuer `<origin>/oidc`, at its
@@ -12,7 +12,7 @@ import { oidcDiscoveryUrl } from '@/libs/oidc-provider/discovery-metadata';
  */
 export const GET = async (req: NextRequest) => {
   const discovery = await oidcHandler(
-    new NextRequest(oidcDiscoveryUrl(appEnv.APP_URL!), { headers: req.headers, method: 'GET' }),
+    new NextRequest(oidcDiscoveryUrl(oidcIssuerOrigin()), { headers: req.headers, method: 'GET' }),
   );
   if (!discovery.ok) return discovery;
 
