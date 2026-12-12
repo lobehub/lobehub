@@ -223,25 +223,30 @@ const mockFileModelClear = vi.fn();
 const mockFileModelTransferTo = vi.fn();
 const mockFileModelCopyToWorkspace = vi.fn();
 
+const mockFileModelGetFileById = vi.hoisted(() => vi.fn());
+
 vi.mock('@/database/models/file', () => ({
-  FileModel: vi.fn(function () {
-    return {
-      checkHash: mockFileModelCheckHash,
-      create: mockFileModelCreate,
-      delete: mockFileModelDelete,
-      deleteUnreferenced: mockFileModelDeleteUnreferenced,
-      deleteMany: mockFileModelDeleteMany,
-      findById: mockFileModelFindById,
-      findByIds: mockFileModelFindByIds,
-      findKnowledgeBaseIds: mockFileModelFindKnowledgeBaseIds,
-      query: mockFileModelQuery,
-      update: mockFileModelUpdate,
-      updateGlobalFile: mockFileModelUpdateGlobalFile,
-      clear: mockFileModelClear,
-      copyToWorkspace: mockFileModelCopyToWorkspace,
-      transferTo: mockFileModelTransferTo,
-    };
-  }),
+  FileModel: Object.assign(
+    vi.fn(function () {
+      return {
+        checkHash: mockFileModelCheckHash,
+        create: mockFileModelCreate,
+        delete: mockFileModelDelete,
+        deleteUnreferenced: mockFileModelDeleteUnreferenced,
+        deleteMany: mockFileModelDeleteMany,
+        findById: mockFileModelFindById,
+        findByIds: mockFileModelFindByIds,
+        findKnowledgeBaseIds: mockFileModelFindKnowledgeBaseIds,
+        query: mockFileModelQuery,
+        update: mockFileModelUpdate,
+        updateGlobalFile: mockFileModelUpdateGlobalFile,
+        clear: mockFileModelClear,
+        copyToWorkspace: mockFileModelCopyToWorkspace,
+        transferTo: mockFileModelTransferTo,
+      };
+    }),
+    { getFileById: mockFileModelGetFileById },
+  ),
 }));
 
 const mockKnowledgeBaseFindById = vi.fn();
@@ -338,6 +343,13 @@ vi.mock('@/server/services/document', () => ({
     };
   }),
 }));
+
+const contentAccessMocks = vi.hoisted(() => ({
+  resolveEnterpriseContentScopes: vi.fn(),
+  resolveManagedContentReader: vi.fn(),
+}));
+
+vi.mock('@/server/services/enterpriseKnowledge/contentAccess', () => contentAccessMocks);
 
 const mockAssertCanPerformResourceAction = vi.hoisted(() => vi.fn());
 
@@ -1060,6 +1072,67 @@ describe('fileRouter', () => {
 
       expect(mockFileServiceGetFullFileUrl).toHaveBeenCalledWith('test-url');
       expect(result.url).toBe('https://s3.example.com/test-url?sig=1');
+    });
+  });
+
+  describe('getLinkSummary', () => {
+    beforeEach(() => {
+      contentAccessMocks.resolveEnterpriseContentScopes.mockResolvedValue(new Map());
+      contentAccessMocks.resolveManagedContentReader.mockReturnValue('test-user');
+    });
+
+    it('reads a file outside the active scope by id, as the /f/ proxy does', async () => {
+      mockFileModelGetFileById.mockResolvedValue({
+        ...mockFile,
+        fileType: 'image/png',
+        name: 'simbox.png',
+        size: 2048,
+        userId: 'another-user',
+      });
+
+      const result = await caller.getLinkSummary({ id: 'file_1' });
+
+      expect(mockFileModelGetFileById).toHaveBeenCalledWith(expect.anything(), 'file_1');
+      expect(mockFileModelFindById).not.toHaveBeenCalled();
+      expect(result).toEqual({ fileType: 'image/png', name: 'simbox.png', size: 2048 });
+    });
+
+    it('answers NOT_FOUND for a missing file', async () => {
+      mockFileModelGetFileById.mockResolvedValue(undefined);
+
+      await expect(caller.getLinkSummary({ id: 'file_x' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+    });
+
+    it('needs library access for distribution-managed enterprise content', async () => {
+      mockFileModelGetFileById.mockResolvedValue({ ...mockFile, userId: 'owner' });
+      contentAccessMocks.resolveEnterpriseContentScopes.mockResolvedValueOnce(
+        new Map([['file_1', 'kb-1']]),
+      );
+      contentAccessMocks.resolveEnterpriseContentScopes.mockRejectedValueOnce(
+        new TRPCError({ code: 'FORBIDDEN' }),
+      );
+
+      await expect(caller.getLinkSummary({ id: 'file_1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      expect(contentAccessMocks.resolveEnterpriseContentScopes).toHaveBeenLastCalledWith(
+        { serverDB: expect.anything(), userId: 'test-user' },
+        ['file_1'],
+      );
+    });
+
+    it('refuses managed content to a caller with no managed-content identity', async () => {
+      mockFileModelGetFileById.mockResolvedValue({ ...mockFile, userId: 'owner' });
+      contentAccessMocks.resolveEnterpriseContentScopes.mockResolvedValueOnce(
+        new Map([['file_1', 'kb-1']]),
+      );
+      contentAccessMocks.resolveManagedContentReader.mockReturnValue(undefined);
+
+      await expect(caller.getLinkSummary({ id: 'file_1' })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
     });
   });
 

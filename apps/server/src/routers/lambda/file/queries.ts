@@ -1,7 +1,12 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { FileModel } from '@/database/models/file';
 import { router } from '@/libs/trpc/lambda';
+import {
+  resolveEnterpriseContentScopes,
+  resolveManagedContentReader,
+} from '@/server/services/enterpriseKnowledge/contentAccess';
 import { AsyncTaskStatus, AsyncTaskType } from '@/types/asyncTask';
 import type { FileListItem } from '@/types/files';
 import { QueryFileListSchema } from '@/types/files';
@@ -65,6 +70,44 @@ export const queriesRouter = router({
       await assertFileNotInRestrictedKnowledgeBase(ctx, input.id);
 
       return { url: await ctx.fileService.getFullFileUrl(item.url) };
+    }),
+  /**
+   * Name, type and size of the file behind a `/f/:id` link, for the chip a
+   * pasted link renders as. The proxy serves that link's bytes to anyone who
+   * holds it, whatever scope the file lives in, so its name is no secret to
+   * the same holder: this reads the file by id alone, under the proxy's own
+   * policy (distribution-managed enterprise content needs the caller's library
+   * access). Anything the proxy would refuse answers `NOT_FOUND`.
+   */
+  getLinkSummary: fileProcedure
+    .input(
+      z.object({
+        id: z.string(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'File not found' });
+
+      const file = await FileModel.getFileById(ctx.serverDB, input.id);
+      if (!file) throw notFound();
+
+      try {
+        const scopes = await resolveEnterpriseContentScopes(
+          { serverDB: ctx.serverDB, userId: file.userId },
+          [input.id],
+        );
+        if (scopes.has(input.id)) {
+          const reader = resolveManagedContentReader(ctx);
+          if (!reader) throw notFound();
+          await resolveEnterpriseContentScopes({ serverDB: ctx.serverDB, userId: reader }, [
+            input.id,
+          ]);
+        }
+      } catch {
+        throw notFound();
+      }
+
+      return { fileType: file.fileType, name: file.name, size: file.size };
     }),
   getFileItemById: fileProcedure
     .input(

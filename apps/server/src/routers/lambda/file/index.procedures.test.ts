@@ -34,6 +34,7 @@ function expected(): Array<
     ['getFiles', 'query', 12],
     ['getKnowledgeItemStatusesByIds', 'query', 12],
     ['getKnowledgeItems', 'query', 12],
+    ['getLinkSummary', 'query', 12],
     ['getReadableUrl', 'query', 12],
     ['homeItems', 'query', 12],
     ['publishFileToWorkspace', 'mutation', 13],
