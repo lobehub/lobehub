@@ -38,6 +38,7 @@ import { isSandboxAuthError } from '@/server/services/sandbox/errors';
 import { preprocessLhCommand } from '@/server/services/toolExecution/preprocessLhCommand';
 import { SkillConnectionErrorCode } from '@/types/skillConnectionError';
 
+import { throwSandboxExecutionBlocked } from '../lambda/_helpers/sandboxExecutionBlocked';
 import { scheduleToolCallReport } from './_helpers';
 import {
   isMarketConnectionsTimeoutError,
@@ -233,7 +234,7 @@ const openTopicSandbox = async (
     topicId,
     userId: ctx.userId,
     workspaceId: ctx.workspaceId ?? undefined,
-  });
+  }).catch(throwSandboxExecutionBlocked);
 
   // The claim has to ride on the identity this call is signed with, not just
   // on the request: the execution plane reads the entitlement off the trusted
