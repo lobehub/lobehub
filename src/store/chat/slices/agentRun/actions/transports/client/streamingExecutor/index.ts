@@ -77,6 +77,7 @@ import { deferClientSkillsTool } from '.././deferSkillsTool';
 import { buildRunManifestMap } from '.././discoverableManifests';
 import { hydrateClientRunContext } from '.././hydrateClientRun';
 import { clientInterventionAudits } from '.././interventionAudits';
+import { mayNeedKnowledgeFileRead } from './knowledgeFileTools';
 import { resolveClientRunConfig } from './resolveClientRunConfig';
 
 const log = debug('lobe-store:streaming-executor');
@@ -267,7 +268,9 @@ export class StreamingExecutorActionImpl {
       // local-system can advertise IPC-only capabilities such as direct image reads.
       { executionEnv: isDesktop ? 'local' : undefined, isSubAgent, scope },
       {
-        hasOversizedFiles: hasPreviewableFiles(messages),
+        hasOversizedFiles:
+          hasPreviewableFiles(messages) ||
+          agentSelectors.currentAgentFiles(getAgentStoreState()).some(mayNeedKnowledgeFileRead),
         runAgent: { ...runAgent, connectors },
         ...(topicId && { topicId }),
         uninstalledBuiltinTools,
