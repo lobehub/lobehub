@@ -27,6 +27,7 @@ import { ChatErrorType } from '@lobechat/types';
 import { t } from 'i18next';
 
 import { chatService } from '@/services/chat';
+import { releaseClientTopicRun } from '@/store/chat/slices/agentRun/actions/lifecycle/releaseClientTopicRun';
 import { getFileStoreState } from '@/store/file/store';
 import { sleep } from '@/utils/sleep';
 
@@ -149,23 +150,14 @@ class ClientLLMRetryPolicy implements LLMRetryPolicy {
         type: String(localizedError.type ?? 'runtime_error'),
       });
 
-      // Match completeRun's client failed-path topic reset. streamingExecutor
-      // writes status:'running' at start; without this, the sidebar keeps the
-      // spinner until the outer loop later reaches completeRun.
-      const { agentId, groupId, scope, topicId } = operation.context;
-      if (topicId && scope !== 'sub_agent') {
-        void this.get()
-          .updateTopicStatus?.({
-            agentId,
-            groupId,
-            ...(scope === 'group' || scope === 'group_agent' ? { scope } : {}),
-            status: 'active',
-            topicId,
-          })
-          ?.catch((error) => {
-            console.error('[ClientLLMTransport] topic status reset failed:', error);
-          });
-      }
+      // Give the topic back now, through the same write completeRun uses.
+      // streamingExecutor writes status:'running' at start; without this, the
+      // sidebar keeps the spinner until the outer loop later reaches completeRun.
+      void releaseClientTopicRun(this.get, {
+        context: operation.context,
+        disposition: 'failed',
+        operationId: this.operationId,
+      });
     }
   }
 

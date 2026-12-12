@@ -1,10 +1,5 @@
 // Disable the auto sort key eslint rule to make the code more logic and readable
-import {
-  type AgentRuntimeContext,
-  type AgentState,
-  type Cost,
-  type Usage,
-} from '@lobechat/agent-runtime';
+import { type AgentRuntimeContext, type AgentState } from '@lobechat/agent-runtime';
 import {
   AgentRuntime,
   computeStepContext,
@@ -24,7 +19,6 @@ import {
   type ConversationContext,
   type ConversationMode,
   type LobeAgentChatConfig,
-  type MessageMetadata,
   type RunSubAgentResult,
   type RuntimeInitialContext,
   type UIChatMessage,
@@ -78,6 +72,8 @@ import { buildRunManifestMap } from '.././discoverableManifests';
 import { hydrateClientRunContext } from '.././hydrateClientRun';
 import { clientInterventionAudits } from '.././interventionAudits';
 import { resolveClientRunConfig } from './resolveClientRunConfig';
+import { armClientTopicClaim, type ClientTopicClaim } from './topicClaim';
+import type { ExecuteClientAgentParams, ExecuteClientAgentResult } from './types';
 
 const log = debug('lobe-store:streaming-executor');
 
@@ -461,37 +457,27 @@ export class StreamingExecutorActionImpl {
     return { agentConfig: agentConfigWithTools, context, state, toolsEngine };
   };
 
-  executeClientAgent = async (params: {
-    /** Already resolved for a resumed run and its initial operation tool set. */
-    uninstalledBuiltinTools?: string[];
-    context: ConversationContext;
-    disableTools?: boolean;
-    initialContext?: AgentRuntimeContext;
-    initialState?: AgentState;
-    inPortalThread?: boolean;
-    metadata?: Pick<MessageMetadata, 'trigger'>;
-    messages: UIChatMessage[];
-    operationId?: string;
-    parentMessageId: string;
-    parentMessageType: 'user' | 'assistant' | 'tool';
-    parentOperationId?: string;
-    skipCreateFirstMessage?: boolean;
-    isSubAgent?: boolean;
-    /**
-     * Forces the run onto a specific model, overriding the resolved agent config.
-     * Resolved by the spawn site — `runClientSubAgent` passes the parent's
-     * `agencyConfig.subagent` here. Group members deliberately don't, so they
-     * keep their own model.
-     */
-    modelOverride?: { model: string; provider: string };
-    /**
-     * chatConfig overrides (thinking / reasoning-effort extend params) merged
-     * over the resolved chatConfig, skipping nulled keys. Passed by
-     * `runClientSubAgent` from the parent's `agencyConfig.subagent.chatConfig`.
-     */
-    chatConfigOverride?: Partial<LobeAgentChatConfig> | null;
-    userMessageId?: string;
-  }): Promise<{ cost?: Cost; model?: string; provider?: string; usage?: Usage } | void> => {
+  executeClientAgent = async (
+    params: ExecuteClientAgentParams,
+  ): Promise<ExecuteClientAgentResult> => {
+    const topicClaim: ClientTopicClaim = {};
+    try {
+      return await this.#runClientAgent(params, topicClaim);
+    } catch (error) {
+      // A run that throws past its `running` write (run prep, a step, the
+      // run-end refresh) never reaches completeRun. Give the topic back here, or
+      // it reads as running on every device until the sidebar's 2h sweep.
+      await topicClaim.release?.().catch((releaseError) => {
+        console.error('[executeClientAgent] topic release failed:', releaseError);
+      });
+      throw error;
+    }
+  };
+
+  #runClientAgent = async (
+    params: ExecuteClientAgentParams,
+    topicClaim: ClientTopicClaim,
+  ): Promise<ExecuteClientAgentResult> => {
     const {
       disableTools,
       messages: originalMessages,
@@ -582,6 +568,8 @@ export class StreamingExecutorActionImpl {
       void runningWrite?.catch((error) => {
         console.error('[streamingExecutor] running status write failed:', error);
       });
+
+      armClientTopicClaim(topicClaim, this.#get, { context, operationId });
     }
 
     // The first step reads `state.messages` directly, before any
@@ -966,6 +954,8 @@ export class StreamingExecutorActionImpl {
     // complete signal). The run resumes under a new operation when the user
     // approves / rejects / submits / skips.
     if (isParkedStatus(state.status)) {
+      // A parked run keeps (or has already moved) its topic status on purpose.
+      topicClaim.release = undefined;
       await runLifecycle.onRunParked({
         ...lifecycleEventBase,
         reason: state.status as RunParkedReason,
@@ -976,6 +966,8 @@ export class StreamingExecutorActionImpl {
     const completeEvent = { ...lifecycleEventBase, runtimeStatus: state.status };
 
     const { requeued } = await runLifecycle.completeRun(completeEvent);
+    // completeRun made the terminal write (or handed the topic to a queued follow-up).
+    topicClaim.release = undefined;
     // A queued follow-up sendMessage was scheduled — skip the post-run notification.
     if (requeued) return;
 

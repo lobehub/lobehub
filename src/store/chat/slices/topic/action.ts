@@ -961,14 +961,11 @@ export class ChatTopicActionImpl {
     const patch: Partial<ChatTopic> =
       status === 'completed' ? { completedAt: new Date(), status } : { status };
 
-    const persisted = runOperationId
-      ? topicService.updateTopic(topicId, patch, { runOperationId })
-      : topicService.updateTopic(topicId, patch);
-    await persisted.catch((err) => {
-      console.error('[updateTopicStatus] persist failed:', err);
-      // The DB never got the write — stop pinning it over fetched rows.
-      this.#pendingTopicStatusWrites.drop(topicId);
-    });
+    const write = () =>
+      runOperationId
+        ? topicService.updateTopic(topicId, patch, { runOperationId })
+        : topicService.updateTopic(topicId, patch);
+    await this.#pendingTopicStatusWrites.persistInOrder(topicId, write);
   };
 
   /**

@@ -17,6 +17,7 @@ const PENDING_STATUS_TTL_MS = 15_000;
  */
 export class PendingTopicStatusWrites {
   #writes = new Map<string, { expiresAt: number; status: ChatTopicStatus }>();
+  #persists = new Map<string, Promise<void>>();
 
   pin = (topicId: string, status: ChatTopicStatus) => {
     this.#writes.set(topicId, { expiresAt: Date.now() + PENDING_STATUS_TTL_MS, status });
@@ -83,5 +84,31 @@ export class PendingTopicStatusWrites {
     if (pending && pending.expiresAt > Date.now() && pending.status !== from) return false;
     this.#writes.delete(topicId);
     return true;
+  };
+
+  /**
+   * Send a topic's status write once the one before it has settled, so the
+   * server applies a topic's statuses in the order this tab issued them. A
+   * client run fires `running` at start and `active` when it ends, both without
+   * waiting; a Stop or failure soon after the start could otherwise reach the
+   * server first and let the older `running` win, leaving the topic running
+   * with nothing behind it.
+   *
+   * Never rejects. A failed write is logged and its pin dropped (the DB never
+   * got it, so it must not be held over fetched rows); the next write still goes.
+   */
+  persistInOrder = async (topicId: string, write: () => Promise<unknown>): Promise<void> => {
+    const previous = this.#persists.get(topicId);
+    const persisted = (async () => {
+      if (previous) await previous;
+      await write();
+    })().catch((err) => {
+      console.error('[updateTopicStatus] persist failed:', err);
+      this.drop(topicId);
+    });
+    this.#persists.set(topicId, persisted);
+
+    await persisted;
+    if (this.#persists.get(topicId) === persisted) this.#persists.delete(topicId);
   };
 }
