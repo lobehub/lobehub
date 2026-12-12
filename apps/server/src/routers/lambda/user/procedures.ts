@@ -40,11 +40,29 @@ const personalOnboardingProcedure = userProcedure.use(async ({ ctx, next }) => {
   return next();
 });
 
+/**
+ * Recovers the domain error tRPC wrapped while keeping tRPC's own client errors.
+ *
+ * Use when:
+ * - An onboarding middleware maps a failed `next()` result to a public tRPC error
+ *
+ * Expects:
+ * - A tRPC error from `next()`; thrown domain errors arrive as `INTERNAL_SERVER_ERROR` with
+ *   the original error as `cause`, while input validation arrives as `BAD_REQUEST` with a
+ *   `ZodError` cause
+ *
+ * Returns:
+ * - The domain cause for wrapped server errors, otherwise the tRPC error itself so client
+ *   errors such as `BAD_REQUEST` keep their 4xx code
+ */
+const onboardingErrorFrom = (error: TRPCError): unknown =>
+  error.code === 'INTERNAL_SERVER_ERROR' ? (errorCauseFrom(error) ?? error) : error;
+
 export const understandingServiceProcedure = personalOnboardingProcedure
   .use(async ({ next }) => {
     const result = await next();
     if (!result.ok) {
-      throw mapUnderstandingTRPCError(errorCauseFrom(result.error) ?? result.error);
+      throw mapUnderstandingTRPCError(onboardingErrorFrom(result.error));
     }
     return result;
   })
@@ -65,7 +83,7 @@ export const taskRecommendationServiceProcedure = personalOnboardingProcedure.us
     });
     const result = await next({ ctx: { taskRecommendationService } });
     if (!result.ok) {
-      throw mapTaskRecommendationTRPCError(errorCauseFrom(result.error) ?? result.error);
+      throw mapTaskRecommendationTRPCError(onboardingErrorFrom(result.error));
     }
     return result;
   },
@@ -79,7 +97,7 @@ export const onboardingGenerationProgressProcedure = personalOnboardingProcedure
     ]);
     const result = await next({ ctx: { taskRecommendationService, understandingService } });
     if (!result.ok) {
-      throw mapUnderstandingTRPCError(errorCauseFrom(result.error) ?? result.error);
+      throw mapUnderstandingTRPCError(onboardingErrorFrom(result.error));
     }
     return result;
   },
