@@ -42,6 +42,30 @@ const MAX_LIST_PARTS_PAGES = 10_000;
  */
 const STREAM_UPLOAD_PART_SIZE = 8 * 1024 * 1024;
 
+/** Settles like `promise`, or rejects with the signal's reason as soon as it aborts. */
+const raceAbort = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.reject(signal.reason);
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+};
+
 const encodeContentDispositionFilename = (fileName: string) =>
   encodeURIComponent(fileName || 'download').replaceAll(
     /['()*]/g,
@@ -481,7 +505,7 @@ export class S3 {
     const abortSignal = options?.abortSignal;
     const parts: Array<{ ETag: string; PartNumber: number }> = [];
     let uploadId: string | undefined;
-    let pending: Buffer[] = [];
+    const pending: Buffer[] = [];
     let pendingBytes = 0;
     let size = 0;
 
@@ -504,8 +528,15 @@ export class S3 {
       parts.push({ ETag, PartNumber });
     };
 
+    const iterator = chunks[Symbol.asyncIterator]();
     try {
-      for await (const chunk of chunks) {
+      while (true) {
+        // Raced against the signal so a producer stuck on a slow query cannot
+        // keep an aborted upload, and its stored parts, alive.
+        const next = await raceAbort(iterator.next(), abortSignal);
+        if (next.done) break;
+
+        const chunk = next.value;
         const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
         if (buffer.byteLength === 0) continue;
 
@@ -513,12 +544,21 @@ export class S3 {
         pending.push(buffer);
         pendingBytes += buffer.byteLength;
 
+        // Each part copies only its own bytes; the rest of a chunk larger than
+        // a part stays a view into that chunk instead of being copied again.
         while (pendingBytes >= partSize) {
-          const joined = Buffer.concat(pending, pendingBytes);
-          await uploadPart(joined.subarray(0, partSize));
-          const rest = joined.subarray(partSize);
-          pending = rest.byteLength > 0 ? [rest] : [];
-          pendingBytes = rest.byteLength;
+          const pieces: Buffer[] = [];
+          let taken = 0;
+          while (taken < partSize) {
+            const head = pending[0];
+            const take = Math.min(head.byteLength, partSize - taken);
+            pieces.push(head.subarray(0, take));
+            taken += take;
+            if (take === head.byteLength) pending.shift();
+            else pending[0] = head.subarray(take);
+          }
+          pendingBytes -= partSize;
+          await uploadPart(Buffer.concat(pieces, partSize));
         }
       }
       abortSignal?.throwIfAborted();
@@ -544,6 +584,9 @@ export class S3 {
       );
       return { size };
     } catch (error) {
+      // Not awaited: a producer suspended on a pending query only finishes
+      // after that query does.
+      iterator.return?.().catch(() => {});
       if (uploadId) await this.abortMultipartUpload(path, uploadId).catch(() => {});
       throw error;
     }

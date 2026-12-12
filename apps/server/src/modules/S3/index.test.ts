@@ -948,6 +948,58 @@ describe('FileS3', () => {
       expect(CompleteMultipartUploadCommand).not.toHaveBeenCalled();
     });
 
+    it('copies each byte of a chunk spanning many parts only once', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockImplementation(async (command: unknown) => {
+        if (command instanceof CreateMultipartUploadCommand) return { UploadId: 'upload-1' };
+        if (command instanceof UploadPartCommand) return { ETag: 'etag' };
+        return {};
+      });
+      const concat = vi.spyOn(Buffer, 'concat');
+
+      try {
+        await s3.uploadStream('exports/u/t.json', chunksOf('abcdefghijklmnopqrstuvw'), 'x', {
+          partSize: 5,
+        });
+
+        expect(sentBodies(UploadPartCommand)).toEqual(['abcde', 'fghij', 'klmno', 'pqrst', 'uvw']);
+        // Re-copying the remainder of the chunk for every part would add up to far more.
+        const copied = concat.mock.results.reduce((sum, r) => sum + (r.value as Buffer).length, 0);
+        expect(copied).toBe(23);
+      } finally {
+        concat.mockRestore();
+      }
+    });
+
+    it('aborts the multipart upload while the producer is still blocked', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockImplementation(async (command: unknown) => {
+        if (command instanceof CreateMultipartUploadCommand) return { UploadId: 'upload-1' };
+        if (command instanceof UploadPartCommand) return { ETag: 'etag' };
+        return {};
+      });
+      const controller = new AbortController();
+      async function* stalled() {
+        yield 'abcdefgh';
+        await new Promise(() => {});
+      }
+
+      const upload = s3.uploadStream('exports/u/t.json', stalled(), 'x', {
+        abortSignal: controller.signal,
+        partSize: 5,
+      });
+      await vi.waitFor(() => expect(UploadPartCommand).toHaveBeenCalledTimes(1));
+      controller.abort(new Error('deadline'));
+
+      await expect(upload).rejects.toThrow('deadline');
+      expect(AbortMultipartUploadCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'exports/u/t.json',
+        UploadId: 'upload-1',
+      });
+      expect(CompleteMultipartUploadCommand).not.toHaveBeenCalled();
+    });
+
     it('stores nothing when the signal aborts before the content ends', async () => {
       const s3 = new FileS3();
       mockS3ClientSend.mockResolvedValue({});
