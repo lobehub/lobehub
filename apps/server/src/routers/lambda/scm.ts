@@ -199,7 +199,11 @@ export const scmRouter = router({
     } catch (error) {
       if (!(error instanceof ScmRepositoriesUnavailableError)) throw error;
 
-      throw new TRPCError({ cause: error.cause, code: 'BAD_GATEWAY', message: error.message });
+      throw new TRPCError({
+        cause: error.cause,
+        code: 'INTERNAL_SERVER_ERROR',
+        message: error.message,
+      });
     }
   }),
 });

@@ -98,12 +98,12 @@ describe('getMessageError', () => {
     expect(mockResponse.json).toHaveBeenCalled();
   });
 
-  it('should surface the desktop proxy network errorType instead of a generic 502', async () => {
+  it('should surface the desktop proxy network errorType instead of a generic 500', async () => {
     const mockErrorResponse: ErrorResponse = {
       body: { detail: 'net::ERR_TIMED_OUT', url: 'https://remote.example.com/trpc/hello' },
       errorType: 'RemoteServerTimeout',
     };
-    const mockResponse = createMockResponse(mockErrorResponse, false, 502);
+    const mockResponse = createMockResponse(mockErrorResponse, false, 500);
 
     const error = await getMessageError(mockResponse as any);
 

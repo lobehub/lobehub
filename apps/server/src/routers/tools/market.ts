@@ -895,7 +895,11 @@ export const marketRouter = router({
         if (error instanceof EphemeralSandboxListError && isSandboxAuthError(error.providerError)) {
           throwSandboxAuthError();
         }
-        throw new TRPCError({ cause: error, code: 'BAD_GATEWAY', message: error.message });
+        throw new TRPCError({
+          cause: error,
+          code: 'INTERNAL_SERVER_ERROR',
+          message: error.message,
+        });
       });
 
       return result;

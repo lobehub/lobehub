@@ -543,7 +543,7 @@ export const agentBotProviderRouter = router({
         const info = await api.getBotInfo();
         if (!info.userId) {
           throw new TRPCError({
-            code: 'BAD_GATEWAY',
+            code: 'INTERNAL_SERVER_ERROR',
             message: 'LINE /v2/bot/info returned no userId',
           });
         }

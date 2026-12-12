@@ -82,7 +82,10 @@ const getProviderPricing = checkAuth(async (req, { params, userId, serverDB }) =
 
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
-      return createErrorResponse(ChatErrorType.BadGateway, {
+      // A 500 with a code, not a 502: the edge in front of the app replaces a
+      // 502's body with its own error page.
+      return createErrorResponse(ChatErrorType.InternalServerError, {
+        code: 'UPSTREAM_ERROR',
         message: `Failed to fetch pricing from provider: ${res.statusText}`,
       });
     }
