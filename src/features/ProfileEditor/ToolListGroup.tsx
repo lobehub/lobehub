@@ -36,8 +36,8 @@ export interface ToolGroupMeta {
 interface ToolListGroupProps extends ToolGroupMeta {
   /** How many of the rows are switched on; every row when omitted. */
   activeCount?: number;
-  /** The control that adds one more; it closes the list as a row of its own. */
-  addControl: ReactNode;
+  /** The control that adds one more; it closes the list as a row of its own. Left out where nothing can be added here. */
+  addControl?: ReactNode;
   emptyText: string;
   /**
    * Fold a long list after a few rows. Turn off where the list is the page itself, so nothing
@@ -104,9 +104,11 @@ const ToolListGroup = memo<ToolListGroupProps>(
             </Flexbox>
           </Row>
         )}
-        <Row divided>
-          <Flexbox horizontal>{addControl}</Flexbox>
-        </Row>
+        {addControl ? (
+          <Row divided>
+            <Flexbox horizontal>{addControl}</Flexbox>
+          </Row>
+        ) : null}
       </Flexbox>
     );
     const heading = (

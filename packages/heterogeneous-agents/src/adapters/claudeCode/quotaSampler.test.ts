@@ -68,6 +68,8 @@ describe('fetchClaudeCodeQuota', () => {
     vi.setSystemTime(NOW);
     vi.stubGlobal('fetch', vi.fn());
     vi.stubEnv('CLAUDE_CONFIG_DIR', '');
+    // A developer machine may export a setup-token; it would switch the sampler path.
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', '');
     vi.mocked(readFile).mockReset();
     vi.mocked(readFile).mockRejectedValue(new Error('ENOENT'));
     execFileMock.mockReset();

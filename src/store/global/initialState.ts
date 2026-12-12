@@ -103,6 +103,7 @@ export enum SettingsTabs {
   Labels = 'labels',
   Labs = 'labs',
   LLM = 'llm',
+  Mcp = 'mcp',
   Memory = 'memory',
   Notification = 'notification',
   OAuthApps = 'oauth-apps',
@@ -317,6 +318,12 @@ export interface SystemStatus {
    * `updateSystemStatus` replaces scalars cleanly instead of index-merging arrays.
    */
   expandAgentSidebarSectionsByAgent?: Record<string, Record<string, boolean>>;
+  /**
+   * Channel groups expanded in the agent sidebar topic list, keyed by channel id. Missing means
+   * collapsed: these are other members' runs, so they stay out of the way until opened.
+   * Booleans rather than a key array so the `merge` in `updateSystemStatus` can turn one off.
+   */
+  expandedChannelRunTopicGroups?: Record<string, boolean>;
   expandInputActionbar?: boolean;
   /**
    * Per-project expanded state of the project sidebar's sections (Channels / Topics), keyed by
@@ -411,16 +418,10 @@ export interface SystemStatus {
    */
   modelDetailPanelCollapsedKeys?: ModelDetailPanelExpandedKey[];
   /**
-   * ModelSwitchPanel grouping preference. Only ever written by the user's own
-   * switch; the store must not seed a default here, because
-   * `updateSystemStatus` persists the whole merged status and a seeded value
-   * is indistinguishable from a chosen one.
-   *
-   * Replaces the legacy `modelSwitchPanelGroupMode` key, which was seeded with
-   * `'byProvider'` and therefore sits in existing users' storage without them
-   * having picked it. That key is intentionally never read again.
+   * Rail tab the user last picked in the ModelSwitchPanel, a provider id or its Favorites tab;
+   * the panel opens on it while the tab still lists models.
    */
-  modelSwitchPanelGroupBy?: 'byModel' | 'byProvider';
+  modelSwitchPanelTab?: string;
   /**
    * ModelSwitchPanel width
    */
@@ -487,6 +488,11 @@ export interface SystemStatus {
    */
   showAgentBuilderPanel?: boolean;
   showCommandMenu?: boolean;
+  /**
+   * Visibility of the device gateway status icon in the desktop title bar.
+   * Off by default; the icon still appears while the connection is failing.
+   */
+  showDeviceGatewayIndicator?: boolean;
   showFilePanel?: boolean;
   showHomePortrait?: boolean;
   /**
@@ -768,6 +774,7 @@ export const INITIAL_STATUS = {
   readNotificationSlugs: [],
   resourceManagerColumnWidths: DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS,
   showCommandMenu: false,
+  showDeviceGatewayIndicator: false,
   showFilePanel: true,
   showHomePortrait: HOME_CUSTOMIZE_DEFAULTS.showHomePortrait,
   showHotkeyHelper: false,

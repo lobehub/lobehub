@@ -247,4 +247,14 @@ export class S3StaticFileImpl implements FileServiceImpl {
     await this.s3.uploadBuffer(key, buffer, contentType, undefined, options);
     return { key };
   }
+
+  async uploadStream(
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ): Promise<{ key: string; size: number }> {
+    const { size } = await this.s3.uploadStream(key, chunks, contentType, options);
+    return { key, size };
+  }
 }

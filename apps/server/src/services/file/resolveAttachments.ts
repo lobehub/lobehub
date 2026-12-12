@@ -105,7 +105,9 @@ export const resolveAttachmentsByFileIds = async ({
       if (!file) {
         return { id, missing: true as const };
       }
-      const resolvedUrl = (await fileService.getFullFileUrl(file.url)) || file.url;
+      // The same file access URL every later step reloads the message with (see
+      // `queryMessagesFromDB`), so the turn's first LLM call renders it identically.
+      const resolvedUrl = (await fileService.getFileAccessUrl(file)) || file.url;
       const fileType = file.fileType || '';
       if (
         fileType.startsWith('image') ||

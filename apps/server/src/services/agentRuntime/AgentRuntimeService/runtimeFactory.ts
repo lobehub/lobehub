@@ -250,6 +250,7 @@ export async function createAgentRuntime(
     abortSignal,
     agentState,
     bindAgentDocumentIndex,
+    bindSandboxContext,
     bindSkillIndex,
     operationId,
     stepIndex,
@@ -265,6 +266,7 @@ export async function createAgentRuntime(
      */
     agentState?: any;
     bindAgentDocumentIndex?: RuntimeExecutorContext['bindAgentDocumentIndex'];
+    bindSandboxContext?: RuntimeExecutorContext['bindSandboxContext'];
     bindSkillIndex?: RuntimeExecutorContext['bindSkillIndex'];
     operationId: string;
     stepIndex: number;
@@ -344,6 +346,7 @@ export async function createAgentRuntime(
   const executorContext: RuntimeExecutorContext = {
     abortSignal,
     bindAgentDocumentIndex,
+    bindSandboxContext,
     bindSkillIndex,
     // The factory may be a Graph-aware dispatcher that still returns the
     // default agent for ordinary conversations. Keep the early visible
@@ -432,8 +435,13 @@ export async function computeDeviceContext(
       (msg) => {
         const activeDeviceId = msg.pluginState?.metadata?.activeDeviceId;
         if (activeDeviceId) {
+          const scope = msg.pluginState?.metadata?.activeDeviceScope;
           return {
             activeDeviceId,
+            activeDeviceScope:
+              scope === 'personal' || scope === 'workspace'
+                ? (scope as 'personal' | 'workspace')
+                : undefined,
             devicePlatform: msg.pluginState?.metadata?.devicePlatform as string | undefined,
             deviceSystemInfo: msg.pluginState?.metadata?.deviceSystemInfo as
               Record<string, string> | undefined,

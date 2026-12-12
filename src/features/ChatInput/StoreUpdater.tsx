@@ -35,6 +35,7 @@ const StoreUpdater = memo<StoreUpdaterProps>(
     slashPlacement,
     getMessages,
     queueSendWhileUploading,
+    resolveAlternateSend,
     resolveSendBlocked,
     topicId,
     uploadContextKey,
@@ -72,6 +73,7 @@ const StoreUpdater = memo<StoreUpdaterProps>(
 
     useStoreUpdater('sendButtonProps', sendButtonProps);
     useStoreUpdater('resolveSendBlocked', resolveSendBlocked);
+    useStoreUpdater('resolveAlternateSend', resolveAlternateSend);
     useStoreUpdater('queueSendWhileUploading', queueSendWhileUploading);
     // A send queued for uploads watches the global file store; an unmounted
     // composer has nothing left to send it from.

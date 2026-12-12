@@ -73,7 +73,7 @@ import {
 } from './projection';
 import { type ChatTopicDispatch } from './reducer';
 import { topicSelectors } from './selectors';
-import { createTopicDetailSlice, RUN_WATCH_INTERVAL } from './topicDetail';
+import { createTopicDetailSlice, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
@@ -558,10 +558,7 @@ export class ChatTopicActionImpl {
     );
   };
 
-  updateTopicMetadata = async (
-    id: string,
-    metadata: UpdateTopicMetadataInput & Pick<ChatTopicMetadata, 'onboardingSession'>,
-  ): Promise<void> => {
+  updateTopicMetadata = async (id: string, metadata: UpdateTopicMetadataInput): Promise<void> => {
     const topic = topicSelectors.getTopicById(id)(this.#get());
     if (!topic) {
       await topicService.updateTopicMetadata(id, metadata);
@@ -1326,13 +1323,7 @@ export class ChatTopicActionImpl {
 
   /** By-id details and background run discovery. An absent id disables the read. */
   useFetchTopicDetail = (topicId?: string | null, watchRuns = false): ReplicaSyncResult =>
-    this.#topicDetail.useSync(topicId || null, {
-      dedupingInterval: 1000,
-      focusThrottleInterval: 5000,
-      refreshInterval: watchRuns ? RUN_WATCH_INTERVAL : 0,
-      refreshWhenHidden: false,
-      refreshWhenOffline: false,
-    });
+    useTopicDetailSync(this.#topicDetail, topicId, watchRuns);
 
   /**
    * Topic fetch dedicated to the Agent Topics management page. Its own
@@ -1391,6 +1382,7 @@ export class ChatTopicActionImpl {
       excludeStatuses: currentData?.excludeStatuses,
       excludeTriggers: currentData?.excludeTriggers,
       groupId: activeGroupId,
+      includeTriggers: currentData?.includeTriggers,
       isInbox: currentData?.isInbox,
       onlyMine: currentData?.onlyMine,
       pageSize: currentData?.pageSize || useGlobalStore.getState().status.topicPageSize || 20,
@@ -1871,6 +1863,7 @@ export class ChatTopicActionImpl {
           excludeStatuses: currentData?.excludeStatuses,
           excludeTriggers: currentData?.excludeTriggers,
           hasMore: total > nextItems.length,
+          includeTriggers: currentData?.includeTriggers,
           isInbox: currentData?.isInbox,
           isExpandingPageSize: false,
           isLoadingMore: false,

@@ -120,7 +120,7 @@ describe('QoderAdapter', () => {
     expect(events[2].data).toMatchObject({
       agentType: 'qoder',
       code: 'auth_required',
-      docsUrl: 'https://docs.qoder.com/cli/auth.md',
+      docsUrl: 'https://docs.qoder.com/cli/authentication',
       stderr: authText,
     });
     expect(events[2].data.message).toContain('Qoder');

@@ -43,7 +43,7 @@ const History = memo(() => {
         <Flexbox className={stylex.props(styles.container).className} gap={8}>
           <Flexbox horizontal align={'flex-start'} gap={8}>
             <Center height={20} width={20}>
-              <Icon icon={ScrollText} size={16} style={{ color: cssVar.colorTextDescription }} />
+              <Icon icon={ScrollText} style={{ color: cssVar.colorTextDescription }} />
             </Center>
             <Text type={'secondary'}>{t('historySummary')}</Text>
             {model && (

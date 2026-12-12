@@ -13,6 +13,7 @@ export enum PortalViewType {
   Acceptance = 'acceptance',
   AcceptanceCheck = 'acceptanceCheck',
   AgentDetail = 'agentDetail',
+  Artboard = 'artboard',
   Artifact = 'artifact',
   Browser = 'browser',
   DashboardWidget = 'dashboardWidget',
@@ -109,6 +110,7 @@ export type PortalViewData =
   | { acceptanceId: string; type: PortalViewType.Acceptance }
   | { acceptanceId: string; checkId: string; type: PortalViewType.AcceptanceCheck }
   | { agentId: string; type: PortalViewType.AgentDetail }
+  | { artboardId: string; type: PortalViewType.Artboard }
   | { artifact: PortalArtifact; type: PortalViewType.Artifact }
   /**
    * The desktop side browser, for hosts without the working sidebar. `sessionId`

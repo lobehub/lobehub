@@ -31,7 +31,11 @@ export const resolveConversationMode = async (
       .orderBy(messages.createdAt, messages.id)
       .limit(1);
     if (!firstUser) return fallback;
-    const mode = firstUser.metadata?.conversationMode ?? fallback;
+    // `messages.metadata` is an untyped jsonb column; name the one field read
+    // here instead of relying on its inferred type, which the parallel type
+    // checker does not resolve the same way every run.
+    const metadata = firstUser.metadata as { conversationMode?: ConversationMode } | null;
+    const mode = metadata?.conversationMode ?? fallback;
     await tx
       .update(topics)
       .set({ metadata: { ...topic.metadata, conversationMode: mode } })

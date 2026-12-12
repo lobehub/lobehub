@@ -1,10 +1,13 @@
 // @vitest-environment node
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { agents, devices, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import {
+  AGENT_LOGIN_STALE_MS,
   AgentDeviceAccountBindingModel,
   AgentProviderAccountLoginModel,
   AgentProviderAccountModel,
@@ -81,6 +84,45 @@ describe('AgentProviderAccountLoginModel', () => {
     expect((await logins.listByAccount(accountId)).map((l) => l.deviceId).sort()).toEqual(
       [deviceA, deviceB].sort(),
     );
+  });
+
+  it('stops listing a login that has not reported within the stale window, until it reports again', async () => {
+    const logins = new AgentProviderAccountLoginModel(serverDB, userId);
+    await logins.record(accountId, deviceA);
+    const later = Date.now() + AGENT_LOGIN_STALE_MS + 60_000;
+
+    expect(await logins.listByAccount(accountId, later)).toEqual([]);
+    expect(await logins.listByAccounts([accountId], later)).toEqual([]);
+    // Still inside the window: counted.
+    expect(
+      await logins.listByAccounts([accountId], Date.now() + AGENT_LOGIN_STALE_MS - 60_000),
+    ).toHaveLength(1);
+    // A managed cloud device's login is recorded once by its platform and never expires.
+    await serverDB
+      .update(devices)
+      .set({ identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE })
+      .where(eq(devices.id, deviceA));
+    expect(await logins.listByAccount(accountId, later)).toHaveLength(1);
+    await serverDB
+      .update(devices)
+      .set({ identitySource: 'machine-id' })
+      .where(eq(devices.id, deviceA));
+    // A fresh report revives it.
+    await logins.record(accountId, deviceA);
+    expect(await logins.listByAccount(accountId)).toHaveLength(1);
+  });
+
+  it('keeps listing logins of providers that never report periodically, and lists stale ones on request', async () => {
+    const accounts = new AgentProviderAccountModel(serverDB, userId);
+    const kimiId = (await accounts.upsertByIdentity('kimi-code', { externalAccountId: 'k-1' })).id;
+    const logins = new AgentProviderAccountLoginModel(serverDB, userId);
+    await logins.record(kimiId, deviceA);
+    await logins.record(accountId, deviceA);
+    const later = Date.now() + AGENT_LOGIN_STALE_MS + 60_000;
+
+    expect(await logins.listByAccounts([kimiId, accountId], later)).toHaveLength(1);
+    expect(await logins.listByAccount(kimiId, later)).toHaveLength(1);
+    expect(await logins.listAllByAccount(accountId)).toHaveLength(1);
   });
 
   it('removes only the named logins on one device', async () => {

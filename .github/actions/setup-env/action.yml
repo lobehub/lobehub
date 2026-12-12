@@ -5,7 +5,7 @@ inputs:
   node-version:
     description: Node.js version
     required: false
-    default: '24.11.1'
+    default: '24.16.0'
   package-manager-cache:
     description: Pass-through to actions/setup-node package-manager-cache
     required: false

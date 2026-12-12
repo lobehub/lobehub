@@ -112,6 +112,20 @@ describe('S3SnapshotStore.savePartial', () => {
     expect(roundtripped).toEqual(partial);
   });
 
+  it('writes pre-encoded JSON as given instead of serializing the partial', async () => {
+    const store = new S3SnapshotStore();
+    const partial = {
+      steps: [{ stepIndex: 0, content: { toJSON: vi.fn(() => 'serialized') } }],
+    } as unknown as Partial<ExecutionSnapshot>;
+    const encoded = Buffer.from('{"steps":[{"stepIndex":0,"content":"cached"}]}');
+
+    await store.savePartial('op_partial_encoded', partial, { encoded });
+
+    const [, body] = uploadBuffer.mock.calls[0];
+    expect((await decompressZstd(body)).toString('utf8')).toBe(encoded.toString('utf8'));
+    expect((partial.steps![0] as any).content.toJSON).not.toHaveBeenCalled();
+  });
+
   it('returns the stored token and fences the next write on it', async () => {
     uploadBuffer.mockResolvedValueOnce({ ETag: '"abc"' });
     const store = new S3SnapshotStore();

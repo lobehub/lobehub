@@ -14,6 +14,8 @@ import type { ConnectorWithTools } from '@/store/tool/slices/connector/types';
 import { lobehubSkillStoreSelectors } from '@/store/tool/slices/lobehubSkillStore/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
+import { isCliConnectorRow } from '../FeishuCliConnect/flow';
+
 // A quiet key–value list: labels in a fixed column, no boxes or row rules.
 const styles = stylex.create({
   label: {
@@ -99,8 +101,9 @@ const ConnectorOverviewInfo = memo<ConnectorOverviewInfoProps>(({ connector }) =
   const authorizer = useConnectorAuthorizer(connector);
   const kind = getConnectorKind(connector);
   const isBuiltin = kind === 'builtin';
+  const isCli = isCliConnectorRow(connector);
   // Bundled tools have no library authorization or installation status.
-  if (isBuiltin) return null;
+  if (isBuiltin && !isCli) return null;
 
   const status = // Disconnect only clears `isEnabled` and leaves the stored status (connected
     // or error) behind, so a disabled connector reads not connected first.
@@ -109,7 +112,11 @@ const ConnectorOverviewInfo = memo<ConnectorOverviewInfoProps>(({ connector }) =
       : connector.status === ConnectorStatus.connected
         ? { color: 'success' as const, label: t('connector.connected') }
         : connector.status === ConnectorStatus.error
-          ? { color: 'error' as const, label: t('connector.authError') }
+          ? {
+              color: 'error' as const,
+              // A CLI connector's grant can only expire: Feishu refused the refresh.
+              label: isCli ? t('connector.feishuCli.expiredTag') : t('connector.authError'),
+            }
           : { label: t('connector.notConnected') };
 
   // An OAuth connector is authorized per account, and each account names its

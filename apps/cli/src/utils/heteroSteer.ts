@@ -10,6 +10,7 @@ import type {
   ClaudeCodeControlRequestHandle,
 } from '@lobechat/heterogeneous-agents/spawn';
 import type { CodexCollaborationMode } from '@lobechat/types';
+import { delay } from 'es-toolkit';
 
 import {
   dispatchHeteroControl,
@@ -197,7 +198,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
           log.debug('Reporting control %s failed: %s', control.id, String(error));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+        await delay(RETRY_MS);
       }
     }
   };
@@ -254,7 +255,7 @@ export async function* withHeteroSteer<E extends { data?: any; type: string }>(
           log.debug('Steer delivery unavailable for this run: %s', String(error));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+        await delay(RETRY_MS);
         continue;
       }
       if (!message) continue;

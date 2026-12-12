@@ -65,6 +65,21 @@ const finalizeSpanWithError = (span: Span, error: unknown) => {
   }
 };
 
+/**
+ * Request size = UTF-8 byte length of `JSON.stringify(rawInput)`, where `rawInput` is this
+ * call's deserialized input as returned by tRPC's `getRawInput()`. Returns `undefined` (the
+ * size is not recorded) when there is no input or it can't be read, e.g. the client aborted
+ * the upload. tRPC memoizes the body read, so this never reads the body a second time, and a
+ * read failure is reported by tRPC's own input parsing; it must not reject from here.
+ */
+const readRequestSize = async (getRawInput: () => Promise<unknown>) => {
+  try {
+    return getPayloadSize(await getRawInput());
+  } catch {
+    return undefined;
+  }
+};
+
 export const openTelemetry = trpc.middleware(async ({ ctx, path, type, next, getRawInput }) => {
   if (!env.ENABLE_TELEMETRY) {
     diag.debug(name, 'telemetry disabled', env.ENABLE_TELEMETRY);
@@ -76,8 +91,8 @@ export const openTelemetry = trpc.middleware(async ({ ctx, path, type, next, get
 
   const spanName = `tRPC ${type.toUpperCase()} ${path}`;
   const baseAttributes = tRPCConventionFromPathAndType(path, type);
-  const input = getRawInput();
-  const requestSize = getPayloadSize(input);
+  // start reading right away (same timing as before), await it only when recording metrics
+  const requestSizePromise = readRequestSize(getRawInput);
 
   const span = tracer.startSpan(
     spanName,
@@ -102,6 +117,7 @@ export const openTelemetry = trpc.middleware(async ({ ctx, path, type, next, get
     const responseSize = getPayloadSize(result.ok ? result.data : result.error);
 
     const durationMs = Date.now() - startTimestamp;
+    const requestSize = await requestSizePromise;
     const statusCode = result.ok ? DEFAULT_SUCCESS_STATUS : result.error.code;
     span.setAttribute(TRPCAttribute.RPC_TRPC_STATUS_CODE, statusCode);
 
@@ -130,6 +146,7 @@ export const openTelemetry = trpc.middleware(async ({ ctx, path, type, next, get
     const durationMs = Date.now() - startTimestamp;
     const trpcError = error instanceof TRPCError ? error : undefined;
     const statusCode = trpcError ? trpcError.code : DEFAULT_ERROR_CODE;
+    const requestSize = await requestSizePromise;
 
     span.setAttribute(TRPCAttribute.RPC_TRPC_STATUS_CODE, statusCode);
     finalizeSpanWithError(span, error);

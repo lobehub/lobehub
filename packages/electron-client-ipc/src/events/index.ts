@@ -6,6 +6,7 @@ import type { NavigationBroadcastEvents } from './navigation';
 import type { ProtocolBroadcastEvents } from './protocol';
 import type { RemoteServerBroadcastEvents } from './remoteServer';
 import type { ScreenCaptureBroadcastEvents } from './screenCapture';
+import type { ShellCommandBroadcastEvents } from './shellCommand';
 import type { SystemBroadcastEvents } from './system';
 import type { TerminalBroadcastEvents } from './terminal';
 import type { TopicPopupBroadcastEvents } from './topicPopup';
@@ -26,6 +27,7 @@ export interface MainBroadcastEvents
     NavigationBroadcastEvents,
     RemoteServerBroadcastEvents,
     ScreenCaptureBroadcastEvents,
+    ShellCommandBroadcastEvents,
     SystemBroadcastEvents,
     TerminalBroadcastEvents,
     TopicPopupBroadcastEvents,
@@ -60,4 +62,5 @@ export type {
   MarketAuthorizationParams,
 } from './remoteServer';
 export type { OverlayDispatchMessagePayload } from './screenCapture';
+export type { ShellCommandSettledPayload } from './shellCommand';
 export type { OpenSettingsWindowOptions } from './windows';

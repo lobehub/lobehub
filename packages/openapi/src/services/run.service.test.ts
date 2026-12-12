@@ -550,4 +550,18 @@ describe('RunRestService.createRun', () => {
 
     expect(mocks.execAgent).toHaveBeenCalledWith(expect.objectContaining({ apiKeyId: 'key_1' }));
   });
+
+  it('starts the run under the OAuth client whose token asked for it', async () => {
+    mocks.execAgent.mockResolvedValue({ operationId: 'op-9', success: true, topicId: 'tpc-9' });
+    const service = new RunRestService(fakeDb([]), 'user-1', undefined, {
+      oauthClientId: 'lca_cli',
+    });
+    vi.spyOn(service as any, 'resolveOperationPermission').mockResolvedValue({ isPermitted: true });
+
+    await service.createRun({ agentId: 'agt-1', input: 'hi' } as any);
+
+    expect(mocks.execAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ oauthClientId: 'lca_cli' }),
+    );
+  });
 });

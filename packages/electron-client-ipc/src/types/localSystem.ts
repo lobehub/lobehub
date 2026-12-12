@@ -819,7 +819,7 @@ export interface InitWorkspaceParams {
  */
 export interface WorkspaceInstructionsItem {
   content: string;
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 /**

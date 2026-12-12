@@ -11,6 +11,7 @@ import {
   ScrollShadow,
   SearchBar,
   Segmented,
+  Spin,
   Text,
 } from '@lobehub/ui';
 import { LayoutGridIcon, ListIcon, PlusIcon, RefreshCwIcon, SearchXIcon } from 'lucide-react';
@@ -395,6 +396,8 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                     {t('goalPage.listTitle')}
                   </Text>
                   <span className={styles.countBadge}>{visibleGoalCount}</span>
+                  {/* Persisted rows paint first; this shows the tab is still re-reading so stale rows are not mistaken for current ones. */}
+                  {tabSync.isValidating && !isTabPending && <Spin size={'small'} />}
                 </Flexbox>
                 {/* On a phone the filters can outgrow the row; the edge fade shows it scrolls. */}
                 <ScrollShadow
@@ -468,6 +471,22 @@ const AgentGoalsPage = memo<AgentGoalsPageProps>(({ agentId, projectId }) => {
                   />
                 </ScrollShadow>
               </Flexbox>
+              {/* The cached rows stay, but a failed re-read must not leave them looking fresh. */}
+              {Boolean(tabSync.error) && !isTabUnresolved && !tabSync.isValidating && (
+                <Flexbox horizontal align={'center'} gap={8}>
+                  <Text fontSize={13} type={'warning'}>
+                    {t('goalList.loadError')}
+                  </Text>
+                  <Button
+                    icon={RefreshCwIcon}
+                    size={'small'}
+                    type={'text'}
+                    onClick={() => void refreshGoals(scopeId)}
+                  >
+                    {t('goalList.retry')}
+                  </Button>
+                </Flexbox>
+              )}
               <div className={viewMode === 'card' ? styles.list : styles.listRows}>
                 {isTabError ? (
                   <GoalLoadError onRetry={() => void refreshGoals(scopeId)} />

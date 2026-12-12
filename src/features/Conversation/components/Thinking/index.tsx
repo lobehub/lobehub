@@ -11,7 +11,7 @@ import {
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
-import { memo, useEffect, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MarkdownMessage from '@/features/Conversation/Markdown';
@@ -20,6 +20,7 @@ import { useDensity } from '@/styles/density';
 import { type ChatCitationItem } from '@/types/index';
 
 import { STEP_TRIGGER_STYLES } from '../stepTriggerStyles';
+import { getLatestReasoningLine } from './latestLine';
 import Title from './Title';
 
 const styles = stylex.create({
@@ -52,6 +53,7 @@ interface ThinkingProps {
   loading?: boolean;
   onOpenChange?: (open: boolean) => void;
   onRetry?: () => void;
+  showLatestLine?: boolean;
   style?: CSSProperties;
   thinking?: boolean;
   thinkingAnimated?: boolean;
@@ -65,6 +67,7 @@ const Thinking = memo<ThinkingProps>((props) => {
     loading,
     onOpenChange,
     onRetry,
+    showLatestLine,
     thinking,
     citations,
     thinkingAnimated,
@@ -79,9 +82,13 @@ const Thinking = memo<ThinkingProps>((props) => {
     threshold: 120,
   });
 
-  useEffect(() => {
-    setShowDetail(!!thinking);
-  }, [thinking]);
+  const latestLine = useMemo(
+    () =>
+      showLatestLine && thinking && typeof content === 'string'
+        ? getLatestReasoningLine(content)
+        : '',
+    [content, showLatestLine, thinking],
+  );
 
   return (
     <Accordion
@@ -128,7 +135,14 @@ const Thinking = memo<ThinkingProps>((props) => {
             </ScrollArea>
           ),
           key: 'thinking',
-          title: <Title duration={duration} showDetail={showDetail} thinking={thinking} />,
+          title: (
+            <Title
+              duration={duration}
+              latestLine={latestLine}
+              showDetail={showDetail}
+              thinking={thinking}
+            />
+          ),
         },
       ]}
       onValueChange={(keys) => {

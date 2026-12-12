@@ -47,7 +47,7 @@ const styles = stylex.create({
   },
   description: {
     fontSize: '12px',
-    lineHeight: 1.2,
+    lineHeight: 1.3,
     color: cssVar.colorTextSecondary,
   },
   hostCard: {
@@ -132,8 +132,8 @@ const TemplateItem = memo<{
           <Text ellipsis className={stylex.props(styles.description).className}>
             {template.description}
           </Text>
-          <Flexbox horizontal align="center" gap={4}>
-            <Users size={11} style={{ color: cssVar.colorTextTertiary }} />
+          <Flexbox horizontal align="center" gap={4} style={{ fontSize: 11 }}>
+            <Users size="1em" style={{ color: cssVar.colorTextTertiary }} />
             <Text style={{ fontSize: 11 }} type="secondary">
               {t('groupWizard.memberCount', {
                 count: template.members.filter((member) => member !== null && member !== undefined)

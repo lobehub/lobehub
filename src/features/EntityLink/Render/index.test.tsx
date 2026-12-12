@@ -428,6 +428,20 @@ describe('Link Render — internal entities', () => {
     expect(anchor.getAttribute('href')).toBe('/acceptance/acceptance-1');
   });
 
+  it('shows a pasted artboard URL by the artboard title', () => {
+    mockEntityPreview = { title: '消息回执方案' };
+
+    const { container } = renderLink({
+      linkHref: '/artboards/art_N3Xw5o7bjZ72',
+      linkKind: 'generic',
+      linkLabel: '/artboards/art_N3Xw5o7bjZ72',
+    });
+
+    const anchor = container.querySelector('a')!;
+    expect(anchor.textContent).toBe('消息回执方案');
+    expect(anchor.getAttribute('href')).toBe('/artboards/art_N3Xw5o7bjZ72');
+  });
+
   it('keeps the pasted URL while the title has not resolved', () => {
     mockEntityPreview = null;
 

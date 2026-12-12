@@ -8,7 +8,7 @@ import type { SandboxSelection } from '@/features/ChatInput/ControlBar/useSandbo
 const state = vi.hoisted(() => ({
   fetchedInstance: [] as (string | undefined)[],
   instanceDirectory: undefined as string | null | undefined,
-  placement: undefined as { fallback?: string; mode: string } | null | undefined,
+  placement: undefined as { blocked?: string; fallback?: string; mode: string } | null | undefined,
   selection: {} as SandboxSelection,
 }));
 
@@ -123,6 +123,19 @@ describe('useSandboxFilesDirectory', () => {
     const result = renderLive({ isSandboxTarget: true, topicId: 'tpc_1' });
 
     await waitFor(() => expect(result.current).toMatchObject({ ephemeral: true }));
+  });
+
+  it('lists no temporary sandbox for a pick on a retired drive', async () => {
+    // The run is refused there, not sent to a temporary sandbox: listing one
+    // asked `listEphemeralSandboxFiles` for a sandbox the topic cannot open.
+    state.selection = { workingDirectory: 'reports' };
+    state.placement = { blocked: 'SANDBOX_DRIVE_RETIRED', mode: 'ephemeral' };
+
+    const result = renderLive({ isSandboxTarget: true, topicId: 'tpc_old' });
+
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ active: false, ephemeral: false, topicId: undefined }),
+    );
   });
 
   it('keeps the pick for a new conversation whose topic does not carry it yet', async () => {

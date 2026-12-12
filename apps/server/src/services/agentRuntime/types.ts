@@ -1,6 +1,7 @@
 import {
   type AgentRunLlmExecutor,
   type AgentRuntimeContext,
+  type AgentRunToolChoice,
   type AgentState,
 } from '@lobechat/agent-runtime';
 import type {
@@ -34,6 +35,7 @@ import type {
 } from '@/server/modules/Mecha/ContextEngineering/types';
 import type { AgentSignalOperationMarker } from '@/server/services/agentSignal/operationMarker';
 import type { DeviceAccessReason } from '@/server/services/aiAgent/deviceAccessPolicy';
+import type { WebhookRouteGrant } from '@/server/services/inboundWebhook/routeGrant';
 
 import { type AgentHook } from './hooks/types';
 
@@ -46,6 +48,8 @@ export interface OperationToolSet {
   deferredManifestMap?: Record<string, LobeToolManifest>;
   enabledToolIds?: string[];
   executorMap?: Record<string, ToolExecutor>;
+  /** Tools the run granted itself; see the context-engine `OperationToolSet`. */
+  grantedToolIds?: string[];
   manifestMap: Record<string, LobeToolManifest>;
   sourceMap?: Record<string, ToolSource>;
   tools?: any[];
@@ -528,6 +532,8 @@ export interface OperationCreationParams {
      */
     agentSignal?: AgentSignalOperationMarker;
     apiKeyId?: string;
+    /** OAuth client whose token started the run; server-derived, never client input. */
+    oauthClientId?: string;
     /** Assistant row the run streams into, stored on `state.origin.assistantMessageId`. */
     assistantMessageId?: string;
     /**
@@ -696,6 +702,7 @@ export interface OperationCreationParams {
    * must initialize that reservation or fail; it never inserts a fresh row.
    */
   reservedOperation?: boolean;
+  runtimePrompt?: 'none';
   /** Search route resolved once before the operation starts. */
   searchDecision?: SearchDecision;
   /** Abort startup before the first step is scheduled */
@@ -707,6 +714,7 @@ export interface OperationCreationParams {
   stream?: boolean;
   /** Wall-clock budget in ms, stored as `state.timeLimit` with its deadline. */
   timeLimitMs?: number;
+  toolChoice?: AgentRunToolChoice;
   toolSet: OperationToolSet;
   userId?: string;
   /**
@@ -719,6 +727,7 @@ export interface OperationCreationParams {
   userMemory?: ServerUserMemoryConfig;
   /** User's timezone from settings (e.g. 'Asia/Shanghai') */
   userTimezone?: string;
+  webhookRouteGrant?: WebhookRouteGrant;
   /**
    * Workspace ID propagated down from the originating chat/task router so
    * tool executions (createBrief / pinTask / etc.) ownership-filter to the

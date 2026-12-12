@@ -1,6 +1,7 @@
 import type { HarnessDefinition } from '../types';
 
 export const claudeCodeDefinition = {
+  appendsSystemPrompt: true,
   cliDetection: {
     validateKeywords: ['claude code'],
   },

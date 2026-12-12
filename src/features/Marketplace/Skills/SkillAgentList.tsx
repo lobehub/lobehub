@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import { SkeletonBar } from '@/components/Skeleton';
+import { densityTokens } from '@/styles/density.stylex';
 
 import type { SkillAgent } from './useSkillAgents';
 
@@ -17,8 +18,8 @@ const styles = stylex.create({
     alignItems: 'center',
     gap: 12,
     minWidth: 0,
-    paddingBlock: 12,
-    paddingInline: 16,
+    paddingBlock: densityTokens['--lobe-density-space-base'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderBlockStartWidth: {
       'default': 1,
       ':first-child': 0,

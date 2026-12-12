@@ -1,7 +1,7 @@
 import { type SendMessageParams, type UploadFileItem } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { sendVoiceMessage } from './sendVoiceMessage';
+import { sendUploadedTurn, sendVoiceMessage } from './sendVoiceMessage';
 
 const voiceFile = {
   id: 'voice-file',
@@ -120,7 +120,7 @@ describe('sendVoiceMessage', () => {
     const sendMessage = vi.fn().mockResolvedValue(undefined);
 
     await expect(sendVoiceMessage(sendMessage, voiceFile)).rejects.toThrow(
-      'Voice message was not accepted',
+      'Message was not accepted',
     );
   });
 
@@ -223,5 +223,35 @@ describe('sendVoiceMessage', () => {
       }),
     ).rejects.toThrow('asr down');
     expect(prepare).not.toHaveBeenCalled();
+  });
+});
+
+describe('sendUploadedTurn', () => {
+  it('sends the typed turn with its uploaded attachments under the optimistic id', async () => {
+    const context = { agentId: 'agent-1', topicId: 'topic-1' };
+    const images = [
+      { id: 'file-1', status: 'success' },
+      { id: 'file-2', status: 'success' },
+    ] as UploadFileItem[];
+    const sendMessage = vi.fn(async (params: SendMessageParams) => {
+      params.onMessageAccepted?.();
+    });
+
+    await sendUploadedTurn(
+      sendMessage,
+      { editorData: { root: {} }, files: images, message: 'look [Image #1] [Image #2]' },
+      { context, optimisticUserMessageId: 'msg_pending' },
+    );
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationContext: context,
+        editorData: { root: {} },
+        files: images,
+        message: 'look [Image #1] [Image #2]',
+        optimisticUserMessageId: 'msg_pending',
+        preserveComposer: true,
+      }),
+    );
   });
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import { ENABLE_CONTEXT_COMPRESSION_MODEL_SETTING } from '@lobechat/business-const';
 import { SERVICE_MODEL_TIER_SLOTS } from '@lobechat/const';
 import { Button, Flexbox, Icon, InputNumber, Switch, TextArea } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
@@ -15,9 +16,9 @@ import AutoSaveHint from '@/components/Editor/AutoSaveHint';
 import { ServiceModelFormSkeleton } from '@/components/Skeleton/Settings/tabs/ServiceModel';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { usePermission } from '@/hooks/usePermission';
 import { useSaveState } from '@/hooks/useSaveState';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import {
   PERSONAL_SYSTEM_AGENT_KEYS,
@@ -97,6 +98,10 @@ const MEMORY_CONTEXT_LIMIT_SLOTS = new Set<RowKey>([
 ]);
 
 const PERSONAL_SLOTS = new Set<UserServiceModelConfigKey>(PERSONAL_SYSTEM_AGENT_KEYS);
+/** Rows a distribution keeps as an operator choice; their slots still resolve and follow the tier. */
+const HIDDEN_SLOTS = new Set<UserServiceModelConfigKey>(
+  ENABLE_CONTEXT_COMPRESSION_MODEL_SETTING ? [] : ['contextCompression'],
+);
 const NO_SLOTS = new Set<UserServiceModelConfigKey>();
 
 interface ServiceModelFormProps {
@@ -105,7 +110,7 @@ interface ServiceModelFormProps {
 
 const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
   const { t } = useTranslation('setting');
-  const enableChannels = useServerConfigStore(serverConfigSelectors.enableChannels);
+  const enableChannels = useChannelsEnabled();
   const { allowed: canManage, reason } = usePermission('manage_settings');
   const [storedSystemAgent, storedDefaultAgent, defaults, defaultAgentDefaults] = useUserStore(
     (s) => [
@@ -155,7 +160,10 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
   const tiers = TIERS.map((tier) => ({
     ...tier,
     rows: tier.rows.filter(
-      (row) => row === DEFAULT_AGENT_ROW || !PERSONAL_SLOTS.has(row as UserServiceModelConfigKey),
+      (row) =>
+        row === DEFAULT_AGENT_ROW ||
+        (!PERSONAL_SLOTS.has(row as UserServiceModelConfigKey) &&
+          !HIDDEN_SLOTS.has(row as UserServiceModelConfigKey)),
     ),
   }));
 

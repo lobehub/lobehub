@@ -11,6 +11,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import ConnectorBrandIcon from '@/features/Connectors/ConnectorBrandIcon';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 
@@ -81,7 +82,7 @@ export const SubscriptionCell = memo<{ item: InboundWebhookItem }>(({ item }) =>
           avatar={connector?.avatar}
           identifier={connector?.identifier ?? ''}
           name={connector?.name}
-          size={20}
+          size={ICON_SIZE.xl}
         />
       </Center>
       <Flexbox gap={2} style={{ minWidth: 0 }}>

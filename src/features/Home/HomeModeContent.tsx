@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import AsyncError from '@/components/AsyncError';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 // Deep import, not the feature barrel: the inbox renderer loads lazily with
 // HomeInbox, and this surface must not pull it into its own chunk.
@@ -177,7 +178,7 @@ const RecentTopicRow = memo<{ topic: RecentItem }>(({ topic }) => {
             title={agentDisplayName(agent)}
           />
         ) : (
-          <Icon color={cssVar.colorTextDescription} icon={HashIcon} size={16} />
+          <Icon color={cssVar.colorTextDescription} icon={HashIcon} size={ICON_SIZE.md} />
         )
       }
       trailing={

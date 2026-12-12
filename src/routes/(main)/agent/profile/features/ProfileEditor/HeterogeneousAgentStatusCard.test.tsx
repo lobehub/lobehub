@@ -63,7 +63,7 @@ vi.mock('@/features/HeterogeneousAgent/clientConfig', () => ({
                       icon: () => <span>Codex Icon</span>,
                       title: 'Codex',
                     },
-  isRemoteHeterogeneousType: (type: string) => ['openclaw', 'hermes'].includes(type),
+  isExternalAgentType: (type: string) => ['openclaw', 'hermes'].includes(type),
   isLocalRuntimeHeterogeneousType: (type: string) => type === 'deepseek-harness',
 }));
 

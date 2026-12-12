@@ -135,7 +135,7 @@ describe('builtinToolSelectors', () => {
       builtinToolSelectors.metaListIncludingHidden,
     ]) {
       const ids = select(initialState).map((tool) => tool.identifier);
-      expect(ids).not.toContain('lobe-skills');
+      expect(ids).not.toContain('builtin-skills');
       expect(ids).not.toContain('lobe-activator');
       expect(ids).toContain('lobe-skill-store');
     }

@@ -4,8 +4,6 @@ import { type ComponentType } from 'react';
 
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
 
-export type GroupMode = 'byModel' | 'byProvider';
-
 export type PricingMode = 'image' | 'video';
 
 /**
@@ -24,15 +22,18 @@ export interface FeaturedModel {
   providerId: string;
 }
 
+/** What the panel shows of a provider: its rail entry and the provider choices of a row. */
+export interface ProviderSummary {
+  id: string;
+  logo?: string;
+  name: string;
+  source?: EnabledProviderWithModels['source'];
+}
+
 export interface ModelWithProviders {
   displayName: string;
   model: AiModelForSelect;
-  providers: Array<{
-    id: string;
-    logo?: string;
-    name: string;
-    source?: EnabledProviderWithModels['source'];
-  }>;
+  providers: ProviderSummary[];
 }
 
 export type ListItem =
@@ -45,23 +46,10 @@ export type ListItem =
       type: 'model-item-multiple';
     }
   | {
-      provider: EnabledProviderWithModels;
-      type: 'group-header';
-    }
-  | {
-      model: AiModelForSelect;
-      provider: EnabledProviderWithModels;
-      type: 'provider-model-item';
-    }
-  | {
       badge?: string;
       model: AiModelForSelect;
       provider: EnabledProviderWithModels;
       type: 'featured-model-item';
-    }
-  | {
-      provider: EnabledProviderWithModels;
-      type: 'empty-model';
     }
   | {
       type: 'no-provider';
@@ -70,11 +58,18 @@ export type ListItem =
 export type DropdownPlacement = DropdownMenuPlacement;
 
 export interface ModelSwitchPanelProps {
+  /** Muted text shown after the active model's name, e.g. its reasoning effort */
+  activeSecondaryText?: string;
   children?: React.ReactNode;
   /**
    * When set (e.g. image/video generation), uses this list instead of enabled chat models.
    */
   enabledList?: EnabledProviderWithModels[];
+  /**
+   * Pinned below the list across the full panel width, e.g. the selected model's reasoning
+   * effort. The panel stays generic: the host owns what the footer controls.
+   */
+  footer?: React.ReactNode;
   /**
    * Current model ID. If not provided, uses currentAgentModel from store.
    */

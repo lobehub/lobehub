@@ -2,9 +2,7 @@
 
 import type { ReplaceTextArgs } from '@lobechat/editor-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { createStaticStyles, cx, Icon, Text } from '@lobehub/ui';
 import { ArrowRight } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -57,7 +55,7 @@ export const ReplaceTextInspector = memo<BuiltinInspectorProps<ReplaceTextArgs, 
         {hasResult && (
           <>
             <span className={styles.from}>{from}</span>
-            <Icon className={styles.arrow} icon={ArrowRight} size={12} />
+            <Icon className={styles.arrow} icon={ArrowRight} />
             <span className={highlightTextStyles.gold}>
               {to || t('builtins.lobe-page-agent.apiName.replaceText.empty')}
             </span>

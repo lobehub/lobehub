@@ -8,6 +8,7 @@ import {
   type DailyBriefRecommendationsUIState,
   useDailyBriefRecommendationsUI,
 } from '@/business/client/useDailyBriefRecommendationsUI';
+import { ICON_SIZE } from '@/const/iconSize';
 import GroupBlock from '@/features/Home/components/GroupBlock';
 import RailCard from '@/features/Home/components/RailCard';
 import { useGlobalStore } from '@/store/global';
@@ -84,10 +85,12 @@ const Recommendations = memo<RecommendationsProps>(({ variant = 'default' }) => 
   const refresh = showTaskTemplates && (
     <Button
       disabled={!canRefresh && !isRefreshing}
-      icon={<RefreshCw className={isRefreshing ? styles.refreshSpin : undefined} size={12} />}
       size={'small'}
       title={tCommon('taskTemplate.action.refresh.button')}
       variant={'ghost'}
+      icon={
+        <RefreshCw className={isRefreshing ? styles.refreshSpin : undefined} size={ICON_SIZE.xs} />
+      }
       onClick={handleRefresh}
     />
   );
@@ -139,7 +142,7 @@ const Recommendations = memo<RecommendationsProps>(({ variant = 'default' }) => 
         </Text>
         {taskTemplatesState.mode === 'cards' && (
           <Button
-            icon={<RefreshCw size={12} />}
+            icon={<RefreshCw size="1em" />}
             size={'small'}
             variant={'ghost'}
             onClick={taskTemplatesState.onRefresh}

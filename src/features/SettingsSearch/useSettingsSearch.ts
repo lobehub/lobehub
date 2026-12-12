@@ -1,10 +1,11 @@
 import { isDesktop } from '@lobechat/const';
 import type { IconProps } from '@lobehub/ui';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SUPPORTED_MESSENGER_PLATFORMS } from '@/features/Messenger/constants';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
 import { SettingsTabs } from '@/store/global/initialState';
 import {
   featureFlagsSelectors,
@@ -135,7 +136,7 @@ export const useSettingsSearch = (
   } = scope;
   const { hideDocs, showAiImage } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const enableChannels = useServerConfigStore(serverConfigSelectors.enableChannels);
+  const enableChannels = useChannelsEnabled();
   const enableComposio = useServerConfigStore(serverConfigSelectors.enableComposio);
   const disableEmailPassword = useServerConfigStore(serverConfigSelectors.disableEmailPassword);
   const isLogin = useUserStore(authSelectors.isLogin);
@@ -281,7 +282,7 @@ export const useSettingsSearch = (
     // are intentionally not indexed.
     const providerTab = getItemTab(SettingsTabs.Provider);
     if (providerTab)
-      for (const provider of DEFAULT_MODEL_PROVIDER_LIST) {
+      for (const provider of getDefaultModelProviderList()) {
         entries.push({
           breadcrumb: `${providerTab.groupTitle} › ${providerTab.label}`,
           haystack: [provider.name.toLowerCase(), provider.id.toLowerCase()],

@@ -5,6 +5,7 @@ import { ChevronRightIcon, FileIcon, FolderIcon } from 'lucide-react';
 import type React from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDensityTokens } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
@@ -29,12 +30,15 @@ interface SkillsListProps {
   onOpenSkill?: (item: SkillListItem) => void;
   /** Select into the conversation instead of browsing the skill's files. */
   onSelectSkill?: (item: SkillListItem) => void;
+  onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   /**
    * When provided, each skill row becomes draggable and this fires on dragstart.
    * The handler is expected to write the drag payload onto `event.dataTransfer`
    * (see `writeSkillDragData`), letting the chat input resolve it on drop.
    */
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
+  /** Trailing content of a row, e.g. a source tag, a version or a row menu. */
+  renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
 }
 
 const COMPACT_CHEVRON_SLOT = 16;
@@ -231,7 +235,7 @@ const TreeRow = memo<TreeRowProps>(
               <Icon
                 className={`${styles.chevron} ${isOpen ? styles.chevronExpanded : ''}`}
                 icon={ChevronRightIcon}
-                size={12}
+                size={ICON_SIZE.xs}
               />
             </span>
             {renderIcon(FolderIcon)}
@@ -284,8 +288,10 @@ interface SkillRowProps {
   onOpenFile?: (item: SkillListItem, relativePath: string) => void;
   onOpenSkill?: (item: SkillListItem) => void;
   onSelectSkill?: (item: SkillListItem) => void;
+  onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
   onToggle: (id: string) => void;
+  renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
   reserveChevronSlot: boolean;
 }
 
@@ -300,8 +306,10 @@ const SkillRow = memo<SkillRowProps>(
     onOpenFile,
     onOpenSkill,
     onSelectSkill,
+    onSkillContextMenu,
     onSkillDragStart,
     onToggle,
+    renderSkillExtra,
     reserveChevronSlot,
   }) => {
     const density = useDensityTokens();
@@ -346,6 +354,7 @@ const SkillRow = memo<SkillRowProps>(
         role={activateSkill ? 'button' : undefined}
         tabIndex={activateSkill ? 0 : undefined}
         onClick={activateSkill ? () => activateSkill(item) : undefined}
+        onContextMenu={onSkillContextMenu ? (event) => onSkillContextMenu(item, event) : undefined}
         onDragStart={onSkillDragStart ? (event) => onSkillDragStart(item, event) : undefined}
         onKeyDown={(event) => {
           if (!activateSkill || event.target !== event.currentTarget) return;
@@ -368,7 +377,6 @@ const SkillRow = memo<SkillRowProps>(
             <Icon
               className={`${styles.chevron} ${expanded ? styles.chevronExpanded : ''}`}
               icon={ChevronRightIcon}
-              size={compact ? 12 : 14}
             />
           </Flexbox>
         ) : !onSelectSkill && reserveChevronSlot ? (
@@ -379,7 +387,7 @@ const SkillRow = memo<SkillRowProps>(
             <Icon icon={SkillsIcon} size={density.iconSize} />
           </span>
         ) : (
-          <Icon className={styles.itemIcon} icon={SkillsIcon} size={14} />
+          <Icon className={styles.itemIcon} icon={SkillsIcon} />
         )}
         {item.description ? (
           <Tooltip
@@ -391,6 +399,7 @@ const SkillRow = memo<SkillRowProps>(
         ) : (
           nameNode
         )}
+        {renderSkillExtra?.(item)}
       </Flexbox>
     );
 
@@ -419,7 +428,16 @@ const SkillRow = memo<SkillRowProps>(
 SkillRow.displayName = 'SkillsListSkillRow';
 
 const SkillsList = memo<SkillsListProps>(
-  ({ compact, items, onOpenFile, onOpenSkill, onSelectSkill, onSkillDragStart }) => {
+  ({
+    compact,
+    items,
+    onOpenFile,
+    onOpenSkill,
+    onSelectSkill,
+    onSkillContextMenu,
+    onSkillDragStart,
+    renderSkillExtra,
+  }) => {
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
     const toggle = useCallback((id: string) => {
@@ -444,10 +462,12 @@ const SkillsList = memo<SkillsListProps>(
             expanded={expanded.has(item.id)}
             item={item}
             key={item.id}
+            renderSkillExtra={renderSkillExtra}
             reserveChevronSlot={reserveChevronSlot}
             onOpenFile={onOpenFile}
             onOpenSkill={onOpenSkill}
             onSelectSkill={onSelectSkill}
+            onSkillContextMenu={onSkillContextMenu}
             onSkillDragStart={onSkillDragStart}
             onToggle={toggle}
           />

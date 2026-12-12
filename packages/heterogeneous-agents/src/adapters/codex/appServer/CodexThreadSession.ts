@@ -366,8 +366,24 @@ export class CodexThreadSession {
       }
       this.interruptActiveTurn();
     }
+    // Local unsubscribers only drop this client's callbacks; the shared app-server keeps its own
+    // subscription (and the thread's writer lock) until it receives `thread/unsubscribe`. Sent
+    // while the thread is still claimed, so no other local session can resume it in between.
+    // A detached thread (never started, or dropped by a lost app-server) needs no RPC.
+    const attachedThreadId = this.attached ? this.threadId : undefined;
     this.unsubscribeAll(this.threadUnsubscribers);
     this.unsubscribeAll(this.sessionUnsubscribers);
+    this.attached = false;
+    if (attachedThreadId) {
+      void this.options.client
+        .request<ThreadUnsubscribeResponse>('thread/unsubscribe', {
+          threadId: attachedThreadId,
+        } satisfies ThreadUnsubscribeParams)
+        .catch((error) => {
+          // A closed connection already released the thread on the server.
+          console.error('Failed to unsubscribe Codex thread while closing the session:', error);
+        });
+    }
     this.releaseThread?.();
     this.releaseThread = undefined;
     if (this.lastOperationId) this.emitStatus('closed', this.lastOperationId);

@@ -21,6 +21,8 @@ const INTERRUPT_CONCURRENCY = 5;
 
 export interface UpdateStatusResult {
   allSubtasksDone?: boolean;
+  /** Cancellation was requested by the task's own run and lands when it ends. */
+  cancellationDeferred?: boolean;
   checkpointTriggered?: boolean;
   /** Completion was requested by the task's own run and lands when it ends. */
   completionDeferred?: boolean;
@@ -112,16 +114,21 @@ export async function updateStatus(
   if (resolved.status === 'running' && status !== 'running') {
     const topics = await deps.taskTopicModel.findByTaskId(resolved.id);
 
-    if (
-      status === 'completed' &&
-      operationId &&
-      topics.some((t) => t.status === 'running' && t.operationId === operationId)
-    ) {
+    const ownRun =
+      operationId && topics.some((t) => t.status === 'running' && t.operationId === operationId);
+
+    if (status === 'completed' && ownRun) {
       await deps.taskModel.updateContext(resolved.id, {
         completion: { requestedByOperationId: operationId },
       });
       return { completionDeferred: true, paused: [], task: resolved, unlocked: [] };
     }
+
+    // Cancelling the task the caller is executing would interrupt the caller's
+    // own run mid-tool-call and surface as a rejected tool use. Stop the other
+    // running topics now and record the intent; onTopicComplete cancels the task
+    // once the caller's run has ended.
+    const deferOwnCancel = status === 'canceled' && !!ownRun;
 
     const aiAgentService = new AiAgentService(deps.db, deps.userId, {
       workspaceId: deps.workspaceId,
@@ -129,6 +136,7 @@ export async function updateStatus(
 
     for (const t of topics) {
       if (t.status !== 'running' || !t.topicId) continue;
+      if (deferOwnCancel && t.operationId === operationId) continue;
 
       // Interrupt the remote operation first; if it fails, skip cancellation
       // to avoid desynchronizing DB state from a still-running operation.
@@ -142,6 +150,13 @@ export async function updateStatus(
       }
 
       await deps.taskTopicModel.cancelIfRunning(resolved.id, t.topicId);
+    }
+
+    if (deferOwnCancel) {
+      await deps.taskModel.updateContext(resolved.id, {
+        cancellation: { requestedByOperationId: operationId },
+      });
+      return { cancellationDeferred: true, paused: [], task: resolved, unlocked: [] };
     }
   }
 

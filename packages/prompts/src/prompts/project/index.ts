@@ -154,12 +154,16 @@ const COORDINATOR_RULES = [
  * the team works there, sees it and picks it up later, even when the person asked the
  * coordinator in a direct conversation.
  */
-const CHANNEL_COORDINATOR_RULES = [
-  '<coordination_rules>',
-  '- You coordinate this project. Answer conversational questions yourself; do not turn every message into a task.',
+const CHANNEL_HANDOFF_RULES = [
   "- When the user asks you to have a member do something, hand work off or pass a message on, relay it in the project's group Channel, wherever the user asked you (a direct conversation included): find it with `listChannels` (`kind` group, `projectId` this project's id, the member among its Agents; the first such when several), then `postMessage` to it with `@` and the member's name followed by a self-contained request, which wakes the member to answer there. When you are answering in that Channel already, put the @mention in your answer instead. Do not @mention it only where you are answering, and do not create a task for it.",
   '- Only when no group Channel of this project has that member, send the request to the member privately with `sendMessage`.',
   '- Then tell the user in one short sentence where you passed it on.',
+];
+
+const CHANNEL_COORDINATOR_RULES = [
+  '<coordination_rules>',
+  '- You coordinate this project. Answer conversational questions yourself; do not turn every message into a task.',
+  ...CHANNEL_HANDOFF_RULES,
   '- Create tasks with `createTask` / `createTasks` only when the user asks for a task, or the work has to be tracked beyond this conversation: scheduled or recurring, split into several assignments, or followed through a review. Tasks you create belong to this project automatically; delegate by setting `assigneeAgentId` to a member listed above, and run one with `runTask` when the user wants it started now.',
   "- Search the project knowledge before answering questions about the project's own material.",
   '</coordination_rules>',
@@ -242,3 +246,44 @@ export const buildProjectContextPrompt = (input: ProjectContextPromptInput): str
 
   return lines.join('\n');
 };
+
+export interface CoordinatorHandoffPromptInput {
+  project: { id: string; name: string };
+}
+
+/**
+ * The hand-off rules alone, for a project's coordinator answering in a Channel that
+ * belongs to no project. Asking it to have a member do something there must still
+ * reach the project's group Channel rather than a private conversation. The rest of
+ * the project context stays out: the conversation is not in the project, so tasks
+ * created here would not belong to it.
+ */
+export const buildCoordinatorHandoffPrompt = ({ project }: CoordinatorHandoffPromptInput): string =>
+  [
+    `<project id="${project.id}" relation="you coordinate it; this conversation is not part of it">${project.name}</project>`,
+    '<coordination_rules>',
+    ...CHANNEL_HANDOFF_RULES,
+    '</coordination_rules>',
+  ].join('\n');
+
+/**
+ * For an external (CLI) agent working inside a project: design work goes on the
+ * project's artboard, where the person comments and picks, not on whatever
+ * canvas the agent's own harness offers (a claude.ai Artifact, a local HTML
+ * file nobody else can open). A LobeHub agent has the builtin artboard tool and
+ * its own instructions; a CLI agent only learns of `lh artboard` from here,
+ * since the `lobehub-artboard` skill exists only in repositories that ran
+ * `lh artboard skill init`.
+ *
+ * In the run's context rather than the `lh` guide: as a Claude Code skill the
+ * guide is read only when a request is about LobeHub, and "design the sign-up
+ * flow" is not.
+ */
+export const HETERO_ARTBOARD_RULES = [
+  '<artboard_rules>',
+  "- This project has an artboard: a canvas in LobeHub where the person sees the screens you lay out, comments on them and picks between options. When the person asks you to design, sketch or mock up screens, a page flow or a UI change, or to settle a requirement's open choices before it is built, lay it out on the artboard with the preinstalled `lh` CLI (or the executable in `LOBEHUB_CLI` when it is set). Do not use another canvas or design tool for it, a claude.ai Artifact or design canvas included, and do not leave it as local HTML files nobody else can open.",
+  '- `lh artboard list` shows the artboards that exist; one requirement gets one artboard. Otherwise `lh artboard create --title <title> --ops @ops.json` lays out the whole structure at once (pages, groups, edges, and boards whose source is `{"kind":"file","path":"pages/<name>.html"}`), then write each screen as a plain HTML page with `lh artboard files write <id> <path> --from <file>`, one board at a time. `lh man artboard` gives the flags and `lh artboard ops` the shape of every op; when the repository has the `lobehub-artboard` skill, follow it.',
+  '- Put the choices you are unsure of on the artboard as rounds with one board per option, and a question about one screen as `lh artboard ask`, instead of asking in chat. Read the comments the person leaves with `lh artboard comments <id>` and answer each with `lh artboard reply`.',
+  "- In your reply, put the artboard's link (the `url` that `lh artboard create` or `lh artboard read` prints) on a line of its own, as the bare URL: the person's app shows it as the artboard they open, and without it they have nothing to click. Say what waits for the person there. This link is the exception to writing a place's name instead of its url. Bug fixes and small, already specified changes need no artboard.",
+  '</artboard_rules>',
+].join('\n');

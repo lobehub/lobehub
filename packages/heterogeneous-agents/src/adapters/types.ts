@@ -46,6 +46,13 @@ export interface HarnessServerDefault {
  * session code stays in the harness's Node-only files.
  */
 export interface HarnessDefinition<T extends string = string> {
+  /**
+   * The launch appends LobeHub's system prompt (`buildHeterogeneousSystemPrompt`: the LobeHub
+   * identity line, run rules and the agent's core instruction) to the CLI's own, as Claude Code
+   * does with `--append-system-prompt-file`. Absent: the CLI runs on its own system prompt
+   * alone, and settings hide the core instruction.
+   */
+  appendsSystemPrompt?: boolean;
   /** Executable probe for local CLI types; absent for protocol runtimes and SDK variants. */
   cliDetection?: HarnessCliDetection;
   /**

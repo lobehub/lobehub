@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveCompileCacheDir } from '../utils/compileCache';
 import { spawnHeteroAgentRun } from './agentRun';
+import { markAgentRunStopRequested, onUnsettledAgentRunExit } from './agentRunRegistry';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
 const { saveTaskMock, getTaskMock, removeTaskMock } = vi.hoisted(() => ({
@@ -17,7 +18,8 @@ const { saveTaskMock, getTaskMock, removeTaskMock } = vi.hoisted(() => ({
   removeTaskMock: vi.fn(),
   saveTaskMock: vi.fn(),
 }));
-const { identityMock, hasLoginMock } = vi.hoisted(() => ({
+const { codexIdentityMock, identityMock, hasLoginMock } = vi.hoisted(() => ({
+  codexIdentityMock: vi.fn(),
   hasLoginMock: vi.fn(),
   identityMock: vi.fn(),
 }));
@@ -31,6 +33,7 @@ vi.mock('./agentCredentials', () => ({
 vi.mock('@lobechat/heterogeneous-agents/quota-sampler', () => ({
   hasClaudeCodeLogin: hasLoginMock,
   readClaudeCodeIdentity: identityMock,
+  readCodexAccountIdentity: codexIdentityMock,
 }));
 vi.mock('../daemon/taskRegistry', () => ({
   getTask: getTaskMock,
@@ -434,6 +437,98 @@ describe('spawnHeteroAgentRun', () => {
     expect(removeTaskMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['killed outright', null, 'SIGKILL'],
+    ['caught SIGTERM and reported only cancelled', 143, null],
+  ] as const)(
+    'keeps the entry and asks the daemon to settle a wrapper %s',
+    async (_label, code, signal) => {
+      vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+      });
+      const unsettled = vi.fn();
+      onUnsettledAgentRunExit(unsettled);
+      const child = Object.assign(makeFakeChild(), { pid: 9977 });
+      spawnMock.mockReturnValue(child);
+      getTaskMock.mockReturnValue({ pid: 9977 });
+      const ack = spawnHeteroAgentRun({
+        ...baseParams,
+        agentType: 'antigravity',
+        operationId: `op-unsettled-${code}`,
+      });
+      child.emit('spawn');
+      await ack;
+
+      child.emit('exit', code, signal);
+
+      expect(removeTaskMock).not.toHaveBeenCalled();
+      expect(unsettled).toHaveBeenCalledTimes(1);
+      onUnsettledAgentRunExit(undefined);
+    },
+  );
+
+  it('drops the entry of a killed remote-platform wrapper, whose stop the server never confirms', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    const unsettled = vi.fn();
+    onUnsettledAgentRunExit(unsettled);
+    const child = Object.assign(makeFakeChild(), { pid: 9944 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9944 });
+    const ack = spawnHeteroAgentRun({
+      ...baseParams,
+      agentType: 'openclaw',
+      operationId: 'op-remote-killed',
+    });
+    child.emit('spawn');
+    await ack;
+
+    child.emit('exit', null, 'SIGKILL');
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-remote-killed');
+    expect(unsettled).not.toHaveBeenCalled();
+    onUnsettledAgentRunExit(undefined);
+  });
+
+  it('drops the entry of a killed wrapper when the daemon cannot settle runs (managed device)', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    onUnsettledAgentRunExit(undefined);
+    const child = Object.assign(makeFakeChild(), { pid: 9955 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9955 });
+    const ack = spawnHeteroAgentRun({ ...baseParams, operationId: 'op-managed-killed' });
+    child.emit('spawn');
+    await ack;
+
+    child.emit('exit', null, 'SIGKILL');
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-managed-killed');
+  });
+
+  it('removes the entry of a wrapper the server stopped, without a settle request', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('process group exited'), { code: 'ESRCH' });
+    });
+    const unsettled = vi.fn();
+    onUnsettledAgentRunExit(unsettled);
+    const child = Object.assign(makeFakeChild(), { pid: 9966 });
+    spawnMock.mockReturnValue(child);
+    getTaskMock.mockReturnValue({ pid: 9966 });
+    const ack = spawnHeteroAgentRun({ ...baseParams, operationId: 'op-server-stop' });
+    child.emit('spawn');
+    await ack;
+
+    markAgentRunStopRequested('op-server-stop');
+    child.emit('exit', 130, null);
+
+    expect(removeTaskMock).toHaveBeenCalledWith('op-server-stop');
+    expect(unsettled).not.toHaveBeenCalled();
+    onUnsettledAgentRunExit(undefined);
+  });
+
   it('does not remove the registry entry on exit when a newer PID replaced it', async () => {
     const child = makeFakeChild();
     Object.defineProperty(child, 'pid', { value: 7777 });
@@ -491,5 +586,53 @@ describe('spawnHeteroAgentRun Claude Code account routing', () => {
     child.emit('spawn');
 
     expect(await pending).toEqual({ status: 'accepted' });
+  });
+});
+
+describe('spawnHeteroAgentRun Codex account routing', () => {
+  const pinned = (externalAccountId: string) => ({
+    agentType: 'codex',
+    codexAccountRouting: {
+      candidates: [{ externalAccountId, name: `${externalAccountId}@example.com` }],
+      mode: 'pinned' as const,
+    },
+  });
+
+  beforeEach(() => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    codexIdentityMock.mockResolvedValue({ externalAccountId: 'seat-a' });
+  });
+
+  afterEach(() => {
+    spawnMock.mockReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('rejects a run the pool pinned to another Codex account than this device holds', async () => {
+    const result = await spawnHeteroAgentRun({ ...baseParams, ...pinned('seat-b') });
+
+    expect(result).toEqual({
+      reason: expect.stringContaining('seat-b@example.com'),
+      status: 'rejected',
+    });
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('runs a run pinned to the Codex account this device is signed in to', async () => {
+    vi.stubEnv('CODEX_API_KEY', 'ambient-key');
+    vi.stubEnv('OPENAI_API_KEY', 'ambient-key');
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const pending = spawnHeteroAgentRun({ ...baseParams, ...pinned('seat-a') });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+
+    expect(await pending).toEqual({ status: 'accepted' });
+    expect(codexIdentityMock).toHaveBeenCalledOnce();
+    // The pool chose a subscription login: an inherited API key must not outrank it.
+    const childEnv = spawnMock.mock.calls[0][2].env;
+    expect(childEnv).not.toHaveProperty('CODEX_API_KEY');
+    expect(childEnv).not.toHaveProperty('OPENAI_API_KEY');
   });
 });

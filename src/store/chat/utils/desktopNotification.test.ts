@@ -293,7 +293,7 @@ describe('failed run notification', () => {
     expect(buildFailureNotificationTitle({ agentId: 'agent-named' })).toBe(
       'My Agent ran into a problem',
     );
-    expect(buildFailureNotificationTitle({})).toBe('Default Agent ran into a problem');
+    expect(buildFailureNotificationTitle({})).toBe('Default agent ran into a problem');
   });
 
   it('sends the failure banner deep-linked to the topic', async () => {

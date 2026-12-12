@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MarketService } from '@/server/services/market';
 
+import { settledEphemeralSandboxStatus } from '../ephemeralFiles';
 import { SandboxMiddlewareService } from '../service';
 import type { SandboxProvider, SandboxServiceOptions } from '../types';
 
@@ -157,24 +158,37 @@ describe('SandboxMiddlewareService — temporary sandbox activity', () => {
     expect(order).toEqual(['recorded', 'tool ran']);
   });
 
-  it('refreshes the agent activity when a long call finishes, so idle time starts there', async () => {
+  it('keeps Files eligible for listing during a long call and expires it five minutes after completion', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_800_000_000_000);
-    const stamps: number[] = [];
+    const activity = { activeAt: 0, aliveAt: 0 };
     redis.recordAgentActivity.mockImplementation(async () => {
-      stamps.push(Date.now());
+      activity.activeAt = Date.now();
+    });
+    redis.recordAlive.mockImplementation(async () => {
+      activity.aliveAt = Date.now();
     });
     const { callTool, service } = serviceWith(ok);
-    callTool.mockImplementationOnce(async () => {
-      vi.setSystemTime(1_800_000_000_000 + 13 * 60 * 1000);
-      return ok;
-    });
+    const build = Promise.withResolvers<typeof ok>();
+    callTool.mockReturnValueOnce(build.promise);
+    const call = service.callTool('runCommand', { command: 'npm run build' });
 
-    await service.callTool('runCommand', { command: 'npm run build' });
-
-    expect(stamps).toEqual([1_800_000_000_000, 1_800_000_000_000 + 13 * 60 * 1000]);
-    redis.recordAgentActivity.mockReset();
-    vi.useRealTimers();
+    try {
+      await vi.advanceTimersByTimeAsync(13 * 60_000);
+      expect(settledEphemeralSandboxStatus(activity)).toBeUndefined();
+      build.resolve(ok);
+      await call;
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(settledEphemeralSandboxStatus(activity)).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settledEphemeralSandboxStatus(activity)).toBe('expired');
+    } finally {
+      build.resolve(ok);
+      await call;
+      redis.recordAgentActivity.mockReset();
+      redis.recordAlive.mockReset();
+      vi.useRealTimers();
+    }
   });
 
   const exportingService = (

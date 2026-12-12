@@ -21,6 +21,7 @@ export const createRuntimeFromOption = async (
 ) => {
   const startedAt = Date.now();
   const { apiType: optionApiType, id: channelId, remark, ...optionOverrides } = optionItem;
+  delete optionOverrides.unsupportedMethods;
   delete optionOverrides.weight;
   const resolvedApiType = optionApiType ?? router.apiType;
   const finalOptions = {

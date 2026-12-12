@@ -54,6 +54,14 @@ export interface TrashRegisterEntry {
   title?: string | null;
 }
 
+/**
+ * Restricts a query to these kinds. Lets a caller leave out registry rows it
+ * cannot restore or purge, such as kinds whose handler is not installed.
+ */
+export interface TrashKindScope {
+  resourceTypes?: readonly TrashResourceType[];
+}
+
 export interface TrashRegisterParams {
   /** Rows stamped along with the root; registered under `rootId` and never listed on their own. */
   children?: TrashRegisterEntry[];
@@ -90,6 +98,13 @@ const privateGroup = (id: AnyPgColumn) =>
   sql`EXISTS (SELECT 1 FROM ${chatGroups} WHERE ${chatGroups.id} = ${id} AND ${chatGroups.visibility} = 'private')`;
 const privateProject = (id: AnyPgColumn) =>
   sql`EXISTS (SELECT 1 FROM ${projects} WHERE ${projects.id} = ${id} AND ${projects.visibility} = 'private')`;
+
+/** `undefined` matches every kind; an empty list matches none. */
+const kindsWhere = (resourceTypes?: readonly TrashResourceType[]): SQL | undefined => {
+  if (!resourceTypes) return undefined;
+  if (resourceTypes.length === 0) return sql`false`;
+  return inArray(trashItems.resourceType, [...resourceTypes]);
+};
 
 /** A topic is private when its agent, group or project is. */
 const privateTopic = (id: AnyPgColumn) =>
@@ -227,12 +242,14 @@ export class TrashModel {
     deletedByUserId,
     projectId,
     resourceType,
+    resourceTypes,
     visibility,
-  }: TrashRootFilter = {}) =>
+  }: TrashRootFilter & TrashKindScope = {}) =>
     and(
       this.ownership(),
       isNull(trashItems.rootId),
       resourceType ? eq(trashItems.resourceType, resourceType) : undefined,
+      kindsWhere(resourceTypes),
       deletedByUserId ? eq(trashItems.deletedByUserId, deletedByUserId) : undefined,
       // Personal bins have no sides: every row there is the caller's own.
       !this.workspaceId || !visibility
@@ -487,7 +504,7 @@ export class TrashModel {
    * Roots in the caller's scope, newest first, keyset-paginated on
    * `(deleted_at, id)`.
    */
-  list = async (params: TrashListParams = {}): Promise<TrashListResult> => {
+  list = async (params: TrashListParams & TrashKindScope = {}): Promise<TrashListResult> => {
     const limit = Math.min(Math.max(params.limit ?? TRASH_LIST_PAGE_SIZE, 1), 200);
     const cursor = decodeCursor(params.cursor);
 
@@ -518,7 +535,7 @@ export class TrashModel {
 
   /** Roots per type under the same filter as `list` (the type filter itself aside). */
   countByType = async (
-    filter: Omit<TrashRootFilter, 'resourceType'> = {},
+    filter: Omit<TrashRootFilter, 'resourceType'> & TrashKindScope = {},
   ): Promise<TrashCountByType> => {
     const rows = await this.db
       .select({ resourceType: trashItems.resourceType, total: count() })
@@ -527,6 +544,7 @@ export class TrashModel {
         this.rootsWhere({
           deletedByUserId: filter.deletedByUserId,
           projectId: filter.projectId,
+          resourceTypes: filter.resourceTypes,
           visibility: filter.visibility,
         }),
       )
@@ -599,10 +617,11 @@ export class TrashModel {
 
   /** Roots matching a recycle-bin view, oldest first — used by "empty trash". */
   listAllRootIds = async (
-    options: TrashRootFilter & {
-      /** Cap the ids returned — empty-trash works one bounded batch per request. */
-      limit?: number;
-    } = {},
+    options: TrashRootFilter &
+      TrashKindScope & {
+        /** Cap the ids returned — empty-trash works one bounded batch per request. */
+        limit?: number;
+      } = {},
   ): Promise<string[]> => {
     const query = this.db
       .select({ id: trashItems.id })
@@ -621,13 +640,19 @@ export class TrashModel {
    */
   static listExpiredRoots = async (
     db: LobeChatDatabase,
-    params: { limit: number; now?: Date },
+    params: TrashKindScope & { limit: number; now?: Date },
   ): Promise<TrashItemRow[]> => {
     const now = params.now ?? new Date();
     return db
       .select()
       .from(trashItems)
-      .where(and(isNull(trashItems.rootId), lte(trashItems.expiresAt, now)))
+      .where(
+        and(
+          isNull(trashItems.rootId),
+          lte(trashItems.expiresAt, now),
+          kindsWhere(params.resourceTypes),
+        ),
+      )
       .orderBy(asc(trashItems.expiresAt), asc(trashItems.id))
       .limit(params.limit);
   };

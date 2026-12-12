@@ -9,6 +9,7 @@ import type {
   ExecAgentClientIds,
   ExecAgentLlmExecutor,
   ExecAgentResult,
+  FollowUpBehavior,
   HeteroPermissionMode,
   PageSelection,
   ResumeClientLlmWaitResult,
@@ -101,10 +102,6 @@ export type AgentInterventionSourceAction =
   | { reason?: string; type: 'reject_continue' }
   | { scope: 'operation'; type: 'stop' }
   | { result: Record<string, string | string[]>; type: 'submit_answers' }
-  | {
-      result: { kind: 'agent_marketplace'; selectedTemplateIds: string[] };
-      type: 'submit_custom';
-    }
   | { type: 'skip_interaction' }
   | { type: 'cancel_interaction' };
 
@@ -196,6 +193,8 @@ export interface ExecAgentTaskParams {
   /** Tool identifiers the user @-mentioned in this message; the server enables them for this run. */
   selectedToolIds?: string[];
   slug?: string;
+  /** The device the user sends from (desktop gateway id), for any target; see the server schema. */
+  sourceDeviceId?: string;
   /** The prompt was queued behind a running turn and renders as its continuation. */
   steer?: boolean;
   /**
@@ -384,6 +383,8 @@ class AiAgentService {
   async appendQueuedFollowUp(params: {
     /** Composer state to keep with it, so a reloaded page can show and resend it as typed. */
     composer?: { editorData?: Record<string, any>; filesPreview?: Record<string, any>[] };
+    /** The Follow-up behavior it was sent with, when not the user's setting. */
+    followUpMode?: FollowUpBehavior;
     id: string;
     request: QueuedFollowUpRequest;
   }) {
@@ -392,6 +393,7 @@ class AiAgentService {
 
     return await lambdaClient.agentSteerQueue.append.mutate({
       ...(params.composer && { composer: params.composer }),
+      ...(params.followUpMode && { followUpMode: params.followUpMode }),
       id: params.id,
       request: {
         clientProtocol,
@@ -537,7 +539,12 @@ class AiAgentService {
    * Tell a running server operation whether user messages are queued behind it,
    * so it hands the turn back at its next step boundary.
    */
-  async setQueuedMessages(params: { operationId: string; pending: boolean }) {
+  async setQueuedMessages(params: {
+    /** The Follow-up behavior the first queued message was sent with, if not the setting. */
+    followUpMode?: FollowUpBehavior;
+    operationId: string;
+    pending: boolean;
+  }) {
     return await lambdaClient.aiAgent.setQueuedMessages.mutate(params);
   }
 

@@ -45,6 +45,7 @@ export const applyImageOutputParams = (
     // Frames share one sheet within the pixel budget, so every listed size (1024px and up) is
     // rejected for a GIF ("No supported sheet fits 2 GIF frames"); the API picks one that fits.
     delete userInput.size;
+    delete userInput.background;
     return;
   }
 

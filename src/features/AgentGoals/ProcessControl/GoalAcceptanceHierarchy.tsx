@@ -74,6 +74,7 @@ const styles = createStaticStyles(({ css }) => ({
     padding: 0;
     border: none;
 
+    font-size: ${densityVars.fontSize};
     color: inherit;
     text-align: start;
 
@@ -226,7 +227,6 @@ const LevelRow = memo<LevelRowProps>(
             aria-label={t(LEVEL_LABEL_KEY[state] as any)}
             color={levelColor(state)}
             icon={LEVEL_GLYPH[state]}
-            size={16}
             style={{ flex: 'none' }}
           />
           {seq && <span className={styles.seq}>{seq}</span>}
@@ -235,12 +235,7 @@ const LevelRow = memo<LevelRowProps>(
           <span className={styles.spacer} />
           {meta && <span className={styles.meta}>{meta}</span>}
           {onOpen && (
-            <Icon
-              color={cssVar.colorTextQuaternary}
-              icon={ChevronRight}
-              size={15}
-              style={{ flex: 'none' }}
-            />
+            <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} style={{ flex: 'none' }} />
           )}
         </div>
       </div>

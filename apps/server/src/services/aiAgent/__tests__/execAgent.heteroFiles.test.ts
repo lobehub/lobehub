@@ -10,7 +10,6 @@ import { AiAgentService } from '../index';
 const {
   mockDeviceFindByDeviceId,
   mockDeviceFindWorkspaceDeviceById,
-  mockBuildRemoteDeviceHeteroContext,
   mockCreateOperationMetadata,
   mockDispatchAgentRun,
   mockExecuteToolCall,
@@ -25,7 +24,6 @@ const {
   mockPublishAgentRuntimeInit,
   mockPublishAgentRuntimeEnd,
 } = vi.hoisted(() => ({
-  mockBuildRemoteDeviceHeteroContext: vi.fn().mockReturnValue('device context'),
   mockCreateOperationMetadata: vi.fn().mockResolvedValue(undefined),
   mockDeviceFindByDeviceId: vi.fn(),
   mockDeviceFindWorkspaceDeviceById: vi.fn(),
@@ -253,10 +251,6 @@ vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@/server/services/heterogeneousAgent/remoteDeviceHeteroContext', () => ({
-  buildRemoteDeviceHeteroContext: mockBuildRemoteDeviceHeteroContext,
-}));
-
 const deviceClaudeConfig = () => ({
   boundDeviceId: 'device-1',
   executionTarget: 'device',
@@ -317,9 +311,6 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     mockDispatchAgentRun.mockResolvedValue({ success: true });
     mockExecuteToolCall.mockResolvedValue({ success: true });
     mockGetHeterogeneousResumeSessionId.mockResolvedValue(undefined);
-    mockBuildRemoteDeviceHeteroContext.mockImplementation(function ({ conversationHistory }) {
-      return conversationHistory ? 'device recovery context' : 'device context';
-    });
     mockDeviceFindByDeviceId.mockResolvedValue({ defaultCwd: '/Users/alice/repo' });
     mockDeviceFindWorkspaceDeviceById.mockResolvedValue(undefined);
     mockCreateOperationMetadata.mockResolvedValue(undefined);
@@ -983,12 +974,11 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
     });
 
     expect(mockMessageQuery.mock.calls.some(([params]) => 'pageSize' in params)).toBe(false);
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenCalledOnce();
     expect(mockDispatchAgentRun).toHaveBeenCalledWith(
       expect.objectContaining({
         resumeFallbackSystemContext: undefined,
         resumeSessionId: 'amp-thread-existing',
-        systemContext: 'device context',
+        systemContext: undefined,
       }),
     );
   });
@@ -1348,23 +1338,12 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       prompt: 'Continue on my device',
     });
 
-    expect(mockDispatchAgentRun).toHaveBeenCalledWith(
-      expect.objectContaining({
-        resumeFallbackSystemContext: 'device recovery context',
-        resumeSessionId: 'native-session-existing',
-        systemContext: 'device context',
-      }),
-    );
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenNthCalledWith(1, {
-      agentSystemContext: undefined,
-    });
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenNthCalledWith(2, {
-      agentSystemContext: undefined,
-      conversationHistory: [
-        { content: 'Earlier question', role: 'user' },
-        { content: 'Earlier answer', role: 'assistant' },
-      ],
-    });
+    const { resumeFallbackSystemContext, resumeSessionId, systemContext } =
+      mockDispatchAgentRun.mock.calls[0][0];
+    expect(resumeSessionId).toBe('native-session-existing');
+    expect(systemContext ?? '').not.toContain('Earlier question');
+    expect(resumeFallbackSystemContext).toContain('Earlier question');
+    expect(resumeFallbackSystemContext).toContain('Earlier answer');
   });
 
   /**
@@ -1387,20 +1366,12 @@ describe('AiAgentService.execAgent - hetero early-exit file attachments', () => 
       prompt: 'Delete it',
     });
 
-    expect(mockDispatchAgentRun).toHaveBeenCalledWith(
-      expect.objectContaining({
-        resumeFallbackSystemContext: undefined,
-        resumeSessionId: undefined,
-        systemContext: 'device recovery context',
-      }),
-    );
-    expect(mockBuildRemoteDeviceHeteroContext).toHaveBeenCalledWith({
-      agentSystemContext: undefined,
-      conversationHistory: [
-        { content: 'Create the GPU pod', role: 'user' },
-        { content: 'The pod is electron-gpu-shell', role: 'assistant' },
-      ],
-    });
+    const { resumeFallbackSystemContext, resumeSessionId, systemContext } =
+      mockDispatchAgentRun.mock.calls[0][0];
+    expect(resumeSessionId).toBeUndefined();
+    expect(resumeFallbackSystemContext).toBeUndefined();
+    expect(systemContext).toContain('Create the GPU pod');
+    expect(systemContext).toContain('The pod is electron-gpu-shell');
   });
 
   it('dispatches OpenCode to a bound device with its model args', async () => {

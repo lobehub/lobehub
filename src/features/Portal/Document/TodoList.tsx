@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, ListTodo } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useNotebookStore } from '@/store/notebook';
@@ -148,8 +149,8 @@ const TodoList = memo(() => {
       <div className={styles.container} onClick={toggleExpanded}>
         {/* Header */}
         <Flexbox horizontal align="center" gap={8} justify="space-between">
-          <Flexbox horizontal align="center" gap={8} style={{ flex: 1, minWidth: 0 }}>
-            <Icon icon={ListTodo} size={16} style={{ color: cssVar.colorPrimary, flexShrink: 0 }} />
+          <Flexbox horizontal align="center" gap={8} style={{ flex: 1, fontSize: 13, minWidth: 0 }}>
+            <Icon icon={ListTodo} style={{ color: cssVar.colorPrimary, flexShrink: 0 }} />
             <span className={styles.header}>
               {currentPendingTask?.text || t('document.todos.allCompleted')}
             </span>
@@ -161,7 +162,7 @@ const TodoList = memo(() => {
           </Flexbox>
           <Icon
             icon={expanded ? ChevronUp : ChevronDown}
-            size={16}
+            size={ICON_SIZE.md}
             style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }}
           />
         </Flexbox>

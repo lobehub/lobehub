@@ -125,7 +125,11 @@ export const reconnectDevice = async (
  * (`MANAGED_DEVICE_WAKE_REFUSAL_MESSAGES`). Kept as literals so the client
  * bundle does not import server code.
  */
-export const getManagedDeviceWakeRefusal = (error: unknown): 'funds' | 'quota' | undefined => {
+export type ManagedDeviceWakeRefusal = 'funds' | 'quota';
+
+export const getManagedDeviceWakeRefusal = (
+  error: unknown,
+): ManagedDeviceWakeRefusal | undefined => {
   const message = (error as { message?: unknown } | null)?.message;
   if (message === 'MANAGED_DEVICE_FUNDS_EXHAUSTED') return 'funds';
   if (message === 'MANAGED_DEVICE_QUOTA_EXCEEDED') return 'quota';

@@ -2,6 +2,13 @@ import type { ExecutionSnapshot, SnapshotSummary } from '../types';
 
 export interface PartialSaveOptions {
   /**
+   * `partial` already serialized as UTF-8 JSON. A store that writes JSON writes
+   * these bytes instead of serializing `partial` again. A caller that appends
+   * steps can serialize each step once and pass the joined bytes, so a save
+   * does not re-serialize the whole trace on the event loop every step.
+   */
+  encoded?: Uint8Array;
+  /**
    * Write only while the stored object still carries this token, which came
    * from an earlier read or write of the same partial. A store that can fence
    * answers `{ conflict: true }` instead of overwriting a newer copy; one that

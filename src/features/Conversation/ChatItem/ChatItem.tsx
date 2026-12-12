@@ -98,6 +98,7 @@ const ChatItem = memo<ChatItemProps>(
     aboveMessage,
     belowMessage,
     headerAddon,
+    headerLine,
     showAvatar = true,
     showHeader = true,
     titleAddon,
@@ -110,6 +111,9 @@ const ChatItem = memo<ChatItemProps>(
     const isUser = placement === 'right';
     const { compact, tokens } = useDensity();
     const spacing = compact ? 6 : 8;
+    // A line sitting on a user bubble reads as part of it, so it hugs the bubble
+    // closer than the item's regular gap.
+    const bubbleLinePull = isUser ? spacing - (compact ? 2 : 4) : 0;
     const timeInActions = shouldInlineTimeInActions({
       compact,
       hasHeaderAddon: !!headerAddon,
@@ -182,7 +186,7 @@ const ChatItem = memo<ChatItemProps>(
             // wider than the conversation pane (the source-topic link, a long agent
             // name). Capped, the shrinkable addons yield to the space actually
             // available and truncate instead.
-            style={{ maxInlineSize: '100%', minInlineSize: 0 }}
+            style={{ marginBlockEnd: -bubbleLinePull, maxInlineSize: '100%', minInlineSize: 0 }}
           >
             {showAvatar &&
               (customAvatarRender ? customAvatarRender(avatar, avatarContent) : avatarContent)}
@@ -194,6 +198,13 @@ const ChatItem = memo<ChatItemProps>(
               time={time}
               titleAddon={titleAddon}
             />
+          </Flexbox>
+        )}
+        {headerLine && (
+          <Flexbox
+            style={{ marginBlockEnd: -bubbleLinePull, maxInlineSize: '100%', minInlineSize: 0 }}
+          >
+            {headerLine}
           </Flexbox>
         )}
         <Flexbox

@@ -4,6 +4,8 @@ import { EventEmitter } from 'node:events';
 
 import type * as DeviceMetricsModule from '@lobechat/device-control/metrics';
 import { deriveDeviceId, deriveScopedFallbackId } from '@lobechat/device-identity';
+import type * as HeterogeneousAgentsModule from '@lobechat/heterogeneous-agents';
+import type * as TypesModule from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
@@ -221,10 +223,34 @@ vi.mock('@lobechat/heterogeneous-agents/heteroExecProcess', () => ({
   findHeteroExecProcesses: findHeteroExecProcessesMock,
 }));
 
-vi.mock('@lobechat/heterogeneous-agents/scanHost', () => ({
-  resolveRemotePlatformCommand: resolveRemotePlatformCommandMock,
-  resolveRemotePlatformRuntime: resolveRemotePlatformRuntimeMock,
-}));
+// The runner resolves every external agent through `resolveExternalAgent`; for the presets that
+// is the catalog invocation plus the preset runtime these tests drive. The pure turn helpers are
+// the real ones.
+vi.mock('@lobechat/heterogeneous-agents/scanHost', async () => {
+  const { EXTERNAL_AGENT_CONFIGS } = await vi.importActual<typeof TypesModule>('@lobechat/types');
+  const invocation = await vi.importActual<typeof HeterogeneousAgentsModule>(
+    '@lobechat/heterogeneous-agents',
+  );
+  return {
+    buildExternalAgentCommandLine: invocation.buildExternalAgentCommandLine,
+    captureExternalAgentSessionId: invocation.captureExternalAgentSessionId,
+    CUSTOM_EXTERNAL_AGENT_TYPE: 'external',
+    isExternalAgentType: invocation.isExternalAgentType,
+    readExternalAgentReply: invocation.readExternalAgentReply,
+    resolveExternalAgent: async (
+      { externalAgentId, type }: { externalAgentId?: string; type: string },
+      env: NodeJS.ProcessEnv,
+    ) => {
+      const preset = EXTERNAL_AGENT_CONFIGS.find((config) => config.type === type);
+      if (!preset) return { available: false, error: `Unknown external agent: ${type}` };
+      const runtime = await resolveRemotePlatformRuntimeMock(type, env);
+      if (!runtime.available) return runtime;
+      return { agentId: externalAgentId, available: true, invocation: preset.invocation, runtime };
+    },
+    resolveExternalAgentCommand: resolveRemotePlatformCommandMock,
+    resolveExternalAgentPresetRuntime: resolveRemotePlatformRuntimeMock,
+  };
+});
 
 vi.mock('node:os', () => ({
   default: {
@@ -2535,7 +2561,9 @@ describe('GatewayConnectionCtr', () => {
             topicId: 'topic-hermes',
           }),
         );
-        expect((ctr as any).hermesSessionMap.get('topic-hermes')).toBe('session-continuation');
+        expect((ctr as any).externalSessionMap.get('hermes:topic-hermes')).toBe(
+          'session-continuation',
+        );
       });
 
       it('resumes the saved session and replaces it with a continuation id', async () => {
@@ -2607,7 +2635,7 @@ describe('GatewayConnectionCtr', () => {
         expect(notifySpy).toHaveBeenCalledWith(
           expect.objectContaining({ content: 'Successful response' }),
         );
-        expect((ctr as any).hermesSessionMap.has('topic-no-session')).toBe(false);
+        expect((ctr as any).externalSessionMap.has('hermes:topic-no-session')).toBe(false);
       });
     });
   });

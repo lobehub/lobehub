@@ -71,7 +71,7 @@ const FeatureNav = memo(() => {
             to={item.url!}
           >
             <span {...stylex.props(styles.chip)}>
-              <Icon icon={item.icon} size={16} />
+              <Icon icon={item.icon} />
               {item.title}
             </span>
           </WorkspaceLink>

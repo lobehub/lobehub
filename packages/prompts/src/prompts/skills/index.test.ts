@@ -8,6 +8,9 @@ import {
   skillsPrompts,
 } from './index';
 
+const HEADER = `The following skills are installed and provide specialized instructions for specific tasks.
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.`;
+
 describe('skillPrompt', () => {
   it('should generate skill tag with location', () => {
     const skill: SkillItem = {
@@ -50,8 +53,7 @@ describe('skillsPrompts', () => {
       },
     ];
 
-    const expected = `The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+    const expected = `${HEADER}
 
 <available_skills>
   <skill name="PDF Processing" location="/path/to/skills/pdf-processing/SKILL.md">Extracts text and tables from PDF files</skill>
@@ -76,8 +78,7 @@ Use the activateSkill tool to load a skill when the user's task matches its desc
       },
     ];
 
-    const expected = `The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+    const expected = `${HEADER}
 
 <available_skills>
   <skill name="Artifacts" location="/path/to/skills/artifacts/SKILL.md">Generate interactive UI components</skill>
@@ -99,8 +100,7 @@ Use the activateSkill tool to load a skill when the user's task matches its desc
     ];
 
     expect(skillsPrompts(skills)).toBe(
-      `The following skills provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description.
+      `${HEADER}
 For a skill with source="project" or source="device", load it with activateSkill by name (do not bypass activation with readFile) and resolve relative paths against the parent directory of its \`location\` (parent of SKILL.md).
 
 <available_skills>
@@ -126,6 +126,15 @@ For a skill with source="project" or source="device", load it with activateSkill
       'For a skill with source="project" or source="device", load it by calling the readFile tool on its `location` path and resolve relative paths against its parent directory (parent of SKILL.md).',
     );
     expect(prompt).not.toContain('do not bypass activation with readFile');
+  });
+
+  it('does not send a linked skill to the Skill Store when the run cannot reach it', () => {
+    const skills: SkillItem[] = [{ description: 'PDF tools', identifier: 'pdf', name: 'pdf' }];
+
+    const prompt = skillsPrompts(skills, { canInstallSkill: false });
+
+    expect(prompt).not.toContain('lobe-skill-store');
+    expect(prompt).toContain('cannot be installed in this run');
   });
 
   it('should return empty string for empty skills array', () => {

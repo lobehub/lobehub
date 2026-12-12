@@ -87,6 +87,13 @@ const isManagedDeviceOnline = async (
 };
 
 /**
+ * Whether this deployment can wake a managed cloud device: it offers managed devices and has a
+ * gateway a woken device could be reached through.
+ */
+export const canWakeManagedDevices = async (): Promise<boolean> =>
+  deviceGateway.isConfigured && (await managedDeviceProvider.isAvailable());
+
+/**
  * The managed cloud devices among `candidateIds` that are offline and can be
  * woken. Feed the ids to `resolveExecutionPlan({ wakeableDeviceIds })`.
  *
@@ -99,8 +106,7 @@ export const findWakeableManagedDevices = async (
   candidateIds: (string | null | undefined)[],
   onlineDeviceIds?: string[],
 ): Promise<ManagedDeviceTarget[]> => {
-  // Without a gateway a woken device could never be reached.
-  if (!deviceGateway.isConfigured || !(await managedDeviceProvider.isAvailable())) return [];
+  if (!(await canWakeManagedDevices())) return [];
 
   const ids = [...new Set(candidateIds.filter((id): id is string => !!id))].filter(
     (id) => !onlineDeviceIds?.includes(id),

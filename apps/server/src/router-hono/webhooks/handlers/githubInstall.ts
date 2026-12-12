@@ -7,6 +7,7 @@ import { scmEnv } from '@/envs/scm';
 import { buildGitHubInstallUrl } from '@/server/services/scm/github/app';
 import { issueScmInstallState } from '@/server/services/scm/oauth/stateStore';
 import { canWriteScmScope, sanitizeReturnTo } from '@/server/services/scm/scope';
+import { redirectToPath } from '@/server/utils/redirectToPath';
 
 const log = debug('lobe-server:scm:github-install');
 
@@ -39,7 +40,7 @@ export const githubInstall = async (c: Context): Promise<Response> => {
   }
   if (!session?.user?.id) {
     const callbackUrl = encodeURIComponent(`${GITHUB_INSTALL_PATH}${url.search}`);
-    return Response.redirect(new URL(`/signin?callbackUrl=${callbackUrl}`, url.origin), 302);
+    return redirectToPath(`/signin?callbackUrl=${callbackUrl}`);
   }
   const userId = session.user.id;
 

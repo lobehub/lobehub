@@ -1,9 +1,7 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { LobeChatDatabase } from '@lobechat/database';
-import {
-  isLocalHeterogeneousType,
-  isRemoteHeterogeneousType,
-} from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType, isLocalHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import type { FollowUpBehavior } from '@lobechat/types';
 import { isAgentOperationInFlight, ThreadStatus } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
 import debug from 'debug';
@@ -95,11 +93,16 @@ export class InterventionController {
    * - `success: false` when the operation is unknown or not owned by this user.
    */
   async setQueuedMessages(params: {
+    followUpMode?: FollowUpBehavior;
     operationId: string;
     pending: boolean;
   }): Promise<{ success: boolean }> {
-    const { operationId, pending } = params;
-    const success = await this.deps.agentRuntimeService.setQueuedMessages(operationId, pending);
+    const { followUpMode, operationId, pending } = params;
+    const success = await this.deps.agentRuntimeService.setQueuedMessages(
+      operationId,
+      pending,
+      followUpMode,
+    );
     log('setQueuedMessages: operationId=%s, pending=%s, success=%s', operationId, pending, success);
 
     return { success };
@@ -209,7 +212,7 @@ export class InterventionController {
       if (
         targetOperation?.deviceId &&
         targetOperation.heteroType &&
-        (isRemoteHeterogeneousType(targetOperation.heteroType) ||
+        (isExternalAgentType(targetOperation.heteroType) ||
           isLocalHeterogeneousType(targetOperation.heteroType))
       ) {
         const taskId = targetOperation.operationId ?? resolvedOperationId;

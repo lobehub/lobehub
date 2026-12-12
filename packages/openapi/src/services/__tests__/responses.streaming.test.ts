@@ -374,4 +374,16 @@ describe('ResponsesService non-streaming response object', () => {
     expect(response.usage).toMatchObject({ input_tokens: 5, output_tokens: 7, total_tokens: 12 });
     expect(() => ResponseObjectSchema.parse(response)).not.toThrow();
   });
+
+  it('reports the input tokens the provider read from its prompt cache', async () => {
+    executeResponseRunMock.mockResolvedValue({
+      messages: [{ content: 'Done.', role: 'assistant' }],
+      status: 'done',
+      usage: { llm: { tokens: { cachedInput: 3, input: 5, output: 7, total: 12 } } },
+    });
+
+    const response = await buildService().createResponse({ input: 'hi', model: 'agt_1' });
+
+    expect(response.usage.input_tokens_details).toEqual({ cached_tokens: 3 });
+  });
 });

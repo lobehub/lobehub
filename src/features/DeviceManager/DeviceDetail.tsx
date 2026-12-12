@@ -9,6 +9,7 @@ import {
   CopyButton,
   createStaticStyles,
   cssVar,
+  cx,
   Flexbox,
   Icon,
   Input,
@@ -21,6 +22,7 @@ import {
 import {
   ArrowLeftIcon,
   BotIcon,
+  CloudIcon,
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
@@ -38,6 +40,8 @@ import { useSearchParams } from 'react-router';
 import ManagedDeviceConnectTab, {
   hasManagedDeviceConnectTab,
 } from '@/business/client/features/ManagedDeviceConnectTab';
+import ManagedDeviceResizeAction from '@/business/client/features/ManagedDeviceResizeAction';
+import { ICON_SIZE } from '@/const/iconSize';
 import DirIcon from '@/features/ChatInput/ControlBar/DirIcon';
 import { openAddWorkingDirModal } from '@/features/WorkingDirectory';
 import { lambdaQuery } from '@/libs/trpc/client';
@@ -78,6 +82,10 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
+  `,
+  iconTileCloud: css`
+    color: ${cssVar.colorInfoText};
+    background: ${cssVar.colorInfoBg};
   `,
   path: css`
     overflow: hidden;
@@ -301,8 +309,12 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
 
       {/* ─── Header: title (renamed in place), then the copyable device id ─── */}
       <Flexbox horizontal align={'center'} gap={16}>
-        <span className={styles.iconTile}>
-          {getDeviceIcon(device.platform, 26)}
+        <span className={cx(styles.iconTile, isManagedCloudDevice(device) && styles.iconTileCloud)}>
+          {isManagedCloudDevice(device) ? (
+            <Icon icon={CloudIcon} size={ICON_SIZE.xxl} />
+          ) : (
+            getDeviceIcon(device.platform, ICON_SIZE.xxl)
+          )}
           <span
             className={styles.presence}
             style={{ background: presenceDotColor(managedStatus, online) }}
@@ -363,6 +375,7 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
             )}
           </Flexbox>
         </Flexbox>
+        {isManagedCloudDevice(device) && canEdit && <ManagedDeviceResizeAction device={device} />}
       </Flexbox>
 
       <Tabs
@@ -411,15 +424,21 @@ const DeviceDetail = memo<DeviceDetailProps>(({ device, isConfirmed, isCurrent, 
             403. Only renders for workspace devices that aren't the caller's own
             enrollment (personal scope is always editable). */}
         {!isEditableRow && (
-          <Flexbox horizontal align={'center'} gap={8}>
-            <Icon icon={LockIcon} size={14} style={{ color: cssVar.colorTextTertiary }} />
+          <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 12 }}>
+            <Icon icon={LockIcon} style={{ color: cssVar.colorTextTertiary }} />
             <Text fontSize={12} type={'secondary'}>
-              {t('workspaceSetting.devices.readonlyHint')}
+              {t(
+                isManagedCloudDevice(device)
+                  ? 'workspaceSetting.devices.readonlyHintManaged'
+                  : 'workspaceSetting.devices.readonlyHint',
+              )}
             </Text>
           </Flexbox>
         )}
 
-        {tab === 'overview' && <DeviceOverview canOperate={canOperate} device={device} />}
+        {tab === 'overview' && (
+          <DeviceOverview canOperate={canOperate} device={device} isCurrent={isCurrent} />
+        )}
 
         {tab === 'agents' && <AgentRuntimes device={device} />}
 

@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -31,7 +31,7 @@ const oauthWriteProcedure = oauthProcedure.use(withScopedPermission('ai_provider
  * Get OAuth Device Flow config for a provider
  */
 function getOAuthConfig(providerId: string) {
-  const provider = DEFAULT_MODEL_PROVIDER_LIST.find((p) => p.id === providerId);
+  const provider = getDefaultModelProviderList().find((p) => p.id === providerId);
 
   if (!provider?.settings?.oauthDeviceFlow) {
     return null;

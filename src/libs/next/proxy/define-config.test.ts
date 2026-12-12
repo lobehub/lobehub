@@ -11,9 +11,28 @@ import { config as proxyConfig } from '@/proxy';
 import { createRouteMatcher } from './createRouteMatcher';
 import { defineConfig } from './define-config';
 
+/** An app with sign-in pages of its own; the open-source default lists none. */
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BUSINESS_OIDC_APP_SIGN_INS: [
+    {
+      appName: 'Example',
+      clientIds: ['example-desktop', 'example-mobile'],
+      signInPath: '/signin/example',
+      signUpPath: '/signup/example',
+    },
+  ],
+}));
+
 vi.mock('@/auth', () => ({
   auth: { api: { getSession: vi.fn().mockResolvedValue({ user: { id: 'user-1' } }) } },
 }));
+
+// The app sign-in record is signed with AUTH_SECRET.
+vi.mock('@/envs/auth', async (importOriginal) => {
+  const { authEnv } = await importOriginal<{ authEnv: Record<string, unknown> }>();
+  return { authEnv: { ...authEnv, AUTH_SECRET: 'test-auth-secret' } };
+});
 
 const { middleware } = defineConfig();
 
@@ -165,6 +184,35 @@ describe('OIDC protocol endpoints', () => {
     const { getSession } = await callMiddleware('/oidc/auth?client_id=lca_1&response_type=code');
 
     expect(getSession).toHaveBeenCalled();
+  });
+
+  it('sends a signed-out app authorization to the app entry page', async () => {
+    const { auth } = await import('@/auth');
+    vi.mocked(auth.api.getSession).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+    const app = await callMiddleware(
+      '/oidc/auth?client_id=example-desktop&response_type=code&state=s-1',
+    );
+    const appLocation = new URL(app.response!.headers.get('location')!);
+    // Marks the sign-in it starts, so that sign-in can skip the confirmation page.
+    expect(app.response!.headers.get('set-cookie')).toContain('oidc_app_sign_in_started=');
+    expect(appLocation.pathname).toBe('/signin/example');
+    expect(
+      new URL(appLocation.searchParams.get('callbackUrl')!).searchParams.get('client_id'),
+    ).toBe('example-desktop');
+
+    const other = await callMiddleware('/oidc/auth?client_id=lca_1&response_type=code');
+    expect(new URL(other.response!.headers.get('location')!).pathname).toBe('/signin');
+    expect(other.response!.headers.get('set-cookie')).toBeNull();
+  });
+
+  it.each(['/signin/example', '/signup/example'])('serves %s without a session', async (path) => {
+    const { getSession, response } = await callMiddleware(path);
+
+    expect(getSession).not.toHaveBeenCalled();
+    expect(response?.headers.get('x-middleware-rewrite')).toMatch(
+      new RegExp(`/spa-auth/[^/]+${path}$`),
+    );
   });
 });
 

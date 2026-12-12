@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DEFAULT_INBOX_AVATAR } from '@/const/meta';
 import { type SidebarAgentItem } from '@/database/repositories/home';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -248,7 +249,7 @@ const QuickChatAgentSwitcher = memo(() => {
             {...stylex.props(styles.more)}
             type={'button'}
           >
-            <Icon icon={MoreHorizontalIcon} size={16} />
+            <Icon icon={MoreHorizontalIcon} size={ICON_SIZE.md} />
           </button>
         </Popover>
       )}

@@ -19,9 +19,12 @@ export type FeishuRegistrationBrand = keyof typeof FEISHU_REGISTRATION_DOMAINS;
 
 /**
  * What an agent bot needs on top of the platform's bot template: receive and
- * send messages, read chat history and files, and read docs shared into chats
- * (see the Feishu bot setup reference). Unknown names are ignored by the
- * confirm page, so this list only ever adds.
+ * send messages, read chat history and files, read docs shared into chats, and
+ * read and write Bitable (多维表格) bases (see the Feishu bot setup reference).
+ * Bitable is the most common thing teams ask a bot to work on; an app created
+ * without these scopes fails with `99991672 app_scope_not_applied` and the
+ * user has to find the developer console, add them and re-publish. Unknown
+ * names are ignored by the confirm page, so this list only ever adds.
  */
 export const AGENT_BOT_APP_ADDONS = {
   events: { items: { tenant: ['im.message.receive_v1'] } },
@@ -37,6 +40,14 @@ export const AGENT_BOT_APP_ADDONS = {
       'im:chat:readonly',
       'docx:document:readonly',
       'wiki:wiki:readonly',
+      'base:app:read',
+      'base:table:read',
+      'base:field:read',
+      'base:view:read',
+      'base:record:read',
+      'base:record:create',
+      'base:record:update',
+      'base:record:delete',
     ],
   },
 };
@@ -95,6 +106,12 @@ const requestRegistration = async (
 
 export const beginFeishuAppRegistration = async (
   preset: FeishuAppPreset = {},
+  /**
+   * Scopes, events and callbacks pre-filled on the confirm page. Defaults to
+   * what an agent bot needs; other callers (the Feishu CLI connector) pass
+   * their own.
+   */
+  addons: object = AGENT_BOT_APP_ADDONS,
 ): Promise<FeishuRegistrationBegin> => {
   // Always begins on Feishu, like the SDK; a Lark tenant is detected while polling.
   const res = await requestRegistration('feishu', {
@@ -115,7 +132,7 @@ export const beginFeishuAppRegistration = async (
   if (preset.name) url.searchParams.set('name', preset.name);
   if (preset.desc) url.searchParams.set('desc', preset.desc);
   if (preset.avatar) url.searchParams.set('avatar', preset.avatar);
-  url.searchParams.set('addons', encodeAppAddons(AGENT_BOT_APP_ADDONS));
+  url.searchParams.set('addons', encodeAppAddons(addons));
 
   return {
     deviceCode: res.device_code,

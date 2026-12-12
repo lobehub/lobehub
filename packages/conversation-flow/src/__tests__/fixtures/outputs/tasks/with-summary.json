@@ -59,6 +59,7 @@
       "provider": "openai",
       "children": [
         {
+          "createdAt": 1735526560163,
           "id": "msg-assistant-1",
           "content": "Creating three parallel research tasks.",
           "tools": [
@@ -69,6 +70,7 @@
               "arguments": "{\"tasks\": [{\"description\": \"Research LLM architectures\"}, {\"description\": \"Research AI agents\"}, {\"description\": \"Research RAG systems\"}]}",
               "identifier": "lobe-agent",
               "result": {
+                "createdAt": 1735526588116,
                 "id": "msg-tool-1",
                 "content": "Triggered 3 async tasks",
                 "state": {

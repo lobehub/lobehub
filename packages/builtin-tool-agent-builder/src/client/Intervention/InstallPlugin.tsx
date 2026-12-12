@@ -2,8 +2,7 @@
 
 import { resolveConnectorCatalogItem } from '@lobechat/const';
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Avatar } from '@lobehub/ui';
+import { Avatar, Flexbox } from '@lobehub/ui';
 import { CheckCircle } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -79,7 +78,7 @@ const InstallPluginIntervention = memo<BuiltinInterventionProps<InstallPluginPar
             padding: 16,
           }}
         >
-          <CheckCircle size={20} style={{ color: 'var(--lobe-success-6)' }} />
+          <CheckCircle size="1em" style={{ color: 'var(--lobe-success-6)' }} />
           <Flexbox gap={4}>
             <span style={{ fontWeight: 600 }}>
               {isComposio || isLobehubSkill

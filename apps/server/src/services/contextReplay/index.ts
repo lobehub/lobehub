@@ -81,6 +81,7 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
       resourceId: id,
     });
   };
+  // A long topic repeats the same sources across many snapshots: check each once.
   const uniqueSources = [...new Set(sourceIds)];
   // Agents can carry hundreds of documents, so resolve every bound document in one query.
   const documentRefs = uniqueSources
@@ -90,7 +91,11 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
   if (ctx.agentId && documentRefs.length > 0) {
     const bindings = await agentDocuments.listBindingStatesByRefs(ctx.agentId, documentRefs);
     for (const binding of bindings) {
-      if (binding.deletedAt || !canReadDocument(binding)) continue;
+      // A soft-deleted binding is not a lost permission: it simply stops loading, and an
+      // earlier read of it is withheld through its `document-read:` source. Treating it as
+      // revoked reset the whole history, so an agent that removed its own BOOTSTRAP.md
+      // mid-run lost every message of that run and repeated one tool call until stopped.
+      if (!canReadDocument(binding)) continue;
       readableDocumentRefs.add(binding.id);
       readableDocumentRefs.add(binding.documentId);
     }
@@ -195,7 +200,8 @@ export const revokedContextSources = async (ctx: ReplayAccessContext, sourceIds:
     },
     { concurrency: 8 },
   );
-  return sourceIds.filter((source) => !checked[[...new Set(sourceIds)].indexOf(source)]);
+  const revoked = new Set(uniqueSources.filter((_, index) => !checked[index]));
+  return sourceIds.filter((source) => revoked.has(source));
 };
 
 export const redactRevokedSnapshots = (

@@ -218,7 +218,7 @@ const AssistantItem = memo<DiscoverAssistantItem>(
             justify={'space-between'}
           >
             <Flexbox horizontal align={'center'} gap={4}>
-              <Icon icon={ClockIcon} size={14} />
+              <Icon icon={ClockIcon} />
               <PublishedTime
                 date={updatedAt || createdAt}
                 template={'MMM DD, YYYY'}

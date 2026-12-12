@@ -135,8 +135,6 @@ jobs:
         if: steps.release.outputs.publish == 'true'
         run: npm publish ./lobehub-cli-*.tgz --provenance --access public --tag latest
         working-directory: apps/cli
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Verify npm publication
         if: steps.release.outputs.publish == 'true'

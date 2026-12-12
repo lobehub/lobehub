@@ -8,7 +8,7 @@ import { openCreateAgentIdentityModal, type OpenCreateAgentIdentityModalOptions 
 
 export type OpenCreateAgentModalParams = Pick<
   OpenCreateAgentIdentityModalOptions,
-  'groupId' | 'onClosed' | 'visibility'
+  'boundDevice' | 'groupId' | 'onClosed' | 'visibility'
 >;
 
 /**

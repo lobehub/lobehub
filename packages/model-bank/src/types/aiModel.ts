@@ -20,6 +20,7 @@ import {
   ReasoningEffortLevelSchema,
 } from './reasoningEffort';
 
+export * from './chatImageResolution';
 export * from './legacyReasoningEffort';
 export * from './reasoningEffort';
 
@@ -320,6 +321,12 @@ export interface AIBaseModelCard {
   contextWindowTokens?: number;
   description?: string;
   /**
+   * Per-locale descriptions keyed by app locale (e.g. `zh-CN`). Lets a hosted model
+   * ship translated copy through its online config alone; the `models` locale key
+   * still wins when present, and `description` stays the English fallback.
+   */
+  descriptionLocales?: Partial<Record<string, string>>;
+  /**
    * the name show for end user
    */
   displayName?: string;
@@ -536,11 +543,19 @@ export const translateLegacyModelSettings = (
   return AiModelSettingsSchema.parse(migrateModelSettings(settings, context) ?? settings);
 };
 
+/** The part of the image `ModelParamsSchema` a chat card carries. */
+export type ChatModelParamsSchema = Pick<ModelParamsSchema, 'resolution'>;
+
 export interface AIChatModelCard extends AIBaseModelCard {
   abilities?: ModelAbilities;
   agentCompatibility?: AgentCompatibility;
   config?: AiModelConfig;
   maxOutput?: number;
+  /**
+   * Same schema as the `:image` card. Chat reads only `resolution`: its `enum` lists the levels
+   * the chat `imageResolution` control offers and the runtime forwards (1K / 2K / 4K when absent).
+   */
+  parameters?: ChatModelParamsSchema;
   pricing?: Pricing;
   settings?: AiModelSettings;
   type: 'chat';
@@ -646,8 +661,9 @@ export interface AiFullModelCard extends AIBaseModelCard {
   maxDimension?: number;
   /** Songs returned per request, for `text2music` models. */
   outputsPerRequest?: number;
-  /** Image generation params, standard TTS params for `tts`, or music params for `text2music`. */
-  parameters?: ModelParamsSchema | TTSModelParamsSchema | MusicModelParamsSchema;
+  /** Image generation params, standard TTS params for `tts`, music params for `text2music`, or a chat card's `resolution`. */
+  parameters?:
+    ModelParamsSchema | TTSModelParamsSchema | MusicModelParamsSchema | ChatModelParamsSchema;
   pricing?: Pricing;
   settings?: AiModelSettings;
   type: AiModelType;
@@ -691,7 +707,7 @@ export interface AiProviderModelListItem {
   generation?: string;
   id: string;
   knowledgeCutoff?: string;
-  parameters?: ModelParamsSchema;
+  parameters?: ModelParamsSchema | ChatModelParamsSchema;
   pricing?: Pricing;
   releasedAt?: string;
   settings?: AiModelSettings;
@@ -749,6 +765,8 @@ export interface AiModelForSelect {
   approximatePricePerVideo?: number;
   contextWindowTokens?: number;
   description?: string;
+  /** See {@link AIBaseModelCard.descriptionLocales}. */
+  descriptionLocales?: Partial<Record<string, string>>;
   displayName?: string;
   family?: string;
   generation?: string;
@@ -779,7 +797,7 @@ export interface EnabledAiModel {
   knowledgeCutoff?: string;
   maxOutput?: number;
   /** Image generation params, or standard TTS params for `tts` models. */
-  parameters?: ModelParamsSchema | TTSModelParamsSchema;
+  parameters?: ModelParamsSchema | TTSModelParamsSchema | ChatModelParamsSchema;
   pricing?: Pricing;
   providerId: string;
   releasedAt?: string;

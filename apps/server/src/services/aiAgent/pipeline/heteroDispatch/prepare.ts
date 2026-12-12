@@ -2,14 +2,16 @@ import { stripGoalCommand, withConversationGoalPrompt } from '@lobechat/builtin-
 import { LOADING_FLAT } from '@lobechat/const';
 import {
   appendAttachedFilesToPrompt,
+  buildHeterogeneousSystemPrompt,
   CLAUDE_CODE_ENTRYPOINT_ENV,
   collectHeteroAttachedFiles,
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
   resolveClaudeCodeEntrypoint,
+  shareVisitorContextPrompt,
 } from '@lobechat/heterogeneous-agents';
 import {
-  CHANNEL_INSTRUCTIONS,
+  CHANNEL_CLI_INSTRUCTIONS,
   formatContextSelections,
   formatPageSelections,
 } from '@lobechat/prompts';
@@ -37,9 +39,11 @@ import type { ExecRunContext } from '../../types';
 import { heteroOperationCapabilities } from '../heteroOperationCapabilities';
 import { buildHeteroProjectContext } from '../projectContext';
 import { traceHeteroStage } from '../sendTracing';
+import { buildViewedGoalContextPrompt } from '../viewedGoalContext';
 import { buildViewedTaskContextPrompt, joinSystemContext } from '../viewedTaskContext';
 import { resolveDispatchCollaborationMode } from './codexCollaboration';
 import { resolveDispatchPermissionMode } from './permissionMode';
+import { formatSourceDeviceContext } from './sourceDeviceContext';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 import { settleInOrder } from './utils';
 
@@ -287,15 +291,16 @@ export const prepareHeteroRun = async (
   // read it. Never throws — a failed lookup is the ephemeral sandbox.
   //
   // Primary context omits history (a failed native resume retries with the full
-  // fallback). `/goal`, the task viewed in a Tasks side chat and the content the
-  // user attached to this message ride along — the same selection context the
-  // desktop's in-process run hands its CLI. These reads are independent of
-  // each other and of the history, so they overlap too.
+  // fallback). `/goal`, the task viewed in a Tasks side chat, the goal viewed in
+  // a Goal page side chat and the content the user attached to this message
+  // ride along — the same selection context the desktop's in-process run hands
+  // its CLI. These reads are independent of each other and of the history, so
+  // they overlap too.
   const [
     githubToken,
     { conversationHistory, unansweredUserTurns },
     sandbox,
-    [viewedTaskContext, projectContext],
+    [viewedTaskContext, viewedGoalContext, projectContext],
     inlineImages,
   ] = await settleInOrder([
     githubTokenPromise,
@@ -314,6 +319,8 @@ export const prepareHeteroRun = async (
     traceHeteroStage('system_context', () =>
       Promise.all([
         buildViewedTaskContextPrompt(deps, appContext, operationTaskId),
+        // A share visitor must not read the owner's goal graph.
+        ctx.shareGate ? undefined : buildViewedGoalContextPrompt(deps, appContext),
         buildHeteroProjectContext(deps, appContext?.projectId, agentConfig.id),
       ]),
     ),
@@ -341,12 +348,17 @@ export const prepareHeteroRun = async (
     : pageSelections?.length
       ? formatPageSelections(pageSelections)
       : undefined;
+  // A share visitor's turn opens by saying who is writing, so the agent stops
+  // treating the visitor as the machine's owner and delivers files as Works.
   const baseSystemContext = joinSystemContext(
+    shareGate ? shareVisitorContextPrompt : undefined,
     providerContext,
     projectContext,
     viewedTaskContext,
+    viewedGoalContext,
     selectionContext,
-    isChannelOperation ? CHANNEL_INSTRUCTIONS : undefined,
+    formatSourceDeviceContext(userMessageMetadata?.sourceDevice),
+    isChannelOperation ? CHANNEL_CLI_INSTRUCTIONS : undefined,
   );
   // A share visitor gets no goal capability (see `heteroOperationCapabilities`),
   // so a `/goal` prompt must not add goal instructions either.
@@ -409,6 +421,12 @@ export const prepareHeteroRun = async (
               : undefined,
           )
         : undefined,
+    // A share visitor's run executes on the agent owner's machine: the visitor
+    // must not approve actions there and the owner is not watching, so Claude
+    // Code's permission requests are denied with a reason instead of carded.
+    // Only the device path reads it: a share run never takes the sandbox path
+    // (refused in `index.ts`).
+    denyToolPermissions: shareGate ? true : undefined,
     // The Codex Plan switch before the runtime is known; the device dispatch
     // narrows it (`forDeviceRuntime`), and the cloud sandbox (`codex exec`) ignores it.
     collaborationMode: await collaborationModePromise,
@@ -429,6 +447,11 @@ export const prepareHeteroRun = async (
     resumeFallbackSystemContext,
     resumeSessionId,
     systemContext,
+    // The agent's core instruction reaches the CLI's system prompt, where
+    // `systemContext` above opens the user's turn.
+    systemPrompt: buildHeterogeneousSystemPrompt(heteroType, {
+      systemRole: agentConfig.systemRole,
+    }),
     topicId,
     userId: deps.userId,
   };

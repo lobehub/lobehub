@@ -28,6 +28,11 @@ const log = debug('lobe-server:ai-agent-service');
 
 export interface ResolveRunAgentConfigDeps {
   db: LobeChatDatabase;
+  /**
+   * The run's models were opted in to share-visitor topics (see
+   * `TopicModel.includesShareVisitors`), so its topic may be one.
+   */
+  includeShareVisitor?: boolean;
   resolveAgentConfigOrThrow: (identifier: string) => Promise<AgentConfigWithId>;
   userId: string;
   workspaceId?: string;
@@ -242,7 +247,7 @@ export const resolveRunAgentConfig = async (
   const conversationMode =
     appContext?.topicId && !appContext.isSubAgent
       ? await new TopicModel(deps.db, deps.userId, deps.workspaceId, undefined, {
-          includeShareVisitor: !!shareVisitorUserId,
+          includeShareVisitor: deps.includeShareVisitor || !!shareVisitorUserId,
         }).resolveConversationMode(appContext.topicId, preferredMode)
       : toolModeOverride;
 

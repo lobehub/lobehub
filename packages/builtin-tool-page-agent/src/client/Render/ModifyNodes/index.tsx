@@ -45,6 +45,7 @@ const styles = stylex.create({
     alignItems: 'center',
     paddingBlock: '8px',
     paddingInline: '12px',
+    fontSize: '12px',
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: { 'default': 'dashed', ':last-child': 'none' },
     borderBlockEndColor: cssVar.colorBorderSecondary,
@@ -92,21 +93,17 @@ export const ModifyNodesRender = memo<BuiltinRenderProps<ModifyNodesArgs, Modify
           return (
             <div {...stylex.props(styles.row)} key={index}>
               <span {...stylex.props(styles.index)}>{index + 1}.</span>
-              <Icon icon={meta.icon} size={14} style={{ color: meta.color, flexShrink: 0 }} />
+              <Icon icon={meta.icon} style={{ color: meta.color, flexShrink: 0 }} />
               {details.position && (
                 <span {...stylex.props(styles.position)}>{details.position}</span>
               )}
               {details.content && <span {...stylex.props(styles.content)}>{details.content}</span>}
               {success && (
-                <Icon
-                  icon={Check}
-                  size={14}
-                  style={{ color: cssVar.colorSuccess, flexShrink: 0 }}
-                />
+                <Icon icon={Check} style={{ color: cssVar.colorSuccess, flexShrink: 0 }} />
               )}
               {failed && (
                 <>
-                  <Icon icon={X} size={14} style={{ color: cssVar.colorError, flexShrink: 0 }} />
+                  <Icon icon={X} style={{ color: cssVar.colorError, flexShrink: 0 }} />
                   {result?.error && (
                     <Text as={'span'} fontSize={11} type={'danger'}>
                       {result.error}
