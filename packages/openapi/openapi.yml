@@ -127,6 +127,7 @@ components:
         - unauthorized
         - unprocessable_entity
         - upstream_error
+        - upstream_timeout
         - validation_error
         - workspace_mismatch
       description: >-
@@ -178,6 +179,10 @@ components:
 
         - `upstream_error`: An upstream provider failed while serving the
         request.
+
+        - `upstream_timeout`: The upstream model did not answer within the time
+        limit of a non-streaming request. Retry with `stream: true`, which has
+        no such limit.
 
         - `validation_error`: The request failed schema validation; `details`
         lists each failing field.
@@ -52307,6 +52312,7 @@ paths:
                           - unauthorized
                           - unprocessable_entity
                           - upstream_error
+                          - upstream_timeout
                           - validation_error
                           - workspace_mismatch
                       message:
@@ -52372,6 +52378,7 @@ paths:
                           - unauthorized
                           - unprocessable_entity
                           - upstream_error
+                          - upstream_timeout
                           - validation_error
                           - workspace_mismatch
                       message:
@@ -52437,6 +52444,7 @@ paths:
                           - unauthorized
                           - unprocessable_entity
                           - upstream_error
+                          - upstream_timeout
                           - validation_error
                           - workspace_mismatch
                       message:
@@ -52502,6 +52510,7 @@ paths:
                           - unauthorized
                           - unprocessable_entity
                           - upstream_error
+                          - upstream_timeout
                           - validation_error
                           - workspace_mismatch
                       message:
@@ -52567,6 +52576,7 @@ paths:
                           - unauthorized
                           - unprocessable_entity
                           - upstream_error
+                          - upstream_timeout
                           - validation_error
                           - workspace_mismatch
                       message:
@@ -52634,6 +52644,7 @@ paths:
                           - unauthorized
                           - unprocessable_entity
                           - upstream_error
+                          - upstream_timeout
                           - validation_error
                           - workspace_mismatch
                       message:
@@ -68306,7 +68317,8 @@ paths:
                 waitTimeoutSeconds:
                   default: 60
                   description: How long `wait` may hold the request, 1–120 seconds. Defaults to
-                    60.
+                    60. The wait never runs past 100 seconds; generations still
+                    running then come back with their current status.
                   type: integer
                   minimum: 1
                   maximum: 120
@@ -68613,8 +68625,9 @@ paths:
         platform's default chat model. The answer is in `text`; a reasoning
         model's reasoning comes back separately in `reasoning`, never spliced
         into `text`. Provider failures answer 500 `upstream_error` with the
-        provider's reason; budget and quota refusals keep their own status (402
-        / 429).
+        provider's reason; without `stream`, a generation still running after
+        110 seconds stops and answers 500 `upstream_timeout`; budget and quota
+        refusals keep their own status (402 / 429).
 
 
         **API key scopes:** `generation:write`.
@@ -68989,7 +69002,8 @@ paths:
         `additionalProperties: false`). `model` + `provider` pick the model;
         omit both for the platform's default. A reply that is not a JSON object
         for the schema answers 422 `unprocessable_entity`; provider failures
-        answer 500 `upstream_error`.
+        answer 500 `upstream_error`; without `stream`, a generation still
+        running after 110 seconds stops and answers 500 `upstream_timeout`.
 
 
         **API key scopes:** `generation:write`.
