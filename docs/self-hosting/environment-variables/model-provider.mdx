@@ -711,6 +711,29 @@ If you need to use Azure OpenAI to provide model services, you can refer to the 
 - Default: `https://ark.cn-beijing.volces.com/api/v3`
 - Example: `https://my-volcengine-proxy.com/v1`
 
+## Inference.net
+
+### `INFERENCENET_API_KEY`
+
+- Type: Required
+- Description: Your API key from [Inference.net](https://inference.net).
+- Default: -
+- Example: `inference-xxxxxx...xxxxxx`
+
+### `INFERENCENET_PROXY_URL`
+
+- Type: Optional
+- Description: Custom base URL for Inference.net OpenAI-compatible requests.
+- Default: `https://api.inference.net/v1`
+- Example: `https://api.inference.net/v1`
+
+### `INFERENCENET_MODEL_LIST`
+
+- Type: Optional
+- Description: Controls which Inference.net models are shown in the UI using the standard [model-list][model-list] syntax.
+- Default: `-`
+- Example: `-all,+deepseek-v4.1-flash-1017,+moonshotai/kimi-k3.1-pro,+glm-5.3`
+
 ## InfiniAI
 
 ### `INFINIAI_API_KEY`

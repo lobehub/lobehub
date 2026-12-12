@@ -207,6 +207,10 @@ export const getLLMConfig = () => {
       ENABLED_INFINIAI: z.boolean(),
       INFINIAI_API_KEY: z.string().optional(),
 
+      ENABLED_INFERENCENET: z.boolean(),
+      INFERENCENET_API_KEY: z.string().optional(),
+      INFERENCENET_PROXY_URL: z.string().optional(),
+
       ENABLED_FAL: z.boolean(),
       FAL_API_KEY: z.string().optional(),
 
@@ -483,6 +487,10 @@ export const getLLMConfig = () => {
 
       ENABLED_INFINIAI: !!process.env.INFINIAI_API_KEY,
       INFINIAI_API_KEY: process.env.INFINIAI_API_KEY,
+
+      ENABLED_INFERENCENET: !!process.env.INFERENCENET_API_KEY,
+      INFERENCENET_API_KEY: process.env.INFERENCENET_API_KEY,
+      INFERENCENET_PROXY_URL: process.env.INFERENCENET_PROXY_URL,
 
       ENABLED_FAL: process.env.ENABLED_FAL !== '0',
       // `FAL_KEY` is the name fal's own SDKs and docs use
