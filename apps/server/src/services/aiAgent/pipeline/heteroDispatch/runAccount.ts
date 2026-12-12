@@ -1,8 +1,10 @@
-import type { DeviceAgentRunAccountDefaultRequest } from '@lobechat/business-server/deviceAgentRunCredential';
 import type { ChatTopicMetadata } from '@lobechat/types';
 import debug from 'debug';
 
-import { resolveDeviceAgentRunAccountDefault } from '@/business/server/deviceAgentRunCredential';
+import {
+  type DeviceAgentRunAccountDefaultRequest,
+  resolveDeviceAgentRunAccountDefault,
+} from '@/business/server/deviceAgentRunCredential';
 import type { TopicModel } from '@/database/models/topic';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -44,8 +46,8 @@ export const resolveTopicRunAccount = async (params: {
         },
       },
     );
-    const chosen =
-      locked.choice?.deviceId === request.deviceId ? locked.choice.accountId : fallback;
+    const { choice } = locked;
+    const chosen = choice?.deviceId === request.deviceId ? choice.accountId : fallback;
     return chosen ?? undefined;
   } catch (error) {
     log('execAgent: run account default failed: %O', error);
