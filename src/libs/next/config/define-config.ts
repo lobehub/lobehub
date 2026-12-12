@@ -17,7 +17,8 @@ interface CustomNextConfig {
  * The file-parse worker is started by absolute path at runtime, which no tracer can follow, so the
  * built artifact (`bun run build:file-parse-worker`) is listed explicitly. Standalone and Vercel
  * output must both carry it; a deployment without it fails closed instead of parsing in-process.
- * The same directory carries the web crawler's HTML → markdown worker (`htmlToMarkdownWorker.mjs`).
+ * The same directory carries the web crawler's HTML → markdown worker (`htmlToMarkdownWorker.mjs`)
+ * and the chat PDF export worker (`pdfExportWorker.mjs`).
  */
 const FILE_PARSE_WORKER_TRACE = 'dist/file-parse-worker/**/*';
 
