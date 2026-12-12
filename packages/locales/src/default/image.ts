@@ -15,6 +15,9 @@ export default {
   'config.imageUpload.maxCountReached': 'You can add up to {{count}} reference images',
   'config.imageUrl.label': 'Reference image',
   'config.imageUrls.label': 'Reference images',
+  'config.layerCount.auto': 'Auto',
+  'config.layerCount.label': 'Layers',
+  'config.layerCount.option': '{{count}} layers',
   'config.model.label': 'Model',
   'config.prompt.placeholderLayers':
     'Name the layers to split out, e.g. background, character, title',

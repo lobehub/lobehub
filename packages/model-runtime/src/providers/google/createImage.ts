@@ -3,6 +3,7 @@ import type {
   GenerateContentConfig,
   GenerateContentResponse,
   GoogleGenAI,
+  ImageConfig,
   Part,
   ThinkingLevel,
 } from '@google/genai';
@@ -68,7 +69,7 @@ export const GOOGLE_IMAGE_LAYERS_SYSTEM_PROMPT = [
   'Decompose the input image into separate full-canvas layers that keep every element at its exact original pixel position and scale:',
   '- Layer 0 (first image): the background with all foreground elements removed and the hidden areas filled in.',
   '- Layers 1 to N (one image each): a single foreground subject, prop, graphic or text element on a transparent background.',
-  'Return between 3 and 7 images in bottom-to-top order so that stacking them rebuilds the input image.',
+  'Return the images in bottom-to-top order so that stacking them rebuilds the input image: exactly as many as the <layer_count> element asks for (the background included), or between 3 and 7 when the request has no <layer_count>.',
   'Use the wrapped <user_request> to decide which elements become their own layers.',
   '',
   'If no layers can be returned:',
@@ -187,11 +188,13 @@ const escapeGoogleImageXmlText = (value: string) =>
 // Some image gateways ignore systemInstruction-only fallback guidance and answer
 // prompts like "can you generate images?" conversationally, so keep the API
 // contract in the user part as well.
-const buildGoogleImageUserPrompt = (prompt: string, isLayers = false) =>
+const buildGoogleImageUserPrompt = (prompt: string, layers?: { count?: number | null }) =>
   [
-    isLayers
+    layers
       ? GOOGLE_IMAGE_LAYERS_USER_PROMPT_CONTRACT
       : GOOGLE_IMAGE_GENERATION_USER_PROMPT_CONTRACT,
+    // The API has no layer count field, so a requested count travels in the prompt
+    ...(typeof layers?.count === 'number' ? [`<layer_count>${layers.count}</layer_count>`] : []),
     '<user_request>',
     escapeGoogleImageXmlText(prompt),
     '</user_request>',
@@ -362,7 +365,14 @@ async function generateImageByChatModel(
   }
 
   // Build content parts
-  const parts: Part[] = [{ text: buildGoogleImageUserPrompt(params.prompt, isLayers) }];
+  const parts: Part[] = [
+    {
+      text: buildGoogleImageUserPrompt(
+        params.prompt,
+        isLayers ? { count: params.layerCount } : undefined,
+      ),
+    },
+  ];
 
   // Add image for editing if provided
   if (params.imageUrl && params.imageUrl !== null) {
@@ -393,12 +403,19 @@ async function generateImageByChatModel(
   // selecting only one (e.g. resolution=4K while aspectRatio stays 'auto')
   // still reaches the Google API. Previously both fields were gated on
   // aspectRatio !== 'auto', which silently dropped the user's resolution.
-  const imageConfig: { aspectRatio?: string; imageSize?: string } = {};
+  const imageConfig: ImageConfig = {};
   if (params.aspectRatio && params.aspectRatio !== 'auto') {
     imageConfig.aspectRatio = params.aspectRatio;
   }
   if (params.resolution) {
     imageConfig.imageSize = params.resolution;
+  }
+  // Without a PNG output type the opaque background layer comes back as JPEG. Only Vertex
+  // accepts the field: in Gemini Developer API mode `@google/genai` throws on it, so layers
+  // requested there keep a JPEG background.
+  // @see https://docs.cloud.google.com/gemini/platform/models/capabilities/transparent-images
+  if (isLayers && client.vertexai) {
+    imageConfig.imageOutputOptions = { mimeType: 'image/png' };
   }
 
   const modelId = normalizeGoogleModelId(actualModel);

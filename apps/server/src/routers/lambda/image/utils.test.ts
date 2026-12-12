@@ -345,6 +345,33 @@ describe('findImageTaskViolation', () => {
     ).toBeUndefined();
     expect(findImageTaskViolation(params, 2, schema)).toContain('imageNum: 1');
   });
+
+  describe('layerCount', () => {
+    const layerSchema = { ...schema, layerCount: { default: null, max: 6, min: 3 } };
+    const params = { imageTask: 'layers', imageUrls: ['files/a.png'], prompt: 'a' };
+
+    it('accepts a count inside the declared range, or null for auto', () => {
+      expect(findImageTaskViolation({ ...params, layerCount: 3 }, 1, layerSchema)).toBeUndefined();
+      expect(findImageTaskViolation({ ...params, layerCount: 6 }, 1, layerSchema)).toBeUndefined();
+      expect(
+        findImageTaskViolation({ ...params, layerCount: null }, 1, layerSchema),
+      ).toBeUndefined();
+    });
+
+    it('rejects a count outside the range or not an integer', () => {
+      for (const layerCount of [2, 7, 4.5, '4']) {
+        expect(findImageTaskViolation({ ...params, layerCount }, 1, layerSchema)).toContain(
+          'layerCount must be an integer from 3 to 6',
+        );
+      }
+    });
+
+    it('rejects a count for a model that declares no layerCount', () => {
+      expect(findImageTaskViolation({ ...params, layerCount: 4 }, 1, schema)).toContain(
+        'does not support layerCount',
+      );
+    });
+  });
 });
 
 describe('findUnsupportedLookupPricingParam', () => {

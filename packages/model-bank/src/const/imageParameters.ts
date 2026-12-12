@@ -130,5 +130,7 @@ export const MAX_IMAGE_LAYERS = 7;
 export const nanoBanana3Parameters: ModelParamsSchema = {
   ...nanoBanana21Parameters,
   imageTask: { default: 'generate', enum: ['generate', IMAGE_TASK_LAYERS] },
+  // Google, fal and WaveSpeed all count 3 to 6 layers with the background included
+  layerCount: { default: null, max: 6, min: 3 },
   resolution: { default: '1K', enum: ['1K', '2K', '4K', '8K'] },
 };

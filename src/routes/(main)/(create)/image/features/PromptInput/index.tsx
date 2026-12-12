@@ -32,6 +32,7 @@ import {
   FrameDurationSliderInput,
   ImageNum,
   ImageTaskSelect,
+  LayerCountSelect,
   OutputFormatSelect,
   QualitySelect,
   ResolutionSelect,
@@ -191,6 +192,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   const isAnimatedOutput = useImageStore(imageGenerationConfigSelectors.isAnimatedOutput);
   const isSupportImageTask = useImageStore(isSupportedParamSelector('imageTask'));
   const isLayerTask = useImageStore(imageGenerationConfigSelectors.isLayerTask);
+  const isSupportLayerCount = useImageStore(isSupportedParamSelector('layerCount'));
   const isLogin = useUserStore(authSelectors.isLogin);
   const enabledImageModelList = useAiInfraStore(aiProviderSelectors.enabledImageModelList);
   const isModelConfigReady = useAiInfraStore((s) =>
@@ -363,6 +365,12 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
                     <Flexbox gap={6}>
                       <Text fontSize={12}>{t('config.imageTask.label')}</Text>
                       <ImageTaskSelect />
+                    </Flexbox>
+                  )}
+                  {isLayerTask && isSupportLayerCount && (
+                    <Flexbox gap={6}>
+                      <Text fontSize={12}>{t('config.layerCount.label')}</Text>
+                      <LayerCountSelect />
                     </Flexbox>
                   )}
                   {isSupportQuality && (

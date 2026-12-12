@@ -138,6 +138,22 @@ export const findImageTaskViolation = (
   if (!hasReference) return 'imageTask "layers" requires a reference image (imageUrls).';
   if (imageNum !== 1)
     return 'imageTask "layers" supports only one image per request (imageNum: 1).';
+
+  // The requested count sizes the budget hold, so an out-of-range one must not reach the model
+  const layerCount = params.layerCount;
+  if (layerCount === undefined || layerCount === null) return;
+  const range = parametersSchema.layerCount as { max?: number; min?: number } | undefined;
+  if (
+    !range ||
+    typeof layerCount !== 'number' ||
+    !Number.isInteger(layerCount) ||
+    (range.min !== undefined && layerCount < range.min) ||
+    (range.max !== undefined && layerCount > range.max)
+  ) {
+    return range
+      ? `layerCount must be an integer from ${range.min} to ${range.max}, or null to let the model decide.`
+      : 'This model does not support layerCount.';
+  }
 };
 
 /**

@@ -7,6 +7,7 @@ export { default as FrameDurationSliderInput } from '@/routes/(main)/(create)/im
 export { default as ImageNum } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/ImageNum';
 export { default as ImageTaskSelect } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/ImageTaskSelect';
 export { default as ImageUpload } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/ImageUpload';
+export { default as LayerCountSelect } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/LayerCountSelect';
 export { default as ImageModelItem } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/ModelSelect/ImageModelItem';
 export { default as OutputFormatSelect } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/OutputFormatSelect';
 export { default as QualitySelect } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/QualitySelect';

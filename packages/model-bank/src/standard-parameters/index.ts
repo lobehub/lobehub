@@ -280,6 +280,20 @@ export const ModelParamsMetaSchema = z.object({
     })
     .optional(),
 
+  /**
+   * How many layers a layer decomposition returns, the background included; only used when
+   * `imageTask` is `layers`. `null` lets the model decide.
+   */
+  layerCount: z
+    .object({
+      default: z.number().nullable().default(null),
+      description: z.string().optional(),
+      max: z.number(),
+      min: z.number(),
+      type: z.tuple([z.literal('number'), z.literal('null')]).optional(),
+    })
+    .optional(),
+
   /** Number of frames in an animated output; only sent when `outputFormat` is `gif`. */
   frameCount: z
     .object({
