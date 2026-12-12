@@ -136,6 +136,71 @@ const DOCUMENT_READ_ERROR_HINTS: Record<string, string> = {
     'the app cannot see this document. Sharing it into a group the bot is in does not grant access — the owner must add the app as a collaborator (文档「分享」→ 添加协作者 → 搜索应用名), or the space/folder must grant the app access. If the app also lacks the scope, enable `docx:document:readonly` under 权限管理 and re-publish the app',
 };
 
+/**
+ * Bitable failures with an operator-side fix. Like docx, the base must be
+ * visible to the *app*: sharing it into a chat does not grant access.
+ *
+ * @see https://open.feishu.cn/document/server-docs/docs/bitable-v1/bitable-overview
+ */
+const BITABLE_COLLABORATOR_HINT =
+  'the app cannot see this base. Sharing it into a group the bot is in does not grant access — tell the person who owns the base to add the app as a collaborator (多维表格右上角「分享」→ 添加协作者 → 搜索应用名, 可阅读 is enough to read), then retry';
+const BITABLE_READ_ERROR_HINTS: Record<string, string> = {
+  '1254302':
+    'this base uses advanced permissions (高级权限) and no role grants the app access — the base owner must add the app to a role that can read these tables (「高级权限」→ 角色 → 添加协作者 → 搜索应用名), or turn advanced permissions off',
+  '1254040': 'the base does not exist (or the token belongs to a different tenant)',
+  '91403': BITABLE_COLLABORATOR_HINT,
+  '1254301': BITABLE_COLLABORATOR_HINT,
+};
+
+const explainBitableReadError = (error: unknown): Error => {
+  const message = error instanceof Error ? error.message : String(error);
+  // Anchored like `MEMBER_INFO_NO_AUTHORITY`: a token containing the digits must not match.
+  const code = Object.keys(BITABLE_READ_ERROR_HINTS).find((c) =>
+    new RegExp(String.raw`(?:"code":|failed: )${c}\b`).test(message),
+  );
+  if (!code) return error instanceof Error ? error : new Error(message);
+  return new Error(`${message} — ${BITABLE_READ_ERROR_HINTS[code]}.`);
+};
+
+/** Records read per table page; the API maximum. */
+const BITABLE_PAGE_SIZE = 500;
+
+/**
+ * Flatten a Bitable cell to text. Text cells come back as rich-text segment
+ * arrays, people / links / attachments as objects; this keeps what a reader
+ * would see in the grid.
+ */
+export const formatBitableCell = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    const parts = value.map((item) => formatBitableCell(item));
+    // Rich-text segments concatenate; everything else is a list.
+    const isSegments = value.every(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        'text' in (item as object) &&
+        'type' in (item as object),
+    );
+    return parts.filter(Boolean).join(isSegments ? '' : ', ');
+  }
+  if (typeof value === 'object') {
+    const v = value as Record<string, unknown>;
+    for (const key of ['text', 'name', 'en_name', 'full_address', 'link', 'url', 'value']) {
+      const picked = v[key];
+      if (picked !== undefined && picked !== null && picked !== '')
+        return formatBitableCell(picked);
+    }
+    return JSON.stringify(value);
+  }
+  return String(value);
+};
+
+const escapeCell = (text: string) =>
+  text.replaceAll('\\', '\\\\').replaceAll('\t', ' ').replaceAll('\n', '\\n');
+
 const explainDocumentReadError = (error: unknown): Error => {
   const message = error instanceof Error ? error.message : String(error);
   const code = Object.keys(DOCUMENT_READ_ERROR_HINTS).find((c) => message.includes(c));
@@ -191,7 +256,6 @@ const resolveDocumentTarget = (
 };
 
 const UNREADABLE_KIND_HINTS: Partial<Record<LarkDocLink['kind'], string>> = {
-  base: 'this is a Bitable (多维表格) link; only docx documents and wiki pages wrapping them can be read',
   doc: 'this is a legacy /docs/ document; the docx API cannot read it — ask the owner to upgrade it to the new docx format (文档右上角「升级」) or share a docx link',
   file: 'this is a drive file link, not a document — ask for the docx link',
   minutes:
@@ -275,6 +339,15 @@ export class FeishuMessageService implements MessageRuntimeService {
     const kindHint = UNREADABLE_KIND_HINTS[target.kind];
     if (kindHint) throw new Error(`Cannot read ${target.url ?? target.token}: ${kindHint}.`);
 
+    if (target.kind === 'base') {
+      const query = params.url ? new URL(params.url.trim()).searchParams : undefined;
+      return this.readBitable(target.token, {
+        tableId: query?.get('table') ?? undefined,
+        url: target.url,
+        viewId: query?.get('view') ?? undefined,
+      });
+    }
+
     let documentId = target.token;
     let wikiTitle: string | undefined;
     if (target.kind === 'wiki') {
@@ -285,6 +358,9 @@ export class FeishuMessageService implements MessageRuntimeService {
           `${error instanceof Error ? error.message : String(error)} — resolving a wiki link needs the \`wiki:wiki:readonly\` scope and the app must have access to that knowledge space.`,
         );
       });
+      if (node.objType === 'bitable' && node.objToken) {
+        return this.readBitable(node.objToken, { title: node.title, url: target.url });
+      }
       if (node.objType !== 'docx' || !node.objToken) {
         throw new Error(
           `Wiki node ${target.token} wraps a "${node.objType ?? 'unknown'}" object; only docx pages can be read.`,
@@ -310,6 +386,90 @@ export class FeishuMessageService implements MessageRuntimeService {
       title: meta?.title ?? wikiTitle,
       truncated,
       url: target.url,
+    };
+  };
+
+  /**
+   * Read a Bitable base as tab-separated text, one section per table: the
+   * table in the link (`?table=`, honouring `?view=`) or every table, until
+   * `MAX_FEISHU_DOCUMENT_CHARS`. Uses the app's tenant token, so the base must
+   * be shared with the app — see `BITABLE_READ_ERROR_HINTS`.
+   */
+  private readBitable = async (
+    appToken: string,
+    options: { tableId?: string; title?: string; url?: string; viewId?: string },
+  ): Promise<ReadDocumentState> => {
+    const app = await this.api.getBitableApp(appToken).catch((error) => {
+      throw explainBitableReadError(error);
+    });
+    const allTables = await this.api.listBitableTables(appToken).catch((error) => {
+      throw explainBitableReadError(error);
+    });
+    const tables = options.tableId
+      ? allTables.filter((table) => table.tableId === options.tableId)
+      : allTables;
+    if (options.tableId && tables.length === 0) tables.push({ tableId: options.tableId });
+
+    const sections: string[] = [];
+    let length = 0;
+    let truncated = false;
+
+    for (const table of tables) {
+      if (truncated) break;
+      const columns: string[] = [];
+      const rows: Record<string, unknown>[] = [];
+      let pageToken: string | undefined;
+      let total: number | undefined;
+      let rowsLength = 0;
+      do {
+        const page = await this.api
+          .listBitableRecords(appToken, table.tableId, {
+            pageSize: BITABLE_PAGE_SIZE,
+            pageToken,
+            viewId: options.tableId === table.tableId ? options.viewId : undefined,
+          })
+          .catch((error) => {
+            throw explainBitableReadError(error);
+          });
+        total ??= page.total;
+        for (const item of page.items) {
+          for (const name of Object.keys(item.fields))
+            if (!columns.includes(name)) columns.push(name);
+          rows.push(item.fields);
+          rowsLength += JSON.stringify(item.fields).length;
+        }
+        pageToken = page.hasMore ? page.pageToken : undefined;
+        if (length + rowsLength > MAX_FEISHU_DOCUMENT_CHARS) {
+          truncated = truncated || !!pageToken;
+          break;
+        }
+      } while (pageToken);
+
+      const lines = [columns.map(escapeCell).join('\t')];
+      for (const row of rows) {
+        lines.push(columns.map((name) => escapeCell(formatBitableCell(row[name]))).join('\t'));
+      }
+      const heading = `## ${table.name ?? table.tableId} (${rows.length}${
+        total !== undefined && total > rows.length ? ` of ${total}` : ''
+      } records)`;
+      const section = `${heading}\n${lines.join('\n')}`;
+      sections.push(section);
+      length += section.length + 2;
+      if (length > MAX_FEISHU_DOCUMENT_CHARS) truncated = true;
+    }
+
+    const content = sections.join('\n\n');
+    return {
+      content:
+        content.length > MAX_FEISHU_DOCUMENT_CHARS
+          ? content.slice(0, MAX_FEISHU_DOCUMENT_CHARS)
+          : content,
+      documentId: appToken,
+      kind: 'base',
+      platform: this.platformName,
+      title: app.name ?? options.title,
+      truncated: truncated || content.length > MAX_FEISHU_DOCUMENT_CHARS,
+      url: options.url,
     };
   };
 

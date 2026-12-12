@@ -298,3 +298,120 @@ describe('FeishuMessageService.readDocument', () => {
     expect(result.content?.length).toBe(60_000);
   });
 });
+
+describe('FeishuMessageService.readDocument — Bitable', () => {
+  const makeDocService = (api: Record<string, ReturnType<typeof vi.fn>>) =>
+    new FeishuMessageService(api as any, 'feishu');
+
+  const baseApi = () => ({
+    getBitableApp: vi.fn().mockResolvedValue({ name: '【打样】需求表' }),
+    listBitableRecords: vi.fn().mockResolvedValue({
+      hasMore: false,
+      items: [
+        {
+          fields: {
+            发起人: [{ id: 'ou_1', name: '琳颖' }],
+            系列名称: [
+              { text: '晚安', type: 'text' },
+              { text: '兔兔', type: 'text' },
+            ],
+            数量: 12,
+          },
+          recordId: 'rec1',
+        },
+        { fields: { 备注: '第一行\n第二行', 数量: 3 }, recordId: 'rec2' },
+      ],
+      total: 2,
+    }),
+    listBitableTables: vi.fn().mockResolvedValue([
+      { name: '需求', tableId: 'tblA' },
+      { name: '归档', tableId: 'tblB' },
+    ]),
+  });
+
+  it('reads only the table named in the link, honouring the view', async () => {
+    const api = baseApi();
+    const result = await makeDocService(api).readDocument({
+      platform: 'feishu',
+      url: 'https://x.feishu.cn/base/BaseTok?table=tblA&view=vewV',
+    });
+
+    expect(api.listBitableRecords).toHaveBeenCalledTimes(1);
+    expect(api.listBitableRecords).toHaveBeenCalledWith('BaseTok', 'tblA', {
+      pageSize: 500,
+      pageToken: undefined,
+      viewId: 'vewV',
+    });
+    expect(result).toMatchObject({ documentId: 'BaseTok', kind: 'base', title: '【打样】需求表' });
+    const lines = result.content!.split('\n');
+    expect(lines[0]).toBe('## 需求 (2 records)');
+    expect(lines[1]).toBe('发起人\t系列名称\t数量\t备注');
+    expect(lines[2]).toBe('琳颖\t晚安兔兔\t12\t');
+    expect(lines[3]).toBe('\t\t3\t第一行\\n第二行');
+  });
+
+  it('reads every table when the link names none', async () => {
+    const api = baseApi();
+    const result = await makeDocService(api).readDocument({
+      platform: 'feishu',
+      url: 'https://x.feishu.cn/base/BaseTok',
+    });
+    expect(api.listBitableRecords).toHaveBeenCalledTimes(2);
+    expect(result.content).toContain('## 归档');
+  });
+
+  it('reads a wiki page that wraps a base', async () => {
+    const api = {
+      ...baseApi(),
+      getWikiNode: vi
+        .fn()
+        .mockResolvedValue({ nodeToken: 'W', objToken: 'BaseTok', objType: 'bitable', title: 'T' }),
+    };
+    const result = await makeDocService(api).readDocument({
+      platform: 'feishu',
+      url: 'https://x.feishu.cn/wiki/W',
+    });
+    expect(result.kind).toBe('base');
+    expect(api.getBitableApp).toHaveBeenCalledWith('BaseTok');
+  });
+
+  it.each([
+    ['91403', '添加协作者'],
+    ['1254302', '高级权限'],
+  ])('tells the person how to share the base when Feishu returns %s', async (code, expected) => {
+    const api = {
+      ...baseApi(),
+      getBitableApp: vi
+        .fn()
+        .mockRejectedValue(
+          new Error(`Lark API GET /bitable/v1/apps/BaseTok failed: ${code} Forbidden`),
+        ),
+    };
+    await expect(
+      makeDocService(api).readDocument({
+        platform: 'feishu',
+        url: 'https://x.feishu.cn/base/BaseTok',
+      }),
+    ).rejects.toThrow(expected);
+  });
+
+  it('stops paging once the text budget is spent and marks the result truncated', async () => {
+    const big = 'x'.repeat(1000);
+    const api = {
+      ...baseApi(),
+      listBitableRecords: vi.fn().mockResolvedValue({
+        hasMore: true,
+        items: Array.from({ length: 100 }, (_, i) => ({ fields: { v: big }, recordId: `r${i}` })),
+        pageToken: 'next',
+        total: 5000,
+      }),
+    };
+    const result = await makeDocService(api).readDocument({
+      platform: 'feishu',
+      url: 'https://x.feishu.cn/base/BaseTok?table=tblA',
+    });
+    expect(result.truncated).toBe(true);
+    expect(result.content!.length).toBeLessThanOrEqual(60_000);
+    expect(result.content).toContain('of 5000 records');
+  });
+});
