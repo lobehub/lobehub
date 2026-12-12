@@ -239,7 +239,8 @@ export const UserLabSchema = z.object({
    */
   enableDesktopSplitView: z.boolean().optional(),
   /**
-   * one-click import of local Claude Code / Codex CLI sessions as topics (desktop only)
+   * @deprecated the local session import is now always available (desktop only); kept so
+   * stored preferences still parse
    */
   enableHeteroSessionImport: z.boolean().optional(),
   /**

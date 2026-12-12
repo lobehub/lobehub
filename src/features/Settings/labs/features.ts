@@ -22,7 +22,6 @@ type LabFeatureI18nKey =
   | 'desktopSplitView'
   | 'deviceTunnel'
   | 'evalCapture'
-  | 'heteroSessionImport'
   | 'imessage'
   | 'oauthApps'
   | 'pageCollab'
@@ -156,15 +155,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     i18nKey: 'codexAppServer',
     searchKeywords: ['codex', 'app server'],
     stage: 'alpha',
-  },
-  // rides on the Claude Code hetero-agent stack: scans local CLI transcripts
-  // via the Electron main process — desktop only
-  {
-    desktopOnly: true,
-    flag: 'enableHeteroSessionImport',
-    i18nKey: 'heteroSessionImport',
-    searchKeywords: ['import session', 'claude code', 'codex'],
-    stage: 'beta',
   },
 ];
 
