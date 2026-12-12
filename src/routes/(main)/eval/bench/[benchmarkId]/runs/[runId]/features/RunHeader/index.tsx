@@ -145,7 +145,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   headerBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -281,7 +281,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
     <Flexbox gap={16}>
       {/* Back link */}
       <WorkspaceLink className={styles.backLink} to={backPath}>
-        <ArrowLeft size={16} />
+        <ArrowLeft size="1em" />
         {backToExperiment
           ? t('lobeBench.attempt.backToExperiment')
           : t('run.detail.backToBenchmark')}
@@ -359,7 +359,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
           <Flexbox horizontal align="center" gap={8} style={{ flexShrink: 0 }}>
             {canStart && !hideStart && (
               <Button
-                icon={<Play size={14} />}
+                icon={<Play size="1em" />}
                 loading={starting}
                 variant="primary"
                 onClick={handleStart}
@@ -392,7 +392,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
 
         {/* Collapsible config */}
         <button className={styles.configToggle} onClick={() => setShowConfig(!showConfig)}>
-          {showConfig ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          {showConfig ? <ChevronUp size="1em" /> : <ChevronDown size="1em" />}
           {t('run.detail.configSnapshot')}
         </button>
         {showConfig && snapshot && (

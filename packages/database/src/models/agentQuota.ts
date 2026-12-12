@@ -1,4 +1,5 @@
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { and, desc, eq, gte, inArray, lte, notInArray, or, sql } from 'drizzle-orm';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
@@ -21,6 +22,7 @@ import {
   agentQuotaUsageLedger,
   agentQuotaWindows,
   agents,
+  devices,
   topics,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
@@ -344,6 +346,20 @@ export class AgentAccountBindingModel {
 // Logins — which devices an account is signed in on
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * How long a login counts after the device last reported it. Devices report on
+ * connect and every 15 minutes while online, so this is four missed reports: a
+ * device that went away for good, or signed out without a final sync, drops out
+ * of the pool instead of lingering as "offline" forever. The row stays until
+ * the device reports again, which revives it. A managed cloud device is exempt:
+ * its token only opens the gateway, so the platform that provisioned it records
+ * its logins and nothing refreshes them.
+ */
+export const AGENT_LOGIN_STALE_MS = 60 * 60_000;
+
+/** Providers whose devices re-report their logins periodically, so a silent one has gone. */
+const PERIODIC_LOGIN_PROVIDERS = ['claude-code', 'codex'];
+
 export class AgentProviderAccountLoginModel {
   private userId: string;
   private db: LobeChatDatabase;
@@ -386,19 +402,55 @@ export class AgentProviderAccountLoginModel {
       .from(agentProviderAccountLogins)
       .where(and(this.mine(), eq(agentProviderAccountLogins.deviceId, deviceId)));
 
-  listByAccount = async (accountId: string) =>
+  /** Logins still being reported (see `AGENT_LOGIN_STALE_MS`). */
+  private fresh = (now: number) =>
+    or(
+      gte(agentProviderAccountLogins.lastSeenAt, new Date(now - AGENT_LOGIN_STALE_MS)),
+      // Other providers record a login only when someone samples it, so silence proves nothing.
+      notInArray(
+        agentProviderAccountLogins.accountId,
+        this.db
+          .select({ id: agentProviderAccounts.id })
+          .from(agentProviderAccounts)
+          .where(inArray(agentProviderAccounts.provider, PERIODIC_LOGIN_PROVIDERS)),
+      ),
+      inArray(
+        agentProviderAccountLogins.deviceId,
+        this.db
+          .select({ id: devices.id })
+          .from(devices)
+          .where(eq(devices.identitySource, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE)),
+      ),
+    );
+
+  /** Every login recorded for the account, reporting or not (to hand over state, not to route). */
+  listAllByAccount = async (accountId: string) =>
     this.db
       .select()
       .from(agentProviderAccountLogins)
       .where(and(this.mine(), eq(agentProviderAccountLogins.accountId, accountId)));
 
+  listByAccount = async (accountId: string, now = Date.now()) =>
+    this.db
+      .select()
+      .from(agentProviderAccountLogins)
+      .where(
+        and(this.mine(), eq(agentProviderAccountLogins.accountId, accountId), this.fresh(now)),
+      );
+
   /** Logins of several accounts in one read (the account pool's device lookup). */
-  listByAccounts = async (accountIds: string[]) => {
+  listByAccounts = async (accountIds: string[], now = Date.now()) => {
     if (accountIds.length === 0) return [];
     return this.db
       .select()
       .from(agentProviderAccountLogins)
-      .where(and(this.mine(), inArray(agentProviderAccountLogins.accountId, accountIds)));
+      .where(
+        and(
+          this.mine(),
+          inArray(agentProviderAccountLogins.accountId, accountIds),
+          this.fresh(now),
+        ),
+      );
   };
 
   /** Forget logins on a device; device account bindings on them go with them (FK cascade). */

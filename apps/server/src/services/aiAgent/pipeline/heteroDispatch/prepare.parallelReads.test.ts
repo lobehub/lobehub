@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => {
   return {
     gated,
     getFullFileUrl: vi.fn(),
+    getGoalGraph: vi.fn(),
     getResumeSessionId: vi.fn(),
     getThreadResumeSessionId: vi.fn(),
     reset: () => {
@@ -90,6 +91,12 @@ vi.mock('@/server/services/sandbox/session', () => ({
 vi.mock('../viewedTaskContext', async (importOriginal) => ({
   ...(await importOriginal<typeof ViewedTaskContextModule>()),
   buildViewedTaskContextPrompt: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('@/database/models/goalGraph', () => ({
+  GoalGraphModel: vi.fn().mockImplementation(function () {
+    return { getGraph: mocks.getGoalGraph };
+  }),
 }));
 
 vi.mock('../projectContext', () => ({
@@ -426,5 +433,61 @@ describe('prepareHeteroRun — overlapping reads', () => {
     );
 
     expect(prepared.heteroParams.claudeCodeEntrypoint).toBeUndefined();
+  });
+
+  describe('goal page side chat', () => {
+    const goalCtx = {
+      ...ctx,
+      appContext: { scope: 'main', viewedGoal: { goalId: 'goal-viewed' } },
+    };
+
+    const settleReads = () => {
+      const { deps, messageModel, topicModel } = createDeps();
+      deps.getMarketService.mockRejectedValue(new Error('no market'));
+      messageModel.query.mockResolvedValue([]);
+      topicModel.findById.mockResolvedValue({ metadata: {} });
+      mocks.getResumeSessionId.mockResolvedValue(undefined);
+      mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+      mocks.getGoalGraph.mockResolvedValue({
+        decisions: [],
+        goal: {
+          id: 'goal-viewed',
+          requirement: 'Move the Channel code into Cloud',
+          status: 'running',
+          title: 'Migrate Channel to Cloud',
+        },
+        nodes: [{ kind: 'task', status: 'running', title: 'Move the server half' }],
+      });
+      return deps;
+    };
+
+    // The external agent never reaches `operationPrep`, which injects the
+    // overview for built-in agents: "this goal" must still mean the open one.
+    it('hands the viewed goal overview to the external agent', async () => {
+      const deps = settleReads();
+
+      const prepared = await prepareHeteroRun(deps, goalCtx, input, 'op-1', inSandbox);
+
+      expect(mocks.getGoalGraph).toHaveBeenCalledWith('goal-viewed');
+      expect(prepared.agentSystemContext).toContain('<goal_overview>');
+      expect(prepared.agentSystemContext).toContain('Goal: Migrate Channel to Cloud [running]');
+      expect(prepared.agentSystemContext).toContain('[running] Move the server half');
+      expect(prepared.heteroParams.systemContext).toContain('Migrate Channel to Cloud');
+    });
+
+    it('never reads the owner goal graph for a share visitor', async () => {
+      const deps = settleReads();
+
+      const prepared = await prepareHeteroRun(
+        deps,
+        { ...goalCtx, shareGate: { shareId: 'share-1', visitorUserId: 'visitor-1' } },
+        input,
+        'op-1',
+        inSandbox,
+      );
+
+      expect(mocks.getGoalGraph).not.toHaveBeenCalled();
+      expect(prepared.agentSystemContext ?? '').not.toContain('<goal_overview>');
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ClaudeCodeApiName } from '../../types';
-import { resolveClaudeCodeRenderDisplayControl } from './displayControls';
+import { isClaudeCodePlanApproval, resolveClaudeCodeRenderDisplayControl } from './displayControls';
 
 const uploaded = { images: [{ mediaType: 'image/png', url: 'https://cdn/a.png' }] };
 
@@ -53,6 +53,40 @@ describe('resolveClaudeCodeRenderDisplayControl', () => {
       expect(
         resolveClaudeCodeRenderDisplayControl('mcp__lobe_cc__browser_snapshot', uploaded),
       ).toBeUndefined();
+    });
+  });
+
+  describe('AskUserQuestion', () => {
+    const planArgs = JSON.stringify({
+      claudeCodePermission: { kind: 'exitPlan', plan: '# Plan' },
+      questions: [],
+    });
+
+    it('expands a plan approval, so the plan stays in the conversation once answered', () => {
+      expect(
+        resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.AskUserQuestion, {}, planArgs),
+      ).toBe('expand');
+      expect(isClaudeCodePlanApproval(ClaudeCodeApiName.AskUserQuestion, planArgs)).toBe(true);
+    });
+
+    it('leaves questions and tool permission requests at the default', () => {
+      const permissionArgs = JSON.stringify({
+        claudeCodePermission: { kind: 'tool', note: 'exitPlan' },
+      });
+      expect(
+        resolveClaudeCodeRenderDisplayControl(ClaudeCodeApiName.AskUserQuestion),
+      ).toBeUndefined();
+      expect(
+        resolveClaudeCodeRenderDisplayControl(
+          ClaudeCodeApiName.AskUserQuestion,
+          undefined,
+          permissionArgs,
+        ),
+      ).toBeUndefined();
+      expect(isClaudeCodePlanApproval(ClaudeCodeApiName.AskUserQuestion, '{"exitPlan"')).toBe(
+        false,
+      );
+      expect(isClaudeCodePlanApproval(ClaudeCodeApiName.Bash, planArgs)).toBe(false);
     });
   });
 

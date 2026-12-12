@@ -17,12 +17,12 @@ export interface DeviceOptionState {
  *
  * - An online device is selectable.
  * - A managed cloud device that sleeps is selectable too: a run bound to it
- *   wakes it before dispatch. It reads "Wakes when used", and its control
- *   wakes it through the server.
+ *   wakes it automatically before dispatch. It reads "Wakes when used" and
+ *   needs no manual wake button.
  * - Any other offline device is not selectable, and its control reconnects
  *   it through the desktop app.
- * - A managed device that cannot be woken (failed, deleting) has no control:
- *   the desktop app cannot reach it.
+ * - A managed device that cannot be woken (failed, deleting) is unselectable
+ *   and has no control: the desktop app cannot reach it.
  * - A device the current agent cannot bind (`blocked`, e.g. a private device on
  *   a published fixed Agent) is not selectable, whatever its presence: the
  *   save would be rejected. Its reconnect control stays, as reconnecting is
@@ -43,7 +43,6 @@ export const getDeviceOptionState = (
       ? 'heteroAgent.executionTarget.wake'
       : 'heteroAgent.executionTarget.reconnect',
     selectable: !blocked && (device.online || wakeable),
-    showReconnect:
-      !device.online && !presenceUnknown && (wakeable || !isManagedCloudDevice(device)),
+    showReconnect: !device.online && !presenceUnknown && !isManagedCloudDevice(device),
   };
 };

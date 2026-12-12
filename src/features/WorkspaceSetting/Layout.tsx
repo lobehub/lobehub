@@ -47,9 +47,13 @@ const COMPACT_HEADER_TABS = new Set<string>([
 
 /**
  * Tabs whose content spans the full pane instead of the centered 1024 column:
- * the subscription account list, whose usage columns need the room.
+ * the device card grid, which adds columns as the pane widens, and the
+ * subscription account list, whose usage columns need the room.
  */
-const FULL_WIDTH_TABS = new Set<string>([WorkspaceSettingsTabs.SubscriptionAccounts]);
+const FULL_WIDTH_TABS = new Set<string>([
+  WorkspaceSettingsTabs.Devices,
+  WorkspaceSettingsTabs.SubscriptionAccounts,
+]);
 
 const outletContainerStyle: CSSProperties = { overflow: 'hidden', position: 'relative' };
 

@@ -1,11 +1,13 @@
 import { ENABLE_TOOL_CHANNEL_SETTINGS } from '@lobechat/business-const';
 import { isDesktop } from '@lobechat/const';
 import { Avatar } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   AppWindowIcon,
   BellIcon,
   Brain,
   BrainCircuit,
+  Cable,
   ChartColumnBigIcon,
   ChartPieIcon,
   CodeXmlIcon,
@@ -36,6 +38,10 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCodingPlansTab } from '@/business/client/hooks/useCodingPlansTab';
+import {
+  MARKETPLACE_INSTALLED_MCP_PATH,
+  MARKETPLACE_INSTALLED_SKILLS_PATH,
+} from '@/features/Marketplace/paths';
 import { type SettingsScope } from '@/features/SettingsSwitch/settingsScope';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
@@ -60,6 +66,8 @@ export enum SettingsGroupKey {
 }
 
 export interface CategoryItem {
+  /** Marks a link that leaves settings (e.g. Plugins); renders an outbound cue. */
+  external?: boolean;
   /** Override the navigation URL. When omitted, Body derives the URL from `key`. */
   href?: string;
   icon: any;
@@ -78,6 +86,7 @@ export interface CategoryGroup {
 export const useCategory = () => {
   const { t } = useTranslation('setting');
   const { t: tAuth } = useTranslation('auth');
+  const { t: tDiscover } = useTranslation('discover');
   const { t: tLabs } = useTranslation('labs');
   const { t: tSubscription } = useTranslation('subscription');
   const mobile = useServerConfigStore((s) => s.isMobile);
@@ -154,6 +163,13 @@ export const useCategory = () => {
     if (enableBusinessFeatures) {
       const subscriptionItems: CategoryItem[] = [
         { icon: Map, key: SettingsTabs.Plans, label: tSubscription('tab.plans') },
+        // An optional business tab, sold alongside the subscription: listed
+        // only where its slot supplies a label.
+        codingPlansTab && {
+          icon: CodeXmlIcon,
+          key: SettingsTabs.CodingPlans,
+          label: codingPlansTab.label,
+        },
         // One entry for usage and balance: `/settings/credits` redirects into it.
         {
           icon: ChartPieIcon,
@@ -184,6 +200,14 @@ export const useCategory = () => {
         icon: Sparkles,
         key: SettingsTabs.ServiceModel,
         label: t('tab.serviceModel'),
+      },
+      // Shortcut into Plugins > Installed Skills for users used to finding it in Settings.
+      {
+        external: true,
+        href: MARKETPLACE_INSTALLED_SKILLS_PATH,
+        icon: SkillsIcon,
+        key: SettingsTabs.Skill,
+        label: t('tab.skill'),
       },
       ENABLE_TOOL_CHANNEL_SETTINGS && {
         icon: Wrench,
@@ -218,12 +242,6 @@ export const useCategory = () => {
         key: SettingsTabs.SubscriptionAccounts,
         label: t('tab.subscriptionAccounts'),
       },
-      // An optional business tab: listed only where its slot supplies a label.
-      codingPlansTab && {
-        icon: CodeXmlIcon,
-        key: SettingsTabs.CodingPlans,
-        label: codingPlansTab.label,
-      },
       // Environments & Vault, always there: what a run starts from and
       // the secrets it reads, in one place. An environment is a definition,
       // written down before anything runs it, so it needs no drive.
@@ -243,6 +261,14 @@ export const useCategory = () => {
 
     // Connection group — the outside services the space's agents can reach.
     const connectionItems: CategoryItem[] = [
+      // Shortcut into Plugins > Installed MCP servers for users used to finding it in Settings.
+      {
+        external: true,
+        href: MARKETPLACE_INSTALLED_MCP_PATH,
+        icon: Cable,
+        key: SettingsTabs.Mcp,
+        label: tDiscover('tab.mcp'),
+      },
       // What connectors fire on their own: the event subscriptions agents made
       // through them. Connectors themselves are managed in the Marketplace.
       enableWebhook && {
@@ -348,6 +374,7 @@ export const useCategory = () => {
   }, [
     t,
     tAuth,
+    tDiscover,
     tLabs,
     tSubscription,
     enableBusinessFeatures,

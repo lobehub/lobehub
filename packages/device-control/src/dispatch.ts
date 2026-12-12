@@ -1,5 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises';
 
+import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 import {
   copyLocalFiles,
   createLocalDirectory,
@@ -41,7 +42,11 @@ import type {
   CreateDirectoryParams,
   CreateFileParams,
 } from '@lobechat/local-file-shell/types';
-import { AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE, type DeviceCliRestartParams } from '@lobechat/types';
+import {
+  AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
+  type DeviceCliRestartParams,
+  type DeviceFileExportParams,
+} from '@lobechat/types';
 import { isPlainRecord } from '@lobechat/utils/object';
 
 import {
@@ -50,6 +55,7 @@ import {
 } from './agentCredentials/pathGuard';
 import { toRedactedAgentCredentialError } from './agentCredentials/redact';
 import { defaultAgentCredentialRootDir } from './agentCredentials/store';
+import { getAntigravityQuota } from './antigravityQuota';
 import { listClaudeCodeMemory } from './claudeCodeMemory';
 import { getClaudeCodeQuota, type GetClaudeCodeQuotaParams } from './claudeCodeQuota';
 import { getCodexQuota, type GetCodexQuotaParams } from './codexQuota';
@@ -57,6 +63,7 @@ import {
   defaultCopyAssetForPublish,
   defaultGetLocalFilePreview,
   defaultReadExternalAssetForPublish,
+  readFileForExport,
 } from './filePreview';
 import { getKimiCodeQuota, type GetKimiCodeQuotaParams } from './kimiCodeQuota';
 import { listListeningPorts, type ListListeningPortsParams } from './listeningPorts';
@@ -103,6 +110,7 @@ export const DEVICE_RPC_METHODS = [
   'listHeterogeneousAgentModels',
   'listMcpTools',
   'readMcpUiResource',
+  'getAntigravityQuota',
   'getClaudeCodeQuota',
   'getCodexQuota',
   'getKimiCodeQuota',
@@ -115,6 +123,7 @@ export const DEVICE_RPC_METHODS = [
   'listProjectDirectory',
   'searchProjectFiles',
   'getLocalFilePreview',
+  'readFileForExport',
   'runWorktreeFileOperation',
   'readExternalAssetForPublish',
   'copyAssetForPublish',
@@ -313,6 +322,10 @@ export const executeDeviceRpc = async (
       return getClaudeCodeQuota(params as GetClaudeCodeQuotaParams);
     }
 
+    case 'getAntigravityQuota': {
+      return getAntigravityQuota(params as AntigravityQuotaParams);
+    }
+
     case 'getCodexQuota': {
       return getCodexQuota(params as GetCodexQuotaParams);
     }
@@ -359,6 +372,10 @@ export const executeDeviceRpc = async (
 
     case 'getLocalFilePreview': {
       return deps.getLocalFilePreview(params as LocalFilePreviewUrlParams);
+    }
+
+    case 'readFileForExport': {
+      return readFileForExport(params as DeviceFileExportParams, deps.isExportRootApproved);
     }
 
     case 'runWorktreeFileOperation': {

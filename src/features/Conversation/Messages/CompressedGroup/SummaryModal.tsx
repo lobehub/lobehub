@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, createModal, Flexbox, Icon, Markdown } from '@lobehub/ui';
+import { Button, createModal, Icon, Markdown, ModalFooter } from '@lobehub/ui';
 import { t } from 'i18next';
 import { Undo2 } from 'lucide-react';
 
@@ -20,15 +20,17 @@ export const openCompressionSummary = ({
 }: OpenCompressionSummaryParams) => {
   const modal = createModal({
     content: <Markdown variant={'chat'}>{content ?? ''}</Markdown>,
+    // `createModal` renders `footer` verbatim, so the padding has to come from
+    // `ModalFooter`; a bare Flexbox leaves the button flush against the corner.
     footer: (
-      <Flexbox horizontal justify={'flex-end'}>
+      <ModalFooter>
         <Button
           icon={<Icon icon={Undo2} />}
           onClick={() => onCancelCompression(() => modal.close())}
         >
           {t('compression.cancel', { ns: 'chat' })}
         </Button>
-      </Flexbox>
+      </ModalFooter>
     ),
     maskClosable: true,
     title: t('compression.summary', { ns: 'chat' }),

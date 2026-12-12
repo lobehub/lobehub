@@ -2,7 +2,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../../../api/client';
-import { resolveServerUrl } from '../../../settings';
+import { resolveWebUrl } from '../../../settings/webUrl';
 import { outputJson } from '../../../utils/format';
 import { log } from '../../../utils/logger';
 import { assertReportLanguage, evidenceCaptionFields } from '../language';
@@ -182,10 +182,7 @@ export async function submitAction(options: SubmitOptions): Promise<void> {
   // has no link to hand off (the plan handoff lookup reports it as blocked).
   const round = await client.verify.getRun.query({ verifyRunId }).catch(() => null);
   const acceptanceUrl = round?.acceptanceId
-    ? new URL(
-        `/acceptance/${encodeURIComponent(round.acceptanceId)}`,
-        resolveServerUrl(),
-      ).toString()
+    ? new URL(`/acceptance/${encodeURIComponent(round.acceptanceId)}`, resolveWebUrl()).toString()
     : null;
   if (options.json !== undefined) {
     outputJson(

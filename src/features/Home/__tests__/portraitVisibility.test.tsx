@@ -19,13 +19,7 @@ interface RenderHomeOptions {
 }
 
 const stub = (testId: string) => ({ default: () => <div data-testid={testId} /> });
-const inputAreaStub = {
-  default: ({ showNewModelShortcuts }: { showNewModelShortcuts?: boolean }) => (
-    <div data-testid={'home-input-area'}>
-      {showNewModelShortcuts && <div data-testid={'new-model-shortcuts'} />}
-    </div>
-  ),
-};
+const inputAreaStub = stub('home-input-area');
 const homeHeaderStub = stub('home-header');
 const portraitBubbleStub = {
   default: ({ promo }: { promo?: ReactNode }) => <div data-testid={'portrait-bubble'}>{promo}</div>,
@@ -128,11 +122,11 @@ afterEach(() => {
 });
 
 describe('Home portrait visibility', () => {
-  it('hides the portrait by default, matching the Minimal preset', async () => {
+  it('shows the portrait by default, matching the Minimal preset', async () => {
     await renderHome();
 
-    expect(screen.queryByTestId('home-portrait')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('portrait-bubble')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-portrait')).toBeInTheDocument();
+    expect(screen.getByTestId('portrait-bubble')).toBeInTheDocument();
   }, 20000);
 
   it('keeps the portrait when the preference is explicitly on', async () => {
@@ -147,7 +141,6 @@ describe('Home portrait visibility', () => {
 
     expect(screen.getByTestId('home-portrait')).toBeInTheDocument();
     expect(within(screen.getByTestId('portrait-bubble')).getByText('Campaign')).toBeInTheDocument();
-    expect(screen.getByTestId('new-model-shortcuts')).toBeInTheDocument();
     expect(
       within(screen.getByTestId('home-header')).queryByText('Campaign'),
     ).not.toBeInTheDocument();
@@ -161,7 +154,6 @@ describe('Home portrait visibility', () => {
 
     expect(screen.queryByTestId('portrait-bubble')).not.toBeInTheDocument();
     expect(screen.queryByText('Campaign')).not.toBeInTheDocument();
-    expect(screen.getByTestId('new-model-shortcuts')).toBeInTheDocument();
   }, 20000);
 
   it('takes the bubble down with the portrait when the preference is off', async () => {
@@ -184,16 +176,31 @@ describe('Home portrait visibility', () => {
 
     expect(screen.getByTestId('home-input-area')).toBeInTheDocument();
     expect(screen.getByTestId('home-mode-content')).toBeInTheDocument();
-    expect(screen.getByTestId('new-model-shortcuts')).toBeInTheDocument();
   }, 20000);
 
-  it('keeps model shortcuts out of the minimal layout', async () => {
+  /** @example Minimal with the portrait fell back to the dashboard grid, top-aligned over an empty page. */
+  it('keeps the portrait and its bubble inside the centered Minimal block', async () => {
     await renderHome({
       hiddenWidgets: ['goals', 'needsYou', 'unread', 'running', 'news', 'suggestions', 'recents'],
-      showHomePortrait: false,
+      promo: <span>Campaign</span>,
+      showHomePortrait: true,
     });
 
-    expect(screen.queryByTestId('new-model-shortcuts')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-main')).not.toBeInTheDocument();
+    const speech = screen.getByTestId('home-minimal-speech');
+    expect(within(speech).getByTestId('home-portrait')).toBeInTheDocument();
+    expect(within(speech).getByText('Campaign')).toBeInTheDocument();
+  }, 20000);
+
+  it('centers an empty Minimal page for a signed-out visitor without the portrait', async () => {
+    await renderHome({
+      hiddenWidgets: ['goals', 'needsYou', 'unread', 'running', 'news', 'suggestions', 'recents'],
+      isLogin: false,
+      showHomePortrait: true,
+    });
+
+    expect(screen.queryByTestId('home-main')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('home-portrait')).not.toBeInTheDocument();
   }, 20000);
 
   it('shows no portrait to a signed-out visitor even with the preference on', async () => {

@@ -6,6 +6,8 @@ import { RefreshCwIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import SubscriptionAccountPools from '@/business/client/accountPool/SubscriptionAccountPools';
+import { useSubscriptionAccountPools } from '@/business/client/accountPool/useSubscriptionAccountPools';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import VisibilityFilter, {
   matchesVisibilityFilter,
@@ -15,8 +17,6 @@ import { cacheScope } from '@/libs/replica';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
 
 import AccountDetailPanel from './AccountDetailPanel';
-import AccountPools, { useCanManagePools } from './AccountPools';
-import { poolAccountIds } from './AccountPools/poolView';
 import AccountRow, { AccountListHeader, LIST_MIN_WIDTH, PROVIDER_NAME } from './AccountRow';
 import {
   isSubscriptionProvider,
@@ -58,14 +58,18 @@ const SubscriptionAccounts = () => {
   const [keyword, setKeyword] = useState('');
   const [visibilityFilter, setVisibilityFilter] = useState<VisibilityFilterValue>('all');
   const [openId, setOpenId] = useState<string>();
-  const [tab, setTab] = usePageTab();
-  const useFetchQuotaPools = useAgentQuotaStore((s) => s.useFetchQuotaPools);
-  useFetchQuotaPools();
-  const pools = useAgentQuotaStore(agentQuotaSelectors.pools);
-  const canManagePools = useCanManagePools();
+  const [pageTab, setTab] = usePageTab();
+  const {
+    accountIdsOf,
+    enabled: poolsEnabled,
+    pools,
+    reachable: poolsReachable,
+  } = useSubscriptionAccountPools();
+  // Where pools are closed, a link to the Pools tab falls back to the account list.
+  const tab: PageTab = poolsEnabled || pageTab !== 'pools' ? pageTab : 'accounts';
   const [poolFilter, setPoolFilter] = useState<string>(ALL);
   // A pool filter whose pool is gone falls back to everything.
-  const inPool = poolAccountIds(pools, poolFilter === ALL ? undefined : poolFilter);
+  const inPool = accountIdsOf(poolFilter === ALL ? undefined : poolFilter);
   const activePool = inPool ? poolFilter : ALL;
   const accounts = sortAccounts(
     (loaded ?? []).filter((a): a is ProviderAccount => isSubscriptionProvider(a.provider)),
@@ -106,7 +110,7 @@ const SubscriptionAccounts = () => {
   const settling = !confirmed && !error && accounts.length === 0;
   const { body: shown, showTabs } = resolvePageBody({
     failed: !!error,
-    poolsReachable: canManagePools || !!pools?.length,
+    poolsReachable,
     settling,
     tab,
     total: accounts.length,
@@ -135,7 +139,7 @@ const SubscriptionAccounts = () => {
     ) : shown === 'filterEmpty' ? (
       <Empty description={t('subscriptionAccounts.filterEmpty')} style={{ paddingBlock: 40 }} />
     ) : shown === 'pools' ? (
-      <AccountPools accounts={accounts} />
+      <SubscriptionAccountPools accounts={accounts} />
     ) : shown === 'capacity' ? (
       <QuotaCalendar accounts={visible} activeId={openId} onOpen={setOpenId} />
     ) : (
@@ -175,7 +179,9 @@ const SubscriptionAccounts = () => {
           items={[
             { key: 'accounts', label: t('subscriptionAccounts.tabs.accounts') },
             { key: 'capacity', label: t('subscriptionAccounts.tabs.capacity') },
-            { key: 'pools', label: t('subscriptionAccounts.tabs.pools') },
+            ...(poolsEnabled
+              ? [{ key: 'pools', label: t('subscriptionAccounts.tabs.pools') }]
+              : []),
           ]}
           onChange={(key) => setTab(key as PageTab)}
         />
@@ -228,7 +234,7 @@ const SubscriptionAccounts = () => {
                 onChange={(value) => setProvider(value as SubscriptionProvider | typeof ALL)}
               />
               {/* Narrows both views to one pool's accounts: its capacity at a glance. */}
-              {!!pools?.length && (
+              {pools.length > 0 && (
                 <Select
                   style={{ minWidth: 148 }}
                   value={activePool}

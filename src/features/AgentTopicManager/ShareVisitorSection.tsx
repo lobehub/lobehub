@@ -13,6 +13,7 @@ import UserAvatar from '@/components/UserAvatar';
 import { useShareVisitorTopics } from '@/features/ShareVisitorTopics/useShareVisitorTopics';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActivityTime } from '@/hooks/useActivityTime';
+import { useDensity, useDensityTokens } from '@/styles/density';
 
 import { channelCardStyles as styles } from './ChannelSection';
 
@@ -29,6 +30,7 @@ interface ShareVisitorCardProps {
 const ShareVisitorCard = memo<ShareVisitorCardProps>(({ agentId, conversation, latestTopicId }) => {
   const { t } = useTranslation('topic');
   const navigate = useWorkspaceAwareNavigate();
+  const { compact, tokens } = useDensity();
   const activity = useActivityTime(conversation.updatedAt ?? conversation.createdAt);
   // A conversation whose first run has not been claimed yet has no topic; its Channel shows it.
   const open = () =>
@@ -43,8 +45,8 @@ const ShareVisitorCard = memo<ShareVisitorCardProps>(({ agentId, conversation, l
 
   return (
     <Block
-      className={stylex.props(styles.card).className}
-      gap={8}
+      className={stylex.props(styles.card, compact && styles.cardCompact).className}
+      gap={tokens.spaceSm}
       role={'link'}
       tabIndex={0}
       variant={'outlined'}
@@ -61,7 +63,13 @@ const ShareVisitorCard = memo<ShareVisitorCardProps>(({ agentId, conversation, l
           size={20}
           style={{ flex: 'none' }}
         />
-        <Text ellipsis className={stylex.props(styles.title).className} fontSize={14} weight={600}>
+        <Text
+          ellipsis
+          className={stylex.props(styles.title).className}
+          fontSize={tokens.fontSize}
+          lineHeight={`${tokens.lineHeight}px`}
+          weight={600}
+        >
           {name}
         </Text>
       </Flexbox>
@@ -80,7 +88,7 @@ const ShareVisitorCard = memo<ShareVisitorCardProps>(({ agentId, conversation, l
             style={NUMBER_STYLE}
             title={`${totalTokens} tokens`}
           >
-            <Icon icon={Zap} size={11} />
+            <Icon icon={Zap} />
             {formatTokenNumber(totalTokens)}
           </Flexbox>
         )}
@@ -92,7 +100,7 @@ const ShareVisitorCard = memo<ShareVisitorCardProps>(({ agentId, conversation, l
             style={NUMBER_STYLE}
             title={`$${totalCost.toFixed(4)}`}
           >
-            <Icon icon={CircleDollarSign} size={11} />
+            <Icon icon={CircleDollarSign} />
             {formatPrice(totalCost, 2)}
           </Flexbox>
         )}
@@ -111,13 +119,14 @@ const ShareVisitorSection = memo<{ agentId: string; conversations: ShareVisitorC
   ({ agentId, conversations }) => {
     const { t } = useTranslation('topic');
     const topicGroups = useShareVisitorTopics(agentId);
+    const { contentGap } = useDensityTokens();
     if (conversations.length === 0) return null;
     const latestTopicByVisitor = new Map(
       topicGroups.map((group) => [group.visitor.id, group.topics[0]?.id]),
     );
 
     return (
-      <Flexbox gap={12}>
+      <Flexbox gap={contentGap}>
         <Flexbox gap={2}>
           <Text fontSize={13} type={'secondary'} weight={500}>
             {t('management.shareVisitors.title')}

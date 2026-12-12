@@ -60,6 +60,18 @@ describe('RemoteDeviceExecutionRuntime', () => {
       });
     });
 
+    it("records the activated device's scope so later calls address its pool", async () => {
+      const runtime = makeRuntime([
+        { deviceId: 'd1', hostname: 'host', online: true, platform: 'darwin', scope: 'personal' },
+      ]);
+
+      const result = await runtime.activateDevice({ deviceId: 'd1' });
+
+      expect(result.state).toMatchObject({
+        metadata: { activeDeviceId: 'd1', activeDeviceScope: 'personal' },
+      });
+    });
+
     it('returns a refresh-list recovery hint when the device is not online (stale list)', async () => {
       const runtime = makeRuntime([
         // The device the model saw as "online" moments ago is now gone — the

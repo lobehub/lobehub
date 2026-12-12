@@ -12,6 +12,7 @@ import { t } from 'i18next';
 import { produce } from 'immer';
 import type { PartialDeep } from 'type-fest';
 
+import { refreshChannelListIfEnabled } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { MESSAGE_CANCEL_FLAT } from '@/const/message';
 import { analyticsClient } from '@/libs/analytics/client';
@@ -28,7 +29,6 @@ import type { AvailableAgentItem, CreateAgentParams, CreateAgentResult } from '@
 import { agentService, AVAILABLE_AGENTS_CONTEXT_QUERY_LIMIT } from '@/services/agent';
 import { resolveAgentDocumentsContext } from '@/services/agentDocument';
 import { aiAgentService } from '@/services/aiAgent';
-import { refreshChannelListIfEnabled } from '@/store/channel/refreshIfEnabled';
 import { refreshAgentDeviceBindings } from '@/store/device/agentDeviceBinding';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
@@ -166,8 +166,9 @@ export class AgentSliceActionImpl {
   readonly #get: () => AgentStore;
   readonly #set: Setter;
   readonly #pendingAgentDocuments = new Map<string, Promise<AgentContextDocument[] | undefined>>();
-  readonly #knowledgeFileHydration = new KnowledgeFileHydration((agentIds, fileId, content) =>
-    this.#syncAgentFileContent(agentIds, fileId, content),
+  readonly #knowledgeFileHydration = new KnowledgeFileHydration(
+    (agentIds, fileId, content, originalCharCount) =>
+      this.#syncAgentFileContent(agentIds, fileId, content, originalCharCount),
   );
   readonly #updateAgentConfigControllers = new Map<string, AbortController>();
   readonly #updateAgentMetaControllers = new Map<string, AbortController>();
@@ -292,14 +293,21 @@ export class AgentSliceActionImpl {
     );
   };
 
-  #syncAgentFileContent(agentIds: ReadonlySet<string>, fileId: string, content: string) {
+  #syncAgentFileContent(
+    agentIds: ReadonlySet<string>,
+    fileId: string,
+    content: string,
+    originalCharCount?: number,
+  ) {
     const current = this.#get().agentMap;
     const agentMap = produce(current, (draft) => {
       for (const agentId of agentIds) {
         const agent = draft[agentId] as LobeAgentConfig | undefined;
         for (const file of agent?.files ?? []) {
-          if (file?.enabled && file.id === fileId && typeof file.content !== 'string')
+          if (file?.enabled && file.id === fileId && typeof file.content !== 'string') {
             file.content = content;
+            if (originalCharCount !== undefined) file.originalCharCount = originalCharCount;
+          }
         }
       }
     });
@@ -349,7 +357,13 @@ export class AgentSliceActionImpl {
           : randomAgentName(locale, await getSidebarAgentNames())),
     };
 
-    const result = await agentService.createAgent({ ...params, config });
+    // On web a new agent runs in the cloud sandbox when the user can use one;
+    // desktop leaves the target unset, so the agent runs on this machine.
+    const result = await agentService.createAgent({
+      ...params,
+      config,
+      defaultToSandbox: !isDesktop,
+    });
     this.#get().invalidateAvailableAgents();
     // The server opened the creator's direct Channel to the new Agent alongside it.
     refreshChannelListIfEnabled();

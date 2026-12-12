@@ -108,4 +108,14 @@ export interface FileServiceImpl {
    * Upload media file (images only)
    */
   uploadMedia: (key: string, buffer: Buffer) => Promise<{ key: string }>;
+
+  /**
+   * Upload content produced piece by piece without holding all of it in memory
+   */
+  uploadStream: (
+    key: string,
+    chunks: AsyncIterable<string | Uint8Array>,
+    contentType: string,
+    options?: { abortSignal?: AbortSignal; private?: boolean },
+  ) => Promise<{ key: string; size: number }>;
 }

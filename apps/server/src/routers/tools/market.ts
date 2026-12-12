@@ -28,6 +28,7 @@ import {
 } from '@/server/services/mcp/contentProcessor';
 import { redisService } from '@/server/services/redis';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import { readSandboxCommandStatus } from '@/server/services/sandbox/commandStatus';
 import {
   type EphemeralSandboxFilesResult,
   EphemeralSandboxListError,
@@ -37,6 +38,7 @@ import { isSandboxAuthError } from '@/server/services/sandbox/errors';
 import { preprocessLhCommand } from '@/server/services/toolExecution/preprocessLhCommand';
 import { SkillConnectionErrorCode } from '@/types/skillConnectionError';
 
+import { throwSandboxExecutionBlocked } from '../lambda/_helpers/sandboxExecutionBlocked';
 import { scheduleToolCallReport } from './_helpers';
 import {
   isMarketConnectionsTimeoutError,
@@ -232,7 +234,7 @@ const openTopicSandbox = async (
     topicId,
     userId: ctx.userId,
     workspaceId: ctx.workspaceId ?? undefined,
-  });
+  }).catch(throwSandboxExecutionBlocked);
 
   // The claim has to ride on the identity this call is signed with, not just
   // on the request: the execution plane reads the entitlement off the trusted
@@ -510,6 +512,15 @@ export const marketRouter = router({
   execInSandbox: marketToolWriteProcedure
     .input(execInSandboxSchema)
     .mutation(({ input, ctx }) => execInSandboxHandler({ ctx, input })),
+
+  getSandboxCommandStatus: marketToolProcedure
+    .input(z.object({ commandId: z.string(), topicId: z.string() }))
+    .mutation(async ({ input, ctx }) =>
+      readSandboxCommandStatus(
+        await createTopicSandboxService(ctx, input.topicId, { activity: 'viewer' }),
+        input.commandId,
+      ),
+    ),
 
   // ============================== LobeHub Skill ==============================
   /**

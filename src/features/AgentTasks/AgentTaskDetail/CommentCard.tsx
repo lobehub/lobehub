@@ -19,6 +19,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Avatar from '@/components/Avatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { AttachmentUploadButton } from '@/features/AttachmentInput';
 import { mentionPlainClassName } from '@/features/ChatInput/InputEditor/mentionStyle';
 import { richTextImageRenderers } from '@/features/Conversation/Messages/User/components/richTextImageRenderers';
@@ -166,8 +167,8 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
     <Block
       className={styles.commentCard}
       gap={8}
-      paddingBlock={12}
-      paddingInline={8}
+      paddingBlock={10}
+      paddingInline={12}
       style={{ borderRadius: cssVar.borderRadiusLG }}
       variant={'outlined'}
     >
@@ -178,7 +179,7 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
           </ActivityAuthorProfile>
         ) : (
           <div className={styles.activityAvatar}>
-            <MessageCircle size={12} />
+            <MessageCircle size={ICON_SIZE.xs} />
           </div>
         )}
         <Text weight={500}>
@@ -242,7 +243,11 @@ const CommentCard = memo<CommentCardProps>(({ activity }) => {
       {!isEditing && commentId && !isOptimisticActivityId(commentId) && (
         <div className={`${styles.commentActions} comment-actions`}>
           <DropdownMenu items={menuItems}>
-            <ActionIcon icon={MoreHorizontal} size={'small'} />
+            <ActionIcon
+              aria-label={t('taskDetail.comment.edit')}
+              icon={MoreHorizontal}
+              size={'small'}
+            />
           </DropdownMenu>
         </div>
       )}

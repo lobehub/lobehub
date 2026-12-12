@@ -36,11 +36,23 @@ export const HETERO_OPERATION_JWT_PURPOSE = 'hetero-operation';
  * credential for a model provider whose real credential stays on the server.
  * Give it only to a token minted for that purpose, never with `caller:act`, so
  * one exported from the run cannot reach anything but the relay.
+ *
+ * `tools:exec` lets the run search and execute its agent's LobeHub tools (the
+ * server-run builtins and connectors a native run of that agent gets) through
+ * the `lobehub_search` / `lobehub_exec` MCP tools, while the operation runs.
  */
 export type HeteroOperationCapability =
   | 'acceptance:evidence'
+  /** Post the run's own reply through `agentNotify.notify` (external agent runs). */
+  | 'agent:notify'
   | 'caller:act'
   | 'channel:message'
+  /**
+   * Only `channel.postMessage` to the run's Agent's owner (`userId: 'owner'`): what a share
+   * visitor's Channel run gets in place of `channel:message`, so it can pass word to the person
+   * who made the Agent without reaching anyone else.
+   */
+  | 'channel:owner'
   | 'channel:read'
   | 'goal:manage'
   | 'hetero:finish'
@@ -48,6 +60,7 @@ export type HeteroOperationCapability =
   | 'hetero:intervention:read'
   | 'model:invoke'
   | 'model:relay'
+  | 'tools:exec'
   | 'work:write';
 
 export interface HeteroOperationJwtClaims {
@@ -259,6 +272,7 @@ export const validateHeteroOperationClaims = (
     !capabilities.every((capability) =>
       [
         'acceptance:evidence',
+        'agent:notify',
         'caller:act',
         'channel:message',
         'channel:read',
@@ -268,6 +282,7 @@ export const validateHeteroOperationClaims = (
         'hetero:ingest',
         'hetero:finish',
         'hetero:intervention:read',
+        'tools:exec',
         'work:write',
       ].includes(capability as string),
     ) ||

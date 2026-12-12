@@ -2,6 +2,7 @@ import type { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
 import {
   askThroughBridge,
   attachClaudeCodePermissionResponder,
+  guardPromptlessModeSwitches,
   isRunningAsRoot,
   PermissionModeReporter,
   resolveClaudeCodePermissionMode,
@@ -42,6 +43,8 @@ export const attachCliPermissionPrompts = ({
   permissionMode: HeteroPermissionMode;
 }): void => {
   const isRoot = isRunningAsRoot();
+  // A bypass pick launches without prompts (`buildClaudeCodePermissionArgs`).
+  guardPromptlessModeSwitches(live, permissionMode);
   attachClaudeCodePermissionResponder(live, {
     ask: askThroughBridge(bridge),
     cancel: (toolCallId) => bridge.cancel(toolCallId, 'session_ended'),

@@ -3,6 +3,7 @@ import { access, readFile } from 'node:fs/promises';
 import { platform } from 'node:os';
 import path from 'node:path';
 
+import type { WslSpawnOptions } from './wsl';
 import { buildWslSpawnPlan, getWslPathEnv, parseWslCommand } from './wsl';
 
 const WINDOWS_EXE_EXT_PATTERN = /\.exe$/i;
@@ -343,6 +344,7 @@ export const resolveCliSpawnPlan = async (
   command: string,
   args: string[],
   env?: NodeJS.ProcessEnv,
+  wslOptions?: WslSpawnOptions,
 ): Promise<CliSpawnPlan> => {
   const trimmedCommand = command.trim();
 
@@ -354,6 +356,7 @@ export const resolveCliSpawnPlan = async (
       args,
       env,
       await getWslPathEnv(wslCommand.distro),
+      wslOptions,
     );
     assertWindowsCommandLineFits(wslPlan);
     return wslPlan;

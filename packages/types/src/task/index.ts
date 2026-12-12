@@ -346,6 +346,12 @@ export interface TaskOriginContext {
 }
 
 export interface TaskContext {
+  cancellation?: {
+    /** The running operation that asked to cancel its own task. The lifecycle
+     * cancels the task only after that operation has finished, so the request
+     * never interrupts the run that made it. */
+    requestedByOperationId?: string;
+  };
   completion?: {
     /** The running operation that asked to complete its own task. The lifecycle
      * finalizes the task only after that operation has finished cleanly. */

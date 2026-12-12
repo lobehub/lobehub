@@ -5,6 +5,7 @@ import type { Pricing } from 'model-bank';
 import { stripUnsupportedClaudeAssistantPrefill } from '../../../providers/anthropic/claudePrefill';
 import { rejectsForcedToolChoice } from '../../../providers/anthropic/modelId';
 import type { GenerateObjectOptions, GenerateObjectPayload } from '../../../types';
+import { systemPromptText as joinSystemPrompts } from '../../../utils/systemPromptText';
 import { buildAnthropicInitialUsage } from '../../usageConverters/anthropic';
 import { withUsageCost } from '../../usageConverters/utils/withUsageCost';
 import { buildAnthropicMessages, buildAnthropicTools } from './messages';
@@ -50,11 +51,7 @@ export const buildAnthropicGenerateObjectRequest = async (
   log('schema: %O', schema);
   log('messages count: %d', messages.length);
 
-  // Convert messages to Anthropic format.
-  // Filter out empty/whitespace-only system prompts — Anthropic API rejects them.
-  const system_message = messages.find((m) => m.role === 'system')?.content;
-  const systemPromptText =
-    typeof system_message === 'string' && system_message.trim() ? system_message : undefined;
+  const systemPromptText = joinSystemPrompts(messages);
   const user_messages = messages.filter((m) => m.role !== 'system');
   // Key the prefill guard on the model actually sent: a custom logical id the
   // parser doesn't recognize can map to a Claude 4.6+/5 `requestModel`, which

@@ -87,6 +87,20 @@ describe('resolvePrompt — dispatch envelope', () => {
     });
   });
 
+  it('takes the permission denial switch only when it is exactly true', async () => {
+    const take = async (denyToolPermissions: unknown) =>
+      (
+        await resolvePrompt({
+          inputJson: await inputFile({
+            content: [{ text: 'hi', type: 'text' }],
+            denyToolPermissions,
+          }),
+        })
+      ).denyToolPermissions;
+    expect(await take(true)).toBe(true);
+    expect(await take('true')).toBeUndefined();
+  });
+
   it('ignores a blank or non-string system prompt', async () => {
     for (const systemPrompt of ['  ', 42]) {
       const resolved = await resolvePrompt({

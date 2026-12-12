@@ -617,6 +617,10 @@ const FRIENDLY_ERROR_BY_TYPE: Record<string, keyof SystemStrings> = {
   // the legacy tier and told an IM user nothing but an Operation ID.
   DeviceGatewayNotConfigured: 'errorDeviceUnreachable',
   DeviceResponseTimeout: 'errorDeviceResponseTimeout',
+  // A managed device whose service ended is a flavour of the same failure: it
+  // keeps the device guidance instead of the legacy tier's bare Operation ID.
+  ManagedDeviceEnded: 'errorDeviceUnreachable',
+  ManagedDeviceFrozen: 'errorDeviceUnreachable',
   ExceededContextWindow: 'errorExceededContextWindow',
   // Managed credits: all three codes come out of the same cost-admission gate,
   // so the fix is topping up / upgrading — not editing the input (without them

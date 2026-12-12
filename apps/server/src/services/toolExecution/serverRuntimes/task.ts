@@ -1024,12 +1024,10 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       try {
         const target = await resolveTaskOrThrow(taskModel(), id);
         // Completing the task that owns the current operation is a delivery
-        // request, not an external cancellation. TaskService.updateStatus
-        // interrupts every still-running topic when a task leaves `running`;
-        // calling it here would therefore make the agent cancel itself and
-        // leave an `interrupted` operation / `canceled` topic. Persist the
-        // intent instead and let onTopicComplete finalize it after the runtime
-        // has reached `done`.
+        // request, not an external cancellation. updateStatus interrupts every
+        // still-running topic when a task leaves `running`, so persist the intent
+        // and let onTopicComplete finalize it after the runtime reached `done`.
+        // A cancel goes through updateStatus, which defers it for the own run.
         if (args.status === 'completed' && operationId && taskId && target?.id === taskId) {
           await taskModel().updateContext(target.id, {
             completion: { requestedByOperationId: operationId },
@@ -1044,12 +1042,14 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
         const result = await taskCaller().updateStatus({
           error: args.error,
           id: target.id,
+          operationId,
           status: args.status,
         });
 
         return {
-          content:
-            args.status === 'failed' && args.error
+          content: result.cancellationDeferred
+            ? `Task ${taskResultLabel(result.data)} cancellation requested. It will be applied when the current run finishes.`
+            : args.status === 'failed' && args.error
               ? `Task ${taskResultLabel(result.data)} status updated to failed. Error: ${args.error}`
               : `Task ${taskResultLabel(result.data)} status updated to ${args.status}.`,
           success: true,

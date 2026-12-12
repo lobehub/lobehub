@@ -77,9 +77,17 @@ export const enqueueSelfIterationRun = async (
       });
       threadId = thread?.id;
     } catch {
-      // Non-fatal: fall back to writing into the main topic if thread creation fails.
+      // Non-fatal: omit topicId below so execAgent creates a separate builtin
+      // topic instead of leaking the synthesized prompt into the user's topic.
     }
   }
+
+  // Only attach the run to the user's topic when an isolation thread exists.
+  // Passing `topicId` without `threadId` (e.g. self-feedback-intent /
+  // self-reflection without `sourceMessageId`, or when thread creation fails)
+  // writes the internal self-iteration prompt directly into the user's visible
+  // chat history as a `role: 'user'` message.
+  const scopedTopicId = threadId ? input.topicId : undefined;
 
   // Lazy-loaded on purpose: `AiAgentService` is the heavy agent-execution core
   // (eagerly touches server-only model-runtime env at module init). This dispatch
@@ -97,10 +105,10 @@ export const enqueueSelfIterationRun = async (
       // attribute to the reviewed agent, not the builtin one.
       agentSignal: input.marker,
       scope: 'chat',
-      ...(input.sourceMessageId ? { sourceMessageId: input.sourceMessageId } : {}),
+      ...(scopedTopicId && input.sourceMessageId ? { sourceMessageId: input.sourceMessageId } : {}),
       suppressSignal: true,
       ...(threadId ? { threadId } : {}),
-      ...(input.topicId ? { topicId: input.topicId } : {}),
+      ...(scopedTopicId ? { topicId: scopedTopicId } : {}),
     },
     autoStart: true,
     ...(input.maxSteps ? { maxSteps: input.maxSteps } : {}),

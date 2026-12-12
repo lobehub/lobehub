@@ -382,6 +382,8 @@ describe('QuotaAccountManager on the desktop', () => {
 
     await waitFor(() =>
       expect(ingest).toHaveBeenCalledWith({
+        // The login is attributed to this machine, so the pool counts it as a device holding it.
+        deviceId: 'this-desktop',
         identity: expect.objectContaining({ externalAccountId: 'ext-default' }),
         readings: [],
       }),
@@ -420,6 +422,8 @@ describe('QuotaAccountManager on the desktop', () => {
 
     await waitFor(() =>
       expect(ingest).toHaveBeenCalledWith({
+        // The login is attributed to this machine, so the pool counts it as a device holding it.
+        deviceId: 'this-desktop',
         identity: expect.objectContaining({ externalAccountId: 'ext-default' }),
         readings: [],
       }),

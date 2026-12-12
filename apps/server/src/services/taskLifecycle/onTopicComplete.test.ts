@@ -59,6 +59,11 @@ vi.mock('@/business/server/task/onTaskRunCompleted', () => ({
   onTaskRunCompleted: (...args: unknown[]) => runCompleted(...args),
 }));
 
+const taskSettled = vi.fn().mockResolvedValue(undefined);
+vi.mock('@/business/server/task/onTaskSettled', () => ({
+  onTaskSettled: (...args: unknown[]) => taskSettled(...args),
+}));
+
 const postToChannel = vi.fn().mockResolvedValue('posted');
 vi.mock('@/server/services/task/channelDelivery', () => ({
   postTaskRunToChannel: (...args: unknown[]) => postToChannel(...args),
@@ -105,6 +110,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
   let updateStatus: ReturnType<typeof vi.fn>;
   let updateStatusIfCurrent: ReturnType<typeof vi.fn>;
   let completeIfCompletionRequested: ReturnType<typeof vi.fn>;
+  let cancelIfCancellationRequested: ReturnType<typeof vi.fn>;
   let updateContext: ReturnType<typeof vi.fn>;
   let findById: ReturnType<typeof vi.fn>;
   let updateHeartbeat: ReturnType<typeof vi.fn>;
@@ -126,6 +132,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     updateStatus = vi.fn().mockResolvedValue(null);
     updateStatusIfCurrent = vi.fn();
     completeIfCompletionRequested = vi.fn();
+    cancelIfCancellationRequested = vi.fn();
     updateContext = vi.fn().mockResolvedValue(null);
     findById = vi.fn();
     updateHeartbeat = vi.fn().mockResolvedValue(undefined);
@@ -138,6 +145,7 @@ describe('TaskLifecycleService.onTopicComplete', () => {
     taskModel.updateStatus = updateStatus;
     taskModel.updateStatusIfCurrent = updateStatusIfCurrent;
     taskModel.completeIfCompletionRequested = completeIfCompletionRequested;
+    taskModel.cancelIfCancellationRequested = cancelIfCancellationRequested;
     taskModel.updateContext = updateContext;
     taskModel.findById = findById;
     taskModel.updateHeartbeat = updateHeartbeat;
@@ -283,6 +291,57 @@ describe('TaskLifecycleService.onTopicComplete', () => {
       expect(completeIfCompletionRequested).toHaveBeenCalledWith('task-1', 'op-1');
       expect(updateStatus).not.toHaveBeenCalledWith('task-1', 'paused', expect.anything());
       expect(cascadeOnCompletion).toHaveBeenCalledWith('task-1');
+    });
+
+    it('cancels the task once the run that requested its cancellation has ended', async () => {
+      const task = baseTask({
+        automationMode: null,
+        context: { cancellation: { requestedByOperationId: 'op-1' } },
+      });
+      cancelIfCancellationRequested.mockResolvedValue({ ...task, status: 'canceled' });
+      findById.mockResolvedValue(task);
+
+      await service.onTopicComplete(createDoneParams());
+
+      expect(cancelIfCancellationRequested).toHaveBeenCalledWith('task-1', 'op-1');
+      expect(taskSettled).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'canceled', taskIds: ['task-1'] }),
+      );
+      // A cancelled task is not delivered: no review pause, no completion cascade.
+      expect(updateStatus).not.toHaveBeenCalled();
+      expect(updateStatusIfCurrent).not.toHaveBeenCalled();
+      expect(cascadeOnCompletion).not.toHaveBeenCalled();
+    });
+
+    it('still cancels the task when the requesting run then fails', async () => {
+      const task = baseTask({
+        automationMode: null,
+        context: { cancellation: { requestedByOperationId: 'op-1' } },
+      });
+      cancelIfCancellationRequested.mockResolvedValue({ ...task, status: 'canceled' });
+      findById.mockResolvedValue(task);
+
+      await service.onTopicComplete(createErrorParams('manual'));
+
+      expect(cancelIfCancellationRequested).toHaveBeenCalledWith('task-1', 'op-1');
+      // Not paused for the failure: the user asked for the task to be canceled.
+      expect(updateStatus).not.toHaveBeenCalledWith('task-1', 'paused', expect.anything());
+      expect(taskSettled).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'canceled', taskIds: ['task-1'] }),
+      );
+    });
+
+    it('ignores a cancellation request left by an earlier run', async () => {
+      const task = baseTask({
+        automationMode: null,
+        context: { cancellation: { requestedByOperationId: 'op-old' } },
+      });
+      findById.mockResolvedValue(task);
+
+      await service.onTopicComplete(createDoneParams());
+
+      expect(cancelIfCancellationRequested).not.toHaveBeenCalled();
+      expect(updateStatus).toHaveBeenCalledWith('task-1', 'paused', { error: null });
     });
 
     it('pauses for review when the request was withdrawn while the topic was settling', async () => {

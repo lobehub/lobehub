@@ -54,7 +54,7 @@ const activateToolsMessage = (overrides?: Record<string, unknown>) => ({
 const activateSkillMessage = (overrides?: Record<string, unknown>) => ({
   content: `${SKILL_CONTENT}\n\n${RESOURCE_TREE}`,
   id: 'tool-2',
-  plugin: { apiName: 'activateSkill', identifier: 'lobe-skills' },
+  plugin: { apiName: 'activateSkill', identifier: 'builtin-skills' },
   pluginState: { hasResources: true, name: 'PowerShell', source: 'user' },
   role: 'tool',
   tool_call_id: 'call-2',

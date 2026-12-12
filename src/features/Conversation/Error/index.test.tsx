@@ -74,6 +74,20 @@ vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
 }));
 
+// A build with account pools: it reads the pool context off the error body.
+vi.mock('@/business/client/accountPool/AccountPoolUnavailableCard', () => ({
+  default: () => null,
+  readAccountPoolUnavailable: (error?: { body?: any; type?: string }) =>
+    error?.type === 'AccountPoolUnavailable' && error.body?.code === 'ACCOUNT_POOL_UNAVAILABLE'
+      ? {
+          code: error.body.code,
+          poolId: error.body.poolId,
+          reason: error.body.reason,
+          resetsAt: error.body.resetsAt,
+        }
+      : undefined,
+}));
+
 vi.mock('@/business/client/hooks/useBusinessErrorAlertConfig', () => ({
   default: () => undefined,
 }));
@@ -216,6 +230,36 @@ const getErrorDetails = (pattern: RegExp) =>
   );
 
 describe('ErrorMessageExtra', () => {
+  it('shows the request format error without prompting the user to change credentials', () => {
+    render(
+      <ErrorMessageWithContent
+        data={{
+          error: { body: { provider: 'openai' }, type: AgentRuntimeErrorType.InvalidRequestFormat },
+          id: 'msg-invalid-format',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('modelRuntime:InvalidRequestFormat')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'unlock.goToSettings' })).not.toBeInTheDocument();
+  });
+
+  it('still lets the user open provider settings when the model API key is invalid', () => {
+    render(
+      <ErrorMessageWithContent
+        data={{
+          error: {
+            body: { provider: 'openai' },
+            type: AgentRuntimeErrorType.InvalidProviderAPIKey,
+          },
+          id: 'msg-invalid-key',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'unlock.goToSettings' })).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     dynamicComponentPropsMock.mockClear();
     detectHeterogeneousAgentCommandMock.mockReset();
@@ -523,7 +567,7 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
 
-  it('renders the account pool card, not the generic JSON error, when a pool has no account', () => {
+  it('renders the account pool slot card, not the generic JSON error, when a pool has no account', () => {
     serverConfigMock.enableBusinessFeatures = true;
     const body = {
       code: 'ACCOUNT_POOL_UNAVAILABLE',
@@ -988,6 +1032,48 @@ describe('ErrorMessageExtra', () => {
     const details = getErrorDetails(/"error": "TIMEOUT"/).textContent ?? '';
     expect(details).not.toContain('\\"');
     expect(details).not.toContain('"message"');
+  });
+
+  it('shows the reason a device refused a run on the card itself', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.DeviceRejected' }}
+        data={{
+          error: {
+            body: { detail: 'DEVICE_REJECTED: Signed in to a@x.com, not b@x.com' },
+            message: 'Signed in to a@x.com, not b@x.com',
+            type: ChatErrorType.DeviceRejected,
+          } as any,
+          id: 'msg-device-rejected',
+        }}
+      />,
+    );
+
+    // The card is a dynamic import (mocked here): it gets the device's reason, not the generic copy.
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'Signed in to a@x.com, not b@x.com' }),
+    );
+    expect(screen.queryByText('response.DeviceRejected')).not.toBeInTheDocument();
+  });
+
+  it('treats a bare DEVICE_REJECTED code as no reason', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.DeviceRejected' }}
+        data={{
+          error: {
+            body: { detail: 'DEVICE_REJECTED' },
+            message: 'DEVICE_REJECTED',
+            type: ChatErrorType.DeviceRejected,
+          } as any,
+          id: 'msg-device-rejected-bare',
+        }}
+      />,
+    );
+
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: undefined }),
+    );
   });
 
   it('keeps a truncated JSON gateway detail as the raw string', () => {

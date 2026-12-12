@@ -35,6 +35,7 @@ import { useTranslation } from 'react-i18next';
 import { loadTrashPurgeNotice } from '@/business/client/loadTrashPurgeNotice';
 import Avatar from '@/components/Avatar';
 import LiteTable, { type LiteTableColumn } from '@/components/LiteTable';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useCacheScope } from '@/libs/swr/useCacheScope';
@@ -93,10 +94,7 @@ const styles = stylex.create({
     gap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
     justifyContent: 'space-between',
-    // Exactly one table row tall: the filters and the column heads below them then
-    // sit on the same baseline instead of the filters owning padding the heads do not.
-    minHeight: densityTokens['--lobe-density-row-height'],
-    paddingInline: '24px',
+    paddingBlockEnd: densityTokens['--lobe-density-card-padding'],
   },
   muted: {
     color: cssVar.colorTextSecondary,
@@ -405,7 +403,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
                 style={{ borderRadius: 6, flex: 'none', opacity: 0.7 }}
                 width={NAME_ICON_SIZE}
               >
-                <Icon icon={TypeIcon} size={18} />
+                <Icon icon={TypeIcon} size={ICON_SIZE.lg} />
               </Center>
             )}
             <Flexbox flex={1} style={{ minWidth: 0 }}>

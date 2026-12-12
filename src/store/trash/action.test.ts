@@ -9,10 +9,10 @@
 import type { TrashItem } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { forgetThreadRemovals } from '@/business/client/channel/storeHooks';
 import { cacheScope, createReplicaState } from '@/libs/replica';
 import { mutate } from '@/libs/swr';
 import { trashService, type TrashViewFilter } from '@/services/trash';
-import { channelActions } from '@/store/channel';
 
 import { TrashEmptyScopeChangedError } from './action';
 import type { TrashListData } from './initialState';
@@ -32,8 +32,8 @@ vi.mock('@/libs/swr/useCacheScope', () => ({
   useCacheScope: () => 'u1:personal',
 }));
 
-vi.mock('@/store/channel', () => ({
-  channelActions: { forgetThreadRemovals: vi.fn() },
+vi.mock('@/business/client/channel/storeHooks', () => ({
+  forgetThreadRemovals: vi.fn(),
 }));
 
 vi.mock('@/services/trash', () => ({
@@ -131,10 +131,10 @@ describe('TrashAction', () => {
         ],
       });
       await useTrashStore.getState().restore(['trash_1', 'trash_2']);
-      expect(channelActions.forgetThreadRemovals).toHaveBeenCalledWith(['thread_1']);
-      expect(
-        vi.mocked(channelActions.forgetThreadRemovals).mock.invocationCallOrder[0],
-      ).toBeLessThan(vi.mocked(mutate).mock.invocationCallOrder.at(-1)!);
+      expect(forgetThreadRemovals).toHaveBeenCalledWith(['thread_1']);
+      expect(vi.mocked(forgetThreadRemovals).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(mutate).mock.invocationCallOrder.at(-1)!,
+      );
     });
 
     it('also drops rows the server reported as already gone', async () => {

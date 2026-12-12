@@ -28,8 +28,8 @@ interface HeteroTypeProfile {
   description: string;
   /** Friendly product name. */
   displayName: string;
-  /** Local child-process CLI vs. an agent dispatched to a remote device. */
-  kind: 'cli' | 'remote' | 'runtime';
+  /** Local child-process CLI vs. an external agent dispatched to a device. */
+  kind: 'cli' | 'external' | 'runtime';
 }
 
 const CODING_CAPABILITIES = [
@@ -118,12 +118,19 @@ const HETERO_PROFILES: Record<HeteroType, HeteroTypeProfile> = {
     displayName: 'Grok Build',
     kind: 'cli',
   },
+  'external': {
+    capabilities: ['multi-step-autonomy'],
+    description:
+      'An external agent its owner connected from their own device. It brings its own runtime, identity and memory; what it can do depends on that agent.',
+    displayName: 'External Agent',
+    kind: 'external',
+  },
   'hermes': {
     capabilities: CODING_CAPABILITIES,
     description:
-      'Hermes — a remote autonomous agent runtime that runs on a connected device and can read, edit and write files and run commands in its workspace.',
+      'Hermes — an external autonomous agent runtime that runs on a connected device and can read, edit and write files and run commands in its workspace.',
     displayName: 'Hermes',
-    kind: 'remote',
+    kind: 'external',
   },
   'kimi-code': {
     capabilities: CODING_CAPABILITIES,
@@ -142,9 +149,9 @@ const HETERO_PROFILES: Record<HeteroType, HeteroTypeProfile> = {
   'openclaw': {
     capabilities: CODING_CAPABILITIES,
     description:
-      'OpenClaw — a remote autonomous agent platform. It runs on a connected device with full filesystem and shell access to its workspace.',
+      'OpenClaw — an external autonomous agent. It runs on a connected device with full filesystem and shell access to its workspace.',
     displayName: 'OpenClaw',
-    kind: 'remote',
+    kind: 'external',
   },
   'pi': {
     capabilities: CODING_CAPABILITIES,
@@ -192,8 +199,8 @@ export interface HeteroAgentRuntimeDescriptor {
   displayName: string;
   /** Where the agent executes. */
   executionTarget?: DeviceExecutionTarget;
-  /** External CLI, bundled local runtime, or remote device runtime. */
-  kind: 'cli' | 'remote' | 'runtime';
+  /** Agent CLI, bundled local runtime, or external agent run on a device. */
+  kind: 'cli' | 'external' | 'runtime';
   /** Runtime type identifier (e.g. `claude-code`, `codex`). */
   type: HeteroType;
 }

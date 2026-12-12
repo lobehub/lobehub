@@ -36,4 +36,14 @@ describe('operation provenance on the durable row', () => {
     const row = await startWith({});
     expect(row.metadata).not.toHaveProperty('apiKeyId');
   });
+
+  it('keeps the OAuth client whose token started the run', async () => {
+    const row = await startWith({ oauthClientId: 'lca_cli' });
+    expect(row.metadata).toMatchObject({ clientId: 'lca_cli' });
+  });
+
+  it('records no OAuth client for a run no client started', async () => {
+    const row = await startWith({ apiKeyId: 'key_1' });
+    expect(row.metadata).not.toHaveProperty('clientId');
+  });
 });

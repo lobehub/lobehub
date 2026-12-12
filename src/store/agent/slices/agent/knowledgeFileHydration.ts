@@ -41,6 +41,7 @@ export class KnowledgeFileHydration {
       agentIds: ReadonlySet<string>,
       fileId: string,
       content: string,
+      originalCharCount?: number,
     ) => void,
   ) {}
 
@@ -87,7 +88,17 @@ export class KnowledgeFileHydration {
       (document) => {
         const currentScope = getCacheScope() === scope;
         settle(currentScope ? 'ready' : 'aborted');
-        if (currentScope) this.cacheContent(pending.agentIds, fileId, document.content ?? '');
+        if (currentScope) {
+          const originalCharCount = document.metadata?.originalCharCount;
+          this.cacheContent(
+            pending.agentIds,
+            fileId,
+            document.content ?? '',
+            typeof originalCharCount === 'number' && Number.isFinite(originalCharCount)
+              ? originalCharCount
+              : undefined,
+          );
+        }
       },
       (error: unknown) => {
         const denied =

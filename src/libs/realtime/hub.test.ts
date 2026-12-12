@@ -1,7 +1,11 @@
-import type { GatewayMuxClient, GatewayMuxStatus } from '@lobechat/agent-gateway-client';
+import {
+  type GatewayMuxClient,
+  type GatewayMuxStatus,
+  LLM_RELAY_CHANNEL_PREFIX,
+} from '@lobechat/agent-gateway-client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { RealtimeHub } from './hub';
+import { RealtimeHub, RUN_SETTLE_DELAY_MS } from './hub';
 import { liveRefreshInterval, REALTIME_SAFETY_REFRESH_MS } from './policy';
 
 const fakeMux = (status: GatewayMuxStatus = 'connecting') => {
@@ -32,6 +36,18 @@ describe('RealtimeHub', () => {
     const hub = hubFor(undefined);
     hub.ensure();
     expect(hub.status).toBe('off');
+  });
+
+  it('stays off when resolving the socket throws', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hub = new RealtimeHub({
+      resolve: () => {
+        throw new Error('store not ready');
+      },
+    });
+    expect(() => hub.ensure()).not.toThrow();
+    expect(hub.status).toBe('off');
+    error.mockRestore();
   });
 
   it('follows the socket status and dials it once', () => {
@@ -130,6 +146,87 @@ describe('RealtimeHub', () => {
     mux.setStatus('connected');
     mux.setStatus('connected');
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('RealtimeHub run notices', () => {
+  const lifecycle = (operationId: string, status: string, topicId?: string) => ({
+    at: 0,
+    meta: topicId ? { topicId } : undefined,
+    operationId,
+    status,
+    type: 'op_lifecycle',
+  });
+
+  it('routes run transitions by topic and drops repeats of the same status', () => {
+    const mux = fakeMux('connected');
+    const hub = hubFor(mux);
+    hub.ensure();
+    const anyRun = vi.fn();
+    const onTopic = vi.fn();
+    hub.subscribe({ kind: 'operation' }, anyRun);
+    hub.subscribe({ kind: 'operation', topicId: 't1' }, onTopic);
+    anyRun.mockClear(); // the resync on attach
+
+    mux.emit('lifecycle', lifecycle('op1', 'running', 't1'));
+    mux.emit('lifecycle', lifecycle('op1', 'running', 't1'));
+    mux.emit('lifecycle', lifecycle('op2', 'running', 't2'));
+    mux.emit('lifecycle', lifecycle('op1', 'completed', 't1'));
+
+    expect(anyRun).toHaveBeenCalledTimes(3);
+    expect(onTopic.mock.calls.map(([event]) => event.status)).toEqual(['running', 'completed']);
+  });
+
+  // Regression: a run's notice can beat its database write; one read on the notice saw stale
+  // rows, and with push live the next poll was a minute away.
+  it('delivers each run transition again after the settle delay', () => {
+    vi.useFakeTimers();
+    try {
+      const mux = fakeMux('connected');
+      const hub = hubFor(mux);
+      hub.ensure();
+      const handler = vi.fn();
+      hub.subscribe({ kind: 'operation', topicId: 't1' }, handler);
+
+      mux.emit('lifecycle', lifecycle('op1', 'running', 't1'));
+      expect(handler).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(RUN_SETTLE_DELAY_MS);
+      expect(handler).toHaveBeenCalledTimes(2);
+
+      // A reset drops pending follow-ups.
+      mux.emit('lifecycle', lifecycle('op1', 'completed', 't1'));
+      hub.reset();
+      vi.advanceTimersByTime(RUN_SETTLE_DELAY_MS);
+      expect(handler).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores one-off LLM relay calls', () => {
+    const mux = fakeMux('connected');
+    const hub = hubFor(mux);
+    hub.ensure();
+    const handler = vi.fn();
+    hub.subscribe({ kind: 'operation' }, handler);
+    handler.mockClear();
+
+    mux.emit('lifecycle', lifecycle(`${LLM_RELAY_CHANNEL_PREFIX}abc`, 'running'));
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('forgets a run that is gone, so a reused id reports again', () => {
+    const mux = fakeMux('connected');
+    const hub = hubFor(mux);
+    hub.ensure();
+    const handler = vi.fn();
+    hub.subscribe({ kind: 'operation' }, handler);
+    handler.mockClear();
+
+    mux.emit('lifecycle', lifecycle('op1', 'completed'));
+    mux.emit('lifecycle', lifecycle('op1', 'gone'));
+    mux.emit('lifecycle', lifecycle('op1', 'completed'));
+    expect(handler).toHaveBeenCalledTimes(3);
   });
 });
 

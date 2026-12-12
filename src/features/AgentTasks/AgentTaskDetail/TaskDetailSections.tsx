@@ -1,6 +1,8 @@
 import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
+import { densityVars } from '@/styles/densityVars';
+
 import TaskAcceptance from './TaskAcceptance';
 import TaskActivities from './TaskActivities';
 import TaskArtifacts from './TaskArtifacts';
@@ -36,7 +38,7 @@ const TaskDetailSections = memo(() => {
         <div className={styles.side}>
           <TaskProperties />
         </div>
-        <Flexbox className={styles.body} gap={24}>
+        <Flexbox className={styles.body} gap={densityVars.space4xl}>
           <TaskInstruction />
           <TaskAcceptance />
           <TaskSubtasks />

@@ -1,4 +1,3 @@
-import { WEB_ONBOARDING } from '@lobechat/builtin-agents';
 import { AuvApiName, AuvIdentifier, AuvManifest } from '@lobechat/builtin-tool-auv/client';
 import {
   BrowserApiName,
@@ -29,14 +28,14 @@ import { RemoteDeviceApiName, RemoteDeviceIdentifier } from '@lobechat/builtin-t
 import { SkillStoreApiName, SkillStoreIdentifier } from '@lobechat/builtin-tool-skill-store';
 import { SkillStoreInspectors, SkillStoreRenders } from '@lobechat/builtin-tool-skill-store/client';
 import {
+  LegacySkillsIdentifier,
+  SkillsApiName,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
+import {
   UserInteractionApiName,
   UserInteractionIdentifier,
 } from '@lobechat/builtin-tool-user-interaction';
-import {
-  WebOnboardingApiName,
-  WebOnboardingIdentifier,
-  WebOnboardingManifest,
-} from '@lobechat/builtin-tool-web-onboarding';
 import { alwaysOnToolIds } from '@lobechat/builtin-tools';
 import { getBuiltinRenderDisplayControl } from '@lobechat/builtin-tools/displayControls';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
@@ -63,8 +62,23 @@ describe('builtin tool registry', () => {
     expect(builtinToolIdentifiers).toContain(SkillStoreIdentifier);
   });
 
-  it('includes web onboarding in builtin identifiers', () => {
-    expect(builtinToolIdentifiers).toContain(WebOnboardingIdentifier);
+  it('renders skills calls persisted under the pre-rename identifier like current ones', () => {
+    expect(builtinToolIdentifiers).toContain(SkillsIdentifier);
+    expect(builtinToolIdentifiers).not.toContain(LegacySkillsIdentifier);
+
+    for (const apiName of [
+      SkillsApiName.activateSkill,
+      SkillsApiName.execScript,
+      SkillsApiName.createSkill,
+      SkillsApiName.updateSkill,
+    ]) {
+      const inspector = getBuiltinInspector(SkillsIdentifier, apiName);
+      expect(inspector, apiName).toBeDefined();
+      expect(getBuiltinInspector(LegacySkillsIdentifier, apiName)).toBe(inspector);
+    }
+    const render = getBuiltinRender(SkillsIdentifier, SkillsApiName.activateSkill);
+    expect(render).toBeDefined();
+    expect(getBuiltinRender(LegacySkillsIdentifier, SkillsApiName.activateSkill)).toBe(render);
   });
 
   it('shows the exact device credential reference and blocks approval without a scope', () => {
@@ -415,17 +429,6 @@ describe('builtin tool registry', () => {
     }
   });
 
-  it('includes user interaction and web onboarding in web onboarding runtime plugins', () => {
-    const runtime =
-      typeof WEB_ONBOARDING.runtime === 'function'
-        ? WEB_ONBOARDING.runtime({ userLocale: 'en-US' })
-        : WEB_ONBOARDING.runtime;
-
-    expect(runtime.plugins).toContain(UserInteractionIdentifier);
-    expect(runtime.plugins).toContain(WebOnboardingIdentifier);
-    expect(runtime.agencyConfig?.executionTarget).toBe('none');
-  });
-
   it('registers the ask user question surfaces across builtin producers', () => {
     expect(
       getBuiltinInspector(UserInteractionIdentifier, UserInteractionApiName.askUserQuestion),
@@ -470,11 +473,5 @@ describe('builtin tool registry', () => {
     // No diffText is synthesized for ACP updates, so edit keeps the generic
     // result view instead of an empty patch card.
     expect(getBuiltinRender('devin', 'edit')).toBeUndefined();
-  });
-
-  it('exposes the marketplace APIs under the web onboarding manifest', () => {
-    const apiNames = WebOnboardingManifest.api.map((entry) => entry.name);
-    expect(apiNames).toContain(WebOnboardingApiName.showAgentMarketplace);
-    expect(apiNames).toContain(WebOnboardingApiName.submitAgentPick);
   });
 });

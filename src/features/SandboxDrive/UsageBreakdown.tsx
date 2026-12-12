@@ -361,13 +361,9 @@ export const UsageBreakdown = memo<{
                 justify={'space-between'}
                 key={segment.key}
               >
-                <Flexbox horizontal align={'center'} gap={8}>
+                <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
                   <span {...stylex.props(styles.dot, tones[segment.key])} />
-                  <Icon
-                    className={stylex.props(styles.legendIcon).className}
-                    icon={segment.icon}
-                    size={13}
-                  />
+                  <Icon className={stylex.props(styles.legendIcon).className} icon={segment.icon} />
                   <Text fontSize={13}>{segment.label}</Text>
                 </Flexbox>
                 <Text fontSize={13} type={'secondary'}>
@@ -379,13 +375,15 @@ export const UsageBreakdown = memo<{
         ) : (
           <Flexbox horizontal style={{ columnGap: 20, rowGap: 8 }} wrap={'wrap'}>
             {segments.map((segment) => (
-              <Flexbox horizontal align={'center'} gap={6} key={segment.key}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                gap={6}
+                key={segment.key}
+                style={{ fontSize: 13 }}
+              >
                 <span {...stylex.props(styles.dot, tones[segment.key])} />
-                <Icon
-                  className={stylex.props(styles.legendIcon).className}
-                  icon={segment.icon}
-                  size={13}
-                />
+                <Icon className={stylex.props(styles.legendIcon).className} icon={segment.icon} />
                 <Text fontSize={13}>{segment.label}</Text>
                 <Text fontSize={13} type={'secondary'}>
                   {formatSize(segment.bytes)}

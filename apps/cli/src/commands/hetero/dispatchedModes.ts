@@ -6,13 +6,20 @@ type SpawnOptions = Parameters<typeof spawnAgent>[0];
 
 /**
  * The run settings the dispatch envelope carried, as spawn options for the
- * agent they belong to: Claude Code's permission mode and appended system
- * prompt, and the Codex Plan switch (collaboration mode).
+ * agent they belong to: Claude Code's permission mode, permission denials and
+ * appended system prompt, and the Codex Plan switch (collaboration mode).
  */
 export const dispatchedModeSpawnOptions = (
   agentType: string,
-  resolved: Pick<ResolvedPrompt, 'collaborationMode' | 'permissionMode' | 'systemPrompt'>,
-): Pick<SpawnOptions, 'collaborationMode' | 'permissionMode' | 'systemPrompt'> => ({
+  resolved: Pick<
+    ResolvedPrompt,
+    'collaborationMode' | 'denyToolPermissions' | 'permissionMode' | 'systemPrompt'
+  >,
+): Pick<
+  SpawnOptions,
+  'collaborationMode' | 'denyToolPermissions' | 'permissionMode' | 'systemPrompt'
+> => ({
+  ...(agentType === 'claude-code' && resolved.denyToolPermissions && { denyToolPermissions: true }),
   ...(agentType === 'claude-code' &&
     resolved.permissionMode && { permissionMode: resolved.permissionMode }),
   ...(agentType === 'claude-code' &&

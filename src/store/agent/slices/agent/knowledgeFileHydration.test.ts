@@ -45,12 +45,16 @@ describe('knowledge file hydration', () => {
     await expect(second).resolves.toEqual(new Map([['file', processing]]));
     expect(vi.getTimerCount()).toBe(0);
 
-    parseResult.resolve({ content: 'late text' } as Document);
+    parseResult.resolve({
+      content: 'late text',
+      metadata: { originalCharCount: 120_000 },
+    } as Document);
     await vi.advanceTimersByTimeAsync(0);
     expect(cache).toHaveBeenCalledExactlyOnceWith(
       new Set(['agent-a', 'agent-b']),
       'file',
       'late text',
+      120_000,
     );
   });
 
@@ -82,7 +86,7 @@ describe('knowledge file hydration', () => {
       if (code === 'BAD_REQUEST') {
         await expect(hydration.hydrate('agent-a', ['file'])).resolves.toEqual(new Map());
         expect(parse).toHaveBeenCalledTimes(2);
-        expect(cache).toHaveBeenCalledExactlyOnceWith(new Set(['agent-a']), 'file', 'retry');
+        expect(cache).toHaveBeenCalledExactlyOnceWith(new Set(['agent-a']), 'file', 'retry', undefined);
       } else {
         await expect(hydration.hydrate('agent-a', ['file'])).resolves.toEqual(
           new Map([['file', failed]]),
@@ -125,6 +129,6 @@ describe('knowledge file hydration', () => {
     expect(await hydration.hydrate('agent-a', ['file'])).toEqual(new Map());
     oldParse.resolve({ content: 'old' } as Document);
     await expect(oldSend).resolves.toEqual(new Map());
-    expect(cache).toHaveBeenCalledExactlyOnceWith(new Set(['agent-a']), 'file', 'current');
+    expect(cache).toHaveBeenCalledExactlyOnceWith(new Set(['agent-a']), 'file', 'current', undefined);
   });
 });

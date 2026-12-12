@@ -1,6 +1,7 @@
-import { OFFICIAL_MCP_SERVERS } from '@lobechat/const';
+import { CLI_CONNECTORS, OFFICIAL_MCP_SERVERS } from '@lobechat/const';
 import isEqual from 'fast-deep-equal';
 
+import { useFeishuCliConnection } from '@/features/Connectors/FeishuCliConnect';
 import { CONNECTOR_PAGE_IDS } from '@/features/Integrations/connectorPage';
 import { useLinearConnections } from '@/features/Integrations/useLinearIntegration';
 import { buildIntegrationItems } from '@/features/Settings/skill/features/connectorSections';
@@ -53,6 +54,8 @@ export const useMarketplaceApps = () => {
       .filter((c) => c.status === 'connected' && c.visibility !== 'private')
       .map((c) => c.identifier),
   );
+  // Feishu is personal: read where it stands also from a workspace.
+  const feishu = useFeishuCliConnection(configReady);
   const tools = buildIntegrationItems({
     pageOnlyProviderIds: CONNECTOR_PAGE_IDS,
     connectorAvailability: { composio, lobehub },
@@ -61,6 +64,8 @@ export const useMarketplaceApps = () => {
   });
   const apps = buildMarketplaceApps({
     channels: messenger ? (channels ?? []) : [],
+    cliConnectors: CLI_CONNECTORS,
+    isCliConnectorConnected: (id) => id === 'feishu' && feishu.state === 'connected',
     isToolConnected: (tool) =>
       tool.type === 'lobehub'
         ? activeLobehubIds.has(tool.provider.id)

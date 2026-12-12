@@ -137,11 +137,11 @@ const LinkList = memo<{ links: GitHubLink[] }>(({ links }) => {
           rel={'noreferrer'}
           target={'_blank'}
         >
-          <Icon icon={Link2} size={13} />
+          <Icon icon={Link2} />
           <Text ellipsis className={stylex.props(styles.linkText).className} title={link.title}>
             {link.title}
           </Text>
-          <Icon icon={ExternalLink} size={12} />
+          <Icon icon={ExternalLink} />
         </a>
       ))}
     </Flexbox>
@@ -169,7 +169,7 @@ const EntityCard = memo<{ entity: GitHubEntity }>(({ entity }) => {
                 <Text ellipsis weight={600}>
                   {title}
                 </Text>
-                <Icon icon={ExternalLink} size={12} />
+                <Icon icon={ExternalLink} />
               </a>
             ) : (
               <Text ellipsis weight={600}>

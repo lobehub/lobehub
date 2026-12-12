@@ -416,6 +416,34 @@ describe('sendQueuedMessagesNow', () => {
     expect(queuedMessages[contextKey]).toEqual([]);
   });
 
+  // Regression: the restart sent the Steer prefix without `queueHead`, so the
+  // send treated the Queue follow-up left behind as an orphaned queue, put the
+  // Steer content after it and started the Queue follow-up first.
+  it('leaves an arrival sent to queue behind, and starts the steer ahead of it', async () => {
+    const a = queued('a', 1, 'first');
+    const { chat, order, queuedMessages, withdraw } = chatWith([a]);
+    chat.cancelOperation.mockImplementationOnce(async () => {
+      order.push('cancel');
+      queuedMessages[contextKey].push({ ...queued('later', 5, 'later'), followUpMode: 'queue' });
+      return true;
+    });
+
+    await sendQueuedMessagesNow({
+      context,
+      contextKey,
+      getChat: () => chat,
+      msgs: [a],
+      takeArrivals: true,
+      withdraw,
+    });
+
+    expect(order).toEqual(['withdraw:a', 'cancel', 'send']);
+    expect(chat.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: 'first', queueHead: true }),
+    );
+    expect(queuedMessages[contextKey]).toEqual([expect.objectContaining({ id: 'later' })]);
+  });
+
   it('leaves arrivals queued without takeArrivals', async () => {
     const a = queued('a', 1);
     const { chat, queuedMessages, withdraw } = chatWith([a]);

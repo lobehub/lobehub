@@ -52,7 +52,12 @@ import { shinyTextStyles } from '@/styles';
 import { densityVars } from '@/styles/densityVars';
 
 import GoalAgentPill from '../GoalAgentPill';
-import { buildGoalAgents, buildGoalCreateInput, buildReviewedGoalContent } from './goalConfig';
+import {
+  buildGoalAgents,
+  buildGoalCreateInput,
+  buildOriginalInputConfig,
+  buildReviewedGoalContent,
+} from './goalConfig';
 import { createFallbackGoalCriterion, generateGoalCriteria } from './goalCriteria';
 import { GOAL_INSTRUCTION_EDITOR_PROPS } from './goalEditor';
 import {
@@ -280,6 +285,9 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
 
   const editor = useEditor();
   const instructionRef = useRef(plan.instruction);
+  // What the user typed (attachments included) before AI drafting rewrites the
+  // instruction; submitted separately so the rewrite never replaces it.
+  const originalInputRef = useRef('');
 
   useEffect(() => {
     if (step !== 'preparing') return;
@@ -312,6 +320,9 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       name,
     }));
     instructionRef.current = instruction;
+    // A retry after a failed draft keeps the first input: the review-step
+    // editor may have changed the instruction since.
+    if (!generateFailed || !originalInputRef.current) originalInputRef.current = instruction;
     setGenerateFailed(false);
     setStep('preparing');
     try {
@@ -367,6 +378,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       instruction,
     }));
     instructionRef.current = instruction;
+    originalInputRef.current = instruction;
     setStep('review');
   }, [canCreate, plan.instruction]);
 
@@ -431,6 +443,7 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
       const graph = await goalService.create({
         agentId: goalAgentId,
         config: {
+          ...buildOriginalInputConfig(instruction, originalInputRef.current),
           recovery: { maxAttemptsPerTask: resolveGoalAttemptBudget(plan.maxIterations) },
           ...(taskAgentId ? { taskAgentId } : {}),
         },
@@ -651,8 +664,8 @@ const CreateGoalContent = memo<CreateGoalContentProps>((props) => {
 
           <Flexbox className={styles.reviewSection} gap={10}>
             <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-              <Flexbox horizontal align={'center'} gap={8}>
-                <Icon color={cssVar.colorTextTertiary} icon={ShieldCheck} size={16} />
+              <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
+                <Icon color={cssVar.colorTextTertiary} icon={ShieldCheck} />
                 <Text fontSize={13} style={{ flex: 'none' }} weight={600}>
                   {t('createGoal.criteriaTitle')}
                 </Text>

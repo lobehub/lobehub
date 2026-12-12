@@ -62,12 +62,16 @@ export const HOME_PRESETS: Record<HomePresetKey, HomePreset> = {
     showPortrait: false,
   },
   full: { count: 8, hiddenWidgets: [], showPortrait: true },
-  minimal: { count: 5, hiddenWidgets: HOME_WIDGET_KEYS, showPortrait: false },
+  // The portrait stays on: it and its promo bubble are Home's marketing slots,
+  // alongside the new-model row under the composer. It renders inside the
+  // centered greeting + composer block, so it does not change the layout.
+  minimal: { count: 5, hiddenWidgets: HOME_WIDGET_KEYS, showPortrait: true },
 };
 
-// A page nobody customized starts as Minimal: the greeting and the composer,
-// nothing else. Derived from the preset so the two cannot drift apart. Stored
-// statuses reach it through `migrateHomeCustomization`.
+// A page nobody customized starts as Minimal: no dashboard sections, but the
+// portrait with its promo bubble and the new-model row stay. Derived from the
+// preset so the two cannot drift apart. Stored statuses reach it through
+// `migrateHomeCustomization`.
 const HOME_DEFAULT_PRESET = HOME_PRESETS.minimal;
 
 export const HOME_CUSTOMIZE_DEFAULTS = {
@@ -89,7 +93,7 @@ export const HOME_CUSTOMIZE_DEFAULTS = {
 const HOME_DEFAULTS_HISTORY: readonly (typeof HOME_CUSTOMIZE_DEFAULTS)[] = [
   // 0: Full, before Minimal became the default.
   { hiddenHomeWidgets: [], homeRecentsCount: 8, showHomePortrait: true },
-  // 1: Minimal.
+  // 1: Minimal without the portrait.
   {
     hiddenHomeWidgets: [
       'goals',
@@ -103,6 +107,21 @@ const HOME_DEFAULTS_HISTORY: readonly (typeof HOME_CUSTOMIZE_DEFAULTS)[] = [
     ],
     homeRecentsCount: 5,
     showHomePortrait: false,
+  },
+  // 2: Minimal with the portrait, so its promo bubble and the new-model row show.
+  {
+    hiddenHomeWidgets: [
+      'goals',
+      'needsYou',
+      'unread',
+      'running',
+      'news',
+      'usage',
+      'suggestions',
+      'recents',
+    ],
+    homeRecentsCount: 5,
+    showHomePortrait: true,
   },
 ];
 
@@ -158,7 +177,7 @@ export const isUntouchedHomeDefault = (stored: StoredHomeCustomization): boolean
 
 /**
  * Moves untouched Home pages onto the current defaults once per defaults
- * version (version 1: Full → Minimal).
+ * version (version 1: Full → Minimal; version 2: portrait back on Minimal).
  *
  * The stored data cannot tell "never configured, just persisted the default"
  * apart from "picked the same values", so a status that still equals the
@@ -233,11 +252,12 @@ export const resolveHomePreset = (
 };
 
 // Nothing is left to stack under the composer, so the page stops being a
-// dashboard: the greeting and the composer become one centered block. Derived
-// from the switches rather than stored, so it can never disagree with them.
-export const isHomeMinimalLayout = (state: HomeVisibilityState, usageActive = false): boolean =>
-  !state.showPortrait &&
-  effectiveHomeWidgetKeys(usageActive).every((key) => isHomeWidgetHidden(key, state.hiddenWidgets));
+// dashboard: the greeting, the portrait when it is on, and the composer become
+// one vertically centered block. The portrait sits in that block's header row,
+// so it does not decide the layout. Derived from the switches rather than
+// stored, so it can never disagree with them.
+export const isHomeMinimalLayout = (hiddenWidgets: string[], usageActive = false): boolean =>
+  effectiveHomeWidgetKeys(usageActive).every((key) => isHomeWidgetHidden(key, hiddenWidgets));
 
 // An error banner covers every widget whose content it reports on, not just the
 // one it is named after: the topic feed powers unread AND running, and the briefs

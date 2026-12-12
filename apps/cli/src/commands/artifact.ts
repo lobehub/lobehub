@@ -13,7 +13,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient, type TrpcClient } from '../api/client';
-import { resolveServerUrl } from '../settings';
+import { resolveWebUrl } from '../settings/webUrl';
 import {
   createIdempotencyKey,
   readBinding,
@@ -476,7 +476,7 @@ export function registerArtifactCommand(program: Command) {
         }
 
         const shareUrl = result.data.id
-          ? artifactShareUrl(resolveServerUrl(), result.data.id)
+          ? artifactShareUrl(resolveWebUrl(), result.data.id)
           : undefined;
         const payload = { ...result.data, shareUrl };
 

@@ -21,10 +21,11 @@ import {
   assertCanUseConversationTargets,
   assertCanViewConversationTargets,
   assertCanViewTopicTargets,
+  canViewTopic,
 } from '../_helpers/conversationResourceGuard';
 import { batchResolveAgentIdFromSessions, resolveContext } from '../_helpers/resolveContext';
+import { readTopicTranscript, topicTranscriptInput } from '../_helpers/topicTranscript';
 import { guardCtx, topicProcedure, topicSearchProcedure } from './procedures';
-import { readTopicTranscript, topicTranscriptInput } from './transcript';
 
 /**
  * Child topics may run any agent of the workspace: the ones among `agentIds`
@@ -52,7 +53,9 @@ export const queryRouter = router({
     .input(z.object({ id: z.string() }))
     .query(async ({ input, ctx }) => {
       const topic = await ctx.topicModel.findOwnTopicById(input.id);
-      if (!topic) return null;
+      // A topic the caller may not view reads as missing, so the id says
+      // nothing about whether it exists.
+      if (!topic || !(await canViewTopic(guardCtx(ctx), topic))) return null;
       return topic;
     }),
   getTopicTranscript: topicProcedure
@@ -144,7 +147,7 @@ export const queryRouter = router({
         triggers: z.array(z.string()).optional(),
         /**
          * When true, returns extra card-detail columns (firstUserMessage,
-         * messageCount, cost, tokenUsage, description, trigger). Default false
+         * messageCount, cost, tokenUsage, description). Default false
          * so the sidebar list stays cheap — only the management page opts in.
          */
         withDetails: z.boolean().optional(),

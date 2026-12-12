@@ -16,6 +16,10 @@ export type FollowUpBehavior = 'queue' | 'steer';
 /** The Follow-up behavior of a user who never picked one. */
 export const DEFAULT_FOLLOW_UP_BEHAVIOR: FollowUpBehavior = 'steer';
 
+/** The other Follow-up behavior: what Cmd/Ctrl+Enter sends with. */
+export const oppositeFollowUpBehavior = (mode: FollowUpBehavior): FollowUpBehavior =>
+  mode === 'queue' ? 'steer' : 'queue';
+
 export interface UserGeneralConfig {
   animationMode?: AnimationMode;
   costEstimateWarningThreshold?: number;

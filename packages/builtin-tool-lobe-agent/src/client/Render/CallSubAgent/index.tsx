@@ -33,6 +33,7 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
   },
+  stoppedRow: { fontSize: '12px' },
   stoppedLabel: { fontSize: '12px', color: cssVar.colorWarning },
   stoppedResultBox: {
     borderWidth: '1px',
@@ -122,8 +123,13 @@ export const CallSubAgentRender = memo<
             justify={'space-between'}
           >
             {stopped ? (
-              <Flexbox horizontal align={'center'} gap={4}>
-                <Icon color={cssVar.colorWarning} icon={AlertTriangle} size={14} />
+              <Flexbox
+                horizontal
+                align={'center'}
+                className={stylex.props(styles.stoppedRow).className}
+                gap={4}
+              >
+                <Icon color={cssVar.colorWarning} icon={AlertTriangle} />
                 <Text className={stylex.props(styles.stoppedLabel).className}>
                   {t('builtins.lobe-agent.subAgent.stopped')}
                 </Text>

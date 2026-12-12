@@ -20,6 +20,7 @@ import { PlusIcon, XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import {
   ConnectorConnectionMarketAuthRequiredError,
@@ -58,7 +59,7 @@ const MARKET_AUTH_TOOLS = [
     authType: 'market',
     avatar: '💻',
     identifier: 'lobe-cloud-sandbox',
-    label: 'Cloud Sandbox',
+    label: 'Cloud sandbox',
   },
 ] satisfies PendingMarketTool[];
 
@@ -226,7 +227,7 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
     if (typeof tool.icon === 'string') {
       return <Avatar alt={tool.label} avatar={tool.icon} size={20} style={{ flex: 'none' }} />;
     }
-    return <Icon fill={cssVar.colorText} icon={tool.icon} size={20} />;
+    return <Icon fill={cssVar.colorText} icon={tool.icon} size={ICON_SIZE.xl} />;
   };
 
   const isLoading = isConnecting || isWaitingAuth;
@@ -312,7 +313,7 @@ const LobehubToolAuthItem = ({ tool }: LobehubToolAuthItemProps) => {
     typeof tool.icon === 'string' ? (
       <Avatar alt={tool.label} avatar={tool.icon} size={20} style={{ flex: 'none' }} />
     ) : (
-      <Icon fill={cssVar.colorText} icon={tool.icon} size={20} />
+      <Icon fill={cssVar.colorText} icon={tool.icon} size={ICON_SIZE.xl} />
     );
 
   return (

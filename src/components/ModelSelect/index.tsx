@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
 import { ModelIcon, ProviderIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { isCustomBranding } from '@/const/version';
 import { useDensityTokens, useInterfaceDensity } from '@/styles/density';
 import { type AiProviderSourceType } from '@/types/aiProvider';
@@ -193,7 +194,11 @@ const Context = memo(
 
     const tag = (
       <Tag className={stylex.props(styles.token).className} size={'small'}>
-        {contextWindowTokens === 0 ? <InfinityIcon size={17} strokeWidth={1.6} /> : tokensText}
+        {contextWindowTokens === 0 ? (
+          <InfinityIcon size={ICON_SIZE.md} strokeWidth={1.6} />
+        ) : (
+          tokensText
+        )}
       </Tag>
     );
 
@@ -250,6 +255,8 @@ interface ModelItemRenderProps extends ChatModelCard, Pick<FlexboxProps, 'classN
   audio?: boolean;
   /** Replaces the default ability tags on the right side of the row */
   extra?: ReactNode;
+  /** Space between the name side and `extra`; defaults to the density spacing */
+  gap?: number;
   /** Inline marker after the name (and secondary text), e.g. an image-output icon */
   nameSuffix?: ReactNode;
   newBadgeLabel?: string;
@@ -268,6 +275,7 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
     audio,
     contextWindowTokens,
     extra,
+    gap,
     files,
     functionCall,
     imageOutput,
@@ -294,7 +302,7 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
         horizontal
         align={'center'}
         className={className}
-        gap={compact ? 16 : 32}
+        gap={gap ?? (compact ? 16 : 32)}
         justify={'space-between'}
         style={{
           overflow: 'hidden',
@@ -309,7 +317,7 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
           gap={8}
           style={{ flexShrink: 1, minWidth: 0, overflow: 'hidden' }}
         >
-          <ModelIcon model={id} size={compact ? iconSize : 20} />
+          <ModelIcon model={id} size={compact ? iconSize : ICON_SIZE.xl} />
           <Text
             style={mobile ? { maxWidth: '60vw' } : { minWidth: 0, overflow: 'hidden' }}
             ellipsis={{
@@ -404,7 +412,7 @@ interface LabelRendererProps {
 
 export const LabelRenderer = memo<LabelRendererProps>(({ Icon, label }) => (
   <Flexbox horizontal align={'center'} gap={8}>
-    <Icon size={20} />
+    <Icon size={ICON_SIZE.xl} />
     <span>{label}</span>
   </Flexbox>
 ));

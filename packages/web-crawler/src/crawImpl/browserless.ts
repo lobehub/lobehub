@@ -4,7 +4,7 @@ import urlJoin from 'url-join';
 import type { CrawlImpl, CrawlSuccessResult } from '../type';
 import { assertNotChallengePage } from '../utils/challengePage';
 import { PageNotFoundError, toFetchError } from '../utils/errorType';
-import { htmlToMarkdown } from '../utils/htmlToMarkdown';
+import { parseHtmlToMarkdown } from '../utils/parseHtmlToMarkdown';
 import { createHTTPStatusError } from '../utils/response';
 import { DEFAULT_TIMEOUT, withTimeout } from '../utils/withTimeout';
 
@@ -73,7 +73,7 @@ export const browserless: CrawlImpl = async (url, { filterOptions }) => {
   }
 
   const html = await res.text();
-  const result = htmlToMarkdown(html, { filterOptions, url });
+  const result = await parseHtmlToMarkdown(html, { filterOptions, url });
 
   assertNotChallengePage(result);
 

@@ -317,6 +317,10 @@ export class DeviceGateway {
     return agents.claudeCodeQuota(this.clientGetter, ...args);
   }
 
+  antigravityQuota(...args: DeviceRpcArgs<typeof agents.antigravityQuota>) {
+    return agents.antigravityQuota(this.clientGetter, ...args);
+  }
+
   codexQuota(...args: DeviceRpcArgs<typeof agents.codexQuota>) {
     return agents.codexQuota(this.clientGetter, ...args);
   }
@@ -407,6 +411,10 @@ export class DeviceGateway {
 
   getLocalFilePreview(...args: DeviceRpcArgs<typeof projectFiles.getLocalFilePreview>) {
     return projectFiles.getLocalFilePreview(this.clientGetter, ...args);
+  }
+
+  readFileForExport(...args: DeviceRpcArgs<typeof projectFiles.readFileForExport>) {
+    return projectFiles.readFileForExport(this.clientGetter, ...args);
   }
 
   copyAssetForPublish(...args: DeviceRpcArgs<typeof projectFiles.copyAssetForPublish>) {

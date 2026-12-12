@@ -1,3 +1,4 @@
+import { isOfficialProvider } from '@lobechat/business-const';
 import { cssVar } from '@lobehub/ui';
 import { type AiModelForSelect, type ModelRating, type Pricing } from 'model-bank';
 import { createContext, useContext } from 'react';
@@ -20,6 +21,14 @@ export const RATING_COLORS: Record<RatingKey, string> = {
 export const META_COLUMN_GAP = 8;
 export const RATING_COLUMN_WIDTH = 24;
 export const PRICE_COLUMN_WIDTH = 36;
+
+/**
+ * The relative price multiplier a row shows. It reads as LobeHub credits
+ * (1x = 1M credits per 1M input tokens), so only the official provider has one;
+ * a model on the user's own key is billed by that provider, not in credits.
+ */
+export const getRowPriceMultiplier = (provider: string, pricing?: Pricing): number | undefined =>
+  isOfficialProvider(provider) ? getInputPriceMultiplier(pricing) : undefined;
 
 export interface MetaColumns {
   price: boolean;
@@ -58,7 +67,7 @@ export const resolveMetaColumns = (
   for (const { model, provider } of items.flatMap(listItemModels)) {
     if (!columns.price) {
       const pricing = resolvePricing({ model: model.id, pricing: model.pricing, provider });
-      columns.price = getInputPriceMultiplier(pricing) !== undefined;
+      columns.price = getRowPriceMultiplier(provider, pricing) !== undefined;
     }
     if (!columns.rating) {
       const rating = resolveRating({ model: model.id, provider });

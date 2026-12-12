@@ -11,6 +11,7 @@ import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/Ag
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { type AgentUsageGranularity } from '@/types/usage/usageRecord';
 import { StyleSheet } from '@/utils/styles';
 
@@ -36,10 +37,8 @@ const styles = StyleSheet.create({
 const EMPTY_SUMMARY = {
   cacheHitRate: 0,
   cacheReadTokens: 0,
-  cacheSavings: 0,
   inputTokens: 0,
   outputTokens: 0,
-  totalCost: 0,
   totalRequests: 0,
   totalTokens: 0,
 };
@@ -47,6 +46,9 @@ const EMPTY_SUMMARY = {
 const AgentUsage = memo(() => {
   const { t } = useTranslation('spend');
   const activeAgentId = useAgentStore((s) => s.activeAgentId);
+  const isHeterogeneous = useAgentStore(
+    agentByIdSelectors.isAgentHeterogeneousById(activeAgentId ?? ''),
+  );
 
   const [range, setRange] = useState<TimeRange>(DEFAULT_RANGE);
   const [granularity, setGranularity] = useState<AgentUsageGranularity>(DEFAULT_GRANULARITY);
@@ -135,8 +137,10 @@ const AgentUsage = memo(() => {
                 <AsyncError error={error} variant={'metric'} onRetry={() => revalidate()} />
               ) : (
                 <StatCards
+                  isHeterogeneous={isHeterogeneous}
                   isLoading={isLoading}
                   rangeLabel={rangeLabel}
+                  sources={data?.sources}
                   summary={data?.summary ?? EMPTY_SUMMARY}
                 />
               )}
@@ -144,7 +148,7 @@ const AgentUsage = memo(() => {
             {!showError && (
               <>
                 <Block padding={20} variant={'outlined'}>
-                  <UsageTrendChart buckets={data?.buckets} isLoading={isLoading} />
+                  <UsageTrendChart isLoading={isLoading} sources={data?.sources} />
                 </Block>
                 <Block padding={20} variant={'outlined'}>
                   <ModelBreakdown isLoading={isLoading} rows={data?.byModel ?? []} />

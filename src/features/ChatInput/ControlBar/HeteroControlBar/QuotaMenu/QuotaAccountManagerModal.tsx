@@ -4,7 +4,6 @@ import { isDesktop } from '@lobechat/const';
 import {
   currentUtilization,
   displayPlanTier,
-  isAccountPoolRouted,
   isWeeklyAllLimit,
 } from '@lobechat/heterogeneous-agents/quota';
 import {
@@ -38,6 +37,7 @@ import {
 import { memo, type MouseEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAccountPoolRouting } from '@/business/client/accountPool/useAccountPoolRouting';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { cacheScope } from '@/libs/replica';
@@ -52,8 +52,6 @@ import {
 } from '@/store/agentQuota';
 import { useElectronStore } from '@/store/electron';
 import { electronGatewaySelectors } from '@/store/electron/selectors';
-
-import AccountPoolBinding from './AccountPoolBinding';
 
 const styles = stylex.create({
   footer: {
@@ -175,7 +173,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
   useFetchQuotaBindings(agentId);
   // A pool-bound agent's runs pick their own account and device.
   // An env that picks its own login keeps the normal controls: the pool is skipped then.
-  const poolBound = isAccountPoolRouted(
+  const { routed: poolBound } = useAccountPoolRouting(
     useAgentStore(agentByIdSelectors.getAgencyConfigById(agentId)),
   );
   // Only the desktop runs Claude Code locally, so only it has logins to show —
@@ -448,16 +446,16 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
     event.stopPropagation();
   }, []);
 
+  // A pool-bound agent's runs pick their own account and device: nothing here applies.
   if (poolBound)
     return (
-      <Flexbox gap={2}>
-        <AccountPoolBinding agentId={agentId} />
-      </Flexbox>
+      <Text style={{ fontSize: 12 }} type={'secondary'}>
+        {t('heteroAgent.claudeQuota.manage.pool.boundHint')}
+      </Text>
     );
 
   return (
     <Flexbox gap={2}>
-      <AccountPoolBinding agentId={agentId} />
       {accounts.map((a) => (
         <AccountReadingsSync accountId={a.id} key={a.id} />
       ))}
@@ -483,7 +481,7 @@ const QuotaAccountManager = memo<QuotaAccountManagerProps>(({ agentId, deviceId 
                     className={stylex.props(styles.routing).className}
                     gap={6}
                   >
-                    <Icon icon={ZapIcon} size={14} />
+                    <Icon icon={ZapIcon} />
                     {routeAccount
                       ? t('heteroAgent.claudeQuota.manage.autoRoutingTo', {
                           account: accountName(routeAccount),

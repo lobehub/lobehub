@@ -16,11 +16,14 @@ import { useParams } from 'react-router';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DatasetConnections } from '@/features/AgentEval/ConnectorBindings/DatasetConnections';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { agentEvalService } from '@/services/agentEval';
 import { runSelectors, testCaseSelectors, useEvalStore } from '@/store/eval';
+import { useDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import TestCasePreviewPanel from '../../bench/[benchmarkId]/features/DatasetsTab/TestCasePreviewPanel';
 import TestCaseTable from '../../bench/[benchmarkId]/features/DatasetsTab/TestCaseTable';
@@ -75,7 +78,7 @@ const styles = createStaticStyles(({ css }) => ({
   // Summary hero — leads the dataset detail with its headline case count as a
   // large mono figure, mirroring the benchmark/run result heroes.
   heroBand: css`
-    padding: 20px;
+    padding: ${densityVars.space2xl};
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
@@ -115,6 +118,7 @@ const DatasetDetail = memo(() => {
   const refreshTestCases = useEvalStore((s) => s.refreshTestCases);
   const refreshDatasetDetail = useEvalStore((s) => s.refreshDatasetDetail);
   const deleteDataset = useEvalStore((s) => s.deleteDataset);
+  const { tokens } = useDensity();
 
   const { data: dataset, error, isLoading, mutate } = useFetchDatasetDetail(datasetId);
   // Nullable: a dataset accumulated from captured cases belongs to no benchmark.
@@ -229,15 +233,20 @@ const DatasetDetail = memo(() => {
         <Flexbox horizontal style={{ flex: 1, minHeight: 0 }}>
           <Flexbox
             flex={1}
-            gap={24}
-            style={{ minWidth: 0, overflow: 'auto', paddingBlock: 24, paddingInline: 32 }}
+            gap={tokens.space3xl}
+            style={{
+              minWidth: 0,
+              overflow: 'auto',
+              paddingBlock: tokens.space3xl,
+              paddingInline: tokens.space4xl,
+            }}
           >
             {/* Back link */}
             <WorkspaceLink
               className={styles.backLink}
               to={benchmarkId ? `/eval/bench/${benchmarkId}` : '/eval'}
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size="1em" />
               {benchmarkId ? t('dataset.detail.backToBenchmark') : t('dataset.detail.backToEval')}
             </WorkspaceLink>
 
@@ -245,7 +254,7 @@ const DatasetDetail = memo(() => {
             <Flexbox horizontal align="start" justify="space-between">
               <Flexbox horizontal align="start" gap={12}>
                 <div className={styles.header}>
-                  <Database size={20} style={{ color: cssVar.colorPrimary }} />
+                  <Database size={ICON_SIZE.xl} style={{ color: cssVar.colorPrimary }} />
                 </div>
                 <Flexbox gap={4}>
                   <Text as="h4" style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>

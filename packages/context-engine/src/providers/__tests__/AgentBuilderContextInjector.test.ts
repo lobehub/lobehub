@@ -33,6 +33,30 @@ describe('AgentBuilderContextInjector', () => {
     expect(injected).not.toContain(`${head}...`);
   });
 
+  it('should inject model params and the changeable chatConfig fields', async () => {
+    const injector = new AgentBuilderContextInjector({
+      agentContext: {
+        config: {
+          chatConfig: { enableReasoning: true, historyCount: 8, searchMode: 'auto' },
+          params: { temperature: 0.3 },
+        },
+      },
+      enabled: true,
+    });
+
+    const result = await injector.process(createContext());
+    const injected = result.messages[1].content;
+
+    expect(injected).toContain(
+      '<params>\n    <setting name="temperature">0.3</setting>\n  </params>',
+    );
+    expect(injected).toContain(
+      '<chatConfig>\n    <setting name="enableReasoning">true</setting>\n    <setting name="historyCount">8</setting>\n  </chatConfig>',
+    );
+    // only fields updateAgentConfig can change are surfaced
+    expect(injected).not.toContain('searchMode');
+  });
+
   it('should inject the agent name alongside the title', async () => {
     const injector = new AgentBuilderContextInjector({
       agentContext: {

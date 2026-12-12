@@ -1,8 +1,4 @@
-import type {
-  ImageGenerationAsset,
-  ImageGenerationTopic,
-  VideoGenerationAsset,
-} from '@lobechat/types';
+import type { ImageGenerationTopic } from '@lobechat/types';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import { FileService } from '@/server/services/file';
@@ -11,7 +7,7 @@ import type { GenerationTopicItem } from '../schemas/generation';
 import { generationTopics } from '../schemas/generation';
 import { users } from '../schemas/user';
 import type { LobeChatDatabase } from '../type';
-import type { GenerationTopicType } from '../types/generation';
+import type { DeletedGeneration, GenerationTopicType } from '../types/generation';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 type GenerationTopicUpdate = Pick<Partial<ImageGenerationTopic>, 'coverUrl' | 'title'> & {
@@ -191,20 +187,24 @@ export class GenerationTopicModel {
   };
 
   /**
-   * Delete a generation topic and return associated file URLs for cleanup
+   * Delete a generation topic; its batches and generations go with it through FK cascades.
    *
-   * This method follows the "database first, files second" deletion principle:
-   * 1. First queries the topic with all its batches and generations to collect file URLs
-   * 2. Then deletes the database record (cascade delete handles related batches and generations)
-   * 3. Returns the deleted topic data and file URLs for cleanup
+   * The generations' `files` rows are another aggregate, so releasing them is left to
+   * `GenerationDeletionRepo`, which runs this delete and that release in one transaction.
    *
    * @param id - The topic ID to delete
-   * @returns Object containing deleted topic data and file URLs to clean, or undefined if topic not found or access denied
+   * @returns The deleted topic and the asset / file of every generation it took with it, or
+   * undefined if the topic is not found or not accessible
    */
   delete = async (
     id: string,
-  ): Promise<{ deletedTopic: GenerationTopicItem; filesToDelete: string[] } | undefined> => {
-    // 1. First, get the topic with all its batches and generations to collect file URLs
+  ): Promise<
+    | {
+        deletedTopic: GenerationTopicItem;
+        generations: DeletedGeneration[];
+      }
+    | undefined
+  > => {
     const topicWithBatches = await this.db.query.generationTopics.findFirst({
       where: and(eq(generationTopics.id, id), this.ownership()),
       with: {
@@ -213,6 +213,7 @@ export class GenerationTopicModel {
             generations: {
               columns: {
                 asset: true,
+                fileId: true,
               },
             },
           },
@@ -225,35 +226,16 @@ export class GenerationTopicModel {
       return undefined;
     }
 
-    // 2. Collect all file URLs that need to be deleted
-    const filesToDelete: string[] = [];
-
-    // Add cover image URL if exists
-    if (topicWithBatches.coverUrl) {
-      filesToDelete.push(topicWithBatches.coverUrl);
-    }
-
-    // Add asset file URLs from all generations (video, cover, thumbnail)
-    for (const batch of topicWithBatches.batches) {
-      for (const gen of batch.generations) {
-        const asset = gen.asset as ImageGenerationAsset | VideoGenerationAsset | null;
-        if (asset?.url) filesToDelete.push(asset.url);
-        if (asset?.thumbnailUrl) filesToDelete.push(asset.thumbnailUrl);
-        if (asset && 'coverUrl' in asset && asset.coverUrl) {
-          filesToDelete.push(asset.coverUrl);
-        }
-      }
-    }
-
-    // 3. Delete the topic record (this will cascade delete all batches and generations)
     const [deletedTopic] = await this.db
       .delete(generationTopics)
       .where(and(eq(generationTopics.id, id), this.ownership()))
       .returning();
 
+    if (!deletedTopic) return undefined;
+
     return {
       deletedTopic,
-      filesToDelete,
+      generations: topicWithBatches.batches.flatMap((batch) => batch.generations),
     };
   };
 }

@@ -22,7 +22,10 @@ enum HarmBlockThreshold {
 
 const modelsOffSafetySettings = new Set(['gemini-2.0-flash-exp']);
 
-function getThreshold(model: string): HarmBlockThreshold {
+function getThreshold(model: string, safetyBlockThreshold?: string): HarmBlockThreshold {
+  if (safetyBlockThreshold) {
+    return safetyBlockThreshold as HarmBlockThreshold;
+  }
   if (modelsOffSafetySettings.has(model)) {
     return 'OFF' as HarmBlockThreshold; // https://discuss.ai.google.dev/t/59352
   }
@@ -139,12 +142,13 @@ export const createGoogleGenerateObject = async (
   payload: {
     contents: any[];
     model: string;
+    safetyBlockThreshold?: string;
     schema: GenerateObjectSchema;
   },
   options?: GenerateObjectOptions,
   pricing?: Pricing,
 ) => {
-  const { schema, contents, model } = payload;
+  const { schema, contents, model, safetyBlockThreshold } = payload;
 
   debug('createGoogleGenerateObject started', {
     contentsLength: contents.length,
@@ -167,19 +171,19 @@ export const createGoogleGenerateObject = async (
     safetySettings: [
       {
         category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
     ],
   };
@@ -225,12 +229,13 @@ export const createGoogleGenerateObjectWithTools = async (
   payload: {
     contents: any[];
     model: string;
+    safetyBlockThreshold?: string;
     tools: ChatCompletionTool[];
   },
   options?: GenerateObjectOptions,
   pricing?: Pricing,
 ) => {
-  const { tools, contents, model } = payload;
+  const { tools, contents, model, safetyBlockThreshold } = payload;
 
   debug('createGoogleGenerateObjectWithTools started', {
     contentsLength: contents.length,
@@ -248,19 +253,19 @@ export const createGoogleGenerateObjectWithTools = async (
     safetySettings: [
       {
         category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
     ],
     // Force tool calling with 'any' mode

@@ -1154,15 +1154,15 @@ export default class HeterogeneousAgentCtr {
     if (this.builtinMcpServer) return this.builtinMcpServer;
     if (!this.builtinMcpStartPromise) {
       this.builtinMcpStartPromise = (async () => {
-        const [{ LobeBuiltinMcpServer }, { buildBrowserMcpTools }] = await Promise.all([
+        const [{ LobeBuiltinMcpServer }, { buildDesktopBuiltinMcpTools }] = await Promise.all([
           import('@lobechat/heterogeneous-agents/builtinMcp'),
-          import('@/modules/heterogeneousAgent/browserMcpTools'),
+          import('@/modules/heterogeneousAgent/builtinMcpTools'),
         ]);
         const server = new LobeBuiltinMcpServer({
-          // In-app browser control tools ride the same per-op MCP server so
-          // CC can drive the browser sidebar ( M3, hetero path).
-          extraTools: buildBrowserMcpTools((operationId, apiName, args) =>
-            this.runBrowserMcpTool(operationId, apiName, args),
+          extraTools: buildDesktopBuiltinMcpTools(
+            this.remoteServerAuth,
+            this.opIdToBrowserBinding,
+            (operationId, apiName, args) => this.runBrowserMcpTool(operationId, apiName, args),
           ),
         });
         await server.start();
@@ -3217,6 +3217,7 @@ export default class HeterogeneousAgentCtr {
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
     cwd?: string;
+    denyToolPermissions?: boolean; // documented on `AgentRunRequestMessage`
     /** Image attachments (signed URLs) appended as image content blocks. */
     imageList?: HeteroExecImageRef[];
     jwt: string;
@@ -3294,6 +3295,7 @@ export default class HeterogeneousAgentCtr {
 
     const stdinPayload = buildHeteroExecStdinPayload({
       collaborationMode: params.collaborationMode,
+      denyToolPermissions: params.denyToolPermissions,
       imageList,
       isNewSession: !resumeSessionId,
       permissionMode: params.permissionMode,

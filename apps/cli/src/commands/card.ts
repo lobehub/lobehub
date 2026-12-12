@@ -4,7 +4,7 @@ import { buffer } from 'node:stream/consumers';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
-import { getTrpcClient } from '../api/client';
+import { getChannelApi } from '../api/channel';
 import { outputJson } from '../utils/format';
 import { log } from '../utils/logger';
 
@@ -55,10 +55,8 @@ export const registerCardCommand = (program: Command) => {
         ?.split(',')
         .map((name) => name.trim())
         .filter(Boolean);
-      const client = await getTrpcClient();
-      const result = await client.channel.cardGuide.query(
-        components?.length ? { components } : undefined,
-      );
+      const channel = await getChannelApi();
+      const result = await channel.cardGuide.query(components?.length ? { components } : undefined);
       if (options.json) return outputJson(result);
       console.log(result.guide);
     });
@@ -90,8 +88,8 @@ export const registerCardCommand = (program: Command) => {
         return fail((error as Error).message);
       }
 
-      const client = await getTrpcClient();
-      const result = await client.channel.renderCard.mutate({ operations });
+      const channel = await getChannelApi();
+      const result = await channel.renderCard.mutate({ operations });
       if (options.json) outputJson(result);
       else if (result.ok) console.log(`${pc.green('✓')} ${result.message}`);
       else log.error(result.message);

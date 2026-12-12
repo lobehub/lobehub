@@ -1,8 +1,10 @@
 import { isDesktop, randomAgentName } from '@lobechat/const';
-import { useState } from 'react';
+import { getAgentAvatarTraits, stringifyAgentAvatar } from '@lobehub/ui';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { useBusinessCreateAgentCloudHost } from '@/business/client/hooks/useBusinessCreateAgentCloudHost';
 import { cacheScope } from '@/libs/replica';
 import { agentService } from '@/services/agent';
 import { gatewayConnectionService } from '@/services/electron/gatewayConnection';
@@ -18,22 +20,34 @@ import { useUserStore } from '@/store/user';
 import {
   type CreateAgentDevice,
   createAgentDeviceAgencyConfig,
-  DEFAULT_CREATE_AGENT_DEVICE,
+  type PreboundAgentDevice,
 } from './createDevice';
 
 /** Uploaded avatars go through a server action, which caps the body at 1MB. */
 export const MAX_AVATAR_SIZE = 1024 * 1024;
 
-/** What the form decided about the new agent, for the caller to pick where it lands. */
+/**
+ * What the form decided about the new agent, for the caller to pick where it
+ * lands. `device` is where the agent runs now: a cloud host pick whose
+ * provisioning the user left reports `none`, as the agent is then chat-only.
+ */
 export interface CreatedAgentIdentity {
-  device: CreateAgentDevice;
+  device: CreateAgentDevice | 'device';
 }
 
 export interface UseCreateAgentIdentityFormOptions {
+  /** Bind the new agent directly to an existing device instead of offering the radio picker. */
+  boundDevice?: PreboundAgentDevice;
   groupId?: string;
   onCreated: (agentId: string, created: CreatedAgentIdentity) => void;
   visibility?: 'private' | 'public';
 }
+
+const drawInitialAvatar = () => {
+  const seed = Math.random().toString(36).slice(2, 10);
+  const { color, shape } = getAgentAvatarTraits(seed);
+  return stringifyAgentAvatar({ color, shape });
+};
 
 const drawInitialName = () => {
   const locale = globalGeneralSelectors.currentLanguage(useGlobalStore.getState());
@@ -70,6 +84,11 @@ const resolveLocalDeviceId = async (): Promise<string | undefined> => {
 const isWorkspaceLocalDevice = (device: CreateAgentDevice) =>
   device === 'local' && !!getActiveWorkspaceId();
 
+const isWorkspacePrivatePreboundOnPublicAgent = (
+  boundDevice: PreboundAgentDevice | undefined,
+  visibility: 'private' | 'public' | undefined,
+) => boundDevice?.visibility === 'private' && visibility === 'public' && !!getActiveWorkspaceId();
+
 /**
  * Drives the create-agent form: avatar, the identity fields the edit form has,
  * and the device the agent runs on, which is written with the create itself.
@@ -81,11 +100,13 @@ const isWorkspaceLocalDevice = (device: CreateAgentDevice) =>
  * creating a second one.
  */
 export const useCreateAgentIdentityForm = ({
+  boundDevice,
   groupId,
   onCreated,
   visibility,
 }: UseCreateAgentIdentityFormOptions) => {
   const { t } = useTranslation('setting');
+  const cloudHost = useBusinessCreateAgentCloudHost();
 
   const createAgent = useAgentStore((s) => s.createAgent);
   const refreshAgentConfig = useAgentStore((s) => s.internal_refreshAgentConfig);
@@ -95,18 +116,30 @@ export const useCreateAgentIdentityForm = ({
   const refreshAgentList = useHomeStore((s) => s.refreshAgentList);
   const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
 
-  const [avatar, setAvatar] = useState<string | undefined>();
-  const [name, setName] = useState(drawInitialName);
+  // Drawn once when the form opens and persisted on submit so the created agent
+  // keeps the exact character shown in the modal.
+  const [initialAvatar] = useState(drawInitialAvatar);
+  const [avatar, setAvatarState] = useState<string>(initialAvatar);
+  const [initialName] = useState(drawInitialName);
+  const [chosenName, setName] = useState<string>();
+  const name = chosenName ?? initialName;
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [slug, setSlug] = useState('');
-  const [device, setDevice] = useState<CreateAgentDevice>(DEFAULT_CREATE_AGENT_DEVICE);
+  const [device, setDevice] = useState<CreateAgentDevice>(isDesktop ? 'local' : 'none');
   const [createdAgentId, setCreatedAgentId] = useState<string>();
   const [createdVisibility, setCreatedVisibility] = useState<'private' | 'public'>();
-  const [createdDevice, setCreatedDevice] = useState<CreateAgentDevice>();
+  const [createdDevice, setCreatedDevice] = useState<CreateAgentDevice | 'device'>();
+  // The cloud host already created for this agent: a bind that failed is retried
+  // on the next submit instead of asking for a second host.
+  const provisionedDeviceIdRef = useRef<string>(undefined);
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+
+  const setAvatar = (next?: string) => {
+    setAvatarState(next || initialAvatar);
+  };
 
   /** Resolves to the reason the image was not applied, for the caller to show under the picker. */
   const uploadAvatar = async (file: File): Promise<'failed' | 'tooLarge' | void> => {
@@ -124,6 +157,30 @@ export const useCreateAgentIdentityForm = ({
     } finally {
       setUploading(false);
     }
+  };
+
+  /**
+   * Provision the cloud host for an agent that exists and bind it. Resolves to
+   * where the agent runs afterwards: the device the agent was saved with (or
+   * `none`) when the user left the provisioning without a host.
+   */
+  const provisionCloudHost = async (agentId: string): Promise<CreateAgentDevice | 'device'> => {
+    const deviceId =
+      provisionedDeviceIdRef.current ??
+      (await cloudHost.provision?.({ agentId, name: name.trim(), visibility }));
+    if (!deviceId) {
+      const landed = createdDevice ?? 'none';
+      setCreatedDevice(landed);
+      return landed;
+    }
+    provisionedDeviceIdRef.current = deviceId;
+    await updateAgentConfigById(
+      agentId,
+      { agencyConfig: createAgentDeviceAgencyConfig('cloudHost', deviceId) },
+      { rethrow: true },
+    );
+    setCreatedDevice('cloudHost');
+    return 'cloudHost';
   };
 
   /** Write the device pick onto an agent that already exists. */
@@ -152,7 +209,7 @@ export const useCreateAgentIdentityForm = ({
     setSaving(true);
     try {
       const meta = {
-        avatar: avatar ?? null,
+        avatar,
         description: description.trim(),
         name: name.trim(),
         title: title.trim(),
@@ -167,18 +224,30 @@ export const useCreateAgentIdentityForm = ({
           await agentService.setAgentVisibility(agentId, visibility);
           setCreatedVisibility(visibility);
         }
-        if (device !== createdDevice) await persistDevice(agentId);
+        if (!boundDevice && device !== createdDevice && device !== 'cloudHost') {
+          await persistDevice(agentId);
+        }
       } else {
         // The device is part of the create itself, so the agent never exists
         // without it; only a member's own machine has to follow in a second
-        // write, to the member's override.
-        const workspaceLocal = isWorkspaceLocalDevice(device);
-        const agencyConfig = workspaceLocal
-          ? undefined
-          : createAgentDeviceAgencyConfig(
-              device,
-              device === 'local' ? await resolveLocalDeviceId() : undefined,
-            );
+        // write, to the member's override. A cloud host is provisioned once
+        // the agent it is for exists (below, after the slug), so the agent is
+        // created chat-only: an unset target would fall back to a machine.
+        const workspaceLocal = !boundDevice && isWorkspaceLocalDevice(device);
+        const workspacePrivateOverride = isWorkspacePrivatePreboundOnPublicAgent(
+          boundDevice,
+          visibility,
+        );
+        const agencyConfig = boundDevice
+          ? workspacePrivateOverride
+            ? undefined
+            : { boundDeviceId: boundDevice.deviceId, executionTarget: 'device' as const }
+          : workspaceLocal
+            ? undefined
+            : createAgentDeviceAgencyConfig(
+                device,
+                device === 'local' ? await resolveLocalDeviceId() : undefined,
+              );
         ({ agentId } = await createAgent({
           config: agencyConfig ? { ...meta, agencyConfig } : meta,
           groupId,
@@ -186,8 +255,25 @@ export const useCreateAgentIdentityForm = ({
         }));
         setCreatedAgentId(agentId);
         setCreatedVisibility(visibility);
-        if (workspaceLocal) await persistDevice(agentId);
-        else setCreatedDevice(device);
+        if (boundDevice) {
+          if (workspacePrivateOverride) {
+            const { updateWorkspaceUserPreference, workspaceUserPreference } =
+              useUserStore.getState();
+            const overrides = workspaceUserPreference.agentDeviceOverrides;
+            await updateWorkspaceUserPreference({
+              agentDeviceOverrides: {
+                ...overrides,
+                [agentId]: {
+                  ...overrides?.[agentId],
+                  boundDeviceId: boundDevice.deviceId,
+                  executionTarget: 'device',
+                },
+              },
+            });
+          }
+          setCreatedDevice('device');
+        } else if (workspaceLocal) await persistDevice(agentId);
+        else if (device !== 'cloudHost') setCreatedDevice(device);
       }
 
       const nextSlug = slug.trim().toLowerCase();
@@ -204,8 +290,16 @@ export const useCreateAgentIdentityForm = ({
         await refreshAgentConfig(agentId);
       }
 
+      // The host comes last: its dialog is the one step that is not the form's
+      // own, and the agent it is for must be complete before it opens.
+      const landedDevice: CreateAgentDevice | 'device' = boundDevice
+        ? 'device'
+        : device === 'cloudHost' && createdDevice !== 'cloudHost'
+          ? await provisionCloudHost(agentId)
+          : device;
+
       await refreshAgentList();
-      onCreated(agentId, { device });
+      onCreated(agentId, { device: landedDevice });
     } catch {
       setError(t('settingAgent.identity.createFailed'));
     } finally {
@@ -214,11 +308,20 @@ export const useCreateAgentIdentityForm = ({
   };
 
   return {
+    alreadyCreated: !!createdAgentId,
     avatar,
+    cloudHost,
     description,
     device,
     error,
+    initialAvatar,
     name,
+    // Only explicit choices override a runtime's brand and workspace-aware name.
+    runtimeIdentity: {
+      avatar: avatar === initialAvatar ? undefined : avatar,
+      name: chosenName,
+      title,
+    },
     saving,
     setAvatar,
     setDescription,
@@ -235,5 +338,28 @@ export const useCreateAgentIdentityForm = ({
     title,
     uploadAvatar,
     uploading,
+  };
+};
+
+/**
+ * Coordinates switching between the native create form and the embedded
+ * third-party runtime picker, locking mode switches while runtime creation is
+ * in flight so pending writes cannot be abandoned mid-request.
+ */
+export const useCreateRuntimeMode = (onModeChange?: (mode: 'create' | 'runtime') => void) => {
+  const [pickingRuntime, setPickingRuntime] = useState(false);
+  const [runtimeCreating, setRuntimeCreating] = useState(false);
+
+  const setRuntimeMode = (next: boolean) => {
+    if (runtimeCreating) return;
+    setPickingRuntime(next);
+    onModeChange?.(next ? 'runtime' : 'create');
+  };
+
+  return {
+    pickingRuntime,
+    runtimeCreating,
+    setRuntimeCreating,
+    setRuntimeMode,
   };
 };

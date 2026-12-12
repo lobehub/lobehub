@@ -150,11 +150,7 @@ export const bridgeLegacyResumeToSourceIntervention = async (
           sourceAction = { type: 'skip_interaction' };
         } else {
           const pluginState = resumeToolResult.pluginState as
-            | {
-                askUserAnswers?: Record<string, unknown>;
-                selectedAgentIds?: unknown;
-              }
-            | undefined;
+            { askUserAnswers?: Record<string, unknown> } | undefined;
           const answers = pluginState?.askUserAnswers;
           if (
             answers &&
@@ -168,19 +164,6 @@ export const bridgeLegacyResumeToSourceIntervention = async (
             sourceAction = {
               result: answers as Record<string, string | string[]>,
               type: 'submit_answers',
-            };
-          } else if (
-            plugins[0]?.identifier === 'lobe-web-onboarding' &&
-            plugins[0]?.apiName === 'showAgentMarketplace' &&
-            Array.isArray(pluginState?.selectedAgentIds) &&
-            pluginState.selectedAgentIds.every((id) => typeof id === 'string')
-          ) {
-            sourceAction = {
-              result: {
-                kind: 'agent_marketplace',
-                selectedTemplateIds: pluginState.selectedAgentIds as string[],
-              },
-              type: 'submit_custom',
             };
           }
         }

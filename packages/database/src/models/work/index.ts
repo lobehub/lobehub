@@ -32,6 +32,7 @@ import {
   clearArtboardPublishForTrash,
   deleteArtboardWorksForTrash,
   findArtboardIdsByDeploymentIds,
+  findArtboardPublishedUrls,
   findArtboardWork,
   findArtboardWorkByWorkId,
   findArtboardWorksForTrash,
@@ -150,6 +151,9 @@ export class WorkModel {
     registerArtboardWork(this.ctx, params);
 
   findArtboardWork = (artboardId: string) => findArtboardWork(this.ctx, artboardId);
+
+  findArtboardPublishedUrls = (artboardIds: string[]) =>
+    findArtboardPublishedUrls(this.ctx, artboardIds);
 
   findArtboardWorkByWorkId = (workId: string) => findArtboardWorkByWorkId(this.ctx, workId);
 

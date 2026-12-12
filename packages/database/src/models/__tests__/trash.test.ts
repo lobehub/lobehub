@@ -236,6 +236,29 @@ describe('TrashModel', () => {
       expect(await otherModel.countByType()).toEqual({ agent: 1 });
     });
 
+    it('limits list, counts, empty-trash ids and the expiry sweep to the given kinds', async () => {
+      const deletedAt = at('2020-08-01T00:00:00Z');
+      const agent = await model.register({
+        deletedAt,
+        root: { projectId: null, resourceId: 'agt_kind', resourceType: 'agent' },
+      });
+      await model.register({
+        deletedAt,
+        root: { projectId: null, resourceId: 'msg_kind', resourceType: 'message' },
+      });
+      const scope = { resourceTypes: ['agent'] as const };
+
+      expect((await model.list(scope)).items.map((i) => i.resourceId)).toEqual(['agt_kind']);
+      expect(await model.countByType(scope)).toEqual({ agent: 1 });
+      expect(await model.listAllRootIds(scope)).toEqual([agent.id]);
+      const due = await TrashModel.listExpiredRoots(serverDB, { limit: 10, ...scope });
+      expect(due.map((r) => r.resourceId)).toEqual(['agt_kind']);
+
+      expect((await model.list({ resourceTypes: [] })).items).toEqual([]);
+      expect(await model.countByType({ resourceTypes: [] })).toEqual({});
+      expect(await model.listAllRootIds()).toHaveLength(2);
+    });
+
     it('scopes workspace listings to the workspace, not the caller', async () => {
       const wsModel = new TrashModel(serverDB, userId, workspaceId);
       const wsOther = new TrashModel(serverDB, otherUserId, workspaceId);

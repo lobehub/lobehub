@@ -1189,10 +1189,10 @@ describe('AgentInterventionModel', () => {
     });
   });
 
-  it('preserves bounded marketplace picker detail and whitelists selected agent ids', async () => {
+  it('rejects a custom detail that is not an MCP elicitation', async () => {
     await expect(
       createQuestionBatch({
-        batchId: 'unsafe-marketplace-batch',
+        batchId: 'unknown-custom-batch',
         items: [
           questionItem({
             allowedActions: ['submit_custom'],
@@ -1202,70 +1202,13 @@ describe('AgentInterventionModel', () => {
               customDetail: {
                 agents: [{ id: 'a', title: 'Agent A' }],
                 kind: 'agent_marketplace',
-                rawArguments: '{"secret":true}',
               } as never,
             },
-            toolCallId: 'unsafe-marketplace-tool',
+            toolCallId: 'unknown-custom-tool',
           }),
         ],
       }),
     ).rejects.toThrow(AGENT_INTERVENTION_INVALID_BATCH);
-
-    await parkOperation();
-    const rows = await model.createBatch({
-      activityKey: 'marketplace-activity',
-      batchId: 'marketplace-batch',
-      deadline: new Date(Date.now() + 60_000),
-      items: [
-        questionItem({
-          allowedActions: ['submit_custom', 'cancel_interaction'],
-          interactionKind: 'custom',
-          sanitizedRequest: {
-            apiName: 'selectMarketplaceAgents',
-            customDetail: {
-              agents: [
-                { avatar: 'https://example.com/a.png', id: 'a', title: 'Agent A' },
-                { description: 'Second agent', id: 'b', title: 'Agent B' },
-              ],
-              categoryHints: ['coding'],
-              kind: 'agent_marketplace',
-              requestId: 'request-1',
-              selectedIds: ['a'],
-            },
-          },
-          toolCallId: 'marketplace-tool',
-        }),
-      ],
-      operationId,
-      source: 'runtime',
-      stepIndex: 2,
-      systemActionEligibility: 'review_only',
-    });
-    expect(rows[0].sanitizedRequest.customDetail).toMatchObject({
-      agents: [
-        { id: 'a', title: 'Agent A' },
-        { id: 'b', title: 'Agent B' },
-      ],
-      categoryHints: ['coding'],
-      requestId: 'request-1',
-      selectedIds: ['a'],
-    });
-    await expect(
-      claim(rows, {
-        expectedRevisionHash: rows[0].requestRevisionHash,
-        result: { selectedIds: ['forged'] },
-        type: 'submit_custom',
-      }),
-    ).rejects.toThrow(AGENT_INTERVENTION_INVALID_ACTION);
-    expect(
-      (
-        await claim(rows, {
-          expectedRevisionHash: rows[0].requestRevisionHash,
-          result: { selectedIds: ['a', 'b'] },
-          type: 'submit_custom',
-        })
-      ).outcome,
-    ).toBe('applied');
   });
 
   it('validates answer ids, option whitelist, and scalar/multi cardinality from the row', async () => {

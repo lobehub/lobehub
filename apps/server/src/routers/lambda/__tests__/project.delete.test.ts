@@ -30,7 +30,8 @@ vi.mock('@/database/repositories/projectCoordinator', () => ({
   }),
 }));
 
-vi.mock('@/server/services/channel/projectMembership', () => ({
+vi.mock('@/business/server/channel/lifecycle', () => ({
+  createDefaultChannel: vi.fn(),
   deleteProjectKeepingChannels: mocks.deleteProjectKeepingChannels,
   leaveProjectChannels: vi.fn(),
 }));
@@ -48,7 +49,7 @@ describe('project.delete', () => {
   });
 
   it("deletes through the helper that tells the project's Channel members", async () => {
-    mocks.deleteProject.mockResolvedValue({ id: 'project-1' });
+    mocks.deleteProject.mockResolvedValue({ project: { id: 'project-1' }, releasedFiles: [] });
 
     await expect(caller().delete({ id: 'project-1' })).resolves.toMatchObject({
       data: { id: 'project-1' },
@@ -59,7 +60,9 @@ describe('project.delete', () => {
       'project-1',
       expect.any(Function),
     );
-    expect(mocks.deleteProject).toHaveBeenCalledWith('project-1');
+    expect(mocks.deleteProject).toHaveBeenCalledWith('project-1', {
+      removeGlobalFile: expect.any(Boolean),
+    });
   });
 
   it('reports a project the caller cannot delete as not found', async () => {

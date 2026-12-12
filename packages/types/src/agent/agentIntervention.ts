@@ -166,22 +166,6 @@ export interface AgentInterventionFormField {
   type: AgentInterventionFormFieldType;
 }
 
-export interface AgentMarketplaceInterventionAgent {
-  avatar?: string;
-  description?: string;
-  id: string;
-  title: string;
-}
-
-/** Notification-safe detail needed to reconstruct the Web marketplace picker. */
-export interface AgentMarketplaceInterventionDetail {
-  agents: AgentMarketplaceInterventionAgent[];
-  categoryHints?: string[];
-  kind: 'agent_marketplace';
-  requestId?: string;
-  selectedIds?: string[];
-}
-
 export interface McpElicitationInterventionDetail {
   kind: 'mcp_elicitation';
   /** Bounded protocol request for authorized rendering; no answers or requestState. */
@@ -189,8 +173,7 @@ export interface McpElicitationInterventionDetail {
   serverName: string;
 }
 
-export type AgentInterventionCustomDetail =
-  AgentMarketplaceInterventionDetail | McpElicitationInterventionDetail;
+export type AgentInterventionCustomDetail = McpElicitationInterventionDetail;
 
 /**
  * Durable render metadata. Raw arguments deliberately do not belong here: an

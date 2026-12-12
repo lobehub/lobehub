@@ -31,7 +31,7 @@ const ConfigDiffView = memo<ConfigDiffViewProps>(({ updatedFields, previousValue
   return (
     <Flexbox gap={8} style={{ fontSize: 13 }}>
       <Flexbox horizontal align={'center'} gap={6} style={{ color: 'var(--lobe-success-6)' }}>
-        <CheckCircle size={14} />
+        <CheckCircle size="1em" />
         <span style={{ fontWeight: 500 }}>Updated {updatedFields.length} field(s)</span>
       </Flexbox>
 
@@ -54,7 +54,7 @@ const ConfigDiffView = memo<ConfigDiffViewProps>(({ updatedFields, previousValue
                   {formatValue(oldValue)}
                 </span>
                 <ChevronRight
-                  size={12}
+                  size="1em"
                   style={{ color: 'var(--lobe-text-tertiary)', opacity: 0.5 }}
                 />
                 <span style={{ color: 'var(--lobe-success-6)', fontWeight: 500 }}>

@@ -23,6 +23,7 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import GeneratingBorder from '@/components/GeneratingBorder';
 import InlineErrorText from '@/components/InlineErrorText';
 import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { createGoalModal } from '@/features/AgentGoals/CreateGoalModal';
 import { EditorCanvas } from '@/features/EditorCanvas';
 import {
@@ -41,6 +42,7 @@ import { taskLabelSelectors } from '@/store/task/selectors';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { shinyTextStyles } from '@/styles';
+import { useDensityTokens } from '@/styles/density';
 
 import ScheduleChip from '../CreateTaskModal/ScheduleChip';
 import {
@@ -52,6 +54,7 @@ import AssigneeAgentSelector from '../features/AssigneeAgentSelector';
 import AssigneeAvatar from '../features/AssigneeAvatar';
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
 import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
+import { useTaskChipMetrics } from '../features/taskDensity';
 import TaskExecutionControls from '../features/TaskExecutionControls';
 import TaskPriorityTag from '../features/TaskPriorityTag';
 import TaskProjectPickerChip from '../features/TaskProjectPickerChip';
@@ -122,6 +125,8 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
     variant = 'default',
   } = props;
   const isHero = variant === 'hero';
+  const taskChip = useTaskChipMetrics();
+  const tokens = useDensityTokens();
   const { t } = useTranslation('chat');
   const { allowed: canCreateTask, reason } = usePermission('create_content');
 
@@ -781,7 +786,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
           <ActionIcon
             icon={ChevronUp}
             size={'small'}
-            style={{ position: 'absolute', right: 8, top: 8, zIndex: 1 }}
+            style={{ position: 'absolute', right: tokens.spaceSm, top: tokens.spaceSm, zIndex: 1 }}
             title={t('createTask.collapse')}
             onClick={handleCollapse}
           />
@@ -804,12 +809,14 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
         <Flexbox
           style={{
             display: isReviewing ? 'none' : undefined,
-            fontSize: isHero ? 16 : 14,
+            fontSize: isHero ? tokens.pageTitleFontSize : tokens.fontSize,
             // Cap the editor so a long draft scrolls inside the box instead of
             // growing the composer until it pushes the task list below the fold.
             maxHeight: isHero ? 360 : 200,
             overflowY: 'auto',
-            padding: isHero ? '12px 16px 0' : '8px 40px 0 16px',
+            padding: isHero
+              ? `${tokens.contentGap}px ${tokens.cardPadding}px 0`
+              : `${tokens.spaceSm}px ${tokens.cardPadding + 24}px 0 ${tokens.cardPadding}px`,
           }}
         >
           <EditorCanvas
@@ -818,15 +825,15 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             floatingToolbar={false}
             placeholder={placeholder ?? t('createTask.instructionPlaceholder')}
             style={{
-              fontSize: isHero ? 16 : 14,
+              fontSize: isHero ? tokens.pageTitleFontSize : tokens.fontSize,
               minHeight: isHero ? 80 : undefined,
-              paddingBottom: 12,
+              paddingBottom: tokens.contentGap,
             }}
             onContentChange={handleContentChange}
           />
         </Flexbox>
         {submitError && (
-          <div style={{ padding: '0 16px 8px' }}>
+          <div style={{ padding: `0 ${tokens.cardPadding}px ${tokens.spaceSm}px` }}>
             <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
           </div>
         )}
@@ -837,23 +844,14 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
           style={{
             borderTop: `1px solid ${cssVar.colorBorderSecondary}`,
             display: isReviewing ? 'none' : undefined,
-            paddingBlock: 8,
-            paddingInline: '8px 16px',
+            paddingBlock: tokens.spaceSm,
+            paddingInline: `${tokens.spaceSm}px ${tokens.cardPadding}px`,
           }}
         >
           <Flexbox horizontal align={'center'} gap={2} wrap={'wrap'}>
             <TaskPriorityTag priority={priority} onChange={setPriority}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
-                <TaskPriorityTag disableDropdown priority={priority} size={14} />
+              <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
+                <TaskPriorityTag disableDropdown priority={priority} size={ICON_SIZE.xs} />
                 <Text fontSize={12}>
                   {priority === 0
                     ? t('taskDetail.priority.none')
@@ -865,21 +863,12 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             </TaskPriorityTag>
 
             <TaskLabelPicker value={labels} onChange={setLabels}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
+              <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
                 {labels.length > 0 ? (
                   <TaskLabelChips labels={labels} max={3} />
                 ) : (
                   <>
-                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={14} />
+                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={ICON_SIZE.xs} />
                     <Text fontSize={12}>{t('taskLabel.label')}</Text>
                   </>
                 )}
@@ -900,20 +889,17 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                   clickable
                   horizontal
                   align="center"
-                  gap={6}
-                  height={24}
-                  paddingBlock={3}
-                  paddingInline={8}
+                  {...taskChip.chip}
                   variant={'borderless'}
                 >
                   {assigneeUserId ? (
                     <>
-                      <AssigneeUserAvatar size={18} userId={assigneeUserId} />
+                      <AssigneeUserAvatar size={taskChip.avatarSize} userId={assigneeUserId} />
                       <Text fontSize={12}>{memberMeta?.title}</Text>
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'human'} size={14} />
+                      <UnassignedAssigneeIcon kind={'human'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.member')}
                       </Text>
@@ -924,16 +910,8 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
             )}
 
             {lockAssignee ? (
-              <Block
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
-                <AssigneeAvatar agentId={assigneeAgentId} size={18} />
+              <Block horizontal align="center" {...taskChip.chip} variant={'borderless'}>
+                <AssigneeAvatar agentId={assigneeAgentId} size={taskChip.avatarSize} />
                 <Text fontSize={12}>{assigneeMeta?.title}</Text>
               </Block>
             ) : (
@@ -946,20 +924,17 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                   clickable
                   horizontal
                   align="center"
-                  gap={6}
-                  height={24}
-                  paddingBlock={3}
-                  paddingInline={8}
+                  {...taskChip.chip}
                   variant={'borderless'}
                 >
                   {assigneeAgentId ? (
                     <>
-                      <AssigneeAvatar agentId={assigneeAgentId} size={18} />
+                      <AssigneeAvatar agentId={assigneeAgentId} size={taskChip.avatarSize} />
                       <Text fontSize={12}>{assigneeMeta?.title}</Text>
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'agent'} size={14} />
+                      <UnassignedAssigneeIcon kind={'agent'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.assignee')}
                       </Text>
@@ -1023,7 +998,7 @@ const CreateTaskInlineEntry = memo<CreateTaskInlineEntryProps>((props) => {
                 }
                 onChange={setVisibility}
               >
-                <TaskVisibilityChipLabel height={24} paddingBlock={3} visibility={visibility} />
+                <TaskVisibilityChipLabel {...taskChip.chip} visibility={visibility} />
               </TaskVisibilityTag>
             )}
 

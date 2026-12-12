@@ -1,5 +1,6 @@
 export {
   buildClaudeCodePermissionArgs,
+  CLAUDE_CODE_ALWAYS_ALLOWED_TOOLS,
   isRunningAsRoot,
   resolveClaudeCodePermissionMode,
 } from './args';
@@ -34,6 +35,11 @@ export {
   type ClaudeCodePermissionAsk,
   type ClaudeCodePermissionTransport,
   decideClaudeCodePermission,
+  denyToolPermissions,
+  guardPromptlessModeSwitches,
+  PROMPTLESS_MODE_SWITCH_REFUSAL,
+  refusePromptlessModeSwitch,
   SET_PERMISSION_MODE_TIMEOUT_MS,
   setClaudeCodePermissionMode,
+  UNATTENDED_PERMISSION_DENIAL_NOTE,
 } from './responder';
