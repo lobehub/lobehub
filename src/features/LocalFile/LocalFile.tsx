@@ -4,6 +4,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 
 import { type StartTopicConversation } from './StartTopicConversation';
 import { useLocalFileActions } from './useLocalFileActions';
@@ -164,7 +165,7 @@ export const LocalFile = ({
           : undefined
       }
     >
-      <FileIcon fileName={name} isDirectory={isDirectory} size={22} variant={'raw'} />
+      <FileIcon fileName={name} isDirectory={isDirectory} size={ICON_SIZE.sm} variant={'raw'} />
       <Flexbox horizontal align={'baseline'} gap={4} style={{ overflow: 'hidden', width: '100%' }}>
         <div className={styles.title}>{name}</div>
       </Flexbox>
@@ -184,24 +185,24 @@ export const LocalFile = ({
     <div className={styles.segmented}>
       {canPreview && (
         <button className={styles.segment} type={'button'} onClick={handlePreview}>
-          <EyeIcon size={15} />
+          <EyeIcon size="1em" />
           {t('LocalFile.action.preview')}
         </button>
       )}
       <button className={styles.segment} type={'button'} onClick={handleOpenFile}>
-        <ExternalLink size={15} />
+        <ExternalLink size="1em" />
         {t('LocalFile.action.open')}
       </button>
       {isDirectory ? (
         canStartTopic && (
           <button className={styles.segment} type={'button'} onClick={() => void startTopic()}>
-            <MessageSquarePlus size={15} />
+            <MessageSquarePlus size="1em" />
             {t('LocalFile.action.startTopic')}
           </button>
         )
       ) : (
         <button className={styles.segment} type={'button'} onClick={handleOpenFolder}>
-          <FolderOpen size={15} />
+          <FolderOpen size="1em" />
           {t('LocalFile.action.showInFolder')}
         </button>
       )}

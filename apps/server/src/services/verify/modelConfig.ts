@@ -7,10 +7,7 @@ import {
   DEFAULT_VERIFY_PROVIDER,
 } from '@lobechat/business-const';
 import type { SystemAgentItem, UserSystemAgentConfig } from '@lobechat/types';
-import {
-  LOCAL_HETEROGENEOUS_AGENT_TYPES,
-  REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
-} from '@lobechat/types';
+import { EXTERNAL_AGENT_TYPES, LOCAL_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/types';
 
 import { AgentModel } from '@/database/models/agent';
 import { UserModel } from '@/database/models/user';
@@ -29,9 +26,12 @@ interface ResolveVerifyModelConfigParams {
   verifierAgentId?: string | null;
 }
 
+// External agents include the device-registered `external` type, not just the
+// OpenClaw / Hermes presets: a driver switch writes `provider: 'external'` while
+// keeping the agent's model, and that pair must not reach an LLM call.
 const HETEROGENEOUS_PROVIDER_IDS = new Set<string>([
   ...LOCAL_HETEROGENEOUS_AGENT_TYPES,
-  ...REMOTE_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }) => type),
+  ...EXTERNAL_AGENT_TYPES,
 ]);
 
 export const isHeterogeneousVerifyProvider = (provider?: string | null): boolean =>

@@ -24,6 +24,7 @@ const RESPONSE_HEADER_NAMES = [
   'trace-id',
   'x-aihubmix-request-id',
   'x-ds-trace-id',
+  'x-lobebase-request-id',
   'x-request-id',
   'x-stainless-request-id',
   'x-trace-id',
@@ -210,6 +211,7 @@ export const recordAnthropicResponseMetadata = (
     headers['anthropic-request-id'] ??
     headers['x-request-id'] ??
     headers['x-aihubmix-request-id'] ??
+    headers['x-lobebase-request-id'] ??
     headers['x-stainless-request-id'];
 };
 

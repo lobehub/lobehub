@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { ModelTag, ProviderIcon } from '@/components/LobeIcons';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { OFFICIAL_URL } from '@/const/url';
 
 import ShareButton from '../../../../features/ShareButton';
@@ -20,7 +21,9 @@ const ActionButton = memo(() => {
       <ProviderConfig />
       <ShareButton
         meta={{
-          avatar: <ProviderIcon provider={identifier} size={64} type={'avatar'} />,
+          avatar: (
+            <ProviderIcon provider={identifier} size={ICON_DISPLAY_SIZE.xl} type={'avatar'} />
+          ),
           desc: description
             ? t(`${identifier}.description`, { defaultValue: description })
             : undefined,

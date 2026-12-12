@@ -29,6 +29,10 @@ const mocks = vi.hoisted(() => ({
     preferenceDelete: vi.fn<(id: string) => Promise<{ success: boolean }>>(),
     preferenceUserIds: [] as string[],
   },
+  registry: {
+    rollbackAgentSkill: vi.fn<(params: Record<string, unknown>) => Promise<unknown>>(),
+    userIds: [] as string[],
+  },
   receiptService: {
     getAgentSignalReceipt:
       vi.fn<(receiptId: string) => Promise<Record<string, unknown> | undefined>>(),
@@ -53,6 +57,14 @@ vi.mock('@/database/models/userMemory', () => ({
   UserMemoryPreferenceModel: vi.fn(function (_db: unknown, userId: string) {
     mocks.memoryModels.preferenceUserIds.push(userId);
     return { delete: mocks.memoryModels.preferenceDelete };
+  }),
+}));
+
+vi.mock('@/server/services/skillRegistry', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  SkillRegistryService: vi.fn(function (_db: unknown, userId: string) {
+    mocks.registry.userIds.push(userId);
+    return { rollbackAgentSkill: mocks.registry.rollbackAgentSkill };
   }),
 }));
 
@@ -391,6 +403,104 @@ describe('rollbackAgentSignalReceipt', () => {
         receiptId: 'receipt-memory-1',
         status: 'failed',
       });
+    });
+  });
+
+  describe('registry skill receipts', () => {
+    const registryReceipt = (metadata: Record<string, unknown> = {}) => ({
+      agentId: 'agent-1',
+      id: 'receipt-1',
+      kind: 'skill',
+      metadata: {
+        agentDocumentId: 'skl_1',
+        documentId: 'skl_1',
+        rollbackStatus: 'available',
+        skillId: 'skl_1',
+        skillVersion: 3,
+        ...metadata,
+      },
+      userId: 'user-1',
+    });
+
+    beforeEach(() => {
+      mocks.registry.userIds.length = 0;
+    });
+
+    it('republishes the version before the refine, guarded by the refine’s version', async () => {
+      mocks.receiptService.getAgentSignalReceipt.mockResolvedValue(registryReceipt());
+      mocks.registry.rollbackAgentSkill.mockResolvedValue({ id: 'skl_1', latestVersion: 4 });
+
+      const result = await rollbackAgentSignalReceipt(
+        { receiptId: 'receipt-1' },
+        { db, userId: 'user-1', workspaceId: 'ws-1' },
+      );
+
+      expect(result.status).toBe('rolled_back');
+      expect(mocks.registry.rollbackAgentSkill).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: 'agent-1',
+          baseVersion: 3,
+          skillId: 'skl_1',
+          toVersion: 2,
+        }),
+      );
+      expect(mocks.registry.userIds).toEqual(['user-1']);
+      expect(mocks.documentService.getDocumentHistoryItem).not.toHaveBeenCalled();
+      expect(mocks.receiptService.updateAgentSignalReceiptMetadata).toHaveBeenCalledWith(
+        'receipt-1',
+        expect.objectContaining({ rollbackStatus: 'rolled_back' }),
+      );
+    });
+
+    it('reports a conflict when the skill was published again after the refine', async () => {
+      const { SkillRegistryError } = await import('@/server/services/skillRegistry');
+      mocks.receiptService.getAgentSignalReceipt.mockResolvedValue(registryReceipt());
+      mocks.registry.rollbackAgentSkill.mockRejectedValue(
+        new SkillRegistryError('STALE', 'changed after version 3'),
+      );
+
+      const result = await rollbackAgentSignalReceipt(
+        { receiptId: 'receipt-1' },
+        { db, userId: 'user-1' },
+      );
+
+      expect(result).toMatchObject({
+        reason: 'The skill was changed after this update',
+        status: 'conflict',
+      });
+      expect(mocks.receiptService.updateAgentSignalReceiptMetadata).toHaveBeenCalledWith(
+        'receipt-1',
+        expect.objectContaining({ rollbackStatus: 'conflict' }),
+      );
+    });
+
+    it('reports not_found when the skill is gone', async () => {
+      const { SkillRegistryError } = await import('@/server/services/skillRegistry');
+      mocks.receiptService.getAgentSignalReceipt.mockResolvedValue(registryReceipt());
+      mocks.registry.rollbackAgentSkill.mockRejectedValue(
+        new SkillRegistryError('NOT_FOUND', 'gone'),
+      );
+
+      const result = await rollbackAgentSignalReceipt(
+        { receiptId: 'receipt-1' },
+        { db, userId: 'user-1' },
+      );
+
+      expect(result.status).toBe('not_found');
+    });
+
+    it('refuses when the receipt is not marked undoable', async () => {
+      mocks.receiptService.getAgentSignalReceipt.mockResolvedValue(
+        registryReceipt({ rollbackStatus: undefined }),
+      );
+
+      const result = await rollbackAgentSignalReceipt(
+        { receiptId: 'receipt-1' },
+        { db, userId: 'user-1' },
+      );
+
+      expect(result.status).toBe('unsupported');
+      expect(mocks.registry.rollbackAgentSkill).not.toHaveBeenCalled();
     });
   });
 });

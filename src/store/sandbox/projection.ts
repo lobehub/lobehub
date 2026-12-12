@@ -38,11 +38,13 @@ export type SandboxScopeEntry = typeof SANDBOX_SCOPE_ENTRY;
  */
 export interface SandboxEntitlement {
   entitled: boolean;
+  migration?: RawEntitlement['migration'];
   quotaBytes: number | null;
 }
 
 export const toSandboxEntitlement = (raw: RawEntitlement): SandboxEntitlement => ({
   entitled: raw.entitled,
+  ...(raw.migration && { migration: raw.migration }),
   quotaBytes: raw.quotaBytes ?? null,
 });
 

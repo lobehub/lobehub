@@ -7,16 +7,19 @@ import { FileArchive, Link } from 'lucide-react';
 import { Activity, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { usePermission } from '@/hooks/usePermission';
+
 import { GithubImport } from './GithubImport';
-import { SingleSkillImport } from './SingleSkillImport';
+import { SingleSkillImport, type SingleSkillImportSource } from './SingleSkillImport';
 import { useGithubSkillImport } from './useGithubSkillImport';
 
-type Source = 'github' | 'url' | 'file';
+export type { SingleSkillImportSource } from './SingleSkillImport';
+export type SkillImportSource = 'github' | SingleSkillImportSource;
 
 const SkillImportContent = () => {
   const { t } = useTranslation('setting');
   const { setCanDismissByClickOutside } = useModalContext();
-  const [source, setSource] = useState<Source>('github');
+  const [source, setSource] = useState<SkillImportSource>('github');
   const github = useGithubSkillImport();
   const [submitting, setSubmitting] = useState(false);
   const busy = submitting || github.loading;
@@ -28,7 +31,7 @@ const SkillImportContent = () => {
   return (
     <Flexbox gap={24}>
       <div aria-label={t('agentSkillModal.source')} role="group">
-        <Segmented<Source>
+        <Segmented<SkillImportSource>
           block
           disabled={busy}
           value={source}
@@ -41,6 +44,7 @@ const SkillImportContent = () => {
         />
       </div>
       {source === 'github' && <GithubImport state={github} />}
+      {/* lobe-design-ignore DETAIL-NO-EMPTY: fixed two-method pair ('url' / 'file') kept mounted via Activity, not a data collection */}
       {(['url', 'file'] as const).map((method) => (
         <Activity key={method} mode={source === method ? 'visible' : 'hidden'}>
           <SingleSkillImport
@@ -54,6 +58,38 @@ const SkillImportContent = () => {
     </Flexbox>
   );
 };
+
+const SingleSkillImportContent = ({ source }: { source: SingleSkillImportSource }) => {
+  const { setCanDismissByClickOutside } = useModalContext();
+  const { allowed: canCreate } = usePermission('create_content');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setCanDismissByClickOutside(!submitting);
+  }, [submitting, setCanDismissByClickOutside]);
+
+  return (
+    <SingleSkillImport
+      autoFocus
+      canCreate={canCreate}
+      loading={submitting}
+      source={source}
+      onLoadingChange={setSubmitting}
+    />
+  );
+};
+
+const SINGLE_IMPORT_TITLE_KEY = {
+  file: 'market.skills.import.archive',
+  url: 'market.skills.import.url',
+} as const satisfies Record<SingleSkillImportSource, string>;
+
+export const openSingleSkillImportModal = (source: SingleSkillImportSource) =>
+  createModal({
+    content: <SingleSkillImportContent source={source} />,
+    title: t(SINGLE_IMPORT_TITLE_KEY[source], { ns: 'setting' }),
+    width: 'min(480px, calc(100vw - 24px))',
+  });
 
 export const openSkillImportModal = () =>
   createModal({

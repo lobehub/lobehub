@@ -60,7 +60,7 @@ vi.mock('@/database/models/message', () => ({
       getLatestNonToolMessageId: vi.fn().mockResolvedValue(undefined),
       getLatestSpineMessageId: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue([]),
-      update: vi.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({ success: true }),
     };
   }),
 }));
@@ -109,6 +109,7 @@ vi.mock('@/database/models/connectorTool', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
@@ -344,6 +345,47 @@ describe('AiAgentService.execAgent - agent plugin entries (on / off / disabled)'
     expect(disabledPluginIdsArg()).toContain('plugin-b');
     expect(disabledPluginIdsArg()).not.toContain('plugin-a');
     expect(disabledPluginIdsArg()).not.toContain('plugin-c');
+  });
+
+  it('keeps a legacy custom plugin out until the agent turns it on', async () => {
+    mockPluginQuery.mockResolvedValue([
+      pluginManifest('plugin-a'),
+      { ...pluginManifest('custom-a'), type: 'customPlugin' },
+      { ...pluginManifest('custom-b'), type: 'customPlugin' },
+    ]);
+    mockGetAgentConfig.mockResolvedValue({
+      chatConfig: {},
+      id: 'agent-1',
+      model: 'gpt-4',
+      plugins: [{ identifier: 'custom-b', mode: 'auto' }],
+      provider: 'openai',
+      systemRole: 'You are a helper',
+    });
+
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+    expect(installedPluginsArg().map((p) => p.identifier)).toEqual(['plugin-a', 'custom-b']);
+  });
+
+  it('keeps a legacy custom plugin discoverable on an existing pre-cutoff agent unless disabled', async () => {
+    mockPluginQuery.mockResolvedValue([
+      pluginManifest('plugin-a'),
+      { ...pluginManifest('custom-a'), type: 'customPlugin' },
+      { ...pluginManifest('custom-off'), type: 'customPlugin' },
+    ]);
+    mockGetAgentConfig.mockResolvedValue({
+      chatConfig: {},
+      createdAt: new Date('2026-11-25T00:00:00Z'),
+      id: 'agent-1',
+      model: 'gpt-4',
+      plugins: [{ identifier: 'custom-off', mode: 'disabled' }],
+      provider: 'openai',
+      systemRole: 'You are a helper',
+    });
+
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
+
+    expect(installedPluginsArg().map((p) => p.identifier)).toEqual(['plugin-a', 'custom-a']);
   });
 
   it('keeps unlisted installed plugins discoverable alongside legacy string entries', async () => {

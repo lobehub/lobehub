@@ -30,6 +30,11 @@ export const RedisKeyNamespace = {
    */
   AGENT_RUN: 'agentRun',
   /**
+   * What a running heterogeneous agent (Claude Code) printed, appended once per ingest batch
+   * until the run finishes and its execution trace is written.
+   */
+  AGENT_TRACE: 'agentTrace',
+  /**
    * Follow-ups a user queued behind a running agent turn ("steer"). The server
    * drains them into the next turn itself when the running one hands back.
    */
@@ -221,13 +226,31 @@ export const RedisKeys = {
     schedulerLock: (key: string): string => `scheduler_lock:v1:${key}`,
   },
   /**
+   * Trace log scope — see {@link RedisKeyNamespace.AGENT_TRACE}. Its own scope, so a slow
+   * append opens only this circuit and never switches off the run leases.
+   */
+  agentTrace: {
+    /**
+     * One heterogeneous run's ingest batches, oldest first, each a compressed JSON array of
+     * its events. Full key: agentTrace:hetero_log:v1:{operationId}
+     */
+    heteroLog: (operationId: string): string => `hetero_log:v1:${operationId}`,
+  },
+  /**
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
    */
   agentRun: {
+    managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
+    managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
      */
+    /**
+     * The `additionalContexts` a caller last sent for one live run.
+     * Full key: agentRun:run_context:v1:{operationId}
+     */
+    runContext: (operationId: string): string => `run_context:v1:${operationId}`,
     runSlots: (userId: string): string => `run_slots:v1:${userId}`,
     /**
      * Whether one operation's `onComplete` delivery is settling or has settled
@@ -235,6 +258,19 @@ export const RedisKeys = {
      * Full key: agentRun:task_run_delivery:v1:{operationId}
      */
     taskRunDelivery: (operationId: string): string => `task_run_delivery:v1:${operationId}`,
+  },
+  /**
+   * Context-replay snapshots, kept in the `agentRun` namespace. A scope of its own so its
+   * circuit opens only on its own failures: a failed run-lease or task-delivery command must
+   * not hide the snapshots every later step replays its context from.
+   */
+  contextReplay: {
+    /**
+     * The replay snapshot one agent step committed.
+     * Full key: agentRun:context_replay:v1:{userId}:{messageId}
+     */
+    snapshot: (userId: string, messageId: string): string =>
+      `context_replay:v1:${userId}:${messageId}`,
   },
   /**
    * Steer queue scope — see {@link RedisKeyNamespace.AGENT_STEER}.
@@ -346,6 +382,11 @@ export const RedisKeys = {
      * Full key: integrations:linear_oauth_state:v1:{state}
      */
     linearOAuthState: (state: string): string => `linear_oauth_state:v1:${state}`,
+    /**
+     * What a public post on X said when it was last read, or that it was unavailable.
+     * Full key: integrations:tweet:v1:{tweetId}
+     */
+    tweet: (tweetId: string): string => `tweet:v1:${tweetId}`,
   },
   /**
    * Lobechat core scope - for application-level caching
@@ -364,6 +405,12 @@ export const RedisKeys = {
     skillIndex: (topicId: string, threadId: string | undefined, agentId: string): string =>
       `skill_index:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
     /**
+     * The cloud-sandbox facts (placement, uploaded files) one conversation's system prompt renders from, and their change notes.
+     * Full key: lobechat:sandbox_context:v1:{topicId}:{threadId|main}:{agentId}
+     */
+    sandboxContext: (topicId: string, threadId: string | undefined, agentId: string): string =>
+      `sandbox_context:v1:${topicId}:${threadId ?? 'main'}:${agentId}`,
+    /**
      * Digest of the body the last projection of a page's collaboration room wrote.
      * Full key: lobechat:page_projection:v1:{documentId}
      */
@@ -373,6 +420,12 @@ export const RedisKeys = {
      * Full key: lobechat:page_room_state:v1:{documentId}
      */
     pageRoomState: (documentId: string): string => `page_room_state:v1:${documentId}`,
+    /**
+     * When one conversation's temporary cloud sandbox was last used, seen alive, and found recycled.
+     * Full key: lobechat:ephemeral_sandbox:v1:{userId}:{topicId}
+     */
+    ephemeralSandbox: (userId: string, topicId: string): string =>
+      `ephemeral_sandbox:v1:${userId}:${topicId}`,
   },
   /**
    * Send-path cache scope — see {@link RedisKeyNamespace.SEND_PATH_CACHE}.
@@ -386,6 +439,22 @@ export const RedisKeys = {
      */
     deviceSystemInfo: (userId: string, pool: string, deviceId: string): string =>
       `device_system_info:v1:${userId}:${pool}:${deviceId}`,
+    /**
+     * The MCP features a device client reports for tunneled MCP calls.
+     * Full key: sendPathCache:mcp_device_features:v1:{userId}:{pool}:{deviceId}:{clientKinds}
+     */
+    mcpDeviceFeatures: (
+      userId: string,
+      pool: string,
+      deviceId: string,
+      clientKinds: string,
+    ): string => `mcp_device_features:v1:${userId}:${pool}:${deviceId}:${clientKinds}`,
+    /**
+     * The device a connector's MCP App view is relayed to, as last resolved.
+     * Full key: sendPathCache:mcp_relay_target:v1:{userId}:{pool}:{connectorId}:{deviceId}
+     */
+    mcpRelayTarget: (userId: string, pool: string, connectorId: string, deviceId: string): string =>
+      `mcp_relay_target:v1:${userId}:${pool}:${connectorId}:${deviceId}`,
     /**
      * One connected LobeHub skill's live tool list, per connection identity.
      * Full key: sendPathCache:lobehub_skill_tools:v1:{userId}:{providerId}:{identity}
@@ -444,8 +513,10 @@ export const RedisKeyScopeNamespace = {
   inboundWebhook: RedisKeyNamespace.INBOUND_WEBHOOK,
   agentIdentity: RedisKeyNamespace.AGENT_IDENTITY,
   agentRun: RedisKeyNamespace.AGENT_RUN,
+  contextReplay: RedisKeyNamespace.AGENT_RUN,
   agentSignal: RedisKeyNamespace.AGENT_SIGNAL,
   agentSteer: RedisKeyNamespace.AGENT_STEER,
+  agentTrace: RedisKeyNamespace.AGENT_TRACE,
   aiGeneration: RedisKeyNamespace.AI_GENERATION,
   botDeferred: RedisKeyNamespace.BOT_DEFERRED,
   botReply: RedisKeyNamespace.BOT_REPLY,

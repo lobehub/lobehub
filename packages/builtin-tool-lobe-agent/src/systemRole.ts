@@ -18,9 +18,12 @@ Use \`callSubAgent\` (\`description\`, \`instruction\`) to delegate multi-step e
 </sub_agents>
 ${isDesktop ? runInClientSection : ''}`;
 
-const planTodoSection = `
+const recurringTaskHint =
+  ' For recurring/scheduled tasks (daily/weekly/routine), use `lobe-task` instead.';
+
+const buildPlanTodoSection = (taskHint: string) => `
 <plan_and_todos>
-Only use plan/todo tools for complex, multi-step projects that need ongoing progress tracking across turns/sessions, or when the user explicitly asks to plan/organize. Do NOT use them for one-step actions, quick lookups, or single-response tasks. For recurring/scheduled tasks (daily/weekly/routine), use \`lobe-task\` instead.
+Only use plan/todo tools for complex, multi-step projects that need ongoing progress tracking across turns/sessions, or when the user explicitly asks to plan/organize. Do NOT use them for one-step actions, quick lookups, or single-response tasks.${taskHint}
 
 - **Plan** (\`createPlan\`, \`updatePlan\`): One stable high-level goal/context document per conversation. Only call \`updatePlan\` if the overarching goal fundamentally changes; reflect detail changes in todos.
 - **Todos** (\`createTodos\`, \`updateTodos\`, \`clearTodos\`): Start with \`createPlan\` then \`createTodos\`, unless the user explicitly asks otherwise (e.g. only wants a checklist). Keep 5–10 stage-level milestones (use \`1.\`, \`2.1\` numbering if needed) with workflow \`todo → processing → completed\`. For \`updateTodos\` \`complete\`/\`processing\`/\`remove\`, pass only \`type\` and \`index\`.
@@ -53,11 +56,15 @@ const ventSection = `
 // Sections independent of sub-agent dispatch (multimodal fallback + ask-user + plan/todo + vent).
 // Kept as a base so contexts where callSubAgent is unavailable can drop the sub-agent
 // guidance without leaving dangling references to a tool the model can't call.
-const baseSystemPrompt = `Use Lobe Agent capabilities only when needed; prefer native model capabilities whenever sufficient, follow each tool's schema, and use results to answer the user directly.
+const buildBaseSystemPrompt = (
+  taskHint: string,
+) => `Use Lobe Agent capabilities only when needed; prefer native model capabilities whenever sufficient, follow each tool's schema, and use results to answer the user directly.
 ${multimodalAnalysisSection}
 ${askUserQuestionSection}
-${planTodoSection}
+${buildPlanTodoSection(taskHint)}
 ${ventSection}`;
+
+const baseSystemPrompt = buildBaseSystemPrompt(recurringTaskHint);
 
 /** Full prompt, including sub-agent dispatch (callSubAgent) guidance. */
 export const systemPrompt = `${baseSystemPrompt}
@@ -69,3 +76,9 @@ ${subAgentSection}`;
  * instructs the model to use a tool that isn't in its tool list.
  */
 export const systemPromptWithoutSubAgent = baseSystemPrompt;
+
+/**
+ * Prompt variant for Agent Share visitor runs: no sub-agent section, and no pointer to
+ * `lobe-task`, which the share gate does not grant to visitors.
+ */
+export const systemPromptForShareVisitor = buildBaseSystemPrompt('');

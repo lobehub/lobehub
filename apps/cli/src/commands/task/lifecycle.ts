@@ -361,7 +361,20 @@ export function registerLifecycleCommands(task: Command) {
     .description('Cancel a task')
     .action(async (id: string) => {
       const client = await getTrpcClient();
-      const result = await client.task.updateStatus.mutate({ id, status: 'canceled' });
+      // Inside an agent run, cancelling the task being executed is deferred to
+      // the end of the run instead of interrupting it.
+      const operationId = process.env.LOBEHUB_OPERATION_ID?.trim() || undefined;
+      const result = (await client.task.updateStatus.mutate({
+        id,
+        operationId,
+        status: 'canceled',
+      })) as any;
+      if (result.cancellationDeferred) {
+        log.info(
+          `Task ${pc.bold(result.data.identifier)} cancellation requested. It will be applied when the current run finishes.`,
+        );
+        return;
+      }
       log.info(`Task ${pc.bold(result.data.identifier)} canceled.`);
     });
 

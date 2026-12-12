@@ -36,6 +36,11 @@ export type UIMessageRoleType =
   | 'verify'
   | 'taskCallback';
 
+export interface CompressedToolSelection {
+  agentId: string | null;
+  selectedToolIds: string[];
+}
+
 export interface ChatFileItem {
   content?: string;
   /** Stable application proxy URL used for browser-native downloads. */
@@ -110,6 +115,12 @@ export interface AssistantContentBlock {
    * that carries no own content/tools.
    */
   council?: UIChatMessage[];
+  /**
+   * `createdAt` of the assistant row this block came from. The group node keeps
+   * its first row's time; consumers that flatten the group read each step's
+   * own time from here.
+   */
+  createdAt?: number;
   error?: ChatMessageError | null;
   fileList?: ChatFileItem[];
   id: string;
@@ -233,6 +244,8 @@ export interface UIChatMessage {
    * every member addressable, e.g. by a `#<message-id>` deep link.
    */
   compressedOmittedIds?: string[];
+  /** Tool selections from omitted user turns, in chronological order. */
+  compressedToolSelections?: CompressedToolSelection[];
   /**
    * Conversation turns (mainline `user` messages) across the WHOLE group, set
    * when `compressedOmittedIds` is: `compressedMessages` then holds only the

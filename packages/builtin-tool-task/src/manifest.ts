@@ -169,7 +169,8 @@ export const TaskManifest: BuiltinToolManifest = {
           offset: { description: 'Pagination offset.', type: 'number' },
           parentIdentifier: {
             description:
-              'List subtasks of this parent (e.g. "T-1"). When omitted, no parent filter is applied unless listTasks is called without any filters, which defaults to top-level tasks. Accepts identifiers or ids returned by previous results; prefer stable ids.',
+              'List subtasks of this parent (e.g. "T-1"). Omit this field entirely when not filtering by parent; an empty or blank string is rejected. When omitted, no parent filter is applied unless listTasks is called without any filters, which defaults to top-level tasks. Accepts identifiers or ids returned by previous results; prefer stable ids.',
+            minLength: 1,
             type: 'string',
           },
           priorities: {
@@ -433,10 +434,19 @@ export const TaskManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Configure (or clear) the recurring schedule of a task. Use this to turn a task into a periodically running one, switch between cron (`schedule`) and fixed-interval (`heartbeat`) automation, or disable automation entirely. Pass automationMode=null to stop the task from auto-running. For schedule mode, supply schedulePattern (cron) and scheduleTimezone (IANA). For heartbeat mode, supply heartbeatInterval (seconds). maxExecutions caps how many scheduled runs may fire (null = unlimited). Status changes still go through updateTaskStatus; this tool only touches schedule configuration.',
+        'Configure (or clear) the recurring schedule of a task. Use this to turn a task into a periodically running one, switch between cron (`schedule`) and fixed-interval (`heartbeat`) automation, or disable automation entirely. Pass automationMode=null to stop the task from auto-running. For schedule mode, supply schedulePattern (cron) and scheduleTimezone (IANA). For heartbeat mode, supply heartbeatInterval (seconds). maxExecutions caps how many scheduled runs may fire (null = unlimited). channelDelivery also posts each run answer to a Channel or Thread, e.g. a daily report for a team. Status changes still go through updateTaskStatus; this tool only touches schedule configuration.',
       name: TaskApiName.setTaskSchedule,
       parameters: {
         properties: {
+          channelDelivery: {
+            description:
+              "Post each run's final answer (text and any cards it draws) to a Channel as the assignee Agent's message, besides returning it here. Pass {} for where you are answering now (this Channel, and this Thread if you are in one); give channelId (from lobe-channel listChannels) for another Channel, and threadId for one of its Threads, else its main timeline. The assignee Agent must be an active member there. Pass null to stop posting.",
+            properties: {
+              channelId: { type: 'string' },
+              threadId: { type: 'string' },
+            },
+            type: ['object', 'null'],
+          },
           automationMode: {
             description:
               'Enables periodic execution. "schedule" fires on the cron `schedulePattern`; "heartbeat" ticks every `heartbeatInterval` seconds. Pass null to disable automation entirely.',

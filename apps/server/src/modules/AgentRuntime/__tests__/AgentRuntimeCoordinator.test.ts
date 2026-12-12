@@ -67,7 +67,6 @@ describe('AgentRuntimeCoordinator', () => {
     it('should create operation metadata and publish init event', async () => {
       const operationId = 'test-operation-id';
       const data = {
-        agentConfig: { test: true },
         modelRuntimeConfig: { model: 'gpt-4' },
         userId: 'user-123',
       };

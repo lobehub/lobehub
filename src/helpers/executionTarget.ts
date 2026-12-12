@@ -1,4 +1,4 @@
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { isExternalAgentType } from '@lobechat/heterogeneous-agents';
 import type {
   AgentDeviceOverride,
   DeviceExecutionTarget,
@@ -127,12 +127,13 @@ export const isHeterogeneousSandboxExecutionAvailable = (type: string | undefine
   type !== 'trae';
 
 /**
- * Whether an agent with no stored `executionTarget` takes the `auto` default
- * (desktop and web alike, wherever a device-gateway can route). Heterogeneous
- * agents keep their own local/sandbox runtime — `auto` is not offered for
- * them — and a leftover `boundDeviceId` keeps routing to that device.
+ * Whether a plain agent has no stored `executionTarget` and no leftover
+ * `boundDeviceId`, so it takes the platform default: this machine (`local`)
+ * on desktop, no device (`none`) everywhere else. Heterogeneous agents keep
+ * their own local/sandbox runtime, and a leftover `boundDeviceId` keeps
+ * routing to that device.
  */
-export const defaultsToAuto = (
+export const takesPlatformDefaultTarget = (
   agencyConfig: LobeAgentAgencyConfig | undefined,
   isHetero: boolean | undefined,
 ): boolean =>
@@ -142,13 +143,68 @@ export const defaultsToAuto = (
   !agencyConfig?.heterogeneousProvider;
 
 /**
+ * The user's only own online device, when exactly one is online: their
+ * personal-scope devices (desktop app or `lh connect`), without managed cloud
+ * devices, which the platform creates. Workspace devices are not the user's
+ * own, and an offline device never counts. None or several online →
+ * `undefined`, so the user picks.
+ */
+export const resolveSoleOwnDeviceId = (
+  devices: readonly { deviceId: string; managed?: boolean; online: boolean; scope?: string }[],
+): string | undefined => {
+  const own = devices.filter(
+    (device) => device.online && device.scope === 'personal' && !device.managed,
+  );
+  return own.length === 1 ? own[0].deviceId : undefined;
+};
+
+/**
+ * Whether an agent with no stored target may default to the cloud sandbox.
+ * Decided from deployment facts only — the sandbox provider and whether the
+ * Market trusted client is configured — so the browser (server config) and
+ * the server plan reach the same answer. A user's own Market authorization
+ * does not count: the browser cannot see it everywhere the default is read,
+ * and a mismatch would show "cloud sandbox" for a run that has none. Such a
+ * user can still pick the sandbox explicitly.
+ */
+export const isSandboxDefaultAvailable = (
+  deployment: 'market' | 'onlyboxes' | 'unconfigured' | undefined,
+  marketTrustedClient: boolean,
+): boolean => deployment === 'onlyboxes' || (deployment === 'market' && marketTrustedClient);
+
+/**
+ * The web default for an agent with no stored target: its user's only own
+ * device (`resolveSoleOwnDeviceId`) as a `device` binding, otherwise the cloud
+ * sandbox when this deployment offers it (`isSandboxDefaultAvailable`). Without either the config is unchanged
+ * and resolves to `none`. The desktop default (`local`) never comes here.
+ *
+ * An agent created through a path that never writes a target (an agent built
+ * by another agent's tool, the CLI, a duplicate) would otherwise open with no
+ * execution environment at all, so the sandbox is the default rather than
+ * `none`. A stored `none` is the user's explicit pick and is kept.
+ */
+export const applyWebDefaultTarget = (
+  agencyConfig: LobeAgentAgencyConfig | undefined,
+  {
+    isHetero,
+    sandboxAvailable,
+    soleOwnDeviceId,
+  }: { isHetero: boolean | undefined; sandboxAvailable: boolean; soleOwnDeviceId?: string },
+): LobeAgentAgencyConfig | undefined => {
+  if (!takesPlatformDefaultTarget(agencyConfig, isHetero)) return agencyConfig;
+  if (soleOwnDeviceId)
+    return { ...agencyConfig, boundDeviceId: soleOwnDeviceId, executionTarget: 'device' };
+  if (sandboxAvailable) return { ...agencyConfig, executionTarget: 'sandbox' };
+  return agencyConfig;
+};
+
+/**
  * Single source of truth for where an agent executes — one global
  * `agencyConfig.executionTarget` drives both desktop and web.
  *
- * - `none`    → no execution environment (plain chat)
- * - `auto`    → auto-pick an online device (the only mode that activates a
- *               device the user did not explicitly select; also the default,
- *               see below)
+ * - `none`    → no device (an explicit pick, or the fallback when no sandbox)
+ * - `auto`    → auto-pick an online device (opt-in; the only mode that
+ *               activates a device the user did not explicitly select)
  * - `local`   → this machine (in-process; desktop only)
  * - `sandbox` → server cloud sandbox
  * - `device`  → remote device (dispatched to `boundDeviceId`)
@@ -160,11 +216,11 @@ export const defaultsToAuto = (
  * to use is the user's observability/latency trade-off — never auto-collapse
  * `device(currentDeviceId)` into the in-process path.
  *
- * Defaults: `auto` whenever a device-gateway can route
- * (`deviceRoutingAvailable`); without one, desktop → `local` and web →
- * `none`. Heterogeneous agents and configs that already carry a
- * `boundDeviceId` skip the `auto` default (see `defaultsToAuto`) and keep the
- * gateway-less fallback. On web `local` isn't available
+ * Defaults: desktop → `local` (this machine), web → `none` (no device), with
+ * or without a device-gateway. Behind a gateway, web callers first apply
+ * `applyWebDefaultTarget`: the user's only own device, else the cloud sandbox. `auto` is never a default; the user opts into
+ * it. The server plan follows the same split by request origin (see
+ * `resolveExecutionPlan`). On web `local` isn't available
  * (no local filesystem). A desktop `local` pick pins that desktop's own
  * `deviceId` as `boundDeviceId` (see `useSelectExecutionTarget`), and the
  * server routes such a config to that bound device — so on web we resolve it
@@ -214,17 +270,11 @@ export const resolveExecutionTarget = (
   if (
     stored === undefined &&
     agencyConfig?.boundDeviceId &&
-    isRemoteHeterogeneousType(agencyConfig.heterogeneousProvider?.type ?? '')
+    isExternalAgentType(agencyConfig.heterogeneousProvider?.type ?? '')
   ) {
     return 'device';
   }
-  let effective =
-    stored ??
-    (deviceRoutingAvailable && defaultsToAuto(agencyConfig, isHetero)
-      ? 'auto'
-      : clientAvailable
-        ? 'local'
-        : 'none');
+  let effective = stored ?? (clientAvailable ? 'local' : 'none');
   if (
     !clientAvailable &&
     (isHetero || deviceRoutingAvailable) &&
@@ -255,6 +305,45 @@ export const resolveExecutionTarget = (
   }
   return effective;
 };
+
+/**
+ * Whether a hetero agent's `local` target was only inferred because nothing is
+ * stored — no target and no bound device. `resolveExecutionTarget` falls back
+ * to `local` on a desktop client, but that is a guess, not the user's pick:
+ * the chat input blocks sending until the user chooses where the agent runs,
+ * instead of writing this machine in as their selection.
+ */
+export const isExecutionTargetUnselected = (
+  agencyConfig: LobeAgentAgencyConfig | undefined,
+  resolvedTarget: DeviceExecutionTarget,
+): boolean =>
+  resolvedTarget === 'local' &&
+  agencyConfig?.executionTarget === undefined &&
+  !agencyConfig?.boundDeviceId;
+
+/**
+ * Whether a project-directory conversation already has its execution target
+ * decided by that directory, so an unset agent target is not an unmade choice.
+ *
+ * A conversation bound to a project directory — or a blank one a project
+ * group's "+" staged there (`pendingNewTopicDirectory`) — runs on the
+ * directory's device: `resolveProjectDirectoryRun` pins
+ * `executionTarget: 'device'` + `boundDeviceId` before dispatch. The composer
+ * must not demand a device selection it is about to override, otherwise the
+ * staged picker alone can never satisfy the guard.
+ *
+ * A workspace contract fixed to another device is the exception: that send is
+ * rejected rather than re-routed, so the directory cannot decide it.
+ */
+export const isProjectDirectoryTargetDecided = (
+  agencyConfig: LobeAgentAgencyConfig | undefined,
+  directoryDeviceId: string | undefined,
+): boolean =>
+  !!directoryDeviceId &&
+  !(
+    agencyConfig?.executionTargetSelectionPolicy === 'fixed' &&
+    agencyConfig.boundDeviceId !== directoryDeviceId
+  );
 
 /**
  * Whether this run's shell commands must go through the device sandbox.
@@ -356,14 +445,11 @@ export interface TopicDeviceBindingResult {
  * (preserving the user's `local` vs gateway transport choice). Otherwise the
  * topic's machine becomes `local` when it is this desktop and `device`
  * elsewhere. A `fixed` workspace policy is author-controlled and always wins,
- * and `auto` opted into a fresh device pick every run. Mirrors the server
- * default in turnSetup.
+ * and `auto` opted into a fresh device pick every run. An unset target is a
+ * concrete platform default (`local` / `none`), not `auto`, so its topic keeps
+ * its machine too. Mirrors the server default in turnSetup.
  *
  * The binding is this member's own run history, so it lifts `workspaceScoped`.
- *
- * `isHetero` flags a legacy agent identified only by `model: '<cli-type>'`
- * (no stored provider yet): it never takes the `auto` default, so its topic
- * keeps its machine.
  */
 export const applyTopicDeviceBinding = (
   {
@@ -372,17 +458,14 @@ export const applyTopicDeviceBinding = (
   }: { agencyConfig: LobeAgentAgencyConfig | undefined; workspaceScoped: boolean },
   topicDeviceId: string | undefined,
   currentDeviceId: string | undefined,
-  { isHetero }: { isHetero?: boolean } = {},
 ): TopicDeviceBindingResult => {
   const unchanged = { agencyConfig, workspaceScoped };
   const target = agencyConfig?.executionTarget;
   if (
     !topicDeviceId ||
     // `auto` picks a fresh device every run, so its own earlier pick never pins
-    // the conversation. An unset target takes that same `auto` default (see
-    // `defaultsToAuto`), so it must not be converted into a concrete pin either.
+    // the conversation.
     target === 'auto' ||
-    defaultsToAuto(agencyConfig, isHetero) ||
     agencyConfig?.executionTargetSelectionPolicy === 'fixed'
   )
     return unchanged;
@@ -473,6 +556,12 @@ export interface ResolveExecutionPlanParams {
   chatConfig?: LobeAgentChatConfig;
   /** See {@link ResolveExecutionTargetOptions.clientExecutionAvailable}. */
   clientExecutionAvailable: boolean;
+  /**
+   * Whether the cloud sandbox can be the web default for an agent with no
+   * stored target (`isSandboxDefaultAvailable`, `applyWebDefaultTarget`).
+   * Unset means unknown, so the default stays `none`.
+   */
+  defaultSandboxAvailable?: boolean;
   isHetero?: boolean;
   /** This desktop's device ID. Used only when the resolved target is `local`. */
   localDeviceId?: string;
@@ -501,6 +590,19 @@ export interface ResolveExecutionPlanParams {
    * mode still wins — it means "no tools", not "no device".
    */
   sandboxFallback?: boolean;
+  /**
+   * The user's only own online device (`resolveSoleOwnDeviceId`), when
+   * exactly one is online. A web-origin run with no stored target binds it as
+   * the default instead of `none`; see `resolveExecutionPlan`.
+   */
+  soleOwnDeviceId?: string;
+  /**
+   * The device the user sent this turn from (`metadata.sourceDevice`, verified
+   * as theirs by the server). Read only by the `auto` target, which routes to
+   * it while it is online, so a person working on one of several machines gets
+   * that machine instead of an ambiguous pick. Never changes another target.
+   */
+  sourceDeviceId?: string;
   /**
    * What initiated this run. Bot triggers have no UI to pick a device, so a
    * stored `local` target (in-process IPC, unreachable from the cloud bot
@@ -536,8 +638,9 @@ export interface ResolveExecutionPlanParams {
  *    `sandboxFallback` the degraded run resolves to the sandbox instead.
  * 4. With online info: a bound device is used only if online (an offline
  *    binding stays unrouted rather than guessing another machine). An UNBOUND
- *    run auto-activates ONLY in the opt-in `auto` mode (single device → use it;
- *    several → stay unrouted so the model picks one). `local` / `device` never
+ *    run auto-activates ONLY in the opt-in `auto` mode (the device the user
+ *    sent from → use it; else single device → use it; several → stay
+ *    unrouted so the model picks one). `local` / `device` never
  *    silently grab a device — they stay unrouted until one is bound/requested.
  * 5. A bound device that is not online but is listed in `wakeableDeviceIds`
  *    (a managed cloud device) resolves to `device-wakeable`: the caller wakes
@@ -553,12 +656,15 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
     canUseDevice = true,
     chatConfig,
     clientExecutionAvailable,
+    defaultSandboxAvailable,
     isHetero,
     localDeviceId,
     onlineDeviceIds,
     requestedDeviceId,
     sandboxExecutionAvailable,
     sandboxFallback,
+    soleOwnDeviceId,
+    sourceDeviceId,
     trigger,
     wakeableDeviceIds,
     workspaceScoped,
@@ -572,12 +678,32 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
   if (resolveToolMode(chatConfig) === 'chat' && !isHetero) return { kind: 'none', target: 'none' };
 
   // Server callers signal a gateway through `clientExecutionAvailable`, which
-  // would resolve an unset target as `local`; give it the same `auto` default
-  // the picker shows on every client.
+  // would resolve an unset target as `local` (an unrouted device run). Give it
+  // the default the picker shows where the request came from: a desktop sends
+  // its own `localDeviceId` and keeps `local` (this machine); every other
+  // origin gets the web default — the user's only own device when there is
+  // exactly one, otherwise the cloud sandbox when the deployment offers it, and
+  // `none` (no device) only when neither exists. Bot triggers keep their
+  // `local` → `auto` upgrade: a bot has no picker to choose a device with.
+  const takesWebDefault =
+    clientExecutionAvailable &&
+    !localDeviceId &&
+    trigger !== RequestTrigger.Bot &&
+    takesPlatformDefaultTarget(agencyConfig, isHetero);
+  const webDefaultConfig = takesWebDefault
+    ? applyWebDefaultTarget(agencyConfig, {
+        isHetero,
+        sandboxAvailable: defaultSandboxAvailable ?? false,
+        soleOwnDeviceId,
+      })
+    : agencyConfig;
+  // Nothing applied (no own device, no sandbox): pin `none` explicitly so the
+  // gateway's `clientExecutionAvailable` does not resolve the unset target as
+  // an unrouted `local` run.
   const planAgencyConfig: LobeAgentAgencyConfig | undefined =
-    clientExecutionAvailable && defaultsToAuto(agencyConfig, isHetero)
-      ? { ...agencyConfig, executionTarget: 'auto' }
-      : agencyConfig;
+    takesWebDefault && webDefaultConfig === agencyConfig
+      ? { ...agencyConfig, executionTarget: 'none' }
+      : webDefaultConfig;
   const target = resolveExecutionTarget(planAgencyConfig, {
     isHetero,
     clientExecutionAvailable,
@@ -616,16 +742,17 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
   // is what `device` mode is for) — ignore it so `auto` always picks fresh and
   // a stale binding left over from a previous `device` selection can't pin the
   // run. An explicit `requestedDeviceId` still wins everywhere.
-  const isPlatformTask = isRemoteHeterogeneousType(agencyConfig?.heterogeneousProvider?.type ?? '');
+  const isPlatformTask = isExternalAgentType(agencyConfig?.heterogeneousProvider?.type ?? '');
+  // The binding comes from `planAgencyConfig`, which carries the web default.
   const boundDeviceId =
     effectiveRequestedDeviceId ||
     (target === 'local'
       ? isFixedSelection
-        ? agencyConfig?.boundDeviceId
-        : localDeviceId || (isPlatformTask ? undefined : agencyConfig?.boundDeviceId)
+        ? planAgencyConfig?.boundDeviceId
+        : localDeviceId || (isPlatformTask ? undefined : planAgencyConfig?.boundDeviceId)
       : target === 'auto'
         ? undefined
-        : agencyConfig?.boundDeviceId);
+        : planAgencyConfig?.boundDeviceId);
   // requestedDeviceId may force device routing over a non-device stored target;
   // keep `auto` / `local` distinct, everything else collapses to `device`.
   const effectiveTarget = target === 'local' ? 'local' : target === 'auto' ? 'auto' : 'device';
@@ -649,10 +776,14 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
   }
 
   // Unbound. Auto-activation — picking a device the user never selected — is
-  // exclusive to the opt-in `auto` mode: one online device is used directly;
-  // with several, stay unrouted so the model selects one via the remote-device
-  // tool.
+  // exclusive to the opt-in `auto` mode: the machine the user sent this turn
+  // from wins while it is online; otherwise one online device is used
+  // directly; with several, stay unrouted so the model selects one via the
+  // remote-device tool.
   if (target === 'auto') {
+    if (sourceDeviceId && onlineDeviceIds.includes(sourceDeviceId)) {
+      return { deviceId: sourceDeviceId, kind: 'device', target: effectiveTarget };
+    }
     if (onlineDeviceIds.length === 1) {
       return { deviceId: onlineDeviceIds[0], kind: 'device', target: effectiveTarget };
     }

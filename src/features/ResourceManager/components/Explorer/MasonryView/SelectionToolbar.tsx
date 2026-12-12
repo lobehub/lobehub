@@ -132,7 +132,7 @@ const SelectionToolbar = ({
             )}
           </span>
           {selectAllState !== 'all' && (
-            <Button size={'small'} type={'link'} onClick={handleSelectAllResources}>
+            <Button size={'small'} variant={'link'} onClick={handleSelectAllResources}>
               {total && total > selectableCount
                 ? t('FileManager.total.selectAll', { count: total })
                 : t('FileManager.total.selectAllFallback')}

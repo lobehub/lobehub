@@ -24,7 +24,7 @@ import {
   TerminalIcon,
   Trash2Icon,
 } from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
@@ -66,6 +66,8 @@ interface EnvironmentFormProps {
    */
   collapseSetup?: boolean;
   environment: EnvironmentFormValue;
+  /** A note under the variables' description, for something true of this page only. */
+  envNotice?: ReactNode;
   /**
    * Hides the name and description: a project's environment is named after
    * the project and edited as part of it.
@@ -136,7 +138,7 @@ const RepositoryRow = memo<{
   return (
     <div className={styles.item}>
       <Flexbox horizontal align={'center'} gap={12}>
-        <Github size={16} />
+        <Github size="1em" />
         <Flexbox horizontal align={'center'} flex={1} gap={16} style={{ minWidth: 0 }}>
           <Text ellipsis style={{ flex: 'none', maxWidth: '50%' }} weight={500}>
             {label}
@@ -147,10 +149,10 @@ const RepositoryRow = memo<{
               align={'center'}
               gap={4}
               key={fact.title}
-              style={{ color: cssVar.colorTextSecondary, minWidth: 0 }}
+              style={{ color: cssVar.colorTextSecondary, fontSize: 12, minWidth: 0 }}
               title={fact.title}
             >
-              <Icon icon={fact.icon} size={13} style={{ flex: 'none' }} />
+              <Icon icon={fact.icon} style={{ flex: 'none' }} />
               <Text ellipsis fontSize={12} type={'secondary'}>
                 {fact.value}
               </Text>
@@ -293,7 +295,7 @@ BranchField.displayName = 'EnvironmentBranchField';
  * tab switch before anyone scrolled down to it.
  */
 const EnvironmentForm = memo<EnvironmentFormProps>(
-  ({ collapseSetup, environment, hideBasics, hideRepositoryHints, onSave }) => {
+  ({ collapseSetup, environment, envNotice, hideBasics, hideRepositoryHints, onSave }) => {
     const { t } = useTranslation('setting');
     const [setupOpen, setSetupOpen] = useState(false);
     const configuration = (environment.configuration ?? {}) as SandboxEnvironmentSpecification;
@@ -477,7 +479,11 @@ const EnvironmentForm = memo<EnvironmentFormProps>(
 
         {/* Said plainly because the shape cannot enforce it: a text field
             cannot tell a region from a token. */}
-        <PanelSection desc={t('environments.form.envHint')} title={t('environments.form.env')}>
+        <PanelSection
+          desc={t('environments.form.envHint')}
+          notice={envNotice}
+          title={t('environments.form.env')}
+        >
           <EnvironmentVariables
             entries={Object.entries(configuration.env ?? {})}
             onSave={(entries) => saveConfiguration({ env: Object.fromEntries(entries) })}
@@ -612,7 +618,7 @@ const EnvironmentForm = memo<EnvironmentFormProps>(
                 setSetupOpen((open) => !open);
               }}
             >
-              <Icon icon={setupOpen ? ChevronDownIcon : ChevronRightIcon} size={14} />
+              <Icon icon={setupOpen ? ChevronDownIcon : ChevronRightIcon} />
               <Text weight={500}>{t('environments.form.setupAndVariables')}</Text>
               <Text fontSize={12} type={'secondary'}>
                 {[

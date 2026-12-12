@@ -74,6 +74,8 @@ class HeterogeneousAgentService {
     resumeReplayMessages?: HeteroSessionImportMessage[];
     sessionId: string;
     systemContext?: string;
+    /** (Claude Code only) The agent's core instruction, appended to its system prompt. */
+    systemPrompt?: string;
     topicId?: string;
   }) {
     return this.ipc.heterogeneousAgent.sendPrompt(params);

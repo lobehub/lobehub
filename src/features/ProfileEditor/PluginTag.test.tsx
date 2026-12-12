@@ -70,7 +70,10 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
   }
   return merged;
 });
-vi.mock('@lobechat/const', () => ({ resolveConnectorCatalogItem: () => undefined }));
+vi.mock('@lobechat/const', () => ({
+  getCliConnectorById: () => undefined,
+  resolveConnectorCatalogItem: () => undefined,
+}));
 vi.mock('@lobehub/ui/icons', () => ({
   McpIcon: () => null,
   SkillsIcon: () => <svg data-testid="default-skill-icon" />,

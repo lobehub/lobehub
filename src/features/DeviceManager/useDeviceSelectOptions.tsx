@@ -1,10 +1,13 @@
 'use client';
 
 import type { DeviceListItem } from '@lobechat/types';
+import { labelDevices } from '@lobechat/utils/deviceLabel';
 import type { SelectOptions } from '@lobehub/ui';
 import { Flexbox, Tag, Text } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ExecutionTargetDeviceStatus } from '@/features/ExecutionTargetPicker';
 
 import { isCurrentMachineDevice, splitPickerDevices, useCurrentMachine } from './devicePicker';
 import { getDeviceIcon } from './getDeviceIcon';
@@ -23,6 +26,7 @@ export const useDeviceSelectOptions = (
   const currentMachine = useCurrentMachine();
   const [showOffline, setShowOffline] = useState(false);
 
+  const labels = labelDevices(devices);
   const { available, offline } = splitPickerDevices(devices, currentMachine);
   const folded = offline.filter((device) => device.deviceId !== selectedId);
   const visible = [...available, ...offline.filter((device) => device.deviceId === selectedId)];
@@ -30,18 +34,24 @@ export const useDeviceSelectOptions = (
   const option = (device: DeviceListItem) => ({
     label: (
       <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-        {getDeviceIcon(device.platform, 14)}
-        <Text ellipsis>{device.friendlyName || device.hostname || device.deviceId}</Text>
+        {getDeviceIcon(device.platform, '1em')}
+        <Text ellipsis>{labels.get(device.deviceId)}</Text>
         {isCurrentMachineDevice(device, currentMachine) && (
           <Tag size={'small'} style={{ flex: 'none' }}>
             {t('picker.thisDevice')}
           </Tag>
         )}
-        {!device.online && !device.onlineUnknown && (
-          <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
-            {t('heteroAgent.executionTarget.offline', { ns: 'chat' })}
-          </Text>
-        )}
+        {/* Every row says whether its machine is reachable: a dot and a word
+            beside the name, as the other device pickers show it. */}
+        <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
+          <ExecutionTargetDeviceStatus
+            offlineLabel={t('heteroAgent.executionTarget.offline', { ns: 'chat' })}
+            online={device.online}
+            onlineLabel={t('heteroAgent.executionTarget.online', { ns: 'chat' })}
+            unknown={device.onlineUnknown}
+            unknownLabel={t('heteroAgent.executionTarget.presenceChecking', { ns: 'chat' })}
+          />
+        </Text>
       </Flexbox>
     ),
     value: device.deviceId,

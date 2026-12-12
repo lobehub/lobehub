@@ -48,3 +48,30 @@ export const getRangeFirstLineRect = (range: Range): DOMRect | undefined => {
 
   return mergeRects(firstLineRects);
 };
+
+const SURROUNDING_BLOCK = 'p, li, blockquote, pre, td, th, h1, h2, h3, h4, h5, h6';
+const SURROUNDING_MAX_CHARS = 600;
+
+const collapseWhitespace = (text: string) => text.replaceAll(/\s+/g, ' ').trim();
+
+export const getSurroundingText = (
+  range: Range,
+  root: Element,
+  maxChars = SURROUNDING_MAX_CHARS,
+): string => {
+  const ancestor = range.commonAncestorContainer;
+  const element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
+  const block = element?.closest(SURROUNDING_BLOCK);
+  const container = [block, element].find((node) => node && root.contains(node)) ?? root;
+
+  const text = collapseWhitespace(container.textContent ?? '');
+  if (text.length <= maxChars) return text;
+
+  const selected = collapseWhitespace(range.toString());
+  const at = Math.max(0, text.indexOf(selected));
+  const start = Math.min(
+    Math.max(0, at - Math.floor((maxChars - selected.length) / 2)),
+    text.length - maxChars,
+  );
+  return text.slice(start, start + maxChars);
+};

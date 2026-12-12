@@ -4,6 +4,7 @@ import { resourceService } from '@/services/resource';
 import { getChunkTargetId, useFileStore } from '@/store/file';
 import { AsyncTaskStatus } from '@/types/asyncTask';
 import { type FileListItem } from '@/types/files';
+import { isPageVisible } from '@/utils/client/pageVisibility';
 
 export const useCheckTaskStatus = (data: FileListItem[] | undefined) => {
   const processingFileIds =
@@ -22,6 +23,7 @@ export const useCheckTaskStatus = (data: FileListItem[] | undefined) => {
     if (processingFileIds.length === 0) return;
 
     const interval = setInterval(() => {
+      if (!isPageVisible()) return;
       void resourceService
         .getResourceStatusesByIds(processingFileIds)
         .then((items) => {

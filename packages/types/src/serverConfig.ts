@@ -18,7 +18,6 @@ import type {
  * existing `as Record<string, unknown>` conversions keep compiling.
  */
 export type IFeatureFlagsState = {
-  enableAgentOnboarding: boolean | undefined;
   /**
    * Agent Share capability: may this user publish an Agent as a shared link AND
    * open/chat on an already-live shared agent. One allowlist gates both sides.
@@ -90,6 +89,12 @@ export type IFeatureFlagsState = {
    * (`agent_knowledge_space`). Off by default.
    */
   enableAgentKnowledgeSpace: boolean | undefined;
+  /**
+   * Store the fixed parts of the persisted agent state blob by content hash
+   * (`agent_runtime_state_parts`). Server only; `AGENT_RUNTIME_STATE_PARTS`
+   * (`0` / `1`) overrides it.
+   */
+  enableAgentStateParts: boolean | undefined;
   enableOnboardingV2: boolean | undefined;
   enableRAGEval: boolean | undefined;
   enableSTT: boolean | undefined;

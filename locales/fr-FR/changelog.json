@@ -10,5 +10,15 @@
   "readDetails": "Lire les détails",
   "title": "Journal des modifications",
   "versionDetails": "Détails de la version",
-  "welcomeBack": "Bon retour parmi nous !"
+  "welcomeBack": "Bon retour parmi nous !",
+  "whatsNew.compactDensity.desc": "Les listes, les menus et les panneaux utilisent désormais un espacement plus resserré, ce qui permet d'afficher davantage d'éléments à l'écran. Vous pouvez revenir en arrière à tout moment dans Paramètres › Apparence.",
+  "whatsNew.compactDensity.setting": "Interface compacte",
+  "whatsNew.compactDensity.settingHint": "Désactivez cette option pour revenir à un espacement plus aéré",
+  "whatsNew.compactDensity.title": "Une interface plus compacte par défaut",
+  "whatsNew.done": "Compris",
+  "whatsNew.eyebrow": "Nouveautés",
+  "whatsNew.eyebrowStep": "Nouveautés · {{current}} / {{total}}",
+  "whatsNew.next": "Suivant",
+  "whatsNew.prev": "Retour",
+  "whatsNew.skip": "Passer"
 }

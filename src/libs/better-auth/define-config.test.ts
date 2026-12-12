@@ -17,6 +17,20 @@ const mocks = vi.hoisted(() => {
   };
 });
 
+/** An app with sign-in pages of its own; the open-source default lists none. */
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BUSINESS_OIDC_APP_SIGN_INS: [
+    {
+      appName: 'Example',
+      clientIds: ['example-desktop'],
+      logoUrl: 'https://cdn.example.com/example.png',
+      signInPath: '/signin/example',
+      signUpPath: '/signup/example',
+    },
+  ],
+}));
+
 vi.mock('@better-auth/expo', () => ({
   expo: vi.fn(() => ({ id: 'expo' })),
 }));
@@ -183,6 +197,30 @@ describe('defineConfig', () => {
     );
   });
 
+  it('should notify the owner when someone signs up with their email', async () => {
+    const { defineConfig } = await import('./define-config');
+
+    defineConfig({ plugins: [] });
+
+    // Without this hook, a duplicate sign-up showed "verification email sent" but mailed nothing.
+    const [options] = mocks.betterAuth.mock.lastCall!;
+    expect(options.emailAndPassword.onExistingUserSignUp).toEqual(expect.any(Function));
+  });
+
+  it('should send the verification email when an unverified user signs in', async () => {
+    const { defineConfig } = await import('./define-config');
+
+    defineConfig({ plugins: [] });
+
+    // The sign-in page sends EMAIL_NOT_VERIFIED users to /verify-email, which says the
+    // email was already sent; Better Auth only sends it on sign-in with this flag.
+    expect(mocks.betterAuth).toHaveBeenCalledWith(
+      expect.objectContaining({
+        emailVerification: expect.objectContaining({ sendOnSignIn: true }),
+      }),
+    );
+  });
+
   it('should clear a mismatched OIDC session before creating a Better Auth session', async () => {
     const { defineConfig } = await import('./define-config');
     const context = { getCookie: vi.fn(), setCookie: vi.fn() };
@@ -214,6 +252,46 @@ describe('defineConfig', () => {
       '[Better Auth] Failed to clear a stale OIDC session:',
       cleanupError,
     );
+  });
+
+  describe('sign-up verification email', () => {
+    const sendVerificationEmail = async (callbackURL: string) => {
+      const { EmailService } = await import('@/server/services/email');
+      vi.mocked(EmailService).mockImplementation(function () {
+        return { sendMail: vi.fn() } as any;
+      });
+      const { getVerificationEmailTemplate } = await import('@/libs/better-auth/email-templates');
+      const { defineConfig } = await import('./define-config');
+
+      defineConfig({ plugins: [] });
+      const [options] = mocks.betterAuth.mock.lastCall!;
+      await options.emailVerification.sendVerificationEmail(
+        {
+          url: `https://example.com/api/auth/verify-email?token=t&callbackURL=${encodeURIComponent(callbackURL)}`,
+          user: { email: 'a@example.com', name: 'A' },
+        },
+        new Request('https://example.com/api/auth/sign-up/email'),
+      );
+
+      return vi.mocked(getVerificationEmailTemplate).mock.lastCall![0];
+    };
+
+    it("brands a sign-up that continues an app's authorization as that app", async () => {
+      const params = await sendVerificationEmail(
+        'https://example.com/oidc/auth?client_id=example-desktop&state=s',
+      );
+
+      expect(params.app).toEqual({
+        logoUrl: 'https://cdn.example.com/example.png',
+        name: 'Example',
+      });
+    });
+
+    it('keeps the product brand for other sign-ups', async () => {
+      const params = await sendVerificationEmail('https://example.com/onboarding');
+
+      expect(params.app).toBeUndefined();
+    });
   });
 
   it('should respect NO_PROXY when configuring the development proxy dispatcher', async () => {

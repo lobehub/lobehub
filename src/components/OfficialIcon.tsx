@@ -3,7 +3,9 @@
 import { type IconType } from '@lobehub/icons';
 import { memo } from 'react';
 
-const OfficialIcon: IconType = memo(({ size = 18, style, fill = '#1d9bf0', ...rest }) => {
+import { ICON_SIZE } from '@/const/iconSize';
+
+const OfficialIcon: IconType = memo(({ size = ICON_SIZE.lg, style, fill = '#1d9bf0', ...rest }) => {
   return (
     <svg
       fill={fill}

@@ -442,6 +442,22 @@ describe('LocalFileCtr', () => {
         success: true,
       });
     });
+
+    it('passes the caller’s byte limit to the read', async () => {
+      mockLocalFileProtocolManager.readExternalFileForPublish.mockResolvedValue(null);
+
+      await localFileCtr.readExternalAssetForPublish({
+        maxBytes: 20,
+        path: '/outside/report.zip',
+        workingDirectory: '/outside',
+      });
+
+      expect(mockLocalFileProtocolManager.readExternalFileForPublish).toHaveBeenCalledWith({
+        filePath: '/outside/report.zip',
+        maxBytes: 20,
+        workspaceRoot: '/outside',
+      });
+    });
   });
 
   describe('copyAssetForPublish', () => {

@@ -23,6 +23,7 @@ import { Check, FolderSearch, TriangleAlert, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { electronHeteroSessionService } from '@/services/electron/heteroSession';
 import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
@@ -259,7 +260,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
   if (phase === 'empty')
     return (
       <Flexbox align="center" gap={12} justify="center" style={{ height: CONTENT_HEIGHT }}>
-        <Icon icon={FolderSearch} size={40} style={{ opacity: 0.4 }} />
+        <Icon icon={FolderSearch} size={ICON_DISPLAY_SIZE.md} style={{ opacity: 0.4 }} />
         <Text weight={500}>{t('heteroImport.empty.title')}</Text>
         <Text fontSize={13} style={{ maxWidth: 380, textAlign: 'center' }} type="secondary">
           {t('heteroImport.empty.desc')}
@@ -271,7 +272,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
   if (phase === 'error')
     return (
       <Flexbox align="center" gap={12} justify="center" style={{ height: CONTENT_HEIGHT }}>
-        <Icon icon={TriangleAlert} size={40} style={{ opacity: 0.5 }} />
+        <Icon icon={TriangleAlert} size={ICON_DISPLAY_SIZE.md} style={{ opacity: 0.5 }} />
         <Text weight={500}>{t('heteroImport.error.title')}</Text>
         <Text fontSize={13} style={{ maxWidth: 380, textAlign: 'center' }} type="secondary">
           {t('heteroImport.error.desc')}
@@ -349,7 +350,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
           </Text>
           <Flexbox horizontal gap={8}>
             <Button onClick={scan}>{t('heteroImport.footer.rescan')}</Button>
-            <Button disabled={selected.size === 0} type="primary" onClick={runImport}>
+            <Button disabled={selected.size === 0} variant="primary" onClick={runImport}>
               {selected.size > 0
                 ? t('heteroImport.footer.import', { count: selected.size })
                 : t('heteroImport.footer.importEmpty')}
@@ -374,10 +375,9 @@ const Content = memo<ContentProps>(({ agentId }) => {
 
       {phase === 'done' && (
         <Flexbox horizontal align="center" className={styles.footer} justify="space-between">
-          <Flexbox horizontal align="center" gap={8}>
+          <Flexbox horizontal align="center" gap={8} style={{ fontSize: 13 }}>
             <Icon
               icon={doneStats.failed ? X : Check}
-              size={16}
               style={{
                 color: doneStats.failed
                   ? 'var(--lobe-color-warning, #faad14)'
@@ -392,7 +392,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
               {doneStats.failed > 0 && t('heteroImport.done.failed', { count: doneStats.failed })}
             </Text>
           </Flexbox>
-          <Button type="primary" onClick={close}>
+          <Button variant="primary" onClick={close}>
             {t('heteroImport.done.cta')}
           </Button>
         </Flexbox>

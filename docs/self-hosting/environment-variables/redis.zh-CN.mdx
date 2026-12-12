@@ -65,3 +65,18 @@ LobeHub 使用 Redis 作为高性能缓存和会话存储服务。配置 Redis �
 - 描述：Redis 数据库索引（0-15）
 - 默认值：`0`
 - 示例：`1`
+
+## 内网 Redis
+
+### `INTERNAL_REDIS_URL`
+
+- 类型：可选
+- 描述：第二个 Redis 的连接 URL，只能从内网访问，供服务端在请求链路上做少量读取。它和 `REDIS_URL` 相互独立：上面的 `REDIS_*` 选项和 `REDIS_PREFIX` 键前缀都不作用于它，因此认证信息要写在 URL 里，需要 TLS 时使用 `rediss://`。只在服务端读取。它的连接按快速失败设置：连接超时 1 秒，单条命令超时 1 秒，命令失败不重试，断开后在后台自动重连。
+- 默认值：-
+- 示例：`rediss://default:password@internal-redis.example.com:6379`
+
+目前它存放 Edge Config 配置项，例如助手白名单和黑名单。设置 `INTERNAL_REDIS_URL` 后，Edge Config 只从它读取，不再请求 Vercel Edge Config，即使同时设置了 `VERCEL_EDGE_CONFIG`。未设置或为空时，和之前一样从 `VERCEL_EDGE_CONFIG` 读取。
+
+每个 Edge Config 配置项单独存为一个字符串键 `edge-config:<配置项名>`（例如 `edge-config:assistant_whitelist`），值是该配置项的 JSON。键不存在表示该配置项未设置。无法读取（连不上、超时或认证失败）时，读取会像 Vercel Edge Config 读取出错一样失败，各功能按原有方式降级，之后几秒内不再访问该 Redis。某个配置项的值不是合法 JSON 时，只把该项按未设置处理。两种情况都会记录警告。
+
+请指向非集群模式的地址或单分片的存储；客户端不会在集群分片之间路由键。

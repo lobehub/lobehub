@@ -39,10 +39,15 @@ const OverloadedState = ({
         variant={variant}
         actions={
           <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
-            <Button icon={<Ban size={14} />} size="small" type="text" onClick={autoRetry.onCancel}>
+            <Button
+              icon={<Ban size="1em" />}
+              size="small"
+              variant="ghost"
+              onClick={autoRetry.onCancel}
+            >
               {t('cliOverloadedGuide.autoRetry.actions.cancel')}
             </Button>
-            <Button icon={<RotateCcw size={14} />} size="small" onClick={autoRetry.onRetryNow}>
+            <Button icon={<RotateCcw size="1em" />} size="small" onClick={autoRetry.onRetryNow}>
               {t('cliOverloadedGuide.autoRetry.actions.retryNow')}
             </Button>
           </Flexbox>

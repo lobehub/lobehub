@@ -1,11 +1,14 @@
 import { and, count, desc, eq, ilike, inArray, isNull, not, or, sql } from 'drizzle-orm';
 
+import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
+import { AgentStorageReleaseRepository } from '@/database/repositories/agentStorageRelease';
 import type { FileItem, KnowledgeBaseItem, NewAgent } from '@/database/schemas';
 import { agents, agentsToSessions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { getNewAgentPlugins } from '@/database/utils/agentConfig';
 import { idGenerator, randomSlug } from '@/database/utils/idGenerator';
+import { FileService } from '@/server/services/file';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 
 import { BaseService } from '../common/base.service';
@@ -296,6 +299,7 @@ export class AgentService extends BaseService {
         throw this.createBusinessError(`Agent ID ${request.agentId} not found`);
       }
 
+      let releasedFiles: FileItem[];
       if (request.migrateSessionTo) {
         // Validate that the migration target Agent exists and belongs to the current user
         const migrateTarget = await this.db.query.agents.findFirst({
@@ -316,14 +320,32 @@ export class AgentService extends BaseService {
           to: request.migrateSessionTo,
         });
 
-        // After migration, delete the agent itself directly; sessions have been transferred so cascade delete is not needed
-        await this.db
-          .delete(agents)
-          .where(and(eq(agents.id, request.agentId), this.buildWorkspaceWhere(agents)));
+        // After migration, delete the agent itself directly; sessions have been transferred so
+        // cascade delete is not needed, but the storage only the agent held is still released.
+        ({ releasedFiles } = await this.db.transaction(async (trx) => {
+          const tx = trx as unknown as LobeChatDatabase;
+          return new AgentStorageReleaseRepository(tx, this.userId, this.workspaceId).deleteAgents(
+            [request.agentId],
+            () =>
+              tx
+                .delete(agents)
+                .where(and(eq(agents.id, request.agentId), this.buildWorkspaceWhere(agents))),
+            { removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE },
+          );
+        }));
       } else {
-        // No migration: reuse AgentModel.delete, which cascades deletion of associated sessions, messages, topics, etc.
+        // No migration: reuse AgentModel.delete, which cascades deletion of associated sessions,
+        // messages, topics, etc. and releases the storage only the agent held.
         const agentModel = new AgentModel(this.db, this.userId, this.workspaceId);
-        await agentModel.delete(request.agentId);
+        ({ releasedFiles } = await agentModel.delete(request.agentId, {
+          removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
+        }));
+      }
+
+      if (releasedFiles.length > 0) {
+        await new FileService(this.db, this.userId, this.workspaceId).deleteFiles(
+          releasedFiles.map((file) => file.url),
+        );
       }
 
       this.log('info', 'agent deleted successfully', { agentId: request.agentId });

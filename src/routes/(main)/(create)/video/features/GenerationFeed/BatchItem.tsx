@@ -26,6 +26,7 @@ import { GenerationInvalidAPIKey } from '@/routes/(main)/(create)/features/Gener
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useVideoStore } from '@/store/video';
 import { createVideoSelectors } from '@/store/video/selectors';
+import { useDensityTokens } from '@/styles/density';
 import { AsyncTaskErrorType, AsyncTaskStatus } from '@/types/asyncTask';
 import type { GenerationBatch, VideoGenerationAsset } from '@/types/generation';
 
@@ -63,6 +64,7 @@ interface VideoGenerationBatchItemProps {
 export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
   ({ batch, versionMap }) => {
     const { t } = useTranslation(['video', 'image']);
+    const { spaceXl } = useDensityTokens();
     const useCheckGenerationStatus = useVideoStore((s) => s.useCheckGenerationStatus);
     const removeGeneration = useVideoStore((s) => s.removeGeneration);
     const removeGenerationBatch = useVideoStore((s) => s.removeGenerationBatch);
@@ -298,7 +300,7 @@ export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
             sourceVersion={Math.max(versionNode.version - 1, 1)}
           />
         )}
-        <Flexbox horizontal align={'flex-start'} gap={16}>
+        <Flexbox horizontal align={'flex-start'} gap={spaceXl}>
           {hasReferenceFrames && (
             <VideoReferenceFrames
               endImageUrl={batch.config?.endImageUrl}
@@ -328,7 +330,7 @@ export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
               <Button
                 icon={isEditingSource ? XIcon : SquarePenIcon}
                 size={'small'}
-                type={isEditingSource ? 'primary' : 'default'}
+                variant={isEditingSource ? 'primary' : 'outline'}
                 onClick={handleEdit}
               >
                 {isEditingSource

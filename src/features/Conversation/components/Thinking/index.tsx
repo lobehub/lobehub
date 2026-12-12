@@ -1,9 +1,18 @@
-// oxlint-disable-next-line stylex-migration/no-emotion-styles -- Markdown output gets no className
-import { Accordion, createStaticStyles, cx, ScrollArea } from '@lobehub/ui';
+import {
+  Accordion,
+  Button,
+  createStaticStyles,
+  cx,
+  Flexbox,
+  ScrollArea,
+  Skeleton,
+  Text,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
-import { memo, useEffect, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import MarkdownMessage from '@/features/Conversation/Markdown';
 import { useAutoScroll } from '@/hooks/useAutoScroll';
@@ -11,6 +20,7 @@ import { useDensity } from '@/styles/density';
 import { type ChatCitationItem } from '@/types/index';
 
 import { STEP_TRIGGER_STYLES } from '../stepTriggerStyles';
+import { getLatestReasoningLine } from './latestLine';
 import Title from './Title';
 
 const styles = stylex.create({
@@ -39,13 +49,30 @@ interface ThinkingProps {
   citations?: ChatCitationItem[];
   content?: string | ReactNode;
   duration?: number;
+  error?: boolean;
+  loading?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onRetry?: () => void;
+  showLatestLine?: boolean;
   style?: CSSProperties;
   thinking?: boolean;
   thinkingAnimated?: boolean;
 }
 
 const Thinking = memo<ThinkingProps>((props) => {
-  const { content, duration, thinking, citations, thinkingAnimated } = props;
+  const {
+    content,
+    duration,
+    error,
+    loading,
+    onOpenChange,
+    onRetry,
+    showLatestLine,
+    thinking,
+    citations,
+    thinkingAnimated,
+  } = props;
+  const { t } = useTranslation('common');
   const [showDetail, setShowDetail] = useState(false);
   const { density } = useDensity();
 
@@ -55,9 +82,13 @@ const Thinking = memo<ThinkingProps>((props) => {
     threshold: 120,
   });
 
-  useEffect(() => {
-    setShowDetail(!!thinking);
-  }, [thinking]);
+  const latestLine = useMemo(
+    () =>
+      showLatestLine && thinking && typeof content === 'string'
+        ? getLatestReasoningLine(content)
+        : '',
+    [content, showLatestLine, thinking],
+  );
 
   return (
     <Accordion
@@ -78,7 +109,16 @@ const Thinking = memo<ThinkingProps>((props) => {
                 onScroll: handleScroll,
               }}
             >
-              {typeof content === 'string' ? (
+              {loading && !content ? (
+                <Skeleton height={48} width={'100%'} />
+              ) : error && !content && onRetry ? (
+                <Flexbox horizontal align={'center'} gap={4} paddingBlock={4}>
+                  <Text type={'secondary'}>{t('reasoningLoadFailed')}</Text>
+                  <Button size={'small'} variant={'link'} onClick={onRetry}>
+                    {t('retry')}
+                  </Button>
+                </Flexbox>
+              ) : typeof content === 'string' ? (
                 <MarkdownMessage
                   animated={thinkingAnimated}
                   citations={citations}
@@ -95,10 +135,21 @@ const Thinking = memo<ThinkingProps>((props) => {
             </ScrollArea>
           ),
           key: 'thinking',
-          title: <Title duration={duration} showDetail={showDetail} thinking={thinking} />,
+          title: (
+            <Title
+              duration={duration}
+              latestLine={latestLine}
+              showDetail={showDetail}
+              thinking={thinking}
+            />
+          ),
         },
       ]}
-      onValueChange={(keys) => setShowDetail(keys.length > 0)}
+      onValueChange={(keys) => {
+        const open = keys.length > 0;
+        setShowDetail(open);
+        onOpenChange?.(open);
+      }}
     />
   );
 });

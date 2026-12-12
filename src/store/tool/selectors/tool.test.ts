@@ -215,6 +215,37 @@ describe('toolSelectors', () => {
       expect(toolSelectors.isToolHasUI('non-existent')(mockState)).toBe(false);
     });
   });
+
+  describe('getRenderDisplayControl', () => {
+    const image = { mediaType: 'image/png', url: 'https://files.example/image.png' };
+
+    it('expands a generic MCP tool whose direct result state carries an image', () => {
+      expect(
+        toolSelectors.getRenderDisplayControl('mcp-demo', 'capture', { images: [image] })(
+          mockState,
+        ),
+      ).toBe('expand');
+    });
+
+    it('expands a server MCP envelope whose inner result state carries an image', () => {
+      expect(
+        toolSelectors.getRenderDisplayControl('mcp-demo', 'capture', {
+          content: `![](${image.url})`,
+          state: {
+            content: [{ data: image.url, mimeType: image.mediaType, type: 'image' }],
+            images: [image],
+          },
+          success: true,
+        })(mockState),
+      ).toBe('expand');
+    });
+
+    it('keeps a generic MCP tool without result images collapsed', () => {
+      expect(toolSelectors.getRenderDisplayControl('mcp-demo', 'capture', {})(mockState)).toBe(
+        'collapsed',
+      );
+    });
+  });
 });
 
 // Marketplace and custom MCP installs land only in `user_connectors` now: chat

@@ -77,6 +77,56 @@ describe('collectBackgroundTasks', () => {
   });
 });
 
+describe('collectBackgroundTasks with shell commands', () => {
+  const shellTask = {
+    description: 'dev server',
+    host: { kind: 'sandbox' },
+    startedAt: 100,
+    status: 'running',
+    taskId: 'cmd-1',
+    taskType: 'shell',
+    toolName: 'runCommand',
+  };
+
+  it('keeps a shell command running after the run that started it ended', () => {
+    const [item] = collectBackgroundTasks([toolMessage('a', shellTask)], isLive);
+
+    expect(item.status).toBe('running');
+    expect(item.shell).toEqual(shellTask);
+  });
+
+  it('ends a shell command a later output check saw finish', () => {
+    const [item] = collectBackgroundTasks(
+      [
+        toolMessage('a', shellTask),
+        {
+          createdAt: 900,
+          id: 'b',
+          plugin: {
+            apiName: 'getCommandOutput',
+            arguments: JSON.stringify({ commandId: 'cmd-1' }),
+            identifier: 'lobe-cloud-sandbox',
+          },
+          pluginState: { exitCode: 0, running: false },
+          role: 'tool',
+          tool_call_id: 'call-b',
+        },
+      ],
+      isLive,
+    );
+
+    expect(item).toMatchObject({ status: 'completed', task: { endedAt: 900 } });
+  });
+
+  it('treats a shell snapshot without a host as a plain task', () => {
+    const { host: _, ...withoutHost } = shellTask;
+    expect(collectBackgroundTasks([toolMessage('a', { ...withoutHost })], isLive)).toHaveLength(1);
+    expect(
+      collectBackgroundTasks([toolMessage('a', { ...withoutHost })], isLive)[0].shell,
+    ).toBeUndefined();
+  });
+});
+
 describe('groupBackgroundTasks', () => {
   const items = collectBackgroundTasks(
     [

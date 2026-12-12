@@ -66,7 +66,7 @@ export interface ShareDataToolPermissions {
   knowledgeBaseIds?: string[];
   /**
    * The share's `skillGrants`. Read here only to answer "does this share
-   * authorize any skill at all", which is what turns the `lobe-skills` TOOL on;
+   * authorize any skill at all", which is what turns the `builtin-skills` TOOL on;
    * which individual skills it may load is decided by
    * {@link filterSkillsByShareGate} at assembly and re-checked at load time in
    * the skill runtime.

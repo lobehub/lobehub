@@ -41,6 +41,7 @@ import {
 } from '@/store/device';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
+import { useDensity } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
 import { SidebarRowSkeleton } from '../DeferredSkeleton';
@@ -124,6 +125,7 @@ const Overview = memo<OverviewProps>(
   }) => {
     const { t } = useTranslation('chat');
     const { t: tDevice } = useTranslation('device');
+    const { tokens } = useDensity();
     const isHetero = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
     const tunnelsEnabled = useUserStore(labPreferSelectors.enableDeviceTunnel);
     const topicId = useChatStore((s) => s.activeTopicId);
@@ -362,7 +364,7 @@ const Overview = memo<OverviewProps>(
             value={t('workingPanel.overview.sync.behind', { count: aheadBehind!.behind })}
             trailing={
               pulling ? (
-                <RingLoadingIcon size={12} />
+                <RingLoadingIcon size={'1em'} />
               ) : (
                 <span {...stylex.props(rowStyles.rowAction)}>
                   {t('workingPanel.overview.sync.pull')}
@@ -379,7 +381,7 @@ const Overview = memo<OverviewProps>(
             value={t('workingPanel.overview.sync.ahead', { count: aheadBehind!.ahead })}
             trailing={
               pushing ? (
-                <RingLoadingIcon size={12} />
+                <RingLoadingIcon size={'1em'} />
               ) : (
                 <span {...stylex.props(rowStyles.rowAction)}>
                   {t('workingPanel.overview.sync.push')}
@@ -420,7 +422,7 @@ const Overview = memo<OverviewProps>(
           icon={ClipboardListIcon}
           trailing={
             changesPending ? (
-              <RingLoadingIcon size={12} />
+              <RingLoadingIcon size={'1em'} />
             ) : changeStats.files > 0 ? (
               <>
                 <span {...stylex.props(rowStyles.changeAdditions)}>+{changeStats.additions}</span>
@@ -505,7 +507,7 @@ const Overview = memo<OverviewProps>(
 
         <TopicBackgroundActivity topicId={topicId} />
         {showEmptyWorkspace && (
-          <Center paddingBlock={24}>
+          <Center paddingBlock={tokens.space3xl}>
             <Empty
               description={t('workingPanel.overview.workspace.emptyDesc')}
               icon={LaptopIcon}
@@ -522,7 +524,7 @@ const Overview = memo<OverviewProps>(
             <SectionHeader
               title={t('workingPanel.overview.outputs')}
               actions={
-                <Button size={'small'} type={'text'} onClick={() => onOpenTab('works')}>
+                <Button size={'small'} variant={'ghost'} onClick={() => onOpenTab('works')}>
                   {t('workingPanel.overview.viewAll')}
                 </Button>
               }
@@ -534,7 +536,7 @@ const Overview = memo<OverviewProps>(
         )}
 
         {!environmentAvailable && !topicId && visibleWorks.length === 0 && (
-          <Center {...sectionProps()} paddingBlock={24}>
+          <Center {...sectionProps()} paddingBlock={tokens.space3xl}>
             <Empty
               description={t('workingPanel.overview.empty')}
               icon={BoxesIcon}

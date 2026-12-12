@@ -18,6 +18,7 @@ import type { KeyboardEvent } from 'react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import AssigneeAvatar from '@/features/AgentTasks/features/AssigneeAvatar';
 import { isInboxAgentId } from '@/features/AgentTasks/shared/isInboxAgent';
 import { useAgentStore } from '@/store/agent';
@@ -92,7 +93,7 @@ const FilterRow = ({ active, count, icon, onSelect, selected, title }: FilterRow
       {title}
     </Text>
     {selected ? (
-      <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={14} />
+      <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} />
     ) : (
       count !== undefined && (
         <Text fontSize={12} type={'secondary'}>
@@ -195,10 +196,16 @@ const GoalAgentFilter = memo<GoalAgentFilterProps>(({ onChange, options, value }
                 ) : (
                   <FilterRow
                     active={index === activeIndex}
-                    icon={<Icon color={cssVar.colorTextSecondary} icon={UsersIcon} size={18} />}
                     key={'all'}
                     selected={!value}
                     title={t('goalPage.agentFilter.all')}
+                    icon={
+                      <Icon
+                        color={cssVar.colorTextSecondary}
+                        icon={UsersIcon}
+                        size={ICON_SIZE.lg}
+                      />
+                    }
                     onSelect={() => select(undefined)}
                   />
                 ),
@@ -222,7 +229,7 @@ const GoalAgentFilter = memo<GoalAgentFilterProps>(({ onChange, options, value }
         title={t('goalPage.agentFilter.title')}
       >
         {value ? titles[value] : t('goalPage.agentFilter.all')}
-        <Icon icon={ChevronDownIcon} size={14} />
+        <Icon icon={ChevronDownIcon} />
       </Button>
     </Popover>
   );

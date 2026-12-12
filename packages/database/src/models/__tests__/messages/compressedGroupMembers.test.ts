@@ -117,7 +117,7 @@ describe('MessageModel.query compression group member cap', () => {
       const idOf = (i: number) => `st-${String(i).padStart(4, '0')}`;
       // Indices 1..4 are omitted tool rows: an activator call, a TODO write
       // from another tool, a plain tool result that carries no state, and a
-      // non-activation `lobe-skills` call (its command state is not restored).
+      // non-activation `builtin-skills` call (its command state is not restored).
       const toolRows = new Set([1, 2, 3, 4]);
       await serverDB.insert(messages).values(
         Array.from({ length: total }, (_, i) => ({
@@ -154,7 +154,7 @@ describe('MessageModel.query compression group member cap', () => {
         {
           apiName: 'runCommand',
           id: idOf(4),
-          identifier: 'lobe-skills',
+          identifier: 'builtin-skills',
           state: { command: 'x'.repeat(1000) },
           userId,
         },
@@ -432,30 +432,36 @@ describe('MessageModel.query compression group member cap', () => {
       expect(serialized).not.toContain('ABANDONED TODO');
     });
 
-    it('should still skip a branched group that carries no runtime state', () => {
-      const record = (id: string, role: string, parentBranches: boolean) => ({
-        carriesTodos: false,
-        favorite: null,
-        id,
-        messageGroupId: 'g',
-        parentBranches,
-        pluginApiName: null,
-        pluginIdentifier: null,
-        role,
-      });
-      const plan = planMessageGroupHydration(
-        [{ id: 'g', type: MessageGroupType.Compression }],
-        [
-          record('u', 'user', false),
-          record('a1', 'assistant', true),
-          record('a2', 'assistant', true),
-        ],
-        true,
-      );
+    it.each([{ hasSelection: false }, { hasSelection: true }])(
+      'should still skip a branched group that carries no runtime state (tool selection=$hasSelection)',
+      ({ hasSelection }) => {
+        const record = (id: string, role: string, parentId: string | null) => ({
+          carriesTodos: false,
+          favorite: null,
+          id,
+          messageGroupId: 'g',
+          parentId,
+          pluginApiName: null,
+          pluginIdentifier: null,
+          role,
+        });
+        const user = {
+          ...record('u', 'user', null),
+          ...(hasSelection && {
+            toolSelection: { agentId: null, selectedToolIds: ['lobe-calculator'] },
+          }),
+        };
+        const plan = planMessageGroupHydration(
+          [{ id: 'g', type: MessageGroupType.Compression }],
+          [user, record('a1', 'assistant', 'u'), record('a2', 'assistant', 'u')],
+          true,
+        );
 
-      expect(plan.idsToHydrate).toEqual([]);
-      expect(plan.hydratedByGroup.get('g')).toEqual([]);
-    });
+        expect(plan.idsToHydrate).toEqual([]);
+        expect(plan.hydratedByGroup.get('g')).toEqual([]);
+        expect(plan.selectionBranchGroupIds).toEqual([]);
+      },
+    );
 
     it('should still hydrate the members without the option', async () => {
       await seedGroup();

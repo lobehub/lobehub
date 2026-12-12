@@ -6,6 +6,7 @@ import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
@@ -15,13 +16,16 @@ import { type ProjectListItem, useCurrentProjectList, useProjectStore } from '@/
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
+import { densityVars } from '@/styles/densityVars';
 
 import { filterProjectsByName } from './projectSelectorModel';
 
 const styles = stylex.create({
   searchInput: {
     'width': '100%',
-    'paddingBlock': 6,
+    'paddingBlock': densityTokens['--lobe-density-space-xs'],
     'paddingInline': 10,
     'borderWidth': 0,
     'borderBlockEndWidth': 1,
@@ -77,6 +81,7 @@ interface ProjectSelectorProps {
 const ProjectSelector = memo<ProjectSelectorProps>(
   ({ children, disabledReason, fullWidth, onChange, subtaskCount = 0, taskIdentifier, value }) => {
     const { t } = useTranslation('chat');
+    const tokens = useDensityTokens();
     const enabled = useUserStore(labPreferSelectors.enableProjects);
     const { allowed: canEdit, reason } = usePermission('create_content');
     const updateTask = useTaskStore((s) => s.updateTask);
@@ -196,7 +201,7 @@ const ProjectSelector = memo<ProjectSelectorProps>(
           title={option.kind === 'project' ? option.project.name : noneLabel}
           extra={
             option.key === selectedKey ? (
-              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={14} />
+              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={ICON_SIZE.xs} />
             ) : null
           }
           icon={
@@ -205,10 +210,10 @@ const ProjectSelector = memo<ProjectSelectorProps>(
                 avatar={option.project.avatar}
                 id={option.project.id}
                 name={option.project.name}
-                size={18}
+                size={tokens.iconSize}
               />
             ) : (
-              <Icon color={cssVar.colorTextDescription} icon={FolderXIcon} size={16} />
+              <Icon color={cssVar.colorTextDescription} icon={FolderXIcon} size={ICON_SIZE.md} />
             )
           }
           onClick={() => handleSelect(option)}
@@ -239,8 +244,8 @@ const ProjectSelector = memo<ProjectSelectorProps>(
         <>
           {options.length > 0 && (
             <Flexbox
-              gap={4}
-              padding={8}
+              gap={densityVars.space2xs}
+              padding={densityVars.spaceSm}
               ref={listRef}
               style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%' }}
             >

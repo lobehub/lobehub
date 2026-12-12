@@ -6,6 +6,7 @@ import { useChatInputStore } from '@/features/ChatInput/store';
 import { fileChatSelectors, useFileStore } from '@/store/file';
 
 import ContextList from './ContextList';
+import ReplyItem from './ReplyItem';
 import { useContentHeightTransition } from './useContentHeightTransition';
 
 const styles = stylex.create({
@@ -40,6 +41,7 @@ const ContextContainer = () => {
   return (
     <div ref={outerRef} {...stylex.props(styles.outer)}>
       <Flexbox paddingInline={8} ref={innerRef}>
+        <ReplyItem />
         <ContextList />
       </Flexbox>
     </div>

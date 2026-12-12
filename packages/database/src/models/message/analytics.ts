@@ -5,12 +5,13 @@ import { and, asc, count, desc, eq, getTableColumns, gt, isNotNull, sql } from '
 
 import { today } from '@/utils/time';
 
-import { agents, messages } from '../../schemas';
+import { agents, messages, topics } from '../../schemas';
 import { notCopiedTranscript } from '../../utils/copiedTranscript';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
 import { nonNull } from '../utils/rows';
 import { MessageScope } from './scope';
+import { type MessageTopicAccess, messageTopicAccessColumns } from './topicAccess';
 import type { MessageAnalyticsFilters, TopicMessageCountItem, TopicMessageStats } from './types';
 
 /**
@@ -89,9 +90,11 @@ export class MessageAnalyticsQueries extends MessageScope {
         ...getTableColumns(messages),
         agentName: agents.name,
         agentTitle: agents.title,
+        topic: messageTopicAccessColumns,
       })
       .from(messages)
       .leftJoin(agents, eq(messages.agentId, agents.id))
+      .leftJoin(topics, eq(messages.topicId, topics.id))
       .where(genWhere(this.analyticsConditions(filters)))
       .orderBy(desc(messages.createdAt))
       .limit(pageSize)
@@ -100,6 +103,8 @@ export class MessageAnalyticsQueries extends MessageScope {
     return result as (DBMessageItem & {
       agentName: string | null;
       agentTitle: string | null;
+      /** For the caller's view filter only; strip it before returning the row. */
+      topic: MessageTopicAccess | null;
     })[];
   };
 
@@ -234,8 +239,15 @@ export class MessageAnalyticsQueries extends MessageScope {
       .where(genWhere([...this.analyticsConditions(params), isNotNull(messages.topicId)]))
       .groupBy(messages.topicId);
 
-    return computeTopicMessageStats(rows.map((r) => r.count));
+    return this.topicStatsFromCounts(rows.map((r) => r.count));
   };
+
+  /**
+   * Reduce already-fetched per-topic counts into the analytics summary. Exposed
+   * for callers that must drop topics the caller may not see before
+   * aggregating — the REST stats route resolves conversation access per topic.
+   */
+  topicStatsFromCounts = (counts: number[]): TopicMessageStats => computeTopicMessageStats(counts);
 
   hasTopicMessages = async (topicId: string): Promise<boolean> => {
     const rows = await this.db

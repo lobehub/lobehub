@@ -34,7 +34,7 @@ export default {
 
   'topics.complete': 'Mark completed',
   'topics.resume': 'Resume work',
-  'topics.gatewayUnavailable': 'Enable Agent Gateway before using this project work location.',
+  'topics.gatewayUnavailable': 'Enable agent gateway before using this project work location.',
 
   'settings.deviceOnline': 'Online',
   'settings.deviceOffline': 'Offline',
@@ -64,7 +64,7 @@ export default {
   'topics.subGroup.byStatus': 'By status',
   'settings.addDirectory': 'Add folder',
   'settings.addDirectoryDescription':
-    'Select a connected device, then enter the full path of an existing folder. Files stay on that device.',
+    'Pick a device and a workspace folder on it. The agent prepares the code inside this folder; nothing outside it is touched.',
   'settings.directoryUnavailable':
     'The device is disconnected or the directory is unavailable. Connect the device and check the path, then retry.',
 
@@ -123,9 +123,9 @@ export default {
     'This records the source repository. It does not clone or synchronize files. Do not include credentials.',
   'directories.fileTopics': 'Also file these {{count}} topics under this project and device',
   'directories.createProject': 'Create a project',
-  'directories.empty': 'Link a device directory to start working with an Agent in this project.',
+  'directories.empty': 'Link a device directory to start working with an agent in this project.',
   'directories.start': 'Start work here',
-  'directories.chooseAgent': 'Choose Agent',
+  'directories.chooseAgent': 'Choose agent',
   'directories.conversations': 'Topics',
   'directories.noConversations': 'No topics in this project yet.',
   'directories.untitled': 'Untitled topic',
@@ -179,7 +179,7 @@ export default {
   'create.identifierPlaceholder': 'ACE',
   'create.identifierTaken': 'Another project in this workspace already uses this identifier.',
   'create.mainAgentDedicatedDescription':
-    'Creates an agent named after the project, with its avatar and the Project label. It stays in your agents list.',
+    'Creates an agent named after the project, with its avatar and the project label. It stays in your agents list.',
   'create.mainAgentDedicatedPlaceholder': 'Named after the project',
   'create.mainAgentDedicatedTag': 'New',
   'create.mainAgentDescription': 'Manages this project’s conversations, tasks, and goals.',
@@ -220,7 +220,7 @@ export default {
   'createFromGithub.urlLabel': 'Or paste a repository URL',
   'createFromGithub.urlPlaceholder': 'https://github.com/owner/repo',
   'disabled.action': 'Enable in Labs',
-  'disabled.title': 'Project workspaces are an Alpha experiment',
+  'disabled.title': 'Project workspaces are an alpha experiment',
   'delete.confirm.continue': 'Delete project',
   'delete.confirm.kept.files': "Files in the project's device folders",
   'delete.confirm.kept.work': 'Tasks, goals, topics and channels',
@@ -259,6 +259,12 @@ export default {
   'list.folder.running': 'In progress',
   'list.folder.taskProgress': '{{done}}/{{total}} tasks',
   'list.emptyDescription': 'Create your first project to organize goals, tasks, and resources.',
+  'list.column.createdAt': 'Created',
+  'list.column.manual': 'Custom order',
+  'list.column.name': 'Name',
+  'list.column.owner': 'Owner',
+  'list.column.updatedAt': 'Updated',
+  'list.dragToReorder': 'Drag to reorder',
   'list.deleteAction': 'Delete project',
   'list.deleteError': 'Could not delete the project.',
   'list.deleteSuccess': '“{{name}}” deleted',
@@ -318,7 +324,7 @@ export default {
   'overview.context.target.noneTooltip':
     'This agent has nowhere to run yet. Switch to the cloud sandbox so it can work on the code.',
   'overview.context.target.sandboxTooltip':
-    'Runs in the cloud sandbox, so none of your devices need to be online.',
+    'Runs in a temporary cloud sandbox without needing your own computer online. For persistent files, add a cloud machine.',
   'overview.context.target.switchFailed': "Couldn't change where this agent runs",
   'overview.sendHint': '⌘ ↵ to send',
   'overview.startConversation': 'Start moving',
@@ -329,7 +335,7 @@ export default {
   'sections.dashboard': 'Dashboards',
   'sections.goals': 'Goals',
   'sections.home': 'Home',
-  'sections.knowledgeBases': 'Knowledge Bases',
+  'sections.knowledgeBases': 'Knowledge bases',
   'sections.conversations': 'Topics',
   'sections.tasks': 'Tasks',
   'sidebar.reorderError': "Couldn't save the project order. Please try again.",
@@ -397,6 +403,26 @@ export default {
   'review.members.noMatch': 'No matching workspace members',
   'review.members.search': 'Search by name or email',
   'review.members.setRoleError': 'Could not update the project role',
+  'review.members.left': 'Left workspace',
+  'review.members.remove': 'Remove',
+  'review.members.removeConfirmDescription':
+    'They have left the workspace. Removing them clears the project role they still hold here.',
+  'review.members.removeConfirmTitle': 'Remove this former member?',
+  'review.members.removeError': 'Could not remove the member',
+  'review.transfer.confirm': 'Transfer',
+  'review.transfer.creatorHint':
+    'You created this project. Hand it over to another workspace member here; managing member roles needs a project admin.',
+  'review.transfer.creatorFirstDescription':
+    'The creator still owns this project, so they can’t be removed directly. Transfer the project to an active workspace member first; a creator who has left then drops off this list.',
+  'review.transfer.creatorFirstTitle': 'Transfer the project first',
+  'review.transfer.description':
+    'Choose an active workspace member to take over this project. They become its creator; the previous creator keeps their current project role.',
+  'review.transfer.empty': 'No other active workspace members to transfer to',
+  'review.transfer.error': 'Could not transfer the project',
+  'review.transfer.success': 'Transferred to {{name}}',
+  'review.transfer.privateBlocked':
+    'Only a public project whose main agent, agents and knowledge bases are all public can be transferred. Make them public first; anything private would stay with the creator.',
+  'review.transfer.title': 'Transfer project',
   'review.members.inheritRole': 'Follow workspace role',
   'review.members.roleInheritance':
     'Workspace roles apply by default. Set a project role below to override a member’s access, or choose “Follow workspace role” to restore inheritance.',
@@ -452,9 +478,9 @@ export default {
   'members.responsibility': 'Responsibility',
   'members.responsibilityPlaceholder': 'What this agent owns in the project',
   'members.role': 'Role',
-  'members.rolePlaceholder': 'e.g. Researcher, Reviewer',
+  'members.rolePlaceholder': 'e.g. Researcher, reviewer',
   'members.updateFailed': 'Could not update the agent',
-  'settings.knowledgeBases': 'Knowledge Bases',
+  'settings.knowledgeBases': 'Knowledge bases',
   'settings.members': 'Members',
   'overview.createTask': 'Create task',
   'overview.createTaskFailed': 'Could not create the task',
@@ -489,7 +515,7 @@ export default {
   'onboarding.connect.site.description': 'Review right on the page',
   'onboarding.connect.site.waiting': 'Waiting for the script',
   'onboarding.connect.site.seen': 'Script detected',
-  'onboarding.connect.knowledge.title': 'Knowledge Bases',
+  'onboarding.connect.knowledge.title': 'Knowledge bases',
   'onboarding.connect.knowledge.description': 'Docs and references',
   'onboarding.connect.knowledge.count': '{{count}} added',
   'onboarding.connect.goal.title': 'Goals',
@@ -560,6 +586,9 @@ export default {
   'artboard.share.unpublished': 'Sharing stopped',
   'artboard.share.unpublishFailed': 'Couldn’t stop sharing. Try again.',
   'artboard.share.update': 'Update share',
+  'artboard.outline.collapseAll': 'Collapse all',
+  'artboard.outline.expandAll': 'Expand all',
+  'artboard.outline.other': 'Other boards',
   'artboard.outline.title': 'Outline',
   'artboard.selection.discuss': 'Quote in chat',
   'artboard.selection.view': 'View larger',
@@ -625,7 +654,6 @@ export default {
   'artboard.finalize.pending.goChoose': 'Go to the choice',
   'artboard.finalize.pending.goAnswer': 'Answer',
   'artboard.finalize.pending.view': 'View',
-  'artboard.header.noTask': 'This artboard has no task, so it can’t be finalized',
   'artboard.header.questions_one': '{{count}} question to answer',
   'artboard.header.questions_other': '{{count}} questions to answer',
   'artboard.tool.select': 'Select',
@@ -693,10 +721,10 @@ export default {
   'overview.context.location.emptySandboxDesc':
     'Starts in an empty folder, without the project environment',
   'settings.cloudSandboxGroup': 'Cloud sandbox',
-  'settings.addExecutionEnvironment': 'Add execution environment',
+  'settings.addExecutionEnvironment': 'Add runner',
   'settings.configureSandbox': 'Configure',
   'settings.executionOrderHint':
-    'New conversations use the first available execution environment in this order. Drag to reorder.',
+    'New conversations run on the first available runner in this order and prepare the environment there. Drag to reorder.',
   'settings.sandboxNoRepository': 'No repository yet',
   'settings.reorderFailed': "Couldn't save the new order. Try again.",
   'settings.setDeviceDirectory': 'Set folder',
@@ -711,4 +739,32 @@ export default {
     "This folder couldn't be set up. Check its path, or try again later.",
   'settings.directoryUnavailable_needsManager':
     'A project manager needs to open this page while the device is online.',
+  'settings.environment': 'Environment',
+  'settings.environmentNotes': 'Run notes',
+  'settings.environmentNotesEmpty': 'No notes',
+  'settings.environmentNotesHint':
+    'What a run needs from a machine. The agent reads these when it picks where to work; nothing enforces them.',
+  'settings.environmentNotesPlaceholder': 'For example: running dev needs at least 8 GB of memory',
+  'settings.runners': 'Runners',
+  'settings.sandboxRunnerDesc': 'A temporary cloud sandbox, removed after use',
+  'settings.envSandboxOnly':
+    'These variables are set only in the cloud sandbox, never on your devices. For runs on a device, set the variables you need on that device yourself.',
+  'runnerPicker.auto': 'Auto',
+  'runnerPicker.autoDesc': 'Run on the first available runner in the project order',
+  'runnerPicker.autoResolved': 'Will run on {{runner}}',
+  'runnerPicker.ownDevice.blocked_offline':
+    "The agent's device is offline. This agent runs only on its own device",
+  'runnerPicker.ownDevice.fallback_offline':
+    "The agent's device is offline, so this runs in the cloud sandbox",
+  'settings.agentDeviceOnly': 'Device only',
+  'settings.agentDevices': "Members' own devices",
+  'runnerPicker.ownDevice.workingDirectory':
+    "Runs on {{device}} in the agent's own working directory",
+  'settings.agentDeviceWorkingDirectory':
+    "No project folder here, so it uses the agent's own working directory: {{path}}",
+  'settings.agentDeviceDefaultDirectory':
+    "No project folder here, so it uses the device's default directory",
+  'settings.agentDeviceAddDirectory': 'Add project folder',
+  'settings.agentDevicesHint':
+    "These agents run on their own device and don't follow the order above. Without a project folder there, they use the agent's own working directory. While the device is offline, Claude Code and Codex use the cloud sandbox, and device-only agents stop and tell you why.",
 };

@@ -369,9 +369,9 @@ const ComposeContent = ({
                 ]}
               >
                 <span className={styles.chip}>
-                  <Icon icon={newGroup && !group ? FolderPlusIcon : FolderIcon} size={13} />
+                  <Icon icon={newGroup && !group ? FolderPlusIcon : FolderIcon} />
                   {groupLabel}
-                  <Icon icon={ChevronDownIcon} size={12} />
+                  <Icon icon={ChevronDownIcon} />
                 </span>
               </DropdownMenu>
               <DropdownMenu
@@ -382,9 +382,9 @@ const ComposeContent = ({
                 }))}
               >
                 <span className={styles.chip}>
-                  <Icon icon={DIRECTION_ICON[direction ?? 'unset']} size={13} />
+                  <Icon icon={DIRECTION_ICON[direction ?? 'unset']} />
                   {direction ? t(`rules.direction.${direction}`) : t('rules.meta.direction')}
-                  <Icon icon={ChevronDownIcon} size={12} />
+                  <Icon icon={ChevronDownIcon} />
                 </span>
               </DropdownMenu>
               <DropdownMenu
@@ -402,13 +402,13 @@ const ComposeContent = ({
                 ]}
               >
                 <span className={styles.chip}>
-                  <Icon icon={enforcement === 'block' ? ShieldCheckIcon : BellIcon} size={13} />
+                  <Icon icon={enforcement === 'block' ? ShieldCheckIcon : BellIcon} />
                   {t(
                     enforcement === 'block'
                       ? 'rules.enforcement.block'
                       : 'rules.enforcement.remind',
                   )}
-                  <Icon icon={ChevronDownIcon} size={12} />
+                  <Icon icon={ChevronDownIcon} />
                 </span>
               </DropdownMenu>
               <DropdownMenu
@@ -419,9 +419,9 @@ const ComposeContent = ({
                 }))}
               >
                 <span className={styles.chip}>
-                  <Icon icon={ClipboardCheckIcon} size={13} />
+                  <Icon icon={ClipboardCheckIcon} />
                   {t(`rules.method.${compilability}`)}
-                  <Icon icon={ChevronDownIcon} size={12} />
+                  <Icon icon={ChevronDownIcon} />
                 </span>
               </DropdownMenu>
               {group && group.scopes.length > 0 && (
@@ -439,7 +439,7 @@ const ComposeContent = ({
             <Button
               icon={<Icon icon={PencilLineIcon} />}
               style={{ color: cssVar.colorTextTertiary }}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setStep('review')}
             >
               {t('rules.compose.blank')}
@@ -448,7 +448,7 @@ const ComposeContent = ({
           <Button
             disabled={step === 'describe' ? !brief.trim() : !title.trim()}
             loading={busy || step === 'preparing'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void (step === 'describe' ? draft() : submit())}
           >
             {step === 'describe' ? t('rules.compose.next') : t('rules.compose.submit')}

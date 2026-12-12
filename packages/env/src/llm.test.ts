@@ -32,3 +32,15 @@ describe('fal credentials', () => {
     expect(getLLMConfig().FAL_API_KEY).toBe('fal-sdk-key');
   });
 });
+
+describe('LobeBase enablement', () => {
+  it.each([undefined, '', '1'])('is on by default (ENABLED_LOBEBASE=%s)', (value) => {
+    vi.stubEnv('ENABLED_LOBEBASE', value);
+    expect(getLLMConfig().ENABLED_LOBEBASE).toBe(true);
+  });
+
+  it('is off when ENABLED_LOBEBASE=0', () => {
+    vi.stubEnv('ENABLED_LOBEBASE', '0');
+    expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
+  });
+});

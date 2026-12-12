@@ -23,6 +23,7 @@ import {
   isAcceptanceReviewClient,
   isAcceptanceReviewIssued,
 } from './acceptanceReview';
+import { isAudienceAllowedOn } from './businessResources';
 
 const log = debug('oidc-jwt');
 
@@ -167,7 +168,11 @@ const verifyJwt = async (token: string, publicKeys: JWK_RSA_Public[]) => {
  * @param token - JWT access token
  * @returns Parsed token payload and user information
  */
-export const validateOIDCJWT = async (token: string) => {
+export const validateOIDCJWT = async (
+  token: string,
+  /** Where the token is used; tokens for a deployment's own resource work only on its paths. */
+  options: { pathname?: string } = {},
+) => {
   log('Starting OIDC JWT token validation');
 
   // JWKS / signing key retrieval is an infrastructure concern (misconfigured
@@ -181,6 +186,12 @@ export const validateOIDCJWT = async (token: string) => {
     const { payload } = await verifyJwt(token, publicKeys);
 
     log('JWT validation successful, payload: %O', payload);
+
+    if (payload.purpose === 'mcp-device-callback')
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'MCP device callback tickets cannot authenticate a user',
+      });
 
     const userId = payload.sub;
     const clientId = payload.client_id;
@@ -198,6 +209,13 @@ export const validateOIDCJWT = async (token: string) => {
       throw new TRPCError({
         code: 'UNAUTHORIZED',
         message: 'Acceptance review tokens are not accepted here',
+      });
+    }
+
+    if (!isAudienceAllowedOn(payload.aud, options.pathname)) {
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'This token is issued for another resource',
       });
     }
 

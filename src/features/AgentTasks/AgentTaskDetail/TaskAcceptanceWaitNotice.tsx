@@ -71,9 +71,9 @@ const TaskAcceptanceWaitNotice = memo<TaskAcceptanceWaitNoticeProps>(
             : undefined
         }
       >
-        <Icon icon={Stamp} size={14} {...stylex.props(styles.icon)} />
+        <Icon icon={Stamp} {...stylex.props(styles.icon)} />
         <span>{t('taskDetail.acceptanceWait.title')}</span>
-        {acceptanceId && <Icon icon={ChevronRight} size={12} />}
+        {acceptanceId && <Icon icon={ChevronRight} />}
       </Flexbox>
     );
   },

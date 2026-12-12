@@ -13,6 +13,7 @@ import {
 } from '@lobechat/builtin-tool-agent-management';
 import { buildBackgroundSubAgentReceipt } from '@lobechat/builtin-tool-lobe-agent';
 import { isOnDemandBuiltinTool } from '@lobechat/builtin-tools';
+import { isHeterogeneousAgentModelId } from '@lobechat/const';
 import { searchAgentsResultsPrompt } from '@lobechat/prompts';
 import {
   type HeterogeneousProviderConfig,
@@ -22,6 +23,7 @@ import {
 } from '@lobechat/types';
 import debug from 'debug';
 
+import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel } from '@/database/models/connector';
 import { PluginModel } from '@/database/models/plugin';
@@ -32,6 +34,7 @@ import {
   type MarketplaceInstallOptions,
 } from '@/server/services/connector/marketplaceInstall';
 import { DiscoverService } from '@/server/services/discover';
+import { FileService } from '@/server/services/file';
 
 import { type ToolExecutionContext, type ToolExecutionResult } from '../types';
 import { startBackgroundSubAgent } from './backgroundSubAgent';
@@ -204,6 +207,11 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           };
 
           const agent = await agentModel.create({
+            // Picks an online device every run, like every new agent
+            // (`AgentService.createAgent`); heterogeneous agents keep their runtime.
+            ...(isHeterogeneousAgentModelId(params.model ?? '')
+              ? {}
+              : { agencyConfig: { executionTarget: 'auto' as const } }),
             avatar: params.avatar,
             backgroundColor: params.backgroundColor,
             description: params.description,
@@ -229,7 +237,16 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
 
       deleteAgent: async (params: DeleteAgentParams): Promise<ToolExecutionResult> => {
         try {
-          await agentModel.delete(params.agentId);
+          const { releasedFiles } = await agentModel.delete(params.agentId, {
+            removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
+          });
+          if (releasedFiles.length > 0) {
+            await new FileService(
+              context.serverDB!,
+              context.userId!,
+              context.workspaceId,
+            ).deleteFiles(releasedFiles.map((file) => file.url));
+          }
           return {
             content: `Successfully deleted agent ${params.agentId}`,
             state: { agentId: params.agentId, success: true },

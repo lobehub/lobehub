@@ -68,13 +68,13 @@ export const createGlobLocalFilesInspector = (translationKey: string) => {
               <Check
                 className={stylex.props(styles.statusIcon).className}
                 color={cssVar.colorSuccess}
-                size={14}
+                size="1em"
               />
             ) : (
               <X
                 className={stylex.props(styles.statusIcon).className}
                 color={cssVar.colorError}
-                size={14}
+                size="1em"
               />
             )
           ) : null}

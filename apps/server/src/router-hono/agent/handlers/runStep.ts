@@ -20,9 +20,11 @@ import { scheduleInboundWebhookSweep } from '@/server/services/inboundWebhook/sw
 import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
 import {
   flushScheduledWork,
+  holdUntilSettled,
   runWithScheduledWorkScope,
 } from '@/server/utils/scheduleAfterResponse';
 
+import { STEP_INVOCATION_MAX_DURATION_MS } from '../invocationBudget';
 import { resumeAbandonedParent } from './resumeAbandonedParent';
 
 const log = debug('lobe-server:agent:run-step');
@@ -41,13 +43,12 @@ const log = debug('lobe-server:agent:run-step');
  * headroom between this deadline and the route's `maxDuration`. That headroom
  * has to cover a long LLM step, and step length varies a lot by model: most
  * models finish LLM steps within ~40s at p99, but some run into several
- * minutes (one model family measured ~317s at p99, ~439s max). With 450s under
- * a 600s `maxDuration`, steps started before the deadline were observed ending
- * within seconds of the kill.
+ * minutes (one model family measured ~317s at p99, ~439s max).
  *
- * 300s leaves 300s of headroom under 600s. A killed step is not lost — it
- * resumes from the parked envelope — but it is paid for twice, so keep this
- * conservative and raise it only alongside `maxDuration`. Once past the
+ * 450s leaves 1350s of headroom under the 1800s invocation. A server LLM call
+ * still streaming 60s before the kill is stopped and fails the operation with
+ * `LlmStepTimeout` (see `serverCallLlmAttempt`), so keep this conservative and
+ * raise it only alongside `STEP_INVOCATION_MAX_DURATION_MS`. Once past the
  * deadline the pending step goes back to the queue and a fresh invocation
  * picks it up.
  */
@@ -63,12 +64,6 @@ const INLINE_STEP_START_DEADLINE_MS = Number(process.env.AGENT_INLINE_STEP_DEADL
  * anything still running keeps going.
  */
 const STEP_BOUNDARY_FLUSH_TIMEOUT_MS = 10_000;
-
-/**
- * The route's `maxDuration`: when the host kills this invocation, counted from
- * the start of the request.
- */
-const STEP_INVOCATION_MAX_DURATION_MS = 600_000;
 
 const toIsoString = (value: Date | string | null | undefined): null | string => {
   if (!value) return null;
@@ -186,8 +181,23 @@ async function settleOrphanedRunningOperation(
  * `{ operationId, stepIndex, context, humanInput?, approvedToolCall?, ... }`.
  *
  * Auth: `qstashAuth` on the route — QStash signature required.
+ *
+ * The step outlives its request. A proxy in front of the server can cut a
+ * response that sends no bytes for a while (CloudFront and Cloudflare do at
+ * about 120s), long before a step is done, and nothing here stops when that
+ * happens. So the step is not tied to the connection either: it is held until
+ * it settles, and a server draining for shutdown waits for it instead of
+ * exiting under it once the cut connection no longer counts as open. The
+ * queue's redelivery of the cut request is absorbed by the step lock while
+ * this run is alive, and resumes the operation if it did not survive.
  */
-export async function runStep(c: Context): Promise<Response> {
+export function runStep(c: Context): Promise<Response> {
+  const execution = executeRunStep(c);
+  holdUntilSettled(execution);
+  return execution;
+}
+
+async function executeRunStep(c: Context): Promise<Response> {
   const startTime = Date.now();
 
   let body: any;
@@ -216,6 +226,7 @@ export async function runStep(c: Context): Promise<Response> {
       resumeAsyncTool,
       finishAfterAsyncTool,
       groupMemberTimeout,
+      subAgentTimeout,
       toolMessageId,
       verifyAsyncToolBarrier,
       asyncToolVerifyAttempt,
@@ -321,7 +332,8 @@ export async function runStep(c: Context): Promise<Response> {
       !verifyAsyncToolBarrier &&
       !resumeClientLlm &&
       !clientLlmWaitExpired &&
-      !groupMemberTimeout;
+      !groupMemberTimeout &&
+      !subAgentTimeout;
 
     // A previous invocation may have died part-way through its own inline loop.
     // It parks the envelope for each step before running it, so an envelope
@@ -391,6 +403,7 @@ export async function runStep(c: Context): Promise<Response> {
                 retainStepLock: true,
                 stepIndex,
                 stepLockOwner,
+                subAgentTimeout,
                 toolMessageId,
                 verifyAsyncToolBarrier,
               });

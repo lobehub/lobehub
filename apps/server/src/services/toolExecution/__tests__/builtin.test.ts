@@ -324,6 +324,60 @@ describe('BuiltinToolsExecutor truncated arguments', () => {
     expect(result.content).toContain('barApi');
   });
 
+  it.each([
+    ['repo clone org/private', { activeDeviceId: 'device-1' }],
+    ['gh pr --repo=org/private checkout 42', { activeDeviceId: 'device-1' }],
+    [
+      'gh pr checkout 42 -R org/private',
+      { executionPlan: { deviceId: 'd', kind: 'device-wakeable', target: 'device' } },
+    ],
+    [
+      'gh -R org/private pr checkout 42',
+      {
+        executionPlan: {
+          kind: 'device-unrouted',
+          reason: 'bound-device-offline',
+          target: 'device',
+        },
+      },
+    ],
+  ] as const)('keeps %s out of the Market filesystem on a device run', async (command, device) => {
+    mocks.executeLobehubSkill.mockResolvedValue({
+      content: 'sandbox checkout complete',
+      success: true,
+    });
+    const result = await executor.execute(
+      {
+        ...buildPayload(JSON.stringify({ command })),
+        apiName: 'runCommand',
+        identifier: 'github',
+        source: 'lobehubSkill',
+      },
+      { ...context, ...device },
+    );
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('lobe-local-system');
+    expect(mocks.executeLobehubSkill).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['gh issue list -R org/private', { activeDeviceId: 'device-1' }],
+    ['gh issue create --body "gh repo clone org/private"', { activeDeviceId: 'device-1' }],
+    ['gh repo clone org/private', {}],
+  ] as const)('retains Market execution for %s when it belongs there', async (command, device) => {
+    mocks.executeLobehubSkill.mockResolvedValue({ content: 'Market result', success: true });
+    const result = await executor.execute(
+      {
+        ...buildPayload(JSON.stringify({ command })),
+        apiName: 'run_command',
+        identifier: 'github',
+        source: 'lobehubSkill',
+      },
+      { ...context, ...device },
+    );
+    expect(result).toMatchObject({ content: 'Market result', success: true });
+  });
+
   it('emits a Linear skill Work intent after a successful server-side LobeHub Skill tool call', async () => {
     mocks.executeLobehubSkill.mockResolvedValueOnce({
       content: JSON.stringify({

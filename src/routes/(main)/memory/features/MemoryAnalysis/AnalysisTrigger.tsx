@@ -39,7 +39,7 @@ const AnalysisTrigger = memo<Props>(({ iconOnly }) => {
       loading={isValidating}
       size={'small'}
       style={{ maxWidth: 300 }}
-      type={'primary'}
+      variant={'primary'}
       onClick={handleClick}
     >
       {t('analysis.action.button')}

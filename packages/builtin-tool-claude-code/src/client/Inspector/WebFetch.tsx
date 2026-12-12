@@ -23,6 +23,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '10px',
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
   },
@@ -63,7 +64,7 @@ export const WebFetchInspector = memo<BuiltinInspectorProps<WebFetchArgs>>(
         </span>
         {url && (
           <span {...stylex.props(styles.chip)}>
-            <Globe className={stylex.props(styles.icon).className} size={14} />
+            <Globe className={stylex.props(styles.icon).className} size="1em" />
             <span {...stylex.props(styles.url)}>{stripProtocol(url)}</span>
           </span>
         )}

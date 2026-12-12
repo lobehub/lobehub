@@ -328,7 +328,7 @@ const AddButton = ({ iconOnly, rootLevel }: AddButtonProps = {}) => {
               title={canCreate ? t('addLibrary') : undefined}
             />
           ) : (
-            <Button data-no-highlight disabled={!canCreate} icon={Plus} type="primary">
+            <Button data-no-highlight disabled={!canCreate} icon={Plus} variant="primary">
               {t('addLibrary')}
             </Button>
           )}

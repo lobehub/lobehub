@@ -45,7 +45,7 @@ export const SectionHeader = memo<SectionHeaderProps>(
             <span
               {...stylex.props(sectionStyles.chevron, collapsed && sectionStyles.chevronCollapsed)}
             >
-              <Icon icon={ChevronDownIcon} size={12} />
+              <Icon icon={ChevronDownIcon} />
             </span>
           </button>
         ) : (

@@ -19,7 +19,7 @@ ignores = [
   "**/.next/**",
   "**/*.d.ts",
   "packages/sdk/src/generated/**",
-  "packages/heterogeneous-agents/src/codex/protocol/generated.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/appServer/protocol/generated.ts",
 ]
 
 [config.group.ignore]
@@ -162,21 +162,35 @@ lobehub = "./packages/alint/rules"
 # next to the code it describes in packages/heterogeneous-agents/alint/rules.
 # Scoped to the browser-reachable layer plus the spawn pipeline: Node-only
 # files are free to use Node, and sending them only buys "no violation" noise.
+# A harness folder (adapters/<harness>/) holds both layers, so only its
+# adapter and the pure modules the browser entries reach are listed.
 # The import graph itself is guarded deterministically by runtimeBoundary.test.ts and the eslint runtime-boundary pattern.
 [[config.group]]
 files = [
   "packages/heterogeneous-agents/src/*.ts",
-  "packages/heterogeneous-agents/src/adapters/**/*.ts",
-  "packages/heterogeneous-agents/src/client/**/*.ts",
-  "packages/heterogeneous-agents/src/client/**/*.tsx",
+  "packages/heterogeneous-agents/src/adapters/*.ts",
+  "packages/heterogeneous-agents/src/adapters/*/adapter.ts",
+  "packages/heterogeneous-agents/src/adapters/*/*Adapter.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/backgroundTasks.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/entrypoint.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/quotaRouting.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/taskSignals.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/appServer/adapter.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/appServer/protocol/**/*.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/commandOutput.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/errors.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/items.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/quota.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/usage.ts",
+  "packages/heterogeneous-agents/src/adapters/kimiCode/quota.ts",
+  "packages/heterogeneous-agents/src/adapters/kimiCode/usage.ts",
+  "packages/heterogeneous-agents/src/core/acp/adapter.ts",
+  "packages/heterogeneous-agents/src/core/acp/common.ts",
   "packages/heterogeneous-agents/src/errors/**/*.ts",
   "packages/heterogeneous-agents/src/quota/**/*.ts",
-  "packages/heterogeneous-agents/src/utils/**/*.ts",
   "packages/heterogeneous-agents/src/mainAgentCoordinator/**/*.ts",
   "packages/heterogeneous-agents/src/subagentCoordinator/**/*.ts",
   "packages/heterogeneous-agents/src/providerBinding/**/*.ts",
-  "packages/heterogeneous-agents/src/codex/protocol/**/*.ts",
-  "packages/heterogeneous-agents/src/kimiCode/usage.ts",
   "packages/heterogeneous-agents/src/spawn/agentStreamPipeline.ts",
   "packages/heterogeneous-agents/src/spawn/spawnAgent.ts",
 ]
@@ -196,11 +210,16 @@ hetero = "./packages/heterogeneous-agents/alint/rules"
 [[config.group]]
 files = [
   "packages/heterogeneous-agents/src/*.ts",
-  "packages/heterogeneous-agents/src/client/**/*.ts",
-  "packages/heterogeneous-agents/src/client/**/*.tsx",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/entrypoint.ts",
+  "packages/heterogeneous-agents/src/adapters/claudeCode/quotaRouting.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/commandOutput.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/errors.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/quota.ts",
+  "packages/heterogeneous-agents/src/adapters/codex/usage.ts",
+  "packages/heterogeneous-agents/src/adapters/kimiCode/quota.ts",
+  "packages/heterogeneous-agents/src/adapters/registry.ts",
   "packages/heterogeneous-agents/src/errors/**/*.ts",
   "packages/heterogeneous-agents/src/quota/**/*.ts",
-  "packages/heterogeneous-agents/src/utils/**/*.ts",
 ]
 # Barrels are left out: a re-export's browser consumers are not visible from the barrel.
 ignores = [ "**/*.test.ts", "**/__tests__/**", "**/generated.ts", "**/index.ts" ]
@@ -458,6 +477,34 @@ lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-unscoped-resource-mutation" = "warn"
 
+# Security: no-unguarded-topic-read (T-15570). Workspace topic reads by a
+# caller-supplied id go through the shared topic view check.
+[[config.group]]
+files = [
+  "apps/server/src/routers/**/*.ts",
+  "apps/server/src/services/**/*.ts",
+  "apps/server/src/modules/**/*.ts",
+  "packages/openapi/src/**/*.ts",
+]
+ignores = [
+  "**/*.test.ts",
+  "**/__tests__/**",
+  "**/__mocks__/**",
+  "apps/server/src/routers/lambda/_helpers/conversationResourceGuard.ts",
+  "apps/server/src/routers/lambda/_helpers/messageReadGuard.ts",
+]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-unguarded-topic-read" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-unguarded-topic-read/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-unguarded-topic-read" = "warn"
+
 # Security: no-untrusted-path-io.
 [[config.group]]
 files = [ "apps/server/src/**/*.ts", "apps/desktop/src/main/**/*.ts" ]
@@ -638,3 +685,183 @@ files = [ "packages/alint/fixtures/no-benchmark-in-tests/**" ]
 lobehub = "./packages/alint/rules"
 [config.group.rules]
 "lobehub/no-benchmark-in-tests" = "warn"
+
+# Cost: bytes paid per repeated read or write (database egress, Redis
+# bandwidth, function invocations, prompt-cache writes). Sourced from
+# lobehub#23142, #23144, #23148, #23160, #23169, #23170, #23210, #23745,
+# #23860, #22965, #22989. All start at `warn`.
+[[config.group]]
+files = [ "apps/server/src/**/*.ts", "packages/database/src/**/*.ts" ]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/migrations/**", "**/*TestUtils.ts" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-hot-path-full-read" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-hot-path-full-read/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-hot-path-full-read" = "warn"
+
+[[config.group]]
+files = [ "apps/server/src/**/*.ts" ]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/*TestUtils.ts" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-redis-blob-for-field" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-redis-blob-for-field/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-redis-blob-for-field" = "warn"
+
+# Expected business outcomes (out of credits, state conflict, not found, bad
+# input) answer a 4xx, not a 500: tRPC procedures, the services they call and
+# business server modules. Workflows and Hono workers are out of scope; their
+# status drives QStash retries (#24818). Starts at warn until calibrated.
+[[config.group]]
+files = [ "apps/server/src/routers/**/*.ts", "apps/server/src/services/**/*.ts", "src/business/server/**/*.ts" ]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/*TestUtils.ts" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-business-error-as-500" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-business-error-as-500/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-business-error-as-500" = "warn"
+
+[[config.group]]
+files = [ "src/**/*.ts", "src/**/*.tsx", "apps/desktop/src/main/**/*.ts" ]
+ignores = [ "**/*.test.ts", "**/*.test.tsx", "**/__tests__/**", "**/__mocks__/**", "**/*.stories.tsx" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-unbounded-refetch" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-unbounded-refetch/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-unbounded-refetch" = "warn"
+
+[[config.group]]
+files = [
+  "packages/builtin-tool-*/src/**/*.ts",
+  "packages/builtin-tools/src/**/*.ts",
+  "packages/tool-runtime/src/**/*.ts",
+  "packages/heterogeneous-agents/src/adapters/**/*.ts",
+  "packages/agent-runtime/src/**/*.ts",
+  "apps/server/src/services/toolExecution/**/*.ts",
+  "apps/server/src/modules/AgentRuntime/**/*.ts",
+]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/client/**", "**/*.d.ts" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-duplicate-persisted-payload" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-duplicate-persisted-payload/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-duplicate-persisted-payload" = "warn"
+
+[[config.group]]
+files = [
+  "packages/context-engine/src/**/*.ts",
+  "packages/prompts/src/**/*.ts",
+  "apps/server/src/modules/Mecha/**/*.ts",
+]
+ignores = [ "**/*.test.ts", "**/__tests__/**", "**/__mocks__/**", "**/__snapshots__/**" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/no-volatile-prompt-prefix" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/no-volatile-prompt-prefix/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/no-volatile-prompt-prefix" = "warn"
+
+# Taste rules distilled from PR review feedback (lobehub#24730):
+# prefer Node.js stdlib / vetted libraries over hand-rolled plumbing, and reuse
+# shared SIGINT/SIGTERM AbortController lifecycle wrappers. Both start at `warn`.
+[[config.group]]
+files = [ "apps/cli/**/*.ts", "packages/**/*.ts" ]
+ignores = [
+  "packages/alint/**",
+  "**/*.test.ts",
+  "**/*.test.tsx",
+  "**/__tests__/**",
+  "**/__mocks__/**",
+  "**/fixtures/**",
+  "**/generated/**",
+  "**/migrations/**",
+]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/prefer-stdlib-and-vetted-libs" = "warn"
+"lobehub/reuse-signal-and-lifecycle-wrappers" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/prefer-stdlib-and-vetted-libs/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/prefer-stdlib-and-vetted-libs" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/reuse-signal-and-lifecycle-wrappers/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/reuse-signal-and-lifecycle-wrappers" = "warn"
+
+# Docker images: stable layers (runtime, system binaries such as ffmpeg, dependencies) come
+# before the app layers and stay reproducible, so a code change re-uploads only the app
+# (lobehub#24874, lobehub#24875). Starts at `warn`.
+[[config.group]]
+# alint plans no job for a `*.Dockerfile` name, so the fixtures carry no extension.
+files = [ "**/Dockerfile", "**/Dockerfile.*" ]
+ignores = [ "**/*.dockerignore", ".agents/**", "packages/alint/fixtures/**" ]
+
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+
+[config.group.rules]
+"lobehub/docker-layer-cache" = "warn"
+
+[[config.group]]
+files = [ "packages/alint/fixtures/docker-layer-cache/**" ]
+[config.group.plugins]
+lobehub = "./packages/alint/rules"
+[config.group.rules]
+"lobehub/docker-layer-cache" = "warn"

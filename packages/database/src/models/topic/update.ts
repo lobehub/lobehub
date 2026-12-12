@@ -1,28 +1,67 @@
-import type { ChatTopicMetadata } from '@lobechat/types';
+import type { ChatTopicMetadata, ConversationMode } from '@lobechat/types';
 import { and, eq, or, sql } from 'drizzle-orm';
+import { translateLegacyReasoningConfig } from 'model-bank/aiModel';
 
-import { type TopicItem, topics } from '../../schemas';
+import { messages, type TopicItem, topics } from '../../schemas';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { recomputeTopicUsage } from '../topicUsage';
 import type { TopicModelContext } from './context';
 import { carriedOwnedWorktrees, withOwnedWorktreeClaim } from './ownedWorktree';
-import type { TopicMetadataPatch } from './types';
+import type { TopicMetadataPatch, TopicUpdateOptions } from './types';
+
+/** Empty topics stay selectable; legacy transcripts snapshot their mode once under the topic lock. */
+export const resolveConversationMode = async (
+  ctx: TopicModelContext,
+  id: string,
+  fallback: ConversationMode,
+): Promise<ConversationMode> =>
+  ctx.db.transaction(async (tx) => {
+    const scope = and(eq(topics.id, id), ctx.ownership());
+    const [topic] = await tx
+      .select({ metadata: topics.metadata })
+      .from(topics)
+      .where(scope)
+      .for('update');
+    if (!topic) throw new Error('Conversation topic is unavailable');
+    if (topic.metadata?.conversationMode) return topic.metadata.conversationMode;
+    const [firstUser] = await tx
+      .select({ metadata: messages.metadata })
+      .from(messages)
+      .where(and(eq(messages.topicId, id), eq(messages.role, 'user'), ctx.messageOwnership()))
+      .orderBy(messages.createdAt, messages.id)
+      .limit(1);
+    if (!firstUser) return fallback;
+    // `messages.metadata` is an untyped jsonb column; name the one field read
+    // here instead of relying on its inferred type, which the parallel type
+    // checker does not resolve the same way every run.
+    const metadata = firstUser.metadata as { conversationMode?: ConversationMode } | null;
+    const mode = metadata?.conversationMode ?? fallback;
+    await tx
+      .update(topics)
+      .set({ metadata: { ...topic.metadata, conversationMode: mode } })
+      .where(scope);
+    return mode;
+  });
 
 /**
  * An explicit metadata snapshot replaces the row's metadata, except for
  * `ownedWorktrees`: that record is server-owned (which worktrees the app made
  * for the topic, and their cleanup state), so a snapshot built from an older
  * read must not erase it. The persisted list wins; a snapshot only seeds one
- * where none exists yet.
+ * where none exists yet. `lastSettledOperationId` is carried over the same way:
+ * it is the marker the run-status write guard in {@link update} compares, so a
+ * client snapshot taken before the run settled must not erase it and let a later
+ * stale `running` write through.
  */
 const replaceMetadataKeepingOwnedWorktrees = (
   next: ChatTopicMetadata | null | undefined,
   existing: ChatTopicMetadata | null | undefined,
 ) => {
-  if (!next) return next;
+  if (!next && !existing?.conversationMode && !existing?.lastSettledOperationId) return next;
+  const { conversationMode: _ignoredMode, ...writable } = next ?? {};
   // A legacy topic's claim lives only in the markers this snapshot replaces.
-  const claimed = withOwnedWorktreeClaim({ ...next, ...carriedOwnedWorktrees(existing) });
-  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end`;
+  const claimed = withOwnedWorktreeClaim({ ...writable, ...carriedOwnedWorktrees(existing) });
+  return sql`${JSON.stringify(claimed)}::jsonb || case when coalesce(jsonb_exists(${topics.metadata}, 'ownedWorktrees'), false) then jsonb_build_object('ownedWorktrees', ${topics.metadata} -> 'ownedWorktrees') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'conversationMode'), false) then jsonb_build_object('conversationMode', ${topics.metadata} -> 'conversationMode') else '{}'::jsonb end || case when coalesce(jsonb_exists(${topics.metadata}, 'lastSettledOperationId'), false) then jsonb_build_object('lastSettledOperationId', ${topics.metadata} -> 'lastSettledOperationId') else '{}'::jsonb end`;
 };
 
 const readMetadata = async (ctx: TopicModelContext, id: string) => {
@@ -33,7 +72,26 @@ const readMetadata = async (ctx: TopicModelContext, id: string) => {
   return row?.metadata;
 };
 
-export const update = async (ctx: TopicModelContext, id: string, data: Partial<TopicItem>) => {
+/**
+ * Moves the legacy effort keys a released client still writes in a topic's
+ * reasoning pin to `reasoningEffort`, reading the key the topic's model used.
+ */
+export const withCurrentReasoningPin = <T extends { reasoningConfig?: unknown } | undefined>(
+  metadata: T,
+  model: { model?: string | null; provider?: string | null },
+): T => {
+  const reasoningConfig = metadata?.reasoningConfig;
+  if (!reasoningConfig || typeof reasoningConfig !== 'object') return metadata;
+  const next = translateLegacyReasoningConfig(reasoningConfig, model);
+  return next === reasoningConfig ? metadata : { ...metadata, reasoningConfig: next };
+};
+
+export const update = async (
+  ctx: TopicModelContext,
+  id: string,
+  data: Partial<TopicItem>,
+  options: TopicUpdateOptions = {},
+) => {
   /**
    * Older clients switch models through the general update endpoint. Clear
    * the old model's reasoning pin in the same statement, comparing against
@@ -76,7 +134,15 @@ export const update = async (ctx: TopicModelContext, id: string, data: Partial<T
   const updated = await ctx.db
     .update(topics)
     .set({ ...data, metadata, updatedAt: new Date() })
-    .where(and(eq(topics.id, id), ctx.ownership()))
+    .where(
+      and(
+        eq(topics.id, id),
+        ctx.ownership(),
+        options.runOperationId
+          ? sql`coalesce(${topics.metadata}->>'lastSettledOperationId', '') <> ${options.runOperationId}`
+          : undefined,
+      ),
+    )
     .returning();
 
   // Moving a topic into a project, or handing it to another agent, makes that
@@ -156,7 +222,7 @@ export interface UpdateMetadataOptions {
 export const updateMetadata = async (
   ctx: TopicModelContext,
   id: string,
-  metadata: TopicMetadataPatch,
+  patch: TopicMetadataPatch,
   options?: UpdateMetadataOptions,
 ) => {
   // Merge into the existing metadata under a row lock so concurrent writers
@@ -171,7 +237,7 @@ export const updateMetadata = async (
   // while preserving the exact (shallow + nested onboardingSession) merge.
   return ctx.db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ metadata: topics.metadata })
+      .select({ metadata: topics.metadata, model: topics.model, provider: topics.provider })
       .from(topics)
       .where(and(eq(topics.id, id), ctx.ownership()))
       .for('update');
@@ -179,6 +245,8 @@ export const updateMetadata = async (
     // No row (missing or not owned) — nothing to update, mirror the old no-op.
     if (!existing) return [];
     if (options?.onlyIf && !options.onlyIf(existing.metadata)) return [];
+
+    const metadata = withCurrentReasoningPin(patch, existing);
 
     const mergedOnboardingSession =
       existing.metadata?.onboardingSession && metadata.onboardingSession
@@ -188,9 +256,10 @@ export const updateMetadata = async (
           }
         : metadata.onboardingSession;
 
+    const { conversationMode: _ignoredMode, ...writable } = metadata;
     const mergedMetadata = withOwnedWorktreeClaim({
       ...existing.metadata,
-      ...metadata,
+      ...writable,
       ...(mergedOnboardingSession && { onboardingSession: mergedOnboardingSession }),
       // Server-owned: a patch never replaces it (see `./ownedWorktree`), and a
       // legacy topic's claim is resolved from its old markers first.
@@ -217,7 +286,7 @@ export const updateModelPin = async (
   ctx: TopicModelContext,
   id: string,
   {
-    metadata,
+    metadata: pin,
     model,
     provider,
   }: {
@@ -235,6 +304,7 @@ export const updateModelPin = async (
 
     if (!existing) return [];
 
+    const metadata = withCurrentReasoningPin(pin, { model, provider });
     const { reasoningConfig: _stale, ...rest } = existing.metadata ?? {};
     const mergedMetadata: ChatTopicMetadata = {
       ...rest,

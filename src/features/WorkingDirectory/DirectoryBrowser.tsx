@@ -51,9 +51,9 @@ const SubmitError = ({ detail }: { detail: string }) => {
   return (
     <Flexbox gap={4} role={'alert'}>
       <Flexbox horizontal align={'center'} gap={6}>
-        <Icon color={cssVar.colorError} icon={CircleAlertIcon} size={14} />
+        <Icon color={cssVar.colorError} icon={CircleAlertIcon} />
         <Text type={'danger'}>{t('workingDirectory.useFolderFailed')}</Text>
-        <Button size={'small'} type={'link'} onClick={() => setExpanded((value) => !value)}>
+        <Button size={'small'} variant={'link'} onClick={() => setExpanded((value) => !value)}>
           {t(expanded ? 'workingDirectory.errorDetailHide' : 'workingDirectory.errorDetailShow')}
         </Button>
       </Flexbox>
@@ -290,7 +290,7 @@ export const DirectoryBrowser = ({
           <Button
             disabled={!canUseDirectory || !!blockedReason}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => directory && onSelect(directory.path)}
           >
             {t('workingDirectory.useFolder')}

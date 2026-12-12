@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveAgentModelConfig, resolveAgentModelSelectionPolicy } from './modelSelection';
+import {
+  resolveAgentModelConfig,
+  resolveAgentModelSelectionPolicy,
+  resolveEffectiveMemberModelOverride,
+} from './modelSelection';
 
 const shared = {
   model: 'shared-model',
@@ -131,5 +135,40 @@ describe('resolveAgentModelConfig', () => {
         { model: 'run-model' },
       ),
     ).toEqual({ model: 'run-model', provider: 'member-provider' });
+  });
+});
+
+describe('resolveEffectiveMemberModelOverride', () => {
+  const override = { model: 'sonnet', provider: 'claude-code' };
+  const workspace = { visibility: 'public' as const, workspaceId: 'ws_1' };
+
+  it('applies to a member of a public Workspace Agent in member-selection mode', () => {
+    expect(resolveEffectiveMemberModelOverride({ ...workspace, canManage: false }, override)).toBe(
+      override,
+    );
+  });
+
+  it('stays dormant for a manager, a fixed policy, or a personal Agent', () => {
+    expect(
+      resolveEffectiveMemberModelOverride({ ...workspace, canManage: true }, override),
+    ).toBeUndefined();
+    expect(
+      resolveEffectiveMemberModelOverride(
+        { ...workspace, agencyConfig: { modelSelectionPolicy: 'fixed' }, canManage: false },
+        override,
+      ),
+    ).toBeUndefined();
+    expect(resolveEffectiveMemberModelOverride({ canManage: false }, override)).toBeUndefined();
+  });
+});
+
+describe('resolveAgentModelConfig with a heterogeneous member choice', () => {
+  it('ignores a CLI model saved while the Agent ran a heterogeneous runtime', () => {
+    expect(
+      resolveAgentModelConfig(
+        { ...workspaceShared, canManage: false },
+        { model: 'opus', provider: 'claude-code' },
+      ),
+    ).toEqual({ model: 'shared-model', provider: 'shared-provider' });
   });
 });

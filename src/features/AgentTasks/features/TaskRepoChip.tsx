@@ -1,11 +1,12 @@
 'use client';
 
 import { Github } from '@lobehub/icons';
-import { Checkbox, cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
+import { Block, Checkbox, cssVar, cx, Flexbox, Icon, Popover, Text, Tooltip } from '@lobehub/ui';
 import { ChevronDownIcon, SquircleDashed } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { formatLockedControlTooltip } from '@/features/ChatInput/utils/lockedControlTooltip';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -112,7 +113,7 @@ const TaskRepoChip = memo<TaskRepoChipProps>(
                   <Checkbox checked={isChecked} />
                 </span>
                 <span className={styles.icon}>
-                  <Github size={16} />
+                  <Github size={ICON_SIZE.md} />
                 </span>
                 <Flexbox flex={1} style={{ minWidth: 0 }}>
                   <div className={styles.rowTitle}>{getRepoName(repo)}</div>
@@ -125,14 +126,55 @@ const TaskRepoChip = memo<TaskRepoChipProps>(
       </Flexbox>
     );
 
-    // The muted directory trigger, not a chip — see `directoryTrigger`.
-    const trigger = (
-      <div className={cx(className ?? styles.directoryTrigger, disabled && styles.triggerDisabled)}>
-        {selected.length > 0 ? <Github size={14} /> : <Icon icon={SquircleDashed} size={14} />}
+    const isRow = Boolean(className);
+    const repoIconSize = isRow ? ICON_SIZE.sm : ICON_SIZE.xs;
+    const repoIcon =
+      selected.length > 0 ? (
+        <Github size={repoIconSize} />
+      ) : (
+        <Icon icon={SquircleDashed} size={repoIconSize} />
+      );
+    const trigger = isRow ? (
+      <Block
+        clickable
+        horizontal
+        align="center"
+        className={cx(className, disabled && styles.triggerDisabled)}
+        gap={8}
+        variant={'borderless'}
+      >
+        <span
+          style={{
+            alignItems: 'center',
+            color: cssVar.colorTextTertiary,
+            display: 'inline-flex',
+            flexShrink: 0,
+            justifyContent: 'center',
+            width: 16,
+          }}
+        >
+          {repoIcon}
+        </span>
+        <Text
+          ellipsis
+          weight={selected.length > 0 ? 500 : undefined}
+          style={{
+            color: selected.length > 0 ? undefined : cssVar.colorTextTertiary,
+            flex: 1,
+            fontSize: 'inherit',
+            minWidth: 0,
+          }}
+        >
+          {chipLabel}
+        </Text>
+      </Block>
+    ) : (
+      <div className={cx(styles.directoryTrigger, disabled && styles.triggerDisabled)}>
+        {repoIcon}
         <Text ellipsis className={styles.chipLabel} fontSize={12}>
           {chipLabel}
         </Text>
-        <Icon icon={ChevronDownIcon} size={12} />
+        <Icon icon={ChevronDownIcon} size={ICON_SIZE.xs} />
       </div>
     );
 
