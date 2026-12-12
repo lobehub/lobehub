@@ -1,8 +1,10 @@
 // @vitest-environment node
+import { AgentRuntimeErrorType } from '@lobechat/types';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { imageUrlToBase64 } from '../../utils/imageToBase64';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { LobeMoonshotAnthropicAI } from './index';
 
 const { loadModelsMock } = vi.hoisted(() => ({
@@ -131,5 +133,20 @@ describe('LobeMoonshotAnthropicAI video input', () => {
 
     expect(imageUrlToBase64).toHaveBeenCalledTimes(1);
     expect((instance as any).client.messages.create).not.toHaveBeenCalled();
+  });
+
+  it('should fail with InputFileTooLarge reporting the full budget when a video exceeds the remainder', async () => {
+    vi.mocked(imageUrlToBase64).mockRejectedValue(new RemoteBinaryTooLargeError(20 * 1024 * 1024));
+
+    await expect(
+      instance.chat({
+        messages: [videoMessage('https://example.com/a.mp4')],
+        model: 'kimi-k3.1-pro',
+        temperature: 1,
+      }),
+    ).rejects.toMatchObject({
+      error: { maxBytes: MAX_BYTES },
+      errorType: AgentRuntimeErrorType.InputFileTooLarge,
+    });
   });
 });

@@ -307,6 +307,15 @@ export const ModelParamsMetaSchema = z.object({
     })
     .optional(),
 
+  thinkingLevel: z
+    .object({
+      default: z.string(),
+      description: z.string().optional(),
+      enum: z.array(z.string()),
+      type: z.literal('string').optional(),
+    })
+    .optional(),
+
   webSearch: z
     .object({
       default: z.boolean().default(true),
@@ -374,5 +383,6 @@ export function extractDefaultValues(paramsSchema: ModelParamsSchema) {
   ) as RuntimeImageGenParams;
 }
 
+export * from './music';
 export * from './tts';
 export * from './video';

@@ -332,7 +332,16 @@ describe('AgentRuntimeService', () => {
 
       await expect(service.setQueuedMessages('op-1', true)).resolves.toBe(true);
 
-      expect(mockCoordinator.setQueuedMessages).toHaveBeenCalledWith('op-1', true);
+      expect(mockCoordinator.setQueuedMessages).toHaveBeenCalledWith('op-1', true, undefined);
+    });
+
+    it('keeps the Follow-up behavior the client named for its first queued message', async () => {
+      mockCoordinator.getOperationMetadata.mockResolvedValue({ userId: mockUserId });
+      mockCoordinator.setQueuedMessages.mockResolvedValue(undefined);
+
+      await expect(service.setQueuedMessages('op-1', true, 'queue')).resolves.toBe(true);
+
+      expect(mockCoordinator.setQueuedMessages).toHaveBeenCalledWith('op-1', true, 'queue');
     });
 
     it("refuses another user's operation", async () => {

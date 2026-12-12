@@ -23,13 +23,21 @@ export enum FileSource {
   Acceptance = 'acceptance',
   /** Original upload owned by an agent's document tree rather than the resource library. */
   AgentDocument = 'agent-document',
+  /** A file in an artboard's folder; counted toward storage, owned by the artboard. */
+  Artboard = 'artboard',
   Canvas = 'canvas',
   /** Attachment sent in a public agent's conversation; shared with the conversation, not the library. */
   ChatAttachment = 'chat-attachment',
   ImageGeneration = 'image_generation',
   /** Audio recording owned by a meeting (`meetings.audio_file_id`), not the resource library. */
   Meeting = 'meeting',
+  MusicGeneration = 'music_generation',
   PageEditor = 'page-editor',
+  /**
+   * A file a skill package holds: a binary file beside its `SKILL.md`, or a
+   * published version's archive. Owned by the skill, not by the library.
+   */
+  Skill = 'skill',
   /**
    * Image an agent's tool returned — a Claude Code `Read` on an image file —
    * uploaded so the tool card can preview it. Owned by that message, not by
@@ -54,15 +62,18 @@ export enum FileSource {
 export const LIBRARY_HIDDEN_FILE_SOURCES: FileSource[] = [
   FileSource.Acceptance,
   FileSource.AgentDocument,
+  FileSource.Artboard,
   FileSource.Canvas,
   FileSource.Meeting,
   FileSource.ToolResult,
   FileSource.ChatAttachment,
+  FileSource.Skill,
 ];
 
 /** Sources a generation model wrote, as opposed to anything a human put there. */
 export const AI_GENERATED_FILE_SOURCES: FileSource[] = [
   FileSource.ImageGeneration,
+  FileSource.MusicGeneration,
   FileSource.VideoGeneration,
 ];
 

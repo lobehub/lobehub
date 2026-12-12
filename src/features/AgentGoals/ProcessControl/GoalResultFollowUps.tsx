@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActivityTime } from '@/hooks/useActivityTime';
+import { useDensityTokens } from '@/styles/density';
 
 import { createGoalModal } from '../CreateGoalModal';
 import {
@@ -49,14 +50,17 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-export const SectionTitle = ({ children, extra }: { children: ReactNode; extra?: ReactNode }) => (
-  <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-    <Text fontSize={16} weight={600}>
-      {children}
-    </Text>
-    {extra}
-  </Flexbox>
-);
+export const SectionTitle = ({ children, extra }: { children: ReactNode; extra?: ReactNode }) => {
+  const { pageTitleFontSize } = useDensityTokens();
+  return (
+    <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
+      <Text fontSize={pageTitleFontSize} weight={600}>
+        {children}
+      </Text>
+      {extra}
+    </Flexbox>
+  );
+};
 
 /** A group inside a section — one step below `SectionTitle`, same row grammar. */
 export const GroupLabel = ({ children, extra }: { children: ReactNode; extra?: ReactNode }) => (
@@ -130,7 +134,6 @@ const DecisionItem = ({
     <Icon
       color={cssVar.colorTextTertiary}
       icon={MessageCircleQuestion}
-      size={16}
       style={{ flex: 'none', marginBlockStart: 2 }}
     />
     <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
@@ -145,7 +148,6 @@ const DecisionItem = ({
           <Icon
             color={cssVar.colorPrimary}
             icon={ArrowRight}
-            size={14}
             style={{ flex: 'none', marginBlockStart: 3 }}
           />
           <Text style={{ wordBreak: 'break-word' }} weight={500}>
@@ -245,7 +247,7 @@ const OpenItem = ({
   tone: string;
 }) => (
   <Flexbox horizontal className={styles.item} gap={12}>
-    <Icon color={tone} icon={icon} size={16} style={{ flex: 'none', marginBlockStart: 2 }} />
+    <Icon color={tone} icon={icon} style={{ flex: 'none', marginBlockStart: 2 }} />
     <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
       <Text style={{ wordBreak: 'break-word' }} weight={500}>
         {title}

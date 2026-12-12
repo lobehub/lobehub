@@ -3,6 +3,8 @@
 import { fetchEventSource } from '@lobechat/utils/client';
 import { useEffect } from 'react';
 
+import { isPageVisible } from '@/utils/client/pageVisibility';
+
 const EVENT_DEBOUNCE_INTERVAL = 250;
 const POLLING_INTERVAL = 30_000;
 const POLLING_MAX_BACKOFF_EXPONENT = 4;
@@ -36,7 +38,7 @@ export const useTopicCommentEvents = (
     let refreshing = false;
     let refreshQueued = false;
 
-    const isVisible = () => document.visibilityState !== 'hidden';
+    const isVisible = isPageVisible;
     const stopPolling = () => {
       clearInterval(pollTimer);
       pollTimer = undefined;

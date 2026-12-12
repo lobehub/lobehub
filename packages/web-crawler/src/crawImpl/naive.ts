@@ -1,8 +1,15 @@
 import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
 
 import type { CrawlImpl, CrawlSuccessResult } from '../type';
-import { PageNotFoundError, toFetchError, UnsupportedContentError } from '../utils/errorType';
-import { htmlToMarkdown, MAX_HTML_SIZE } from '../utils/htmlToMarkdown';
+import { assertNotChallengePage } from '../utils/challengePage';
+import {
+  BlockedPageError,
+  PageNotFoundError,
+  toFetchError,
+  UnsupportedContentError,
+} from '../utils/errorType';
+import { MAX_HTML_SIZE } from '../utils/htmlToMarkdown';
+import { parseHtmlToMarkdown } from '../utils/parseHtmlToMarkdown';
 import { createHTTPStatusError } from '../utils/response';
 import { isNonDocumentContentType } from '../utils/urlPreflight';
 import { DEFAULT_TIMEOUT, withTimeout } from '../utils/withTimeout';
@@ -74,6 +81,11 @@ export const naive: CrawlImpl = async (url, { filterOptions }) => {
     throw new UnsupportedContentError(`URL points to non-document content (${type})`);
   }
 
+  // A PDF has readable text, but only a PDF-capable crawler can extract it. Skip so
+  // the next crawler gets a turn: fed to the HTML parser, the raw bytes stall the
+  // event loop for tens of seconds and come back as binary noise.
+  if (type?.split(';')[0].trim().toLowerCase() === 'application/pdf') return;
+
   if (type?.includes('application/json')) {
     let content: string;
 
@@ -95,15 +107,17 @@ export const naive: CrawlImpl = async (url, { filterOptions }) => {
   try {
     const html = await res.text();
 
-    const result = htmlToMarkdown(html, { filterOptions, url });
+    // Binary files are often served as text/html or with no Content-Type. Real pages
+    // never contain NUL characters, so treat such a body like the PDF case above.
+    if (html.startsWith('%PDF-') || html.includes('\u0000')) return;
+
+    // Off the request thread and time-limited: a pathological page fails like any parse error.
+    const result = await parseHtmlToMarkdown(html, { filterOptions, url });
+
+    assertNotChallengePage(result);
 
     // if the content is empty or too short, just return
     if (!result.content || result.content.length < 100) {
-      return;
-    }
-
-    // It's blocked by Cloudflare.
-    if (result.title === 'Just a moment...') {
       return;
     }
 
@@ -118,6 +132,8 @@ export const naive: CrawlImpl = async (url, { filterOptions }) => {
       url,
     } satisfies CrawlSuccessResult;
   } catch (error) {
+    if (error instanceof BlockedPageError) throw error;
+
     console.error('[naive]', error);
   }
 

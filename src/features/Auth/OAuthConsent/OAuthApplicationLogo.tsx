@@ -11,6 +11,7 @@ import { Link2Icon } from 'lucide-react';
 import React, { memo } from 'react';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   connector: css`
@@ -41,7 +42,7 @@ interface OAuthApplicationLogoProps {
 }
 
 const OAuthApplicationLogo = memo<OAuthApplicationLogoProps>(
-  ({ isFirstParty, clientDisplayName, logoUrl, size = 72 }) => {
+  ({ isFirstParty, clientDisplayName, logoUrl, size = ICON_DISPLAY_SIZE.xl }) => {
     return isFirstParty ? (
       <Center>
         <Avatar alt={clientDisplayName} avatar={logoUrl!} shape={'square'} size={size} />

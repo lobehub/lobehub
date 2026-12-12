@@ -35,6 +35,7 @@ const createHeldProc = () => {
   proc.stderr = new PassThrough();
   proc.stdin = {
     end: vi.fn(),
+    on: vi.fn(),
     once: vi.fn(),
     write: vi.fn((_: string, cb?: () => void) => cb?.()),
   };

@@ -96,6 +96,7 @@ export type ProviderModelListItem = {
   approximatePricePerVideo?: number;
   contextWindowTokens?: number;
   description?: string;
+  descriptionLocales?: Partial<Record<string, string>>;
   displayName: string;
   id: string;
   knowledgeCutoff?: string;
@@ -118,9 +119,29 @@ const getModelProperty = async <T>(
   return getModelPropertyWithFallback<T | undefined>(model.id, propertyName, model.providerId);
 };
 
+/**
+ * Reads per-locale descriptions from the same source as `description`, so translations never
+ * pair with English copy from another card. Inline metadata skips the fallback config load.
+ */
+const getDescriptionLocales = async (
+  model: EnabledAiModel,
+  description?: string,
+): Promise<Partial<Record<string, string>> | undefined> => {
+  if (!description) return undefined;
+
+  const inline = model as Partial<AiFullModelCard>;
+  if (inline.description !== undefined) return inline.descriptionLocales;
+
+  return getModelPropertyWithFallback<Partial<Record<string, string>> | undefined>(
+    model.id,
+    'descriptionLocales',
+    model.providerId,
+  );
+};
+
 const hasParameters = (parameters?: object) => !!parameters && Object.keys(parameters).length > 0;
 
-/** Only image and video models reach here, so `parameters` is a generation schema. */
+/** Only image, video and music models reach here, so `parameters` is a generation schema. */
 const resolveModelParameters = async (
   model: EnabledAiModel,
 ): Promise<ModelParamsSchema | undefined> => {
@@ -161,6 +182,7 @@ export const normalizeChatModel = async (model: EnabledAiModel): Promise<Provide
     getModelProperty<string>(model, 'knowledgeCutoff'),
     getModelProperty<Pricing>(model, 'pricing'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   return {
     abilities: (model.abilities || {}) as ModelAbilities,
@@ -169,6 +191,7 @@ export const normalizeChatModel = async (model: EnabledAiModel): Promise<Provide
     id: model.id,
     releasedAt: model.releasedAt,
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(knowledgeCutoff && { knowledgeCutoff }),
     ...(pricing && { pricing }),
   };
@@ -194,6 +217,7 @@ export const normalizeEmbeddingModel = async (
     getModelProperty<string>(model, 'knowledgeCutoff'),
     getModelProperty<Pricing>(model, 'pricing'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   return {
     abilities: (model.abilities || {}) as ModelAbilities,
@@ -202,6 +226,7 @@ export const normalizeEmbeddingModel = async (
     id: model.id,
     releasedAt: model.releasedAt,
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(knowledgeCutoff && { knowledgeCutoff }),
     ...(pricing && { pricing }),
   };
@@ -215,6 +240,7 @@ export const normalizeImageModel = async (
     getModelProperty<Pricing>(model, 'pricing'),
     getModelProperty<string>(model, 'description'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   const { price, approximatePrice } = resolveImageSinglePrice(pricing);
 
@@ -226,6 +252,7 @@ export const normalizeImageModel = async (
     releasedAt: model.releasedAt,
     ...(parameters && { parameters }),
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(pricing && { pricing }),
     ...(typeof approximatePrice === 'number' && { approximatePricePerImage: approximatePrice }),
     ...(typeof price === 'number' && { pricePerImage: price }),
@@ -240,6 +267,7 @@ export const normalizeVideoModel = async (
     getModelProperty<Pricing>(model, 'pricing'),
     getModelProperty<string>(model, 'description'),
   ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
 
   const { approximatePrice } = resolveVideoSinglePrice(pricing);
 
@@ -251,6 +279,7 @@ export const normalizeVideoModel = async (
     releasedAt: model.releasedAt,
     ...(parameters && { parameters }),
     ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
     ...(pricing && { pricing }),
     ...(typeof approximatePrice === 'number' && { approximatePricePerVideo: approximatePrice }),
   };
@@ -270,6 +299,37 @@ export const getAsrModelList = createProviderModelCollector('asr', normalizeEmbe
 export const getImageModelList = createProviderModelCollector('image', normalizeImageModel);
 
 export const getVideoModelList = createProviderModelCollector('video', normalizeVideoModel);
+
+/**
+ * Normalizes an enabled text-to-music model: the creation page reads `parameters` to decide
+ * which inputs to show and `outputsPerRequest` to tell how many songs one request returns.
+ */
+export const normalizeMusicModel = async (
+  model: EnabledAiModel,
+): Promise<ProviderModelListItem> => {
+  const [parameters, pricing, description, outputsPerRequest] = await Promise.all([
+    resolveModelParameters(model),
+    getModelProperty<Pricing>(model, 'pricing'),
+    getModelProperty<string>(model, 'description'),
+    getModelProperty<number>(model, 'outputsPerRequest'),
+  ]);
+  const descriptionLocales = await getDescriptionLocales(model, description);
+
+  return {
+    abilities: (model.abilities || {}) as ModelAbilities,
+    contextWindowTokens: model.contextWindowTokens,
+    displayName: model.displayName ?? '',
+    id: model.id,
+    releasedAt: model.releasedAt,
+    ...(parameters && { parameters }),
+    ...(description && { description }),
+    ...(descriptionLocales && { descriptionLocales }),
+    ...(pricing && { pricing }),
+    ...(typeof outputsPerRequest === 'number' && { outputsPerRequest }),
+  };
+};
+
+export const getMusicModelList = createProviderModelCollector('text2music', normalizeMusicModel);
 
 const buildProviderModelLists = async (
   providers: EnabledProvider[],
@@ -329,6 +389,14 @@ const buildVideoProviderModelLists = async (
 ) => buildProviderModelLists(providers, enabledAiModels, getVideoModelList);
 
 /**
+ * Build text-to-music provider model lists with proper async handling
+ */
+const buildMusicProviderModelLists = async (
+  providers: EnabledProvider[],
+  enabledAiModels: EnabledAiModel[],
+) => buildProviderModelLists(providers, enabledAiModels, getMusicModelList);
+
+/**
  * Derives the runtime state from the server rows plus the bundled model bank —
  * the exact body of the old runtime-state `useClientDataSWR` fetcher, extracted
  * so the replica resource can own the sync. `isLogin` separates the signed-in
@@ -337,7 +405,7 @@ const buildVideoProviderModelLists = async (
 const fetchAiProviderRuntimeState = async (
   isLogin: boolean,
 ): Promise<AiProviderRuntimeStateView> => {
-  const [{ loadDefaultHiddenBuiltinModels, loadModels }, { DEFAULT_MODEL_PROVIDER_LIST }] =
+  const [{ loadDefaultHiddenBuiltinModels, loadModels }, { getDefaultModelProviderList }] =
     await Promise.all([
       import('@/business/client/model-bank/loadModels'),
       import('model-bank/modelProviders'),
@@ -377,6 +445,11 @@ const fetchAiProviderRuntimeState = async (
       enabledAiModels,
       'video',
     );
+    const enabledMusicAiProviders = filterEnabledProvidersByModelType(
+      data.enabledAiProviders,
+      enabledAiModels,
+      'text2music',
+    );
 
     // Build model lists with proper async handling
     const [
@@ -385,12 +458,14 @@ const fetchAiProviderRuntimeState = async (
       enabledAsrModelList,
       enabledImageModelList,
       enabledVideoModelList,
+      enabledMusicModelList,
     ] = await Promise.all([
       buildChatProviderModelLists(enabledChatAiProviders, enabledAiModels),
       buildEmbeddingProviderModelLists(enabledEmbeddingAiProviders, enabledAiModels),
       buildAsrProviderModelLists(enabledAsrAiProviders, enabledAiModels),
       buildImageProviderModelLists(enabledImageAiProviders, enabledAiModels),
       buildVideoProviderModelLists(enabledVideoAiProviders, enabledAiModels),
+      buildMusicProviderModelLists(enabledMusicAiProviders, enabledAiModels),
     ]);
 
     return {
@@ -403,6 +478,7 @@ const fetchAiProviderRuntimeState = async (
       enabledEmbeddingModelList,
       enabledImageAiProviders,
       enabledImageModelList,
+      enabledMusicModelList,
       enabledVideoAiProviders,
       enabledVideoModelList,
       hiddenBuiltinModels,
@@ -413,9 +489,9 @@ const fetchAiProviderRuntimeState = async (
     allBuiltinAiModels,
     defaultHiddenBuiltinModels,
   );
-  const enabledAiProviders: EnabledProvider[] = DEFAULT_MODEL_PROVIDER_LIST.filter(
-    (provider) => provider.enabled,
-  ).map((item) => ({ id: item.id, name: item.name, source: AiProviderSourceEnum.Builtin }));
+  const enabledAiProviders: EnabledProvider[] = getDefaultModelProviderList()
+    .filter((provider) => provider.enabled)
+    .map((item) => ({ id: item.id, name: item.name, source: AiProviderSourceEnum.Builtin }));
 
   const enabledChatAiProviders = enabledAiProviders.filter((provider) => {
     return builtinAiModelList.some(
@@ -454,18 +530,25 @@ const fetchAiProviderRuntimeState = async (
     enabledAiModels,
     'asr',
   );
+  const enabledMusicAiProviders = filterEnabledProvidersByModelType(
+    enabledAiProviders,
+    enabledAiModels,
+    'text2music',
+  );
   const [
     enabledChatModelList,
     enabledEmbeddingModelList,
     enabledAsrModelList,
     enabledImageModelList,
     enabledVideoModelList,
+    enabledMusicModelList,
   ] = await Promise.all([
     buildChatProviderModelLists(enabledChatAiProviders, enabledAiModels),
     buildEmbeddingProviderModelLists(enabledEmbeddingAiProviders, enabledAiModels),
     buildAsrProviderModelLists(enabledAsrAiProviders, enabledAiModels),
     buildImageProviderModelLists(enabledImageAiProviders, enabledAiModels),
     buildVideoProviderModelLists(enabledVideoAiProviders, enabledAiModels),
+    buildMusicProviderModelLists(enabledMusicAiProviders, enabledAiModels),
   ]);
 
   return {
@@ -478,6 +561,7 @@ const fetchAiProviderRuntimeState = async (
     enabledEmbeddingModelList,
     enabledImageAiProviders,
     enabledImageModelList,
+    enabledMusicModelList,
     enabledVideoAiProviders,
     enabledVideoModelList,
     hiddenBuiltinModels: defaultHiddenBuiltinModels,
@@ -523,6 +607,7 @@ const projectRuntimeState = (data: AiProviderRuntimeStateView): Partial<AiInfraS
   enabledChatModelList: data.enabledChatModelList || [],
   enabledEmbeddingModelList: data.enabledEmbeddingModelList || [],
   enabledImageModelList: data.enabledImageModelList || [],
+  enabledMusicModelList: data.enabledMusicModelList || [],
   enabledVideoModelList: data.enabledVideoModelList || [],
   hiddenBuiltinModels: data.hiddenBuiltinModels,
   isInitAiProviderRuntimeState: true,
@@ -543,6 +628,7 @@ const projectRuntimeStateDisplay = (
         enabledChatModelList: data.enabledChatModelList || [],
         enabledEmbeddingModelList: data.enabledEmbeddingModelList || [],
         enabledImageModelList: data.enabledImageModelList || [],
+        enabledMusicModelList: data.enabledMusicModelList || [],
         enabledVideoModelList: data.enabledVideoModelList || [],
         modelRedirects: data.modelRedirects,
         providerBindingAgentTypes: data.providerBindingAgentTypes ?? {},
@@ -559,6 +645,7 @@ const aiProviderRuntimeStateLens: ReplicaLens<AiInfraStore, AiProviderRuntimeSta
     enabledChatModelList: [],
     enabledEmbeddingModelList: [],
     enabledImageModelList: [],
+    enabledMusicModelList: [],
     enabledVideoModelList: [],
     hiddenBuiltinModels: undefined,
     isInitAiProviderRuntimeState: false,

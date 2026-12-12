@@ -10,5 +10,15 @@
   "readDetails": "Xem chi tiết",
   "title": "Nhật ký thay đổi",
   "versionDetails": "Chi tiết phiên bản",
-  "welcomeBack": "Chào mừng bạn trở lại!"
+  "welcomeBack": "Chào mừng bạn trở lại!",
+  "whatsNew.compactDensity.desc": "Danh sách, menu và bảng điều khiển giờ dùng khoảng cách chặt hơn, nên màn hình hiển thị được nhiều nội dung hơn. Bạn có thể chuyển lại bất cứ lúc nào trong Cài đặt › Giao diện.",
+  "whatsNew.compactDensity.setting": "Giao diện thu gọn",
+  "whatsNew.compactDensity.settingHint": "Tắt để quay lại khoảng cách thoáng hơn",
+  "whatsNew.compactDensity.title": "Giao diện thu gọn hơn theo mặc định",
+  "whatsNew.done": "Đã hiểu",
+  "whatsNew.eyebrow": "Có gì mới",
+  "whatsNew.eyebrowStep": "Có gì mới · {{current}} / {{total}}",
+  "whatsNew.next": "Tiếp theo",
+  "whatsNew.prev": "Quay lại",
+  "whatsNew.skip": "Bỏ qua"
 }

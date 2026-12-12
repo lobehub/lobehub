@@ -21,12 +21,17 @@ vi.hoisted(() => {
 });
 
 const navigate = vi.fn();
+const mocks = vi.hoisted(() => ({ codingPlans: false }));
+
+vi.mock('@/business/client/hooks/useCodingPlansTab', () => ({
+  useCodingPlansTab: () => (mocks.codingPlans ? { label: 'Business tab' } : null),
+}));
 
 vi.mock('react-router', () => ({
   useNavigate: () => navigate,
 }));
 
-const createWrapper = (showProvider: boolean) => {
+const createWrapper = (showProvider: boolean, enableBusinessFeatures = false) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <Provider
       createStore={() =>
@@ -37,6 +42,7 @@ const createWrapper = (showProvider: boolean) => {
             }),
             showProvider,
           },
+          serverConfig: { aiProvider: {}, enableBusinessFeatures, telemetry: {} },
         })
       }
     >
@@ -52,6 +58,7 @@ const initialUserStoreState = useUserStore.getState();
 afterEach(() => {
   cleanup();
   navigate.mockReset();
+  mocks.codingPlans = false;
   useUserStore.setState(initialUserStoreState, true);
 });
 
@@ -65,7 +72,10 @@ describe('mobile settings useCategory', () => {
       .flatMap((group) => group.items)
       .find((item) => item.key === SettingsTabs.Provider);
 
+    const keys = result.current.flatMap((group) => group.items.map((item) => item.key));
+
     expect(provider).toBeDefined();
+    expect(keys).not.toContain(SettingsTabs.OAuthApps);
 
     provider?.onClick?.();
 
@@ -80,16 +90,6 @@ describe('mobile settings useCategory', () => {
     const keys = result.current.flatMap((group) => group.items.map((item) => item.key));
 
     expect(keys).not.toContain(SettingsTabs.Provider);
-  });
-
-  it('hides OAuth Apps by default', () => {
-    const { result } = renderHook(() => useCategory(), {
-      wrapper: createWrapper(true),
-    });
-
-    const keys = result.current.flatMap((group) => group.items.map((item) => item.key));
-
-    expect(keys).not.toContain(SettingsTabs.OAuthApps);
   });
 
   it('shows OAuth Apps when the Labs preference is enabled', () => {
@@ -107,5 +107,18 @@ describe('mobile settings useCategory', () => {
     const systemGroup = result.current.find((group) => group.key === SettingsGroupKey.System);
 
     expect(systemGroup?.items.map((item) => item.key)).toContain(SettingsTabs.OAuthApps);
+  });
+
+  it('lists Coding Plans right after Plans, only where the slot supplies it', () => {
+    const subscriptionKeys = () =>
+      renderHook(() => useCategory(), { wrapper: createWrapper(true, true) })
+        .result.current.find((group) => group.key === SettingsGroupKey.Subscription)
+        ?.items.map((item) => item.key);
+
+    expect(subscriptionKeys()).not.toContain(SettingsTabs.CodingPlans);
+
+    mocks.codingPlans = true;
+    const keys = subscriptionKeys() ?? [];
+    expect(keys.indexOf(SettingsTabs.CodingPlans)).toBe(keys.indexOf(SettingsTabs.Plans) + 1);
   });
 });

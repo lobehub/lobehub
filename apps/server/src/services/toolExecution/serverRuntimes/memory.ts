@@ -29,7 +29,7 @@ import type {
   SpendOrigin,
   UpdateIdentityMemoryResult,
 } from '@lobechat/types';
-import { LayersEnum, RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
+import { LayersEnum } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 
@@ -46,6 +46,7 @@ import {
   initModelRuntimeFromDB,
   initModelRuntimeWithUserPayload,
 } from '@/server/modules/ModelRuntime';
+import { AgentEvalMemoryService } from '@/server/services/agentEvalMemory';
 import {
   emitToolOutcomeSafely,
   resolveToolOutcomeScope,
@@ -61,6 +62,7 @@ import {
 } from '@/server/services/memory/userMemory/searchParams';
 
 import type { ToolExecutionMemoryEmbeddingRuntime } from '../types';
+import { buildToolSpendOrigin } from './spendOrigin';
 import type { ServerRuntimeRegistration } from './types';
 
 type MemoryEffort = 'high' | 'low' | 'medium';
@@ -110,7 +112,7 @@ const createEmbedder = (
   };
 };
 
-class MemoryServerRuntimeService implements MemoryRuntimeService {
+export class MemoryServerRuntimeService implements MemoryRuntimeService {
   private agentId?: string;
   private emitOutcome?: typeof emitToolOutcomeSafely;
   private messageId?: string;
@@ -172,6 +174,8 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     summary: string;
     toolAction: string;
   }) => {
+    // Eval trials and fixture seeding run without an outcome emitter.
+    if (!this.emitOutcome) return;
     const { scope, scopeKey } = resolveToolOutcomeScope({
       agentId: this.agentId,
       taskId: this.taskId,
@@ -848,7 +852,27 @@ export const memoryRuntime: ServerRuntimeRegistration = {
       throw new Error('userId is required for Memory execution');
     }
 
-    // Resolve memoryEffort from user settings
+    // An eval attempt reads and writes only its own Memory entries. An attempt
+    // without a reference must fail rather than fall back to the caller's
+    // memories, and the reference is checked against this exact topic / thread.
+    if (context.isEval && !context.evalMemory) {
+      throw new Error('Eval Memory requires an initialized attempt reference');
+    }
+    if (context.evalMemory) {
+      const service = await new AgentEvalMemoryService(
+        context.serverDB,
+        context.userId,
+        context.workspaceId,
+      ).runtime({
+        context,
+        // An eval attempt uses its Agent's effort setting.
+        memoryEffort: normalizeMemoryEffort(context.memoryEffort),
+        memoryEmbeddingRuntime: context.memoryEmbeddingRuntime,
+        reference: context.evalMemory,
+      });
+      return new MemoryExecutionRuntime({ service, toolPermission: context.memoryToolPermission });
+    }
+
     let memoryEffort: MemoryEffort = 'medium';
     try {
       const userSettingsRow = await context.serverDB.query.userSettings.findFirst({
@@ -880,14 +904,7 @@ export const memoryRuntime: ServerRuntimeRegistration = {
       memoryModel,
       operationId: context.operationId,
       serverDB: context.serverDB,
-      // Projected fields only — `context.agentShareVisitor` also carries the
-      // run's tool/memory permissions, which have no place in billing metadata.
-      spendOrigin: context.agentShareVisitor
-        ? {
-            agentShare: toAgentShareVisitorIds(context.agentShareVisitor),
-            trigger: RequestTrigger.AgentShare,
-          }
-        : undefined,
+      spendOrigin: buildToolSpendOrigin(context),
       taskId: context.taskId,
       toolCallId: context.toolCallId,
       topicId: context.topicId,

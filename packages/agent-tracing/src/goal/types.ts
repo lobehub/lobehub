@@ -305,6 +305,18 @@ export interface GoalAdvanceSnapshot {
   completedAt: number;
   durationMs: number;
   error?: { message: string; type: string };
+  /**
+   * Completion time of the latest advance folded into this one; see `repeats`.
+   */
+  lastCompletedAt?: number;
+  /**
+   * How many later advances repeated this one exactly and were folded into it
+   * instead of being appended. A goal the sweep keeps re-ticking without
+   * anything changing would otherwise add an identical advance every five
+   * minutes, forever, to an object read and rewritten whole on each advance.
+   * Absent means the advance ran once.
+   */
+  repeats?: number;
   seq: number;
   startedAt: number;
   ticks: GoalTickSnapshot[];

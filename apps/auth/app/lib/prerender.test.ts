@@ -19,7 +19,13 @@ describe('documentPathFor', () => {
   });
 
   it('falls back to the SPA shell for param routes', () => {
-    expect(documentPathFor('/oauth/consent/abc', 'ja-JP')).toBe(SPA_FALLBACK_DOCUMENT);
+    expect(documentPathFor('/oauth/consent/abc', DEFAULT_PRERENDER_LOCALE)).toBe(
+      SPA_FALLBACK_DOCUMENT,
+    );
+  });
+
+  it('serves the SPA shell in the request locale', () => {
+    expect(documentPathFor('/signin/lobot', 'zh-CN')).toBe(`/__i18n/zh-CN${SPA_FALLBACK_DOCUMENT}`);
   });
 });
 

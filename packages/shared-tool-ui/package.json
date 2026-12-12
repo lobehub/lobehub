@@ -12,10 +12,12 @@
     "./inspectors/linear-labels": "./src/Inspector/Linear/labels.ts",
     "./pending-hotkeys": "./src/pendingHotkeys.ts",
     "./renders": "./src/Render/index.ts",
+    "./run-command": "./src/utils/runCommand.ts",
     "./secret-input": "./src/SecretInput/index.ts",
     "./styles": "./src/styles.ts"
   },
   "dependencies": {
+    "@lobechat/const": "workspace:*",
     "@lobechat/tool-runtime": "workspace:*",
     "@lobechat/utils": "workspace:*",
     "anser": "^2.3.5"

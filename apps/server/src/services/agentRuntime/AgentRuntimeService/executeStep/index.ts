@@ -1,4 +1,12 @@
-import { type AgentRuntimeContext, getLlmCallCount } from '@lobechat/agent-runtime';
+import { performance as nodePerformance } from 'node:perf_hooks';
+
+import {
+  type AgentRuntimeContext,
+  getLlmCallCount,
+  type SandboxContextSnapshot,
+} from '@lobechat/agent-runtime';
+import type { SkillIndexSnapshot } from '@lobechat/context-engine';
+import type { AgentDocumentIndexSnapshot } from '@lobechat/context-engine/agent-document';
 import { context as otelContext, trace as otelTrace } from '@lobechat/observability-otel/api';
 import {
   buildInvokeAgentAttributes,
@@ -6,14 +14,18 @@ import {
   invokeAgentSpanName,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
+import type { UIChatMessage } from '@lobechat/types';
 import debug from 'debug';
 
 import { LocalQueueServiceImpl } from '@/server/services/queue/impls';
+import { createPhaseTimer } from '@/server/utils/phaseTimer';
 
+import { hookDispatcher } from '../../hooks';
 import {
   type AgentExecutionParams,
   type AgentExecutionResult,
   type AgentStepContinuation,
+  type DeferredMessagePatch,
 } from '../../types';
 import { STEP_LOCK_TTL_SECONDS } from '../constants';
 import { StepOwnershipLostError } from '../executionErrors';
@@ -33,9 +45,11 @@ import {
   skipUnrunnableStep,
 } from './guards';
 import { dispatchAfterStepHooks, dispatchBeforeStepHooks, persistStepTracking } from './hooks';
+import { publishDeferredMessagePatch, stepMessagesScopeKey } from './messagePatch';
 import { prepareStepInput } from './prepare';
 import { startRunSlotLease } from './runSlotLease';
 import { runAndReconcileStep, saveAndPublishStep } from './runStep';
+import { logSlowStepPhases } from './slowStepLog';
 
 const log = debug('lobe-server:agent-runtime-service');
 
@@ -55,6 +69,7 @@ export type ExecuteStepDeps = Pick<
   | 'determineCompletionReason'
   | 'expireClientLlmWait'
   | 'handleGroupMemberTimeout'
+  | 'handleSubAgentTimeout'
   | 'humanIntervention'
   | 'injectQueuedFollowUp'
   | 'parkForClientLlm'
@@ -131,8 +146,32 @@ export async function executeStep(
     stepLockOwner: providedStepLockOwner,
   } = params;
 
+  // The message patch still owed to the client: the previous inline step's on
+  // entry, this step's own once it defers one. Each exit that does not hand it
+  // on publishes it, reading the topic for its "after" side when no entry read
+  // is there to serve.
+  let pendingMessagePatch: DeferredMessagePatch | undefined = params.deferredMessagePatch;
+  const flushPendingMessagePatch = async (entry?: {
+    scopeKey: string;
+    uiMessages?: UIChatMessage[];
+  }) => {
+    const patch = pendingMessagePatch;
+    pendingMessagePatch = undefined;
+    if (patch) await publishDeferredMessagePatch(deps, operationId, patch, entry);
+  };
+  // For the exits ahead of the step's `finally`, which is what drains the
+  // gateway pushes otherwise: an undrained push can be lost with the invocation.
+  const settlePendingMessagePatch = async () => {
+    if (!pendingMessagePatch) return;
+    await flushPendingMessagePatch();
+    await deps.streamManager.drainPushes?.(operationId);
+  };
+
   const lockFree = await runLockFreeDelivery(deps, params);
-  if (lockFree) return lockFree;
+  if (lockFree) {
+    await settlePendingMessagePatch();
+    return lockFree;
+  }
 
   // ===== Distributed lock: prevent duplicate execution from QStash retries =====
   const stepLockOwner = providedStepLockOwner ?? createStepLockOwner(operationId, stepIndex);
@@ -142,7 +181,10 @@ export async function executeStep(
     STEP_LOCK_TTL_SECONDS,
     stepLockOwner,
   );
-  if (!claimed) return handleStepLockConflict(deps, params);
+  if (!claimed) {
+    await settlePendingMessagePatch();
+    return handleStepLockConflict(deps, params);
+  }
 
   await deps.agentOperationModel.touchRunning(operationId).catch((error) => {
     log('[%s][%d] Operation lease refresh failed: %O', operationId, stepIndex, error);
@@ -182,6 +224,8 @@ export async function executeStep(
     attributes: buildInvokeAgentAttributes({ operationId, stepIndex }),
   });
   const invokeAgentCtx = otelTrace.setSpan(otelContext.active(), invokeAgentSpan);
+  const timer = createPhaseTimer();
+  const stepEventLoop = nodePerformance.eventLoopUtilization();
 
   try {
     return await otelContext.with(invokeAgentCtx, async () => {
@@ -193,7 +237,9 @@ export async function executeStep(
       // the snapshot query here reflects strongly-consistent state — that's
       // the contract that lets the client treat the pushed uiMessages as
       // the source of truth instead of doing its own refetch.
-      const agentState = await deps.coordinator.loadAgentState(operationId);
+      const agentState = await timer.time('loadAgentState', () =>
+        deps.coordinator.loadAgentState(operationId),
+      );
 
       if (!agentState) {
         throw new Error(`Agent state not found for operation ${operationId}`);
@@ -203,23 +249,29 @@ export async function executeStep(
       // A run created without its init still carries the turn's request: run
       // that init here, after the step claim and before anything is published.
       let deferredInitContext: AgentRuntimeContext | undefined;
-      if (agentState.request) {
-        const init = await runPendingInit(
-          {
-            abortShareRun: (state) => deps.buildShareAbortResult(operationId, state),
-            agentOperationModel: deps.agentOperationModel,
-            coordinator: deps.coordinator,
-            isShareRunRevoked: (state) =>
-              isShareRunRevoked(
-                deps.delegate.verifyShareRunStillAuthorized,
-                operationId,
-                stepIndex,
-                state,
-              ),
-            runDeferredInit: deps.delegate.runDeferredInit,
-            settleSkippedStep: (state) => settleSkippedStep(deps, operationId, state),
-          },
-          { agentState, operationId, request: agentState.request, stepIndex },
+      const pendingRequest = agentState.request;
+      if (pendingRequest) {
+        // The init writes this turn's messages and may end the step; neither
+        // belongs to the previous step's patch.
+        await flushPendingMessagePatch();
+        const init = await timer.time('init', () =>
+          runPendingInit(
+            {
+              abortShareRun: (state) => deps.buildShareAbortResult(operationId, state),
+              agentOperationModel: deps.agentOperationModel,
+              coordinator: deps.coordinator,
+              isShareRunRevoked: (state) =>
+                isShareRunRevoked(
+                  deps.delegate.verifyShareRunStillAuthorized,
+                  operationId,
+                  stepIndex,
+                  state,
+                ),
+              runDeferredInit: deps.delegate.runDeferredInit,
+              settleSkippedStep: (state) => settleSkippedStep(deps, operationId, state),
+            },
+            { agentState, operationId, request: pendingRequest, stepIndex },
+          ),
         );
         if (init.result) return init.result;
         deferredInitContext = init.context;
@@ -234,8 +286,17 @@ export async function executeStep(
       if (replayed) return replayed;
 
       const gatewayMessagePatchEnabled = deps.usesGatewayMessagePatch(agentState);
-      const { uiMessages: stepStartUiMessages, messages: stepEntryMessages } =
-        await deps.queryStepEntryMessages(agentState);
+      const { uiMessages: stepStartUiMessages, messages: stepEntryMessages } = await timer.time(
+        'queryMessages',
+        () => deps.queryStepEntryMessages(agentState),
+      );
+      // The previous step's patch ends at this read. It goes out first: the
+      // client checks `step_start`'s `messageRevision` against the last patch
+      // it applied, and a gap makes it refetch the whole topic.
+      await flushPendingMessagePatch({
+        scopeKey: stepMessagesScopeKey(agentState),
+        uiMessages: stepStartUiMessages,
+      });
       await deps.streamManager.publishStreamEvent(operationId, {
         data: {
           ...(gatewayMessagePatchEnabled
@@ -297,48 +358,82 @@ export async function executeStep(
       // hitting Upstash Redis 10MB limit. Bypassing events keeps the heavy
       // payload in trace only, reducing per-step Redis state by ~500x.
       let contextEnginePayload: { input: unknown; metadata?: unknown; output: unknown } | undefined;
+      // Agent-document and skill index snapshots the step pinned, written into
+      // the state it saves so the next step renders the same index and change notes.
+      let agentDocumentIndex: AgentDocumentIndexSnapshot | undefined;
+      let skillIndex: SkillIndexSnapshot | undefined;
+      let sandboxContext: SandboxContextSnapshot | undefined;
 
       // Create Agent and Runtime instances
       // Use agentState.metadata which contains the full app context (topicId, agentId, etc.)
       // operationMetadata only contains basic fields (agentConfig, modelRuntimeConfig, userId)
-      abortPoll = startStepAbortPoll(deps, operationId, stepIndex);
+      const stepAbortPoll = startStepAbortPoll(deps, operationId, stepIndex);
+      abortPoll = stepAbortPoll;
 
-      const { runtime } = await deps.createAgentRuntime({
-        abortSignal: abortPoll.signal,
-        agentState,
-        operationId,
-        stepIndex,
-        tracingContextEngine: (input, output, metadata) => {
-          contextEnginePayload = { input, metadata, output };
-        },
-      });
+      const { runtime } = await timer.time('createRuntime', () =>
+        deps.createAgentRuntime({
+          abortSignal: stepAbortPoll.signal,
+          agentState,
+          bindAgentDocumentIndex: (snapshot) => {
+            agentDocumentIndex = snapshot;
+          },
+          bindSandboxContext: (snapshot) => {
+            sandboxContext = snapshot;
+          },
+          bindSkillIndex: (snapshot) => {
+            skillIndex = snapshot;
+          },
+          operationId,
+          stepIndex,
+          tracingContextEngine: (input, output, metadata) => {
+            contextEnginePayload = { input, metadata, output };
+          },
+        }),
+      );
 
-      const input = await prepareStepInput(deps, {
-        agentState,
-        deferredInitContext,
-        params,
-        stepEntryMessages,
-      });
+      const input = await timer.time('prepare', () =>
+        prepareStepInput(deps, {
+          agentState,
+          deferredInitContext,
+          params,
+          stepEntryMessages,
+        }),
+      );
       const { currentContext } = input;
 
-      const { startAt, stepResult } = await runAndReconcileStep(deps, {
-        ...input,
-        assertOwnership,
-        operationId,
-        runtime,
-        stepIndex,
-      });
-
-      const { content, shouldContinue, stepPresentationData, toolsCalling } =
-        await saveAndPublishStep(deps, {
+      // Includes the LLM call and tool execution, so it is left out of the slow-step total.
+      const { startAt, stepResult } = await timer.time('runStep', () =>
+        runAndReconcileStep(deps, {
+          ...input,
           assertOwnership,
-          gatewayMessagePatchEnabled,
           operationId,
-          startAt,
+          runtime,
           stepIndex,
-          stepResult,
-          stepStartUiMessages,
-        });
+        }),
+      );
+      if (agentDocumentIndex || skillIndex || sandboxContext) {
+        stepResult.newState.binding = {
+          ...stepResult.newState.binding,
+          ...(agentDocumentIndex && { agentDocumentIndex }),
+          ...(sandboxContext && { sandboxContext }),
+          ...(skillIndex && { skillIndex }),
+        };
+      }
+
+      const { content, deferredMessagePatch, shouldContinue, stepPresentationData, toolsCalling } =
+        await timer.time('saveAndPublish', () =>
+          saveAndPublishStep(deps, {
+            assertOwnership,
+            deferMessagePatch: inlineContinuation && !!deps.queueService,
+            gatewayMessagePatchEnabled,
+            operationId,
+            startAt,
+            stepIndex,
+            stepResult,
+            stepStartUiMessages,
+          }),
+        );
+      pendingMessagePatch = deferredMessagePatch;
 
       const afterStepSignalEvents = await dispatchAfterStepHooks(deps, {
         content,
@@ -350,18 +445,20 @@ export async function executeStep(
         toolsCalling,
       });
 
-      await deps.traceRecorder.appendStep(operationId, {
-        afterStepSignalEvents,
-        agentState,
-        beforeStepSignalEvents,
-        contextEngine: contextEnginePayload,
-        currentContext,
-        externalRetryCount,
-        presentation: stepPresentationData,
-        startedAt: startAt,
-        stepIndex,
-        stepResult,
-      });
+      await timer.time('appendTrace', () =>
+        deps.traceRecorder.appendStep(operationId, {
+          afterStepSignalEvents,
+          agentState,
+          beforeStepSignalEvents,
+          contextEngine: contextEnginePayload,
+          currentContext,
+          externalRetryCount,
+          presentation: stepPresentationData,
+          startedAt: startAt,
+          stepIndex,
+          stepResult,
+        }),
+      );
 
       await persistStepTracking(deps, {
         content,
@@ -376,6 +473,8 @@ export async function executeStep(
       let continuation: AgentStepContinuation | undefined;
       if (shouldContinue && stepResult.nextContext && deps.queueService) {
         const scheduled = await scheduleNextStep(deps, {
+          // Another invocation's `step_start` must not overtake this step's patch.
+          beforeQueue: () => flushPendingMessagePatch(),
           inlineContinuation,
           operationId,
           stepIndex,
@@ -385,6 +484,10 @@ export async function executeStep(
         nextStepScheduled = scheduled.nextStepScheduled;
         if (scheduled.handedOffInline) handedOffInline = true;
       }
+
+      // The next step runs here, so the patch goes on with it.
+      const handedOnMessagePatch = continuation ? pendingMessagePatch : undefined;
+      if (handedOnMessagePatch) pendingMessagePatch = undefined;
 
       // Record final agent-level usage on the invoke_agent span. Done on every
       // step so partial trees (e.g. interrupted runs) still carry the
@@ -403,6 +506,7 @@ export async function executeStep(
 
       return {
         continuation,
+        ...(handedOnMessagePatch && { deferredMessagePatch: handedOnMessagePatch }),
         nextStepScheduled,
         state: stepResult.newState,
         stepResult,
@@ -410,6 +514,8 @@ export async function executeStep(
       };
     });
   } catch (error) {
+    // Ahead of the failure's own events, `agent_runtime_end` among them.
+    await flushPendingMessagePatch();
     return await failStep(deps, {
       error,
       externalRetryCount,
@@ -419,10 +525,21 @@ export async function executeStep(
       stepStartAt,
     });
   } finally {
+    // Per-worker interceptors are recreated on the next step; retain unrelated callbacks.
+    hookDispatcher.unregisterRuntimeToolHooks(operationId);
     invokeAgentSpan.end();
+    logSlowStepPhases(
+      operationId,
+      stepIndex,
+      timer,
+      nodePerformance.eventLoopUtilization(stepEventLoop).utilization,
+    );
     abortPoll?.stop();
     stopRunSlotLease?.();
     stopStepLockHeartbeat();
+    // Any exit above that neither published nor handed the patch on, e.g. a
+    // replayed intervention lifecycle.
+    await flushPendingMessagePatch();
     // Parked runs (human input, async tools) and finished ones are read back
     // by a different invocation, so the partial cannot stay in memory only.
     // An inline hand-off keeps it: the next step runs on this recorder.

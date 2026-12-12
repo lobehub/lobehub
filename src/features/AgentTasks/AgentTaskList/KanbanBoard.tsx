@@ -12,7 +12,7 @@ import {
 import { matchesTaskListFilter, type TaskListFilter } from '@lobechat/types';
 import { Center, createStaticStyles, cssVar, Empty, Flexbox } from '@lobehub/ui';
 import { ClipboardCheckIcon } from 'lucide-react';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
@@ -26,9 +26,11 @@ import { useTaskStore } from '@/store/task';
 import { taskLabelSelectors, taskListSelectors } from '@/store/task/selectors';
 import type { TaskListItem } from '@/store/task/slices/list/initialState';
 import { saveToast } from '@/store/utils/saveToast';
+import { densityVars } from '@/styles/densityVars';
 
 import type { TaskItemRouteScope } from '../features/AgentTaskItem';
 import AgentTaskItem from '../features/AgentTaskItem';
+import { useTaskProjectList } from '../features/useTaskProjectList';
 import { useTaskStatusChange } from '../features/useTaskStatusChange';
 import HiddenColumnsPanel from './HiddenColumnsPanel';
 import {
@@ -40,6 +42,7 @@ import {
   getKanbanColumnCreateDefaults,
   getKanbanLabelPatch,
   getKanbanTaskPatch,
+  mergeUnresolvedProjectGroups,
   moveTaskBetweenKanbanGroups,
   normalizeKanbanGroupBy,
 } from './kanbanBoardModel';
@@ -56,10 +59,10 @@ const styles = createStaticStyles(({ css }) => ({
     overflow-x: auto;
     display: flex;
     flex: 1;
-    gap: 8px;
+    gap: ${densityVars.sectionGap};
 
-    padding-block: 0 16px;
-    padding-inline: 12px;
+    padding-block: 0 ${densityVars.pagePaddingBlockEnd};
+    padding-inline: ${densityVars.pagePaddingInline};
   `,
 }));
 
@@ -76,13 +79,26 @@ interface KanbanBoardProps {
    * lack of an automation filter.
    */
   myTaskScope?: 'assigned' | 'created';
+  /** Reports a background refresh of an already painted board, for the page header's spinner. */
+  onRevalidatingChange?: (revalidating: boolean) => void;
   options: TaskListViewOptions;
   projectId?: string;
   routeScope?: TaskItemRouteScope;
 }
 
 const KanbanBoard = memo<KanbanBoardProps>((props) => {
-  const { agentId, emptyDescription, filter, myTaskScope, options, projectId, routeScope } = props;
+  const {
+    agentId,
+    emptyDescription,
+    filter,
+    myTaskScope,
+    onRevalidatingChange,
+    options,
+    projectId,
+    routeScope,
+  } = props;
+  // A project's own board does not repeat its badge on every card.
+  const hideProject = !!projectId;
   const { t } = useTranslation('chat');
   const { allowed: canEditTask } = usePermission('create_content');
   const groupBy = normalizeKanbanGroupBy(options.groupBy);
@@ -93,23 +109,37 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
   const { error: labelsError, mutate: retryLabels } = useFetchTaskLabels();
   const isLabelsInit = useTaskStore(taskLabelSelectors.isLabelsInit);
 
+  // Project columns are named from the project list, like label columns above.
+  const { error: projectsError, projects, retry: retryProjects } = useTaskProjectList();
+  const isProjectBoard = groupBy === 'project';
+
   const useFetchTaskGroupList = useTaskStore((s) => s.useFetchTaskGroupList);
   // Keep the sync handle for `error` + `mutate` (the error/Retry state) and the
   // `queryKey` the groups are read by.
-  const { error, isLoading, mutate, queryKey } = useFetchTaskGroupList({
+  const { error, isLoading, isRevalidating, mutate, queryKey } = useFetchTaskGroupList({
     ...buildKanbanGroupQuery({ agentId, excludeStatuses, groupBy, myTaskScope, projectId }),
     completedWithin: getCompletedWithin(options),
     // A persisted label grouping may point at a deleted group; the page only
     // drops it once the registry is known, so wait for that (or its failure)
     // instead of sending one doomed request after every reload.
-    enabled: !isTaskLabelGroupBy(groupBy) || isLabelsInit,
+    // A project board likewise waits for the list that names its columns.
+    enabled:
+      (!isTaskLabelGroupBy(groupBy) || isLabelsInit) && (!isProjectBoard || projects !== undefined),
     filter,
     includeArchived: options.showArchived,
   });
+  useEffect(() => {
+    onRevalidatingChange?.(isRevalidating);
+    return () => onRevalidatingChange?.(false);
+  }, [isRevalidating, onRevalidatingChange]);
   // Each board query (scope, dimension, filters) is its own store entry, so the
   // settled signal and the groups always describe the same board.
   const isTaskGroupListInit = useTaskStore(taskListSelectors.isTaskGroupListInit(queryKey));
-  const storedTaskGroups = useTaskStore(taskListSelectors.taskGroups(queryKey));
+  const rawTaskGroups = useTaskStore(taskListSelectors.taskGroups(queryKey));
+  const storedTaskGroups = useMemo(
+    () => (isProjectBoard ? mergeUnresolvedProjectGroups(rawTaskGroups, projects) : rawTaskGroups),
+    [isProjectBoard, projects, rawTaskGroups],
+  );
   // Cards edited out of the filter leave their column before the refetch lands.
   const currentTaskGroups = useMemo(() => {
     if (!filter) return storedTaskGroups;
@@ -139,8 +169,8 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
   const taskLabels = useTaskStore(taskLabelSelectors.labels);
   const columns = useMemo(
     () => buildKanbanColumns(currentTaskGroups, groupBy),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- registry changes rename label columns
-    [currentTaskGroups, groupBy, taskLabels],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- registry changes rename label and project columns
+    [currentTaskGroups, groupBy, projects, taskLabels],
   );
 
   const sensors = useSensors(
@@ -217,6 +247,15 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
       if (groupBy === 'status' && task.status === patch.status) return;
       if ((groupBy === 'assignee' || groupBy === 'member') && !assigneeUpdate) return;
       if (groupBy === 'priority' && (task.priority ?? 0) === (patch.priority ?? 0)) return;
+      // By column, not id: a task of an unseen project already sits in
+      // "Unavailable project", and letting it go back must not clear its project.
+      if (
+        isProjectBoard &&
+        currentTaskGroups
+          .find((group) => group.key === targetColumnKey)
+          ?.tasks.some((item) => item.id === task.id)
+      )
+        return;
 
       if (!queryKey) return;
       // The move is idempotent, so the overlay stays correct when the status
@@ -243,6 +282,8 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
           await updateTask(task.identifier, assigneeUpdate);
         } else if (groupBy === 'priority') {
           await updateTask(task.identifier, { priority: patch.priority ?? 0 });
+        } else if (isProjectBoard) {
+          await updateTask(task.identifier, { projectId: patch.projectId ?? null });
         } else if (labelPatch) {
           // The store action toasts its own failure and reports it here.
           const saved = await setTaskLabels(task.id, task.labels ?? [], labelPatch.labels);
@@ -262,7 +303,9 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
       canEditTask,
       changeTaskStatus,
       columns,
+      currentTaskGroups,
       groupBy,
+      isProjectBoard,
       queryKey,
       refreshTaskList,
       setTaskLabels,
@@ -383,6 +426,7 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
               droppable={droppable}
               groupBy={groupBy}
               groupMeta={col.groupMeta}
+              hideProject={hideProject}
               key={col.key}
               projectId={projectId}
               routeScope={routeScope}
@@ -413,7 +457,12 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
               width: COLUMN_WIDTH - 8,
             }}
           >
-            <AgentTaskItem routeScope={routeScope} task={activeTask} variant="compact" />
+            <AgentTaskItem
+              hideProject={hideProject}
+              routeScope={routeScope}
+              task={activeTask}
+              variant="compact"
+            />
           </div>
         ) : null}
       </DragOverlay>
@@ -426,7 +475,8 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
   // A label board needs the registry for its columns (names, colors, order);
   // if that failed, show it here with its own Retry rather than raw label ids.
   const registryError = isTaskLabelGroupBy(groupBy) && !isLabelsInit ? labelsError : undefined;
-  const boardError = registryError ?? error;
+  const projectListError = isProjectBoard && !projects ? projectsError : undefined;
+  const boardError = registryError ?? projectListError ?? error;
   return (
     <AsyncBoundary
       data={isTaskGroupListInit || undefined}
@@ -436,7 +486,9 @@ const KanbanBoard = memo<KanbanBoardProps>((props) => {
       isEmpty={totalTasks === 0}
       isLoading={isLoading || (!isTaskGroupListInit && !boardError)}
       loading={skeletonBoard}
-      onRetry={() => (registryError ? retryLabels() : mutate())}
+      onRetry={() =>
+        registryError ? retryLabels() : projectListError ? retryProjects() : mutate()
+      }
     >
       {board}
     </AsyncBoundary>

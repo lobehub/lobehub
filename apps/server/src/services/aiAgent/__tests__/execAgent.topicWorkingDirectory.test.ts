@@ -1,3 +1,9 @@
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { readFileForExport } from '@lobechat/device-control/file-preview';
+import { initWorkspace } from '@lobechat/device-control/workspace';
 import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -105,6 +111,33 @@ vi.mock('@/server/services/agent', () => ({
   }),
 }));
 
+vi.mock('@/database/models/agentSkill', () => ({
+  AgentSkillModel: vi.fn().mockImplementation(function () {
+    return {
+      findAll: vi.fn().mockResolvedValue({ data: [], total: 0 }),
+      findByIds: vi.fn().mockResolvedValue([]),
+    };
+  }),
+}));
+
+vi.mock('@/server/services/agentDocuments', () => ({
+  AgentDocumentsService: vi.fn().mockImplementation(function () {
+    return {
+      getAgentSkills: vi.fn().mockResolvedValue([]),
+      hasDocuments: vi.fn().mockResolvedValue(false),
+    };
+  }),
+}));
+
+vi.mock('@/server/services/userSkill', () => ({
+  UserSkillService: vi.fn().mockImplementation(function () {
+    return {
+      listCatalog: vi.fn().mockResolvedValue([]),
+      loadRuntimeSkills: vi.fn().mockResolvedValue([]),
+    };
+  }),
+}));
+
 vi.mock('@/database/models/plugin', () => ({
   PluginModel: vi.fn().mockImplementation(function () {
     return {
@@ -119,6 +152,7 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
       findById: mockTopicFindById,
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
@@ -332,6 +366,86 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
       workingDirectory: '/repo/default',
       workingDirectoryConfig: { path: '/repo/default' },
     });
+  });
+
+  it('can export from a cached external worktree on the first turn after desktop reconnects', async () => {
+    const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'resumed-worktree-')));
+    const repo = path.join(dir, 'repo');
+    const checkout = path.join(dir, 'worktree');
+    const config = { git: { activeWorktree: checkout }, path: repo };
+    const now = Date.now();
+    const home = vi.spyOn(os, 'homedir').mockReturnValue(dir);
+    try {
+      await Promise.all([mkdir(repo), mkdir(checkout)]);
+      const file = path.join(checkout, 'result.csv');
+      await writeFile(file, 'a,b');
+      // A restarted desktop restores the picker root, not the previously indexed checkout.
+      const approved = new Set([repo]);
+      mockInitWorkspace.mockImplementation(({ channel, scope }) =>
+        initWorkspace(
+          { scope },
+          channel === 'desktop'
+            ? {
+                approveProjectRoot: async (root) => {
+                  approved.add(await realpath(root));
+                },
+              }
+            : {},
+        ),
+      );
+      mockQueryDeviceList.mockResolvedValue([
+        {
+          channels: [
+            { channel: 'cli', connectedAt: new Date(now).toISOString() },
+            { channel: 'desktop', connectedAt: new Date(now - 1000).toISOString() },
+          ],
+          deviceId: DEVICE_ID,
+          online: true,
+          platform: 'darwin',
+        },
+      ]);
+      mockGetAgentConfig.mockResolvedValue(
+        createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+      );
+      mockTopicFindById.mockResolvedValue({
+        id: 'topic-1',
+        metadata: {
+          boundDeviceId: DEVICE_ID,
+          workingDirectory: checkout,
+          workingDirectoryConfig: config,
+        },
+      });
+      const row = {
+        deviceId: DEVICE_ID,
+        workingDirs: [
+          {
+            ...config,
+            workspace: { instructions: [], skills: [] },
+            workspaceScannedAt: now - 2000,
+          },
+        ],
+      };
+      mockFindByDeviceId.mockResolvedValue(row);
+      mockUpdateDevice.mockImplementation((_id, update) => Object.assign(row, update));
+
+      await service.execAgent(topicRunInput());
+      await expect(
+        readFileForExport(
+          { approvedRoot: checkout, workingDirectory: checkout, path: file },
+          (root) => approved.has(root),
+        ),
+      ).resolves.toMatchObject({ base64: 'YSxi' });
+      await expect(
+        readFileForExport({ approvedRoot: dir, workingDirectory: dir, path: file }, (root) =>
+          approved.has(root),
+        ),
+      ).rejects.toThrow('outside the approved workspace');
+      await service.execAgent(topicRunInput());
+      expect(mockInitWorkspace).toHaveBeenCalledTimes(1);
+    } finally {
+      home.mockRestore();
+      await rm(dir, { force: true, recursive: true });
+    }
   });
 
   it('serves a stale workspace scan and refreshes it after the response', async () => {
@@ -574,6 +688,126 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
     await service.execAgent(topicRunInput());
 
     expect(mockUpdateTopicMetadata).toHaveBeenCalledWith('topic-1', { boundDeviceId: DEVICE_ID });
+  });
+
+  it('lists device skills in a directory-less run without binding a directory or loading project rules', async () => {
+    mockGetAgentConfig.mockResolvedValue({
+      ...createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+      // Like project skills, device skills remain discoverable in manual mode.
+      chatConfig: { skillActivateMode: 'manual' },
+    });
+    mockInitWorkspace.mockResolvedValue({
+      instructions: [],
+      skills: [
+        {
+          description: 'Device writing guidance',
+          name: 'writing',
+          path: '/home/user/.agents/skills/writing/SKILL.md',
+          scope: 'device',
+        },
+      ],
+    });
+
+    await service.execAgent(topicRunInput());
+
+    const operation = mockCreateOperation.mock.calls[0][0];
+    expect(operation.operationSkillSet?.skills).toEqual([
+      {
+        description: 'Device writing guidance',
+        identifier: 'device:writing',
+        location: '/home/user/.agents/skills/writing/SKILL.md',
+        name: 'writing',
+        source: 'device',
+      },
+    ]);
+    expect(operation.deviceSystemInfo?.workingDirectory).toBeUndefined();
+    expect(operation.projectInstructions).toBeUndefined();
+    expect(mockUpdateDevice).not.toHaveBeenCalled();
+    expect(mockUpdateTopicMetadata).not.toHaveBeenCalledWith(
+      'topic-1',
+      expect.objectContaining({ workingDirectory: expect.anything() }),
+    );
+  });
+
+  it('excludes disable-model-invocation and description-less skills from automatic discovery unless explicitly selected', async () => {
+    mockGetAgentConfig.mockResolvedValue(
+      createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+    );
+    mockInitWorkspace.mockResolvedValue({
+      instructions: [],
+      skills: [
+        {
+          description: 'Visible device skill',
+          name: 'visible',
+          path: '/home/user/.agents/skills/visible/SKILL.md',
+          scope: 'device',
+        },
+        {
+          description: 'Manual-only deploy skill',
+          disableModelInvocation: true,
+          name: 'deploy',
+          path: '/home/user/.agents/skills/deploy/SKILL.md',
+          scope: 'device',
+        },
+        {
+          description: '   ',
+          name: 'undescribed',
+          path: '/project/.agents/skills/undescribed/SKILL.md',
+          scope: 'project',
+        },
+      ],
+    });
+
+    await service.execAgent(topicRunInput());
+
+    const defaultOperation = mockCreateOperation.mock.calls[0][0];
+    expect(defaultOperation.operationSkillSet?.skills).toEqual([
+      {
+        description: 'Visible device skill',
+        identifier: 'device:visible',
+        location: '/home/user/.agents/skills/visible/SKILL.md',
+        name: 'visible',
+        source: 'device',
+      },
+    ]);
+
+    mockCreateOperation.mockClear();
+    await service.execAgent({
+      ...topicRunInput(),
+      selectedSkillIds: ['projectSkill:deploy', 'projectSkill:undescribed'],
+    });
+
+    const selectedOperation = mockCreateOperation.mock.calls[0][0];
+    expect(
+      selectedOperation.operationSkillSet?.skills.map((s: { name: string }) => s.name),
+    ).toEqual(['visible', 'deploy', 'undescribed']);
+    expect(selectedOperation.operationSkillSet?.enabledPluginIds).toEqual(
+      expect.arrayContaining(['device:deploy', 'project:undescribed']),
+    );
+  });
+
+  it('continues without device skills when a directory-less device scan is unavailable', async () => {
+    mockGetAgentConfig.mockResolvedValue({
+      ...createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+      chatConfig: { skillActivateMode: 'manual' },
+    });
+    mockInitWorkspace.mockResolvedValue(undefined);
+
+    await service.execAgent(topicRunInput());
+
+    expect(mockInitWorkspace).toHaveBeenCalledOnce();
+    const operation = mockCreateOperation.mock.calls[0][0];
+    expect(operation.operationSkillSet?.skills).toEqual([]);
+    expect(operation.projectInstructions).toBeUndefined();
+    expect(operation.deviceSystemInfo?.workingDirectory).toBeUndefined();
+  });
+
+  it('does not scan device skills for a cloud-only run', async () => {
+    mockGetAgentConfig.mockResolvedValue(createAgentConfig({ executionTarget: 'cloud' }));
+
+    await service.execAgent(topicRunInput());
+
+    expect(mockInitWorkspace).not.toHaveBeenCalled();
   });
 
   it('leaves the topic unbound when neither the agent nor the device has a directory', async () => {

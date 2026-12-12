@@ -1,5 +1,6 @@
 import type { TrashCountByType, TrashItem } from '@lobechat/types';
 
+import { forgetThreadRemovals } from '@/business/client/channel/storeHooks';
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import {
   cacheScope,
@@ -10,7 +11,6 @@ import {
 } from '@/libs/replica';
 import { mutate } from '@/libs/swr';
 import { type TrashCountFilter, trashService, type TrashViewFilter } from '@/services/trash';
-import { channelActions } from '@/store/channel';
 import type { StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -29,26 +29,21 @@ const n = setNamespace('trash');
 
 type Setter = StoreSetter<TrashStore>;
 
-/** SWR key roots whose lists can regain rows after a restore. */
+/**
+ * SWR key roots whose lists can regain rows after a restore. Lists painted from
+ * a local copy are replicas and revalidate through their `replica:sync` keys;
+ * the rest are the in-memory SWR keys still registered in `@/libs/swr/keys`.
+ */
 const RESTORE_AFFECTED_KEY_PREFIXES = [
   'agent:',
-  // Agent sidebar sync keys (#18913) live outside `agent:` so they skip SWR persistence.
-  'agentSync:',
-  'document:',
-  'file:',
-  'group:',
-  'home:',
   'image:',
-  // Replicas (topic list, …) sync through `replica:sync` keys (`local-replica`).
+  // Replicas (agent sidebar, topic list, documents, tasks, recents, …) sync
+  // through `replica:sync` keys (`local-replica`).
   'replica:',
   // conversation transcripts — a restored message must reappear in its thread
   'message:',
   'page',
   'project',
-  'recent:',
-  'resource:',
-  'session:',
-  'task:',
   'topic:',
   'video:',
 ];
@@ -227,7 +222,7 @@ export class TrashActionImpl {
       .filter((item) => item.resourceType === 'channelThread')
       .map((item) => item.resourceId);
     // The Channel store keeps hiding deleted threads; a restored one keeps its ID.
-    if (threadIds.length > 0) channelActions.forgetThreadRemovals(threadIds);
+    if (threadIds.length > 0) forgetThreadRemovals(threadIds);
     if (outcome.restored.length > 0) void this.revalidateRestoredScopes();
     return outcome;
   };

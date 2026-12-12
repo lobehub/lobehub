@@ -2,10 +2,12 @@ import os from 'node:os';
 
 import type { DeviceIdentity } from '@lobechat/device-identity';
 import { deriveDeviceId, deriveScopedFallbackId } from '@lobechat/device-identity';
+import { delay } from 'es-toolkit';
 
 import { createLambdaClient } from '../api/client';
 import { cliVersion } from '../pkg';
 import { isTransientNetworkError } from '../utils/error';
+import { resolveDevicePlatform } from './platform';
 
 const WORKSPACE_TOKEN_RETRY_DELAYS_MS = [250, 1000, 2500];
 
@@ -14,9 +16,9 @@ async function withWorkspaceTokenRetry<T>(operation: () => Promise<T>): Promise<
     try {
       return await operation();
     } catch (error) {
-      const delay = WORKSPACE_TOKEN_RETRY_DELAYS_MS[attempt];
-      if (delay === undefined || !isTransientNetworkError(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      const retryDelayMs = WORKSPACE_TOKEN_RETRY_DELAYS_MS[attempt];
+      if (retryDelayMs === undefined || !isTransientNetworkError(error)) throw error;
+      await delay(retryDelayMs);
     }
   }
 }
@@ -52,13 +54,26 @@ export async function registerDevice(
     deviceId: identity.deviceId,
     hostname: os.hostname(),
     identitySource: identity.identitySource,
+    ...buildDeviceInfo(),
+  });
+}
+
+/**
+ * Machine-reported identity fields shared by both register calls. Platform goes
+ * through `resolveDevicePlatform` so an Android host (whose kernel reports
+ * `linux`) is not registered as a Linux desktop.
+ */
+function buildDeviceInfo(): { metadata: Record<string, string>; platform: string } {
+  const { metadata, platform } = resolveDevicePlatform();
+  return {
     metadata: {
       cliVersion,
       node: process.versions.node,
       osRelease: os.release(),
+      ...metadata,
     },
-    platform: process.platform,
-  });
+    platform,
+  };
 }
 
 type Auth = { serverUrl: string; token: string; tokenType: 'apiKey' | 'jwt' | 'serviceToken' };
@@ -116,12 +131,7 @@ export async function registerWorkspaceDevice(
     deviceId: identity.deviceId,
     hostname: os.hostname(),
     identitySource: identity.identitySource,
-    metadata: {
-      cliVersion,
-      node: process.versions.node,
-      osRelease: os.release(),
-    },
-    platform: process.platform,
+    ...buildDeviceInfo(),
     visibility,
   });
 }

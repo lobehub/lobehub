@@ -53,7 +53,6 @@ const mockUpdateMessage = vi.fn();
 const mockUpdateMessageError = vi.fn();
 const mockUpdateToolMessage = vi.fn();
 const mockGetMessages = vi.fn();
-
 const mockToastInfo = vi.fn();
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -70,7 +69,6 @@ vi.mock('@/services/message', () => ({
     updateToolMessage: (...args: any[]) => mockUpdateToolMessage(...args),
   },
 }));
-
 // threadService — subagent Thread creation (CC `Task` tool_use)
 const mockCreateThread = vi.fn();
 const mockGetThreads = vi.fn();
@@ -82,7 +80,6 @@ vi.mock('@/services/thread', () => ({
     updateThread: (...args: unknown[]) => mockUpdateThread(...args),
   },
 }));
-
 // heterogeneousAgentService — IPC to Electron main
 const mockStartSession = vi.fn();
 const mockSendPrompt = vi.fn();
@@ -91,7 +88,6 @@ const mockCancelSession = vi.fn();
 const mockGetSessionInfo = vi.fn();
 const mockGetClaudeCodeIdentity = vi.fn(async (..._args: any[]) => null);
 const mockGetCodexQuota = vi.fn(async (..._args: any[]): Promise<unknown> => null);
-
 vi.mock('@/services/electron/heterogeneousAgent', () => ({
   heterogeneousAgentService: {
     cancelSession: (...args: unknown[]) => mockCancelSession(...args),
@@ -104,8 +100,12 @@ vi.mock('@/services/electron/heterogeneousAgent', () => ({
   },
 }));
 
-// agentQuotaService — account routing (pre-spawn) + usage ledger (per turn).
-// Unmocked, both fire REAL trpc fetches from inside the executor.
+// agentQuotaService (account routing + usage ledger) and the local run fee would
+// fire REAL trpc fetches from inside the executor; the fee has its own test file.
+vi.mock('../transports/hetero/localRunFee', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  claimLocalRunFee: async () => undefined,
+}));
 const mockSelectAccountForAgent = vi.fn(async (..._args: any[]): Promise<unknown> => null);
 const mockRecordQuotaUsage = vi.fn(async (..._args: any[]) => undefined);
 vi.mock('@/services/agentQuota', () => ({
@@ -570,11 +570,11 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
           { params: { heterogeneousProvider: serverDefaultApiProvider } },
         );
 
-        expect(
-          mockUpdateMessage.mock.calls.some(
-            ([id, val]: any) => id === 'ast-initial' && val.model === 'claude-server',
-          ),
-        ).toBe(true);
+        expect(mockUpdateMessage).toHaveBeenCalledWith(
+          'ast-initial',
+          expect.objectContaining({ model: 'claude-server', provider: 'lobehub' }),
+          expect.anything(),
+        );
         expect(
           mockUpdateMessage.mock.calls.every(
             ([, val]: any) =>
@@ -5453,30 +5453,27 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
         updateTopicMetadata: vi.fn().mockRejectedValue(new Error('metadata save boom')),
       });
       const get = vi.fn(() => store);
-
+      const realSendMessage = vi.spyOn(useChatStore.getState(), 'sendMessage');
+      realSendMessage.mockResolvedValue(undefined as any);
       let resolveSendPrompt: () => void;
       mockSendPrompt.mockReturnValue(
         new Promise<void>((r) => {
           resolveSendPrompt = r;
         }),
       );
-
       let threw = false;
       const executorPromise = executeHeterogeneousAgent(get, defaultParams).catch(() => {
         threw = true;
       });
       await flush();
-
       ipc.emitRawLine('ipc-sess-1', ccInit());
       ipc.emitRawLine('ipc-sess-1', ccText('msg_01', 'done'));
       ipc.emitRawLine('ipc-sess-1', ccResult());
       ipc.emitComplete('ipc-sess-1');
       await flush();
-
       resolveSendPrompt!();
       await executorPromise;
       await flush();
-
       // The metadata save was attempted (and rejected)...
       expect(store.updateTopicMetadata).toHaveBeenCalled();
       // ...and the rejection did NOT escape to the caller (executor resolved).
@@ -5485,6 +5482,9 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
       expect(mockSetBadgeCount).toHaveBeenCalledWith(1);
       // The guarded metadata save no longer bypasses the drain.
       expect(store.drainQueuedMessages).toHaveBeenCalled();
+      await new Promise((r) => setTimeout(r, 200));
+      expect(realSendMessage).toHaveBeenCalledTimes(1);
+      realSendMessage.mockRestore();
     });
 
     // ── 3. queue-drain gating ──

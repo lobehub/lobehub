@@ -2,6 +2,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { resolveCliBuildVersion } from './cliBuildVersion.mjs';
+
 const DESKTOP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI_DIR = path.resolve(DESKTOP_DIR, '../cli');
 const RESOURCES_EXCLUDED = new Set(['bin', 'cli-package.json', 'dmg.png', 'locales']);
@@ -10,6 +12,7 @@ export function assembleCore({
   cliDir = CLI_DIR,
   desktopDir = DESKTOP_DIR,
   out = path.join(DESKTOP_DIR, 'core-dist'),
+  resolveCliVersion = resolveCliBuildVersion,
 } = {}) {
   const inputs = {
     'apps/cli/dist/index.js': path.join(cliDir, 'dist/index.js'),
@@ -41,7 +44,11 @@ export function assembleCore({
 
   mkdirSync(path.join(out, 'cli/dist'), { recursive: true });
   cpSync(inputs['apps/cli/dist/index.js'], path.join(out, 'cli/dist/index.js'));
-  const { name, version } = JSON.parse(readFileSync(path.join(cliDir, 'package.json'), 'utf8'));
+  const { name, version: pkgVersion } = JSON.parse(
+    readFileSync(path.join(cliDir, 'package.json'), 'utf8'),
+  );
+  // The bundle reads its version from this file at runtime (`lh --version`).
+  const version = resolveCliVersion({ cwd: cliDir, pkgVersion });
   writeFileSync(
     path.join(out, 'cli/package.json'),
     JSON.stringify({ name, type: 'module', version }),

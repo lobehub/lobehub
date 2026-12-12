@@ -7,6 +7,8 @@ import { CheckIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { type ReviewStageStep, type ReviewStepState, reviewStepStates } from './reviewSteps';
 
 const styles = stylex.create({
@@ -36,7 +38,7 @@ const StepMarker = ({ state }: { state: ReviewStepState }) => {
   if (state === 'done') {
     return (
       <span {...stylex.props(styles.check)}>
-        <Icon icon={CheckIcon} size={14} />
+        <Icon icon={CheckIcon} size={ICON_SIZE.sm} />
       </span>
     );
   }

@@ -6,6 +6,7 @@ import type { TopicModel } from '@/database/models/topic';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { isAbortError } from '@/server/services/agentRuntime/abort';
+import type { WebhookRouteGrant } from '@/server/services/inboundWebhook/routeGrant';
 
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ApprovalClaimState } from './approvalResume';
@@ -38,13 +39,18 @@ export type StartOperationInit =
   | { pendingRequest: OperationInitRequest };
 
 export interface StartOperationInput {
+  acceptsArtboardWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsFileWorks}. */
   acceptsFileWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
+  additionalContexts?: InternalExecAgentParams['additionalContexts'];
+  apiKeyId?: string;
   approvalClaim: ApprovalClaimState;
   approvalSourceOperationId?: string;
   approvalSourceToolMessageIds: string[];
+  /** Library skills the agent set to `auto`, kept on the world slot for the skill pool. */
+  autoSkillIds?: string[];
   autoStart: boolean;
   botContext?: InternalExecAgentParams['botContext'];
   botPlatformContext?: InternalExecAgentParams['botPlatformContext'];
@@ -64,7 +70,10 @@ export interface StartOperationInput {
   initialStepCount?: number;
   /** Relay executor the calling client declared; lands on `state.host.llmExecutor`. */
   llmExecutor?: InternalExecAgentParams['llmExecutor'];
+  /** See InternalExecAgentParams.markTopicRunning. */
+  markTopicRunning?: boolean;
   maxSteps?: number;
+  oauthClientId?: string;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];
   /**
    * Called once the first step is queued. A later startup failure (a marker
@@ -80,13 +89,17 @@ export interface StartOperationInput {
   queueRetryDelay?: string;
   /** See {@link InternalExecAgentParams.reservedOperationId}. */
   reservedOperation?: boolean;
+  runtimePrompt?: InternalExecAgentParams['runtimePrompt'];
   signal?: AbortSignal;
   stream?: boolean;
+  timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
+  toolChoice?: InternalExecAgentParams['toolChoice'];
   topicStartOwnerOperationId?: string;
   updateAbortedAssistantMessage: (errorMessage: string) => Promise<void>;
   userAgent?: string;
   userInterventionConfig: InternalExecAgentParams['userInterventionConfig'];
   userTimezone?: string;
+  webhookRouteGrant?: WebhookRouteGrant;
 }
 
 /**
@@ -120,11 +133,15 @@ export const startOperation = async (
     userMessageId,
   } = ctx;
   const {
+    acceptsArtboardWorks,
     acceptsFileWorks,
     acceptsMemberRuntimeEnd,
+    apiKeyId,
+    oauthClientId,
     approvalClaim,
     approvalSourceOperationId,
     approvalSourceToolMessageIds,
+    autoSkillIds,
     autoStart,
     botContext,
     botPlatformContext,
@@ -132,14 +149,18 @@ export const startOperation = async (
     disabledPluginIds,
     discordContext,
     enableExpertise,
+    additionalContexts,
     evalContext,
     evalRuntime,
+    runtimePrompt,
+    toolChoice,
     hooks,
     init,
     initialLlmCalls,
     initialStepCount,
     maxSteps,
     operationId,
+    timeLimitMs,
     operationTaskId,
     parentOperationId,
     providedApprovalResolutionRequestId,
@@ -154,6 +175,28 @@ export const startOperation = async (
     userInterventionConfig,
     userTimezone,
   } = input;
+  const ownsRootTopic =
+    !appContext?.isolationThread && !appContext?.threadId && !topicStartOwnerOperationId;
+  const markTopicRunning = input.markTopicRunning === true && autoStart && ownsRootTopic;
+  const onOperationCreated = markTopicRunning
+    ? async (createdOperationId: string) => {
+        const updated = await deps.topicModel.updateMetadata(
+          topicId,
+          {
+            runningOperation: {
+              assistantMessageId,
+              heteroType: null,
+              operationId: createdOperationId,
+              scope: appContext?.scope ?? undefined,
+              startedAt: new Date().toISOString(),
+            },
+          },
+          { status: 'running' },
+        );
+        if (!updated.length) throw new Error('Topic no longer available for this operation');
+        await input.onOperationCreated?.(createdOperationId);
+      }
+    : input.onOperationCreated;
   // A builder topic continued from another surface (scope `main`, an approval
   // resume) arrives without the group it edits; the group the topic was opened
   // on stands in, so the run still knows its target.
@@ -185,6 +228,11 @@ export const startOperation = async (
         : undefined);
     // Its `file_works` declaration too, or the continuation's terminal push
     // would drop the file Work card the parked client can render.
+    const artboardWorksAccepted =
+      acceptsArtboardWorks ??
+      (approvalSourceOperationId
+        ? await deps.agentRuntimeService.acceptsArtboardWorks(approvalSourceOperationId)
+        : undefined);
     const fileWorksAccepted =
       acceptsFileWorks ??
       (approvalSourceOperationId
@@ -209,6 +257,7 @@ export const startOperation = async (
         : await resolveOperationInitSlots(init);
     const result = await deps.agentRuntimeService.createOperation({
       ...initSlots,
+      acceptsArtboardWorks: artboardWorksAccepted,
       pendingInitRequest,
       acceptsFileWorks: fileWorksAccepted,
       acceptsMemberRuntimeEnd: memberRuntimeEndAccepted,
@@ -224,6 +273,9 @@ export const startOperation = async (
             // actual chokepoint) via `isShareBlockedDataToolCall` — see
             // `shareGate/dispatch.ts`.
             allowReadMemory: shareGate.shareConfig.allowReadMemory,
+            // Re-applied at dispatch by the device-builtin and device-only MCP
+            // gates, so they decide exactly as the assembled tool set did.
+            canUseDevice: shareGate.canUseDevice,
             // Mirrors `shareConfig.toolGrants` so tool runtimes resolved
             // outside `toolManifestMap` (e.g. `activateSkill`, which queries
             // builtin/DB skills by name) can enforce the same allowlist.
@@ -251,11 +303,10 @@ export const startOperation = async (
             // resolves a model-supplied skill NAME, so a name the pool never
             // offered still reaches the runtime.
             skillGrants: shareGate.shareConfig.skillGrants,
-            showErrorDetails: shareGate.shareConfig.showErrorDetails,
-            showModelInfo: shareGate.shareConfig.showModelInfo,
             visitorUserId: shareGate.visitorUserId,
           }
         : undefined,
+      autoSkillIds,
       disabledPluginIds,
       userTimezone,
       appContext: {
@@ -271,7 +322,9 @@ export const startOperation = async (
         // state.metadata (via the `...appContext` spread in createOperation) so
         // downstream LLM-call metadata can carry them for auditing and spend
         // attribution.
+        apiKeyId,
         clientIp,
+        oauthClientId,
         userAgent,
         // When scope === 'agent_builder', agentId stays as the builder builtin so
         // message ownership and queryUiMessages remain correct. editingAgentId
@@ -318,13 +371,16 @@ export const startOperation = async (
         trigger,
       },
       autoStart,
-      onOperationCreated: input.onOperationCreated,
+      onOperationCreated,
       botContext,
       botPlatformContext,
       deviceAccessPolicy: { canUseDevice, reason: deviceAccessReason },
       discordContext,
+      additionalContexts,
       evalContext,
       evalRuntime,
+      runtimePrompt,
+      toolChoice,
       enableExpertise,
       initialLlmCalls,
       initialStepCount,
@@ -345,6 +401,7 @@ export const startOperation = async (
           }
         : {}),
       maxSteps,
+      timeLimitMs,
       modelRuntimeConfig: { ...modelCapabilities, model, provider },
       hooks,
       operationId,
@@ -356,6 +413,7 @@ export const startOperation = async (
       stream,
       userId: deps.userId,
       userInterventionConfig,
+      webhookRouteGrant: input.webhookRouteGrant,
       workspaceId: deps.workspaceId,
     });
     approvalClaim.continuationStarted = true;
@@ -385,7 +443,7 @@ export const startOperation = async (
     // `appContext.subAgentProgress`.
     // `orchestrationRole` is public rendering metadata. Only the internally
     // propagated parent operation id proves child ownership of this topic.
-    if (!appContext?.isolationThread && !appContext?.threadId && !topicStartOwnerOperationId) {
+    if (ownsRootTopic && !markTopicRunning) {
       await deps.topicModel.updateMetadata(topicId, {
         runningOperation: {
           assistantMessageId,
@@ -398,6 +456,12 @@ export const startOperation = async (
           threadId: appContext?.threadId ?? undefined,
         },
       });
+    }
+
+    // An explicit auto-start request can still return an unstarted operation
+    // (no queue implementation); it must not leave an unattended topic spinning.
+    if (markTopicRunning && !result.autoStarted) {
+      await deps.topicModel.settleRunningOperation(topicId, operationId, 'active');
     }
 
     // Generate a short-lived JWT for Gateway WebSocket authentication.
@@ -434,6 +498,15 @@ export const startOperation = async (
       userMessageId: userMessageId ?? parentMessageId ?? '',
     };
   } catch (error) {
+    if (markTopicRunning) {
+      // Compare-and-settle preserves a newer run and never drops a marker
+      // separately from its state, including aborts and errors after preparation.
+      try {
+        await deps.topicModel.settleRunningOperation(topicId, operationId, 'active');
+      } catch (cleanupError) {
+        console.error('[startOperation] Failed to settle an opted-in startup', cleanupError);
+      }
+    }
     if (topicStartOwnerOperationId) {
       await deps.topicModel.removeRunningOperationChild(topicId, operationId).catch(() => false);
     }

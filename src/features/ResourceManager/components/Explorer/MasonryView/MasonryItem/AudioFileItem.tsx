@@ -2,6 +2,8 @@ import { createStaticStyles, Flexbox, Icon, stopPropagation } from '@lobehub/ui'
 import { AudioLinesIcon } from 'lucide-react';
 import { memo } from 'react';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import { densityVars } from '@/styles/densityVars';
 import { formatSize } from '@/utils/format';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -25,7 +27,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       ${cssVar.colorFillQuaternary};
   `,
   info: css`
-    padding: 12px;
+    padding: ${densityVars.contentGap};
   `,
   meta: css`
     font-size: 12px;
@@ -61,7 +63,7 @@ interface AudioFileItemProps {
 const AudioFileItem = memo<AudioFileItemProps>(({ isInView, name, size, url }) => (
   <>
     <div className={styles.cover}>
-      <Icon icon={AudioLinesIcon} size={40} />
+      <Icon icon={AudioLinesIcon} size={ICON_DISPLAY_SIZE.md} />
     </div>
     <Flexbox className={styles.info} gap={8}>
       <span className={styles.name}>{name}</span>

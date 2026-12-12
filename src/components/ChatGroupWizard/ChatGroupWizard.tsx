@@ -24,10 +24,9 @@ import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import ImperativeModal from '@/components/ImperativeModal';
-import { DEFAULT_AVATAR } from '@/const/meta';
 import GroupAvatar from '@/features/GroupAvatar';
 import ModelSelect from '@/features/ModelSelect';
-import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { useSelectableChatModels } from '@/hooks/useSelectableChatModels';
 import { useSessionStore } from '@/store/session';
 import { sx } from '@/styles/sx';
 import { type LobeAgentSession } from '@/types/session';
@@ -48,7 +47,7 @@ const styles = stylex.create({
   },
   description: {
     fontSize: '12px',
-    lineHeight: 1.2,
+    lineHeight: 1.3,
     color: cssVar.colorTextSecondary,
   },
   hostCard: {
@@ -123,8 +122,9 @@ const TemplateItem = memo<{
           avatars={template.members
             .filter((member) => member !== null && member !== undefined)
             .map((member) => ({
-              avatar: member.avatar || DEFAULT_AVATAR,
+              avatar: member.avatar || undefined,
               background: member.backgroundColor || undefined,
+              seed: member.title,
             }))}
         />
         <Flexbox flex={1} gap={2}>
@@ -132,8 +132,8 @@ const TemplateItem = memo<{
           <Text ellipsis className={stylex.props(styles.description).className}>
             {template.description}
           </Text>
-          <Flexbox horizontal align="center" gap={4}>
-            <Users size={11} style={{ color: cssVar.colorTextTertiary }} />
+          <Flexbox horizontal align="center" gap={4} style={{ fontSize: 11 }}>
+            <Users size="1em" style={{ color: cssVar.colorTextTertiary }} />
             <Text style={{ fontSize: 11 }} type="secondary">
               {t('groupWizard.memberCount', {
                 count: template.members.filter((member) => member !== null && member !== undefined)
@@ -214,7 +214,7 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
   }) => {
     const { t } = useTranslation(['chat', 'common']);
     const groupTemplates = useGroupTemplates();
-    const enabledModels = useEnabledChatModels();
+    const enabledModels = useSelectableChatModels();
     const agentSessions = useSessionStore((s) =>
       (s.sessions || []).filter((session) => session.type === LobeSessionType.Agent),
     );
@@ -555,7 +555,7 @@ const ChatGroupWizard = memo<ChatGroupWizardProps>(
             <Button
               disabled={confirmDisabled}
               loading={confirmLoading}
-              type="primary"
+              variant="primary"
               onClick={handleConfirm}
             >
               {t('groupWizard.createGroup')}

@@ -22,4 +22,5 @@ export interface SystemBroadcastEvents {
   themeChanged: (data: { themeMode: ThemeMode }) => void;
   windowFocused: () => void;
   windowFullscreenChanged: (data: { isFullScreen: boolean }) => void;
+  windowVisibilityChanged: (data: { visible: boolean }) => void;
 }

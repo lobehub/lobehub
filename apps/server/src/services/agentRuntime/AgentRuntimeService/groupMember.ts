@@ -10,10 +10,28 @@ import {
   type GroupActionMemberBridgeParams,
   type GroupMemberTimeoutParams,
 } from '../types';
+import { scheduleRunWatchdog } from './runWatchdog';
 import type { AgentRuntimeServiceContext } from './types';
 import { formatErrorForMetadata, formatSubAgentErrorReason } from './utils';
 
 const log = debug('lobe-server:agent-runtime-service');
+
+/**
+ * The supervisor's anchor (or group tool) message is not visible in the
+ * caller's scope: deleted, or in the recycle bin with its topic. Retrying the
+ * same report cannot change that, unlike a failed write.
+ */
+export class GroupMemberAnchorNotFoundError extends Error {
+  constructor(
+    readonly messageId: string,
+    readonly parentOperationId: string,
+  ) {
+    super(
+      `Group-member bridge: supervisor message ${messageId} for parent ${parentOperationId} not found`,
+    );
+    this.name = 'GroupMemberAnchorNotFoundError';
+  }
+}
 
 /** What this module reads off the service. */
 export type GroupMemberDeps = Pick<
@@ -261,6 +279,9 @@ export async function completeGroupActionMember(
     ...(blocked && { replacePluginState: true }),
   });
   if (!anchorBackfill.success) {
+    if (anchorBackfill.notFound) {
+      throw new GroupMemberAnchorNotFoundError(anchorMessageId, parentOperationId);
+    }
     throw new Error(
       `Group-member bridge: failed to backfill anchor ${anchorMessageId} for parent ${parentOperationId}`,
     );
@@ -330,6 +351,9 @@ export async function completeGroupMemberBarrier(
       }),
     });
     if (!groupBackfill.success) {
+      if (groupBackfill.notFound) {
+        throw new GroupMemberAnchorNotFoundError(groupToolMessageId, parentOperationId);
+      }
       throw new Error(
         `Group-member bridge: failed to backfill group tool ${groupToolMessageId} for parent ${parentOperationId}`,
       );
@@ -351,32 +375,11 @@ export async function scheduleGroupMemberTimeout(
   params: GroupMemberTimeoutParams,
   delayMs: number,
 ): Promise<void> {
-  if (!deps.queueService || !(delayMs > 0)) return;
-  try {
-    await deps.queueService.scheduleMessage({
-      context: undefined,
-      delay: delayMs,
-      endpoint: `${deps.baseURL}/run`,
-      // Keyed on the member op so the /run worker can resolve userId from its
-      // metadata, same trust chain as every other scheduled step.
-      operationId: params.memberOperationId,
-      payload: { groupMemberTimeout: params },
-      priority: 'normal',
-      stepIndex: 0,
-    });
-    log(
-      '[%s] scheduled group-member timeout in %dms (parent %s)',
-      params.memberOperationId,
-      delayMs,
-      params.parentOperationId,
-    );
-  } catch (error) {
-    log(
-      '[%s] failed to schedule group-member timeout (non-fatal): %O',
-      params.memberOperationId,
-      error,
-    );
-  }
+  await scheduleRunWatchdog(deps, {
+    delayMs,
+    operationId: params.memberOperationId,
+    payload: { groupMemberTimeout: params },
+  });
 }
 
 /**

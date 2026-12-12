@@ -1,4 +1,4 @@
-import { ToolNameResolver } from '@lobechat/context-engine';
+import { planAttachmentPreviews, ToolNameResolver } from '@lobechat/context-engine';
 import {
   type ChatToolPayload,
   describeLockedDevicePicker,
@@ -20,6 +20,7 @@ import {
   type GeneralAgentCallLLMResultPayload,
   type GeneralAgentCallToolResultPayload,
   type GeneralAgentCallToolsBatchInstructionPayload,
+  type GeneralAgentCompressionRequiredPayload,
   type GeneralAgentCompressionResultPayload,
   type GeneralAgentConfig,
   type HumanAbortPayload,
@@ -27,13 +28,25 @@ import {
   type SubAgentsBatchResultPayload,
 } from '../types';
 import {
+  buildEmptyArgsToolContent,
   EMPTY_ARGS_TOOL_CONTENT,
   EMPTY_ARGS_TOOL_REASON,
   partitionEmptyArgumentsCalls,
 } from '../utils/emptyArgumentsCalls';
-import { selectEffectiveToolManifestMap, selectRunTools } from '../utils/operationToolSet';
+import { buildInactiveToolContent, findInactiveToolIdentifier } from '../utils/inactiveToolCalls';
+import {
+  selectEffectiveToolManifestMap,
+  selectOperationToolSet,
+  selectRunTools,
+} from '../utils/operationToolSet';
 import { selectSecurityBlacklist, selectUserInterventionConfig } from '../utils/stateSlots';
-import { shouldCompress } from '../utils/tokenCounter';
+import { buildToolCallBudgetContent, TOOL_CALL_BUDGET_REASON } from '../utils/toolCallRepeatGuard';
+import {
+  findExistingSummary,
+  getCompressionBudgetPayload,
+  getCompressionThresholdFor,
+  getKeepRecentTokensFor,
+} from './compressionBudget';
 import {
   findCurrentTurnPendingToolMessages,
   isFoldedAssistantGroup,
@@ -55,17 +68,26 @@ const unresolvedToolContent = (names: string) =>
 const REMOTE_DEVICE_IDENTIFIER = 'lobe-remote-device';
 const UNRESOLVED_TOOL_REASON = 'tool_name_unresolved';
 /**
- * How many times one operation may answer unresolvable tool calls with a
- * rejected tool result before giving up. The feedback exists so the model can
- * fix a garbled name; a model that keeps emitting names nothing can match is
- * broken, and failing loudly beats burning the step budget on it.
+ * How many consecutive LLM turns may be answered with a rejected tool result
+ * for unresolvable tool names before the operation stops retrying. The
+ * feedback exists so the model can fix a garbled name; a model that keeps
+ * emitting names nothing can match, turn after turn, is stuck, and ending the
+ * run beats burning the step budget on it. Any resolved tool call in between
+ * resets the count (see `resetUnresolvedToolFeedback`), so an isolated typo
+ * late in a long, productive run never ends it.
  */
 const UNRESOLVED_TOOL_FEEDBACK_LIMIT = 2;
+const UNRESOLVED_TOOL_STOP_NOTE = `Stopped after ${UNRESOLVED_TOOL_FEEDBACK_LIMIT + 1} consecutive replies called tools that do not exist.`;
 const PLUGIN_SCHEMA_SEPARATOR = '____';
-// Leave 35% of the model window for server-side context engineering (system
-// role, knowledge, memories, skills, etc.) and the model's completion. The
-// initial 50% threshold still supplies the lower side of the hysteresis band.
-const DEFAULT_RECOMPRESSION_THRESHOLD_RATIO = 0.65;
+
+/** Finish reason of a force-finished run, by the limit that started the wrap-up. */
+const forceFinishReason = (state: AgentState) =>
+  state.forceFinishReason === 'time_limit'
+    ? ('timeout' as const)
+    : ('max_steps_completed' as const);
+
+const forceFinishLimit = (state: AgentState) =>
+  state.forceFinishReason === 'time_limit' ? 'its time limit' : 'max steps';
 
 /**
  * ChatAgent - The "Brain" of the chat agent
@@ -182,6 +204,10 @@ export class GeneralChatAgent implements Agent {
     // path-scope audit fences file paths to it).
     const resolverMetadata = {
       ...state.metadata,
+      enabledToolIds: [
+        ...(selectOperationToolSet(state).enabledToolIds ?? []),
+        ...(state.activatedStepTools ?? []).map((activation) => activation.id),
+      ],
       securityBlacklist,
       workingDirectory: state.plan?.workingDirectory,
     };
@@ -472,63 +498,22 @@ export class GeneralChatAgent implements Agent {
   }
 
   /**
-   * Find existing compression summary from messages
-   * Looks for MessageGroup with type 'compression' and extracts its content
+   * Plan which older attachments should be sent as previews + file ids so
+   * attachment text fits under the compression threshold before context
+   * engineering runs.
    */
-  private findExistingSummary(messages: any[]): string | undefined {
-    const compressedGroupSummaries = messages
-      .filter(
-        (message) =>
-          (message.role === 'compressedGroup' || message.messageGroupType === 'compression') &&
-          message.content,
-      )
-      .map((message) => message.content as string);
-
-    if (compressedGroupSummaries.length > 0) return compressedGroupSummaries.join('\n\n');
-
-    // Keep compatibility with the legacy system-message summary representation.
-    for (let index = messages.length - 1; index >= 0; index--) {
-      const msg = messages[index];
-      if (msg.role === 'system' && msg.metadata?.compressionSummary) {
-        return msg.content;
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * Use hysteresis after the first compression. A freshly compressed context can
-   * sit just below the ordinary threshold; applying the same threshold again
-   * makes one small tool result trigger another compression before the model can
-   * act on it. Keep the initial threshold conservative, then allow the compressed
-   * context to grow to a higher watermark before compressing it again.
-   */
-  private getCompressionThresholdRatio(messages: any[]): number | undefined {
-    const initialRatio = this.config.compressionConfig?.thresholdRatio;
-    if (!this.findExistingSummary(messages)) return initialRatio;
-
-    const configuredRecompressionRatio = this.config.compressionConfig?.recompressionThresholdRatio;
-    if (configuredRecompressionRatio !== undefined) return configuredRecompressionRatio;
-
-    return Math.max(initialRatio ?? 0, DEFAULT_RECOMPRESSION_THRESHOLD_RATIO);
-  }
-
-  /**
-   * Fit the upcoming request under the compression threshold. Runs whether or
-   * not compression is enabled: the attachment preview plan keeps attachment
-   * text within the room the conversation leaves even when the conversation
-   * itself is never compressed.
-   */
-  private checkContextBudget(messages: any[], tools: any[] | undefined, state: AgentState) {
-    // Mirror RuntimeExecutors.callLlm: when state.forceFinish is set, the
-    // executor strips all tools via buildStepToolDelta (deactivatedToolIds: ['*']),
-    // so they must not count against the compression budget either — otherwise
-    // we'd burn an extra summarization pass on tool tokens that won't be sent.
-    return shouldCompress(messages, {
-      maxWindowToken: this.config.compressionConfig?.maxWindowToken,
-      thresholdRatio: this.getCompressionThresholdRatio(messages),
+  private planAttachmentPreviewsForBudget(
+    messages: any[],
+    tools: any[] | undefined,
+    state: AgentState,
+  ): string[] {
+    const threshold = getCompressionThresholdFor(this.config.compressionConfig, messages);
+    const { previewFileIds } = planAttachmentPreviews({
+      messages,
+      threshold,
       tools: state.forceFinish ? undefined : tools,
     });
+    return [...previewFileIds];
   }
 
   private withAttachmentPreviews<T extends object>(
@@ -539,7 +524,8 @@ export class GeneralChatAgent implements Agent {
   }
 
   /**
-   * Proceed to the next LLM call, inserting compression first when needed.
+   * Proceed to the next LLM call, forwarding the compression budget so
+   * `call_llm` evaluates compression against the post-Context-Engine payload.
    */
   private toLLMCall(
     payload: GeneralAgentCallLLMInstructionPayload,
@@ -553,29 +539,21 @@ export class GeneralChatAgent implements Agent {
         state.pendingAssistantMessageId && { assistantMessageId: state.pendingAssistantMessageId }),
       ...this.getAllowedToolNamesPayload(),
     };
-    const compressionEnabled = this.config.compressionConfig?.enabled ?? true;
     const messages = payloadWithAllowedToolNames.messages;
-    const compressionCheck = this.checkContextBudget(
+    const attachmentPreviewFileIds = this.planAttachmentPreviewsForBudget(
       messages,
       payloadWithAllowedToolNames.tools,
       state,
     );
-
-    if (compressionEnabled && compressionCheck.needsCompression) {
-      return {
-        payload: {
-          currentTokenCount: compressionCheck.currentTokenCount,
-          existingSummary: this.findExistingSummary(messages),
-          messages,
-        },
-        type: 'compress_context',
-      };
-    }
+    const compressionBudget = getCompressionBudgetPayload(this.config.compressionConfig, messages);
 
     return {
       payload: this.withAttachmentPreviews(
-        payloadWithAllowedToolNames,
-        compressionCheck.attachmentPreviewFileIds,
+        {
+          ...payloadWithAllowedToolNames,
+          ...(compressionBudget && { compressionBudget }),
+        },
+        attachmentPreviewFileIds,
       ),
       type: 'call_llm',
     };
@@ -620,39 +598,31 @@ export class GeneralChatAgent implements Agent {
     switch (context.phase) {
       case 'init':
       case 'user_input': {
-        // Check if context compression is enabled and needed before calling LLM
-        const compressionEnabled = this.config.compressionConfig?.enabled ?? true; // Default to enabled
-        const compressionCheck = this.checkContextBudget(
-          state.messages,
-          this.getTools(state),
-          state,
-        );
-
-        if (compressionEnabled && compressionCheck.needsCompression) {
-          // Context exceeds threshold, compress ALL messages into a single summary
-          return {
-            payload: {
-              currentTokenCount: compressionCheck.currentTokenCount,
-              existingSummary: this.findExistingSummary(state.messages),
-              messages: state.messages,
-            },
-            type: 'compress_context',
-          } as AgentInstructionCompressContext;
-        }
-
-        // User input received, call LLM to generate response
-        // At this point, messages may have been preprocessed with RAG/Search
+        // Plan attachment previews ahead of context engineering, and forward
+        // the compression budget so `call_llm` decides compression on the final
+        // assembled payload rather than raw stored messages.
         const basePayload = context.payload as any;
         const tools = this.getTools(state, basePayload?.tools);
+        const attachmentPreviewFileIds = this.planAttachmentPreviewsForBudget(
+          state.messages,
+          tools,
+          state,
+        );
+        const compressionBudget = getCompressionBudgetPayload(
+          this.config.compressionConfig,
+          state.messages,
+        );
+
         return {
           payload: this.withAttachmentPreviews(
             {
               ...basePayload,
               ...this.getAllowedToolNamesPayload(),
+              ...(compressionBudget && { compressionBudget }),
               messages: state.messages,
               tools,
             } as GeneralAgentCallLLMInstructionPayload,
-            compressionCheck.attachmentPreviewFileIds,
+            attachmentPreviewFileIds,
           ),
           type: 'call_llm',
         };
@@ -660,7 +630,7 @@ export class GeneralChatAgent implements Agent {
 
       case 'llm_result': {
         // LLM response received, check if it contains tool calls
-        const { hasToolsCalling, toolsCalling, parentMessageId, result } =
+        const { hasToolsCalling, overBudgetToolCalls, toolsCalling, parentMessageId, result } =
           context.payload as GeneralAgentCallLLMResultPayload;
 
         if (hasToolsCalling && toolsCalling && toolsCalling.length > 0) {
@@ -681,6 +651,9 @@ export class GeneralChatAgent implements Agent {
             instructions.push({
               payload: {
                 blockedContent: EMPTY_ARGS_TOOL_CONTENT,
+                blockedContentByCallId: Object.fromEntries(
+                  emptyArgsCalls.map((call) => [call.id, buildEmptyArgsToolContent(call)]),
+                ),
                 blockedReason: EMPTY_ARGS_TOOL_REASON,
                 parentMessageId,
                 toolsCalling: emptyArgsCalls,
@@ -689,9 +662,40 @@ export class GeneralChatAgent implements Agent {
             } satisfies AgentInstruction);
           }
 
-          if (executableCalls.length === 0) return instructions;
+          // Calls past their API's `maxCallsPerOperation` get a rejected row
+          // that tells the model to answer with what it has; the rest of the
+          // batch still runs. The finalizer counted the turn and stops the run
+          // if the model keeps asking anyway (see `updateToolCallBudget`).
+          const budgetLimitByCallId = new Map(
+            (overBudgetToolCalls ?? []).map(({ id, limit }) => [id, limit]),
+          );
+          const overBudgetCalls = executableCalls.filter((call) =>
+            budgetLimitByCallId.has(call.id),
+          );
+          const withinBudgetCalls = executableCalls.filter(
+            (call) => !budgetLimitByCallId.has(call.id),
+          );
 
-          const { allowedTools, blockedTools } = this.partitionToolsByAllowList(executableCalls);
+          if (overBudgetCalls.length > 0) {
+            instructions.push({
+              payload: {
+                blockedContentByCallId: Object.fromEntries(
+                  overBudgetCalls.map((call) => [
+                    call.id,
+                    buildToolCallBudgetContent(call, budgetLimitByCallId.get(call.id)!),
+                  ]),
+                ),
+                blockedReason: TOOL_CALL_BUDGET_REASON,
+                parentMessageId,
+                toolsCalling: overBudgetCalls,
+              },
+              type: 'resolve_blocked_tools',
+            } satisfies AgentInstruction);
+          }
+
+          if (withinBudgetCalls.length === 0) return instructions;
+
+          const { allowedTools, blockedTools } = this.partitionToolsByAllowList(withinBudgetCalls);
           // Check which tools need human intervention
           const [toolsNeedingIntervention, toolsToExecute] = await this.checkInterventionNeeded(
             allowedTools,
@@ -733,10 +737,9 @@ export class GeneralChatAgent implements Agent {
             } satisfies AgentInstruction);
           }
 
-          // Request approval for tools that need intervention
-          // Non-headless mode waits for human approval; headless mode returns blocked tool results.
           if (toolsNeedingIntervention.length > 0) {
-            if (selectUserInterventionConfig(state)?.approvalMode === 'headless') {
+            const intervention = selectUserInterventionConfig(state);
+            if (intervention?.approvalMode === 'headless' || intervention?.unattended) {
               instructions.push({
                 payload: {
                   blockedContent:
@@ -787,16 +790,15 @@ export class GeneralChatAgent implements Agent {
           // keep the names for the dashboards.
           if (state.forceFinish) {
             return {
-              reason: 'max_steps_completed',
-              reasonDetail: `LLM returned ${rawToolCalls.length} unresolvable tool_calls after max steps: ${unresolvedNames || 'unnamed'}`,
+              reason: forceFinishReason(state),
+              reasonDetail: `LLM returned ${rawToolCalls.length} unresolvable tool_calls after ${forceFinishLimit(state)}: ${unresolvedNames || 'unnamed'}`,
               type: 'finish',
             };
           }
 
-          // Nothing addressable to reject (nameless calls), or the model has
-          // already been told twice: fail the operation so it surfaces as an
-          // error instead of a silent `done`.
-          if (namedToolCalls.length === 0 || overFeedbackLimit) {
+          // Nothing addressable to reject (nameless calls): fail the operation
+          // so it surfaces as an error instead of a silent `done`.
+          if (namedToolCalls.length === 0) {
             throw new Error(
               `LLM returned ${rawToolCalls.length} unresolvable tool_calls: ${unresolvedNames || 'unnamed'}`,
             );
@@ -813,19 +815,54 @@ export class GeneralChatAgent implements Agent {
             name.split(PLUGIN_SCHEMA_SEPARATOR)[0] === REMOTE_DEVICE_IDENTIFIER;
           const allNames = namedToolCalls.map((toolCall) => toolCall.function.name);
           const pickerNames = lockedPickerNote ? allNames.filter(isPickerCall) : [];
-          const otherNames = allNames.filter((name) => !pickerNames.includes(name));
+          const manifestMap = selectEffectiveToolManifestMap(state);
+          const offeredToolNames = new Set<string>(
+            (this.getTools(state) ?? [])
+              .map((tool: { function?: { name?: string } }) => tool?.function?.name)
+              .filter((toolName): toolName is string => !!toolName),
+          );
+          const activatedToolIds = new Set(
+            (state.activatedStepTools ?? []).map((activation) => activation.id),
+          );
+          const inactive = allNames
+            .filter((name) => !pickerNames.includes(name))
+            .map((name) => ({
+              identifier: findInactiveToolIdentifier(
+                name,
+                manifestMap,
+                offeredToolNames,
+                activatedToolIds,
+              ),
+              name,
+            }))
+            .filter((call): call is { identifier: string; name: string } => !!call.identifier);
+          const inactiveNames = inactive.map((call) => call.name);
+          const otherNames = allNames.filter(
+            (name) => !pickerNames.includes(name) && !inactiveNames.includes(name),
+          );
           const blockedContent = [
             pickerNames.length > 0 &&
               `Tool call rejected: ${pickerNames.join(', ')} is not available in this run. ${lockedPickerNote}`,
+            inactive.length > 0 &&
+              buildInactiveToolContent(
+                inactiveNames,
+                inactive.map((call) => call.identifier),
+              ),
             otherNames.length > 0 && unresolvedToolContent(otherNames.join(', ')),
           ]
             .filter(Boolean)
             .join('\n\n');
 
-          return {
+          const rejection = {
             payload: {
-              blockedContent,
+              blockedContent: overFeedbackLimit
+                ? `${blockedContent}\n\n${UNRESOLVED_TOOL_STOP_NOTE}`
+                : blockedContent,
               blockedReason: UNRESOLVED_TOOL_REASON,
+              // A rejected tool card shows only its reason code, so the stop
+              // note goes on the reply itself, the way the repeat-limit stop
+              // reports itself (see `callLlmFinalizer`).
+              ...(overFeedbackLimit && { parentNote: UNRESOLVED_TOOL_STOP_NOTE }),
               parentMessageId,
               unresolvedToolNames: true,
               toolsCalling: namedToolCalls.map((toolCall): ChatToolPayload => {
@@ -847,13 +884,30 @@ export class GeneralChatAgent implements Agent {
             },
             type: 'resolve_blocked_tools',
           } satisfies AgentInstruction;
+
+          if (!overFeedbackLimit) return rejection;
+
+          // The model has been told on each of the previous consecutive turns
+          // and still names nothing that exists. Stop retrying, but end the
+          // run as `done`, not as an error: the work earlier steps produced
+          // stays, the rejected rows still answer this turn's calls (so the
+          // history stays well-formed for the next operation), and the reason
+          // says why the run stopped.
+          return [
+            rejection,
+            {
+              reason: UNRESOLVED_TOOL_REASON,
+              reasonDetail: `LLM returned ${rawToolCalls.length} unresolvable tool_calls after ${UNRESOLVED_TOOL_FEEDBACK_LIMIT} consecutive rejected rounds: ${unresolvedNames}`,
+              type: 'finish',
+            },
+          ];
         }
 
         // No tool calls, conversation is complete
         return {
-          reason: state.forceFinish ? 'max_steps_completed' : 'completed',
+          reason: state.forceFinish ? forceFinishReason(state) : 'completed',
           reasonDetail: state.forceFinish
-            ? 'Force finish: LLM produced final text response after max steps'
+            ? `Force finish: LLM produced final text response after ${forceFinishLimit(state)}`
             : 'LLM response completed without tool calls',
           type: 'finish',
         };
@@ -983,6 +1037,27 @@ export class GeneralChatAgent implements Agent {
         );
       }
 
+      case 'compression_required': {
+        const compressionRequiredPayload =
+          context.payload as GeneralAgentCompressionRequiredPayload;
+        const keepRecentTokens = getKeepRecentTokensFor(
+          this.config.compressionConfig,
+          compressionRequiredPayload.messages,
+        );
+
+        return {
+          payload: {
+            ...compressionRequiredPayload,
+            existingSummary:
+              compressionRequiredPayload.existingSummary ??
+              findExistingSummary(compressionRequiredPayload.messages),
+            ...(keepRecentTokens > 0 && { keepRecentTokens }),
+            messages: compressionRequiredPayload.messages,
+          },
+          type: 'compress_context',
+        } as AgentInstructionCompressContext;
+      }
+
       case 'compression_result': {
         // Context compression completed, continue to call LLM
         const compressionPayload = context.payload as GeneralAgentCompressionResultPayload;
@@ -1002,7 +1077,11 @@ export class GeneralChatAgent implements Agent {
         const messages = compressionPayload.compressedMessages ?? state.messages;
         // The kept latest user message can still carry more attachment text than
         // the compressed context has room for.
-        const { attachmentPreviewFileIds } = this.checkContextBudget(messages, tools, state);
+        const attachmentPreviewFileIds = this.planAttachmentPreviewsForBudget(
+          messages,
+          tools,
+          state,
+        );
 
         return {
           payload: this.withAttachmentPreviews(

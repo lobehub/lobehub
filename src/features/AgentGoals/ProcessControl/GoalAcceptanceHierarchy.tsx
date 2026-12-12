@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { rowKeyDownHandler } from '@/features/Acceptance';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 import type { AcceptanceLevelState, AcceptanceTree } from './goalAcceptanceTree';
 import { GroupLabel } from './GoalResultFollowUps';
@@ -35,7 +36,7 @@ const styles = createStaticStyles(({ css }) => ({
     width: 100%;
     min-height: 38px;
     padding-block: 8px;
-    padding-inline: 12px 6px;
+    padding-inline: ${densityVars.contentGap} 6px;
 
     /* The sign-off appears under the pointer, the way the acceptance page's own
        per-group accept does: a permanently visible button on every waiting row
@@ -73,6 +74,7 @@ const styles = createStaticStyles(({ css }) => ({
     padding: 0;
     border: none;
 
+    font-size: ${densityVars.fontSize};
     color: inherit;
     text-align: start;
 
@@ -112,7 +114,7 @@ const styles = createStaticStyles(({ css }) => ({
 
     min-width: 0;
 
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     text-overflow: ellipsis;
     white-space: nowrap;
   `,
@@ -225,7 +227,6 @@ const LevelRow = memo<LevelRowProps>(
             aria-label={t(LEVEL_LABEL_KEY[state] as any)}
             color={levelColor(state)}
             icon={LEVEL_GLYPH[state]}
-            size={16}
             style={{ flex: 'none' }}
           />
           {seq && <span className={styles.seq}>{seq}</span>}
@@ -234,12 +235,7 @@ const LevelRow = memo<LevelRowProps>(
           <span className={styles.spacer} />
           {meta && <span className={styles.meta}>{meta}</span>}
           {onOpen && (
-            <Icon
-              color={cssVar.colorTextQuaternary}
-              icon={ChevronRight}
-              size={15}
-              style={{ flex: 'none' }}
-            />
+            <Icon color={cssVar.colorTextQuaternary} icon={ChevronRight} style={{ flex: 'none' }} />
           )}
         </div>
       </div>
@@ -305,7 +301,12 @@ const GoalAcceptanceHierarchy = memo<GoalAcceptanceHierarchyProps>(
 
     const groupActions =
       canReview && awaiting.length > 0 ? (
-        <Button icon={<Icon icon={CheckCheck} />} size={'small'} type={'text'} onClick={acceptAll}>
+        <Button
+          icon={<Icon icon={CheckCheck} />}
+          size={'small'}
+          variant={'ghost'}
+          onClick={acceptAll}
+        >
           {t('goalProcess.acceptanceHierarchy.acceptAll')}
         </Button>
       ) : undefined;
@@ -337,7 +338,7 @@ const GoalAcceptanceHierarchy = memo<GoalAcceptanceHierarchyProps>(
                         icon={<Icon icon={BadgeCheck} />}
                         loading={pendingKey === level.key}
                         size={'small'}
-                        type={'text'}
+                        variant={'ghost'}
                         // The sign-off sits inside the row's own open target;
                         // acting on it must not also open the report.
                         onClick={(event) => {

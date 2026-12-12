@@ -2,6 +2,7 @@ import { cssVar, Tooltip } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import PriorityLowIcon from '@/features/AgentTasks/features/icons/PriorityLowIcon';
 import PriorityMediumIcon from '@/features/AgentTasks/features/icons/PriorityMediumIcon';
 import PriorityUrgentIcon from '@/features/AgentTasks/features/icons/PriorityUrgentIcon';
@@ -22,28 +23,30 @@ interface BriefPriorityIconProps {
   size?: number;
 }
 
-const BriefPriorityIcon = memo<BriefPriorityIconProps>(({ muted, priority, size = 14 }) => {
-  const { t } = useTranslation('home');
-  const level = resolveBriefPriority(priority);
-  const PriorityIcon = PRIORITY_ICON[level];
-  const color = muted
-    ? cssVar.colorTextQuaternary
-    : level === 'urgent'
-      ? cssVar.orange
-      : cssVar.colorTextDescription;
+const BriefPriorityIcon = memo<BriefPriorityIconProps>(
+  ({ muted, priority, size = ICON_SIZE.sm }) => {
+    const { t } = useTranslation('home');
+    const level = resolveBriefPriority(priority);
+    const PriorityIcon = PRIORITY_ICON[level];
+    const color = muted
+      ? cssVar.colorTextQuaternary
+      : level === 'urgent'
+        ? cssVar.orange
+        : cssVar.colorTextDescription;
 
-  return (
-    <Tooltip title={t(`inbox.priority.${level}`)}>
-      {/* The svg glyph forwards no ref, so the tooltip anchors on this span. */}
-      <span
-        aria-label={t(`inbox.priority.${level}`)}
-        role={'img'}
-        style={{ color, display: 'inline-flex', flex: 'none' }}
-      >
-        <PriorityIcon size={size} />
-      </span>
-    </Tooltip>
-  );
-});
+    return (
+      <Tooltip title={t(`inbox.priority.${level}`)}>
+        {/* The svg glyph forwards no ref, so the tooltip anchors on this span. */}
+        <span
+          aria-label={t(`inbox.priority.${level}`)}
+          role={'img'}
+          style={{ color, display: 'inline-flex', flex: 'none' }}
+        >
+          <PriorityIcon size={size} />
+        </span>
+      </Tooltip>
+    );
+  },
+);
 
 export default BriefPriorityIcon;

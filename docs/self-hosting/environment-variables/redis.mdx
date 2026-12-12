@@ -68,3 +68,18 @@ Supported URL formats:
 - Description: Redis database index (0-15)
 - Default: `0`
 - Example: `1`
+
+## Internal Redis
+
+### `INTERNAL_REDIS_URL`
+
+- Type: Optional
+- Description: Connection URL of a second Redis, reachable only on the private network, used by the server for small reads on request paths. It is separate from `REDIS_URL`: the `REDIS_*` options above and the `REDIS_PREFIX` key prefix do not apply to it, so include credentials in the URL and use `rediss://` for TLS. Only read on the server. Its connection is tuned to fail fast: 1 second to connect, 1 second per command, no per-command retries, and background reconnects.
+- Default: -
+- Example: `rediss://default:password@internal-redis.example.com:6379`
+
+Currently it holds the Edge Config items, such as the assistant whitelist and blacklist. When `INTERNAL_REDIS_URL` is set, Edge Config is read only from it and Vercel Edge Config is no longer requested, even when `VERCEL_EDGE_CONFIG` is also set. When it is unset or empty, Edge Config is read from `VERCEL_EDGE_CONFIG` as before.
+
+Each Edge Config item is stored in its own string key `edge-config:<item>` (for example `edge-config:assistant_whitelist`), whose value is the item's value as JSON. A missing key means the item is not set. If the store cannot be read (unreachable, timed out, or the credentials are rejected), the read fails as a Vercel Edge Config read error does, and each feature falls back the same way; the store is then skipped for a few seconds. An item whose value is not valid JSON is treated as not set. Both are logged as warnings.
+
+Point it at a non-cluster endpoint or a single-shard store; keys are not routed across cluster shards.

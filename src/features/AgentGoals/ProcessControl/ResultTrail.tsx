@@ -24,10 +24,13 @@ import {
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useEntityMarkdown } from '@/features/EntityLink';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useChatStore } from '@/store/chat';
 import { shinyTextStyles } from '@/styles';
+import { useDensityTokens } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import { coordinatorNodeTitleKey } from './coordinatorCopy';
 import { openTargetOf, useOpenGoalArtifact } from './Deliverables';
@@ -76,7 +79,7 @@ const styles = createStaticStyles(({ css }) => ({
   row: css`
     width: 100%;
     padding-block: 10px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: none;
 
     text-align: start;
@@ -237,7 +240,7 @@ const TrailItem = ({
     {...(onClick ? { onClick, type: 'button' as const } : {})}
   >
     <span className={styles.tile} style={{ background: tone.soft }}>
-      <Icon color={tone.line} icon={icon} size={16} />
+      <Icon color={tone.line} icon={icon} size={ICON_SIZE.md} />
     </span>
     <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
       <Text ellipsis weight={500}>
@@ -274,7 +277,7 @@ const TrailFinding = ({
       icon={KIND_ICON.finding}
       title={view.node.title}
       tone={KIND_COLOR.finding}
-      trailing={<Icon className={styles.arrow} icon={ChevronRight} size={14} />}
+      trailing={<Icon className={styles.arrow} icon={ChevronRight} />}
       subtitle={
         summary ? `${t('goalProcess.kind.finding')} · ${summary}` : t('goalProcess.kind.finding')
       }
@@ -570,11 +573,12 @@ interface ResultTrailProps {
 
 const ResultTrail = ({ documentId, graph, onSelect }: ResultTrailProps) => {
   const { t } = useTranslation('chat');
+  const { pageTitleFontSize } = useDensityTokens();
   const openArtifact = useOpenGoalArtifact();
   const openReport = useChatStore((s) => s.openGoalReport);
   const source = resultTrailSource(graph);
   const title = (
-    <Text fontSize={16} weight={600}>
+    <Text fontSize={pageTitleFontSize} weight={600}>
       {t('goalProcess.result.trail.title')}
     </Text>
   );
