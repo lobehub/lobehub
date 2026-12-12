@@ -24,13 +24,17 @@ const testState = vi.hoisted(() => ({
   aiState: {
     extendParams: ['enableReasoning'],
   } as TestAiState,
+  formItems: vi.fn(),
   setValues: vi.fn(),
   updateAgentChatConfig: vi.fn(),
 }));
 
 vi.mock('@lobehub/ui/form', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  Form: () => <div data-testid="controls-form" />,
+  Form: ({ items }: { items: unknown }) => {
+    testState.formItems(items);
+    return <div data-testid="controls-form" />;
+  },
   useForm: () => ({ setValues: testState.setValues }),
   useWatch: vi.fn(() => undefined),
 }));
@@ -66,6 +70,7 @@ vi.mock('@/store/agent/selectors', () => ({
 
 vi.mock('@/store/aiInfra', () => ({
   aiModelSelectors: {
+    modelChatImageResolutions: () => () => ['1K', '2K', '4K'],
     modelExtendParams: () => (state: TestAiState) => state.extendParams,
     modelReasoningEffortSettings: () => (state: TestAiState) => state.reasoningEffort,
   },
@@ -83,6 +88,19 @@ describe('ControlsForm', () => {
     testState.aiState = {
       extendParams: ['enableReasoning'],
     };
+  });
+
+  it.each([true, false])('disables cache duration when caching is disabled: %s', (disabled) => {
+    testState.agentState.config = { disableContextCaching: disabled };
+    testState.aiState.extendParams = ['contextCachingTTL', 'disableContextCaching'];
+    render(<ControlsForm model="claude-sonnet-5" provider="anthropic" />);
+
+    const items = testState.formItems.mock.lastCall?.[0] as
+      | Array<{ children?: { props: { disabled?: boolean } }; name: string }>
+      | undefined;
+    const ttl = items?.find((item) => item.name === 'contextCachingTTL');
+    expect(ttl).toBeDefined();
+    expect(Boolean(ttl?.children?.props.disabled)).toBe(disabled);
   });
 
   it('should sync legacy thinking values into mounted form without persisting them', () => {

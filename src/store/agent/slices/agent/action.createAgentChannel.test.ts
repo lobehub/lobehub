@@ -2,8 +2,8 @@ import type * as ConstModule from '@lobechat/const';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refreshChannelListIfEnabled } from '@/business/client/channel/storeHooks';
 import { agentService } from '@/services/agent';
-import { refreshChannelListIfEnabled } from '@/store/channel/refreshIfEnabled';
 
 import { useAgentStore } from '../../store';
 
@@ -21,7 +21,7 @@ vi.mock('@/services/agent', () => ({
   agentService: { createAgent: vi.fn() },
 }));
 
-vi.mock('@/store/channel/refreshIfEnabled', () => ({ refreshChannelListIfEnabled: vi.fn() }));
+vi.mock('@/business/client/channel/storeHooks', () => ({ refreshChannelListIfEnabled: vi.fn() }));
 
 vi.mock('@/store/electron', () => ({
   getElectronStoreState: () => ({ resolveGatewayDeviceId: mocks.resolveGatewayDeviceId }),

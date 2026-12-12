@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -24,6 +25,7 @@ const state = vi.hoisted(() => {
       for (const listener of listeners) listener();
     },
     // The agent's drive switched off for its new conversations.
+    migration: undefined as { drives: ('personal' | 'public')[]; readOnly: boolean } | undefined,
     temporary: false,
     workspaceId: null as string | null,
     setPrefersTemporary: vi.fn(),
@@ -83,7 +85,11 @@ vi.mock('../../hooks/useTopicId', () => ({
   },
 }));
 vi.mock('../useSandboxStorageAccess', () => ({
-  useSandboxStorageAccess: () => ({ eligible: true, status: 'ready' }),
+  useSandboxStorageAccess: () => ({
+    eligible: true,
+    migration: state.migration,
+    status: state.migration ? 'retired' : 'ready',
+  }),
 }));
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => state.workspaceId,
@@ -117,7 +123,7 @@ vi.mock('@/store/sandbox', () => {
   const useSandboxStore = (selector: (s: object) => unknown) => selector({});
   useSandboxStore.getState = () => ({});
   return {
-    sandboxActions: { useFetchEntitlement: () => undefined },
+    sandboxActions: { useFetchEntitlement: () => ({}) },
     sandboxSelectors: { entitlement: () => ({ entitled: true }) },
     useSandboxStore,
   };
@@ -182,13 +188,14 @@ const Options = () => {
 
 const renderSection = () =>
   render(
-    <>
+    <MemoryRouter>
       <SandboxStorageSection agentId={AGENT} />
       <Options />
-    </>,
+    </MemoryRouter>,
   );
 
 beforeEach(() => {
+  state.migration = undefined;
   state.temporary = false;
   state.workspaceId = null;
   state.setPrefersTemporary.mockReset();
@@ -239,6 +246,18 @@ const openNewConversation = () =>
   });
 
 describe('SandboxStorageSection — T-14158', () => {
+  it('links a bound conversation to its old drive and removes the link on a new conversation', () => {
+    state.migration = { drives: ['personal'], readOnly: true };
+    state.topicId = 'bound';
+    state.topics.bound = { sandboxDrive: 'personal', sandboxWorkingDirectory: '.' };
+    renderSection();
+    expect(screen.getByRole('link').getAttribute('href')).toBe(
+      '/resource/sandbox-storage?drive=personal',
+    );
+    openNewConversation();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('starts the next new conversation in the folder picked in the last one', async () => {
     renderSection();
     // A first conversation starts at the drive's root.

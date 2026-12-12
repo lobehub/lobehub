@@ -2,15 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as RedisModule from '@/server/modules/Redis';
 
-const { mockGetRedisConfig, mockTryInitializeRedisWithPrefix } = vi.hoisted(() => ({
-  mockGetRedisConfig: vi.fn(),
-  mockTryInitializeRedisWithPrefix: vi.fn(),
-}));
+const { mockCreateRedisWithPrefix, mockGetRedisConfig, mockTryInitializeRedisWithPrefix } =
+  vi.hoisted(() => ({
+    mockCreateRedisWithPrefix: vi.fn(),
+    mockGetRedisConfig: vi.fn(),
+    mockTryInitializeRedisWithPrefix: vi.fn(),
+  }));
 
 vi.mock('@/envs/redis', () => ({ getRedisConfig: mockGetRedisConfig }));
 
 vi.mock('@/server/modules/Redis', async (importOriginal) => ({
   ...(await importOriginal<typeof RedisModule>()),
+  createRedisWithPrefix: mockCreateRedisWithPrefix,
   tryInitializeRedisWithPrefix: mockTryInitializeRedisWithPrefix,
 }));
 
@@ -30,6 +33,7 @@ const loadClient = async () => {
 beforeEach(() => {
   mockGetRedisConfig.mockReset();
   mockTryInitializeRedisWithPrefix.mockReset();
+  mockCreateRedisWithPrefix.mockReset();
 });
 
 describe('getRedisServiceClient', () => {
@@ -119,6 +123,22 @@ describe('getRedisServiceClient', () => {
     expect(mockTryInitializeRedisWithPrefix).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the circuit closed when Redis answers a command with an error', async () => {
+    const provider = {
+      eval: vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('ERR script'), { name: 'ReplyError' })),
+    };
+    mockGetRedisConfig.mockReturnValue(enabledConfig);
+    mockTryInitializeRedisWithPrefix.mockResolvedValue(provider);
+    const { getRedisServiceClient } = await loadClient();
+
+    const client = await getRedisServiceClient('sendPathCache');
+    await expect(client!.eval('return 1', 0)).rejects.toThrow('ERR script');
+
+    await expect(getRedisServiceClient('sendPathCache')).resolves.not.toBeNull();
+  });
+
   it('prefixes each key scope with its mapped namespace under REDIS_PREFIX', async () => {
     mockGetRedisConfig.mockReturnValue(enabledConfig);
     mockTryInitializeRedisWithPrefix.mockResolvedValue({ get: vi.fn(), set: vi.fn() });
@@ -141,5 +161,41 @@ describe('getRedisServiceClient', () => {
 
     await expect(getRedisServiceClient('sendPathCache')).resolves.toBeNull();
     await expect(getRedisServiceClient('agentSignal')).resolves.not.toBeNull();
+  });
+});
+
+describe('getPatientRedisServiceClient', () => {
+  it('waits longer per command, on the same keys, and ignores an open circuit', async () => {
+    const patient = { eval: vi.fn() };
+    mockGetRedisConfig.mockReturnValue(enabledConfig);
+    mockTryInitializeRedisWithPrefix.mockResolvedValue(null); // trips the shared circuit
+    mockCreateRedisWithPrefix.mockResolvedValue(patient);
+    const { getPatientRedisServiceClient, getRedisServiceClient } = await loadClient();
+
+    await expect(getRedisServiceClient('agentTrace')).resolves.toBeNull();
+    await expect(getRedisServiceClient('agentTrace')).resolves.toBeNull(); // cooling down
+
+    await expect(getPatientRedisServiceClient('agentTrace')).resolves.toBe(patient);
+    expect(mockCreateRedisWithPrefix).toHaveBeenCalledWith(
+      expect.objectContaining({ commandTimeoutMs: 4000 }),
+      'lobe:agentTrace',
+    );
+    // Shared across reads, not one connection per finish.
+    await getPatientRedisServiceClient('agentTrace');
+    expect(mockCreateRedisWithPrefix).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers null when Redis is disabled, and retries a failed connect next time', async () => {
+    mockGetRedisConfig.mockReturnValue({ enabled: false, prefix: 'lobe', tls: false, url: '' });
+    const { getPatientRedisServiceClient } = await loadClient();
+    await expect(getPatientRedisServiceClient('agentTrace')).resolves.toBeNull();
+
+    mockGetRedisConfig.mockReturnValue(enabledConfig);
+    mockCreateRedisWithPrefix.mockRejectedValueOnce(new Error('connect timeout'));
+    await expect(getPatientRedisServiceClient('agentTrace')).resolves.toBeNull();
+
+    const patient = { eval: vi.fn() };
+    mockCreateRedisWithPrefix.mockResolvedValueOnce(patient);
+    await expect(getPatientRedisServiceClient('agentTrace')).resolves.toBe(patient);
   });
 });

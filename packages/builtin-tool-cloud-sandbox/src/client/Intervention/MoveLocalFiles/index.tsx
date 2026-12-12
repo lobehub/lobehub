@@ -1,8 +1,7 @@
 'use client';
 
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { ArrowRight } from 'lucide-react';
 import { memo } from 'react';
 
@@ -18,11 +17,11 @@ const MoveLocalFiles = memo<BuiltinInterventionProps<MoveLocalFilesParams>>(({ a
       <Text>Move {operations.length} item(s):</Text>
       <Flexbox gap={4}>
         {operations.map((op, i) => (
-          <Flexbox horizontal align={'center'} gap={8} key={i}>
+          <Flexbox horizontal align={'center'} gap={8} key={i} style={{ fontSize: 12 }}>
             <Text code ellipsis as={'span'} fontSize={12} style={{ maxWidth: 200 }}>
               {op.source}
             </Text>
-            <ArrowRight size={12} />
+            <ArrowRight size="1em" />
             <Text code ellipsis as={'span'} fontSize={12} style={{ maxWidth: 200 }}>
               {op.destination}
             </Text>

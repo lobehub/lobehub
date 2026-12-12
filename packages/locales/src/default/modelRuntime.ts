@@ -40,6 +40,8 @@ export default {
     'This run reached its tool-call limit. Break the task into smaller steps, or ask the agent owner to adjust the tool-call limit.',
   HarnessJsonParseError:
     'An internal payload could not be read back, so this operation stopped. Retrying the same request will hit the same failure — please start a new message; if it persists, contact support.',
+  InputFileTooLarge:
+    'An attached file is too large for this model. Remove it or use a smaller file, then try again.',
   InsufficientQuota:
     "Sorry, the quota for this key has been reached. Please check if your account balance is sufficient or try again after increasing the key's quota.",
   InvalidBedrockCredentials:
@@ -48,7 +50,7 @@ export default {
   InvalidGithubCopilotToken:
     'GitHub Copilot authentication failed. Ask the bot or agent owner to refresh the GitHub Copilot credentials, then try again.',
   InvalidGithubToken:
-    'The GitHub Personal Access Token is incorrect or empty. Please check your GitHub Personal Access Token and try again.',
+    'The GitHub personal access token is incorrect or empty. Please check your GitHub personal access token and try again.',
   InvalidOllamaArgs:
     'Invalid Ollama configuration, please check Ollama configuration and try again',
   InvalidProviderAPIKey:
@@ -72,7 +74,7 @@ export default {
   ModelRefusal:
     'The model declined to answer this request. Try rephrasing it or choose another model.',
   ModelNotFound:
-    'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API Key or adjusting your access permissions.',
+    'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API key or adjusting your access permissions.',
   NoAvailableChannel:
     'Sorry, the proxy or router has no available channel for the requested model. Please switch the channel/key configuration or try again later.',
   OllamaBizError:
@@ -80,7 +82,7 @@ export default {
   OllamaServiceUnavailable:
     'Ollama service is unavailable. Please check if Ollama is running properly or if the cross-origin configuration of Ollama is set correctly.',
   OperationInactivityTimeout:
-    'The agent operation was idle for too long and was terminated. Please retry the request.',
+    'This run made no progress for too long, so the system stopped it. What it already did is kept; continue or retry.',
   PermissionDenied:
     'Sorry, you do not have permission to access this service. Please check if your key has the necessary access rights.',
   ProviderBaseURLBlocked:

@@ -4,9 +4,12 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { useSelectExecutionTarget } from '@/features/ChatInput/hooks/useSelectExecutionTarget';
+import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { getTopicBoundDeviceId, isTopicDeviceUnknown } from '@/helpers/executionTarget';
+import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { localFileService } from '@/services/electron/localFileService';
+import { getAgentStoreState, useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { getElectronStoreState } from '@/store/electron';
@@ -31,10 +34,22 @@ interface UseTopicAwareTargetSelectOptions {
 }
 
 /**
+ * Targets that name no machine. Leaving one of them for a machine always
+ * counts as a switch.
+ */
+const NO_MACHINE_TARGETS = new Set<DeviceExecutionTarget>(['auto', 'none', 'sandbox']);
+
+/**
  * Pick an execution target for the agent while honouring the composer topic's
  * machine binding: a topic that already ran on another machine is moved only
  * after confirmation, and the move drops the cwd and CLI session that only hold
  * on the old machine.
+ *
+ * In a new conversation (no topic yet), switching machines starts with no
+ * working directory: a path picked earlier — on the old machine, or on the new
+ * one some time ago — is not what the user just chose, so the directory chip
+ * returns to "Not selected" until they pick one there. An existing topic keeps
+ * the move-with-confirmation rules above.
  */
 export const useTopicAwareTargetSelect = ({
   agentId,
@@ -52,6 +67,45 @@ export const useTopicAwareTargetSelect = ({
     topicId,
   });
   const { commit: commitWorkingDirectory } = useCommitWorkingDirectory(agentId, topicId);
+  const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
+  const updateAgentRuntimeEnvConfigById = useAgentStore((s) => s.updateAgentRuntimeEnvConfigById);
+
+  // The machine the directory chip currently resolves its cwd against — the
+  // same resolution the picker uses, so "switched" means the chip's machine
+  // changed.
+  const { agencyConfig: effectiveAgencyConfig, workspaceScoped } = useEffectiveAgencyConfig(
+    agentId,
+    { topicId },
+  );
+  const storedTarget = effectiveAgencyConfig?.executionTarget;
+  const shownMachineId =
+    storedTarget && NO_MACHINE_TARGETS.has(storedTarget)
+      ? undefined
+      : resolveTargetDeviceId(effectiveAgencyConfig, currentDeviceId, { workspaceScoped });
+
+  /**
+   * Drop the agent-level directory a new conversation on this machine would
+   * otherwise inherit: its remembered per-device pick and the legacy per-agent
+   * value.
+   */
+  const clearInheritedWorkingDirectory = useCallback(
+    async (machineId: string) => {
+      const agentState = getAgentStoreState();
+      const remembered =
+        agentState.agentMap[agentId]?.agencyConfig?.workingDirByDevice?.[machineId];
+      if (remembered) {
+        await updateAgentConfigById(
+          agentId,
+          { agencyConfig: { workingDirByDevice: { [machineId]: undefined } } },
+          { replaceWorkingDirDeviceIds: [machineId] },
+        );
+      }
+      if (agentState.localAgentWorkingDirectoryMap[agentId]) {
+        await updateAgentRuntimeEnvConfigById(agentId, { workingDirectory: undefined });
+      }
+    },
+    [agentId, updateAgentConfigById, updateAgentRuntimeEnvConfigById],
+  );
 
   /**
    * Give a sandboxed agent somewhere to work when the user has not picked a
@@ -106,16 +160,26 @@ export const useTopicAwareTargetSelect = ({
       // only once the move is confirmed — so a cancelled switch changes nothing.
       afterApply?: () => Promise<void>,
     ) => {
-      const apply = async () => {
-        if (localSandbox) await ensureSandboxWorkingDirectory();
-        return selectExecutionTarget(target, deviceId, { localSandbox });
-      };
-
       const nextMachineId =
         target === 'device' ? deviceId : target === 'local' ? currentDeviceId : undefined;
       // `local` before this desktop's id resolved cannot say which machine it
       // is — leave the topic pin alone rather than unbinding it.
       const machineKnown = target !== 'local' || !!currentDeviceId;
+      // Only a new conversation: an existing topic's directory follows the
+      // topic rules below.
+      const clearsDirectory = !topicId && !!nextMachineId && nextMachineId !== shownMachineId;
+
+      const apply = async () => {
+        // A switch empties the directory first, so the sandbox default below
+        // is written into the cleared slot rather than skipped for the old path.
+        if (localSandbox && !clearsDirectory) await ensureSandboxWorkingDirectory();
+        const saved = await selectExecutionTarget(target, deviceId, { localSandbox });
+        if (saved && clearsDirectory && nextMachineId) {
+          await clearInheritedWorkingDirectory(nextMachineId);
+          if (localSandbox) await ensureSandboxWorkingDirectory(true);
+        }
+        return saved;
+      };
       if (!topicId || !topicDeviceId || !machineKnown || nextMachineId === topicDeviceId) {
         const saved = await apply();
         if (saved) await afterApply?.();
@@ -172,10 +236,12 @@ export const useTopicAwareTargetSelect = ({
       });
     },
     [
+      clearInheritedWorkingDirectory,
       currentDeviceId,
       devices,
       ensureSandboxWorkingDirectory,
       selectExecutionTarget,
+      shownMachineId,
       t,
       topicDeviceId,
       topicDeviceUnknown,

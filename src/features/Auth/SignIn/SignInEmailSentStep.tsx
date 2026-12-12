@@ -57,12 +57,12 @@ export const SignInEmailSentStep = ({
     >
       <Flexbox gap={16}>
         <Block horizontal align={'center'} gap={12} padding={16}>
-          <Icon icon={MailCheck} size={20} />
+          <Icon icon={MailCheck} />
           <Text type={'secondary'}>{t('betterAuth.signin.emailSent.checkSpam')}</Text>
         </Block>
         <Button
           block
-          icon={<Icon icon={RefreshCw} size={16} />}
+          icon={<Icon icon={RefreshCw} />}
           loading={sending}
           size="large"
           onClick={onResend}

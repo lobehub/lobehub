@@ -1,6 +1,9 @@
+import type { Mock } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 
+import { serverDBEnv } from '@/config/db';
 import { GenerationTopicModel } from '@/database/models/generationTopic';
+import { GenerationDeletionRepo } from '@/database/repositories/generationDeletion';
 import { type GenerationTopicItem } from '@/database/schemas/generation';
 import { FileService } from '@/server/services/file';
 import { GenerationService } from '@/server/services/generation';
@@ -8,8 +11,16 @@ import { GenerationService } from '@/server/services/generation';
 import { generationTopicRouter } from '../generationTopic';
 
 vi.mock('@/database/models/generationTopic');
+vi.mock('@/database/repositories/generationDeletion');
 vi.mock('@/server/services/file');
 vi.mock('@/server/services/generation');
+
+/** The delete runs through the repository; `findById` stays on the model. */
+const mockDeleteTopic = (deleteTopic: Mock) =>
+  vi.mocked(GenerationDeletionRepo).mockImplementation(function () {
+    // Partial mock: the router only calls `deleteTopic`.
+    return { deleteTopic } as unknown as GenerationDeletionRepo;
+  });
 
 const deletedTopicWithCover = (mockTopicId: string, mockCoverUrl: string) => ({
   id: mockTopicId,
@@ -30,6 +41,44 @@ describe('generationTopicRouter', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  it.each([
+    ['member', 'test-user', true],
+    ['member', 'another-member', false],
+    ['admin', 'another-member', false],
+    ['owner', 'another-member', true],
+  ] as const)(
+    'workspace %s deleting topic created by %s (allowed=%s)',
+    async (role, creator, allowed) => {
+      const topic = {
+        ...deletedTopicWithCover('workspace-topic', 'cover.png'),
+        userId: creator,
+        workspaceId: 'workspace-1',
+      };
+      const remove = vi
+        .fn()
+        .mockResolvedValue({ deletedTopic: topic, filesToDelete: ['cover.png'] });
+      const deleteFiles = vi.fn().mockResolvedValue(undefined);
+      mockDeleteTopic(remove);
+      vi.mocked(GenerationTopicModel).mockImplementation(function () {
+        return { findById: vi.fn().mockResolvedValue(topic) } as unknown as GenerationTopicModel;
+      });
+      vi.mocked(FileService).mockImplementation(function () {
+        return { deleteFiles } as unknown as FileService;
+      });
+      const ctx = { ...mockCtx, workspaceId: 'workspace-1', workspaceRole: role };
+      const operation = generationTopicRouter.createCaller(ctx).deleteTopic({ id: topic.id });
+
+      if (allowed) {
+        await expect(operation).resolves.toEqual(topic);
+        expect(deleteFiles).toHaveBeenCalledWith(['cover.png']);
+      } else {
+        await expect(operation).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(remove).not.toHaveBeenCalled();
+        expect(deleteFiles).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it('should create a new topic', async () => {
     const mockTopicId = 'topic-123';
@@ -288,9 +337,9 @@ describe('generationTopicRouter', () => {
     });
     const mockDeleteFiles = vi.fn();
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -305,7 +354,7 @@ describe('generationTopicRouter', () => {
     const result = await caller.deleteTopic({ id: mockTopicId });
 
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).not.toHaveBeenCalled(); // no files to delete
   });
 
@@ -321,9 +370,9 @@ describe('generationTopicRouter', () => {
     });
     const mockDeleteFiles = vi.fn().mockResolvedValue(true);
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -338,7 +387,7 @@ describe('generationTopicRouter', () => {
     const result = await caller.deleteTopic({ id: mockTopicId });
 
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith([mockCoverUrl]); // verify file deletion was called
   });
 
@@ -356,9 +405,9 @@ describe('generationTopicRouter', () => {
     const mockDeleteFiles = vi.fn().mockRejectedValue(new Error('S3 deletion failed'));
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(function () {});
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -374,7 +423,7 @@ describe('generationTopicRouter', () => {
 
     // Database deletion should succeed even if file deletion fails
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith([mockCoverUrl]);
     expect(consoleSpy).toHaveBeenCalledWith('Failed to delete files from S3:', expect.any(Error));
 
@@ -401,9 +450,9 @@ describe('generationTopicRouter', () => {
     });
     const mockDeleteFiles = vi.fn().mockResolvedValue(true);
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -418,7 +467,7 @@ describe('generationTopicRouter', () => {
     const result = await caller.deleteTopic({ id: mockTopicId });
 
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith([mockCoverUrl, ...mockThumbnailUrls]);
   });
 
@@ -439,9 +488,9 @@ describe('generationTopicRouter', () => {
       .mockRejectedValue(new Error('Some files could not be deleted from S3'));
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(function () {});
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(mockDeletedTopic),
       } as any;
     });
@@ -457,7 +506,7 @@ describe('generationTopicRouter', () => {
 
     // Even with partial file deletion failure, topic deletion should succeed
     expect(result).toEqual(mockDeletedTopic);
-    expect(mockDelete).toHaveBeenCalledWith(mockTopicId);
+    expect(mockDelete).toHaveBeenCalledWith(mockTopicId, serverDBEnv.REMOVE_GLOBAL_FILE);
     expect(mockDeleteFiles).toHaveBeenCalledWith([mockCoverUrl, ...mockThumbnailUrls]);
     expect(consoleSpy).toHaveBeenCalledWith('Failed to delete files from S3:', expect.any(Error));
 
@@ -471,9 +520,9 @@ describe('generationTopicRouter', () => {
     const mockDelete = vi.fn().mockResolvedValue(undefined);
     const mockDeleteFiles = vi.fn();
 
+    mockDeleteTopic(mockDelete);
     vi.mocked(GenerationTopicModel).mockImplementation(function () {
       return {
-        delete: mockDelete,
         findById: vi.fn().mockResolvedValue(undefined),
       } as any;
     });

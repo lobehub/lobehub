@@ -6,6 +6,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -17,6 +19,13 @@ interface Seen {
   method: string;
   url: string;
 }
+
+/** A handle on the collector without starting the worker with `--expose-gc`. */
+const exposeGarbageCollector = () => {
+  setFlagsFromString('--expose-gc');
+  return runInNewContext('gc') as () => void;
+};
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const seen: Seen[] = [];
 let attempts = 0;
@@ -177,6 +186,38 @@ describe('over real HTTP', () => {
       // Aborting ends the loop with an AbortError instead of more events.
       await expect(consume).rejects.toMatchObject({ name: 'AbortError' });
       expect(received).toBeLessThan(10);
+      await expect.poll(() => endlessClosed, { timeout: 2000 }).toBe(true);
+    }
+  });
+
+  // Node drops a collected `Request`'s link to the signal it was built with,
+  // so nothing the SDK holds only through that request may carry the abort.
+  it('still closes a stream once the request object has been garbage-collected', async () => {
+    const lobehub = createLobeHub({ apiKey: 'k', baseURL });
+    const collectGarbage = exposeGarbageCollector();
+
+    for (const cancel of ['abort', 'signal'] as const) {
+      endlessClosed = false;
+      const caller = new AbortController();
+      const stream = lobehub.responses.stream(
+        { input: 'endless', model: 'agt_1' },
+        { signal: caller.signal },
+      );
+      let received = 0;
+      const consume = (async () => {
+        for await (const _ of stream) {
+          if (++received !== 3) continue;
+          // Two passes: the first one only clears the weak references.
+          for (let pass = 0; pass < 2; pass++) {
+            await nextTask();
+            collectGarbage();
+          }
+          if (cancel === 'abort') stream.abort();
+          else caller.abort();
+        }
+      })();
+
+      await expect(consume).rejects.toMatchObject({ name: 'AbortError' });
       await expect.poll(() => endlessClosed, { timeout: 2000 }).toBe(true);
     }
   });

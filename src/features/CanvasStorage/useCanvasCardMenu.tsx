@@ -29,7 +29,7 @@ export const useCanvasCardMenu = (
 
     if (publishedUrl) {
       items.push({
-        icon: <LinkIcon size={16} />,
+        icon: <LinkIcon size="1em" />,
         key: 'copy-link',
         label: t('canvasStorage.menu.copyLink'),
         onClick: async () => {
@@ -43,7 +43,7 @@ export const useCanvasCardMenu = (
       if (items.length > 0) items.push({ type: 'divider' });
       items.push({
         danger: true,
-        icon: <Trash2Icon size={16} />,
+        icon: <Trash2Icon size="1em" />,
         key: 'delete',
         label: t('canvasStorage.menu.delete'),
         onClick: () =>

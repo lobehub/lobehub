@@ -24,9 +24,8 @@ import { BriefManifest } from '@lobechat/builtin-tool-brief';
 import { BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { CalculatorManifest } from '@lobechat/builtin-tool-calculator/manifest';
 import { CanvasManifest } from '@lobechat/builtin-tool-canvas';
-import { ChannelManifest } from '@lobechat/builtin-tool-channel';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
-import { CredsManifest } from '@lobechat/builtin-tool-creds';
+import { CredsManifest, resolveCredsRestrictedManifest } from '@lobechat/builtin-tool-creds';
 import { DashboardManifest } from '@lobechat/builtin-tool-dashboard';
 import {
   GoalManifest,
@@ -58,9 +57,9 @@ import { UserInteractionManifest } from '@lobechat/builtin-tool-user-interaction
 import { VerifyToolManifest } from '@lobechat/builtin-tool-verify';
 import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
-import { WebOnboardingManifest } from '@lobechat/builtin-tool-web-onboarding';
-import { WebhookManifest } from '@lobechat/builtin-tool-webhook';
+import { WebhookDeliveryManifest, WebhookManifest } from '@lobechat/builtin-tool-webhook';
 import { WorkManifest } from '@lobechat/builtin-tool-work';
+import { businessBuiltinTools } from '@lobechat/business-builtin-tools';
 import { isDesktop, RECOMMENDED_SKILLS, RecommendedSkillType } from '@lobechat/const';
 import {
   type AgentPluginEntry,
@@ -95,9 +94,10 @@ export const defaultToolIds = [
 
 /**
  * Builtins enabled by default in Agent mode. The activator loads other tools
- * on demand, and Skills loads skill instructions and carries the sandbox
- * shell. A run with no skill to offer keeps only that shell until a skill
- * arrives (`planSkillsToolDeferral` in `@lobechat/mecha`).
+ * on demand, and Skills loads skill instructions, writes the agent's own
+ * skills and carries the sandbox shell. A run with no skill to offer keeps
+ * only that shell and the authoring APIs until a skill arrives
+ * (`planSkillsToolDeferral` in `@lobechat/mecha`).
  */
 export const alwaysOnToolIds = [LobeActivatorManifest.identifier, SkillsManifest.identifier];
 
@@ -264,13 +264,13 @@ export const AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS = new Set<string>([
   // `shareConfig.skillGrants`. See the allowed-builtins section of
   // `shareGate/README.md`.
   LobeActivatorManifest.identifier,
-  // `lobe-skills`: a skill-driven agent is broken the moment it is shared
+  // `builtin-skills`: a skill-driven agent is broken the moment it is shared
   // without this, since skills are loaded on demand through this tool. It is
   // allowed only in the narrow shape `DATA_TOOL_ACCESS_RULES` gives it —
   // `activateSkill` / `readReference` on skills the creator explicitly listed
   // in `shareConfig.skillGrants`, enforced again at load time in the server
   // runtime so the model cannot name a skill outside that list. Every other
-  // API of the tool is blocked. See the allowed-builtins section of
+  // API of the tool is blocked, the skill authoring APIs included. See the allowed-builtins section of
   // `shareGate/README.md`.
   SkillsManifest.identifier,
   // `lobe-work`: on in every visitor run without a creator grant (see
@@ -451,6 +451,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     identifier: CredsManifest.identifier,
     manifest: CredsManifest,
+    resolveRestrictedManifest: resolveCredsRestrictedManifest,
     type: 'builtin',
   },
   {
@@ -475,6 +476,15 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: WebhookManifest.identifier,
     manifest: WebhookManifest,
+    type: 'builtin',
+  },
+  {
+    // Runtime-injected only during routed webhook runs (`waker.ts`): never user-discoverable,
+    // never shown in the Tools popover, and never exposed to share visitors.
+    discoverable: false,
+    hidden: true,
+    identifier: WebhookDeliveryManifest.identifier,
+    manifest: WebhookDeliveryManifest,
     type: 'builtin',
   },
   {
@@ -558,13 +568,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     manifest: CalculatorManifest,
     type: 'builtin',
   },
-  {
-    discoverable: false,
-    hidden: true,
-    identifier: ChannelManifest.identifier,
-    manifest: ChannelManifest,
-    type: 'builtin',
-  },
+  ...businessBuiltinTools,
   {
     identifier: MessageManifest.identifier,
     manifest: MessageManifest,
@@ -577,13 +581,6 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: RemoteDeviceManifest.identifier,
     manifest: RemoteDeviceManifest,
-    type: 'builtin',
-  },
-  {
-    discoverable: false,
-    hidden: true,
-    identifier: WebOnboardingManifest.identifier,
-    manifest: WebOnboardingManifest,
     type: 'builtin',
   },
   {

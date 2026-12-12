@@ -7,11 +7,13 @@ import WebSocket from 'ws';
 
 import { toDeviceGatewayWebSocketUrl } from './endpoint';
 import { DeviceTunnelHost } from './tunnel';
+import { createWebSocketProxyAgent } from './wsProxyAgent';
 import type {
   AgentRunAckMessage,
   AgentRunRequestMessage,
   ClientMessage,
   ConnectionStatus,
+  ExecSessionOpenMessage,
   GatewayClientEvents,
   MessageApiRequestMessage,
   MessageApiResponseMessage,
@@ -155,6 +157,10 @@ export class GatewayClient extends EventEmitter {
   private deviceId: string;
   private connectionId: string;
   private channel?: string;
+  getGatewayUrl(): string {
+    return this.gatewayUrl;
+  }
+
   private gatewayUrl: string;
   private platform: string;
   private token: string;
@@ -376,9 +382,11 @@ export class GatewayClient extends EventEmitter {
       // a black-holed handshake into a normal error/close pair. The watchdog
       // below is the belt to that suspenders: it also covers the phase `ws`
       // knows nothing about — an opened socket whose `auth_success` never lands.
+      const proxyAgent = createWebSocketProxyAgent(wsUrl);
       const wsOptions = {
         handshakeTimeout: this.connectTimeoutMs,
         ...(this.userAgent ? { headers: { 'User-Agent': this.userAgent } } : {}),
+        ...(proxyAgent ? { agent: proxyAgent } : {}),
       };
       const ws = new WebSocket(wsUrl, wsOptions);
 
@@ -512,6 +520,11 @@ export class GatewayClient extends EventEmitter {
 
         case 'agent_run_request': {
           this.emit('agent_run_request', message as AgentRunRequestMessage);
+          break;
+        }
+
+        case 'exec_session_open': {
+          this.emit('exec_session_open', message as ExecSessionOpenMessage);
           break;
         }
 

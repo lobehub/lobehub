@@ -4,6 +4,7 @@
   "actions.retry": "再ログインする",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "このアカウントは他のユーザーにすでにリンクされています",
   "codes.ACCOUNT_NOT_FOUND": "該当するアカウントが見つかりません",
+  "codes.BANNED_USER": "このアカウントは利用停止されています。誤りだと思われる場合はサポートにお問い合わせください",
   "codes.BLOCKED_DOMAIN": "このメールアドレスのドメインからの登録はサポートされていません。GmailやOutlookなどの一般的なメールプロバイダーをご利用ください。",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "このメールアドレスのドメインからの登録はサポートされていません。GmailやOutlookなどの一般的なメールプロバイダーをご利用ください。",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "認証情報のアカウントが存在しません",

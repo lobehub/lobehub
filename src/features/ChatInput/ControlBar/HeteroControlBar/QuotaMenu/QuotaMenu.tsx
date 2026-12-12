@@ -142,7 +142,7 @@ export interface QuotaWindowItem {
   window: HeteroQuotaWindow | null;
 }
 
-interface CompactQuotaItem {
+export interface CompactQuotaItem {
   key: string;
   label?: string;
   leftPercent: number;
@@ -152,6 +152,11 @@ export interface QuotaMenuHelpers<S> {
   applyQuota: (quota: S) => void;
   formatDuration: (ms: number) => string | undefined;
   now: number;
+}
+
+export interface QuotaBodyHelpers<S> extends QuotaMenuHelpers<S> {
+  /** The standard window row (label · bar · NN% · reset), for bodies that group windows. */
+  renderWindow: (item: QuotaWindowItem) => ReactNode;
 }
 
 export interface FetchQuotaOptions<S = unknown> {
@@ -170,6 +175,8 @@ export interface FetchQuotaOptions<S = unknown> {
 }
 
 interface QuotaMenuProps<S extends QuotaSnapshotBase> {
+  /** Keep `renderFooter` on screen in every state, for footers that do not depend on the windows. */
+  alwaysRenderFooter?: boolean;
   /**
    * Keep `renderHeader` on screen when there are no windows to show (an
    * unavailable / failed / empty sample), for headers that carry controls the
@@ -185,6 +192,8 @@ interface QuotaMenuProps<S extends QuotaSnapshotBase> {
   contentWidth?: number;
   createErrorSnapshot: (error: unknown) => S;
   fetchQuota: (options?: FetchQuotaOptions<S>) => Promise<S>;
+  /** Non-window providers keep their own native bucket semantics. */
+  getCompactItems?: (quota: S) => CompactQuotaItem[];
   /** Localized explanation for `status: 'error'`; falls back to `error`. */
   getErrorText?: (quota: S) => string | undefined;
   /** Localized explanation for a manual refresh error when stale data is preserved. */
@@ -199,6 +208,7 @@ interface QuotaMenuProps<S extends QuotaSnapshotBase> {
   getWindows: (quota: S) => QuotaWindowItem[];
   /** Extra agent-specific data (beyond windows) that makes the body worth rendering. */
   hasExtraData?: (quota: S) => boolean;
+  renderBody?: (quota: S, helpers: QuotaBodyHelpers<S>) => ReactNode;
   renderFooter?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
   /** Agent-specific content rendered above the quota windows (e.g. account switcher). */
   renderHeader?: (quota: S, helpers: QuotaMenuHelpers<S>) => ReactNode;
@@ -237,11 +247,14 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
   getStaleNotice,
   getUnavailableText,
   getWindows,
+  getCompactItems,
+  renderBody,
   hasExtraData,
   renderFooter,
   renderHeader,
   retainLastSnapshotOnError = true,
   alwaysRenderHeader,
+  alwaysRenderFooter,
   sourceKey = 'default',
   title,
   tooltip,
@@ -533,7 +546,8 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
       });
     }
   }
-  const compactItems = [...compactItemsByGroup.values()];
+  const compactItems =
+    quota && getCompactItems ? getCompactItems(quota) : [...compactItemsByGroup.values()];
   const hasQuotaData = hasQuotaDataForSnapshot(quota);
   const manualRefreshErrorText =
     refreshError && (getRefreshErrorText?.(refreshError) || t('heteroAgent.quota.refreshFailed'));
@@ -676,7 +690,16 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
       ) : hasQuotaData ? (
         <>
           {quota && renderHeader?.(quota, { applyQuota, formatDuration, now })}
-          <Flexbox gap={10}>{windows.map((item) => renderQuotaWindow(item))}</Flexbox>
+          <Flexbox gap={10}>
+            {quota && renderBody
+              ? renderBody(quota, {
+                  applyQuota,
+                  formatDuration,
+                  now,
+                  renderWindow: renderQuotaWindow,
+                })
+              : windows.map((item) => renderQuotaWindow(item))}
+          </Flexbox>
           {quota && renderFooter?.(quota, { applyQuota, formatDuration, now })}
           {refreshErrorText && (
             // Stale windows stay the subject; the notice only annotates them.
@@ -697,6 +720,10 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
           <div {...stylex.props(styles.emptyState)}>{t('heteroAgent.quota.noData')}</div>
         </>
       )}
+      {alwaysRenderFooter &&
+        quota &&
+        !hasQuotaData &&
+        renderFooter?.(quota, { applyQuota, formatDuration, now })}
     </Flexbox>
   );
 
@@ -720,7 +747,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
         triggerQuotaLevel === 'low' && styles.triggerLow,
       )}
     >
-      <Icon icon={GaugeIcon} size={14} />
+      <Icon icon={GaugeIcon} />
       {compactItems.length > 0 && (
         <span {...stylex.props(styles.compactItems)}>
           {compactItems.map((item, index) => {
@@ -754,7 +781,7 @@ const QuotaMenu = <S extends QuotaSnapshotBase>({
           })}
         </span>
       )}
-      <Icon icon={ChevronDownIcon} size={12} />
+      <Icon icon={ChevronDownIcon} />
     </button>
   );
 

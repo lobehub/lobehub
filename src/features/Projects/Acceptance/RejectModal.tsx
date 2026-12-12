@@ -27,7 +27,7 @@ const RejectContent = memo<{ onReject: (comment: string) => Promise<void> }>(({ 
         <Button
           disabled={!comment.trim()}
           loading={loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={async () => {
             setLoading(true);
             try {

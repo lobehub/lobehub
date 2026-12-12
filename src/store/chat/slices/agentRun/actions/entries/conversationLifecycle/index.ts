@@ -86,7 +86,7 @@ import {
   getNativeHeteroSessionBindingKey,
   resolveHeteroResume,
 } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
-import { snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
+import { type QueuedMessage, snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { chatPortalSelectors } from '@/store/chat/slices/portal/selectors';
 import { topicListFilterOf } from '@/store/chat/slices/topic/projection';
@@ -99,7 +99,7 @@ import {
 import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
-import { snapshotAgentModel, snapshotAgentReasoning } from '@/store/chat/utils/snapshotAgentModel';
+import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getElectronStoreState } from '@/store/electron';
 import { getFileStoreState } from '@/store/file/store';
@@ -280,6 +280,7 @@ export class ConversationLifecycleActionImpl {
     onMessagePersisted,
     onTopicCreated,
     preserveComposer,
+    followUpMode,
     queueHead,
     signal,
     sourceTopic,
@@ -656,24 +657,27 @@ export class ConversationLifecycleActionImpl {
         context: operationContext,
         isGatewayRun: runtimeType === 'gateway' && !directMentionRoute && !willCreateNewTopic,
       });
+    /** This send as a queued message. */
+    const toQueuedMessage = (): QueuedMessage => ({
+      content: message,
+      createdAt: Date.now(),
+      editorData: editorData ?? undefined,
+      files: fileIdList,
+      filesPreview: snapshotQueuedFiles(files),
+      ...(forceRuntime ? { forceRuntime } : {}),
+      ...(followUpMode && { followUpMode }),
+      id: nanoid(),
+      interruptMode: 'soft',
+      metadata: userMessageMetadata,
+    });
     /** Queue this send behind what holds `key`; on the server when the run can join it there. */
     const queueThisSend = (key: string) => {
-      const queuedId = nanoid();
+      const queued = toQueuedMessage();
+      const queuedId = queued.id;
       const queueOnServer = canQueue(key);
       this.#get().enqueueMessage(
         key,
-        {
-          id: queuedId,
-          content: message,
-          editorData: editorData ?? undefined,
-          files: fileIdList,
-          filesPreview: snapshotQueuedFiles(files),
-          ...(forceRuntime ? { forceRuntime } : {}),
-          interruptMode: 'soft',
-          metadata: userMessageMetadata,
-          createdAt: Date.now(),
-          ...(queueOnServer && { serverDelivery: 'appending' as const }),
-        },
+        { ...queued, ...(queueOnServer && { serverDelivery: 'appending' as const }) },
         runningQueueBlockingOp?.id,
       );
       if (queueOnServer)
@@ -709,17 +713,7 @@ export class ConversationLifecycleActionImpl {
       willCreateNewTopic,
     );
     if (orphanedQueueKey && !onlyAddUserMessage && !queueHead) {
-      this.#get().enqueueMessage(orphanedQueueKey, {
-        content: message,
-        createdAt: Date.now(),
-        editorData: editorData ?? undefined,
-        files: fileIdList,
-        filesPreview: snapshotQueuedFiles(files),
-        ...(forceRuntime ? { forceRuntime } : {}),
-        id: nanoid(),
-        interruptMode: 'soft',
-        metadata: userMessageMetadata,
-      });
+      this.#get().enqueueMessage(orphanedQueueKey, toQueuedMessage());
       const restarted = drainQueuedTurn(this.#get, orphanedQueueKey);
       notifyMessageAccepted();
 
@@ -991,14 +985,12 @@ export class ConversationLifecycleActionImpl {
       agentId: topicListAgentId,
       groupId: operationContext.groupId ?? undefined,
     };
-    // A topic created by this send pins the model it was started with, same as
-    // the manual createTopic/saveToTopic and Gateway (AiAgentService) paths. The
-    // snapshot goes to the top-level `topics.model`/`provider` columns (config
-    // source of truth) — generation and ChatInput display resolve from it
-    // (topicSelectors.getTopicModelById).
-    const newTopicModelSnapshot = willCreateNewTopic
-      ? snapshotAgentModel(operationContext.agentId)
-      : undefined;
+    // A topic this send creates pins its model (the agent's or a carried one) in `topics.model`.
+    const newTopicModel = takeNewTopicModel(
+      this.#get(),
+      operationContext.agentId,
+      willCreateNewTopic,
+    );
 
     // Adopt the minted topic id NOW, synchronously with the optimistic message
     // dispatch above: insert the sidebar row and point `activeTopicId` at it in
@@ -1015,7 +1007,7 @@ export class ConversationLifecycleActionImpl {
           type: 'addTopic',
           value: {
             id: mintedTopicId,
-            ...newTopicModelSnapshot,
+            ...newTopicModel.snapshot,
             // Shown under its project group from the first frame.
             ...newTopicProject,
             ...(operationContext.groupId ? {} : { sessionId: operationContext.agentId }),
@@ -1081,8 +1073,8 @@ export class ConversationLifecycleActionImpl {
         : [];
     // Example: a pending repo topic without this metadata renders under "No
     // directory" until the server row lands.
-    const newTopicReasoningSnapshot = newTopicModelSnapshot
-      ? await snapshotAgentReasoning(operationContext.agentId, newTopicModelSnapshot)
+    const newTopicReasoningSnapshot = newTopicModel.snapshot
+      ? await snapshotAgentReasoning(operationContext.agentId, newTopicModel.snapshot)
       : undefined;
     const workingDirectoryMetadata: ChatTopicMetadata | undefined =
       pendingTopicRepos.length > 0
@@ -1129,7 +1121,7 @@ export class ConversationLifecycleActionImpl {
       ? {
           id: mintedTopicId,
           ...(optimisticTopicMetadata ? { metadata: optimisticTopicMetadata } : {}),
-          ...newTopicModelSnapshot,
+          ...newTopicModel.snapshot,
           title: newTopicTitle,
         }
       : undefined;
@@ -1180,9 +1172,9 @@ export class ConversationLifecycleActionImpl {
           if (sendError) showSendErrorInContext(this.#get(), blankContext, sendError);
         }
         void this.#get().switchTopic(null, { skipRefreshMessage: true });
-        // Adopting the minted topic consumed the staging; the topic never came
-        // to be, so the blank conversation still belongs to that directory.
+        // The topic never came to be: the blank conversation keeps the directory and model it staged.
         if (newTopicProject) this.#get().setPendingNewTopicDirectory(pendingDirectory);
+        if (newTopicModel.pending) this.#get().setPendingNewTopicModel(newTopicModel.pending);
       }
       this.#get().internal_dispatchTopic(
         { ...optimisticTopicScope, type: 'deleteTopic', id: optimisticTopic.id },
@@ -1235,6 +1227,7 @@ export class ConversationLifecycleActionImpl {
           assistantMessageId: tempAssistantId,
           fileIds: fileIdList,
           mentionedAgents: hasMentionedAgents ? mentionedAgents : undefined,
+          ...newTopicModel.carried,
           prompt: message,
           selectedSkillIds,
           selectedToolIds: selectedTools.map(({ identifier }) => identifier),
@@ -1282,7 +1275,7 @@ export class ConversationLifecycleActionImpl {
                   // Same id the optimistic sidebar row already uses.
                   id: optimisticTopic?.id,
                   metadata: optimisticTopicMetadata,
-                  ...newTopicModelSnapshot,
+                  ...newTopicModel.snapshot,
                   projectId: stagedProjectId,
                   title: newTopicTitle,
                   topicMessageIds: messages.map((m) => m.id),
@@ -1634,6 +1627,7 @@ export class ConversationLifecycleActionImpl {
           // An isolated handoff topic has no optimistic row to carry its cwd.
           newTopicMetadata: sourceTopic && !optimisticTopic ? workingDirectoryMetadata : undefined,
           ...newTopicProject,
+          newTopicModel: newTopicModel.carried, // the server creates the topic here
           // Forward @-mentioned tool ids so the server runtime enables them for
           // this run — the gateway/server path otherwise never sees the mention
           // selection (only the client runtime did). Omit when empty.
@@ -1816,7 +1810,7 @@ export class ConversationLifecycleActionImpl {
             : undefined,
           newTopic: willCreateNewTopic
             ? {
-                ...newTopicModelSnapshot,
+                ...newTopicModel.snapshot,
                 // Same id the optimistic sidebar row already uses.
                 id: optimisticTopic?.id,
                 // Born bound to the directory this run resolved — the client

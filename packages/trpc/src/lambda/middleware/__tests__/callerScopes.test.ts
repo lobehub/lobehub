@@ -6,6 +6,10 @@ import type * as CallerToken from '@/server/services/heterogeneousAgent/callerTo
 import type * as OperationPrincipal from '@/server/services/heterogeneousAgent/operationPrincipal';
 
 import { apiKeyScopeGuard } from '../apiKeyScope';
+import {
+  HETERO_CALLER_FALLBACK_ROUTES,
+  HETERO_OPERATION_ROUTE_CAPABILITIES,
+} from '../heteroOperationEvidence';
 import { oidcAuth } from '../oidcAuth';
 
 const { authorizeCaller, resolveOperation } = vi.hoisted(() => ({
@@ -38,7 +42,14 @@ const principal = ({
 
 const testRouter = trpc.router({
   acceptance: trpc.router({ accept: authed.mutation(() => 'accepted') }),
+  agentNotify: trpc.router({ notify: authed.mutation(principal) }),
   apiKey: trpc.router({ createApiKey: authed.mutation(() => 'minted') }),
+  artboard: trpc.router({
+    create: authed.mutation(() => 'created'),
+    list: authed.query(() => 'artboards'),
+    publish: authed.mutation(() => 'published'),
+    unpublish: authed.mutation(() => 'unpublished'),
+  }),
   agentTrace: trpc.router({ listOperations: authed.query(() => 'traces') }),
   botMessage: trpc.router({ sendMessage: authed.mutation(() => 'sent') }),
   device: trpc.router({
@@ -50,8 +61,9 @@ const testRouter = trpc.router({
   user: trpc.router({ getUserState: authed.query(principal) }),
   task: trpc.router({ run: authed.mutation(() => 'started') }),
   verify: trpc.router({
+    getVerifyState: authed.query(principal),
     submitCheckEvidence: authed.mutation(principal),
-    uploadEvidence: authed.mutation(() => 'uploaded'),
+    uploadEvidence: authed.mutation(principal),
   }),
   workspace: trpc.router({
     delete: authed.mutation(() => 'deleted'),
@@ -111,6 +123,17 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
   });
 
   /**
+   * Regression: the guide sends device runs to `lh artboard`, and the caller scopes refused
+   * every artboard route.
+   */
+  it('reaches artboards, publishing included', async () => {
+    await expect(caller().artboard.list()).resolves.toBe('artboards');
+    await expect(caller().artboard.create()).resolves.toBe('created');
+    await expect(caller().artboard.publish()).resolves.toBe('published');
+    await expect(caller().artboard.unpublish()).resolves.toBe('unpublished');
+  });
+
+  /**
    * Regression: a run without `acceptance:evidence` reached `verify.*` as its user,
    * skipping the own-round and evidence-only checks, so it could write verdicts
    * into the user's other verification rounds.
@@ -132,6 +155,91 @@ describe('a device run caller token is limited to HETERO_CALLER_SCOPES', () => {
       scope: 'op-1',
       userId: 'user-initiator',
     });
+  });
+
+  /**
+   * Regression: a chat or Channel run published its own acceptance round as the caller, then
+   * had every screenshot refused, leaving the round without evidence.
+   */
+  it('attaches evidence as the caller, and to its own round only for a Task run', async () => {
+    await expect(caller().verify.uploadEvidence()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+
+    const taskRun = createCaller({
+      oidcAuth: {
+        ...callerToken,
+        capabilities: [...callerToken.capabilities, 'acceptance:evidence'],
+      },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(taskRun.verify.uploadEvidence()).resolves.toEqual({
+      scope: 'op-1',
+      userId: 'user-initiator',
+    });
+  });
+
+  /**
+   * A local CLI run's `lh notify` keeps posting as its user; an external agent run's token
+   * (`agent:notify` without `caller:act`) is bound to its own operation, which notify enforces.
+   */
+  it('posts a notify as the caller, or bound to its own run for an external agent', async () => {
+    await expect(caller().agentNotify.notify()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+
+    const externalRun = createCaller({
+      oidcAuth: { ...callerToken, capabilities: ['agent:notify'] },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(externalRun.agentNotify.notify()).resolves.toEqual({
+      scope: 'op-1',
+      userId: 'user-initiator',
+    });
+
+    const neither = createCaller({
+      oidcAuth: { ...callerToken, capabilities: ['hetero:ingest'] },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(neither.agentNotify.notify()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  /**
+   * Regression: a chat or Channel run probing `lh acceptance plan state` hit
+   * `verify.getVerifyState` without `acceptance:evidence` and received a token refusal
+   * instead of falling back to the caller (where it reads `null` for non-Task runs).
+   */
+  it('reads verify state as the caller, and stays bound to its own round for a Task run', async () => {
+    await expect(caller().verify.getVerifyState()).resolves.toEqual({
+      scope: null,
+      userId: 'user-initiator',
+    });
+
+    const taskRun = createCaller({
+      oidcAuth: {
+        ...callerToken,
+        capabilities: [...callerToken.capabilities, 'acceptance:evidence'],
+      },
+      workspaceId: 'ws-team',
+    } as any);
+    await expect(taskRun.verify.getVerifyState()).resolves.toEqual({
+      scope: 'op-1',
+      userId: 'user-initiator',
+    });
+  });
+
+  /** Adding a route widens what a run may do as its user: update this list deliberately. */
+  it('lets only the listed routes fall back to the caller', () => {
+    expect([...HETERO_CALLER_FALLBACK_ROUTES].sort()).toEqual([
+      'agentNotify.notify',
+      'user.getUserState',
+      'verify.getVerifyState',
+      'verify.uploadEvidence',
+    ]);
+    for (const path of HETERO_CALLER_FALLBACK_ROUTES)
+      expect(HETERO_OPERATION_ROUTE_CAPABILITIES.has(path)).toBe(true);
   });
 
   /**

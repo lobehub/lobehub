@@ -170,7 +170,7 @@ export const GithubSkillPicker = ({
           <Button
             disabled={loading || !canCreate}
             size="small"
-            type="text"
+            variant="ghost"
             onClick={() => setSelected([])}
           >
             {t('agentSkillModal.github.clear')}
@@ -215,7 +215,7 @@ export const GithubSkillPicker = ({
             </Text>
             <Button
               size="small"
-              type="text"
+              variant="ghost"
               onClick={() => (selectedOnly ? setSelectedOnly(false) : setQuery(''))}
             >
               {t(

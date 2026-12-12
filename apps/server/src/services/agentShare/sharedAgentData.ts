@@ -149,6 +149,7 @@ export const buildSharedAgentData = async (
         // LobeHub connections live in the creator's Market account, which a
         // visitor request cannot read; only the advertised count leaves them out.
         activatableExtensionIds: await listShareActivatableExtensionIds({
+          agentCreatedAt: share.agentCreatedAt,
           agentId: share.agentId,
           db,
           userId: share.ownerId,

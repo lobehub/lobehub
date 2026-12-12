@@ -96,6 +96,38 @@ describe('project command', () => {
     expect(mockClient.project.create.mutate).toHaveBeenCalledWith({ name: 'Apollo' });
   });
 
+  it('creates a project with an avatar', async () => {
+    mockClient.project.create.mutate.mockResolvedValue({ data: { id: 'prj_3' } });
+    await createProgram().parseAsync([
+      'node',
+      'test',
+      'project',
+      'create',
+      '--name',
+      'Apollo',
+      '--avatar',
+      '🚀',
+    ]);
+    expect(mockClient.project.create.mutate).toHaveBeenCalledWith({ avatar: '🚀', name: 'Apollo' });
+  });
+
+  it('edits a project avatar', async () => {
+    mockClient.project.update.mutate.mockResolvedValue({ success: true });
+    await createProgram().parseAsync([
+      'node',
+      'test',
+      'project',
+      'edit',
+      'prj_1',
+      '--avatar',
+      'https://files.example.com/logo.png',
+    ]);
+    expect(mockClient.project.update.mutate).toHaveBeenCalledWith({
+      avatar: 'https://files.example.com/logo.png',
+      id: 'prj_1',
+    });
+  });
+
   it('binds an agent with its project role', async () => {
     mockClient.project.addAgent.mutate.mockResolvedValue({ success: true });
     await createProgram().parseAsync([

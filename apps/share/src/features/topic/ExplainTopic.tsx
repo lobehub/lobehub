@@ -33,7 +33,13 @@ export default function ExplainTopic({
 }) {
   const { copyPrompt, loading, label } = action;
   return (
-    <Button icon={Sparkles} loading={loading} size={'small'} type={'fill'} onClick={copyPrompt}>
+    <Button
+      icon={Sparkles}
+      loading={loading}
+      size={'small'}
+      variant={'secondary'}
+      onClick={copyPrompt}
+    >
       {label}
     </Button>
   );

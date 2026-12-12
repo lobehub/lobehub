@@ -1,4 +1,4 @@
-import type { TaskListItem, TaskParticipant } from '@lobechat/types';
+import { TASK_CALENDAR_MAX_RUNS, type TaskListItem, type TaskParticipant } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { TaskLabelModel } from '@/database/models/taskLabel';
@@ -6,6 +6,7 @@ import { UserModel } from '@/database/models/user';
 import { router } from '@/libs/trpc/lambda';
 import { resolveTaskOrThrow } from '@/server/services/task/utils';
 
+import { resolveRemainingScheduledRuns } from '../_helpers/remainingScheduledRuns';
 import { groupListSchema, listSchema, resolveClosedAfter } from '../_helpers/taskListSchemas';
 import { idInput, taskProcedure } from './procedures';
 
@@ -169,7 +170,7 @@ export const queriesRouter = router({
   list: taskProcedure.input(listSchema).query(async ({ input, ctx }) => {
     try {
       const model = ctx.taskModel;
-      const { completedWithin, parentIdentifier, recentRuns, scope, ...query } = input;
+      const { completedWithin, parentIdentifier, recentRuns, runsBetween, scope, ...query } = input;
       const parentRef = query.parentTaskId !== undefined ? query.parentTaskId : parentIdentifier;
       const parentTaskId =
         typeof parentRef === 'string'
@@ -191,18 +192,28 @@ export const queriesRouter = router({
         ...new Set(result.tasks.map((t) => t.assigneeUserId).filter((id): id is string => !!id)),
       ];
       const taskIds = result.tasks.map((t) => t.id);
-      const [agents, users, runsByTaskId, awaitingHumanTaskIds] = await Promise.all([
-        assigneeIds.length > 0 ? ctx.agentModel.getAgentAvatarsByIds(assigneeIds) : [],
-        assigneeUserIds.length > 0
-          ? UserModel.getDisplayInfoByIds(ctx.serverDB, assigneeUserIds)
-          : [],
-        recentRuns ? ctx.taskTopicModel.findRecentRunsByTaskIds(taskIds, recentRuns) : undefined,
-        // Same rule the schedule and heartbeat ticks skip on: an urgent brief
-        // that is not an error is a question only the user can answer.
-        recentRuns
-          ? ctx.briefModel.findTaskIdsWithUnresolvedUrgent(taskIds, { excludeTypes: ['error'] })
-          : undefined,
-      ]);
+      const [agents, users, runsByTaskId, awaitingHumanTaskIds, rangeRuns, remainingRuns] =
+        await Promise.all([
+          assigneeIds.length > 0 ? ctx.agentModel.getAgentAvatarsByIds(assigneeIds) : [],
+          assigneeUserIds.length > 0
+            ? UserModel.getDisplayInfoByIds(ctx.serverDB, assigneeUserIds)
+            : [],
+          recentRuns ? ctx.taskTopicModel.findRecentRunsByTaskIds(taskIds, recentRuns) : undefined,
+          // Same rule the schedule and heartbeat ticks skip on: an urgent brief
+          // that is not an error is a question only the user can answer. The
+          // calendar needs it too: a held schedule plans no future runs.
+          recentRuns || runsBetween
+            ? ctx.briefModel.findTaskIdsWithUnresolvedUrgent(taskIds, { excludeTypes: ['error'] })
+            : undefined,
+          runsBetween
+            ? ctx.taskTopicModel.findRunsInRange(taskIds, {
+                ...runsBetween,
+                limit: TASK_CALENDAR_MAX_RUNS,
+              })
+            : undefined,
+          // The calendar must not plan slots a spent quota will never run.
+          runsBetween ? resolveRemainingScheduledRuns(ctx.taskTopicModel, result.tasks) : undefined,
+        ]);
       const agentMap = new Map(agents.map((a) => [a.id, a]));
       const userMap = new Map(users.map((u) => [u.id, u]));
 
@@ -232,16 +243,22 @@ export const queriesRouter = router({
             });
           }
         }
-        if (!runsByTaskId || !awaitingHumanTaskIds) return { ...task, participants };
-        return {
-          ...task,
-          awaitingHuman: awaitingHumanTaskIds.has(task.id),
-          participants,
-          recentRuns: runsByTaskId.get(task.id) ?? [],
-        };
+        const item: TaskListItem = { ...task, participants };
+        if (awaitingHumanTaskIds) item.awaitingHuman = awaitingHumanTaskIds.has(task.id);
+        if (rangeRuns) item.rangeRuns = rangeRuns.runsByTaskId.get(task.id) ?? [];
+        const remaining = remainingRuns?.get(task.id);
+        if (remaining !== undefined) item.remainingScheduledRuns = remaining;
+        if (runsByTaskId) item.recentRuns = runsByTaskId.get(task.id) ?? [];
+        return item;
       });
 
-      return { data, success: true, total: result.total };
+      return {
+        data,
+        // Only with `runsBetween`: the run cap cut the window, so later runs are missing.
+        ...(rangeRuns && { rangeRunsTruncated: rangeRuns.truncated }),
+        success: true,
+        total: result.total,
+      };
     } catch (error) {
       if (error instanceof TRPCError) throw error;
       console.error('[task:list]', error);

@@ -220,6 +220,8 @@ export const connectorRunRouter = router({
         /** Resolve the identifier for this agent (agent-owned connector first). */
         agentId: z.string().optional(),
         args: z.string().optional(),
+        /** Pin the call to this connector row (`/mcp-servers/{id}/tools/call`). */
+        connectorId: z.string().uuid().optional(),
         elicitation: McpElicitationCallSchema.optional(),
         /** An MCP App view's `tools/call`: only tools visible to the app run. */
         fromApp: z.boolean().optional(),
@@ -243,6 +245,8 @@ export const connectorRunRouter = router({
          * connectors only.
          */
         topicId: z.string().optional(),
+        /** No human can approve (the public API): refuse approval-gated tools. */
+        unattended: z.boolean().optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {

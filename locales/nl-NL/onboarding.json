@@ -126,6 +126,11 @@
   "responseLanguage.title": "In welke taal zullen we communiceren?",
   "responseLanguage.title2": "Begin met taal, bouw echte connectie op.",
   "responseLanguage.title3": "Laat me duidelijk spreken en jou beter begrijpen~",
+  "scenario.personal.desc": "Alleen voor mij — stel mijn eigen assistent in",
+  "scenario.personal.title": "Persoonlijk",
+  "scenario.team.desc": "Maak een werkruimte en stel samen mijn team in",
+  "scenario.team.title": "Team of bedrijf",
+  "scenario.title": "Waar ga je het vooral voor gebruiken?",
   "telemetry.agreement": "Alle verzamelde gegevens zijn anoniem en worden uitsluitend gebruikt om de productervaring te verbeteren. Door door te gaan, bevestig je dat je de <terms>Algemene Voorwaarden</terms> en het <privacy>Privacybeleid</privacy> begrijpt en ermee akkoord gaat.",
   "telemetry.desc": "Ik ben je Agent-conciërge—hier om je te helpen denken, creëren en agents en groepen te beheren.",
   "telemetry.next": "Laten we beginnen",
@@ -146,5 +151,13 @@
   "username.placeholder": "Voer je naam in...",
   "username.title": "Hoe mag ik je trouwens noemen?",
   "username.title2": "Laten we elkaar eerst leren kennen!",
-  "username.title3": "Zo kunnen we vanaf nu natuurlijker praten~"
+  "username.title3": "Zo kunnen we vanaf nu natuurlijker praten~",
+  "workspaceCreate.addDescription": "Voeg een beschrijving toe",
+  "workspaceCreate.customized.description": "Beschrijving",
+  "workspaceCreate.desc": "Een werkruimte is waar je team agents, bestanden en kennis deelt. Je kunt de naam later wijzigen.",
+  "workspaceCreate.hint": "Gratis om te beginnen. In de volgende stappen kun je teamgenoten uitnodigen en een abonnement kiezen.",
+  "workspaceCreate.limitReached": "Je hebt de limiet voor gratis werkruimtes bereikt. Upgrade een bestaande werkruimte of verwijder er een om een nieuwe aan te maken.",
+  "workspaceCreate.placeholder": "bijv. Acme Design Team",
+  "workspaceCreate.submit": "Werkruimte aanmaken",
+  "workspaceCreate.title": "Hoe moeten we je team noemen?"
 }

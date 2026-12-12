@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AttachmentStrip, AttachmentThumbs, useFeedbackAttachments } from './attachments';
 
-vi.mock('@/store/file', () => ({ useFileStore: () => vi.fn() }));
+vi.mock('@/store/file', () => ({
+  useFileStore: { getState: () => ({ uploadWithProgress: vi.fn() }) },
+}));
 
 const attachments = [{ id: 'att-1', name: 'screenshot.png', url: 'https://example.com/a.png' }];
 

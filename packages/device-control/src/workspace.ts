@@ -254,7 +254,7 @@ const approvePreviewRoots = async (
 const MAX_INSTRUCTIONS_FILE_BYTES = 64 * 1024;
 /** Cap across every directory, bounding the cached payload and the system role. */
 const MAX_INSTRUCTIONS_TOTAL_BYTES = 128 * 1024;
-const INSTRUCTION_FILENAMES = ['AGENTS.md', 'CLAUDE.md'] as const;
+const INSTRUCTION_FILENAMES = ['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md'] as const;
 
 /**
  * Cut `raw` to at most `maxBytes` of UTF-8. Measuring `string.length` would
@@ -440,14 +440,15 @@ const scan = async (
 
   // Compared on real paths, so a symlink inside the working directory is
   // treated as the tree it points into.
-  const workingRoot = await realDir(path.resolve(params.root));
+  const workingRoot = params.root ? await realDir(path.resolve(params.root)) : undefined;
   const start = await realDir(await resolveTouchedDir(path.resolve(target)));
   // Outside the working directory the walk stops at the target's own
   // repository root, as the start-of-run scan does for the working
   // directory. The tool call already ran, so the user allowed reading there
   // (an approval, or auto-approve); that tree's rules are what the model
   // should follow while it works in it.
-  const root = isWithin(workingRoot, start) ? workingRoot : await resolveRepositoryRoot(start);
+  const root =
+    workingRoot && isWithin(workingRoot, start) ? workingRoot : await resolveRepositoryRoot(start);
 
   const known = new Set(
     await Promise.all((params.knownDirs ?? []).map((dir) => realDir(path.resolve(dir)))),

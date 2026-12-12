@@ -9,6 +9,7 @@ import { VList, type VListHandle } from 'virtua';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
 import AsyncError from '@/components/AsyncError';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useFolderPath } from '@/features/ResourceManager/hooks/useFolderPath';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import {
@@ -104,7 +105,7 @@ const SearchResults = memo<SearchResultsProps>(({ libraryId, query }) => {
 
   const emptyState = (
     <Center gap={12} padding={24} style={{ height: '100%', textAlign: 'center' }}>
-      <Icon color={cssVar.colorTextQuaternary} icon={SearchXIcon} size={32} />
+      <Icon color={cssVar.colorTextQuaternary} icon={SearchXIcon} size={ICON_DISPLAY_SIZE.sm} />
       <Text style={{ fontSize: 12 }} type={'secondary'}>
         {t('library.hierarchy.search.noResults')}
       </Text>

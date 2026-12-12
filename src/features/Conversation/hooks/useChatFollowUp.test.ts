@@ -199,7 +199,6 @@ describe('useChatFollowUp', () => {
       const { result } = renderEnabled({ threadId: 'thread-1' });
       await result.current.onAssistantTurnSettled?.('m', { reason: 'completed' });
       expect(fetchFor).toHaveBeenCalledWith(CONVERSATION_KEY, {
-        hint: { kind: 'chat' },
         modelConfig: { model: VALID_GLOBAL.model, provider: VALID_GLOBAL.provider },
         threadId: 'thread-1',
         topicId: TOPIC_ID,

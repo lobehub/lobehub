@@ -19,6 +19,7 @@ import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorksp
 import { ModelIcon } from '@/components/LobeIcons';
 import { ArticleSkeleton } from '@/components/Skeleton';
 import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { stopCardClick } from '@/features/MemberProfileCard/stopCardClick';
 import { useWorkspaceMemberProfile } from '@/features/MemberProfileCard/useWorkspaceMemberProfile';
 import ModelSelect from '@/features/ModelSelect';
@@ -88,6 +89,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     color: ${cssVar.colorTextTertiary};
   `,
   statItem: css`
+    font-size: 12px;
     color: ${cssVar.colorTextSecondary};
   `,
   trigger: css`
@@ -216,7 +218,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
         <Flexbox horizontal align={'center'} className={styles.footer} gap={14} wrap={'wrap'}>
           {isExternal ? (
             <Flexbox horizontal align={'center'} className={styles.statItem} gap={6}>
-              <Icon icon={SquareTerminal} size={14} />
+              <Icon icon={SquareTerminal} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.runtime', { name: runtimeLabel })}
               </Text>
@@ -224,7 +226,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           ) : (
             merged.model && (
               <Flexbox horizontal align={'center'} className={styles.statItem} gap={6}>
-                <ModelIcon model={merged.model} size={14} />
+                <ModelIcon model={merged.model} size={ICON_SIZE.sm} />
                 <Text fontSize={12} type={'secondary'}>
                   {merged.model}
                 </Text>
@@ -233,7 +235,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           )}
           {canConfigure && pluginCount > 0 && (
             <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
-              <Icon icon={SkillsIcon} size={13} />
+              <Icon icon={SkillsIcon} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.skills', { count: pluginCount })}
               </Text>
@@ -241,7 +243,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           )}
           {canConfigure && knowledgeCount > 0 && (
             <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
-              <Icon icon={BookOpen} size={13} />
+              <Icon icon={BookOpen} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.knowledgeBases', { count: knowledgeCount })}
               </Text>
@@ -249,7 +251,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
           )}
           {canConfigure && fileCount > 0 && (
             <Flexbox horizontal align={'center'} className={styles.statItem} gap={4}>
-              <Icon icon={FileText} size={13} />
+              <Icon icon={FileText} />
               <Text fontSize={12} type={'secondary'}>
                 {t('agentProfile.files', { count: fileCount })}
               </Text>
@@ -260,7 +262,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
 
     const creatorSection = creator ? (
       <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
-        <Icon className={styles.statItem} icon={UserRound} size={14} />
+        <Icon className={styles.statItem} icon={UserRound} />
         <Text fontSize={12} type={'secondary'}>
           {t('agentProfile.creator')}
         </Text>

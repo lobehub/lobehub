@@ -17,7 +17,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   desc: css`
     margin: 0 !important;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     color: ${cssVar.colorTextDescription};
   `,
   link: css`
@@ -32,7 +32,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   title: css`
     margin: 0 !important;
     font-size: ${densityVars.fontSize};
-    line-height: 1;
+    line-height: 1.3;
   `,
 }));
 
@@ -98,9 +98,9 @@ const PluginItem = memo<PluginItemProps>(
             type={type}
           />
           <Flexbox flex={1} gap={4} style={{ overflow: 'hidden', position: 'relative' }}>
-            <Flexbox horizontal align={'center'} gap={6}>
+            <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: densityVars.fontSize }}>
               {visibility === 'private' && (
-                <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={12} />
+                <Icon color={cssVar.colorTextDescription} icon={LockIcon} />
               )}
               <a
                 className={styles.link}

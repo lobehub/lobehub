@@ -26,3 +26,23 @@ export const actorLast = (userIds: string[], actorId?: string): string[] =>
   actorId && userIds.includes(actorId)
     ? [...userIds.filter((id) => id !== actorId), actorId]
     : userIds;
+
+type WorkspaceCandidate = MemberCandidate & { role?: string | null };
+
+interface MemberListLike {
+  availableMembers?: WorkspaceCandidate[];
+  members?: { left?: boolean; user: WorkspaceCandidate | null }[];
+}
+
+/**
+ * Who a project can be handed to: every active workspace member, with or without a project role,
+ * except whoever already owns it. People who have left are never offered, and neither are
+ * workspace viewers, who could not edit the project or hand it back; the server refuses both.
+ */
+export const transferCandidates = (data: MemberListLike, ownerId: string): MemberCandidate[] =>
+  [
+    ...(data.availableMembers ?? []),
+    ...(data.members ?? []).flatMap((member) => (member.user && !member.left ? [member.user] : [])),
+  ]
+    .filter((member) => member.userId !== ownerId && member.role !== 'viewer')
+    .sort((a, b) => a.name.localeCompare(b.name));

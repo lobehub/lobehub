@@ -85,7 +85,7 @@ function ManagementSettings({ project }: { project: Project }) {
             desc: t('delete.description'),
             minWidth: undefined,
             children: (
-              <Button danger loading={pending} type="primary" onClick={confirmDelete}>
+              <Button loading={pending} variant="destructive" onClick={confirmDelete}>
                 {t('list.deleteAction')}
               </Button>
             ),

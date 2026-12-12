@@ -7,6 +7,7 @@ import { resolveAttachmentMetadata, resolveAttachmentsByFileIds } from './resolv
 
 const mocks = vi.hoisted(() => ({
   findByIds: vi.fn(),
+  getFileAccessUrl: vi.fn(),
   getFullFileUrl: vi.fn(),
   parseFile: vi.fn(),
 }));
@@ -27,7 +28,7 @@ vi.mock('@/server/services/document', () => ({
 
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
-    return { getFullFileUrl: mocks.getFullFileUrl };
+    return { getFileAccessUrl: mocks.getFileAccessUrl, getFullFileUrl: mocks.getFullFileUrl };
   }),
   getFileProxyUrl: (fileId: string) => `https://app.lobehub.com/f/${fileId}`,
 }));
@@ -83,7 +84,7 @@ describe('resolveAttachmentMetadata', () => {
         url: 'agent-share/cat.png',
       },
     ]);
-    mocks.getFullFileUrl.mockResolvedValue('https://storage.example.com/agent-share/cat.png');
+    mocks.getFileAccessUrl.mockResolvedValue('https://app.lobehub.com/f/file-visitor');
 
     const result = await resolveAttachmentsByFileIds({
       db: {} as LobeChatDatabase,
@@ -100,7 +101,7 @@ describe('resolveAttachmentMetadata', () => {
         alt: 'cat.png',
         id: 'file-visitor',
         mimeType: 'image/png',
-        url: 'https://storage.example.com/agent-share/cat.png',
+        url: 'https://app.lobehub.com/f/file-visitor',
       },
     ]);
   });
@@ -119,7 +120,7 @@ describe('resolveAttachmentMetadata', () => {
         url: 'agent-share/report.pdf',
       },
     ]);
-    mocks.getFullFileUrl.mockResolvedValue('https://storage.example.com/agent-share/report.pdf');
+    mocks.getFileAccessUrl.mockResolvedValue('https://app.lobehub.com/f/file-visitor-pdf');
     mocks.parseFile.mockResolvedValue({ content: 'Visitor report' });
 
     const result = await resolveAttachmentsByFileIds({
@@ -139,7 +140,7 @@ describe('resolveAttachmentMetadata', () => {
     mocks.findByIds.mockResolvedValue([
       { fileType: 'text/csv', id: 'file-big', name: 'big.csv', size: 42, url: 'files/big.csv' },
     ]);
-    mocks.getFullFileUrl.mockResolvedValue('https://storage.example.com/files/big.csv');
+    mocks.getFileAccessUrl.mockResolvedValue('https://app.lobehub.com/f/file-big');
     mocks.parseFile.mockResolvedValue({
       content: 'head',
       metadata: { originalCharCount: 9_000_000, truncated: true },
@@ -154,5 +155,33 @@ describe('resolveAttachmentMetadata', () => {
     expect(result.fileList).toEqual([
       expect.objectContaining({ content: 'head', id: 'file-big', originalCharCount: 9_000_000 }),
     ]);
+  });
+
+  // Regression: the turn's own attachments were signed here, while every later step reloads
+  // them through the file access URL. The first and second LLM calls then rendered different
+  // `url=` attributes in `<files_info>`, breaking the provider prompt cache at that message.
+  it('resolves attachments to the same file access URL the runtime reloads them with', async () => {
+    mocks.findByIds.mockResolvedValue([
+      { fileType: 'image/png', id: 'file-image', name: 'chart.png', size: 42, url: 'files/c.png' },
+      { fileType: 'text/plain', id: 'file-doc', name: 'notes.txt', size: 42, url: 'files/n.txt' },
+    ]);
+    mocks.getFullFileUrl.mockResolvedValue(
+      'https://storage.example.com/files/c.png?X-Amz-Signature=rotating',
+    );
+    mocks.getFileAccessUrl.mockImplementation(
+      async (file: { id: string }) => `https://app.lobehub.com/f/${file.id}`,
+    );
+    mocks.parseFile.mockResolvedValue({ content: 'notes' });
+
+    const result = await resolveAttachmentsByFileIds({
+      db: {} as LobeChatDatabase,
+      fileIds: ['file-image', 'file-doc'],
+      userId: 'user-1',
+    });
+
+    expect(result.imageList.map((image) => image.url)).toEqual([
+      'https://app.lobehub.com/f/file-image',
+    ]);
+    expect(result.fileList.map((file) => file.url)).toEqual(['https://app.lobehub.com/f/file-doc']);
   });
 });

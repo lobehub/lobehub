@@ -1,7 +1,7 @@
 import type { GenerateContentResponse, Part } from '@google/genai';
 import type { GroundingSearch } from '@lobechat/types';
 
-import type { ChatStreamCallbacks } from '../../../types';
+import type { ChatStreamCallbacks, ProviderSafetyRating } from '../../../types';
 import { AgentRuntimeErrorType } from '../../../types/error';
 import { serializeScopedSignature } from '../../../utils/signatureScope';
 import { nanoid } from '../../../utils/uuid';
@@ -44,6 +44,114 @@ const getCandidateBlockedReason = (
   return undefined;
 };
 
+const SAFETY_PROBABILITY_RANK: Record<string, number> = {
+  HIGH: 4,
+  LOW: 2,
+  MEDIUM: 3,
+  NEGLIGIBLE: 1,
+};
+
+const SAFETY_SEVERITY_RANK: Record<string, number> = {
+  HARM_SEVERITY_HIGH: 4,
+  HARM_SEVERITY_LOW: 2,
+  HARM_SEVERITY_MEDIUM: 3,
+  HARM_SEVERITY_NEGLIGIBLE: 1,
+};
+
+const normalizeSafetyRating = (raw: unknown): ProviderSafetyRating | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rating = raw as Record<string, unknown>;
+  if (typeof rating.category !== 'string' || !rating.category) return undefined;
+
+  return {
+    ...(typeof rating.blocked === 'boolean' ? { blocked: rating.blocked } : {}),
+    category: rating.category,
+    ...(typeof rating.probability === 'string' && rating.probability
+      ? { probability: rating.probability }
+      : {}),
+    ...(typeof rating.probabilityScore === 'number' && Number.isFinite(rating.probabilityScore)
+      ? { probabilityScore: rating.probabilityScore }
+      : {}),
+    ...(typeof rating.severity === 'string' && rating.severity
+      ? { severity: rating.severity }
+      : {}),
+    ...(typeof rating.severityScore === 'number' && Number.isFinite(rating.severityScore)
+      ? { severityScore: rating.severityScore }
+      : {}),
+  };
+};
+
+const isHigherRiskSafetyRating = (
+  incoming: ProviderSafetyRating,
+  existing: ProviderSafetyRating,
+): boolean => {
+  if (Boolean(incoming.blocked) !== Boolean(existing.blocked)) {
+    return Boolean(incoming.blocked);
+  }
+
+  const incomingProbRank = incoming.probability
+    ? (SAFETY_PROBABILITY_RANK[incoming.probability.toUpperCase()] ?? 0)
+    : 0;
+  const existingProbRank = existing.probability
+    ? (SAFETY_PROBABILITY_RANK[existing.probability.toUpperCase()] ?? 0)
+    : 0;
+  if (incomingProbRank !== existingProbRank) return incomingProbRank > existingProbRank;
+
+  const incomingProbScore = incoming.probabilityScore ?? -1;
+  const existingProbScore = existing.probabilityScore ?? -1;
+  if (incomingProbScore !== existingProbScore) return incomingProbScore > existingProbScore;
+
+  const incomingSevRank = incoming.severity
+    ? (SAFETY_SEVERITY_RANK[incoming.severity.toUpperCase()] ?? 0)
+    : 0;
+  const existingSevRank = existing.severity
+    ? (SAFETY_SEVERITY_RANK[existing.severity.toUpperCase()] ?? 0)
+    : 0;
+  if (incomingSevRank !== existingSevRank) return incomingSevRank > existingSevRank;
+
+  return (incoming.severityScore ?? -1) > (existing.severityScore ?? -1);
+};
+
+/**
+ * Retain the highest-risk safety rating seen per category across all streamed chunks so a
+ * trailing metadata chunk cannot erase an earlier high-risk rating.
+ */
+const mergeGoogleSafetyRatings = (
+  context: StreamContext | undefined,
+  chunk: GenerateContentResponse,
+): void => {
+  if (!context) return;
+
+  const rawRatings: unknown[] = [];
+  const candidateRatings = chunk.candidates?.[0]?.safetyRatings;
+  if (Array.isArray(candidateRatings)) rawRatings.push(...candidateRatings);
+
+  const promptRatings = (chunk as { promptFeedback?: { safetyRatings?: unknown[] } }).promptFeedback
+    ?.safetyRatings;
+  if (Array.isArray(promptRatings)) rawRatings.push(...promptRatings);
+
+  if (rawRatings.length === 0) return;
+
+  const byCategory = new Map<string, ProviderSafetyRating>();
+  for (const existing of context.safetyRatings ?? []) {
+    byCategory.set(existing.category, existing);
+  }
+
+  for (const raw of rawRatings) {
+    const rating = normalizeSafetyRating(raw);
+    if (!rating) continue;
+
+    const prev = byCategory.get(rating.category);
+    if (!prev || isHigherRiskSafetyRating(rating, prev)) {
+      byCategory.set(rating.category, rating);
+    }
+  }
+
+  if (byCategory.size > 0) {
+    context.safetyRatings = [...byCategory.values()];
+  }
+};
+
 const transformGoogleGenerativeAIStream = (
   chunk: GenerateContentResponse,
   context: StreamContext,
@@ -57,6 +165,8 @@ const transformGoogleGenerativeAIStream = (
       type: 'error',
     };
   }
+
+  mergeGoogleSafetyRatings(context, chunk);
   // Handle promptFeedback with blockReason (e.g., PROHIBITED_CONTENT)
   // Content blocks are terminal policy rejections — never retryable ProviderBizError.
   if ('promptFeedback' in chunk && (chunk as any).promptFeedback?.blockReason) {

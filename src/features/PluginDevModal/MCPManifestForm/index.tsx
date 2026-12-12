@@ -76,6 +76,7 @@ const STDIO_COMMAND = 'customParams.mcp.command';
 const STDIO_ARGS = 'customParams.mcp.args';
 const STDIO_ENV = 'customParams.mcp.env';
 const MCP_TYPE = 'customParams.mcp.type';
+const NAME_TYPE = 'customParams.name';
 const DESC_TYPE = 'customParams.description';
 // Authentication-related constants
 const AUTH_TYPE = 'customParams.mcp.auth.type';
@@ -154,7 +155,8 @@ const MCPManifestForm = ({
   const testMcpConnection = useToolStore((s) => s.testMcpConnection);
 
   // Use identifier to track test state (if present in the form)
-  const identifier = form.getValue('identifier') || 'temp-test-id';
+  const watchedIdentifier = useWatch(form, 'identifier');
+  const identifier = watchedIdentifier || 'temp-test-id';
   const testState = useToolStore(mcpStoreSelectors.getMCPConnectionTestState(identifier), isEqual);
 
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -267,19 +269,29 @@ const MCPManifestForm = ({
             <MCPTypeSelect />
           </Form.Field>
           <Form.Field
-            desc={t('dev.mcp.identifier.desc')}
-            label={t('dev.mcp.identifier.label')}
+            desc={t('dev.mcp.name.desc')}
+            label={t('dev.mcp.name.label')}
+            name={NAME_TYPE}
+            tag={'name'}
+          >
+            <Input
+              maxLength={255}
+              placeholder={watchedIdentifier || t('dev.mcp.name.placeholder')}
+            />
+          </Form.Field>
+          <Form.Field
+            desc={t(isEditMode ? 'dev.mcp.id.immutableDesc' : 'dev.mcp.id.desc')}
+            label={t('dev.mcp.id.label')}
             name={'identifier'}
-            required={t('dev.mcp.identifier.required')}
+            required={!isEditMode ? t('dev.mcp.identifier.required') : undefined}
             tag={'identifier'}
             validate={(value?: string) => {
-              if (!value) return;
+              if (isEditMode || !value) return;
               if (!/^[\w-]+$/.test(value)) return t('dev.mcp.identifier.invalid');
-              if (!isEditMode && pluginIds.includes(value))
-                return t('dev.meta.identifier.errorDuplicate');
+              if (pluginIds.includes(value)) return t('dev.meta.identifier.errorDuplicate');
             }}
           >
-            <Input placeholder={t('dev.mcp.identifier.placeholder')} />
+            <Input disabled={isEditMode} placeholder={t('dev.mcp.identifier.placeholder')} />
           </Form.Field>
           {mcpType === 'http' && (
             <>
@@ -465,7 +477,7 @@ const MCPManifestForm = ({
               <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
                 <Button
                   loading={isTesting}
-                  type={!!mcpType ? 'primary' : undefined}
+                  variant={!!mcpType ? 'primary' : 'outline'}
                   onClick={isOAuth ? onAuthorizeOAuth : handleTestConnection}
                 >
                   {isOAuth ? t('dev.mcp.auth.oauth.authorize') : t('dev.mcp.testConnection')}

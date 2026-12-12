@@ -35,6 +35,7 @@ const createProc = () => {
   const stdinWrites: string[] = [];
   proc.stdin = {
     end: vi.fn(),
+    on: vi.fn(),
     once: vi.fn(),
     write: vi.fn((chunk: string, cb?: () => void) => {
       stdinWrites.push(chunk);

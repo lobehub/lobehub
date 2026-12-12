@@ -99,8 +99,15 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
           left the meta row as an empty band with a lone timestamp. Drop the row
           entirely in that case and let the title line carry the time. */}
       {!hasTaskMeta && goal && (
-        <Flexbox horizontal align={'center'} className={styles.meta} gap={7} onClick={openGoal}>
-          <Icon color={cssVar.colorTextTertiary} icon={Target} size={14} />
+        <Flexbox
+          horizontal
+          align={'center'}
+          className={styles.meta}
+          gap={7}
+          style={{ fontSize: 12 }}
+          onClick={openGoal}
+        >
+          <Icon color={cssVar.colorTextTertiary} icon={Target} />
           <span className={cx(homeType.meta, styles.taskName)}>{goal.goalTitle}</span>
           <Flexbox flex={1} />
           <Time date={brief.createdAt} />
@@ -190,7 +197,7 @@ const InboxBriefCard = memo<InboxBriefCardProps>(({ bare, brief }) => {
           // A held batch release is decided in its report, opened right here.
           goal?.reviewAcceptanceId && (
             <Button
-              type={'primary'}
+              variant={'primary'}
               onClick={() => openGateReportModal({ acceptanceId: goal.reviewAcceptanceId! })}
             >
               {t('goalProcess.gate.openReview', { ns: 'chat' })}

@@ -256,3 +256,21 @@ describe('client dispatch admission and first wire delivery', () => {
     expect(await a.model.claimClientWire(a.id, a.toolIds[0])).toBe(false);
   });
 });
+
+describe('MCP producer release', () => {
+  it('drops the claim for the owning producer and reports foreign or missing operations', async () => {
+    const a = await createAnchor({ workspaceId: workspace });
+    const deadline = Date.now() + 300_000;
+    expect(await a.model.claimProducer(a.identity, 'producer', 'fingerprint', deadline)).toBe(true);
+
+    expect(await a.model.releaseProducer(a.identity)).toBe(true);
+    const [released] = await db.select().from(agentOperations).where(eq(agentOperations.id, a.id));
+    expect(released.metadata?.mcpProducerClaims).toEqual({});
+
+    // Another tenant never owns the row, and an operation that does not exist releases nothing.
+    expect(await new McpInvocationModel(db, other, workspace).releaseProducer(a.identity)).toBe(
+      false,
+    );
+    expect(await a.model.releaseProducer({ ...a.identity, operationId: 'absent' })).toBe(false);
+  });
+});

@@ -18,6 +18,7 @@ import type { ChatStreamPayload, GenerateObjectOptions, GenerateObjectPayload } 
 import { getModelPropertyWithFallback } from '../../utils/getFallbackModelProperty';
 import { imageUrlToBase64 } from '../../utils/imageToBase64';
 import { MODEL_LIST_CONFIGS, processModelList } from '../../utils/modelParse';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { sanitizeAnthropicThinkingParts } from '../../utils/sanitizeAnthropicThinkingParts';
 import { parseDataUri } from '../../utils/uriParser';
 import {
@@ -187,15 +188,18 @@ const inlineRemoteVideos = async (messages: ChatStreamPayload['messages']) => {
       }
 
       if (remainingBytes <= 0) {
-        throw new RangeError(
-          `Videos in this conversation exceed the ${KIMI_VIDEO_INPUT_MAX_BYTES}-byte limit`,
-        );
+        throw new RemoteBinaryTooLargeError(KIMI_VIDEO_INPUT_MAX_BYTES);
       }
 
       // imageUrlToBase64 is the generic SSRF-safe binary downloader with a byte cap.
       const { base64, mimeType } = await imageUrlToBase64(part.video_url.url, {
         maxBytes: remainingBytes,
         signal: AbortSignal.timeout(KIMI_VIDEO_DOWNLOAD_TIMEOUT_MS),
+      }).catch((error) => {
+        // Report the per-conversation budget, not the shrinking remainder passed to the downloader.
+        throw error instanceof RemoteBinaryTooLargeError
+          ? new RemoteBinaryTooLargeError(KIMI_VIDEO_INPUT_MAX_BYTES)
+          : error;
       });
       remainingBytes -= Math.floor((base64.length * 3) / 4);
 

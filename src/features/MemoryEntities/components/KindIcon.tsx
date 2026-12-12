@@ -2,6 +2,8 @@ import { Icon } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { KIND_META, kindTint } from '../kinds';
 import { type ContextKind } from '../types';
 
@@ -24,7 +26,7 @@ interface KindIconProps {
 
 const KindIcon = memo<KindIconProps>(({ kind, size = 'sm' }) => (
   <span {...stylex.props(styles.root, styles[size], kindTint[kind])}>
-    <Icon icon={KIND_META[kind].icon} size={size === 'lg' ? 20 : 14} />
+    <Icon icon={KIND_META[kind].icon} size={size === 'lg' ? ICON_SIZE.xl : ICON_SIZE.sm} />
   </span>
 ));
 

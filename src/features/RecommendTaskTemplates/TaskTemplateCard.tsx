@@ -86,7 +86,7 @@ export const TaskTemplateCard = memo<TaskTemplateCardProps>(
           <Button
             className={styles.compactMain}
             disabled={loading || pendingCreate}
-            type={'text'}
+            variant={'ghost'}
             onClick={handleOpenDetail}
           >
             <Flexbox horizontal align={'flex-start'} gap={10} style={{ width: '100%' }}>

@@ -97,6 +97,33 @@ export async function getTrpcClient(workspaceId?: string): Promise<TrpcClient> {
   return client;
 }
 
+const PINNED_PERSONAL_KEY = '__pinned_personal__';
+
+/**
+ * A client in personal scope whatever the ambient workspace
+ * (`LOBEHUB_WORKSPACE_ID`, `lh workspace use`). A workspace context lists
+ * personal rows next to workspace ones, but a per-device write on a personal
+ * row is only accepted without the workspace header.
+ */
+export async function getPersonalTrpcClient(): Promise<TrpcClient> {
+  const cached = _clients.get(PINNED_PERSONAL_KEY);
+  if (cached) return cached;
+
+  const { headers, serverUrl } = await getAuthAndServer();
+  const client = createTRPCClient<LambdaRouter>({
+    links: [
+      httpLink({
+        headers: async () => ({ ...(await headers()) }),
+        transformer: superjson,
+        url: `${serverUrl}/trpc/lambda`,
+      }),
+    ],
+  });
+  _clients.set(PINNED_PERSONAL_KEY, client);
+
+  return client;
+}
+
 /**
  * Create an anonymous client for public Lambda procedures, without credential
  * discovery. Pass `serverUrl` to stay on the server an already-resolved

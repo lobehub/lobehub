@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { findToolCallIdTooLongError } from '@lobechat/utils/toolCallIdIssue';
 import { TRPCError } from '@trpc/server';
 
 import { trpc } from '../lambda/init';
@@ -131,7 +132,9 @@ const logDatabaseError = (entry: DatabaseErrorLogEntry) => {
  * log under that same reference.
  *
  * Returns `undefined` for anything that is not a leaked query, so unrelated
- * 500s keep their original (already-meaningful) message. Codes routers chose
+ * 500s keep their original (already-meaningful) message. The one exception is a
+ * tool call id too long to store: that becomes a 400 carrying its own advice.
+ * Codes routers chose
  * deliberately are respected for the same reason as `toUpstreamTRPCError`.
  */
 export const toDatabaseTRPCError = (
@@ -140,6 +143,16 @@ export const toDatabaseTRPCError = (
 ): TRPCError | undefined => {
   // Respect codes routers chose deliberately; only reclassify the generic 500.
   if (error.code !== 'INTERNAL_SERVER_ERROR') return;
+
+  // A tool call id too long to index fails identically on every retry, so it is
+  // a 400, and its message is the advice the user needs — keep it verbatim.
+  const toolCallIdTooLong = findToolCallIdTooLongError(error);
+  if (toolCallIdTooLong) {
+    console.warn(
+      `[db-error] tool_call_id too long to store: reason=${toolCallIdTooLong.reason} length=${toolCallIdTooLong.toolCallIdLength}`,
+    );
+    return new TRPCError({ cause: error, code: 'BAD_REQUEST', message: toolCallIdTooLong.message });
+  }
 
   let current: unknown = error;
   let leaked: DrizzleQueryErrorLike | undefined;

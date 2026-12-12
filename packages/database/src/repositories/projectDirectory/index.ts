@@ -715,7 +715,11 @@ export class ProjectDirectoryRepository {
         this.workspaceId,
       ).resolve(directoryId, topic.projectId);
       await this.assertAgentCanUseDevice(db, topic.agentId, directory.deviceId);
-      const { pendingProjectWorkingDirectoryId: _pending, ...rest } = topic.metadata ?? {};
+      const {
+        pendingPersonalDeviceMove: _personal,
+        pendingProjectWorkingDirectoryId: _pending,
+        ...rest
+      } = topic.metadata ?? {};
       const [updated] = await db
         .update(topics)
         .set({
@@ -727,6 +731,58 @@ export class ProjectDirectoryRepository {
         .where(eq(topics.id, topicId))
         .returning();
       return { directory, topic: updated };
+    });
+  }
+
+  /**
+   * Ask for a project conversation to move, when its next turn starts, to a
+   * folder on the caller's own personal device. The folder is no project
+   * runner: nothing is added to the project, and only this conversation is
+   * pinned there. The caller has checked the device is its own personal
+   * device and the folder exists on it; this records the move like
+   * `requestTopicMove`, replacing any pending one.
+   */
+  async requestTopicPersonalDeviceMove(
+    topicId: string,
+    target: { deviceId: string; path: string },
+  ) {
+    return this.db.transaction(async (tx) => {
+      const db = tx as LobeChatDatabase;
+      const [topic] = await db
+        .select()
+        .from(topics)
+        .where(
+          and(
+            eq(topics.id, topicId),
+            buildWorkspaceWhere(this.scope(), topics),
+            isNull(topics.deletedAt),
+          ),
+        )
+        .for('update');
+      if (!topic) throw new ProjectDirectoryError('NOT_FOUND', 'Topic not found or access denied');
+      if (!topic.projectId)
+        throw new ProjectDirectoryError('BAD_REQUEST', 'Topic is not in a project');
+      await this.assertAgentCanUseDevice(db, topic.agentId, target.deviceId);
+      const {
+        pendingPersonalDeviceMove: _personal,
+        pendingProjectWorkingDirectoryId: _pending,
+        ...rest
+      } = topic.metadata ?? {};
+      const [updated] = await db
+        .update(topics)
+        .set({
+          metadata: {
+            ...rest,
+            pendingPersonalDeviceMove: {
+              deviceId: target.deviceId,
+              path: target.path,
+              userId: this.userId,
+            },
+          },
+        })
+        .where(eq(topics.id, topicId))
+        .returning();
+      return updated;
     });
   }
 
@@ -754,14 +810,56 @@ export class ProjectDirectoryRepository {
         )
         .for('update');
       const pendingId = topic?.metadata?.pendingProjectWorkingDirectoryId;
-      if (!topic || !pendingId || topic.status === 'running' || topic.metadata?.runningOperation)
+      const personal = topic?.metadata?.pendingPersonalDeviceMove;
+      if (
+        !topic ||
+        (!pendingId && !personal) ||
+        topic.status === 'running' ||
+        topic.metadata?.runningOperation
+      )
         return topic;
-      const { pendingProjectWorkingDirectoryId: _pending, ...rest } = topic.metadata ?? {};
-      const directory = topic.projectId
-        ? await new ProjectWorkingDirectoryModel(db, this.userId, this.workspaceId)
-            .resolve(pendingId, topic.projectId)
-            .catch(() => undefined)
-        : undefined;
+      const {
+        pendingPersonalDeviceMove: _personal,
+        pendingProjectWorkingDirectoryId: _pending,
+        ...rest
+      } = topic.metadata ?? {};
+      if (!pendingId && personal) {
+        // The device is reachable only through its owner's personal pool, so
+        // another member's turn leaves the move for the owner's next one.
+        if (personal.userId !== this.userId) return topic;
+        const usable = await this.assertAgentCanUseDevice(
+          db,
+          topic.agentId,
+          personal.deviceId,
+        ).then(
+          () => true,
+          () => false,
+        );
+        const [updated] = await db
+          .update(topics)
+          .set(
+            usable
+              ? {
+                  // A pinned binding with no project folder: the turn follows
+                  // the topic-pinned device path, in this folder.
+                  metadata: {
+                    ...pinTopicToDirectory(rest, personal.deviceId, personal.path),
+                    deviceBindingPinned: true,
+                  },
+                  projectWorkingDirectoryId: null,
+                }
+              : { metadata: rest },
+          )
+          .where(eq(topics.id, topicId))
+          .returning();
+        return updated;
+      }
+      const directory =
+        topic.projectId && pendingId
+          ? await new ProjectWorkingDirectoryModel(db, this.userId, this.workspaceId)
+              .resolve(pendingId, topic.projectId)
+              .catch(() => undefined)
+          : undefined;
       const usable =
         directory &&
         (await this.assertAgentCanUseDevice(db, topic.agentId, directory.deviceId).then(

@@ -86,10 +86,19 @@ export const resolveAgentWorkingDirectoryConfig = (params: {
   if (agentChoice) return agentChoice;
   // Legacy + desktop/home fallbacks belong to the current member's machine.
   // They are invalid when an unoverridden workspace config routes to a shared
-  // device (or sandbox), where only shared/device-scoped paths are meaningful.
-  if (!workspaceScoped && legacyAgentWorkingDirectory) return { path: legacyAgentWorkingDirectory };
+  // device (or sandbox), where only shared/device-scoped paths are meaningful,
+  // and when the run targets another device (such as a cloud machine): a path
+  // from this computer, like `/Users/me/Desktop`, does not exist there.
+  // Until this machine's own id resolves (and on web, which has none) nothing says the target is
+  // another device, so the paths are kept.
+  const targetsOtherDevice =
+    !!targetDeviceId && !!currentDeviceId && targetDeviceId !== currentDeviceId;
+  const usesThisMachinePaths = !workspaceScoped && !targetsOtherDevice;
+  if (usesThisMachinePaths && legacyAgentWorkingDirectory) {
+    return { path: legacyAgentWorkingDirectory };
+  }
   if (deviceDefaultCwd) return { path: deviceDefaultCwd };
-  if (!workspaceScoped && fallback) return { path: fallback };
+  if (usesThisMachinePaths && fallback) return { path: fallback };
 };
 
 export const resolveAgentWorkingDirectory = (

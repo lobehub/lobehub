@@ -59,7 +59,7 @@ const AgentDocumentsEmpty = memo(() => {
         <Button
           icon={<Icon icon={PlusIcon} />}
           loading={creating}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleCreate}
         >
           {t('workingPanel.resources.tree.newDocument')}

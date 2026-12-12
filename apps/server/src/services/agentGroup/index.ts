@@ -4,12 +4,15 @@ import { type LobeAgentConfig } from '@lobechat/types';
 import { cleanObject, merge } from '@lobechat/utils';
 import { type PartialDeep } from 'type-fest';
 
+import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { type UserModel } from '@/database/models/user';
 import { AgentGroupRepository } from '@/database/repositories/agentGroup';
+import { type FileItem } from '@/database/schemas';
 import { type ChatGroupConfig } from '@/database/types/chatGroup';
 import { getServerDefaultAgentConfig } from '@/server/globalConfig';
+import { FileService } from '@/server/services/file';
 
 type DefaultAgentConfig = Awaited<ReturnType<UserModel['getUserSettingsDefaultAgentConfig']>>;
 
@@ -24,10 +27,25 @@ export class AgentGroupService {
   private readonly chatGroupModel: ChatGroupModel;
   private readonly agentGroupRepo: AgentGroupRepository;
 
-  constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
+  constructor(
+    private readonly db: LobeChatDatabase,
+    private readonly userId: string,
+    private readonly workspaceId?: string,
+  ) {
     this.agentModel = new AgentModel(db, userId, workspaceId);
     this.chatGroupModel = new ChatGroupModel(db, userId, workspaceId);
     this.agentGroupRepo = new AgentGroupRepository(db, userId, workspaceId);
+  }
+
+  /**
+   * Remove the stored objects of files a committed delete released. Object
+   * storage is configured only when there is something to remove.
+   */
+  private async deleteReleasedObjects(files: FileItem[]) {
+    if (files.length === 0) return;
+    await new FileService(this.db, this.userId, this.workspaceId).deleteFiles(
+      files.map((file) => file.url),
+    );
   }
 
   /**
@@ -54,16 +72,38 @@ export class AgentGroupService {
    * read, so a member another workspace user had flipped back to `private` was
    * never seen and never cleaned up.
    *
+   * The storage only the deleted agents held is released with them.
+   *
    * @param groupId - The group ID to delete
    * @returns The deleted group and list of deleted group-owned agent IDs
    */
   async deleteGroup(groupId: string) {
-    const { deletedOwnedAgentIds, group } = await this.agentGroupRepo.deleteGroup(groupId);
+    const { deletedOwnedAgentIds, group, releasedFiles } = await this.agentGroupRepo.deleteGroup(
+      groupId,
+      { removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE },
+    );
+    await this.deleteReleasedObjects(releasedFiles);
 
     return {
       deletedVirtualAgentIds: deletedOwnedAgentIds,
       group,
     };
+  }
+
+  /**
+   * Remove agents from a group; virtual members are deleted with the storage
+   * only they held (see `AgentGroupRepository.removeAgentsFromGroup`).
+   */
+  async removeAgentsFromGroup(groupId: string, agentIds: string[], deleteVirtualAgents?: boolean) {
+    const { releasedFiles, ...result } = await this.agentGroupRepo.removeAgentsFromGroup(
+      groupId,
+      agentIds,
+      deleteVirtualAgents,
+      { removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE },
+    );
+    await this.deleteReleasedObjects(releasedFiles);
+
+    return result;
   }
 
   /**

@@ -34,6 +34,21 @@ export interface LLMStreamResult {
   usage?: ModelUsage;
 }
 
+/**
+ * A lightweight completion on top of a built `call_llm` context. The host sends
+ * the context exactly as its attempts would (same messages, tools, tool choice,
+ * and model parameters) with `appendMessages` after it, so the provider can
+ * reuse the cached request prefix.
+ */
+export interface LLMContextStreamInput {
+  /** Messages appended after the context's own; the cached prefix ends where they start. */
+  appendMessages: OpenAIChatMessage[];
+  context: ContextBuildOutput;
+  model: string;
+  provider: string;
+  state: AgentState;
+}
+
 export interface LLMStreamHandlers {
   onChunk?: (chunk: unknown) => void;
   onError?: (error: unknown) => void;
@@ -155,6 +170,16 @@ export interface LLMTransport {
   runAttempt?: (input: LLMAttemptInput) => Promise<LLMAttemptExecution>;
   stream: (
     payload: LLMStreamPayload,
+    handlers?: LLMStreamHandlers,
+    signal?: AbortSignal,
+  ) => Promise<LLMStreamResult>;
+  /**
+   * Streams a completion that reuses a built context as its request prefix.
+   * Optional: without it, context compression always rewrites the history
+   * from scratch instead of summarizing on top of a warm cache.
+   */
+  streamWithContext?: (
+    input: LLMContextStreamInput,
     handlers?: LLMStreamHandlers,
     signal?: AbortSignal,
   ) => Promise<LLMStreamResult>;

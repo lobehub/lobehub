@@ -101,6 +101,9 @@ export interface OpenAIChatMessage {
 /**
  * @title Chat Stream Payload
  */
+export type ChatToolChoice =
+  'auto' | 'none' | 'required' | { function: { name: string }; type: 'function' };
+
 export interface ChatStreamPayload {
   apiMode?: 'chatCompletion' | 'responses';
   /**
@@ -131,9 +134,9 @@ export interface ChatStreamPayload {
    */
   imageAspectRatio?: string;
   /**
-   * @title Image resolution for image generation (e.g., '512', '1K', '2K', '4K')
+   * @title Image resolution for image generation (e.g., '512', '1K', '2K', '4K', '8K')
    */
-  imageResolution?: '512' | '1K' | '2K' | '4K';
+  imageResolution?: '512' | '1K' | '2K' | '4K' | '8K';
   logprobs?: boolean;
   /**
    * @title Maximum length of generated text
@@ -215,7 +218,7 @@ export interface ChatStreamPayload {
    * Thinking level for Gemini models (e.g., gemini-3.0-pro)
    */
   thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
-  tool_choice?: string;
+  tool_choice?: ChatToolChoice;
   tools?: ChatCompletionTool[];
   /**
    * @title Controls the highest probability single token in generated text
@@ -294,6 +297,15 @@ export interface ChatCompletionTool {
   type: 'function';
 }
 
+export interface ProviderSafetyRating {
+  blocked?: boolean;
+  category: string;
+  probability?: string;
+  probabilityScore?: number;
+  severity?: string;
+  severityScore?: number;
+}
+
 export interface OnFinishData {
   error?: any;
   /**
@@ -316,6 +328,11 @@ export interface OnFinishData {
   routeAttempt?: RouteAttemptIdentity & {
     outcome?: 'completed' | 'empty' | 'interrupted' | 'cancelled' | 'failed';
   };
+  /**
+   * Content safety ratings reported by the upstream provider (e.g. Google Gemini `safetyRatings`).
+   * Server-side only: never streamed to clients or persisted on messages.
+   */
+  safetyRatings?: ProviderSafetyRating[];
   speed?: ModelPerformance;
   text: string;
   thinking?: string;
