@@ -40,6 +40,7 @@ export {
   SkillAuthoringRuntime,
   type SkillAuthoringService,
 } from './authoring';
+export { LEARNING_LOG_PATH, LEARNING_LOG_TEMPLATE, withLearningLog } from '../learningLog';
 
 /**
  * Unified skill service interface for dependency injection.
