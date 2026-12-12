@@ -10,6 +10,7 @@ import { authSelectors } from '@/store/user/slices/auth/selectors';
 
 import TopicItem from './Item';
 import { useGenerationTopicContext } from './StoreContext';
+import { useTopicWindowing } from './useTopicWindowing';
 
 interface TopicListProps {
   viewMode?: 'auto' | 'grid' | 'list';
@@ -41,11 +42,15 @@ const TopicsList = memo<TopicListProps>(({ viewMode = 'auto', visibility }) => {
     openNewGenerationTopic();
   };
 
+  const total = filteredTopics.length;
+  const { count: windowedCount, hasMore, sentinelRef } = useTopicWindowing(total, true);
+  const windowedTopics = filteredTopics.slice(0, windowedCount);
+
   if (isEmpty) {
     return <EmptyNavItem title={t('topic.createNew')} onClick={handleCreate} />;
   }
 
-  const content = filteredTopics.map((topic) => (
+  const content = windowedTopics.map((topic) => (
     <TopicItem key={topic.id} showMoreInfo={isList} topic={topic} />
   ));
 
@@ -60,6 +65,7 @@ const TopicsList = memo<TopicListProps>(({ viewMode = 'auto', visibility }) => {
           </Grid>
         </TooltipGroup>
       )}
+      {hasMore && <div ref={sentinelRef} style={{ height: 1 }} />}
     </>
   );
 });
