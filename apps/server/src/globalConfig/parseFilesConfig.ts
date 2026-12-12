@@ -8,12 +8,18 @@ const protectedKeys = Object.keys({
   reranker_model: null,
 });
 
+/**
+ * `docker run --env-file` and some panels keep the quotes of `KEY="value"`, which would turn the
+ * first key into `"embedding_model` and silently drop the whole setting.
+ */
+const stripWrappingQuotes = (value: string) => value.replace(/^(["'])(.*)\1$/s, '$2').trim();
+
 export const parseFilesConfig = (envString: string = ''): SystemEmbeddingConfig => {
   if (!envString) return DEFAULT_FILES_CONFIG;
   const config: FilesConfig = {} as any;
 
-  // Handle full-width commas and extra spaces
-  const envValue = envString.replaceAll('，', ',').trim();
+  // Handle full-width commas, wrapping quotes and extra spaces
+  const envValue = stripWrappingQuotes(envString.replaceAll('，', ',').trim());
 
   const pairs = envValue.split(',');
 
@@ -54,6 +60,10 @@ export const parseFilesConfig = (envString: string = ''): SystemEmbeddingConfig 
             );
           }
         }
+      } else {
+        console.warn(
+          `[DEFAULT_FILES_CONFIG] ignoring unknown key "${key}"; expected one of ${protectedKeys.join(', ')}`,
+        );
       }
     } else {
       throw new Error('Invalid environment variable format.');

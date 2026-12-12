@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { parseFilesConfig } from './parseFilesConfig';
 
@@ -132,5 +132,26 @@ describe('parseFilesConfig', () => {
     expect(() => {
       parseFilesConfig(envStr);
     }).toThrow(new Error('Invalid environment variable format.'));
+  });
+
+  // #15695: `docker run --env-file` keeps the quotes, which used to turn the key into
+  // `"embedding_model` and silently fall back to OpenAI.
+  it('parses a value that keeps its wrapping quotes', () => {
+    expect(parseFilesConfig('"embedding_model=ollama/nomic-embed-text-v2-moe:latest"')).toEqual({
+      embeddingModel: { model: 'nomic-embed-text-v2-moe:latest', provider: 'ollama' },
+    });
+    expect(parseFilesConfig("'embedding_model=ollama/bge-m3,query_mode=full_text'")).toEqual({
+      embeddingModel: { model: 'bge-m3', provider: 'ollama' },
+      queryMode: 'full_text',
+    });
+  });
+
+  it('warns about an unknown key instead of dropping it silently', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(parseFilesConfig('embeding_model=ollama/bge-m3')).toEqual({});
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"embeding_model"'));
+
+    warn.mockRestore();
   });
 });

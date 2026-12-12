@@ -1,5 +1,4 @@
 import { BRANDING_PROVIDER, ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
-import { DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 import type { ModelRuntime } from '@lobechat/model-runtime';
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
@@ -13,8 +12,8 @@ import {
 } from '@/database/models/userMemory/consolidation';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import type { LobeChatDatabase } from '@/database/type';
-import { getServerDefaultFilesConfig } from '@/server/globalConfig';
 import {
+  getUserMemoryEmbeddingModel,
   type MemoryAgentConfig,
   parseMemoryExtractionConfig,
 } from '@/server/globalConfig/parseMemoryExtractionConfig';
@@ -296,8 +295,7 @@ export class MemoryConsolidationService {
   private async embedDescription(text: string) {
     try {
       if (!this.embeddingRuntime) {
-        const { provider, model } =
-          getServerDefaultFilesConfig().embeddingModel || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
+        const { provider, model } = getUserMemoryEmbeddingModel();
         const runtime = await initModelRuntimeFromDB(
           this.db,
           this.userId,

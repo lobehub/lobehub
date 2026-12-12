@@ -1,7 +1,4 @@
-import {
-  DEFAULT_SEARCH_USER_MEMORY_TOP_K,
-  DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM,
-} from '@lobechat/const';
+import { DEFAULT_SEARCH_USER_MEMORY_TOP_K } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import type { SearchMemoryResult } from '@lobechat/types';
 import { searchMemorySchema } from '@lobechat/types';
@@ -14,7 +11,7 @@ import {
 } from '@/database/models/userMemory';
 import { UserMemoryTopicRepository } from '@/database/repositories/userMemory';
 import { router } from '@/libs/trpc/lambda';
-import { getServerDefaultFilesConfig } from '@/server/globalConfig';
+import { getUserMemoryEmbeddingModel } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import {
   recordUserMemoryLexicalSearchDecision,
@@ -63,8 +60,7 @@ const searchUserMemories = async (
   source: UserMemoryLexicalSearchSource,
 ): Promise<SearchMemoryResult> => {
   const normalizedInput = normalizeSearchMemoryParams(input);
-  const { provider, model: embeddingModel } =
-    getServerDefaultFilesConfig().embeddingModel || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
+  const { provider, model: embeddingModel } = getUserMemoryEmbeddingModel();
   const modelRuntime = await initModelRuntimeFromDB(ctx.serverDB, ctx.userId, provider);
   const normalizedQueries = normalizeUserMemorySearchQueries(normalizedInput.queries);
 
