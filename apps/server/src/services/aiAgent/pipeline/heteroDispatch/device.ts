@@ -563,6 +563,8 @@ export const dispatchToCliDevice = async (
     // where a later Stop can still find it.
     if (dispatchDeviceId) {
       await recordHeteroDeviceRoute(deps, operationId, {
+        // Which app and version on the device runs this turn, for diagnosis.
+        ...('connection' in result && result.connection ? { connection: result.connection } : {}),
         deviceId: dispatchDeviceId,
         deviceUserId: deps.userId,
         deviceWorkspaceId: dispatchWorkspaceId,

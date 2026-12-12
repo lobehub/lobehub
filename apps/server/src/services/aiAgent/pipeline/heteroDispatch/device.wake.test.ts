@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   findByDeviceId: vi.fn(),
   mutateWorkspaceDeviceWorkingDirs: vi.fn(),
   isRunningOnTopic: vi.fn(),
+  mergeMetadata: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   resolveDeviceAgentRunCredential: vi.fn(),
   resolveDeviceDispatchAuthorizationFailure: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
 
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: vi.fn().mockImplementation(function () {
-    return { isRunningOnTopic: mocks.isRunningOnTopic };
+    return { isRunningOnTopic: mocks.isRunningOnTopic, mergeMetadata: mocks.mergeMetadata };
   }),
 }));
 
@@ -133,6 +134,7 @@ beforeEach(() => {
   mocks.findByDeviceId.mockResolvedValue(undefined);
   mocks.mutateWorkspaceDeviceWorkingDirs.mockResolvedValue([]);
   mocks.isRunningOnTopic.mockResolvedValue(true);
+  mocks.mergeMetadata.mockResolvedValue(undefined);
   mocks.resolveDeviceAgentRunCredential.mockResolvedValue(undefined);
   mocks.resolveDeviceDispatchAuthorizationFailure.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
@@ -263,6 +265,36 @@ describe('dispatchToWakingCliDevice', () => {
       expect.objectContaining({ detail: 'db down', operationId: 'op-1' }),
     );
     error.mockRestore();
+  });
+});
+
+describe('run connection', () => {
+  it('records which app and version on the device received the run', async () => {
+    const connection = {
+      channel: 'desktop',
+      connectionId: 'conn-lobehub',
+      userAgent: 'LobeHub Desktop/2.3.8-canary.1',
+    };
+    mocks.dispatchAgentRun.mockResolvedValue({ connection, success: true });
+    const { deps } = createDeps();
+
+    await dispatch(deps);
+    await runScheduledWork();
+
+    expect(mocks.mergeMetadata).toHaveBeenCalledWith('op-1', {
+      heteroDeviceRoute: expect.objectContaining({ connection, deviceId: 'managed-a' }),
+    });
+  });
+
+  it('records the route without a connection when the gateway reports none', async () => {
+    const { deps } = createDeps();
+
+    await dispatch(deps);
+    await runScheduledWork();
+
+    const [, metadata] = mocks.mergeMetadata.mock.calls[0];
+    expect(metadata.heteroDeviceRoute).toMatchObject({ deviceId: 'managed-a' });
+    expect(metadata.heteroDeviceRoute).not.toHaveProperty('connection');
   });
 });
 

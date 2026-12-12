@@ -13,6 +13,7 @@ import {
   type DeviceUnavailableErrorData,
 } from './deviceTransportError';
 import type {
+  AgentRunConnection,
   AgentRunRequestMessage,
   DeviceSystemInfo,
   GatewayDevice,
@@ -27,6 +28,38 @@ const DEFAULT_GATEWAY_TOOL_CALL_TIMEOUT_MS = 30_000;
 /** Replace every occurrence of `secret` in `text`. */
 const withoutSecret = (text: string, secret: string | undefined) =>
   secret ? text.split(secret).join('[redacted]') : text;
+
+const parseJsonObject = (text: string): Record<string, unknown> | undefined => {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Gateway-reported strings land on the operation row; keep them bounded. */
+const MAX_CONNECTION_FIELD_LENGTH = 200;
+
+const readConnectionField = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim()
+    ? value.trim().slice(0, MAX_CONNECTION_FIELD_LENGTH)
+    : undefined;
+
+/** The `client` a gateway reports for an agent run, keeping only well-formed fields. */
+const readAgentRunConnection = (value: unknown): AgentRunConnection | undefined => {
+  if (!value || typeof value !== 'object') return;
+  const raw = value as Record<string, unknown>;
+  const connectionId = readConnectionField(raw.connectionId);
+  if (!connectionId) return;
+  const channel = readConnectionField(raw.channel);
+  const userAgent = readConnectionField(raw.userAgent);
+  return {
+    ...(channel ? { channel } : {}),
+    connectionId,
+    ...(userAgent ? { userAgent } : {}),
+  };
+};
 /**
  * Device *reads* are on the critical path of every routing decision, and `post`
  * has no deadline of its own — an unanswered read would otherwise hang for as
@@ -380,7 +413,16 @@ export class GatewayHttpClient {
      * `lh hetero exec` can write back under the topic's scope.
      */
     ingestWorkspaceId?: string;
-  }): Promise<{ success: boolean; error?: string; errorData?: DeviceUnavailableErrorData }> {
+  }): Promise<{
+    /**
+     * The connection the gateway sent the run to: on success, and on a timeout
+     * where the run may already be running there. Absent from older gateways.
+     */
+    connection?: AgentRunConnection;
+    error?: string;
+    errorData?: DeviceUnavailableErrorData;
+    success: boolean;
+  }> {
     const res = await this.post('/api/device/agent/run', params);
     if (!res.ok) {
       // A gateway that echoes the request in its error must not carry the
@@ -390,7 +432,9 @@ export class GatewayHttpClient {
         params.runCredential?.secret.token,
       );
       const failure = describeGatewayResponseFailure(res.status, text, 'agent run', params);
+      const connection = readAgentRunConnection(parseJsonObject(text)?.client);
       return {
+        ...(connection ? { connection } : {}),
         error: failure.error,
         ...(failure.data ? { errorData: failure.data } : {}),
         success: false,
@@ -410,7 +454,8 @@ export class GatewayHttpClient {
       };
     }
 
-    return { success: true };
+    const connection = readAgentRunConnection(data?.client);
+    return { ...(connection ? { connection } : {}), success: true };
   }
 
   /**

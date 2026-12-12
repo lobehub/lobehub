@@ -581,6 +581,68 @@ describe('GatewayHttpClient', () => {
       expect(result).toEqual({ error: 'DEVICE_OFFLINE', success: false });
     });
 
+    it('returns the connection the gateway sent an accepted run to', async () => {
+      mockFetch({
+        json: vi.fn().mockResolvedValue({
+          client: {
+            channel: 'desktop',
+            connectionId: 'conn-lobehub',
+            userAgent: 'LobeHub Desktop/2.3.8-canary.1',
+          },
+          success: true,
+        }),
+        ok: true,
+      });
+
+      const result = await client.dispatchAgentRun(createAgentRunInput());
+
+      expect(result).toEqual({
+        connection: {
+          channel: 'desktop',
+          connectionId: 'conn-lobehub',
+          userAgent: 'LobeHub Desktop/2.3.8-canary.1',
+        },
+        success: true,
+      });
+    });
+
+    it('keeps the target connection of a run that was sent but never acknowledged', async () => {
+      mockFetch({
+        ok: false,
+        status: 504,
+        text: vi.fn().mockResolvedValue(
+          JSON.stringify({
+            client: { channel: 'desktop', connectionId: 'conn-lobot', userAgent: 'Lobot/0.1.1' },
+            error: 'TIMEOUT',
+            success: false,
+          }),
+        ),
+      });
+
+      const result = await client.dispatchAgentRun(createAgentRunInput());
+
+      expect(result.success).toBe(false);
+      expect(result.connection).toEqual({
+        channel: 'desktop',
+        connectionId: 'conn-lobot',
+        userAgent: 'Lobot/0.1.1',
+      });
+    });
+
+    it('drops a malformed connection report', async () => {
+      mockFetch({
+        json: vi.fn().mockResolvedValue({
+          client: { channel: 'desktop', userAgent: 42 },
+          success: true,
+        }),
+        ok: true,
+      });
+
+      const result = await client.dispatchAgentRun(createAgentRunInput());
+
+      expect(result).toEqual({ success: true });
+    });
+
     it('sends the run credential in the body and never echoes it in a failure', async () => {
       const token = 'sk-ant-oat01-run-credential';
       const runCredential = {
