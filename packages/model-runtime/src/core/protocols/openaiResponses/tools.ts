@@ -73,6 +73,19 @@ const usesStrictUnsupportedKeyword = (schema: unknown): boolean => {
 };
 
 /**
+ * Whether a tool's `parameters` schema is one strict mode cannot express. Besides the
+ * keywords above anywhere in the schema, strict mode requires an object root, so a root
+ * `anyOf` (a common discriminated-union shape) is unsupported too; `anyOf` below the root
+ * is fine.
+ */
+const isStrictUnsupportedParameters = (parameters: unknown): boolean =>
+  (!!parameters &&
+    typeof parameters === 'object' &&
+    !Array.isArray(parameters) &&
+    'anyOf' in parameters) ||
+  usesStrictUnsupportedKeyword(parameters);
+
+/**
  * Convert a Chat Completions function tool into a Responses function tool.
  *
  * Every place a Responses request declares a function tool goes through here: the
@@ -99,7 +112,7 @@ export const convertChatCompletionToolToResponseTool = (
     (ChatCompletionTool['function'] & { strict?: boolean | null }) | undefined;
   const declareNonStrict =
     (fn?.strict === undefined || fn.strict === null) &&
-    usesStrictUnsupportedKeyword(fn?.parameters);
+    isStrictUnsupportedParameters(fn?.parameters);
 
   return {
     type: tool.type,

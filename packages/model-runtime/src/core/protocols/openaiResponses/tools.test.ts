@@ -95,6 +95,31 @@ describe('convertChatCompletionToolToResponseTool', () => {
     ).toMatchObject({ strict: false });
   });
 
+  it('declares a root anyOf non-strict, since strict mode needs an object root', () => {
+    const parameters = {
+      anyOf: [
+        {
+          properties: { kind: { const: 'a', type: 'string' } },
+          required: ['kind'],
+          type: 'object',
+        },
+        {
+          properties: { kind: { const: 'b', type: 'string' } },
+          required: ['kind'],
+          type: 'object',
+        },
+      ],
+    };
+
+    expect(convertChatCompletionToolToResponseTool(tool(parameters))).toEqual({
+      description: 'test tool',
+      name: 'test____tool',
+      parameters,
+      strict: false,
+      type: 'function',
+    });
+  });
+
   it('treats property names and enum values as data, not keywords', () => {
     const parameters = {
       properties: {
