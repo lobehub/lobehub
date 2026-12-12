@@ -578,6 +578,14 @@ export const reopenedRows = (
  * The batch and round a plan version belongs to, when `nodeId` is one — so the
  * panel that opens on it can show every version and what changed between them.
  */
+/**
+ * How the plan skill reads on the graph: its library name, or, for a batch
+ * planned before plans moved into the skill library, the `user-skills:<name>`
+ * identifier its units load.
+ */
+export const planSkillLabel = (skill: GoalRolloutPlanSkill) =>
+  skill.identifier ? skill.name : `user-skills:${skill.name}`;
+
 /** How a round's plan is named: a skill when the batch keeps its plan as one. */
 export const batchPlanTitleKey = (model: Pick<BatchModel, 'planSkill'>, round: BatchRound) =>
   model.planSkill

@@ -209,11 +209,26 @@ export const buildOperationSkillSet = async (
     const skillModel = new AgentSkillModel(deps.db, deps.userId, deps.workspaceId, resolvedAgentId);
     const { data: dbSkills } = await skillModel.findAll();
 
+    // The skills the run's own Task names (a goal batch's plan) load with their
+    // bodies, whatever the agent opted into — and only those; nothing the model
+    // or a picker supplies widens that.
+    const taskSkillIds = taskId
+      ? readTaskSkillIds(
+          (await new TaskModel(deps.db, deps.userId, deps.workspaceId).findById(taskId))?.config,
+        )
+      : [];
+    // A plan kept in the skill library is named by its library identifier.
+    const taskLibrarySkillIds = taskSkillIds.filter((id) =>
+      dbSkills.some((s) => !s.ownerAgentId && s.identifier === id),
+    );
+
     // Only a topic selection requests a body up front. A saved (legacy)
     // pin, like auto, advertises the skill for on-demand activation.
     const pinnedSkillIds = new Set(getActivePluginIds(agentConfig.plugins));
     const pinnedDbSkillIds = dbSkills
-      .filter((s) => injectedSkillIds.has(s.identifier))
+      .filter(
+        (s) => injectedSkillIds.has(s.identifier) || taskLibrarySkillIds.includes(s.identifier),
+      )
       .map((s) => s.id);
     const pinnedDbContent = new Map(
       (pinnedDbSkillIds.length ? await skillModel.findByIds(pinnedDbSkillIds) : []).map((s) => {
@@ -279,14 +294,8 @@ export const buildOperationSkillSet = async (
       deps.workspaceId,
       deps.workspaceId ? await deps.agentModel.getAgentVisibility(resolvedAgentId) : undefined,
     );
-    // The skills the run's own Task names (a goal batch's plan) load even
-    // through a public agent — and only those; nothing the model or a picker
-    // supplies widens that.
-    const taskSkillIds = taskId
-      ? readTaskSkillIds(
-          (await new TaskModel(deps.db, deps.userId, deps.workspaceId).findById(taskId))?.config,
-        )
-      : [];
+    // A plan from before plans moved into the library (`user-skills:<name>`)
+    // loads from the user skill library, even through a public agent.
     const namedUserSkills = await userSkills.loadRuntimeSkills(
       [...injectedSkillIds, ...(agentPlugins ?? []), ...taskSkillIds],
       { trustedGenerated: taskSkillIds },
@@ -415,6 +424,7 @@ export const buildOperationSkillSet = async (
             ...(agentPlugins ?? []),
             ...shareEnabledSkillIds,
             ...injectedSkillIds,
+            ...taskLibrarySkillIds,
             ...selectedFilesystemSkillIds,
           ]),
         ],

@@ -393,6 +393,22 @@ export const agentSkillsRouter = router({
 
   // ===== Query =====
 
+  /** A library skill with its files and every version it published, newest first. */
+  getLibraryHistory: agentOwnedSkillProcedure
+    .input(z.object({ id: z.string() }))
+    .query(
+      async ({ ctx, input }) =>
+        (await ctx.skillRegistryService.getLibrarySkillHistory(input.id)) ?? null,
+    ),
+
+  /** One published version of a library skill. */
+  getLibraryVersion: agentOwnedSkillProcedure
+    .input(z.object({ id: z.string(), version: z.number().int().positive() }))
+    .query(
+      async ({ ctx, input }) =>
+        (await ctx.skillRegistryService.getLibrarySkillVersion(input.id, input.version)) ?? null,
+    ),
+
   getById: skillProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
     return ctx.skillModel.findById(input.id);
   }),

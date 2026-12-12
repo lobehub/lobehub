@@ -2,11 +2,18 @@ import { buildSkillUrl } from '@lobechat/builtin-tool-skills';
 import { buildAgentSkillIdentifier } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { agents, workspaceMembers } from '@lobechat/database/schemas';
-import type { SkillResourceMeta, SkillVersionOrigin, SkillVisibility } from '@lobechat/types';
+import type {
+  SkillArchiveFile,
+  SkillResourceMeta,
+  SkillVersionOrigin,
+  SkillVisibility,
+  UserSkillVersionDetail,
+} from '@lobechat/types';
 import { and, eq, isNull } from 'drizzle-orm';
 import matter from 'gray-matter';
 import pMap from 'p-map';
 
+import { AgentSkillModel } from '@/database/models/agentSkill';
 import {
   AgentSkillRegistryModel,
   type OwnedSkillWithAgent,
@@ -206,6 +213,59 @@ export class SkillRegistryService {
       }),
       { concurrency: STORAGE_READ_CONCURRENCY },
     );
+
+  /** Text files as read back; a file that is not UTF-8 is listed by size alone. */
+  private readTextFiles = async (
+    resources: Record<string, SkillResourceMeta> | null,
+  ): Promise<SkillArchiveFile[]> => {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    return (await this.readFiles(resources)).map(({ data, path }) => {
+      try {
+        return { content: decoder.decode(data), path, size: data.byteLength };
+      } catch {
+        return { binary: true, content: '', path, size: data.byteLength };
+      }
+    });
+  };
+
+  // ========== Library skill history ==========
+
+  /**
+   * A library skill with its current files and every version it published,
+   * newest first: what a surface that walks a skill's history (a goal batch's
+   * plan) reads. Undefined when the skill is not in the caller's library.
+   */
+  getLibrarySkillHistory = async (id: string) => {
+    const skill = await new AgentSkillModel(this.db, this.userId, this.workspaceId).findById(id);
+    if (!skill) return undefined;
+    return {
+      description: skill.description,
+      files: await this.readTextFiles(skill.resources ?? null),
+      id: skill.id,
+      identifier: skill.identifier,
+      latestVersion: skill.latestVersion ?? null,
+      name: skill.name,
+      versions: await this.model.listVersions(skill.id),
+    };
+  };
+
+  /** One version of a library skill as it was published: `SKILL.md`'s body and its files. */
+  getLibrarySkillVersion = async (
+    id: string,
+    version: number,
+  ): Promise<UserSkillVersionDetail | undefined> => {
+    const skill = await new AgentSkillModel(this.db, this.userId, this.workspaceId).findById(id);
+    if (!skill) return undefined;
+    const found = await this.model.findVersion(skill.id, version);
+    if (!found) return undefined;
+    return {
+      content: found.content,
+      files: await this.readTextFiles(found.resources ?? null),
+      ...(found.note && { note: found.note }),
+      ...(found.origin && { origin: { ...found.origin } }),
+      version: found.version,
+    };
+  };
 
   // ========== Agent-owned skills ==========
 

@@ -47,6 +47,8 @@ vi.mock('@/server/services/userSkill', () => ({
 }));
 
 const { AgentSkillModel } = await import('@/database/models/agentSkill');
+const { TaskModel } = await import('@/database/models/task');
+const { readTaskSkillIds } = await import('@/server/services/userSkill');
 const {
   buildOperationSkillSet,
   collectSelectedSkillIds,
@@ -383,6 +385,22 @@ describe('buildOperationSkillSet — skills the agent owns', () => {
       expect.objectContaining({ description: 'review description', name: 'review' }),
     ]);
     expect(skills.map((s) => s.identifier)).toContain('agent-skills:other');
+  });
+
+  it("injects the library plan skill its Task names, without the agent's opt-in", async () => {
+    registry.rows = [row('migrate-plan', null, { identifier: 'user.plan123' }), row('other', null)];
+    vi.mocked(TaskModel).mockImplementation(function () {
+      return { findById: vi.fn().mockResolvedValue({ config: { skills: ['user.plan123'] } }) };
+    } as any);
+    vi.mocked(readTaskSkillIds).mockReturnValueOnce(['user.plan123']);
+
+    const set = await build({ taskId: 'task-1' });
+
+    const plan = set?.skills.find((skill) => skill.identifier === 'user.plan123');
+    expect(plan?.content).toBe('migrate-plan body');
+    expect(set?.enabledPluginIds).toContain('user.plan123');
+    // A library skill the Task does not name stays opt-in.
+    expect(set?.skills.map((skill) => skill.identifier)).not.toContain('other');
   });
 
   it("prefers the agent's own skill over a library skill of the same name", async () => {

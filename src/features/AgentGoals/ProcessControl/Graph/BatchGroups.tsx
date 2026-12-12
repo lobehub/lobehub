@@ -52,6 +52,7 @@ import {
   type BatchProbe,
   type BatchUnitOrigin,
   countCells,
+  planSkillLabel,
   reopenedRows,
   unitsPhase,
 } from './batchModel';
@@ -1087,7 +1088,7 @@ export const BatchRetroGroup = memo<NodeProps>(({ data }) => {
           icon={SKILL_ICON}
           title={t('goalBatch.retro.skill', { version: retro.skillVersion ?? 1 })}
           subtitle={[
-            planSkill && `user-skills:${planSkill.name}`,
+            planSkill && planSkillLabel(planSkill),
             retro.skillChanges !== undefined &&
               t('goalBatch.retro.changes', { count: retro.skillChanges }),
           ]

@@ -8,7 +8,7 @@ import type {
 
 import type { VerifyCriterionItem, VerifyRubricItem } from '@/database/schemas/verify';
 import { createReplicaState, type ReplicaState } from '@/libs/replica';
-import type { UserSkillDetail } from '@/services/userSkill';
+import type { PlanSkillDetail } from '@/services/userSkill';
 import type {
   AcceptanceBundle,
   AcceptanceBySubject,
@@ -70,9 +70,9 @@ export interface State {
    */
   instructionEdits: Record<string, string>;
   /** Replica view of the plan skills under review, keyed by skill id. */
-  planSkillMap: Record<string, VerifyLookup<UserSkillDetail>>;
+  planSkillMap: Record<string, VerifyLookup<PlanSkillDetail>>;
   /** Replica bookkeeping of `planSkillMap`. */
-  planSkillReplica: ReplicaState<VerifyLookup<UserSkillDetail>>;
+  planSkillReplica: ReplicaState<VerifyLookup<PlanSkillDetail>>;
   /**
    * Per-rubric run-policy edit overlay, keyed by `verify_rubrics.id`. Holds the
    * in-flight config edits (e.g. maxRepairRounds) pending a debounced save.
