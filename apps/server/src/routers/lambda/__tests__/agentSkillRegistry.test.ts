@@ -42,13 +42,27 @@ describe('agentSkillRegistryRouter', () => {
     authoring.createSkill.mockRejectedValue(new SkillRegistryError('FORBIDDEN', message));
     const caller = agentSkillRegistryRouter.createCaller(ctx);
 
-    const update = caller.updateSkill({ agentId: 'agent-of-member-1', body: 'x', name: 'n' });
+    const update = caller.updateSkill({
+      agentId: 'agent-of-member-1',
+      body: 'x',
+      name: 'n',
+      note: 'why',
+    });
     await expect(update).rejects.toBeInstanceOf(TRPCError);
     await expect(update).rejects.toMatchObject({ code: 'FORBIDDEN', message });
 
     await expect(
       caller.createSkill({ agentId: 'agent-of-member-1', body: 'b', description: 'd', name: 'n' }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN', message });
+  });
+
+  it('refuses an update without a note before it reaches the registry', async () => {
+    const caller = agentSkillRegistryRouter.createCaller(ctx);
+
+    await expect(
+      caller.updateSkill({ agentId: 'agent-1', body: 'x', name: 'n' } as never),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(authoring.updateSkill).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -62,7 +76,7 @@ describe('agentSkillRegistryRouter', () => {
     const caller = agentSkillRegistryRouter.createCaller(ctx);
 
     await expect(
-      caller.updateSkill({ agentId: 'agent-1', body: 'x', name: 'n' }),
+      caller.updateSkill({ agentId: 'agent-1', body: 'x', name: 'n', note: 'why' }),
     ).rejects.toMatchObject({ code: trpcCode });
   });
 });

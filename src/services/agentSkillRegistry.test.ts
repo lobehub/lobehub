@@ -56,7 +56,12 @@ describe('agentSkillRegistryService', () => {
     updateSkill.mockRejectedValue(trpcError(trpcCode, 'refused'));
 
     await expect(
-      agentSkillRegistryService.updateSkill({ agentId: 'agent-1', body: 'b', name: 'n' }),
+      agentSkillRegistryService.updateSkill({
+        agentId: 'agent-1',
+        body: 'b',
+        name: 'n',
+        note: 'why',
+      }),
     ).rejects.toMatchObject({ code: registryCode, message: 'refused' });
   });
 });

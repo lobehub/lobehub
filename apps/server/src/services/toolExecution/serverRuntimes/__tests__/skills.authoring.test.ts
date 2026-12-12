@@ -288,6 +288,7 @@ describe('skillsRuntime skill authoring', () => {
       baseVersion: 3,
       files: { remove: ['scripts/collect.py'] },
       id: 'skill-1',
+      note: 'drop collector',
     });
 
     expect(registry.updateAgentSkill).toHaveBeenCalledWith({
@@ -296,7 +297,7 @@ describe('skillsRuntime skill authoring', () => {
       body: undefined,
       description: undefined,
       files: { remove: ['scripts/collect.py'] },
-      note: undefined,
+      note: 'drop collector',
       origin: { agentId: 'agent-1', kind: 'agent' },
       target: { id: 'skill-1', name: undefined },
     });
@@ -313,6 +314,7 @@ describe('skillsRuntime skill authoring', () => {
       baseVersion: 3,
       body: 'new',
       name: 'weekly-report',
+      note: 'tighten the window',
     });
 
     expect(result.success).toBe(false);
@@ -327,11 +329,26 @@ describe('skillsRuntime skill authoring', () => {
     );
     const runtime = await createRuntime();
 
-    const result = await runtime.updateSkill({ body: 'new', name: 'weekly-report' });
+    const result = await runtime.updateSkill({
+      body: 'new',
+      name: 'weekly-report',
+      note: 'tighten the window',
+    });
 
     expect(result.success).toBe(false);
     expect(result.error).toEqual({ message, type: 'FORBIDDEN' });
     expect(result.content).toContain('can change its skills; tell the user instead of retrying');
+  });
+
+  it('refuses an update without a note, without touching the registry', async () => {
+    const runtime = await createRuntime();
+
+    const result = await runtime.updateSkill({ body: 'new', name: 'weekly-report' } as never);
+
+    expect(result.success).toBe(false);
+    expect(result.error.type).toBe('INVALID');
+    expect(result.content).toContain('Pass note');
+    expect(registry.updateAgentSkill).not.toHaveBeenCalled();
   });
 
   it.each(['createSkill', 'updateSkill', 'getSkill', 'listSkills'] as const)(

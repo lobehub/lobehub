@@ -264,10 +264,17 @@ export class SkillAuthoringRuntime {
     if (!this.hasTarget(args ?? {}))
       return this.invalidResult('Pass the name or id of the skill to update.');
 
+    const note = args.note?.trim();
+    if (!note)
+      return this.invalidResult(
+        'Pass note: one line on why this version exists (required; it is what the version history shows).',
+      );
+
     try {
       const skill = await this.service.updateSkill({
         ...args,
         agentId,
+        note,
         origin: this.origin(agentId, context),
       });
       const state: AgentSkillWriteState = {
