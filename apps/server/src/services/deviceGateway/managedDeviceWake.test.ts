@@ -398,15 +398,44 @@ describe('wake and online-wait telemetry', () => {
         { source: 'hetero_dispatch' },
       ),
     ).resolves.toBe(true);
-
-    expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenCalledWith({
-      durationMs: expect.any(Number),
-      extraAttributes: { tier: 'dedicated' },
-      reason: 'none',
-      result: 'accepted',
-      scope: 'workspace',
-      source: 'hetero_dispatch',
+    await vi.waitFor(() => {
+      expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenCalledWith({
+        durationMs: expect.any(Number),
+        extraAttributes: { tier: 'dedicated' },
+        reason: 'none',
+        result: 'accepted',
+        scope: 'workspace',
+        source: 'hetero_dispatch',
+      });
     });
+  });
+
+  it('does not block wake or online-wait callers when provider attribute lookup stalls', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.resolveWakeMetricAttributes.mockReturnValue(new Promise(() => {}));
+    mocks.findPersonalByDeviceId.mockResolvedValue(managedRow('managed-a'));
+    mocks.queryDeviceList.mockResolvedValue([live('managed-a')]);
+
+    await expect(
+      wakeManagedDevice(
+        'user-1',
+        { deviceId: 'managed-a', scope: 'personal' },
+        { source: 'hetero_dispatch' },
+      ),
+    ).resolves.toBe(true);
+    await expect(requestManagedDeviceWake(caller, 'managed-a')).resolves.toBe('accepted');
+
+    mocks.wake.mockRejectedValueOnce(new Error('provider down'));
+    await expect(requestManagedDeviceWake(caller, 'managed-a')).rejects.toThrow('provider down');
+
+    await expect(
+      waitForManagedDeviceOnline(
+        'user-1',
+        { deviceId: 'managed-a', scope: 'personal' },
+        { source: 'hetero_dispatch' },
+      ),
+    ).resolves.toBe(true);
+    warn.mockRestore();
   });
 
   it('records refused and timed-out wake requests', async () => {
@@ -424,13 +453,15 @@ describe('wake and online-wait telemetry', () => {
       ),
     ).resolves.toBe(false);
 
-    expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenCalledWith({
-      durationMs: expect.any(Number),
-      extraAttributes: undefined,
-      reason: 'funds',
-      result: 'refused',
-      scope: 'personal',
-      source: 'channel_dispatch',
+    await vi.waitFor(() => {
+      expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenCalledWith({
+        durationMs: expect.any(Number),
+        extraAttributes: undefined,
+        reason: 'funds',
+        result: 'refused',
+        scope: 'personal',
+        source: 'channel_dispatch',
+      });
     });
 
     mocks.wake.mockReturnValueOnce(new Promise(() => {}));
@@ -441,6 +472,7 @@ describe('wake and online-wait telemetry', () => {
     );
     await vi.advanceTimersByTimeAsync(MANAGED_DEVICE_WAKE_REQUEST_TIMEOUT_MS);
     await expect(pending).resolves.toBe(false);
+    await Promise.resolve();
 
     expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenLastCalledWith({
       durationMs: MANAGED_DEVICE_WAKE_REQUEST_TIMEOUT_MS,
@@ -460,13 +492,15 @@ describe('wake and online-wait telemetry', () => {
 
     mocks.findPersonalByDeviceId.mockResolvedValueOnce(managedRow('managed-a'));
     await expect(requestManagedDeviceWake(caller, 'managed-a')).resolves.toBe('accepted');
-    expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenCalledWith({
-      durationMs: expect.any(Number),
-      extraAttributes: undefined,
-      reason: 'none',
-      result: 'accepted',
-      scope: 'personal',
-      source: 'manual',
+    await vi.waitFor(() => {
+      expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenCalledWith({
+        durationMs: expect.any(Number),
+        extraAttributes: undefined,
+        reason: 'none',
+        result: 'accepted',
+        scope: 'personal',
+        source: 'manual',
+      });
     });
   });
 
@@ -474,7 +508,7 @@ describe('wake and online-wait telemetry', () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const target = { deviceId: 'managed-a', scope: 'personal' } as const;
-    mocks.resolveWakeMetricAttributes.mockResolvedValue({ tier: 'dedicated' });
+    mocks.resolveWakeMetricAttributes.mockReturnValue({ tier: 'dedicated' });
 
     mocks.queryDeviceList.mockResolvedValueOnce([]).mockResolvedValueOnce([live('managed-a')]);
     const onlinePending = waitForManagedDeviceOnline('user-1', target, {
@@ -529,6 +563,7 @@ describe('wake and online-wait telemetry', () => {
     const pending = awaitManagedDeviceForToolCall(caller, 'managed-a');
     await vi.advanceTimersByTimeAsync(0);
     await expect(pending).resolves.toBe('online');
+    await Promise.resolve();
 
     expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -547,6 +582,7 @@ describe('wake and online-wait telemetry', () => {
 
     mocks.queryDeviceList.mockResolvedValueOnce([]);
     await expect(startManagedDeviceForActivation(caller, 'managed-a')).resolves.toBe('starting');
+    await Promise.resolve();
     expect(mocks.recordManagedDeviceWakeRequest).toHaveBeenLastCalledWith(
       expect.objectContaining({
         result: 'accepted',

@@ -288,7 +288,9 @@ describe('dispatchHeteroAgent — account pool runs', () => {
 
     // The run starts before the device is online; the dispatch waits after the response.
     expect(result.success).toBe(true);
-    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', wake);
+    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', wake, {
+      source: 'hetero_dispatch',
+    });
     expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
     expect(mocks.finalizeHeteroDispatchError).not.toHaveBeenCalled();
 
@@ -297,7 +299,7 @@ describe('dispatchHeteroAgent — account pool runs', () => {
     expect(mocks.waitForManagedDeviceOnline).toHaveBeenCalledWith(
       'user-1',
       wake,
-      expect.anything(),
+      expect.objectContaining({ source: 'hetero_dispatch' }),
     );
     const [params] = mocks.dispatchAgentRun.mock.calls[0];
     expect(params.deviceId).toBe('pool-cloud');

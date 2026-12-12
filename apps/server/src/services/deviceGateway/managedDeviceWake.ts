@@ -167,19 +167,53 @@ export const classifyManagedDeviceWakeError = (
 const toProviderScope = (userId: string, target: ManagedDeviceTarget): ManagedDeviceScope =>
   target.workspaceId ? { userId, workspaceId: target.workspaceId } : { userId };
 
-const resolveExtraWakeMetricAttributes = async (
+const isPromiseLike = <T>(value: T | PromiseLike<T>): value is PromiseLike<T> =>
+  typeof value === 'object' &&
+  value !== null &&
+  'then' in value &&
+  typeof (value as { then?: unknown }).then === 'function';
+
+/**
+ * Emit a wake/wait metric enriched with optional provider attributes without
+ * ever blocking or extending the caller's deadline. A synchronous provider
+ * lookup records inline; an asynchronous lookup is detached so a slow or
+ * stalled telemetry dependency cannot hold up wake RPCs or retries.
+ */
+const emitWithExtraWakeMetricAttributes = (
   scope: ManagedDeviceScope,
   deviceId: string,
-): Promise<Record<string, string> | undefined> => {
+  emit: (extraAttributes?: Record<string, string>) => void,
+) => {
   const resolver = managedDeviceProvider.resolveWakeMetricAttributes;
-  if (!resolver) return undefined;
+  if (!resolver) {
+    emit(undefined);
+    return;
+  }
 
+  let maybeAttributes:
+    Promise<Record<string, string> | undefined> | Record<string, string> | undefined;
   try {
-    return await resolver(scope, deviceId);
+    maybeAttributes = resolver(scope, deviceId);
   } catch (error) {
     log('resolveExtraWakeMetricAttributes: lookup failed for deviceId=%s: %O', deviceId, error);
-    return undefined;
+    emit(undefined);
+    return;
   }
+
+  if (isPromiseLike(maybeAttributes)) {
+    void Promise.resolve(maybeAttributes).then(
+      (extraAttributes) => {
+        emit(extraAttributes);
+      },
+      (error) => {
+        log('resolveExtraWakeMetricAttributes: lookup failed for deviceId=%s: %O', deviceId, error);
+        emit(undefined);
+      },
+    );
+    return;
+  }
+
+  emit(maybeAttributes);
 };
 
 /**
@@ -206,26 +240,28 @@ const requestProviderWake = async (
       }),
     ]);
     const durationMs = Date.now() - startedAt;
-    const extraAttributes = await resolveExtraWakeMetricAttributes(scope, target.deviceId);
-    recordManagedDeviceWakeRequest({
-      durationMs,
-      extraAttributes,
-      reason: 'none',
-      result: 'accepted',
-      scope: target.scope,
-      source,
+    emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+      recordManagedDeviceWakeRequest({
+        durationMs,
+        extraAttributes,
+        reason: 'none',
+        result: 'accepted',
+        scope: target.scope,
+        source,
+      });
     });
   } catch (error) {
     const durationMs = Date.now() - startedAt;
     const { reason, result } = classifyManagedDeviceWakeError(error);
-    const extraAttributes = await resolveExtraWakeMetricAttributes(scope, target.deviceId);
-    recordManagedDeviceWakeRequest({
-      durationMs,
-      extraAttributes,
-      reason,
-      result,
-      scope: target.scope,
-      source,
+    emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+      recordManagedDeviceWakeRequest({
+        durationMs,
+        extraAttributes,
+        reason,
+        result,
+        scope: target.scope,
+        source,
+      });
     });
     throw error;
   } finally {
@@ -340,26 +376,28 @@ export const waitForManagedDeviceOnline = async (
     try {
       if (await shouldStop?.()) {
         const waitedMs = Date.now() - startedAt;
-        const extraAttributes = await resolveExtraWakeMetricAttributes(scope, target.deviceId);
-        recordManagedDeviceOnlineWait({
-          durationMs: waitedMs,
-          extraAttributes,
-          result: 'stopped',
-          scope: target.scope,
-          source,
+        emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+          recordManagedDeviceOnlineWait({
+            durationMs: waitedMs,
+            extraAttributes,
+            result: 'stopped',
+            scope: target.scope,
+            source,
+          });
         });
         return false;
       }
       if (await isManagedDeviceOnline(userId, target)) {
         const waitedMs = Date.now() - startedAt;
         log('waitForManagedDeviceOnline: deviceId=%s online after %dms', target.deviceId, waitedMs);
-        const extraAttributes = await resolveExtraWakeMetricAttributes(scope, target.deviceId);
-        recordManagedDeviceOnlineWait({
-          durationMs: waitedMs,
-          extraAttributes,
-          result: 'online',
-          scope: target.scope,
-          source,
+        emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+          recordManagedDeviceOnlineWait({
+            durationMs: waitedMs,
+            extraAttributes,
+            result: 'online',
+            scope: target.scope,
+            source,
+          });
         });
         return true;
       }
@@ -374,13 +412,14 @@ export const waitForManagedDeviceOnline = async (
   }
 
   const waitedMs = Date.now() - startedAt;
-  const extraAttributes = await resolveExtraWakeMetricAttributes(scope, target.deviceId);
-  recordManagedDeviceOnlineWait({
-    durationMs: waitedMs,
-    extraAttributes,
-    result: 'timeout',
-    scope: target.scope,
-    source,
+  emitWithExtraWakeMetricAttributes(scope, target.deviceId, (extraAttributes) => {
+    recordManagedDeviceOnlineWait({
+      durationMs: waitedMs,
+      extraAttributes,
+      result: 'timeout',
+      scope: target.scope,
+      source,
+    });
   });
   console.warn('[ManagedDeviceWake] Managed device did not come online in time', {
     deviceId: target.deviceId,
