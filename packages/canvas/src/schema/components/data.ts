@@ -38,11 +38,16 @@ export const CANVAS_DATA_COMPONENTS: readonly CanvasComponentSpec[] = [
     attributes: {
       'columns': {
         description:
-          'JSON array of {"title","key","align"?:"left"|"right","format"?:"number"|"compact"|"percent"|"currency"|"badge"|"date"}. badge colors status words (done, pending, failed…); date formats ISO dates.',
+          'JSON array of {"title","key","align"?:"left"|"right","format"?:"number"|"compact"|"percent"|"currency"|"badge"|"date"|"link"}. badge colors status words (done, pending, failed…); date formats ISO dates; link cells are {"text","href"} or an https URL and open in a new tab.',
         required: true,
         type: 'json',
       },
-      'data': { description: 'JSON array of row objects.', required: true, type: 'json' },
+      'data': {
+        description:
+          'JSON array of row objects. Text cells read inline Markdown: `code`, **bold**, ~~strike~~ and [text](https://…), so a cell can hold one or several links without a link column.',
+        required: true,
+        type: 'json',
+      },
       'page-size': {
         description: 'Rows per page; pages only when there are more rows.',
         type: 'number',

@@ -88,3 +88,38 @@ describe('toTableColumns formats', () => {
     expect(columns[0].sorter(rows[1], rows[0])).toBeLessThan(0);
   });
 });
+
+describe('toTableColumns links', () => {
+  type Anchor = ReactElement<{ children: string; href: string }>;
+  const pr = (n: number) => `https://github.com/lobehub/lobehub/pull/${n}`;
+  const rows = [
+    { note: `[#16642](${pr(16642)})`, pr: { href: pr(16642), text: '#16642' } },
+    { note: `[#9](${pr(9)}) [#10](${pr(10)})`, pr: { href: 'javascript:alert(1)', text: '#9' } },
+  ];
+  const [link, note] = toTableColumns(
+    [
+      { format: 'link', key: 'pr', title: 'PR' },
+      { key: 'note', title: 'Note' },
+    ],
+    rows,
+  );
+
+  it('renders a Markdown link in a text cell as an anchor instead of raw text', () => {
+    const anchor = (note.render(rows[0].note) as Anchor[])[0];
+    expect(anchor.type).toBe('a');
+    expect(anchor.props).toMatchObject({ children: '#16642', href: pr(16642) });
+  });
+
+  it('renders a link cell from {text, href}, and an unsafe href as plain text', () => {
+    const anchor = link.render(rows[0].pr) as Anchor;
+    expect(anchor.props).toMatchObject({ children: '#16642', href: pr(16642) });
+    expect(link.render(rows[1].pr)).toBe('#9');
+    expect((link.render(pr(1)) as Anchor).props.href).toBe(pr(1));
+  });
+
+  it('sizes and sorts cells by the text a reader sees', () => {
+    expect(note.onCell?.()).toEqual({ style: { whiteSpace: 'nowrap' } });
+    expect(link.sorter(rows[0], rows[1])).toBeGreaterThan(0);
+    expect(note.sorter(rows[0], rows[1])).toBeGreaterThan(0);
+  });
+});
