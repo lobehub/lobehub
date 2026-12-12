@@ -352,6 +352,18 @@ export const partitionAssistantGroupBlocks = (
  * Split semantic segments into process and final-answer runs. Trailing workflow
  * segments remain process even when they follow the final answer.
  */
+const workflowProjectsAnswer = <Block extends AssistantContentBlock>(
+  workflow: AssistantGroupWorkflowSegment<Block>,
+  answer: AssistantGroupAnswerSegment<Block>,
+): boolean =>
+  workflow.blocks.length > 0 && workflow.blocks.every((block) => block.id === answer.block.id);
+
+/**
+ * Split semantic segments into process and final-answer runs. Trailing workflow
+ * segments remain process even when they follow the final answer. A workflow
+ * projection of the same block as an answer does not break a final-answer run,
+ * so answer text that shared a block with tool calls stays visible outside the fold.
+ */
 export const splitAssistantGroupFinalAnswer = <Block extends AssistantContentBlock>(
   segments: AssistantGroupSegment<Block>[],
 ): SplitAssistantGroupSegments<Block> => {
@@ -367,14 +379,38 @@ export const splitAssistantGroupFinalAnswer = <Block extends AssistantContentBlo
     return { finalSegments: [], processSegments: segments };
   }
 
-  let runStart = lastAnswerIndex;
-  while (runStart > 0 && segments[runStart - 1]!.kind === 'answer') {
-    runStart -= 1;
+  const finalAnswerIndexes: number[] = [];
+  let index = lastAnswerIndex;
+  while (index >= 0) {
+    const segment = segments[index]!;
+    if (segment.kind === 'answer') {
+      finalAnswerIndexes.push(index);
+      index -= 1;
+      continue;
+    }
+
+    const previous = index > 0 ? segments[index - 1] : undefined;
+    if (
+      segment.kind === 'workflow' &&
+      previous?.kind === 'answer' &&
+      workflowProjectsAnswer(segment, previous) &&
+      !isAssistantGroupStatusText(previous.block.content)
+    ) {
+      // Same-block tool projection of a substantive answer: keep tools in process,
+      // keep walking so that answer stays outside the fold.
+      index -= 1;
+      continue;
+    }
+
+    break;
   }
 
+  finalAnswerIndexes.reverse();
+  const finalIndexSet = new Set(finalAnswerIndexes);
+
   return {
-    finalSegments: segments.slice(runStart, lastAnswerIndex + 1),
-    processSegments: [...segments.slice(0, runStart), ...segments.slice(lastAnswerIndex + 1)],
+    finalSegments: finalAnswerIndexes.map((answerIndex) => segments[answerIndex]!),
+    processSegments: segments.filter((_, segmentIndex) => !finalIndexSet.has(segmentIndex)),
   };
 };
 
@@ -384,13 +420,77 @@ interface AssistantGroupAuthoredContent {
 }
 
 const resolveLatestAnswerContent = (segments: AssistantGroupSegment[]): string | undefined => {
+  let fallback: string | undefined;
+
   for (let index = segments.length - 1; index >= 0; index -= 1) {
     const segment = segments[index];
     if (segment?.kind !== 'answer') continue;
 
     const content = normalizeAuthoredContent(segment.block.content);
-    if (content) return content;
+    if (!content) continue;
+    if (!isAssistantGroupStatusText(content)) return content;
+    fallback ??= content;
   }
+
+  return fallback;
+};
+
+const isAnswerSegment = (
+  segment: AssistantGroupSegment | undefined,
+): segment is AssistantGroupAnswerSegment => segment?.kind === 'answer';
+
+/**
+ * Pick the authored text that represents a final-answer run.
+ *
+ * Walk the full segment list backwards and only consider answers that belong to the final run.
+ * The latest such answer wins, except for one case: a short status-like tail that follows the
+ * same-block tool projection of an earlier substantive answer. That earlier answer was pulled
+ * into the final run by splitAssistantGroupFinalAnswer, so it stays the representative text.
+ * Two adjacent answer segments (no tool projection between them) keep the latest one, so a short
+ * correction after a longer answer is not replaced by the contradicted earlier text.
+ */
+const resolveFinalRunAnswerContent = (
+  segments: AssistantGroupSegment[],
+  finalSegments: AssistantGroupSegment[],
+): string | undefined => {
+  const finalBlocks = new Set(
+    finalSegments.filter(isAnswerSegment).map((segment) => segment.block.id),
+  );
+  let latest: string | undefined;
+  let bridgedToolProjection = false;
+
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const segment = segments[index];
+
+    if (segment?.kind === 'workflow') {
+      const previous = segments[index - 1];
+      if (
+        latest !== undefined &&
+        isAnswerSegment(previous) &&
+        workflowProjectsAnswer(segment, previous)
+      ) {
+        bridgedToolProjection = true;
+      }
+      continue;
+    }
+
+    if (!isAnswerSegment(segment) || !finalBlocks.has(segment.block.id)) continue;
+
+    const content = normalizeAuthoredContent(segment.block.content);
+    if (!content) continue;
+
+    if (latest === undefined) {
+      if (!isAssistantGroupStatusText(content)) return content;
+      latest = content;
+      bridgedToolProjection = false;
+      continue;
+    }
+
+    if (bridgedToolProjection && !isAssistantGroupStatusText(content)) return content;
+    bridgedToolProjection = false;
+  }
+
+  return latest;
 };
 
 const resolveSegmentedAuthoredContent = (
@@ -403,7 +503,7 @@ const resolveSegmentedAuthoredContent = (
 
   return {
     answer: resolveLatestAnswerContent(segments),
-    finalAnswer: resolveLatestAnswerContent(finalSegments),
+    finalAnswer: resolveFinalRunAnswerContent(segments, finalSegments),
   };
 };
 
