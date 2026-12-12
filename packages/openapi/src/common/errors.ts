@@ -43,6 +43,10 @@ export const API_ERROR_CODES = {
     description: 'The request is valid but cannot be applied to the resource.',
   },
   upstream_error: { description: 'An upstream provider failed while serving the request.' },
+  upstream_timeout: {
+    description:
+      'The upstream model did not answer within the time limit of a non-streaming request. Retry with `stream: true`, which has no such limit.',
+  },
   validation_error: {
     description: 'The request failed schema validation; `details` lists each failing field.',
   },
@@ -73,6 +77,7 @@ const STATUS_TO_CODE: Record<number, ApiErrorCode> = {
   500: 'internal_error',
   502: 'upstream_error',
   503: 'service_unavailable',
+  504: 'upstream_timeout',
 };
 
 export const codeForStatus = (status: number): ApiErrorCode =>

@@ -19,6 +19,26 @@ const KEEPALIVE_MS = 15_000;
  * Handles HTTP concerns only — generation rules live in the shared image / video procedures.
  */
 export class GenerationController extends BaseController {
+  /** How long a non-streaming text / object generation may run (see `generationSignal`). */
+  static nonStreamingDeadlineMs = 110_000;
+
+  /**
+   * The signal a text / object generation runs under. It always follows the
+   * client, so a caller that goes away stops the model call. A plain request
+   * also gets a deadline: the CDN in front of the API drops a response that has
+   * sent nothing after 120 seconds, so stopping a little earlier answers a JSON
+   * 504 that points at `stream: true` instead of the CDN's HTML page. A streamed
+   * request keeps its connection alive and has no deadline.
+   */
+  private generationSignal(c: Context, stream: boolean | undefined): AbortSignal {
+    return stream
+      ? c.req.raw.signal
+      : AbortSignal.any([
+          c.req.raw.signal,
+          AbortSignal.timeout(GenerationController.nonStreamingDeadlineMs),
+        ]);
+  }
+
   private async service(c: Context) {
     return new GenerationRestService(
       await this.getDatabase(),
@@ -63,9 +83,14 @@ export class GenerationController extends BaseController {
       const body = await this.getBody<TextGenerationRequest>(c);
       const service = await this.textService(c);
       const target = await service.resolveModel(body);
+      const signal = this.generationSignal(c, body.stream);
       const respond = async () => {
         try {
-          return this.success(c, await service.generateText(body, target), 'Text generated');
+          return this.success(
+            c,
+            await service.generateText(body, target, signal),
+            'Text generated',
+          );
         } catch (error) {
           return this.handleError(c, error);
         }
@@ -82,9 +107,14 @@ export class GenerationController extends BaseController {
       const body = await this.getBody<ObjectGenerationRequest>(c);
       const service = await this.textService(c);
       const target = await service.resolveObjectTarget(body);
+      const signal = this.generationSignal(c, body.stream);
       const respond = async () => {
         try {
-          return this.success(c, await service.generateObject(body, target), 'Object generated');
+          return this.success(
+            c,
+            await service.generateObject(body, target, signal),
+            'Object generated',
+          );
         } catch (error) {
           return this.handleError(c, error);
         }

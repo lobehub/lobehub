@@ -32,8 +32,8 @@ ObjectRoutes.post(
   routeDoc({
     data: ObjectGenerationSchema,
     description:
-      'Generates a JSON object that matches `schema` (structured output, single completion) — the same path `lh generate json` uses. The root of `schema` must be `type: "object"`; `strict: true` asks providers that support it to enforce the schema exactly (every property required, `additionalProperties: false`). `model` + `provider` pick the model; omit both for the platform\'s default. A reply that is not a JSON object for the schema answers 422 `unprocessable_entity`; provider failures answer 502 `upstream_error`.',
-    errors: [400, 402, 422, 429, 502],
+      'Generates a JSON object that matches `schema` (structured output, single completion) — the same path `lh generate json` uses. The root of `schema` must be `type: "object"`; `strict: true` asks providers that support it to enforce the schema exactly (every property required, `additionalProperties: false`). `model` + `provider` pick the model; omit both for the platform\'s default. A reply that is not a JSON object for the schema answers 422 `unprocessable_entity`; provider failures answer 502 `upstream_error`; without `stream`, a generation still running after 110 seconds stops and answers 504 `upstream_timeout`.',
+    errors: [400, 402, 422, 429, 502, 504],
     operationId: 'objects.generate',
     requestExample: example(ObjectGenerationRequestSchema, {
       model: 'deepseek-flash',

@@ -100,7 +100,7 @@ curl https://app.lobehub.com/api/v1/text/generations \
 
 ## 长耗时生成与代理
 
-慢模型的耗时可能超过代理等待首字节的时限，例如 Cloudflare 约 100 秒后会返回 `524`。在文本或对象生成请求中发送 `"stream": true` 可以避免这种情况。此时响应为 `text/event-stream`：响应头立即发出，之后每 15 秒发送一条 `: keepalive` 注释，结果以单个事件返回。
+慢模型的耗时可能超过代理等待首字节的时限，例如 Cloudflare 约 100 秒后会返回 `524`。因此未开启 `stream` 的文本或对象生成会在 110 秒后停止，返回 `504`，错误码为 `upstream_timeout`。在文本或对象生成请求中发送 `"stream": true` 可以避免这种情况。此时响应为 `text/event-stream`：响应头立即发出，之后每 15 秒发送一条 `: keepalive` 注释，结果以单个事件返回。
 
 ```text
 : keepalive
@@ -115,7 +115,7 @@ data: {"success":true,"data":{"text":"…","model":"…","provider":"…","usage
 
 `POST /images/generations` 需要 `prompt`，可选字段包括 `model` 和 `provider`（省略时使用账户的默认图像模型）、`n`（1–8）、`width`、`height`、`seed`、`steps`、`cfg`、用于图生图模型的 `imageUrls`，以及用于模型专属选项（如 `quality`）的 `params`。模型未声明的选项会返回 `400`。
 
-请求默认等待图像生成，最长 `waitTimeoutSeconds`（1–120，默认 60），然后返回 `{ batchId, topicId, generations }`。已完成的生成记录 `status` 为 `success`，并带有 `asset.url`。仍在运行的记录会以 `pending` 或 `processing` 状态返回，可按下文方式轮询。发送 `wait: false` 则在任务入队后立即返回。
+请求默认等待图像生成，最长 `waitTimeoutSeconds`（1–120，默认 60；实际最多等待 100 秒），然后返回 `{ batchId, topicId, generations }`。已完成的生成记录 `status` 为 `success`，并带有 `asset.url`。仍在运行的记录会以 `pending` 或 `processing` 状态返回，可按下文方式轮询。发送 `wait: false` 则在任务入队后立即返回。
 
 每个请求都会加入 `topicId` 指定的生成话题，或新建一个生成话题，并显示在图像页中。被套餐或额度拒绝的请求会记录为已失败的生成：`status` 为 `error`，原因在 `error` 中。
 
