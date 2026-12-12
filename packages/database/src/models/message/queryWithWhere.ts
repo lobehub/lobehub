@@ -27,6 +27,12 @@ import { MessageScope } from './scope';
 import type { MessageGroupNodeWindow, ModelTimingContext, QueryMessagesOptions } from './types';
 import { viewModelPluginState } from './viewModelPluginState';
 import { viewModelReasoning } from './viewModelReasoning';
+import {
+  markOmittedToolContent,
+  noOmittedToolContent,
+  omittedToolContentLength,
+  viewModelToolContent,
+} from './viewModelToolContent';
 
 export class MessagePageQueries extends MessageScope {
   private readonly relations: MessageRelationQueries;
@@ -63,6 +69,7 @@ export class MessagePageQueries extends MessageScope {
       current = 0,
       includeArtboardWorks,
       includeFileWorks,
+      omitOversizedToolContent,
       omitReasoningContent,
       pageSize = 1000,
       postProcessUrl,
@@ -132,7 +139,10 @@ export class MessagePageQueries extends MessageScope {
           .select({
             id: messages.id,
             role: messages.role,
-            content: messages.content,
+            content: omitOversizedToolContent ? viewModelToolContent : messages.content,
+            omittedToolContentLength: omitOversizedToolContent
+              ? omittedToolContentLength
+              : noOmittedToolContent,
             editorData: messages.editorData,
             reasoning: omitReasoningContent ? viewModelReasoning : messages.reasoning,
             search: messages.search,
@@ -244,6 +254,7 @@ export class MessagePageQueries extends MessageScope {
       current,
       groupMemberScope,
       hasBeforeCursor: !!before,
+      omitOversizedToolContent,
       omitReasoningContent,
       postProcessUrl,
       skipCompressedMembers,
@@ -317,7 +328,7 @@ export class MessagePageQueries extends MessageScope {
               (relation) => relation.messageId === item.id,
             );
             return {
-              ...item,
+              ...markOmittedToolContent(item),
               // LEFT JOIN → users row is null only when the sender account was
               // deleted (rare, since `messages.user_id` cascades on user delete).
               // Collapse a null-id sender to `null` so the client can rely on
@@ -426,6 +437,7 @@ export class MessagePageQueries extends MessageScope {
     current,
     groupMemberScope,
     hasBeforeCursor,
+    omitOversizedToolContent,
     omitReasoningContent,
     postProcessUrl,
     result,
@@ -455,6 +467,8 @@ export class MessagePageQueries extends MessageScope {
      * duplicate them.
      */
     hasBeforeCursor?: boolean;
+    /** See `QueryMessageParams.omitOversizedToolContent`. */
+    omitOversizedToolContent?: boolean;
     /** See `QueryMessageParams.omitReasoningContent`. */
     omitReasoningContent?: boolean;
     postProcessUrl?: (
@@ -481,6 +495,7 @@ export class MessagePageQueries extends MessageScope {
           this.byIds.queryMessageGroupNodes(topicId, undefined, postProcessUrl, timing, {
             allowShareVisitor,
             memberScope: groupMemberScope,
+            omitOversizedToolContent,
             omitReasoningContent,
             skipCompressedMembers,
             viewModelPluginState: selectViewModelPluginState,
@@ -500,6 +515,7 @@ export class MessagePageQueries extends MessageScope {
           this.byIds.queryMessageGroupNodes(topicId, undefined, postProcessUrl, timing, {
             allowShareVisitor,
             memberScope: groupMemberScope,
+            omitOversizedToolContent,
             omitReasoningContent,
             skipCompressedMembers,
             viewModelPluginState: selectViewModelPluginState,
@@ -516,6 +532,7 @@ export class MessagePageQueries extends MessageScope {
           this.byIds.queryMessageGroupNodes(topicId, undefined, postProcessUrl, timing, {
             allowShareVisitor,
             memberScope: groupMemberScope,
+            omitOversizedToolContent,
             omitReasoningContent,
             skipCompressedMembers,
             viewModelPluginState: selectViewModelPluginState,
@@ -542,6 +559,7 @@ export class MessagePageQueries extends MessageScope {
           {
             allowShareVisitor,
             memberScope: groupMemberScope,
+            omitOversizedToolContent,
             omitReasoningContent,
             skipCompressedMembers,
             viewModelPluginState: selectViewModelPluginState,
