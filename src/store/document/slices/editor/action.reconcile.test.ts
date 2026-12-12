@@ -81,7 +81,18 @@ describe('DocumentStore - Editor Actions (reconcile)', () => {
   // Several cases here switch to fake timers. Restoring them here keeps one
   // failing case from leaving a frozen clock behind, which turns every later
   // `waitFor` in this file into a timeout.
+  //
+  // Cancel every debounced autosave first, while the case's clock is still
+  // installed. The store is a singleton and `beforeEach` only cleans documents
+  // still in `documents`: a save that settles after `closeDocument` re-arms an
+  // autosave for the closed document, and that debounce instance survives into
+  // the next case. Once the fake clock that held its timer is torn down, the
+  // timer never fires, and a lodash-compatible debounce (es-toolkit >= 1.54)
+  // keeps waiting on it instead of rescheduling, so the next case's autosave
+  // never runs.
   afterEach(() => {
+    const { cancelDebouncedSave } = useDocumentStore.getState();
+    for (const id of ['doc-1', 'doc-2']) cancelDebouncedSave(id);
     vi.useRealTimers();
   });
 
