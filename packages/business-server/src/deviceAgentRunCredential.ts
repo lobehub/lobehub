@@ -10,6 +10,13 @@ import type { ManagedDeviceScope } from './managedDevice';
 
 /** An agent run about to be dispatched to a device. */
 export interface DeviceAgentRunCredentialRequest extends ManagedDeviceScope {
+  /**
+   * The deployment-supplied account the run's topic chose for this device
+   * (`ChatTopicMetadata.heteroRunAccount`), or the agent's default for it.
+   * Opaque here: the deployment validates it against the run's owner and the
+   * device, and ignores one it does not recognize.
+   */
+  accountId?: string;
   agentId?: string;
   /** The heterogeneous agent type, e.g. `claude-code`. */
   agentType: string;
