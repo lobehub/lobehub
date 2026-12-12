@@ -17,6 +17,7 @@ const workspaceFindByIdMock = vi.hoisted(() => vi.fn());
 const runContextGetMock = vi.hoisted(() => vi.fn());
 const resolveSandboxSessionConfigMock = vi.hoisted(() => vi.fn());
 const sandboxContextGetMock = vi.hoisted(() => vi.fn());
+const loadContextReplaysMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -59,6 +60,11 @@ vi.mock('@/server/services/redis', () => ({
     agentRunContext: { get: runContextGetMock },
     sandboxContext: { get: sandboxContextGetMock, set: vi.fn() },
   },
+}));
+
+vi.mock('@/server/services/contextReplay', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loadContextReplays: loadContextReplaysMock,
 }));
 
 vi.mock('@/server/services/sandbox', () => ({
@@ -597,5 +603,59 @@ describe('buildServerCallLlmContext - cloud-sandbox prompt blocks stay on the sn
 
     expect(engineInput().additionalContexts).toBeUndefined();
     expect(engineInput().sandboxChanges).toBeUndefined();
+  });
+});
+
+describe('buildServerCallLlmContext - context replay history reset', () => {
+  it('logs the reset with the run, the topic and masked sources, including those invalidated on load', async () => {
+    loadContextReplaysMock.mockResolvedValue({
+      invalidatedBy: ['file:owner_private_file'],
+      snapshots: {},
+      storeFailed: false,
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await buildServerCallLlmContext({
+      contextReplay: { invocationId: 'inv-1' },
+      ctx: createCtx({ stepIndex: 3, workspaceId: 'ws-1' }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        binding: {
+          executionBinding: { agentDeviceId: null, topicDeviceId: null },
+        },
+        origin: { agentId: 'agent-1', topicId: 'topic-1' },
+      } as never),
+      tooling,
+    });
+    serverMessagesEngineMock.mock.calls[0][0].contextReplay.onHistoryReset({
+      invalidatedSnapshots: 2,
+      keptMessages: 1,
+      requested: false,
+      revokedSourceIds: ['file:'],
+      totalMessages: 9,
+    });
+
+    const lines = warn.mock.calls.filter(([format]) =>
+      String(format).includes('context replay invalidated'),
+    );
+    expect(lines).toHaveLength(1);
+    const [, operationId, stepIndex, json] = lines[0];
+    expect([operationId, stepIndex]).toEqual(['operation-1', 3]);
+    expect(json).not.toContain('owner_private_file');
+    expect(JSON.parse(json as string)).toEqual({
+      agentId: 'agent-1',
+      event: 'history_reset',
+      invalidatedSnapshots: 2,
+      keptMessages: 1,
+      requested: false,
+      sources: { 'file:': 1, 'file:(empty)': 1 },
+      topicId: 'topic-1',
+      totalMessages: 9,
+      userId: 'creator-1',
+      workspaceId: 'ws-1',
+    });
+    warn.mockRestore();
   });
 });

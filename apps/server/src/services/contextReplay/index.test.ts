@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
-import { redactRevokedSnapshots } from './index';
+import { logContextLoss, maskContextSource, redactRevokedSnapshots } from './index';
 
 it('does not return raw private input after a source is revoked', () => {
   const result = redactRevokedSnapshots(
@@ -42,4 +42,52 @@ it('keeps a snapshot whose only revoked source is an earlier document read', () 
   );
   expect(result.a1.invalidated).toBeUndefined();
   expect(JSON.stringify(result)).toContain('AGENT PROMPT');
+});
+
+it('masks a source down to its type and whether it named anything', () => {
+  expect(maskContextSource('file:file_abc')).toBe('file:');
+  expect(maskContextSource('file:')).toBe('file:(empty)');
+  expect(maskContextSource('memory:preferences:m1')).toBe('memory:');
+  expect(maskContextSource('document-read:doc_1')).toBe('document-read:');
+  expect(maskContextSource('opaque')).toBe('(unknown)');
+});
+
+it('logs one structured line per loss, without source ids', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  logContextLoss({
+    agentId: 'agt_1',
+    event: 'history_reset',
+    invalidatedSnapshots: 2,
+    keptMessages: 1,
+    operationId: 'op_1',
+    requested: false,
+    sources: ['file:', 'file:file_secret', 'file:file_other', 'file:file_secret'],
+    stepIndex: 4,
+    topicId: 'tpc_1',
+    totalMessages: 12,
+    userId: 'user_1',
+    workspaceId: 'ws_1',
+  });
+
+  expect(warn).toHaveBeenCalledTimes(1);
+  const [format, operationId, stepIndex, json] = warn.mock.calls[0];
+  expect([format, operationId, stepIndex]).toEqual([
+    '[%s][%s] context replay invalidated: %s',
+    'op_1',
+    4,
+  ]);
+  expect(json).not.toContain('file_secret');
+  expect(JSON.parse(json as string)).toEqual({
+    agentId: 'agt_1',
+    event: 'history_reset',
+    invalidatedSnapshots: 2,
+    keptMessages: 1,
+    requested: false,
+    sources: { 'file:': 2, 'file:(empty)': 1 },
+    topicId: 'tpc_1',
+    totalMessages: 12,
+    userId: 'user_1',
+    workspaceId: 'ws_1',
+  });
+  warn.mockRestore();
 });
