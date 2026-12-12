@@ -59,6 +59,7 @@ function expected(): Array<
     ['getCliUpdateState', 'query', 12],
     ['getDeviceActivity', 'query', 12],
     ['getDeviceSystemInfo', 'query', 12],
+    ['getFixedAgentBindings', 'query', 11],
     ['getGitBranchDiff', 'query', 12],
     ['getGitWorkingTreeFiles', 'query', 12],
     ['getGitWorkingTreePatches', 'query', 12],

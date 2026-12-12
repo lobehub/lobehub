@@ -1,4 +1,4 @@
-import type { WorkingDirEntry } from '@lobechat/types';
+import type { DeviceBoundAgentItem, WorkingDirEntry } from '@lobechat/types';
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
@@ -106,8 +106,18 @@ export class DeviceModel {
     this.workspaceId = workspaceId;
   }
 
+  /** Public agents of this workspace whose fixed run device is `deviceId`. */
+  private fixedAgentBindingWhere = (workspaceId: string, deviceId: string) =>
+    and(
+      eq(agents.workspaceId, workspaceId),
+      eq(agents.visibility, 'public'),
+      sql`${agents.agencyConfig}->>'executionTargetSelectionPolicy' = 'fixed'`,
+      sql`${agents.agencyConfig}->>'executionTarget' = 'device'`,
+      sql`${agents.agencyConfig}->>'boundDeviceId' = ${deviceId}`,
+    );
+
   /**
-   * Whether this workspace device is the enforced target of any fixed agent.
+   * Whether this workspace device is the enforced target of any fixed public agent.
    * Returns only a boolean so device-management callers cannot infer private
    * agent metadata from the reference guard.
    */
@@ -117,18 +127,53 @@ export class DeviceModel {
     const [row] = await this.db
       .select({ id: agents.id })
       .from(agents)
-      .where(
-        and(
-          eq(agents.workspaceId, this.workspaceId),
-          eq(agents.visibility, 'public'),
-          sql`${agents.agencyConfig}->>'executionTargetSelectionPolicy' = 'fixed'`,
-          sql`${agents.agencyConfig}->>'executionTarget' = 'device'`,
-          sql`${agents.agencyConfig}->>'boundDeviceId' = ${deviceId}`,
-        ),
-      )
+      .where(this.fixedAgentBindingWhere(this.workspaceId, deviceId))
       .limit(1);
 
     return !!row;
+  };
+
+  /**
+   * The fixed public agents that keep this workspace device from being removed
+   * or made private, for the confirm dialog to name before the user commits.
+   * Uses the same predicate as {@link hasFixedAgentBinding} so private agents
+   * do not hold the device hostage; any non-visible rows are still filtered and
+   * only counted as defense in depth.
+   */
+  listFixedAgentBindings = async (
+    deviceId: string,
+  ): Promise<{ agents: DeviceBoundAgentItem[]; hiddenCount: number }> => {
+    if (!this.workspaceId) return { agents: [], hiddenCount: 0 };
+
+    const rows = await this.db
+      .select({
+        avatar: agents.avatar,
+        backgroundColor: agents.backgroundColor,
+        id: agents.id,
+        name: agents.name,
+        title: agents.title,
+        userId: agents.userId,
+        visibility: agents.visibility,
+      })
+      .from(agents)
+      .where(this.fixedAgentBindingWhere(this.workspaceId, deviceId))
+      .orderBy(desc(agents.updatedAt));
+
+    const visible = rows.filter(
+      (row) => row.visibility !== 'private' || row.userId === this.userId,
+    );
+
+    return {
+      agents: visible.map(({ avatar, backgroundColor, id, name, title, visibility }) => ({
+        avatar,
+        backgroundColor,
+        id,
+        name,
+        title,
+        visibility,
+      })),
+      hiddenCount: rows.length - visible.length,
+    };
   };
 
   /**
