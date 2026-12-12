@@ -24,6 +24,7 @@ import RingLoadingIcon from '@/components/RingLoading';
 import type { VerifyCheckResultItem } from '@/database/schemas/verify';
 import { verifyService } from '@/services/verify';
 import { useChatStore } from '@/store/chat';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { useVerifyResults, useVerifyState } from '../hooks';
 import { countResults, phaseFromStatus } from '../utils';
@@ -37,8 +38,8 @@ const styles = stylex.create({
   },
   body: {
     paddingBlockStart: '0',
-    paddingBlockEnd: '12px',
-    paddingInline: '12px',
+    paddingBlockEnd: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -49,10 +50,11 @@ const styles = stylex.create({
     gridTemplateColumns: '20px minmax(0, 1fr) auto',
     gap: '8px',
     alignItems: 'start',
-    paddingBlock: '12px',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
     borderBlockEndWidth: { 'default': null, ':not(:last-child)': '1px' },
     borderBlockEndStyle: { 'default': null, ':not(:last-child)': 'solid' },
     borderBlockEndColor: { 'default': null, ':not(:last-child)': cssVar.colorBorderSecondary },
+    fontSize: '13px',
   },
   chevron: { flex: 'none', color: cssVar.colorTextQuaternary },
   clickable: {
@@ -79,11 +81,12 @@ const styles = stylex.create({
   head: {
     cursor: 'pointer',
     display: 'flex',
-    gap: '12px',
+    gap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingBlock: '11px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    fontSize: '13px',
   },
   inputPanel: {
     marginBlockStart: '10px',
@@ -208,7 +211,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
       >
         {result?.status === 'running' ? (
           <RingLoadingIcon
-            size={16}
+            size="1em"
             style={{ color: cssVar.colorWarning }}
             ringColor={
               isDarkMode
@@ -217,7 +220,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
             }
           />
         ) : (
-          <Icon color={cssVar[sIcon.color]} icon={sIcon.icon} size={16} spin={sIcon.spin} />
+          <Icon color={cssVar[sIcon.color]} icon={sIcon.icon} spin={sIcon.spin} />
         )}
         <span
           className={stylex.props(styles.title).className}
@@ -228,7 +231,6 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
         <Icon
           className={stylex.props(styles.chevron).className}
           icon={ChevronRight}
-          size={16}
           style={{ marginBlockStart: 2 }}
         />
       </div>
@@ -259,7 +261,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
         block
         icon={Plus}
         size="small"
-        type="dashed"
+        variant="dashed"
         onClick={() =>
           setDraftItems([
             ...draftItems,
@@ -280,7 +282,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
         {t('editor.add')}
       </Button>
       <Flexbox horizontal gap={8}>
-        <Button loading={busy} size="small" type="primary" onClick={saveEdit}>
+        <Button loading={busy} size="small" variant="primary" onClick={saveEdit}>
           {t('editor.save')}
         </Button>
         <Button size="small" onClick={() => setEditing(false)}>
@@ -294,7 +296,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
     if (phase === 'draft')
       return (
         <Flexbox horizontal gap={8} style={{ flexWrap: 'wrap', marginTop: 12 }}>
-          <Button loading={busy} size="small" type="primary" onClick={onConfirm}>
+          <Button loading={busy} size="small" variant="primary" onClick={onConfirm}>
             {t('dock.confirm')}
           </Button>
           <Button size="small" onClick={startEdit}>
@@ -344,7 +346,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
     <div {...stylex.props(styles.dock)}>
       <div {...stylex.props(styles.head)} onClick={() => setExpanded((v) => !v)}>
         <Flexbox horizontal align="center" gap={10} style={{ minWidth: 0 }}>
-          <Icon icon={headIcon} size={18} />
+          <Icon icon={headIcon} />
           <Flexbox style={{ minWidth: 0 }}>
             <Flexbox horizontal align="center" gap={8}>
               <span {...stylex.props(styles.title)}>{t('dock.title')}</span>
@@ -352,11 +354,7 @@ const CheckerDock = memo<CheckerDockProps>(({ operationId, embedded }) => {
             <span {...stylex.props(styles.sub)}>{subText}</span>
           </Flexbox>
         </Flexbox>
-        <Icon
-          color={cssVar.colorTextTertiary}
-          icon={expanded ? ChevronDown : ChevronUp}
-          size={16}
-        />
+        <Icon color={cssVar.colorTextTertiary} icon={expanded ? ChevronDown : ChevronUp} />
       </div>
       {expanded && body}
     </div>

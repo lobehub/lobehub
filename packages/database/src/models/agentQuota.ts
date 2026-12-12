@@ -1,4 +1,5 @@
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
+import { and, desc, eq, gte, inArray, lte, notInArray, or, sql } from 'drizzle-orm';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
@@ -21,6 +22,7 @@ import {
   agentQuotaUsageLedger,
   agentQuotaWindows,
   agents,
+  devices,
   topics,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
@@ -68,10 +70,27 @@ export class AgentProviderAccountModel {
     return this.gateKeeperPromise;
   }
 
+  /**
+   * The rows this member may see and use: public workspace accounts and their
+   * own private ones. A login does not widen this — the server cannot verify
+   * that a reporting device really holds the provider login, so a reported
+   * login is no proof of access. Sharing a private account is its creator's
+   * call (`setVisibility`). Personal scope ignores visibility.
+   */
   private mine = () =>
     buildWorkspaceWhere(
       { userId: this.userId, workspaceId: this.workspaceId },
       agentProviderAccounts,
+    );
+
+  /** Every row of the scope regardless of visibility: one real account is one row per workspace. */
+  private scope = () =>
+    buildWorkspaceWhere(
+      { userId: this.userId, workspaceId: this.workspaceId },
+      {
+        userId: agentProviderAccounts.userId,
+        workspaceId: agentProviderAccounts.workspaceId,
+      },
     );
 
   create = async (
@@ -104,16 +123,25 @@ export class AgentProviderAccountModel {
    * Insert-or-update by real identity. The provider account UUID is the natural
    * dedupe key, so the same login observed on multiple devices collapses to one
    * row (that is exactly what lets multi-device usage merge).
+   *
+   * Dedupe looks past visibility: a teammate's private row for the same
+   * identity is still that account, and inserting a second one would collide
+   * with the workspace identity index. Finding such a row grants nothing —
+   * knowing an external id is not holding the login — so it is neither updated
+   * nor returned, and `undefined` comes back. A new workspace row starts
+   * `private`: a login reported from a member's machine is theirs until they
+   * publish it.
    */
   upsertByIdentity = async (
     provider: string,
     identity: AccountIdentityInput,
     defaults: Partial<NewAgentProviderAccount> = {},
-  ): Promise<SafeAccount> => {
+  ): Promise<SafeAccount | undefined> => {
     if (identity.externalAccountId) {
       const existing = await this.db.query.agentProviderAccounts.findFirst({
+        columns: { id: true },
         where: and(
-          this.mine(),
+          this.scope(),
           eq(agentProviderAccounts.provider, provider),
           eq(agentProviderAccounts.externalAccountId, identity.externalAccountId),
         ),
@@ -122,13 +150,14 @@ export class AgentProviderAccountModel {
         const [row] = await this.db
           .update(agentProviderAccounts)
           .set({ ...identity, lastValidatedAt: new Date(), updatedAt: new Date() })
-          .where(eq(agentProviderAccounts.id, existing.id))
+          .where(and(eq(agentProviderAccounts.id, existing.id), this.mine()))
           .returning();
-        return stripCredentials(row);
+        return row ? stripCredentials(row) : undefined;
       }
     }
 
     return this.create({
+      ...(this.workspaceId && { visibility: 'private' as const }),
       ...defaults,
       ...identity,
       credentialMode: defaults.credentialMode ?? QuotaCredentialMode.referenced,
@@ -198,11 +227,36 @@ export class AgentProviderAccountModel {
       .where(and(eq(agentProviderAccounts.id, id), this.mine()));
   };
 
-  update = async (id: string, patch: Partial<Omit<NewAgentProviderAccount, 'credentials'>>) =>
+  update = async (
+    id: string,
+    patch: Partial<Omit<NewAgentProviderAccount, 'credentials' | 'visibility'>>,
+  ) =>
     this.db
       .update(agentProviderAccounts)
       .set({ ...patch, updatedAt: new Date() })
       .where(and(eq(agentProviderAccounts.id, id), this.mine()));
+
+  /**
+   * Publish or hide a workspace account. Only its creator decides: another
+   * login holder hiding it would take it away from the rest of the team, and
+   * publishing it would expose someone else's subscription. Returns whether a
+   * row changed.
+   */
+  setVisibility = async (id: string, visibility: 'private' | 'public'): Promise<boolean> => {
+    if (!this.workspaceId) return false;
+    const rows = await this.db
+      .update(agentProviderAccounts)
+      .set({ updatedAt: new Date(), visibility })
+      .where(
+        and(
+          eq(agentProviderAccounts.id, id),
+          this.scope(),
+          eq(agentProviderAccounts.userId, this.userId),
+        ),
+      )
+      .returning({ id: agentProviderAccounts.id });
+    return rows.length > 0;
+  };
 
   delete = async (id: string) =>
     this.db.delete(agentProviderAccounts).where(and(eq(agentProviderAccounts.id, id), this.mine()));
@@ -292,6 +346,20 @@ export class AgentAccountBindingModel {
 // Logins — which devices an account is signed in on
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * How long a login counts after the device last reported it. Devices report on
+ * connect and every 15 minutes while online, so this is four missed reports: a
+ * device that went away for good, or signed out without a final sync, drops out
+ * of the pool instead of lingering as "offline" forever. The row stays until
+ * the device reports again, which revives it. A managed cloud device is exempt:
+ * its token only opens the gateway, so the platform that provisioned it records
+ * its logins and nothing refreshes them.
+ */
+export const AGENT_LOGIN_STALE_MS = 60 * 60_000;
+
+/** Providers whose devices re-report their logins periodically, so a silent one has gone. */
+const PERIODIC_LOGIN_PROVIDERS = ['claude-code', 'codex'];
+
 export class AgentProviderAccountLoginModel {
   private userId: string;
   private db: LobeChatDatabase;
@@ -334,11 +402,56 @@ export class AgentProviderAccountLoginModel {
       .from(agentProviderAccountLogins)
       .where(and(this.mine(), eq(agentProviderAccountLogins.deviceId, deviceId)));
 
-  listByAccount = async (accountId: string) =>
+  /** Logins still being reported (see `AGENT_LOGIN_STALE_MS`). */
+  private fresh = (now: number) =>
+    or(
+      gte(agentProviderAccountLogins.lastSeenAt, new Date(now - AGENT_LOGIN_STALE_MS)),
+      // Other providers record a login only when someone samples it, so silence proves nothing.
+      notInArray(
+        agentProviderAccountLogins.accountId,
+        this.db
+          .select({ id: agentProviderAccounts.id })
+          .from(agentProviderAccounts)
+          .where(inArray(agentProviderAccounts.provider, PERIODIC_LOGIN_PROVIDERS)),
+      ),
+      inArray(
+        agentProviderAccountLogins.deviceId,
+        this.db
+          .select({ id: devices.id })
+          .from(devices)
+          .where(eq(devices.identitySource, MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE)),
+      ),
+    );
+
+  /** Every login recorded for the account, reporting or not (to hand over state, not to route). */
+  listAllByAccount = async (accountId: string) =>
     this.db
       .select()
       .from(agentProviderAccountLogins)
       .where(and(this.mine(), eq(agentProviderAccountLogins.accountId, accountId)));
+
+  listByAccount = async (accountId: string, now = Date.now()) =>
+    this.db
+      .select()
+      .from(agentProviderAccountLogins)
+      .where(
+        and(this.mine(), eq(agentProviderAccountLogins.accountId, accountId), this.fresh(now)),
+      );
+
+  /** Logins of several accounts in one read (the account pool's device lookup). */
+  listByAccounts = async (accountIds: string[], now = Date.now()) => {
+    if (accountIds.length === 0) return [];
+    return this.db
+      .select()
+      .from(agentProviderAccountLogins)
+      .where(
+        and(
+          this.mine(),
+          inArray(agentProviderAccountLogins.accountId, accountIds),
+          this.fresh(now),
+        ),
+      );
+  };
 
   /** Forget logins on a device; device account bindings on them go with them (FK cascade). */
   removeOnDevice = async (deviceId: string, accountIds: string[]) => {

@@ -69,14 +69,15 @@ type QrAuthState =
   | { imageUrl: string; stage: 'ready'; status: string };
 
 interface QrCodeAuthProps {
-  buttonType?: ButtonProps['type'];
+  /** The generate / refresh button: primary by default, outline next to other actions. */
+  buttonVariant?: Extract<ButtonProps['variant'], 'outline' | 'primary'>;
   disabled?: boolean;
   onAuthenticated: (credentials: WechatCredentials) => void;
   showTips?: boolean;
 }
 
 const QrCodeAuth = memo<QrCodeAuthProps>(
-  ({ buttonType = 'primary', disabled, onAuthenticated, showTips = true }) => {
+  ({ buttonVariant = 'primary', disabled, onAuthenticated, showTips = true }) => {
     const { t } = useTranslation('agent');
     const [state, setState] = useState<QrAuthState>({ stage: 'idle' });
     const pollingRef = useRef(false);
@@ -162,8 +163,8 @@ const QrCodeAuth = memo<QrCodeAuthProps>(
           {state.stage === 'idle' && (
             <Button
               disabled={disabled}
-              icon={<QrCode size={16} />}
-              type={buttonType}
+              icon={<QrCode size="1em" />}
+              variant={buttonVariant}
               onClick={startQrFlow}
             >
               {t('channel.wechatGenerateQrCode')}
@@ -176,8 +177,8 @@ const QrCodeAuth = memo<QrCodeAuthProps>(
               <Alert showIcon message={state.message} type="warning" />
               <Button
                 disabled={disabled}
-                icon={<RefreshCw size={14} />}
-                type={buttonType}
+                icon={<RefreshCw size="1em" />}
+                variant={buttonVariant}
                 onClick={startQrFlow}
               >
                 {t('channel.wechatQrRefresh')}

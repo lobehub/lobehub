@@ -137,7 +137,7 @@ describe('LocalFileLink Render', () => {
     fireEvent.click(link);
 
     expect(screen.getByTestId('file-icon')).toHaveAttribute('data-file-name', 'Group.tsx');
-    expect(screen.getByTestId('file-icon')).toHaveAttribute('data-size', '16');
+    expect(screen.getByTestId('file-icon')).toHaveAttribute('data-size', '14');
     expect(useChatStore.getState().openLocalFiles).toEqual([
       {
         allowExternalFilePreview: false,
@@ -259,6 +259,7 @@ describe('LocalFileLink Render', () => {
             filePath: '/Users/me/project/docs/x.pdf',
             workingDirectory: '/Users/me/project',
           }),
+          topicId: 'topic-1',
           workingDirectory: '/Users/me/project',
         },
       ]);

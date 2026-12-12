@@ -3,6 +3,7 @@ import { LockIcon } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 
 import KnowledgeIcon from '@/components/KnowledgeIcon';
+import { densityVars } from '@/styles/densityVars';
 import { type KnowledgeItem } from '@/types/knowledgeBase';
 
 import Actions from './Action';
@@ -15,7 +16,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     overflow: hidden;
 
-    padding: 12px;
+    padding: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -36,7 +37,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   title: css`
     margin: 0 !important;
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 500;
     line-height: 1.4;
   `,
@@ -60,9 +61,14 @@ const MasonryItem = memo<MasonryItemProps>(
               type={type}
             />
             <Flexbox flex={1} gap={6} style={{ overflow: 'hidden', position: 'relative' }}>
-              <Flexbox horizontal align={'center'} gap={6}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                gap={6}
+                style={{ fontSize: densityVars.fontSize }}
+              >
                 {visibility === 'private' && (
-                  <Icon color={cssVar.colorTextDescription} icon={LockIcon} size={12} />
+                  <Icon color={cssVar.colorTextDescription} icon={LockIcon} />
                 )}
                 <Text className={styles.title} ellipsis={{ rows: 2 }}>
                   {name}

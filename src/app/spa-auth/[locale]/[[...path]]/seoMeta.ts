@@ -2,6 +2,7 @@ import { APPLE_APP_STORE_ID, BRANDING_NAME } from '@lobechat/business-const';
 
 import { translation } from '@/libs/i18n/serverTranslation';
 import { normalizeLocale } from '@/locales/resources';
+import { findAppSignInPage } from '@/utils/oidcAppSignIn';
 
 interface AuthSeoEntry {
   canonicalPath?: string;
@@ -13,6 +14,16 @@ export async function buildAuthSeoEntry(locale: string, pathname: string): Promi
   const { t } = await translation('auth', normalizeLocale(locale));
   const normalizedPath =
     pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+
+  // An app's own pages carry its name and are reached only from the app: no canonical path.
+  const appPage = findAppSignInPage(normalizedPath);
+  if (appPage) {
+    const title =
+      appPage.page === 'signIn'
+        ? t('appSignIn.start.title', { appName: appPage.app.appName })
+        : t('betterAuth.signup.cardTitle', { appName: appPage.app.appName });
+    return { description: title, title };
+  }
 
   switch (normalizedPath) {
     case '/signin': {

@@ -20,16 +20,19 @@ import {
 import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
 import { LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
 import { SkillsIdentifier } from '@lobechat/builtin-tool-skills';
-import { WebOnboardingIdentifier } from '@lobechat/builtin-tool-web-onboarding';
+import { BRANDING_PROVIDER, DEFAULT_MODEL } from '@lobechat/business-const';
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import {
   type AgentBuilderContext,
   type AgentManagementContext,
+  type AvailableProviderInfo,
+  collectDocumentReads,
   type DocumentReferenceItem,
   type GroupAgentBuilderContext,
   type PlanTodoConfig,
   resolveDocumentReferences,
   resolveTopicReferences,
+  type RevokedDocumentReads,
   type TopicReferenceItem,
   type WorkspaceContext,
 } from '@lobechat/context-engine';
@@ -53,6 +56,24 @@ export const AVAILABLE_AGENTS_LIMIT = 10;
 const AVAILABLE_PROVIDERS_LIMIT = 5;
 /** How many provider lookups run at once. */
 export const FACT_CONCURRENCY = 8;
+
+/**
+ * LobeHub's own provider leads the list, with the default model first inside it,
+ * so the provider cap can never cut it and the model reads it as the default pick.
+ * Other providers keep the order they were listed in.
+ */
+const prioritizeDefaultProvider = (providers: AvailableProviderInfo[]): AvailableProviderInfo[] => {
+  const index = providers.findIndex((provider) => provider.id === BRANDING_PROVIDER);
+  if (index === -1) return providers;
+
+  const branding = providers[index];
+  const defaultModel = branding.models.find((model) => model.id === DEFAULT_MODEL);
+  const models = defaultModel
+    ? [defaultModel, ...branding.models.filter((model) => model !== defaultModel)]
+    : branding.models;
+
+  return [{ ...branding, models }, ...providers.filter((_, i) => i !== index)];
+};
 
 const messageContents = (messages: ContextFactRequest['messages']) =>
   messages.map((message) => message.content).filter((c): c is string => typeof c === 'string');
@@ -103,7 +124,18 @@ const gatherTopicReferences = async (
   // Client-side preprocessing may already have injected the references.
   if (contains(request.messages, ['topic_reference_context'])) return undefined;
   if (!providers.findTopic) return undefined;
-  const { findTopic, listTopicMessages } = providers;
+  const { findTopic: lookupTopic, listTopicMessages } = providers;
+  // Both callbacks below ask for the same referenced topic; the host checks
+  // the user may view it, so look each one up once.
+  const lookups = new Map<string, ReturnType<typeof lookupTopic>>();
+  const findTopic = (topicId: string) => {
+    let pending = lookups.get(topicId);
+    if (!pending) {
+      pending = lookupTopic(topicId);
+      lookups.set(topicId, pending);
+    }
+    return pending;
+  };
 
   return attempt('topicReferences', () =>
     resolveTopicReferences(
@@ -150,6 +182,67 @@ const gatherDocumentReferences = async (
 };
 
 /**
+ * Documents that earlier turns read and that have since been deleted or
+ * disabled. Injection already follows the live bindings; this covers the
+ * read results persisted in the conversation. Checked against the agent whose
+ * documents the model reads (the edited agent in the agent builder), only when
+ * the history holds a document read, and never for a share visitor.
+ */
+const gatherRevokedDocumentReads = async (
+  request: ContextFactRequest,
+  providers: ContextFactProviders,
+  agentId: string | undefined,
+): Promise<RevokedDocumentReads[] | undefined> => {
+  const { findRevokedDocumentReads } = providers;
+  if (request.shareVisitor || !agentId || !findRevokedDocumentReads) return undefined;
+
+  // In a group topic, other members' reads are judged against their own
+  // bindings; everything else against the agent whose documents the model reads.
+  const idsByMember = new Map<string | undefined, Set<string>>();
+  for (const read of collectDocumentReads(request.messages)) {
+    const member =
+      read.agentId && read.agentId !== request.agentId && read.agentId !== agentId
+        ? read.agentId
+        : undefined;
+    const ids = idsByMember.get(member) ?? new Set<string>();
+    ids.add(read.documentId);
+    idsByMember.set(member, ids);
+  }
+  if (idsByMember.size === 0) return undefined;
+
+  const sets = await Promise.all(
+    [...idsByMember].map(async ([member, ids]): Promise<RevokedDocumentReads> => {
+      const sortedIds = [...ids].sort();
+      let found: Awaited<ReturnType<typeof findRevokedDocumentReads>>;
+      try {
+        found = await findRevokedDocumentReads(member ?? agentId, sortedIds);
+      } catch (error) {
+        log('revokedDocumentReads failed, withholding unverified reads: %O', error);
+      }
+      // Fail closed: without an answer, a deleted document's old body must not
+      // slip through, so every read is withheld until the model reads it again.
+      if (!found) {
+        return { ...(member && { agentId: member }), documentIds: [], unverifiedIds: sortedIds };
+      }
+      // Sorted so the filtered prefix stays stable whatever order the host returns.
+      return {
+        ...(member && { agentId: member }),
+        agentDocumentReadIds: [...(found.agentDocumentReadIds ?? [])].sort(),
+        documentIds: [...(found.documentIds ?? [])].sort(),
+      };
+    }),
+  );
+
+  const hasRevocations = sets.some(
+    (set) =>
+      set.documentIds.length > 0 ||
+      (set.agentDocumentReadIds?.length ?? 0) > 0 ||
+      (set.unverifiedIds?.length ?? 0) > 0,
+  );
+  return hasRevocations ? sets : undefined;
+};
+
+/**
  * The agent whose documents the model reads: the one being edited while the
  * agent builder is active, otherwise the executing agent. Never for a share
  * visitor — the share config has no setting that could grant file access.
@@ -160,29 +253,6 @@ const documentsAgentId = (request: ContextFactRequest) => {
     return request.editingAgentId;
   }
   return request.agentId;
-};
-
-const gatherOnboardingContext = async (
-  request: ContextFactRequest,
-  providers: ContextFactProviders,
-) => {
-  const isOnboardingAgent =
-    request.agent.slug === 'web-onboarding' ||
-    request.enabledToolIds.includes(WebOnboardingIdentifier);
-  // Persona / SOUL / initial user info are personal profile data with no
-  // share permission that could ever grant them.
-  if (!isOnboardingAgent || request.shareVisitor || !providers.getOnboardingContext)
-    return undefined;
-  if (
-    contains(request.messages, [
-      '<onboarding_context>',
-      '<current_soul_document>',
-      '<current_user_persona>',
-    ])
-  ) {
-    return undefined;
-  }
-  return attempt('onboardingContext', providers.getOnboardingContext);
 };
 
 const gatherWorkspaceContext = async (
@@ -213,7 +283,8 @@ const gatherPlanTodo = async (
   // document is a best-effort mirror the run keeps with `lobe-agent`.
   const messageTodos = extractTodosFromMessages(request.messages);
   const canReadPlan =
-    request.enabledToolIds.includes(LobeAgentIdentifier) &&
+    (request.enabledToolIds.includes(LobeAgentIdentifier) ||
+      request.discoverableTools?.some((tool) => tool.identifier === LobeAgentIdentifier)) &&
     !!request.topicId &&
     !!providers.getPlanDocument;
   const planDoc = canReadPlan
@@ -268,8 +339,14 @@ const gatherComposioServices = async (
   // Disabled services are dropped from both lists — neither "connected, use
   // directly" nor "available to connect" — the agent isn't meant to see them.
   const disabledIdSet = new Set(request.disabledPluginIds ?? []);
+  const reachable = new Set([
+    ...request.enabledToolIds,
+    ...(request.discoverableTools ?? []).map((tool) => tool.identifier),
+  ]);
   const connected: ComposioServiceSummary[] = excludeDisabledComposioServices(
-    COMPOSIO_APP_TYPES.filter((tool) => connectedIds.has(tool.identifier)),
+    COMPOSIO_APP_TYPES.filter(
+      (tool) => connectedIds.has(tool.identifier) && reachable.has(tool.identifier),
+    ),
     disabledIdSet,
   ).map((tool) => ({ identifier: tool.identifier, name: tool.label }));
   const available = resolveAvailableComposioServices(
@@ -464,7 +541,10 @@ const gatherAgentManagementContext = async (
     context = {
       ...context,
       availablePlugins: [...listAvailablePlugins(request.features), ...(customPlugins ?? [])],
-      availableProviders: (enabledProviders ?? []).slice(0, AVAILABLE_PROVIDERS_LIMIT),
+      availableProviders: prioritizeDefaultProvider(enabledProviders ?? []).slice(
+        0,
+        AVAILABLE_PROVIDERS_LIMIT,
+      ),
     };
   }
 
@@ -488,17 +568,24 @@ export const gatherContextFacts = async (
   const docsAgentId = documentsAgentId(request);
   const sandboxEnabled = request.enabledToolIds.includes(CloudSandboxIdentifier);
   // Two tools reach the sandbox, and the optional one is not the common case:
-  // `lobe-skills` is always on, and its runCommand / execScript open the SAME
-  // session in the SAME directory as the cloud-sandbox tool. Asking only
-  // whether the optional tool is enabled told a skills-driven run the
-  // ephemeral wording while its commands ran in a persistent workspace — so it
-  // cloned into /tmp and the user's file browser stayed empty.
-  const sandboxShellEnabled = sandboxEnabled || request.enabledToolIds.includes(SkillsIdentifier);
+  // `builtin-skills` keeps its shell on even for a run without skills, and when no
+  // device is routed its runCommand / execScript open the SAME session in the
+  // SAME directory as the cloud-sandbox tool. When a device IS routed and the
+  // cloud-sandbox tool is not enabled, `builtin-skills` executes on the device and
+  // uses `deviceSystemPrompt` (which has no `{{sandbox_workspace}}`
+  // placeholder), so no sandbox lookup is needed.
+  const sandboxShellEnabled =
+    sandboxEnabled ||
+    (!request.activeDeviceId && request.enabledToolIds.includes(SkillsIdentifier));
 
   const tasks = [
     () =>
       attempt('agentDocuments', () =>
         docsAgentId ? providers.listAgentDocuments?.(docsAgentId) : undefined,
+      ),
+    () =>
+      attempt('agentDocumentChanges', () =>
+        docsAgentId ? providers.listAgentDocumentChanges?.(docsAgentId) : undefined,
       ),
     () =>
       attempt('agentAccountContext', async () => {
@@ -519,8 +606,8 @@ export const gatherContextFacts = async (
     () => gatherCredentials(request, providers),
     () => gatherDocumentReferences(request, providers),
     () => gatherGroupAgentBuilderContext(request, providers),
-    () => gatherOnboardingContext(request, providers),
     () => gatherPlanTodo(request, providers),
+    () => gatherRevokedDocumentReads(request, providers, docsAgentId),
     () =>
       attempt('sandboxFiles', () =>
         sandboxEnabled && request.topicId
@@ -542,6 +629,7 @@ export const gatherContextFacts = async (
 
   const [
     agentDocuments,
+    agentDocumentChanges,
     agentAccountContext,
     agentBuilderContext,
     agentManagementContext,
@@ -549,8 +637,8 @@ export const gatherContextFacts = async (
     credentials,
     documentReferences,
     groupAgentBuilderContext,
-    onboardingContext,
     planTodo,
+    revokedDocumentReads,
     sandboxFiles,
     sandboxPersistence,
     topic,
@@ -560,14 +648,15 @@ export const gatherContextFacts = async (
   ] = await tupleSettled(tasks);
 
   return {
+    agentDocumentChanges,
     agentDocuments: agentDocuments?.length ? agentDocuments : undefined,
+    revokedDocumentReads,
     step: {
       agentAccountContext,
       agentBuilderContext,
       agentManagementContext,
       documentReferences,
       groupAgentBuilderContext,
-      onboardingContext,
       planTodo,
       topicReferences,
       workspaceContext,
@@ -593,7 +682,10 @@ export const gatherContextFacts = async (
       // Left out entirely for an ephemeral run so the variable generators'
       // fallback renders the original wording; spelling it out here would mean
       // two copies of the same ephemeral text to keep in step.
-      ...(isPersistentSandboxMode(sandboxPersistence?.mode)
+      // Also for an ephemeral run whose environment checks repositories out:
+      // the model is told where they are (see `formatSandboxRepositoriesPrompt`).
+      ...(isPersistentSandboxMode(sandboxPersistence?.mode) ||
+      sandboxPersistence?.repositories?.length
         ? formatSandboxStoragePromptVariables(sandboxPersistence)
         : {}),
       topic_id: request.topicId ?? '',

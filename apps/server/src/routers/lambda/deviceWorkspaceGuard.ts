@@ -1,14 +1,24 @@
+import { isManagedCloudDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
 import type { DeviceModel } from '@/database/models/device';
 import { isPathWithinRoot } from '@/server/services/deviceGateway';
 
+/**
+ * Registration edits are limited to the enrolling member and workspace owners.
+ * A public managed cloud device is shared platform infrastructure, so a
+ * workspace admin may manage it too; pass `row` to let that rule apply.
+ */
 export const canEditWorkspaceDevice = (
   role: WorkspaceRole | undefined,
   actorUserId: string,
   enrollerUserId: string,
-): boolean => role === 'owner' || enrollerUserId === actorUserId;
+  row?: { identitySource?: string | null; visibility?: 'private' | 'public' | null },
+): boolean =>
+  role === 'owner' ||
+  enrollerUserId === actorUserId ||
+  (role === 'admin' && !!row && isManagedCloudDevice(row) && row.visibility === 'public');
 
 /**
  * Using a workspace device (as opposed to editing its registration) is open to
@@ -17,18 +27,19 @@ export const canEditWorkspaceDevice = (
 export const canOperateWorkspaceDevice = (
   role: WorkspaceRole | undefined,
   actorUserId: string,
-  row: { userId: string; visibility: 'private' | 'public' },
+  row: { identitySource?: string | null; userId: string; visibility: 'private' | 'public' },
 ): boolean =>
   (row.visibility === 'public' && !!role && role !== 'viewer') ||
-  canEditWorkspaceDevice(role, actorUserId, row.userId);
+  canEditWorkspaceDevice(role, actorUserId, row.userId, row);
 
 /** Throw unless the caller may edit this workspace device's registration. */
 export const assertWorkspaceDeviceEditable = (
   role: WorkspaceRole | undefined,
   actorUserId: string,
   enrollerUserId: string,
+  row?: Parameters<typeof canEditWorkspaceDevice>[3],
 ): void => {
-  if (canEditWorkspaceDevice(role, actorUserId, enrollerUserId)) return;
+  if (canEditWorkspaceDevice(role, actorUserId, enrollerUserId, row)) return;
   throw new TRPCError({
     code: 'FORBIDDEN',
     message: 'Only the enrolling member or a workspace owner can modify this device.',
@@ -36,16 +47,40 @@ export const assertWorkspaceDeviceEditable = (
 };
 
 /**
- * In-memory cache of device-scoped skill preview roots, populated by
- * `listProjectSkills` and consumed by `assertWorkspaceRootApproved` to
- * authorize read-only file previews without persisting skill paths into
- * the DB (which would leak into the UI's working-directory list).
+ * In-memory cache of skill preview roots outside a project's working
+ * directory, populated by `listProjectSkills` and consumed by
+ * `assertWorkspaceRootApproved` to authorize read-only file previews without
+ * persisting skill paths into the DB (which would leak into the UI's
+ * working-directory list).
+ *
+ * Two kinds of grant: device skill directories (`~/.agents/skills`, …) hold
+ * unconditionally; project skill directories found in a parent of the scanned
+ * project carry that project and hold only while it is still approved, like
+ * the memory grants below. Accumulates per device so scanning project B does
+ * not revoke project A's grants, oldest evicted past the cap.
  */
-const deviceSkillRoots = new Map<string, Set<string>>();
+const MAX_SKILL_ROOTS_PER_DEVICE = 50;
 
-export const registerDeviceSkillRoots = (deviceId: string, roots: string[]) => {
-  if (roots.length === 0) return;
-  deviceSkillRoots.set(deviceId, new Set(roots));
+export interface DeviceSkillRootGrant {
+  /** The project the skill directory was found above; absent for device skills. */
+  projectRoot?: string;
+  root: string;
+}
+
+const deviceSkillRoots = new Map<string, Map<string, DeviceSkillRootGrant>>();
+
+export const registerDeviceSkillRoots = (deviceId: string, grants: DeviceSkillRootGrant[]) => {
+  if (grants.length === 0) return;
+
+  const current = deviceSkillRoots.get(deviceId) ?? new Map<string, DeviceSkillRootGrant>();
+  for (const grant of grants) {
+    if (!grant.root) continue;
+    const key = JSON.stringify([grant.projectRoot ?? null, grant.root]);
+    current.delete(key);
+    current.set(key, grant);
+  }
+  while (current.size > MAX_SKILL_ROOTS_PER_DEVICE) current.delete(current.keys().next().value!);
+  deviceSkillRoots.set(deviceId, current);
 };
 
 /**
@@ -82,9 +117,14 @@ export const registerDeviceMemoryRoot = (deviceId: string, grant: DeviceMemoryRo
   deviceMemoryRoots.set(deviceId, grants);
 };
 
-const isWithinSkillRoots = (deviceId: string, workingDirectory: string): boolean =>
-  [...(deviceSkillRoots.get(deviceId) ?? [])].some((root) =>
-    isPathWithinRoot(root, workingDirectory),
+const isWithinSkillRoots = (
+  deviceId: string,
+  workingDirectory: string,
+  isProjectApproved: (projectRoot: string) => boolean,
+): boolean =>
+  [...(deviceSkillRoots.get(deviceId)?.values() ?? [])].some(
+    ({ projectRoot, root }) =>
+      isPathWithinRoot(root, workingDirectory) && (!projectRoot || isProjectApproved(projectRoot)),
   );
 
 const isWithinMemoryGrant = (
@@ -96,6 +136,48 @@ const isWithinMemoryGrant = (
     ({ memoryDir, projectRoot }) =>
       isPathWithinRoot(memoryDir, workingDirectory) && isProjectApproved(projectRoot),
   );
+
+/**
+ * Claude Code writes each background task's output to
+ * `<tmp>/claude-<uid>/<project key>/<session id>/tasks/<task id>.output`, the
+ * project key being the session's working directory with every
+ * non-alphanumeric character replaced by `-`. The directory sits outside the
+ * project, so a task's output is readable only through this derived grant: the
+ * requested root must be exactly such a `tasks` directory whose project key
+ * belongs to an approved root. Nothing is stored; the grant is re-derived from
+ * the same server-owned roots on every read.
+ */
+const CLAUDE_CODE_TASK_OUTPUT_DIR =
+  /^\/(?:[^/]+\/)*claude-\d+\/([^/]+)\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\/tasks\/?$/i;
+
+export const claudeCodeProjectKey = (cwd: string): string => cwd.replaceAll(/[^\da-z]/gi, '-');
+
+/** macOS resolves `/tmp` and `/var` through `/private`; Claude Code keys the resolved path. */
+const projectKeysOf = (root: string): string[] => {
+  const trimmed = root.replace(/\/+$/, '');
+  const aliases = [trimmed];
+  if (/^\/(?:tmp|var)(?:\/|$)/.test(trimmed)) aliases.push(`/private${trimmed}`);
+  if (/^\/private\/(?:tmp|var)(?:\/|$)/.test(trimmed))
+    aliases.push(trimmed.slice('/private'.length));
+  return aliases.map(claudeCodeProjectKey);
+};
+
+export const isClaudeCodeTaskOutputDir = (
+  workingDirectory: string,
+  approvedRoots: readonly string[],
+): boolean => {
+  if (workingDirectory.split('/').some((segment) => segment === '.' || segment === '..')) {
+    return false;
+  }
+  const projectKey = CLAUDE_CODE_TASK_OUTPUT_DIR.exec(workingDirectory)?.[1];
+  if (!projectKey) return false;
+  return approvedRoots.some((root) => projectKeysOf(root).includes(projectKey));
+};
+
+const findWorkspaceDevice = (deviceModel: DeviceModel, deviceId: string, workspaceId?: string) =>
+  workspaceId
+    ? deviceModel.findWorkspaceDeviceById(deviceId)
+    : deviceModel.findByDeviceId(deviceId);
 
 /**
  * Validate that a client-supplied workspace root is actually one the user has
@@ -133,9 +215,7 @@ export const assertWorkspaceRootApproved = async (
     });
   }
 
-  const device = workspaceId
-    ? await deviceModel.findWorkspaceDeviceById(deviceId)
-    : await deviceModel.findByDeviceId(deviceId);
+  const device = await findWorkspaceDevice(deviceModel, deviceId, workspaceId);
 
   const approvedRoots = (device?.workingDirs ?? [])
     .flatMap((dir) => [dir.path, dir.git?.activeWorktree])
@@ -146,8 +226,9 @@ export const assertWorkspaceRootApproved = async (
     approvedRoots.some((root) => isPathWithinRoot(root, target));
   const approved =
     isApprovedRoot(workingDirectory) ||
-    isWithinSkillRoots(deviceId, workingDirectory) ||
-    isWithinMemoryGrant(deviceId, workingDirectory, isApprovedRoot);
+    isWithinSkillRoots(deviceId, workingDirectory, isApprovedRoot) ||
+    isWithinMemoryGrant(deviceId, workingDirectory, isApprovedRoot) ||
+    isClaudeCodeTaskOutputDir(workingDirectory, approvedRoots);
 
   if (!approved) {
     throw new TRPCError({
@@ -155,6 +236,21 @@ export const assertWorkspaceRootApproved = async (
       message: 'Working directory is not an approved workspace for this device',
     });
   }
+};
+
+/** A topic worktree inherits access only from a registered source directory. */
+export const findRegisteredWorkspaceRoot = async (
+  deviceModel: DeviceModel,
+  deviceId: string,
+  sourcePath: string,
+  workspaceId?: string,
+): Promise<string | undefined> => {
+  const device = await findWorkspaceDevice(deviceModel, deviceId, workspaceId);
+  const roots = [...(device?.workingDirs ?? []).map(({ path }) => path), device?.defaultCwd];
+  return roots.reduce<string | undefined>((approved, root) => {
+    if (!root || !isPathWithinRoot(root, sourcePath)) return approved;
+    return !approved || isPathWithinRoot(root, approved) ? root : approved;
+  }, undefined);
 };
 
 /**

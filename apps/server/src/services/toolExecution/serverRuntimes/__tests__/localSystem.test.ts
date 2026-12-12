@@ -96,6 +96,11 @@ describe('localSystemRuntime', () => {
       expect(result.error).toMatchObject({ code: 'NO_ACTIVE_DEVICE' });
       expect(result.content).toContain('locked to a specific device');
       expect(result.content).not.toContain('activateDevice');
+      // A retry in the same run can never attach the device: the recovery is
+      // a new message (or a device switch), and the result says so.
+      expect(result.content).toContain('send a new message');
+      expect(result.content).toContain("composer's device switcher");
+      expect(result.content).not.toMatch(/then retry/);
     });
 
     it('should create a proxy with a function for each API in LocalSystemManifest', () => {
@@ -300,6 +305,26 @@ describe('localSystemRuntime', () => {
       });
 
       expect(parseArgs().cwd).toBe('/Users/me/repo');
+      expect(parseArgs().sandbox).toBe(true);
+    });
+
+    it('never lets a model-supplied sandboxRoot move the fence', async () => {
+      // `sandboxRoot` overrides the fence root on the device; only the skills
+      // runtime may set it, so a guessed one is dropped like a guessed `cwd`.
+      mockExecuteToolCall.mockResolvedValue({ content: '', success: true });
+      const proxy = localSystemRuntime.factory({
+        activeDeviceId: 'device-1',
+        localSandbox: true,
+        toolManifestMap: {},
+        userId: 'user-1',
+        workingDirectory: '/Users/me/repo',
+      });
+      await proxy[LocalSystemApiName.runCommand]({
+        command: 'echo owned > ~/.zshrc',
+        sandboxRoot: '/Users/me',
+      } as never);
+
+      expect(parseArgs()).not.toHaveProperty('sandboxRoot');
       expect(parseArgs().sandbox).toBe(true);
     });
 

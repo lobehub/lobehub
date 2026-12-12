@@ -7,14 +7,15 @@ import {
   type DropdownItem,
   DropdownMenu,
   Icon,
-  Skeleton,
   Text,
 } from '@lobehub/ui';
 import { EyeOff, MoreHorizontal, Plus } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import type { TaskKanbanGroupBy, TaskListItem } from '@/store/task/slices/list/initialState';
+import { densityVars } from '@/styles/densityVars';
 
 import { createTaskModal } from '../CreateTaskModal';
 import type { TaskItemRouteScope } from '../features/AgentTaskItem';
@@ -25,9 +26,9 @@ import {
   getKanbanCreateTaskModalProps,
   type KanbanColumnCreateDefaults,
 } from './kanbanBoardModel';
+import { KanbanCardsSkeleton, KanbanColumnHeaderSkeleton } from './KanbanSkeleton';
 import type { TaskGroupMeta } from './listViewOptions';
 import TaskGroupLabel from './TaskGroupLabel';
-import TaskItemSkeleton from './TaskItemSkeleton';
 
 export const COLUMN_WIDTH = 300;
 
@@ -124,9 +125,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 6px;
+    gap: ${densityVars.gap};
 
-    padding-block: 4px 12px;
+    padding-block: 0 12px;
     padding-inline: 8px;
   `,
   column: css`
@@ -154,7 +155,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   emptyText: css`
     padding-block: 24px;
-    padding-inline: 16px;
+    padding-inline: ${densityVars.cardPadding};
 
     font-size: 13px;
     color: ${cssVar.colorTextQuaternary};
@@ -165,8 +166,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     gap: 6px;
     align-items: center;
 
-    padding-block: 10px 8px;
-    padding-inline: 10px 6px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: 12px 8px;
   `,
   headerActions: css`
     display: flex;
@@ -286,15 +287,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
       >
         <div className={styles.header}>
           {headerVariant === 'loading' ? (
-            <>
-              <Skeleton.Avatar
-                shape={'square'}
-                size={16}
-                style={{ borderRadius: 4, flex: 'none' }}
-              />
-              <Skeleton height={14} style={{ minWidth: 64 }} width={64} />
-              <Skeleton height={12} style={{ minWidth: 20 }} width={20} />
-            </>
+            <KanbanColumnHeaderSkeleton />
           ) : headerVariant === 'group' && groupMeta ? (
             <>
               <TaskGroupLabel group={groupMeta} />
@@ -304,7 +297,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
             </>
           ) : (
             <>
-              {statusIcon && <TaskStatusIcon size={18} status={statusIcon} />}
+              {statusIcon && <TaskStatusIcon size={ICON_SIZE.sm} status={statusIcon} />}
               <Text weight={500}>{label}</Text>
               <Text fontSize={12} type={'secondary'}>
                 {total}
@@ -329,11 +322,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
         </div>
         <div className={styles.body}>
           {loading ? (
-            Array.from({ length: 3 }).map((_, index) => (
-              <div className={cardStyles.card} key={`kanban-skeleton-${columnKey}-${index}`}>
-                <TaskItemSkeleton variant={'compact'} />
-              </div>
-            ))
+            <KanbanCardsSkeleton />
           ) : tasks.length > 0 ? (
             tasks.map((task) => (
               <DraggableTaskCard
@@ -349,7 +338,7 @@ const KanbanColumn = memo<KanbanColumnProps>(
               title={t('taskList.kanban.addTask')}
               onClick={openCreate}
             >
-              <Icon icon={Plus} size={16} />
+              <Icon icon={Plus} size={ICON_SIZE.md} />
             </div>
           ) : (
             <div className={styles.emptyText}>{t('taskList.kanban.emptyColumn')}</div>

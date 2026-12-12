@@ -6,13 +6,16 @@ import debug from 'debug';
 import {
   isDeviceCapablePlan,
   isDeviceLockedPlan,
+  isSandboxDefaultAvailable,
   resolveExecutionPlan,
   resolveToolMode,
 } from '@/helpers/executionTarget';
+import { isTrustedClientEnabled } from '@/libs/trusted-client';
 import {
   findWakeableManagedDevices,
   wakeManagedDevice,
 } from '@/server/services/deviceGateway/managedDeviceWake';
+import { getSandboxDeployment } from '@/server/services/sandbox/deployment';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { shareGateGrantsCloudSandbox } from '../../shareGate';
@@ -34,8 +37,14 @@ const log = debug('lobe-server:ai-agent-service');
  * that bypass at the source.
  *
  * `clientExecutionAvailable` is `gatewayConfigured` here: a server with a
- * device gateway can tunnel a `local` target to the user's device, so the
- * unset-target default resolves to `local` there and `none` otherwise.
+ * device gateway can tunnel a `local` target to the user's device. An unset
+ * target still takes the platform default by request origin: `local` for a
+ * desktop request (it carries `localDeviceId`); for everything else the user's
+ * only own device (`soleOwnDeviceId`) when there is exactly one, else the
+ * cloud sandbox when the deployment offers it (`isSandboxDefaultAvailable`,
+ * the same check the browser makes from server config), else `none`. Share visitors and
+ * other callers without device rights never take the sandbox default: their
+ * sandbox access comes only from an explicit grant (`sandboxFallback`).
  *
  * Chat mode is orthogonal to `executionTarget` (the UI toggle only writes
  * `enableAgentMode`), so a default/stored `local` target would otherwise
@@ -54,7 +63,13 @@ export const resolveDevicePlan = async (
   deps: ToolDiscoveryDeps,
   ctx: Pick<
     ExecRunContext,
-    'agentConfig' | 'assistantMessageId' | 'canUseDevice' | 'runFacts' | 'shareGate' | 'topicId'
+    | 'agentConfig'
+    | 'assistantMessageId'
+    | 'canUseDevice'
+    | 'runFacts'
+    | 'shareGate'
+    | 'topicId'
+    | 'userMessageMetadata'
   >,
   input: Pick<
     ToolDiscoveryInput,
@@ -69,6 +84,8 @@ export const resolveDevicePlan = async (
     boundDeviceId?: string | null;
     gatewayConfigured: boolean;
     onlineDevices: DeviceAttachment[];
+    /** See `DevicePool.soleOwnDeviceId`. */
+    soleOwnDeviceId?: string;
   },
 ) => {
   const { agentConfig, assistantMessageId, canUseDevice, shareGate, topicId } = ctx;
@@ -80,7 +97,7 @@ export const resolveDevicePlan = async (
     requestedDeviceId,
     requireDevice,
   } = input;
-  const { boundDeviceId, gatewayConfigured, onlineDevices } = devices;
+  const { boundDeviceId, gatewayConfigured, onlineDevices, soleOwnDeviceId } = devices;
   const onlineDeviceIds = onlineDevices.map((device) => device.deviceId);
 
   // A bound managed cloud device that is offline is woken instead of leaving
@@ -94,15 +111,24 @@ export const resolveDevicePlan = async (
         )
       : [];
 
+  const defaultSandboxAvailable =
+    canUseDevice &&
+    !shareGate &&
+    isSandboxDefaultAvailable(getSandboxDeployment(), isTrustedClientEnabled());
+
   const executionPlan = resolveExecutionPlan({
     agencyConfig: agentConfig.agencyConfig,
     canUseDevice,
     chatConfig: agentConfig.chatConfig ?? undefined,
     clientExecutionAvailable: gatewayConfigured,
+    defaultSandboxAvailable,
     localDeviceId,
     onlineDeviceIds,
     requestedDeviceId,
     sandboxFallback: shareGate ? shareGateGrantsCloudSandbox(shareGate) : false,
+    soleOwnDeviceId,
+    // The machine the user sent this turn from, verified at turn setup.
+    sourceDeviceId: ctx.userMessageMetadata?.sourceDevice?.id,
     trigger: requestTrigger,
     wakeableDeviceIds: wakeableDevices.map((device) => device.deviceId),
   });
@@ -207,7 +233,7 @@ export const resolveDevicePlan = async (
     activeDeviceScope ?? 'none',
   );
   // A device-targeted run that could not be routed silently degrades exec
-  // (lobe-skills runCommand/execScript) to the cloud sandbox. Surface it as
+  // (builtin-skills runCommand/execScript) to the cloud sandbox. Surface it as
   // a structured warn — `bound-device-offline` with a requestedDeviceId is
   // the desktop "local device" pick whose gateway connection dropped, and
   // this log is the breadcrumb for diagnosing WHY the device was judged

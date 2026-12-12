@@ -1,7 +1,12 @@
 import type { ChatCitationItem, ModelPerformance, ModelUsage } from '@lobechat/types';
 import type { Pricing } from 'model-bank';
 
-import type { ChatStreamCallbacks, UsageMissingDiagnostics } from '../../types';
+import { getUpstreamQuotaCode } from '../../errors/upstreamQuota';
+import type {
+  ChatStreamCallbacks,
+  ProviderSafetyRating,
+  UsageMissingDiagnostics,
+} from '../../types';
 import { AgentRuntimeErrorType } from '../../types/error';
 import { safeParseJSON } from '../../utils/safeParseJSON';
 import type { SignatureScope } from '../../utils/signatureScope';
@@ -46,6 +51,11 @@ export interface StreamContext {
    * This array accumulates all citation items received during the streaming response.
    */
   returnedCitationArray?: ChatCitationItem[];
+  /**
+   * Highest-risk safety ratings reported by the upstream provider during the stream.
+   * Server-side only: never streamed to clients or persisted on messages.
+   */
+  safetyRatings?: ProviderSafetyRating[];
   /**
    * O series models need a condition to separate part
    */
@@ -209,6 +219,9 @@ const buildStreamErrorPayload = (error: Error, context?: StreamErrorContext): st
     name: error.name,
     stack: error.stack,
   };
+
+  const quotaCode = getUpstreamQuotaCode(error);
+  if (quotaCode) payload.code = quotaCode;
 
   if (context?.provider) payload.provider = context.provider;
   if (context?.model) payload.model = context.model;
@@ -410,6 +423,20 @@ export function createCallbacksTransformer(
 
 export const FIRST_CHUNK_ERROR_KEY = '_isFirstChunkError';
 
+const SOCKET_DISCONNECT_PATTERN = /ECONNRESET|EPIPE|socket hang up|other side closed/i;
+
+/**
+ * The upstream connection dropped while the SDK iterator was reading the body: undici throws
+ * `TypeError: terminated` with the socket error as `cause` (e.g. `read ECONNRESET`). Nothing
+ * failed to parse, so it is a provider stream interruption, not a `ProviderBizError` that the
+ * router later rewraps as a harness `StreamChunkError`.
+ */
+const isUpstreamDisconnect = (errorData: { causeMessage?: unknown; message?: unknown }) =>
+  (typeof errorData.message === 'string' &&
+    (errorData.message === 'terminated' || SOCKET_DISCONNECT_PATTERN.test(errorData.message))) ||
+  (typeof errorData.causeMessage === 'string' &&
+    SOCKET_DISCONNECT_PATTERN.test(errorData.causeMessage));
+
 export const createFirstErrorHandleTransformer = (
   errorHandler?: (errorJson: any) => any,
   provider?: string,
@@ -427,7 +454,12 @@ export const createFirstErrorHandleTransformer = (
         controller.enqueue({
           ...errorData,
           [FIRST_CHUNK_ERROR_KEY]: true,
-          errorType: errorHandler?.(errorData) || AgentRuntimeErrorType.ProviderBizError,
+          errorType: getUpstreamQuotaCode(errorData)
+            ? AgentRuntimeErrorType.InsufficientQuota
+            : errorHandler?.(errorData) ||
+              (isUpstreamDisconnect(errorData)
+                ? AgentRuntimeErrorType.ProviderStreamInterrupted
+                : AgentRuntimeErrorType.ProviderBizError),
           provider,
         });
       } else {

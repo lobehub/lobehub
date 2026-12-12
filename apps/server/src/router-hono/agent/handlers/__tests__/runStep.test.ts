@@ -6,6 +6,7 @@ import { getInvocationDeadline } from '@/server/utils/invocationDeadline';
 import type * as ScheduleAfterResponseModule from '@/server/utils/scheduleAfterResponse';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
+import { STEP_INVOCATION_MAX_DURATION_MS } from '../../invocationBudget';
 import { runStep, runStepHealth } from '../runStep';
 
 const runningStepResult = (continuation: unknown) => ({
@@ -39,14 +40,17 @@ const mockSettleStaleRunning = vi.hoisted(() => vi.fn());
 const mockResumeAbandonedParent = vi.hoisted(() => vi.fn());
 const mockScheduleOpportunisticStaleSweep = vi.hoisted(() => vi.fn());
 const mockScheduleOpportunisticVerifySweep = vi.hoisted(() => vi.fn());
+const mockScheduleOpportunisticInterventionExpirySweep = vi.hoisted(() => vi.fn());
 // Lets a test force the step-boundary flush to report a timeout; undefined
 // means use the real implementation.
 const flushOverride = vi.hoisted(() => ({ settled: undefined as boolean | undefined }));
+const mockHoldUntilSettled = vi.hoisted(() => vi.fn());
 
 vi.mock('@/server/utils/scheduleAfterResponse', async (importOriginal) => {
   const actual = await importOriginal<typeof ScheduleAfterResponseModule>();
   return {
     ...actual,
+    holdUntilSettled: mockHoldUntilSettled,
     flushScheduledWork: (options?: { timeoutMs?: number }) =>
       flushOverride.settled === undefined
         ? actual.flushScheduledWork(options)
@@ -80,6 +84,7 @@ vi.mock('@/server/services/agentRuntime', () => ({
     return { finalizeAbandoned: mockFinalizeAbandoned };
   }),
   scheduleOpportunisticStaleSweep: mockScheduleOpportunisticStaleSweep,
+  scheduleOpportunisticInterventionExpirySweep: mockScheduleOpportunisticInterventionExpirySweep,
   scheduleOpportunisticVerifySweep: mockScheduleOpportunisticVerifySweep,
 }));
 
@@ -326,6 +331,38 @@ describe('runStep handler', () => {
     warnSpy.mockRestore();
   });
 
+  describe('outliving the request', () => {
+    // A proxy cuts the response long before a step is done (CloudFront at
+    // 120s). The step keeps running, so it has to be held on its own: a
+    // draining server stops counting a cut connection as open.
+    it('holds the step until it settles, before the step finishes', async () => {
+      mockGetOperationMetadata.mockResolvedValue({ userId: 'user-1' });
+      let finishStep!: (value: unknown) => void;
+      mockExecuteStep.mockReturnValueOnce(new Promise((resolve) => (finishStep = resolve)));
+      const { ctx } = buildContext({ body: validBody });
+
+      const response = runStep(ctx);
+
+      expect(mockHoldUntilSettled).toHaveBeenCalledTimes(1);
+      expect(mockHoldUntilSettled.mock.calls[0][0]).toBe(response);
+
+      await vi.waitFor(() => expect(mockExecuteStep).toHaveBeenCalledTimes(1));
+      finishStep(initialDoneResult());
+      const res = await response;
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({ completed: true, operationId: 'op-1' });
+    });
+
+    it('holds early rejections too, without changing the response', async () => {
+      const { ctx } = buildContext({ jsonThrows: true });
+
+      const res = await runStep(ctx);
+
+      expect(mockHoldUntilSettled).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(400);
+    });
+  });
+
   it('steps through AiAgentService scoped to the operation workspace', async () => {
     // Regression (two invariants in one path):
     // 1. workspaceId — a workspace-scoped binding (e.g. Discord bot active agent)
@@ -364,9 +401,9 @@ describe('runStep handler', () => {
     const { ctx } = buildContext({ body: validBody });
     await runStep(ctx);
 
-    // The route's 600s maxDuration, counted from the request.
-    expect(deadlineSeen).toBeGreaterThanOrEqual(startedAt + 600_000);
-    expect(deadlineSeen).toBeLessThanOrEqual(Date.now() + 600_000);
+    // The route's maxDuration, counted from the request.
+    expect(deadlineSeen).toBeGreaterThanOrEqual(startedAt + STEP_INVOCATION_MAX_DURATION_MS);
+    expect(deadlineSeen).toBeLessThanOrEqual(Date.now() + STEP_INVOCATION_MAX_DURATION_MS);
   });
 
   it('kicks the opportunistic stale-operation sweep on a valid delivery', async () => {
@@ -379,6 +416,7 @@ describe('runStep handler', () => {
     expect(res.status).toBe(200);
     expect(mockScheduleOpportunisticStaleSweep).toHaveBeenCalledTimes(1);
     expect(mockScheduleOpportunisticVerifySweep).toHaveBeenCalledTimes(1);
+    expect(mockScheduleOpportunisticInterventionExpirySweep).toHaveBeenCalledTimes(1);
   });
 
   it('opts the AiAgentService into visitor rows when metadata carries streamOwnerUserId', async () => {
@@ -683,9 +721,41 @@ describe('runStep inline step loop', () => {
 
     expect(res.status).toBe(200);
     expect(mockExecuteStep).toHaveBeenCalledTimes(1);
-    expect(mockScheduleContinuation).toHaveBeenCalledWith(pending);
+    expect(mockScheduleContinuation).toHaveBeenCalledWith(pending, undefined);
     expect(getCaptures()[0].body).toMatchObject({ nextStepScheduled: true, nextStepIndex: 3 });
     expect(mockReleaseOperationLock).toHaveBeenCalledWith('op-1', 'op-1:owner');
+    nowSpy.mockRestore();
+  });
+
+  it("carries each step's deferred message patch to whoever publishes it", async () => {
+    // Step 3's entry read completes step 2's patch. Once the budget is spent,
+    // the queue hand-back publishes step 3's, since no entry read here will.
+    let clock = Date.now();
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const patchOf = (stepIndex: number) => ({
+      before: [],
+      scopeKey: 'tpc_1',
+      state: {},
+      stepIndex,
+    });
+
+    mockExecuteStep
+      .mockResolvedValueOnce({
+        ...runningStepResult(continuationFor(3)),
+        deferredMessagePatch: patchOf(2),
+      })
+      .mockImplementationOnce(async () => {
+        clock += 600_000;
+        return { ...runningStepResult(continuationFor(4)), deferredMessagePatch: patchOf(3) };
+      });
+
+    const { ctx } = buildContext({ body: validBody });
+    await runStep(ctx);
+
+    expect(mockExecuteStep).toHaveBeenCalledTimes(2);
+    expect(mockExecuteStep.mock.calls[0][0].deferredMessagePatch).toBeUndefined();
+    expect(mockExecuteStep.mock.calls[1][0].deferredMessagePatch).toEqual(patchOf(2));
+    expect(mockScheduleContinuation).toHaveBeenCalledWith(continuationFor(4), patchOf(3));
     nowSpy.mockRestore();
   });
 
@@ -812,7 +882,7 @@ describe('runStep inline step loop', () => {
 
       expect(res.status).toBe(200);
       expect(mockExecuteStep).toHaveBeenCalledTimes(1);
-      expect(mockScheduleContinuation).toHaveBeenCalledWith(pending);
+      expect(mockScheduleContinuation).toHaveBeenCalledWith(pending, undefined);
       expect(getCaptures()[0].body).toMatchObject({
         inlinedSteps: 0,
         nextStepIndex: 3,

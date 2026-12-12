@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { DEFAULT_INBOX_AVATAR } from '@/const/meta';
 import { type SidebarAgentItem } from '@/database/repositories/home';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -20,6 +21,7 @@ import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 
 const VISIBLE_LIMIT = 5;
 const AVATAR_SIZE = 30;
@@ -68,7 +70,7 @@ const styles = stylex.create({
   popover: { padding: '0' },
   popoverContent: { width: '240px', padding: '8px' },
   popoverEmpty: {
-    paddingBlock: '16px',
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
     paddingInline: '8px',
     color: cssVar.colorTextTertiary,
     textAlign: 'center',
@@ -115,7 +117,10 @@ const useSwitchItems = (): SwitchItem[] => {
       title: agentDisplayName(a, 'Untitled'),
     });
 
-    const isAgent = (a: SidebarAgentItem): boolean => a.type === 'agent';
+    // The inbox leads as its own entry (routed by slug), so its list item —
+    // keyed by the real agent id, which the dedup below would miss — is dropped.
+    const isAgent = (a: SidebarAgentItem): boolean =>
+      a.type === 'agent' && a.slug !== INBOX_SESSION_ID;
 
     const merged = [
       inbox,
@@ -244,7 +249,7 @@ const QuickChatAgentSwitcher = memo(() => {
             {...stylex.props(styles.more)}
             type={'button'}
           >
-            <Icon icon={MoreHorizontalIcon} size={16} />
+            <Icon icon={MoreHorizontalIcon} size={ICON_SIZE.md} />
           </button>
         </Popover>
       )}

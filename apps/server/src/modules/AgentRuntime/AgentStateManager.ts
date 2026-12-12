@@ -3,15 +3,18 @@ import {
   type AgentRuntimeContext,
   type AgentState,
   getLlmCallCount,
+  hasNonPersistedMessage,
   normalizeAgentState,
 } from '@lobechat/agent-runtime';
+import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 import { type Redis } from 'ioredis';
 
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 
-import { hasNonPersistedMessage } from './messagePersistence';
 import { getAgentRuntimeRedisClient } from './redis';
+import { restoreSlimState, slimStateForPersist } from './slimAgentState';
+import { attachStateParts, partHashesOf, splitStateParts, StatePartCache } from './stateParts';
 
 const log = debug('lobe-server:agent-runtime:agent-state-manager');
 
@@ -92,35 +95,63 @@ const writeToolSetCache = (operationId: string, json: string, ttlSeconds: number
 };
 
 /**
- * Whether a persisted blob may leave its tool set out.
- *
- * Reading the external key and writing it are two separate deploys. A queue
- * continuation targets the shared runtime URL, not a versioned deployment, so
- * during a rolling deploy (or a rollback) an operation saved by this build can
- * next execute on a worker running the previous one — and that worker's
- * `loadAgentState` never reads `agent_runtime_toolset`. Stripping on the first
- * deploy would hand it a blob with no tool set, and the next LLM call would go
- * out with the empty set `selectOperationToolSet` falls back to.
- *
- * So stripping is opt-in: while it is off nothing changes — the blob keeps its
- * inline tool set byte-for-byte and no external key is written. It is gated by
- * the runtime feature flag `agent_runtime_strip_operation_toolset` (published
- * without a redeploy, per-user allowlists keyed on the operation's owner), and
- * `AGENT_RUNTIME_STRIP_OPERATION_TOOLSET` overrides it: `0` is the kill switch
- * and never touches the flag provider, `1` forces it on.
- *
- * Flipping the flag either way is safe for operations already in flight: the
- * load path re-attaches an external tool set unconditionally and leaves an
- * inline one alone, so a blob written under either setting loads the same.
- *
- * Resolution is cached here per operation owner for a few seconds on top of the
- * runtime-config provider's own snapshot cache, so a publish still lands within
- * seconds without a redeploy and a save pays no per-owner lookup. If resolution
- * fails, the blob stays inline — the pre-flag behaviour — rather than failing
- * the save.
+ * State parts this process wrote or read (see `stateParts.ts`). Parts run up to ~500 KB and
+ * operations of one agent share most of them, so the bound is in characters, not entries.
  */
-const STRIP_FLAG_CACHE_TTL_MS = 5000;
-const STRIP_FLAG_CACHE_MAX = 1024;
+const statePartCache = new StatePartCache(32 * 1024 * 1024);
+
+/** Clear the state part cache (for testing). */
+export const resetStatePartCache = () => {
+  statePartCache.clear();
+};
+
+/** The JSON and the hashes of a state about to be saved. */
+interface PreparedSave {
+  /** Parts stored by hash; absent when the state is saved in the legacy layout. */
+  parts?: Map<string, string>;
+  serialized: string;
+}
+
+/** How a save lays out the persisted blob; both default off. */
+interface PersistLayout {
+  /**
+   * Store the fixed parts by hash (see `stateParts.ts`): runtime flag
+   * `agent_runtime_state_parts`, overridden by `AGENT_RUNTIME_STATE_PARTS`. A
+   * flag of its own, so a deployment that already slims does not switch to a
+   * layout an older instance cannot load while the new code rolls out.
+   */
+  parts: boolean;
+  /**
+   * Leave out the copies `slimStateForPersist` drops (see `slimAgentState.ts`):
+   * runtime flag `agent_runtime_slim_state`, overridden by
+   * `AGENT_RUNTIME_SLIM_STATE`.
+   */
+  slim: boolean;
+}
+
+/**
+ * Each env override is `0` (kill switch) or `1` (force on). The load path
+ * restores both layouts unconditionally, so flipping either flag is safe for
+ * operations in flight, and turning one on only after every instance runs this
+ * load path keeps an older instance from loading a blob it cannot read.
+ *
+ * The flags are resolved per operation owner and cached here for a few seconds
+ * on top of the runtime-config provider's own snapshot cache, so a publish
+ * still lands within seconds without a redeploy and a save pays no per-owner
+ * lookup. If resolution fails, the blob keeps the legacy layout rather than
+ * failing the save.
+ */
+const LAYOUT_CACHE_TTL_MS = 5000;
+const LAYOUT_CACHE_MAX = 1024;
+
+const LEGACY_LAYOUT: PersistLayout = { parts: false, slim: false };
+
+const envOverride = (name: string): boolean | undefined => {
+  const value = process.env[name];
+  if (value === '0') return false;
+  if (value === '1') return true;
+  return undefined;
+};
 
 /**
  * Resolved values, keyed by owner ('' for the global value).
@@ -129,51 +160,54 @@ const STRIP_FLAG_CACHE_MAX = 1024;
  * given a user id, and that provider does not cache a missing record
  * (`cacheNullSnapshots: false`). Resolving with the owner on every save would
  * therefore put a Redis GET on the per-step write path for every operation
- * whose owner has no override — the common case, and the one that pays nothing
- * back because stripping stays inline. This cache bounds the lookup to once per
- * owner per TTL.
+ * whose owner has no override. This cache bounds the lookup to once per owner
+ * per TTL.
  */
-const stripFlagCache = new Map<string, { expiresAt: number; value: boolean }>();
+const layoutCache = new Map<string, { expiresAt: number; value: PersistLayout }>();
 
-/** Clear the strip-flag resolution cache (for testing). */
-export const resetStripOperationToolsetCache = () => {
-  stripFlagCache.clear();
+/** Clear the persist-layout flag resolution cache (for testing). */
+export const resetSlimAgentStateCache = () => {
+  layoutCache.clear();
 };
 
-const resolveStripOperationToolset = async (userId?: string): Promise<boolean> => {
-  const override = process.env.AGENT_RUNTIME_STRIP_OPERATION_TOOLSET;
-  if (override === '0') return false;
-  if (override === '1') return true;
-
+const resolveLayoutFlags = async (userId?: string): Promise<PersistLayout> => {
   // Owners without a user id all resolve the global value, so they share a key.
   const cacheKey = userId ?? '';
-  const cached = stripFlagCache.get(cacheKey);
+  const cached = layoutCache.get(cacheKey);
   if (cached) {
     if (cached.expiresAt > Date.now()) return cached.value;
-    stripFlagCache.delete(cacheKey);
+    layoutCache.delete(cacheKey);
   }
 
   try {
     const flags = await getServerFeatureFlagsStateFromRuntimeConfig(userId);
-    const enabled = flags.enableStripOperationToolset === true;
+    const value: PersistLayout = {
+      parts: flags.enableAgentStateParts === true,
+      slim: flags.enableSlimAgentState === true,
+    };
 
     // Evict the oldest entry instead of growing with the number of owners.
-    if (stripFlagCache.size >= STRIP_FLAG_CACHE_MAX) {
-      const oldestKey = stripFlagCache.keys().next().value;
-      if (oldestKey !== undefined) stripFlagCache.delete(oldestKey);
+    if (layoutCache.size >= LAYOUT_CACHE_MAX) {
+      const oldestKey = layoutCache.keys().next().value;
+      if (oldestKey !== undefined) layoutCache.delete(oldestKey);
     }
-    stripFlagCache.set(cacheKey, {
-      expiresAt: Date.now() + STRIP_FLAG_CACHE_TTL_MS,
-      value: enabled,
-    });
+    layoutCache.set(cacheKey, { expiresAt: Date.now() + LAYOUT_CACHE_TTL_MS, value });
 
-    return enabled;
+    return value;
   } catch (error) {
-    // Deliberately not cached: a transient read failure must not pin the flag
+    // Deliberately not cached: a transient read failure must not pin the flags
     // off for a whole TTL.
-    log('Failed to resolve agent_runtime_strip_operation_toolset, keeping inline: %O', error);
-    return false;
+    log('Failed to resolve agent state layout flags, keeping the legacy layout: %O', error);
+    return LEGACY_LAYOUT;
   }
+};
+
+const resolveLayout = async (userId?: string): Promise<PersistLayout> => {
+  const slim = envOverride('AGENT_RUNTIME_SLIM_STATE');
+  const parts = envOverride('AGENT_RUNTIME_STATE_PARTS');
+  if (slim !== undefined && parts !== undefined) return { parts, slim };
+  const flags = await resolveLayoutFlags(userId);
+  return { parts: parts ?? flags.parts, slim: slim ?? flags.slim };
 };
 
 export interface StepResult {
@@ -192,7 +226,6 @@ export interface AgentOperationMetadata {
    * still gets the verbatim `agent_runtime_end` it retires member columns on.
    */
   acceptsMemberRuntimeEnd?: boolean;
-  agentConfig?: any;
   createdAt: string;
   lastActiveAt: string;
   /**
@@ -216,14 +249,6 @@ export interface AgentOperationMetadata {
   totalSteps: number;
   userId?: string;
   /**
-   * Visitor-facing redaction policy for a shared-agent visitor run, mirrored
-   * from the share's `AgentShareConfig`. Persisted alongside
-   * {@link streamOwnerUserId} so a queue worker that never ran this op's init
-   * can still apply the OWNER-configured policy instead of falling back to the
-   * fail-closed full strip.
-   */
-  visitorRedaction?: { showErrorDetails?: boolean; showModelInfo?: boolean };
-  /**
    * Workspace the operation runs in (null/undefined = personal). Persisted so
    * queue workers (e.g. QStash `runStep`) can reconstruct a workspace-scoped
    * runtime; without it the runtime is personal-scoped and message/topic
@@ -232,10 +257,27 @@ export interface AgentOperationMetadata {
   workspaceId?: string;
 }
 
+/** Every field of the metadata hash that `getOperationMetadata` returns. */
+const METADATA_FIELDS = [
+  'acceptsMemberRuntimeEnd',
+  'createdAt',
+  'lastActiveAt',
+  'mirrorToOperationId',
+  'modelRuntimeConfig',
+  'status',
+  'streamOwnerUserId',
+  'totalCost',
+  'totalSteps',
+  'userId',
+  'workspaceId',
+] as const satisfies readonly (keyof AgentOperationMetadata)[];
+
 export class AgentStateManager {
   private redis: Redis;
   private readonly STATE_PREFIX = 'agent_runtime_state';
   private readonly TOOLSET_PREFIX = 'agent_runtime_toolset';
+  /** Fixed state parts by content hash, shared by every operation that holds the same content. */
+  private readonly PART_PREFIX = 'agent_runtime_part';
   private readonly STEPS_PREFIX = 'agent_runtime_steps';
   private readonly METADATA_PREFIX = 'agent_runtime_meta';
   private readonly INTERRUPT_PREFIX = 'agent_runtime_interrupt';
@@ -274,21 +316,15 @@ export class AgentStateManager {
    * (group-member supervisor turns); the size win is forgone to avoid losing
    * the prompt.
    */
-  private serializeStateForPersist(state: AgentState, stripToolSet: boolean): string {
-    // `operationToolSet` is externalized to its own key (see
-    // `externalizeToolSet`) and re-attached on load, so it never travels in the
-    // blob — once stripping is enabled. Until then the blob keeps its inline
-    // copy so a previous-build worker can still execute the operation (see
-    // `resolveStripOperationToolset`). It is immutable after creation, so a single
-    // write per operation replaces re-serializing ~300–400 KB of tool schemas
-    // at every step.
-    const { operationToolSet: _toolSet, ...withoutToolSet } = state as AgentState & {
+  private serializeStateForPersist(state: AgentState, source: object): string {
+    // `operationToolSet` is stored apart (by hash, or under the operation's own
+    // key in the legacy layout; see `externalizeToolSet`) and re-attached on
+    // load, so it never travels in the blob. It is immutable after creation,
+    // so it is not re-serialized at every step.
+    const { operationToolSet: _toolSet, ...withoutToolSet } = source as AgentState & {
       operationToolSet?: unknown;
     };
-    const persistable = (stripToolSet ? withoutToolSet : state) as AgentState & {
-      messages?: unknown;
-      operationToolSet?: unknown;
-    };
+    const persistable = withoutToolSet as AgentState & { messages?: unknown };
     if (
       !state.origin?.agentId ||
       !state.origin.topicId ||
@@ -302,6 +338,141 @@ export class AgentStateManager {
 
   private toolSetKey(operationId: string): string {
     return `${this.TOOLSET_PREFIX}:${operationId}`;
+  }
+
+  private partKey(hash: string): string {
+    return `${this.PART_PREFIX}:${hash}`;
+  }
+
+  /**
+   * Serialize `state` for a save. With `layout.parts` its fixed parts go by hash: a part this
+   * process set or renewed within half a TTL is still in Redis; any other is renewed first, and
+   * only a part Redis does not hold is uploaded, before the blob that refers to it is written.
+   * The renewal is a few bytes per part where the upload is the part itself, and an identical
+   * part of another operation of the same agent is never re-sent.
+   */
+  private async prepareSave(
+    operationId: string,
+    state: AgentState,
+    layout: PersistLayout,
+  ): Promise<PreparedSave> {
+    // Copies of the tool set are dropped against the full state, before the tool set itself
+    // becomes a part; `restoreSlimState` rebuilds them after the parts are attached on load.
+    const source = layout.slim ? slimStateForPersist(state) : state;
+    if (!layout.parts) {
+      await this.externalizeToolSet(operationId, state);
+      return { serialized: this.serializeStateForPersist(state, source) };
+    }
+    const { blob, parts } = splitStateParts(source);
+    const freshAfter = Date.now() - (this.DEFAULT_TTL * 1000) / 2;
+    const unconfirmed = [...parts.keys()].filter(
+      (hash) => statePartCache.confirmedAt(hash) <= freshAfter,
+    );
+    if (unconfirmed.length) {
+      // One round trip for every renewal. A failed or missing reply counts as not held.
+      const renewals = this.redis.pipeline();
+      for (const hash of unconfirmed) renewals.expire(this.partKey(hash), this.DEFAULT_TTL);
+      const renewedAt = Date.now();
+      const renewed = await renewals.exec();
+      const unheld = new Map<string, string>();
+      unconfirmed.forEach((hash, index) => {
+        const [error, reply] = renewed?.[index] ?? [];
+        if (error || reply !== 1) unheld.set(hash, parts.get(hash)!);
+        else statePartCache.confirm(hash, parts.get(hash)!, renewedAt);
+      });
+      // Uploaded before the save's MULTI: a failed upload fails the save before any blob
+      // refers to the part.
+      await this.writeParts(unheld);
+    }
+    return { parts, serialized: this.serializeStateForPersist(state, blob) };
+  }
+
+  /** Set each part's key to a full TTL; throws unless every write succeeded. */
+  private async writeParts(jsonByHash: Map<string, string>): Promise<void> {
+    if (!jsonByHash.size) return;
+    const pipeline = this.redis.pipeline();
+    for (const [hash, json] of jsonByHash)
+      pipeline.setex(this.partKey(hash), this.DEFAULT_TTL, json);
+    const writtenAt = Date.now();
+    const replies = await pipeline.exec();
+    const failed = replies?.find(([error]) => error);
+    if (!replies || failed) throw failed?.[0] ?? new Error('Agent state part write was aborted');
+    for (const [hash, json] of jsonByHash) statePartCache.confirm(hash, json, writtenAt);
+  }
+
+  /**
+   * Queue a prepared save's part renewals on `pipeline`, in the same MULTI as the blob. Every part
+   * is renewed in lockstep with the blob, so it outlives every operation that refers to it. Call
+   * it first on the MULTI: `settleSave` reads the part replies by position.
+   */
+  private queueParts(
+    pipeline: ReturnType<Redis['multi']>,
+    operationId: string,
+    prepared: PreparedSave,
+  ): void {
+    if (!prepared.parts) {
+      // Keep the legacy tool set alive in lockstep with the blob so a long run
+      // never loads a stripped blob whose tool set has expired.
+      pipeline.expire(this.toolSetKey(operationId), this.DEFAULT_TTL);
+      return;
+    }
+    for (const hash of prepared.parts.keys()) pipeline.expire(this.partKey(hash), this.DEFAULT_TTL);
+  }
+
+  /**
+   * Check a save's MULTI replies. ioredis resolves a MULTI whose commands fail one by one, and
+   * Redis runs the rest, so the blob may already be stored when a part's renewal found no key:
+   * Redis dropped it after this process last confirmed it. Such a part is written again before
+   * anything else, so the stored blob refers to a missing part for one round trip at most. Then
+   * any failed command fails the save.
+   */
+  private async settleSave(
+    prepared: PreparedSave,
+    replies: [Error | null, unknown][] | null,
+    sentAt: number,
+  ): Promise<void> {
+    if (!replies) throw new Error('Agent state save transaction was aborted');
+
+    // Parts are queued first, in map order (see `queueParts`).
+    const dropped = new Map<string, string>();
+    [...(prepared.parts ?? [])].forEach(([hash, json], index) => {
+      if (replies[index]?.[1] === 1) statePartCache.confirm(hash, json, sentAt);
+      else dropped.set(hash, json);
+    });
+    if (dropped.size) {
+      log('Re-writing %d agent state part(s) Redis dropped', dropped.size);
+      await this.writeParts(dropped);
+    }
+
+    const failed = replies.find(([error]) => error);
+    if (failed) throw failed[0];
+  }
+
+  /**
+   * Put the parts a loaded blob refers to back into it, reading from Redis only the ones this
+   * process has not seen. The inline step loop loads its state in the process that saved it, so
+   * after the first step it reads only the blob.
+   */
+  private async attachParts(blob: Record<string, unknown>): Promise<void> {
+    const hashes = [...new Set(partHashesOf(blob))];
+    if (!hashes.length) return;
+    const jsonByHash = new Map<string, string>();
+    const unseen: string[] = [];
+    for (const hash of hashes) {
+      const json = statePartCache.get(hash);
+      if (json === undefined) unseen.push(hash);
+      else jsonByHash.set(hash, json);
+    }
+    if (unseen.length) {
+      const values = await this.redis.mget(...unseen.map((hash) => this.partKey(hash)));
+      unseen.forEach((hash, index) => {
+        const json = values[index];
+        if (json == null) return;
+        jsonByHash.set(hash, json);
+        statePartCache.remember(hash, json);
+      });
+    }
+    attachStateParts(blob, jsonByHash);
   }
 
   /**
@@ -350,21 +521,24 @@ export class AgentStateManager {
     const stateKey = `${this.STATE_PREFIX}:${operationId}`;
 
     try {
-      const stripToolSet = await resolveStripOperationToolset(state.origin?.userId);
-      if (stripToolSet) await this.externalizeToolSet(operationId, state);
-      const serializedState = this.serializeStateForPersist(state, stripToolSet);
-      await this.redis.setex(stateKey, this.DEFAULT_TTL, serializedState);
-      // Keep the externalized tool set alive in lockstep with the blob so a
-      // long run never loads a stripped blob whose tool set has expired.
-      if (stripToolSet) await this.redis.expire(this.toolSetKey(operationId), this.DEFAULT_TTL);
-
-      // Update metadata
-      await this.updateOperationMetadata(operationId, {
+      const layout = await resolveLayout(state.origin?.userId);
+      const prepared = await this.prepareSave(operationId, state, layout);
+      // One MULTI, like `saveStepResult`: `loadAgentStatus` reads the status
+      // from the metadata hash, so it must never disagree with the blob.
+      const pipeline = this.redis.multi();
+      this.queueParts(pipeline, operationId, prepared);
+      pipeline.setex(stateKey, this.DEFAULT_TTL, prepared.serialized);
+      const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
+      const metadata: Partial<AgentOperationMetadata> = {
         lastActiveAt: new Date().toISOString(),
         status: state.status,
         totalCost: state.cost?.total || 0,
         totalSteps: getLlmCallCount(state),
-      });
+      };
+      pipeline.hmset(metaKey, metadata as any);
+      pipeline.expire(metaKey, this.DEFAULT_TTL);
+      const sentAt = Date.now();
+      await this.settleSave(prepared, await pipeline.exec(), sentAt);
 
       // State change events are recorded through the events array in saveStepResult
 
@@ -388,10 +562,17 @@ export class AgentStateManager {
         return null;
       }
 
+      const blob = JSON.parse(serializedState) as Record<string, unknown>;
+      // Unconditional, like slimming below: a blob saved with its parts by hash
+      // loads the same whatever the flag says now.
+      await this.attachParts(blob);
       // Blobs written before the typed `world` / `binding` slots existed carry
       // that context in `metadata`; lift it once here so readers see one shape.
-      const state = normalizeAgentState(JSON.parse(serializedState) as AgentState);
+      const state = normalizeAgentState(blob as unknown as AgentState);
       await this.rehydrateToolSet(operationId, state);
+      // Unconditional, like the tool set: a blob saved with slimming on loads the
+      // same whatever the flag says now.
+      restoreSlimState(state);
       log('[%s] Loaded state (step %d)', operationId, state.stepCount);
 
       return state;
@@ -399,6 +580,18 @@ export class AgentStateManager {
       console.error('Failed to load agent state:', error);
       throw error;
     }
+  }
+
+  /**
+   * Read only the persisted status. Both save paths write it to the metadata
+   * hash in the same MULTI as the blob, so this is the blob's status without
+   * downloading the blob, which can run to hundreds of KB. Falls back to the blob
+   * only when the hash has no status field.
+   */
+  async loadAgentStatus(operationId: string): Promise<AgentState['status'] | null> {
+    const status = await this.redis.hget(`${this.METADATA_PREFIX}:${operationId}`, 'status');
+    if (status) return status as AgentState['status'];
+    return (await this.loadAgentState(operationId))?.status ?? null;
   }
 
   /**
@@ -424,10 +617,20 @@ export class AgentStateManager {
    * for the same reason as the interrupt sentinel: the step boundary reads it
    * without loading the state blob. Clearing deletes the key.
    */
-  async setQueuedMessages(operationId: string, pending: boolean): Promise<void> {
+  async setQueuedMessages(
+    operationId: string,
+    pending: boolean,
+    followUpMode?: FollowUpBehavior,
+  ): Promise<void> {
     const key = `${this.QUEUED_MESSAGES_PREFIX}:${operationId}`;
-    if (pending) await this.redis.setex(key, this.DEFAULT_TTL, '1');
+    // `1`: an older client that named no behavior, so the setting decides.
+    if (pending) await this.redis.setex(key, this.DEFAULT_TTL, followUpMode ?? '1');
     else await this.redis.del(key);
+  }
+
+  async getQueuedMessagesMode(operationId: string): Promise<FollowUpBehavior | undefined> {
+    const value = await this.redis.get(`${this.QUEUED_MESSAGES_PREFIX}:${operationId}`);
+    return value === 'queue' || value === 'steer' ? value : undefined;
   }
 
   async hasQueuedMessages(operationId: string): Promise<boolean> {
@@ -440,22 +643,17 @@ export class AgentStateManager {
    */
   async saveStepResult(operationId: string, stepResult: StepResult): Promise<void> {
     try {
-      // Write-once before opening the pipeline; the inline loop warms the cache
-      // on its first step and every later step skips the tool-set write.
-      const stripToolSet = await resolveStripOperationToolset(stepResult.newState.origin?.userId);
-      if (stripToolSet) await this.externalizeToolSet(operationId, stepResult.newState);
+      // Prepared before opening the pipeline; the inline loop warms the caches
+      // on its first step and every later step skips the fixed-part writes.
+      const layout = await resolveLayout(stepResult.newState.origin?.userId);
+      const prepared = await this.prepareSave(operationId, stepResult.newState, layout);
 
       const pipeline = this.redis.multi();
 
       // Save latest state
       const stateKey = `${this.STATE_PREFIX}:${operationId}`;
-      pipeline.setex(
-        stateKey,
-        this.DEFAULT_TTL,
-        this.serializeStateForPersist(stepResult.newState, stripToolSet),
-      );
-      // Refresh the externalized tool set's TTL alongside the blob.
-      if (stripToolSet) pipeline.expire(this.toolSetKey(operationId), this.DEFAULT_TTL);
+      this.queueParts(pipeline, operationId, prepared);
+      pipeline.setex(stateKey, this.DEFAULT_TTL, prepared.serialized);
 
       // Save step history
       const stepsKey = `${this.STEPS_PREFIX}:${operationId}`;
@@ -488,7 +686,8 @@ export class AgentStateManager {
       pipeline.hmset(metaKey, metadata as any);
       pipeline.expire(metaKey, this.DEFAULT_TTL);
 
-      await pipeline.exec();
+      const sentAt = Date.now();
+      await this.settleSave(prepared, await pipeline.exec(), sentAt);
 
       log('[%s:%d] Saved step result', operationId, stepResult.stepIndex);
     } catch (error) {
@@ -519,28 +718,26 @@ export class AgentStateManager {
     const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
 
     try {
-      const metadata = await this.redis.hgetall(metaKey);
-
-      if (Object.keys(metadata).length === 0) {
-        return null;
-      }
+      // Named fields, not HGETALL: hashes written before `agentConfig` left the
+      // metadata still carry it (up to ~400 KB), and every caller polls this.
+      const values = await this.redis.hmget(metaKey, ...METADATA_FIELDS);
+      if (values.every((value) => value === null)) return null;
+      const metadata = Object.fromEntries(
+        METADATA_FIELDS.map((field, index) => [field, values[index] ?? undefined]),
+      ) as Record<(typeof METADATA_FIELDS)[number], string | undefined>;
 
       return {
         acceptsMemberRuntimeEnd: metadata.acceptsMemberRuntimeEnd === 'true' || undefined,
-        agentConfig: metadata.agentConfig ? JSON.parse(metadata.agentConfig) : undefined,
-        visitorRedaction: metadata.visitorRedaction
-          ? JSON.parse(metadata.visitorRedaction)
-          : undefined,
-        createdAt: metadata.createdAt,
-        lastActiveAt: metadata.lastActiveAt,
+        createdAt: metadata.createdAt as string,
+        lastActiveAt: metadata.lastActiveAt as string,
         modelRuntimeConfig: metadata.modelRuntimeConfig
           ? JSON.parse(metadata.modelRuntimeConfig)
           : undefined,
         mirrorToOperationId: metadata.mirrorToOperationId || undefined,
         status: metadata.status as AgentState['status'],
         streamOwnerUserId: metadata.streamOwnerUserId || undefined,
-        totalCost: parseFloat(metadata.totalCost) || 0,
-        totalSteps: parseInt(metadata.totalSteps) || 0,
+        totalCost: parseFloat(metadata.totalCost ?? '') || 0,
+        totalSteps: parseInt(metadata.totalSteps ?? '') || 0,
         userId: metadata.userId,
         workspaceId: metadata.workspaceId,
       };
@@ -557,8 +754,6 @@ export class AgentStateManager {
     operationId: string,
     data: {
       acceptsMemberRuntimeEnd?: boolean;
-      agentConfig?: any;
-      visitorRedaction?: { showErrorDetails?: boolean; showModelInfo?: boolean };
       mirrorToOperationId?: string;
       modelRuntimeConfig?: any;
       streamOwnerUserId?: string;
@@ -571,8 +766,6 @@ export class AgentStateManager {
     try {
       const metadata: AgentOperationMetadata = {
         acceptsMemberRuntimeEnd: data.acceptsMemberRuntimeEnd,
-        agentConfig: data.agentConfig,
-        visitorRedaction: data.visitorRedaction,
         createdAt: new Date().toISOString(),
         lastActiveAt: new Date().toISOString(),
         mirrorToOperationId: data.mirrorToOperationId,
@@ -602,9 +795,6 @@ export class AgentStateManager {
       if (metadata.acceptsMemberRuntimeEnd) redisData.acceptsMemberRuntimeEnd = 'true';
       if (metadata.modelRuntimeConfig)
         redisData.modelRuntimeConfig = JSON.stringify(metadata.modelRuntimeConfig);
-      if (metadata.agentConfig) redisData.agentConfig = JSON.stringify(metadata.agentConfig);
-      if (metadata.visitorRedaction)
-        redisData.visitorRedaction = JSON.stringify(metadata.visitorRedaction);
 
       await this.redis.hmset(metaKey, redisData);
       await this.redis.expire(metaKey, this.DEFAULT_TTL);
@@ -613,37 +803,6 @@ export class AgentStateManager {
     } catch (error) {
       console.error('Failed to create operation metadata:', error);
       throw error;
-    }
-  }
-
-  /**
-   * Update operation metadata
-   */
-  private async updateOperationMetadata(
-    operationId: string,
-    updates: Partial<AgentOperationMetadata>,
-  ): Promise<void> {
-    const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
-
-    try {
-      const redisUpdates: Record<string, string> = {};
-
-      Object.entries(updates).forEach(([key, value]) => {
-        if (value !== undefined) {
-          if (typeof value === 'object') {
-            redisUpdates[key] = JSON.stringify(value);
-          } else {
-            redisUpdates[key] = value.toString();
-          }
-        }
-      });
-
-      if (Object.keys(redisUpdates).length > 0) {
-        await this.redis.hmset(metaKey, redisUpdates);
-        await this.redis.expire(metaKey, this.DEFAULT_TTL);
-      }
-    } catch (error) {
-      console.error('Failed to update session metadata:', error);
     }
   }
 

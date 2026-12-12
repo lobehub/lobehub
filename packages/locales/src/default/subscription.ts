@@ -13,6 +13,7 @@ export default {
     'Add your first payment method and $1 lands in your account instantly — no charge, no subscription required.',
   'billing.cardBindingGift.title': 'Add a payment method, get $1',
   'billing.closed': 'Closed',
+  'billing.oneTimeValidUntil': 'One-time payment · Valid until',
   'billing.validUntil': 'Valid until',
   'billing.created': 'Payment date',
   'billing.draft': 'Draft',
@@ -23,6 +24,10 @@ export default {
     'No new subscription was created. You can manage or cancel your current subscription below.',
   'billing.existingSubscription.title': 'You already have a subscription',
   'billing.history': 'Billing history',
+  'billing.item': 'Item',
+  'billing.itemKind.codingPlan': 'Coding plan',
+  'billing.itemKind.oneTime': 'One-time purchase',
+  'billing.itemKind.subscription': 'Subscription',
   'billing.manage.openFailed': 'Failed to open the payment management page',
   'billing.manage.title': 'Manage payments',
   'billing.orderNumber': 'Order number',
@@ -44,6 +49,30 @@ export default {
   'billingRecovery.planLocked':
     'Pay the outstanding invoice or cancel this subscription before changing plans.',
   'billingRecovery.title': 'Renewal payment failed',
+  'bonusCampaign.badge': '{{name}} · Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.checkoutDescription': '{{name}}: {{paid}} paid months + {{bonus}} free months',
+  'bonusCampaign.checkoutEnds':
+    '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan runs until {{date}}.',
+  'bonusCampaign.checkoutRenews':
+    '{{name}} bonus included: {{bonus}} free months, {{total}} months of membership in total. Your plan renews on {{date}}.',
+  'bonusCampaign.checkoutUpsell':
+    '{{name}}: switch to yearly billing to get {{bonus}} free months, {{total}} months of membership in total.',
+  'bonusCampaign.claim': 'Claim {{months}} Free Months',
+  'bonusCampaign.countdown.days': 'Days',
+  'bonusCampaign.countdown.hours': 'Hrs',
+  'bonusCampaign.countdown.minutes': 'Min',
+  'bonusCampaign.countdown.seconds': 'Sec',
+  'bonusCampaign.notStackable':
+    'The {{name}} offer does not stack with your current discount, so this change includes no free months.',
+  'bonusCampaign.offer': '{{plan}}: buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.offerAllPlans': 'Buy {{paid}} months, get {{bonus}} free',
+  'bonusCampaign.offerShort': 'Buy {{paid}} Get {{bonus}} Free',
+  'bonusCampaign.planOffers': '{{plan}}: {{offers}}',
+  'bonusCampaign.termBonus': '+{{months}} mo free',
+  'bonusCampaign.termBonusUpTo': 'Up to +{{months}} mo free',
+  'bonusCampaign.totalFor': '{{total}} for {{months}} months',
+  'bonusCampaign.upgradeIncludes':
+    '{{name}}: this change adds {{months}} free months after the paid term.',
   'crossPlatform.desc':
     'This subscription was purchased through the mobile app and cannot be modified here. Please manage your subscription on your mobile device.',
   'crossPlatform.manageOnMobile': 'Manage on mobile device',
@@ -82,12 +111,16 @@ export default {
   'compare.title': 'Plan comparison',
   'creditsChip.available': 'available',
   'creditsChip.balance': 'Balance {{amount}}',
-  'creditsChip.percent': '{{percent}}%',
-  'creditsChip.title': 'Usage left',
-  'creditsChip.tooltip': 'Usage left in the current billing cycle',
   'creditsChip.viewDetails': 'View details',
   'creditsChip.viewUsage': 'View usage',
+  'creditsChip.memberBudget.tooltip': 'Your budget in this workspace',
+  'creditsChip.workspace.sharedNote':
+    "You have no budget limit of your own. Requests use the workspace's shared balance.",
+  'creditsChip.workspace.title': 'Workspace balance',
+  'creditsChip.workspace.tooltip': "Workspace's shared balance",
+  'creditsChip.balanceInUse': 'In use',
   'creditsChip.balanceNote.limit': 'Monthly limit reached. Requests now use your balance.',
+  'creditsChip.balanceNote.plan': 'Plan limit reached. Requests now use your balance.',
   'creditsChip.balanceNote.subscription':
     'Subscription usage has run out. Requests now use your balance.',
   'compareAllPlans': 'View all plans',
@@ -108,6 +141,10 @@ export default {
   'discount.maxOff': 'Up to {{percent}}% off',
   'discount.off': '{{percent}}% off',
   'discount.save': 'Save',
+  'limitation.autoNotIncluded.cta': 'Switch to the default model and continue',
+  'limitation.autoNotIncluded.ctaSwitchOnly': 'Switch to the default model',
+  'limitation.autoNotIncluded.desc': "Switch to your plan's default model to keep chatting.",
+  'limitation.autoNotIncluded.title': "Your plan doesn't include Auto model",
   'limitation.insufficientBudget.rescue.overflow.badge': 'Enough for this',
   'limitation.insufficientBudget.rescue.overflow.benefit':
     'Spend your {{credits}} balance once plan limits run out. No extra cost.',
@@ -124,14 +161,15 @@ export default {
   'limitation.insufficientBudget.rescue.upgrade.benefitMultiple':
     '{{multiple}}× the usage of your current plan',
   'limitation.insufficientBudget.rescue.upgrade.benefitRolling': 'Higher usage limits',
-  'limitation.insufficientBudget.rescue.upgrade.benefitUltra': 'Higher Ultra model weekly limit',
+  'limitation.insufficientBudget.rescue.upgrade.benefitUltra': 'Higher Pro model weekly limit',
   'limitation.insufficientBudget.rescue.upgrade.benefitUltraMultiple':
-    '{{multiple}}× the Ultra model weekly limit of your current plan',
+    '{{multiple}}× the Pro model weekly limit of your current plan',
+  'limitation.insufficientBudget.rescue.switchToAuto.cta': 'Switch to Auto model and continue',
   'limitation.insufficientBudget.rescue.switchModel.hint':
-    'Or switch to a standard model to keep chatting.',
+    'Or switch to a Plus model to keep chatting.',
   'limitation.insufficientBudget.rescue.wait.hint': "Or wait for the reset and retry, it's free.",
   'limitation.insufficientBudget.rescue.wait.hintUltra':
-    "Or switch to a standard model to keep chatting, or wait for the reset. It's free.",
+    "Or switch to a Plus model to keep chatting, or wait for the reset. It's free.",
   'limitation.insufficientBudget.window.desc': "You've reached your {{rules}}.",
   'limitation.insufficientBudget.window.duration.days': '{{count}} d',
   'limitation.insufficientBudget.window.duration.hours': '{{count}} h',
@@ -141,15 +179,22 @@ export default {
     "This request needs more than the limit allows, so waiting won't help.",
   'limitation.insufficientBudget.window.resetNow': 'It has just reset, so you can retry now.',
   'limitation.insufficientBudget.window.resetsIn': 'Resets in {{duration}} ({{time}}).',
+  'limitation.insufficientBudget.window.rule.auto5h': 'Auto model 5-hour limit',
+  'limitation.insufficientBudget.window.rule.auto7d': 'Auto model weekly limit',
+  'limitation.insufficientBudget.window.rule.autoMonth': 'Auto model monthly limit',
+  'limitation.insufficientBudget.window.rule.deviceMonth': 'cloud machine runtime',
   'limitation.insufficientBudget.window.rule.overflowMonth': 'monthly balance limit',
   'limitation.insufficientBudget.window.rule.plan5h': '5-hour limit',
   'limitation.insufficientBudget.window.rule.plan7d': 'weekly limit',
   'limitation.insufficientBudget.window.rule.planMonth': 'monthly limit',
-  'limitation.insufficientBudget.window.rule.planUltraWeek': 'Ultra model weekly limit',
+  'limitation.insufficientBudget.window.rule.planUltraWeek': 'Pro model weekly limit',
   'limitation.insufficientBudget.window.sentenceSeparator': ' ',
   'limitation.insufficientBudget.window.title': 'Usage limit reached',
+  'limitation.insufficientBudget.window.titleRules': '{{rules}} reached',
+  'limitation.workspaceModelRestricted.switchHint': 'Switch to another model to keep chatting.',
+  'limitation.workspaceModelRestricted.title': "This model isn't open to you",
   'limitation.modelAccess.switchHint': 'Or switch to another model to keep chatting.',
-  'limitation.modelAccess.switchHintUltra': 'Or switch to a standard model to keep chatting.',
+  'limitation.modelAccess.switchHintUltra': 'Or switch to a Plus model to keep chatting.',
   'modelSelection.confirm.continue': 'Continue using',
   'modelSelection.confirm.description':
     '{{model}} can incur higher usage costs. Review its current rates before continuing.',
@@ -190,11 +235,11 @@ export default {
     'Set one monthly safety cap across all externally shared workspace agents',
   'credits.agentShareBudget.audit.agent': 'Agent {{id}}',
   'credits.agentShareBudget.audit.desc':
-    'Admins can audit and pause external links without opening private Agent configuration or visitor conversations.',
+    'Admins can audit and pause external links without opening private agent configuration or visitor conversations.',
   'credits.agentShareBudget.audit.disable': 'Pause link',
   'credits.agentShareBudget.audit.disableError': 'Failed to pause the share link',
   'credits.agentShareBudget.audit.disableSuccess': 'Share link paused',
-  'credits.agentShareBudget.audit.empty': 'No Workspace Agent has been shared externally.',
+  'credits.agentShareBudget.audit.empty': 'No workspace agent has been shared externally.',
   'credits.agentShareBudget.audit.owner': 'Owner',
   'credits.agentShareBudget.audit.ownerUnavailable': 'Unknown member',
   'credits.agentShareBudget.audit.views': '{{views}} views',
@@ -203,10 +248,10 @@ export default {
   'credits.agentShareBudget.audit.title': 'Workspace share audit',
   'credits.agentShareBudget.limit': 'Workspace monthly cap',
   'credits.agentShareBudget.limitHint':
-    'Leave blank for no Workspace-wide cap. Set 0 to pause all visitor runs. These charges use the Workspace balance and never consume a member quota.',
+    'Leave blank for no workspace-wide cap. Set 0 to pause all visitor runs. These charges use the workspace balance and never consume a member quota.',
   'credits.agentShareBudget.save': 'Save',
-  'credits.agentShareBudget.saveError': 'Failed to save the Agent Share budget policy',
-  'credits.agentShareBudget.saveSuccess': 'Agent Share budget policy saved',
+  'credits.agentShareBudget.saveError': 'Failed to save the agent share budget policy',
+  'credits.agentShareBudget.saveSuccess': 'Agent share budget policy saved',
   'credits.agentShareBudget.title': 'External agent sharing',
   'credits.agentShareBudget.unlimited': 'No workspace-wide cap',
   'credits.dedicatedBudget.actions.add': 'Dedicated budget',
@@ -219,6 +264,9 @@ export default {
   'credits.dedicatedBudget.createTitle': 'New dedicated budget',
   'credits.dedicatedBudget.details.action': 'View details',
   'credits.dedicatedBudget.details.empty': 'No shared members yet',
+  'credits.dedicatedBudget.details.customLimit': 'Custom limit',
+  'credits.dedicatedBudget.details.limitReached': 'Limit reached',
+  'credits.dedicatedBudget.details.noLimit': 'No limit',
   'credits.dedicatedBudget.details.removedShare': 'Spent by removed members',
   'credits.dedicatedBudget.details.title': 'Dedicated budget details',
   'credits.dedicatedBudget.details.total': 'Total spent',
@@ -229,6 +277,10 @@ export default {
   'credits.dedicatedBudget.membersCount_other': '{{count}} members',
   'credits.dedicatedBudget.membersEmpty': 'No shared members yet',
   'credits.dedicatedBudget.membersPlaceholder': 'Select members to share this budget',
+  'credits.dedicatedBudget.memberLimit': 'Per-member limit',
+  'credits.dedicatedBudget.memberLimitHint':
+    'The most each member can use from this budget per billing cycle. Members who reach it move on to their next budget. Leave empty for no limit.',
+  'credits.dedicatedBudget.memberLimitPlaceholder': 'No limit',
   'credits.dedicatedBudget.desc':
     'Carve out shared allowances for groups of members — consumed before their personal quotas',
   'credits.dedicatedBudget.name': 'Name',
@@ -239,10 +291,61 @@ export default {
   'credits.dedicatedBudget.removeConfirm.desc':
     'Shared members will fall back to their own budget immediately after confirmation.',
   'credits.dedicatedBudget.removeConfirm.title': 'Remove this dedicated budget?',
+  'credits.dedicatedBudget.rules.action': 'Member limits',
+  'credits.dedicatedBudget.rules.defaultHint': 'Applies to members without a rule of their own.',
+  'credits.dedicatedBudget.rules.desc':
+    'Cap how much each member can use from this budget per billing cycle. Members who reach their limit move on to their next budget.',
+  'credits.dedicatedBudget.rules.empty':
+    'Any member can use the whole budget. Add a rule to cap each member.',
+  'credits.dedicatedBudget.rules.emptyTitle': 'No member limits yet',
+  'credits.dedicatedBudget.rules.overrideCount_one': '{{count}} custom',
+  'credits.dedicatedBudget.rules.overrideCount_other': '{{count}} custom',
+  'credits.dedicatedBudget.rules.removeConfirm.defaultDesc':
+    'Members without a rule of their own will no longer be capped. Members with their own rule keep it.',
+  'credits.dedicatedBudget.rules.removeConfirm.memberDesc':
+    'This member will follow the rule for all members again.',
+  'credits.dedicatedBudget.rules.removeConfirm.title': 'Remove the limit for {{name}}?',
+  'credits.dedicatedBudget.rules.title': 'Member limits · {{name}}',
   'credits.dedicatedBudget.saveError': 'Failed to save the dedicated budget',
   'credits.dedicatedBudget.saveSuccess': 'Dedicated budget saved',
   'credits.dedicatedBudget.userPanel.label': 'Dedicated budget',
   'credits.dedicatedBudget.emptyTitle': 'No dedicated budgets yet',
+  'credits.agentBudget.actions.add': 'Agent budget',
+  'credits.agentBudget.actions.edit': 'Edit agent budget',
+  'credits.agentBudget.agent': 'Agent',
+  'credits.agentBudget.agentPlaceholder': 'Select a public agent',
+  'credits.agentBudget.createTitle': 'New agent budget',
+  'credits.agentBudget.deletedAgent': 'Deleted agent',
+  'credits.agentBudget.desc':
+    "Give a shared agent its own allowance — its runs draw on it instead of the author's or users' quotas",
+  'credits.agentBudget.editTitle': 'Edit agent budget',
+  'credits.agentBudget.empty':
+    "Give a public agent its own allowance. Every run of it, by any member, uses this budget instead of the member's own.",
+  'credits.agentBudget.emptyTitle': 'No agent budgets yet',
+  'credits.agentBudget.hint':
+    "Resets with the workspace billing cycle. When it runs out, the agent stops instead of using members' own quotas.",
+  'credits.agentBudget.noAgentsAvailable':
+    'Every public agent already has a budget, or the workspace has no public agent yet.',
+  'credits.agentBudget.removeConfirm.desc':
+    "Later runs of this agent will use each member's own quota again.",
+  'credits.agentBudget.removeConfirm.title': 'Remove this agent budget?',
+  'credits.agentBudget.reserved':
+    'This agent has runs in progress. Lower or remove its budget after they finish.',
+  'credits.agentBudget.removeSuccess': 'Agent budget removed',
+  'credits.agentBudget.saveFailed':
+    "Couldn't save the agent budget. Check your connection and try again.",
+  'credits.agentBudget.saveSuccess': 'Agent budget saved',
+  'credits.agentBudget.status.desc':
+    'Runs of this agent use this budget, not your own quota. Resets with the workspace billing cycle.',
+  'credits.agentBudget.status.title': 'Agent budget',
+  'credits.agentBudget.title': 'Agent budgets',
+  'credits.agentBudget.untitled': 'Untitled agent',
+  'limitation.workspace.agentBudget.adminDesc':
+    'Raise its agent budget in the budget settings to keep using it.',
+  'limitation.workspace.agentBudget.manage': 'Adjust in budget settings',
+  'limitation.workspace.agentBudget.memberDesc':
+    'Ask a workspace admin to raise it. Your own quota is never used for this agent.',
+  'limitation.workspace.agentBudget.title': "This agent's budget has run out",
   'credits.teamBudget.actions.add': 'Team budget',
   'credits.teamBudget.actions.edit': 'Edit team budget',
   'credits.teamBudget.createTitle': 'New team budget',
@@ -310,7 +413,7 @@ export default {
     'Set an all-members rule first before adding an unlimited override for a single member.',
   'credits.memberBudget.emptyTitle': 'No member limits yet',
   'credits.costEstimateHint.desc':
-    'Show a lightweight warning before sending when the estimated model cost reaches your threshold',
+    'Before you send a message, warn above the chat input if its estimated model cost reaches this amount',
   'credits.costEstimateHint.saveError': 'Failed to save cost estimate alert settings',
   'credits.costEstimateHint.saveSuccess': 'Cost estimate alert settings saved',
   'credits.costEstimateHint.threshold': 'Warning threshold',
@@ -403,6 +506,9 @@ export default {
   'limitation.insufficientBudget.approximateDesc':
     'This request may need more balance. Top up or upgrade your plan.',
   'limitation.insufficientBudget.available': 'Available balance',
+  'limitation.insufficientBudget.auto.hint':
+    'Pick another model from the model menu to keep going.',
+  'limitation.insufficientBudget.auto.title': 'Auto model quota used up',
   'limitation.insufficientBudget.desc':
     'Your balance is not enough to continue. Top up or upgrade your plan.',
   'limitation.insufficientBudget.estimatedDesc':
@@ -410,6 +516,11 @@ export default {
   'limitation.insufficientBudget.exactDesc':
     'This request needs more balance. Top up or upgrade your plan.',
   'limitation.insufficientBudget.required': 'Required amount',
+  'limitation.insufficientBudget.rescue.basic.configApi': 'Set up API key',
+  'limitation.insufficientBudget.rescue.basic.desc':
+    "Basic doesn't include LobeHub-hosted model usage, and your free allowance is used up",
+  'limitation.insufficientBudget.rescue.basic.ownKeyHint':
+    'Models on your own API key keep working.',
   'limitation.insufficientBudget.rescue.desc': 'This request needs {{shortfall}} more to continue',
   'limitation.insufficientBudget.rescue.referral.badge': 'Free',
   'limitation.insufficientBudget.rescue.referral.benefit':
@@ -440,6 +551,18 @@ export default {
   'limitation.workspace.insufficientBudget.upgradeToPro': 'Upgrade to Pro',
   'limitation.workspace.memberBudget.desc':
     'You have reached the personal budget set by this workspace. Contact a workspace admin to adjust your quota — top-up and plan upgrades do not change member limits.',
+  'limitation.workspace.memberBudget.adminDesc':
+    'You have reached your member budget in this workspace. As an admin, you can raise it in budget settings — top-ups and plan upgrades do not change member limits.',
+  'limitation.workspace.memberBudget.notify.action': 'Notify admins',
+  'limitation.workspace.memberBudget.notify.error': "Couldn't notify admins. Please try again.",
+  'limitation.workspace.memberBudget.notify.manage': 'Adjust in budget settings',
+  'limitation.workspace.memberBudget.notify.noAdmin':
+    'This workspace has no other admin to notify.',
+  'limitation.workspace.memberBudget.notify.sent': 'Admins notified',
+  'limitation.workspace.memberBudget.notify.sentHint':
+    'Retry once an admin has raised your budget.',
+  'limitation.workspace.memberBudget.notifyDesc':
+    'You have reached the member budget this workspace set for you. Let the workspace admins know so they can raise it — top-ups and plan upgrades do not change member limits.',
   'limitation.workspace.memberBudget.retry': 'Retry',
   'limitation.workspace.memberBudget.title': 'Member budget reached',
   'limitation.hobby.action': 'Configured, continue chatting',
@@ -493,17 +616,8 @@ export default {
     'Custom API service is only available for paid plans. Upgrade now to enjoy global mainstream model services',
   'limitation.providers.prompter.title': 'Subscribe now to use custom API service',
   'limitation.providers.tooltip': 'Custom API service is only available for paid plans',
-  'modelPricing.button': 'View pricing documentation',
-  'modelPricing.desc':
-    '{{name}} prices AI model usage in US dollars. The table below shows the price per 1M Tokens.',
-  'modelPricing.title': 'Text model pricing',
-  'models.context': 'Context',
-  'models.input': 'Input',
   'models.intro': 'Introduction',
   'models.link': 'View',
-  'models.output': 'Output',
-  'models.perMillionTokens': 'USD / 1M tokens',
-  'models.title': 'Models',
   'navPanelUpgrade.desc': 'Upgrade to unlock extended capabilities',
   'navPanelUpgrade.dismiss': 'Hide for now',
   'payDiffPrice': 'Pay difference',
@@ -544,32 +658,44 @@ export default {
   'plans.cloud.history': 'Unlimited conversation history',
   'plans.cloud.sync': 'Global cloud sync',
   'plans.cloud.title': 'Cloud service',
+  'plans.cloudMachine.title': 'Cloud Machines',
   'plans.compare.agentMemory': 'Agent memory',
-  'plans.compare.agentRunFee': 'Fee per agent task',
+  'plans.compare.agentRunCredit.runs': '{{runs}} runs (no model usage)',
+  'plans.compare.agentRunFee': 'Agent run fee (per task)',
   'plans.compare.artifactSiteSize': 'Max size per site',
-  'plans.compare.artifactSites': 'Active Artifact sites',
-  'plans.compare.baseline': 'Limits are compared as multiples of {{plan}}.',
-  'plans.compare.baselineUltra':
-    'Limits are compared as multiples of {{plan}}, and Ultra models as multiples of {{ultraPlan}}.',
+  'plans.compare.artifactSites': 'Active artifact sites',
+  'plans.compare.baselineNote':
+    'Each limit is shown as a multiple of the plan marked Standard in its row.',
+  'plans.compare.cloudMachineAccess': 'SSH & IDE direct connect',
+  'plans.compare.cloudMachineAccess.tooltip':
+    'Connect directly from your terminal, VS Code / Cursor Remote-SSH, or E2B and OpenSandbox SDKs.',
   'plans.compare.concurrentAgentRuns': 'Concurrent agent tasks',
+  'plans.compare.deviceMonthlySpend': 'Monthly runtime',
   'plans.compare.documentCharacters': 'Characters per document',
   'plans.compare.earlyAccess': 'Early access to new features',
   'plans.compare.included': 'Included',
+  'plans.compare.managedDeviceClasses': 'Max machine size',
+  'plans.compare.managedDeviceClasses.tooltip':
+    'Largest configuration available per cloud machine (CPU · memory · persistent disk).',
+  'plans.compare.managedDevices': 'Cloud machines',
   'plans.compare.noLimit': 'No limit',
   'plans.compare.none': 'None',
   'plans.compare.notIncluded': 'Not included',
   'plans.compare.monthlySpend': 'Monthly limit',
   'plans.compare.monthlySpend.desc': 'Resets at the start of each billing month',
+  'plans.compare.monthlySpend.runs': 'About {{runs}} agent tasks',
   'plans.compare.rolling5hSpend': '5-hour limit',
-  'plans.compare.rolling5hSpend.desc': 'Resets 5 hours after your first request',
   'plans.compare.rolling7dSpend': 'Weekly limit',
-  'plans.compare.rolling7dSpend.desc': 'Resets 7 days after your first request',
   'plans.compare.sandboxStorage': 'Cloud sandbox storage',
-  'plans.compare.ultraWeeklySpend': 'Ultra model weekly limit',
+  'plans.compare.trialCredit': 'Trial credits',
+  'plans.compare.trialCredit.desc': 'Granted once',
+  'plans.compare.trialCredit.runs': 'About {{runs}} agent tasks',
+  'plans.compare.ultraWeeklySpend': 'Pro model weekly limit',
   'plans.compare.ultraWeeklySpend.desc': 'Counts toward the weekly limit and has its own limit',
   'plans.compare.unlimited': 'Unlimited',
   'plans.compare.usageBase': 'Standard',
   'plans.compare.usageMultiple': '{{multiple}}×',
+  'plans.compare.usageMultipleOf': '{{multiple}}× {{plan}}',
   'plans.credit.api': 'Custom API',
   'plans.credit.apiDesc': 'Requires your own model API configuration',
   'plans.credit.apiProvider':
@@ -592,49 +718,81 @@ export default {
   'plans.legacy.banner.canceledDesc':
     'Your subscription is canceled and ends with this billing period. You can upgrade to a current plan anytime to keep going.',
   'plans.legacy.banner.desc':
-    'It keeps its current price. You can upgrade to a higher-tier plan anytime, and what you have used this billing period is on us.',
+    'It keeps its current price. You can upgrade to a higher-tier plan anytime: the confirmation compares your current and new quotas side by side, and what you have used this billing period is on us.',
   'plans.legacy.banner.downgrade': 'Switches to {{plan}} when this billing period ends',
   'plans.legacy.banner.title': 'You are on {{plan}}, a legacy plan',
+  'plans.legacy.banner.viewBenefits': 'View current benefits',
   'plans.legacy.upgradeOnly': 'A legacy plan can only be upgraded to a higher-tier plan',
   'plans.limits.agentMemory.unavailable': 'Agent memory',
   'plans.limits.agentMemory.unlimited': 'Agent memory',
-  'plans.limits.agentRunFee': '{{value}} per agent task',
+  'plans.limits.agentRunCredit': '{{value}} monthly agent task credit',
+  'plans.limits.agentRunCredit.ownKey': 'Use your own API key',
+  'plans.limits.agentRunCredit.runs': '{{runs}} platform run fees/mo',
+  'plans.limits.agentRunCredit.tooltip':
+    'Covers platform run fees for agent tasks only, not model usage. LobeHub adds nothing for models on your own API key; LobeHub-hosted models draw on your free allowance and top-ups.',
+  'plans.limits.agentRunFee': 'Agent run fee {{value}} per task',
   'plans.limits.agentRunFee.tooltip':
-    'Charged from your balance when an agent task you start finishes, on top of its model usage. Tasks that fail, or that you stop within 30 seconds, are free.',
+    'Covers your agents running tasks in LobeHub’s cloud, separate from model usage, and applies on your own API key too. Charged when a task finishes; tasks that fail, or that you stop within 30 seconds, are free.',
   'plans.limits.artifactSiteSize': 'Up to {{value}} per published site',
-  'plans.limits.artifactSites': 'Up to {{value}} active Artifact sites',
+  'plans.limits.artifactSites': '{{value}} active artifact sites',
   'plans.limits.concurrentAgentRuns': '{{value}} agent tasks at once',
   'plans.limits.concurrentAgentRuns.unlimited': 'Unlimited concurrent agent tasks',
+  'plans.limits.deviceMonthlySpend': 'Monthly cloud machine runtime',
+  'plans.limits.deviceMonthlySpend.multiple': '{{multiple}}× the cloud machine runtime of {{plan}}',
+  'plans.limits.deviceMonthlySpend.tooltip':
+    'Cloud machines consume runtime by the minute while running. An idle machine sleeps after 5 minutes and consumes nothing while sleeping. Resets each billing month; after it runs out, your balance can pay for more.',
   'plans.limits.documentCharacters': 'Up to {{value}} characters per document',
   'plans.limits.documentCharacters.unlimited': 'No document length limit',
   'plans.limits.earlyAccess.unavailable': 'Early access to new features',
   'plans.limits.earlyAccess.unlimited': 'Early access to new features',
   'plans.limits.embeddingVectors': '{{value}} vector entries',
   'plans.limits.fileStorage': '{{value}} file storage',
+  'plans.limits.messageChannels.tooltip':
+    'Free plan bots go to sleep after two weeks without use; on a paid plan, only after a month. Bots in Webhook mode never sleep.',
+  'plans.limits.messageChannels.unlimited': 'IM bots stay on for a month without use',
+  'plans.limits.monthlyCreditGrant': '{{value}} monthly credit',
+  'plans.limits.monthlyCreditGrant.runs': 'About {{runs}} agent tasks a month',
+  'plans.limits.autoMonthlySpend.tooltip':
+    'Auto model usage across your billing month has its own limit, separate from other models.',
+  'plans.limits.autoRolling5hSpend': 'Auto model 5-hour limit',
+  'plans.limits.autoRolling5hSpend.multiple':
+    '{{multiple}}× the Auto model 5-hour limit of {{plan}}',
+  'plans.limits.autoRolling5hSpend.tooltip':
+    'Auto model usage within a 5-hour window has its own limit.',
+  'plans.limits.autoRolling5hSpend.unavailable': 'No Auto model 5-hour limit',
+  'plans.limits.autoRolling7dSpend': 'Auto model weekly limit',
+  'plans.limits.autoRolling7dSpend.multiple':
+    '{{multiple}}× the Auto model weekly limit of {{plan}}',
+  'plans.limits.autoRolling7dSpend.tooltip':
+    'Auto model picks a suitable model for each conversation. Its usage has its own limits and does not count toward the limits of other models.',
+  'plans.limits.autoRolling7dSpend.unavailable': 'Auto model',
   'plans.limits.monthlySpend.tooltip':
     'Usage across your billing month has a limit too. It resets when the next billing month starts.',
   'plans.limits.rolling5hSpend': '5-hour limit',
-  'plans.limits.rolling5hSpend.multiple': '5-hour limit: {{multiple}}× that of {{plan}}',
-  'plans.limits.rolling5hSpend.tooltip':
-    'Usage within any 5 hours has a limit too. The window starts with your first request and resets 5 hours later.',
+  'plans.limits.rolling5hSpend.multiple': '{{multiple}}× the 5-hour limit of {{plan}}',
+  'plans.limits.rolling5hSpend.tooltip': 'Usage within a 5-hour window has its own limit.',
   'plans.limits.rolling5hSpend.unavailable': 'No 5-hour limit',
   'plans.limits.rolling7dSpend': 'Weekly limit',
-  'plans.limits.rolling7dSpend.multiple': 'Weekly limit: {{multiple}}× that of {{plan}}',
+  'plans.limits.rolling7dSpend.multiple': '{{multiple}}× the weekly limit of {{plan}}',
   'plans.limits.rolling7dSpend.tooltip':
-    'The model usage your plan allows in any 7 days. The week starts with your first request and resets 7 days later. Usage across your billing month has a limit as well.',
+    'The model usage your plan allows in a week. Usage across your billing month has a limit as well.',
   'plans.limits.sandboxStorage': '{{value}} cloud sandbox storage',
   'plans.limits.support': '{{value}}',
   'plans.limits.topUpRate': 'Top-up discount',
   'plans.limits.topUpRate.tooltip': 'Cheaper top-ups than on Free',
-  'plans.limits.ultraWeeklySpend': 'Ultra model weekly limit',
-  'plans.limits.ultraWeeklySpend.multiple':
-    'Ultra model weekly limit: {{multiple}}× that of {{plan}}',
+  'plans.limits.ultraWeeklySpend': 'Pro model weekly limit',
+  'plans.limits.ultraWeeklySpend.multiple': '{{multiple}}× the Pro model weekly limit',
   'plans.limits.ultraWeeklySpend.tooltip':
-    'Ultra models are the most capable and most expensive ones. Their usage counts toward your weekly limit and also has a limit of its own; both reset together.',
-  'plans.limits.ultraWeeklySpend.unavailable': 'Ultra models',
+    'Pro models are the most capable and most expensive ones. Their usage counts toward your weekly limit and also has a limit of its own; both reset together.',
+  'plans.limits.ultraWeeklySpend.unavailable': 'Pro models',
+  'plans.message.advancedLLM': 'Plus models',
+  'plans.message.autoLLM': 'Auto model',
+  'plans.message.normalLLM': 'Standard models',
+  'plans.message.plusLLM': 'Plus models',
   'plans.plan.max.desc': 'For power users running agents at scale',
   'plans.plan.plus.desc': 'For everyday AI use',
   'plans.plan.pro.desc': 'For professionals who rely on AI every day',
+  'plans.recommended': 'Recommended',
   'plans.restoreSubscription': 'Restore subscription',
   'plans.restoreSubscriptionError': 'Could not restore your subscription',
   'plans.restoreSubscriptionSuccess': 'Subscription has been restored',
@@ -643,7 +801,7 @@ export default {
   'plans.embeddingStorage.title': 'Vector storage',
   'plans.embeddingStorage.tooltip':
     'One document page (1000-1500 characters) generates approximately 1 vector entry. (Estimated using OpenAI Embeddings, may vary by model)',
-  'plans.artifactHosting.deployments': 'Up to {{count}} active Artifact sites',
+  'plans.artifactHosting.deployments': 'Up to {{count}} active artifact sites',
   'plans.artifactHosting.siteSize': 'Up to {{size}} per published site',
   'plans.artifactHosting.title': 'Artifact hosting',
   'plans.features.agents': 'Curated agent market',
@@ -675,12 +833,13 @@ export default {
   'plans.llm.customAPI': 'Global mainstream model custom API service',
   'plans.llm.messageRequest': 'Unlimited message requests',
   'plans.llm.title': 'Model service',
-  'plans.llm.tooltip': 'Add private model Provider API while enjoying cloud sync',
-  'plans.message.advancedLLM': 'Premium models',
+  'plans.llm.tooltip': 'Add private model provider API while enjoying cloud sync',
+  'plans.locked.belowCurrent': 'Below your {{plan}}',
+  'plans.locked.upgradeTarget': 'Upgrade to {{plan}} instead',
   'plans.message.count': 'Approximately {{number}} messages',
   'plans.message.more': 'More models in plan comparison',
-  'plans.message.normalLLM': 'Standard models',
   'plans.message.tooltip': 'Estimated based on average {{number}} tokens per message',
+  'plans.messageChannels.alwaysOn': 'IM bots stay on for a month without use',
   'plans.messageChannels.monitoring': 'Message monitoring',
   'plans.messageChannels.title': 'Message channels',
   'plans.messageChannels.wechat': 'WeChat channel',
@@ -696,7 +855,7 @@ export default {
   'plans.payonce.tooltip':
     'One-time payment only supports upgrading to a higher tier or longer duration',
   'plans.payonce.upgradeCheckoutCredit':
-    'Includes {{credit}} credit from your current plan (list price {{original}})',
+    'Includes {{credit}} credit from your current plan (list price {{original}}).',
   'plans.payonce.upgradeHint.blocked':
     'Your current plan is worth more than this. Choose a longer duration',
   'plans.payonce.upgradeHint.credit': '{{amount}} credit from your current plan applied',
@@ -709,6 +868,9 @@ export default {
   'plans.plan.enterprise.title': 'Enterprise',
   'plans.plan.free.desc': 'For first-time users',
   'plans.plan.free.title': 'Free',
+  'plans.plan.basic.desc':
+    'Run agents with your own model API keys. LobeHub-hosted model usage not included',
+  'plans.plan.basic.title': 'Basic',
   'plans.plan.hobby.desc': 'For users with their own API who pay as they go',
   'plans.plan.hobby.title': 'Hobby',
   'plans.plan.max.title': 'Max',
@@ -745,19 +907,28 @@ export default {
   'plans.workspace.freeMembers': 'Up to 3 members (including you)',
   'plans.target': 'Target plan',
   'plans.unlimited': 'Unlimited',
+  'plansModal.cloudHost.desc':
+    "A cloud host keeps your agent's files between sessions, runs while you are away and sleeps when idle. Plus, Pro and Max include cloud host time.",
+  'plansModal.cloudHost.title': 'Run your agent on a cloud host',
   'plansModal.persistentSandbox.desc':
     'Files your agent writes in the cloud sandbox are discarded when the session ends. Upgrade to keep a persistent working directory that survives sessions and is shared across your topics.',
   'plansModal.persistentSandbox.title': 'Keep your sandbox files',
+  'plansModal.preciseSchedule.desc':
+    'Run scheduled tasks at any exact minute, not only on the hour or half hour. Upgrade to a paid plan to pick your own time.',
+  'plansModal.preciseSchedule.title': 'Schedule tasks at an exact time',
   'plansModal.artifactDeploymentLimit.desc':
-    'Your Artifact hosting capacity has been reached. Upgrade to increase active deployments and per-site size limits.',
-  'plansModal.artifactDeploymentLimit.title': 'Increase Artifact hosting capacity',
+    'Your artifact hosting capacity has been reached. Upgrade to increase active deployments and per-site size limits.',
+  'plansModal.artifactDeploymentLimit.title': 'Increase artifact hosting capacity',
+  'plansModal.autoModelAccess.desc':
+    "Auto model picks a suitable model for each conversation and has a limit of its own. Your legacy plan doesn't include it; upgrade to a new plan to use it.",
+  'plansModal.autoModelAccess.title': 'Auto model comes with the new plans',
   'plansModal.creditLimit.desc':
     'Upgrade your plan to raise your usage limit and keep working without interruption.',
   'plansModal.creditLimit.title': 'You’ve reached your usage limit',
   'plansModal.default.desc': 'Unlock more capacity and advanced features.',
   'plansModal.default.title': 'Upgrade your plan',
   'plansModal.fileStorageLimit.desc':
-    'Your file storage is full. Upgrade to keep uploading, or delete unused files on the <1>Resources page</1> to free up space.',
+    'Your file storage is full. Upgrade to keep uploading, or delete unused files on the <1>Library page</1> to free up space.',
   'plansModal.fileStorageLimit.title': 'Storage limit reached',
   'plansModal.messengerWechat.desc':
     'The WeChat System Bot is available on paid personal plans. Upgrade to connect and use it.',
@@ -765,11 +936,18 @@ export default {
   'plansModal.modelAccess.desc':
     'This model is available on paid plans. Upgrade to use the full model lineup.',
   'plansModal.modelAccess.title': 'Unlock all models',
+  'plansModal.ownApiKey.desc':
+    'Basic pays for agent runs on your own API keys. Plus and above also include LobeHub-hosted model usage.',
+  'plansModal.ownApiKey.title': 'Plans for your own API keys',
   'plansModal.ultraModelAccess.desc':
-    'Ultra models are the most capable and most expensive ones, available on Pro and above. Upgrade to use them.',
-  'plansModal.ultraModelAccess.title': 'Ultra models need Pro or above',
+    'Pro models are the most capable and most expensive ones, available on the Pro plan and above. Upgrade to use them.',
+  'plansModal.ultraModelAccess.title': 'Pro models need the Pro plan or above',
+  'providerBasicEntry.action': 'View Basic',
+  'providerBasicEntry.desc':
+    'Basic ({{price}}/month) pays for agent runs on your own keys. LobeHub-hosted model usage not included.',
+  'providerBasicEntry.title': 'Using your own API keys?',
   'qa.desc':
-    'If your question is not answered, check <1>Product Documentation</1> for more FAQs, or contact us.',
+    'If your question is not answered, check <1>Product documentation</1> for more FAQs, or contact us.',
   'qa.detail': 'View details',
   'qa.list.credit.a':
     'Usage is measured in US dollars based on the AI models you call on {{cloud}}. Different AI models cost different amounts.',
@@ -778,7 +956,7 @@ export default {
     'Vector storage is not equal to the original size of your uploaded or imported dataset, but is calculated based on the vectorization of pure text content in your files. For example, a 1-page PDF file (1000-1500 characters) may only take up about 1 vector storage entry when extracted and vectorized into pure text. You can view your usage under "{{usage}}".',
   'qa.list.embeddings.q': 'How is vector storage calculated?',
   'qa.list.free.limit.newA':
-    '{{name}} has always adhered to open source principles. For professional developers, you can use all open source capabilities through self-deployment of the community version. In {{cloud}}, every registered user gets a free monthly usage limit, ready to use without complex configuration. For more usage, subscribe to {{plus}}, {{pro}} or {{max}}.',
+    '{{name}} has always adhered to open source principles. For professional developers, you can use all open source capabilities through self-deployment of the community version. In {{cloud}}, every registered user gets one-time free usage, ready to use without complex configuration. For more usage, subscribe to {{plus}}, {{pro}} or {{max}}.',
   'qa.list.free.q': 'Can {{name}} be used for free?',
   'qa.list.limit.newA.balance':
     'Keep going with your balance: top up on the <fundsLink>{{funds}}</fundsLink> page, then turn on "{{overflow}}".',
@@ -794,6 +972,17 @@ export default {
   'qa.list.management.a':
     'On the "{{plans}}" page, you can "Upgrade / Downgrade" your current subscription plan, or switch between yearly and monthly billing. Through "{{usage}}-{{management}}" you can go to Stripe for subscription management, and you can cancel your subscription at any time. After cancellation, you will be automatically downgraded to the free version when your current plan expires.',
   'qa.list.management.q': 'How do I change or cancel my subscription?',
+  'qa.list.modelTier.a':
+    'LobeHub-hosted models are grouped by price. Plus models are more capable, higher-priced models, available on {{plus}} and above. Pro models are the flagship models at the top of the price range, available on {{pro}} and above; their usage counts toward your weekly limit and also has a weekly limit of its own. Tiers follow each provider’s pricing, so a model may change tier when its price changes. Models you call with your own API key are not tiered.',
+  'qa.list.modelTier.q': 'What are Plus and Pro models?',
+  'qa.list.runFee.a':
+    'The agent run fee covers your agents running tasks in {{name}}’s cloud. It is charged per task, separately from model usage, whether you use {{name}}-hosted models or your own API key. Tasks that fail, or that you stop within 30 seconds, are free.',
+  'qa.list.runFee.basic':
+    'Only use your own API keys: subscribe to <basicLink>{{basic}}</basicLink>. It includes a monthly run fee allowance, without LobeHub-hosted model usage.',
+  'qa.list.runFee.lead': 'When your credits can’t cover the run fee:',
+  'qa.list.runFee.plans':
+    'Also use LobeHub-hosted models: subscribe to {{plus}}, {{pro}} or {{max}}; run fees count toward your plan’s usage.',
+  'qa.list.runFee.q': 'What is the agent run fee?',
   'qa.support.community': 'Community support',
   'qa.support.email': 'Email support',
   'qa.title': 'FAQ',
@@ -851,6 +1040,7 @@ export default {
   'referral.hero.title': 'Invite friends, you both earn <0>${{reward}} in referral rewards</0>',
   'referral.inviteCode.description': 'Share your invite code so friends can register with it',
   'referral.inviteCode.title': 'Your invite code',
+  'referral.inviteLink.copy': 'Copy invite link',
   'referral.inviteLink.description':
     'Copy and share your invite link. You both earn referral rewards after your friend pays.',
   'referral.inviteLink.title': 'Your invite link',
@@ -890,6 +1080,7 @@ export default {
   'referral.table.columns.inviterRewardAmount': 'My reward',
   'referral.table.columns.rewardedAt': 'Reward time',
   'referral.table.columns.status': 'Status',
+  'referral.table.empty': 'No one has signed up with your link yet',
   'referral.table.status.pending_reward': 'Pending reward',
   'referral.table.status.registered': 'Registered',
   'referral.table.status.revoked': 'Revoked',
@@ -903,10 +1094,7 @@ export default {
   'summary.dueBy': 'Due on {{date}}',
   'summary.nextMonthlyPayment': 'Your next monthly payment',
   'summary.nextPayment': 'Your next payment',
-  'summary.oneTimePaymentDesc':
-    'This plan was purchased with a one-time payment and will not renew automatically.',
   'summary.paymentInformation': 'Billing information',
-  'summary.planValidUntil': 'Plan valid until',
   'summary.storageSettings': 'Storage pay-as-you-go',
   'summary.storageMonthlyDesc':
     'This amount covers storage overage for the current monthly billing period.',
@@ -931,11 +1119,18 @@ export default {
   'tab.billing': 'Billing',
   'tab.budget': 'Budget',
   'tab.credits': 'Balance',
-  'tab.plans': 'Plans',
+  'tab.plans': 'Subscription plans',
   'tab.referral': 'Referral rewards',
   'tab.spend': 'Usage details',
   'tab.usage': 'Usage',
   'upgrade': 'Upgrade',
+  'upgradeConfirm.chargeNow':
+    'Confirming charges your saved payment method right away. No payment page follows.',
+  'upgradeConfirm.estimateTip':
+    'Estimated from list prices. The exact amount is charged when you confirm.',
+  'upgradeConfirm.payAndSwitchYearly': 'Pay {{amount}} and switch to yearly',
+  'upgradeConfirm.payAndUpgrade': 'Pay {{amount}} and upgrade',
+  'upgradeConfirm.paymentMethod.change': 'Change',
   'upgradeNow': 'Upgrade now',
   'upgradePlan': 'Upgrade plan',
   'upgradePlans.desc':
@@ -960,20 +1155,35 @@ export default {
   'usage.overview.title': 'Overview',
   'usage.overview.credits.subscription': 'Subscription credits',
   'usage.overview.credits.topUp': 'Top-up credits',
+  'usage.limits.device.desc':
+    'Runtime is counted by the minute while a machine runs. An idle machine sleeps after 5 minutes and uses none while asleep.',
+  'usage.limits.device.monthly': 'Monthly runtime',
+  'usage.limits.notice.hiddenPool.low': '{{pool}} · {{window}}: {{percent}}% used.',
+  'usage.limits.notice.hiddenPool.spent': '{{pool}} · {{window}}: used up.',
+  'usage.limits.notice.steerToAuto.low':
+    '{{window}} is running low. Auto model still has room: switch to Auto model in a chat to keep going.',
+  'usage.limits.notice.steerToAuto.spent':
+    '{{window}} is used up. Auto model still has room: switch to Auto model in a chat to keep going.',
+  'usage.limits.notice.steerToOther':
+    '{{window}} is used up. Other models still have room: pick a model yourself to keep going.',
+  'usage.limits.notice.viewAuto': 'View Auto model limits',
+  'usage.limits.notice.viewOther': 'View other model limits',
+  'usage.limits.notice.withReset': '{{message}} {{reset}}.',
+  'usage.limits.pool.auto.desc':
+    'Auto model picks a suitable model for each conversation. Its usage has its own limits and does not count toward other models.',
+  'usage.limits.pool.other.desc':
+    'These limits apply when you pick a model yourself. Everyday tasks can go to Auto model, which has its own limits.',
+  'usage.limits.pool.switch': 'Model pool',
   'usage.overview.section.credits': 'Credits',
   'usage.overview.section.limits': 'Limits',
   'usage.overview.section.storage': 'Storage',
   'usage.storage.embeddings.used': 'Vector storage',
   'usage.storage.file.used': 'File usage',
   'usage.storage.sandboxStorage.used': 'Sandbox storage',
-  'usage.window.rule.planUltraWeek': 'Ultra model weekly limit',
+  'usage.window.rule.deviceMonth': 'Cloud machine runtime',
+  'usage.window.rule.planUltraWeek': 'Pro model weekly limit',
   'usage.storage.sandboxStorage.pool': 'Sandbox drives (workspace pool)',
-  'usage.remainingValue': 'Remaining: {{value}}',
-  'creditsChip.rolling.title': 'Usage left',
-  'creditsChip.rolling.tooltip': 'Plan usage left before the next limit',
   'usage.window.credits': 'Balance',
-  'usage.window.left': '{{percent}}% left',
-  'usage.window.notStarted': 'Starts with your next request',
   'usage.window.overflow.desc': 'When a limit runs out, keep going on your balance.',
   'usage.window.overflow.limit': '{{spent}} / {{limit}} this month',
   'usage.window.overflow.off': 'Off: requests pause when a limit runs out',
@@ -989,15 +1199,19 @@ export default {
   'usage.window.overflow.save': 'Save',
   'usage.window.overflow.spent': '{{spent}} used this month',
   'usage.window.resetsIn': 'Resets in {{duration}}',
+  'usage.window.rule.auto5h': 'Auto model 5-hour limit',
+  'usage.window.rule.auto7d': 'Auto model weekly limit',
+  'usage.window.rule.autoMonth': 'Auto model monthly limit',
+  'usage.window.pool.auto': 'Auto model',
+  'usage.window.pool.device': 'Cloud machine',
+  'usage.window.pool.other': 'Other models',
   'usage.window.rule.plan5h': '5-hour limit',
   'usage.window.rule.plan7d': 'Weekly limit',
+  'usage.window.rule.agentRunMonth': 'Monthly agent task limit',
+  'usage.window.rule.freeMonth': 'Trial credits',
   'usage.window.rule.planMonth': 'Monthly limit',
   'creditUsageReminder.exhausted': "This billing cycle's subscription usage has run out",
-  'creditUsageReminder.left': "Only {{percent}} of this billing cycle's subscription usage is left",
   'creditUsageReminder.window.exhausted': '{{rule}} reached',
-  'creditUsageReminder.window.left': '{{rule}}: only {{percent}} left',
-  'modelPricing.descUsd':
-    '{{name}} bills AI model usage by tokens. The table below shows the price in USD per 1M tokens.',
   'creditsChip.rolling.topup': 'Top up',
   'usage.window.referral': 'Referral credits',
   'tab.balance': 'Balance',
@@ -1011,13 +1225,154 @@ export default {
   'credits.budgetPage.allocate.title': 'Shared allowances',
   'credits.budgetPage.limit.desc': 'Cap what each member and externally shared agents can use.',
   'credits.budgetPage.limit.title': 'Spending limits',
+  'credits.budgetPage.tabs.agent': 'Agent budgets',
+  'credits.budgetPage.tabs.agentShare': 'Shared agents',
+  'credits.budgetPage.tabs.dedicated': 'Dedicated budgets',
+  'credits.budgetPage.tabs.member': 'Member limits',
+  'credits.budgetPage.tabs.models': 'Model access',
+  'credits.budgetPage.tabs.team': 'Team budgets',
+  'plans.usageHero.agentRunCredit.desc': 'Run fees, no model usage',
+  'plans.usageHero.agentRunCredit.title': '{{runs}}/mo',
   'plans.usageHero.comparedTo5h': '5-hour limit of {{plan}}',
   'balance.hobbyQuotaDesc':
     '{{hobby}} does not include subscription usage; configure your own model API or top up your balance',
   'balance.subscriptionQuota': 'Subscription usage',
   'balance.subscriptionQuotaDesc': 'Subscription usage is spent first, then your balance',
+  'cancelPlan.failed': "Couldn't cancel the subscription. Check your connection and try again.",
   'compare.monthlyQuota': 'Monthly usage',
-  'plans.quota.freeLimit': 'Monthly limit, resets every month',
+  'plans.quota.freeLimit': 'One-time trial credits',
   'plans.quota.none': 'No built-in usage',
   'plans.quota.title': 'Usage',
+  'creditUsageReminder.used': "{{percent}} of this billing cycle's subscription usage is used",
+  'autoModelNudge.action': 'Switch to Auto model',
+  'autoModelNudge.desc':
+    'This model uses up your plan limits quickly. Auto model has its own, more generous limits.',
+  'autoModelNudge.title': 'Try Auto model for everyday tasks',
+  'modelSwitch.workspaceTierLimit':
+    'Your workspace admin allows you models up to the {{tier}} tier. Contact an admin to use this model.',
+  'modelSwitch.auto.badge': 'Own quota',
+  'modelSwitch.auto.description':
+    'Balanced quality and speed with generous usage quota, ideal for daily tasks',
+  'creditUsageReminder.window.used': '{{rule}}: {{percent}} used',
+  'credits.agentShareBudget.saveFailed':
+    "Couldn't save the agent share budget. Check your connection and try again.",
+  'creditsChip.rolling.usageTitle': 'Plan usage',
+  'creditsChip.rolling.usageTooltip': 'Plan usage toward the nearest limit',
+  'creditsChip.usageTitle': 'Usage',
+  'creditsChip.usageTooltip': 'Usage in the current billing cycle',
+  'usage.window.spent': 'Used up',
+  'usage.window.used': '{{percent}}% used',
+  'credits.autoTopUp.adjust': 'Adjust',
+  'credits.autoTopUp.collapse': 'Collapse',
+  'credits.autoTopUp.disabled': 'Auto top-up is off',
+  'credits.autoTopUp.enable.addPaymentMethod': 'Add a card',
+  'credits.autoTopUp.enable.chargeFailed':
+    'Auto top-up is on, but this charge failed. Check your payment method.',
+  'credits.autoTopUp.enable.chargeNow':
+    'Your balance is {{balance}}, at or below {{threshold}}. Turning this on charges {{amount}} now to bring it to {{target}}.',
+  'credits.autoTopUp.enable.chargeNowCapped':
+    "Your balance is {{balance}}, at or below {{threshold}}. Turning this on charges {{amount}} now, all that this month's limit has left, bringing it to {{newBalance}}.",
+  'credits.autoTopUp.enable.desc':
+    'When your balance runs low, it is refilled from your saved payment method, so requests keep going after your plan limits run out. You can turn it off anytime.',
+  'credits.autoTopUp.enable.failed': "Couldn't turn on auto top-up. Please try again.",
+  'credits.autoTopUp.enable.giftBadge': '$1 free for your first card',
+  'credits.autoTopUp.enable.limitReached':
+    "Auto top-up is on, but this month's charge limit is reached, so nothing was added.",
+  'credits.autoTopUp.enable.limitReachedNow':
+    "Your balance is {{balance}}, at or below {{threshold}}, but this month's limit is used up, so nothing is charged now.",
+  'credits.autoTopUp.enable.noChargeNow':
+    'Your balance is {{balance}}, above {{threshold}}, so nothing is charged now. Auto top-up runs once it drops to {{threshold}}.',
+  'credits.autoTopUp.enable.noPaymentMethod': 'Add a card first',
+  'credits.autoTopUp.enable.openSetupFailed':
+    "Couldn't open payment method setup. Check your connection and try again.",
+  'credits.autoTopUp.enable.overflowNote':
+    'This also turns on "{{overflow}}". Without it, requests stop at your plan limits and auto top-up never runs.',
+  'credits.autoTopUp.enable.paymentMethod': 'Payment method',
+  'credits.autoTopUp.enable.submit': 'Turn on auto top-up',
+  'credits.autoTopUp.enable.submitAndCharge': 'Turn on and pay {{amount}}',
+  'credits.autoTopUp.enable.success': 'Auto top-up is on',
+  'credits.autoTopUp.enable.successCharged': 'Auto top-up is on. {{amount}} was added.',
+  'credits.autoTopUp.enable.title': 'Turn on auto top-up',
+  'credits.autoTopUp.enable.waitingForPaymentMethod':
+    'Add the card in the new tab, then come back here to turn it on.',
+  'credits.autoTopUp.recommended': 'Recommended',
+  'credits.autoTopUp.saveFailed':
+    "Couldn't save auto top-up settings. Check your connection and try again.",
+  'credits.autoTopUp.setupAndEnable': 'Add card and turn on',
+  'credits.autoTopUp.summary': 'Refill to {{target}} when the balance is at or below {{threshold}}',
+  'credits.autoTopUp.summaryMonthly': 'Charged this month: {{amount}} / {{limit}}',
+  'credits.autoTopUp.summaryNoCard':
+    'Add a card to refill the balance automatically, so requests keep going after your limits run out',
+  'credits.autoTopUp.summaryOff': '{{summary}}, so requests keep going after your limits run out',
+  'credits.autoTopUp.turnOffFailed': "Couldn't turn off auto top-up. Try again.",
+  'credits.costEstimateHint.saveFailedRetry':
+    "Couldn't save the alert threshold. Check your connection and try again.",
+  'credits.dedicatedBudget.saveFailed':
+    "Couldn't save the dedicated budget. Check your connection and try again.",
+  'credits.memberBudget.saveFailed':
+    "Couldn't save the member budget. Check your connection and try again.",
+  'credits.teamBudget.saveFailed':
+    "Couldn't save the team budget. Check your connection and try again.",
+  'creditsChip.autoTopUp.enable': 'Turn on auto top-up',
+  'limitation.insufficientBudget.rescue.autoTopUp.cta': 'Turn on auto top-up & continue',
+  'limitation.insufficientBudget.rescue.autoTopUp.ctaNoCard': 'Add card & turn on auto top-up',
+  'limitation.insufficientBudget.rescue.autoTopUp.success.desc':
+    '{{amount}} was added, so you can continue now. The balance refills automatically when it runs low.',
+  'limitation.insufficientBudget.rescue.autoTopUp.success.descNoCharge':
+    'The balance refills automatically when it runs low. You can continue now.',
+  'limitation.insufficientBudget.rescue.autoTopUp.success.title': 'Auto top-up is on',
+  'limitation.insufficientBudget.rescue.autoTopUp.title': 'Turn on auto top-up',
+  'limitation.insufficientBudget.rescue.upgrade.short': '{{multiple}}× usage',
+  'limitation.insufficientBudget.rescue.upgrade.shortUltra': '{{multiple}}× Pro model usage',
+  'usage.overview.records': 'Top-up history',
+  'usage.overview.topUpOnce': 'Top up once',
+  'usage.tabs.detail': 'Details',
+  'usage.tabs.overview': 'Overview',
+  'usage.tabs.records': 'Top-up history',
+  'credits.budgetPage.models.title': 'Model access',
+  'credits.budgetPage.models.desc':
+    'Set the highest model tier members can use. Models are tiered by price, and new models join their tier automatically.',
+  'credits.modelPolicy.title': 'Model tiers',
+  'credits.modelPolicy.desc': 'Members without a rule can use every model',
+  'credits.modelPolicy.actions.addRule': 'Add rule',
+  'credits.modelPolicy.actions.edit': 'Change tier',
+  'credits.modelPolicy.actions.remove': 'Remove rule',
+  'credits.modelPolicy.actions.viewTiers': 'Models by tier',
+  'credits.modelPolicy.addTitle': 'Add a model tier rule',
+  'credits.modelPolicy.editTitle': 'Change model tier',
+  'credits.modelPolicy.empty':
+    'Once set, members only see models up to their tier in the model picker, and requests for higher-tier models are refused.',
+  'credits.modelPolicy.emptyTitle': 'Members can use every model',
+  'credits.modelPolicy.default.badge': 'Default',
+  'credits.modelPolicy.default.hint':
+    'Applies to members without a rule of their own. Owners and admins are not affected.',
+  'credits.modelPolicy.default.title': 'All members',
+  'credits.modelPolicy.maxTier': 'Highest tier',
+  'credits.modelPolicy.availableModels': 'Available models',
+  'credits.modelPolicy.modelCount': '{{count}} models',
+  'credits.modelPolicy.target': 'Applies to',
+  'credits.modelPolicy.adminTargetHint':
+    'Owners and admins are not limited by the default tier, but a tier set for them here applies.',
+  'credits.modelPolicy.noMembersAvailable': 'Every member already has a rule.',
+  'credits.modelPolicy.role.admin': 'Admin',
+  'credits.modelPolicy.role.owner': 'Owner',
+  'credits.modelPolicy.removeConfirm.title': 'Remove this rule?',
+  'credits.modelPolicy.removeConfirm.defaultDesc':
+    'Members without a rule of their own will be able to use every model again.',
+  'credits.modelPolicy.removeConfirm.memberDesc':
+    'This member will follow the default tier, or use every model if there is no default.',
+  'credits.modelPolicy.removeSuccess': 'Rule removed',
+  'credits.modelPolicy.saveError': 'Failed to save model access',
+  'credits.modelPolicy.saveSuccess': 'Model access saved',
+  'credits.modelPolicy.tier.pro': 'Plus',
+  'credits.modelPolicy.tier.standard': 'Standard',
+  'credits.modelPolicy.tier.ultra': 'Pro',
+  'credits.modelPolicy.tiers.added': 'Adds to {{tier}}',
+  'credits.modelPolicy.tiers.desc': 'Each tier includes every model of the tiers below it.',
+  'credits.modelPolicy.tiers.empty': 'No models in this tier yet',
+  'credits.modelPolicy.tiers.included': 'Included models',
+  'credits.modelPolicy.tiers.showAll': 'Show all · {{count}} more',
+  'credits.modelPolicy.tiers.showLess': 'Show less',
+  'credits.modelPolicy.tiers.title': 'Models by tier',
+  'credits.modelPolicy.tiers.unavailable': 'Not available',
 };

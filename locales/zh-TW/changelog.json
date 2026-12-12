@@ -10,5 +10,15 @@
   "readDetails": "閱讀詳情",
   "title": "更新日誌",
   "versionDetails": "版本詳情",
-  "welcomeBack": "歡迎回來!"
+  "welcomeBack": "歡迎回來!",
+  "whatsNew.compactDensity.desc": "清單、選單與面板現在採用更緊湊的間距，讓螢幕能顯示更多內容。您隨時可以在「設定 › 外觀」中切換回來。",
+  "whatsNew.compactDensity.setting": "緊湊介面",
+  "whatsNew.compactDensity.settingHint": "關閉即可恢復較寬鬆的間距",
+  "whatsNew.compactDensity.title": "預設採用更緊湊的介面",
+  "whatsNew.done": "知道了",
+  "whatsNew.eyebrow": "新功能",
+  "whatsNew.eyebrowStep": "新功能 · {{current}} / {{total}}",
+  "whatsNew.next": "下一步",
+  "whatsNew.prev": "上一步",
+  "whatsNew.skip": "略過"
 }

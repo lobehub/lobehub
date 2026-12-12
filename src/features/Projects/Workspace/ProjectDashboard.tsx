@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncError from '@/components/AsyncError';
 import { ArticleSkeleton } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import { taskDetailPath } from '@/features/AgentTasks/shared/taskDetailPath';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import {
@@ -43,6 +44,8 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { goalSelectors, useGoalStore } from '@/store/goal';
 import type { ProjectDetail } from '@/store/project';
 import { useWorkStore, workActions, workSelectors } from '@/store/work';
+import { useDensityTokens } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
   attention: css`
@@ -66,7 +69,7 @@ const styles = createStaticStyles(({ css }) => ({
     }
   `,
   goal: css`
-    padding-block: 12px;
+    padding-block: ${densityVars.contentGap};
     padding-inline: 14px;
     border-radius: 12px;
     background: ${cssVar.colorFillQuaternary};
@@ -95,7 +98,7 @@ const styles = createStaticStyles(({ css }) => ({
     min-width: 0;
   `,
   railCard: css`
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: 16px;
     background: color-mix(in srgb, ${cssVar.colorBgContainer} 78%, transparent);
@@ -149,21 +152,24 @@ const SectionTitle = memo<{
   count?: number;
   onAction?: () => void;
   title: string;
-}>(({ action, count, onAction, title }) => (
-  <Flexbox horizontal align={'center'} justify={'space-between'}>
-    <Flexbox horizontal align={'center'} gap={7}>
-      <Text fontSize={16} weight={600}>
-        {title}
-      </Text>
-      {count !== undefined && <Tag>{count}</Tag>}
+}>(({ action, count, onAction, title }) => {
+  const { pageTitleFontSize } = useDensityTokens();
+  return (
+    <Flexbox horizontal align={'center'} justify={'space-between'}>
+      <Flexbox horizontal align={'center'} gap={7}>
+        <Text fontSize={pageTitleFontSize} weight={600}>
+          {title}
+        </Text>
+        {count !== undefined && <Tag>{count}</Tag>}
+      </Flexbox>
+      {action && (
+        <Button size={'small'} variant={'ghost'} onClick={onAction}>
+          {action}
+        </Button>
+      )}
     </Flexbox>
-    {action && (
-      <Button size={'small'} type={'text'} onClick={onAction}>
-        {action}
-      </Button>
-    )}
-  </Flexbox>
-));
+  );
+});
 
 const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => {
   const { t } = useTranslation('project');
@@ -209,7 +215,7 @@ const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => 
           ) : goals.length === 0 ? (
             <Block padding={24} variant={'outlined'}>
               <Center gap={10}>
-                <Icon icon={TargetIcon} size={24} />
+                <Icon icon={TargetIcon} size={ICON_SIZE.xxl} />
                 <Text type={'secondary'}>{t('overview.goalsEmpty')}</Text>
                 <Button onClick={() => navigate(getProjectGoalsPath(projectReference))}>
                   {t('goals.create')}
@@ -237,7 +243,6 @@ const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => 
                       <Icon
                         color={goal.status === 'achieved' ? cssVar.colorSuccess : undefined}
                         icon={goal.status === 'achieved' ? CheckCircle2Icon : CircleDotIcon}
-                        size={15}
                       />
                       <Text ellipsis weight={500}>
                         {goal.title}
@@ -315,7 +320,7 @@ const ProjectDashboard = memo<ProjectDashboardProps>(({ detail, projectId }) => 
           <SectionTitle count={attentionTasks.length} title={t('overview.needsAttention')} />
           {attentionTasks.length === 0 ? (
             <Flexbox align={'center'} gap={8} paddingBlock={12}>
-              <Icon color={cssVar.colorSuccess} icon={BadgeCheckIcon} size={22} />
+              <Icon color={cssVar.colorSuccess} icon={BadgeCheckIcon} size={ICON_SIZE.xl} />
               <Text fontSize={13} type={'secondary'}>
                 {t('overview.nothingNeedsAttention')}
               </Text>

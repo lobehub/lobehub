@@ -25,6 +25,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useAgentStore } from '@/store/agent';
 import { builtinAgentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
+import { densityVars } from '@/styles/densityVars';
 
 import { useDetailActionContext } from '../../DetailProvider';
 import { getSkillInstructionsUrl } from './getSkillInstructionsUrl';
@@ -33,7 +34,7 @@ import VsCodeIcon from './VsCodeIcon';
 const fallback = createStaticStyles(({ css }) => ({
   lite: css`
     pre {
-      padding: 12px !important;
+      padding: ${densityVars.contentGap} !important;
     }
   `,
 }));
@@ -133,27 +134,27 @@ const Platform = memo<PlatformProps>(
 
     const options = [
       {
-        icon: <Claude.Color className={'anticon'} size={18} />,
+        icon: <Claude.Color className={'anticon'} size={'1em'} />,
         label: 'Claude Code',
         value: PlatformType.Claude,
       },
       {
-        icon: <OpenAI className={'anticon'} size={18} />,
+        icon: <OpenAI className={'anticon'} size={'1em'} />,
         label: 'Codex',
         value: PlatformType.Codex,
       },
       {
-        icon: <Cursor className={'anticon'} size={18} />,
+        icon: <Cursor className={'anticon'} size={'1em'} />,
         label: 'Cursor',
         value: PlatformType.Cursor,
       },
       {
-        icon: <VsCodeIcon className={'anticon'} size={18} />,
+        icon: <VsCodeIcon className={'anticon'} size={'1em'} />,
         label: 'VsCode',
         value: PlatformType.VsCode,
       },
       {
-        icon: <Cline className={'anticon'} size={18} />,
+        icon: <Cline className={'anticon'} size={'1em'} />,
         label: 'Cline',
         value: PlatformType.Cline,
       },
@@ -269,7 +270,7 @@ const Platform = memo<PlatformProps>(
                 block
                 icon={<Avatar avatar={DEFAULT_INBOX_AVATAR} size={18} />}
                 size={'large'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleUseOnLobeAI}
               >
                 {t('skills.details.sidebar.agent.useOnLobeAI')}
@@ -347,7 +348,7 @@ const Platform = memo<PlatformProps>(
                     href={downloadUrl}
                     size={'large'}
                     target={'_blank'}
-                    type={'primary'}
+                    variant={'primary'}
                   >
                     {t('skills.details.sidebar.downloadSkill')}
                   </Button>

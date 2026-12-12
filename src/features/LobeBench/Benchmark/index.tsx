@@ -31,6 +31,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import BenchmarkTitleBar from '@/routes/(main)/eval/bench/[benchmarkId]/features/BenchmarkHeader/TitleBar';
 import { useEvalStore } from '@/store/eval';
+import { densityTokens } from '@/styles/density.stylex';
 
 const styles = stylex.create({
   container: {
@@ -48,14 +49,14 @@ const styles = stylex.create({
   datasetGrid: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))',
-    gap: 12,
+    gap: densityTokens['--lobe-density-content-gap'],
   },
   datasetCard: {
     display: 'flex',
     alignItems: 'center',
-    gap: 12,
-    paddingBlock: 12,
-    paddingInline: 16,
+    gap: densityTokens['--lobe-density-content-gap'],
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderWidth: 1,
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -188,7 +189,7 @@ const LobeBenchBenchmark = memo(() => {
                   key={dataset.id}
                   to={`${LOBE_BENCH_PATH}/datasets/${dataset.id}`}
                 >
-                  <Database size={18} style={{ color: cssVar.colorTextSecondary, flex: 'none' }} />
+                  <Database size="1em" style={{ color: cssVar.colorTextSecondary, flex: 'none' }} />
                   <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                     <Text ellipsis weight={500}>
                       {dataset.name}
@@ -220,7 +221,7 @@ const LobeBenchBenchmark = memo(() => {
           <Button
             icon={Plus}
             size={'small'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() =>
               navigate(
                 madeOf[0]

@@ -72,7 +72,7 @@ const SortModelModal = memo<SortModelModalProps>(({ open, onCancel, defaultItems
           disabled={!canManageProvider}
           loading={loading}
           style={{ bottom: 0, position: 'sticky' }}
-          type={'primary'}
+          variant={'primary'}
           onClick={async () => {
             if (!canManageProvider) return;
             if (!providerId) return;

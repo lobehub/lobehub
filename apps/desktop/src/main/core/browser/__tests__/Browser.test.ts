@@ -1,3 +1,4 @@
+import type { BrowserWindowConstructorOptions } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type App as AppCore } from '../../App';
@@ -25,6 +26,7 @@ const {
     isFocused: vi.fn().mockReturnValue(true),
     isFullScreen: vi.fn().mockReturnValue(false),
     isMaximized: vi.fn().mockReturnValue(false),
+    isMinimized: vi.fn().mockReturnValue(false),
     isVisible: vi.fn().mockReturnValue(true),
     loadFile: vi.fn().mockResolvedValue(undefined),
     loadURL: vi.fn().mockResolvedValue(undefined),
@@ -58,6 +60,7 @@ const {
 
   return {
     mockAppModule: {
+      commandLine: { hasSwitch: vi.fn(() => false) },
       dock: {
         setBadge: vi.fn(),
         show: vi.fn(),
@@ -292,6 +295,18 @@ describe('Browser', () => {
 
     it('should create BrowserWindow on construction', () => {
       expect(MockBrowserWindow).toHaveBeenCalled();
+    });
+
+    it('tells the renderer to expose stores while remote debugging is on', () => {
+      const rendererArgs = (call: unknown[] | undefined) =>
+        (call?.[0] as BrowserWindowConstructorOptions).webPreferences?.additionalArguments;
+
+      expect(rendererArgs(MockBrowserWindow.mock.calls[0])).not.toContain('--lobe-expose-stores');
+
+      mockAppModule.commandLine.hasSwitch.mockReturnValueOnce(true);
+      new Browser({ ...defaultOptions, identifier: 'debug-window' }, mockApp);
+
+      expect(rendererArgs(MockBrowserWindow.mock.lastCall)).toContain('--lobe-expose-stores');
     });
 
     it('loads the renderer directly without a splash-page navigation', async () => {
@@ -748,6 +763,37 @@ describe('Browser', () => {
 
         leaveHandler();
         expect(mockBrowserWindow.setVibrancy).toHaveBeenLastCalledWith('sidebar');
+      });
+    });
+
+    describe('visibility events', () => {
+      it.each([
+        ['hide', false, false, false],
+        ['minimize', true, true, false],
+        ['show', true, false, true],
+        ['restore', true, false, true],
+      ])('should broadcast visibility on %s', (event, isVisible, isMinimized, visible) => {
+        mockBrowserWindow.isVisible.mockReturnValue(isVisible);
+        mockBrowserWindow.isMinimized.mockReturnValue(isMinimized);
+        mockBrowserWindow.on.mock.calls.find((call) => call[0] === event)?.[1]();
+        const sent = { visible };
+        expect(mockBrowserWindow.webContents.send).toHaveBeenLastCalledWith(
+          'windowVisibilityChanged',
+          sent,
+        );
+      });
+
+      it('should tell a freshly loaded page whether its window is hidden', () => {
+        mockBrowserWindow.isVisible.mockReturnValue(false);
+        const call = mockBrowserWindow.webContents.on.mock.calls.find(
+          (c) => c[0] === 'did-finish-load',
+        );
+        call?.[1]();
+        const sent = { visible: false };
+        expect(mockBrowserWindow.webContents.send).toHaveBeenLastCalledWith(
+          'windowVisibilityChanged',
+          sent,
+        );
       });
     });
 

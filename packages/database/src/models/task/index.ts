@@ -47,6 +47,7 @@ import {
 } from './utils';
 
 export type { InterruptedRunningTopic, OrphanedRunningTopic } from './scheduling';
+export { TaskTreeProjectMoveError } from './tree';
 export { isTaskIdentifierUniqueViolation, taskActivityActor } from './utils';
 
 export class TaskModel {
@@ -307,6 +308,14 @@ export class TaskModel {
     return tree.hasSubtaskOutsideProject(this.ctx, taskId, projectId);
   }
 
+  /**
+   * File an unfiled root task and all its descendants under `projectId` at once.
+   * Throws `TaskTreeProjectMoveError` when the tree cannot move as a whole.
+   */
+  async moveUnfiledTreeToProject(rootId: string, projectId: string): Promise<TaskItem | null> {
+    return tree.moveUnfiledTreeToProject(this.ctx, rootId, projectId);
+  }
+
   async getTaskTree(rootTaskId: string): Promise<TaskItem[]> {
     return tree.getTaskTree(this.ctx, rootTaskId);
   }
@@ -343,6 +352,10 @@ export class TaskModel {
 
   async completeIfCompletionRequested(id: string, operationId: string): Promise<TaskItem | null> {
     return rows.completeIfCompletionRequested(this.ctx, id, operationId);
+  }
+
+  async cancelIfCancellationRequested(id: string, operationId: string): Promise<TaskItem | null> {
+    return rows.cancelIfCancellationRequested(this.ctx, id, operationId);
   }
 
   async withdrawCompletionRequest(id: string, operationId: string): Promise<boolean> {

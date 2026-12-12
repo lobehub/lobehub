@@ -21,6 +21,7 @@ import type {
   CustomClientOptions,
 } from '../openaiCompatible';
 import type { ApiType, RuntimeClass } from './apiTypes';
+import type { ChatStreamRetryContext } from './chatStreamFallback';
 import type { RouteAttemptFinished, RouteAttemptResult } from './routeAttempt';
 
 export interface ProviderIniOptions extends Record<string, any> {
@@ -33,8 +34,17 @@ export interface ProviderIniOptions extends Record<string, any> {
   dangerouslyAllowBrowser?: boolean;
   modelIdMapping?: Record<string, string>;
   region?: string;
+  /** Optional Google HarmBlockThreshold override applied to Google / Vertex AI channels. */
+  safetyBlockThreshold?: string;
   sdkType?: string;
   sessionToken?: string;
+  /**
+   * Declare mid-run tool activations in the activating tool result (`on`) or keep them in the
+   * top-level `tools` list (`off`), whichever runtime serves the channel. Set `on` only for an
+   * upstream verified to accept calls to tools declared that way; unset keeps the runtime's
+   * own default.
+   */
+  toolResultAnchoring?: string;
 }
 
 /**
@@ -46,6 +56,11 @@ export interface RouterOptionItem extends ProviderIniOptions {
   apiType?: ApiType;
   id?: string;
   remark?: string;
+  /**
+   * Runtime methods this channel does not support (e.g. `['generateObject']`).
+   * Requests for listed methods skip this option before sorting and fallback.
+   */
+  unsupportedMethods?: RouterRuntimeMethod[];
   /** Relative share of new user bindings; zero keeps the channel as fallback only. */
   weight?: number;
 }
@@ -98,6 +113,7 @@ export interface RouteSuccessParams {
 export type RouterRuntimeMethod =
   | 'chat'
   | 'createImage'
+  | 'createMusic'
   | 'createVideo'
   | 'decide'
   | 'embeddings'
@@ -178,6 +194,16 @@ export interface CreateRouterRuntimeOptions<T extends Record<string, any> = any>
   /** Register once while the request context is available. */
   scheduleRouteRequestSettled?: (settled: Promise<void>) => void | Promise<void>;
   shouldFallbackChatAttempt?: (result: RouteAttemptFinished) => boolean | Promise<boolean>;
+  /**
+   * Replay an uncommitted empty or interrupted chat attempt on the same option before
+   * considering fallback, e.g. a transient provider glitch where switching channels would
+   * lose the prompt cache. The replaced attempt is reported through
+   * `callback.onAttemptDiscarded` so its owner can account for any upstream cost.
+   */
+  shouldRetryChatAttempt?: (
+    result: RouteAttemptFinished,
+    context: ChatStreamRetryContext,
+  ) => boolean | Promise<boolean>;
   shouldStopFallback?: (params: {
     error: unknown;
     metadata?: Record<string, unknown>;

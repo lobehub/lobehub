@@ -12,7 +12,6 @@ import {
   Flexbox,
   Icon,
   Text,
-  toast,
   useModalContext,
 } from '@lobehub/ui';
 import { Minimize2, Paperclip, TagIcon, X } from 'lucide-react';
@@ -20,6 +19,9 @@ import { type KeyboardEvent, memo, useCallback, useEffect, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
+import { ICON_SIZE } from '@/const/iconSize';
 import { EditorCanvas } from '@/features/EditorCanvas';
 import {
   getAttachmentFileIdsFromEditor,
@@ -40,6 +42,7 @@ import AssigneeAgentSelector from '../features/AssigneeAgentSelector';
 import AssigneeAvatar from '../features/AssigneeAvatar';
 import AssigneeMemberSelector from '../features/AssigneeMemberSelector';
 import AssigneeUserAvatar from '../features/AssigneeUserAvatar';
+import { useTaskChipMetrics } from '../features/taskDensity';
 import TaskExecutionControls from '../features/TaskExecutionControls';
 import TaskPriorityTag from '../features/TaskPriorityTag';
 import TaskProjectPickerChip from '../features/TaskProjectPickerChip';
@@ -82,6 +85,11 @@ export interface CreateTaskContentProps {
    */
   schedule?: boolean;
   /**
+   * The cron pattern a scheduled task's form starts with, e.g. the weekday of
+   * the calendar day it was opened from; omitted, the daily default.
+   */
+  schedulePattern?: string;
+  /**
    * Whether to show the "minimize to inline entry" button. Only the list view has an
    * inline entry target, so contexts like the Kanban board pass `false` to hide it.
    */
@@ -97,9 +105,11 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
     onCreated,
     projectId,
     schedule: isScheduled = false,
+    schedulePattern,
     showInlineToggle = true,
   }) => {
     const { t } = useTranslation('chat');
+    const taskChip = useTaskChipMetrics();
     const { close } = useModalContext();
     const { allowed: canCreateTask, reason } = usePermission('create_content');
 
@@ -110,6 +120,8 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
     const activeWorkspaceId = useActiveWorkspaceId();
 
     const [title, setTitle] = useState('');
+    /** Create failure, shown above the footer buttons: the modal stays open with the user's draft. */
+    const [submitError, setSubmitError] = useState<InlineErrorState | null>(null);
     const [priority, setPriority] = useState(defaultPriority);
     const isLabelsInit = useTaskStore(taskLabelSelectors.isLabelsInit);
     const labelRegistry = useTaskStore(taskLabelSelectors.labels);
@@ -146,7 +158,9 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
     // and going private stays one click away. In personal mode the field is
     // irrelevant and the chip is hidden anyway.
     const [visibility, setVisibility] = useState<'private' | 'public'>('public');
-    const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft>(createDefaultScheduleDraft);
+    const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft>(() =>
+      createDefaultScheduleDraft(schedulePattern),
+    );
 
     const assigneeVisibility = useAgentVisibility(assigneeAgentId);
     const isPrivateAgent = assigneeVisibility === 'private';
@@ -200,7 +214,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
     const handleContentChange = useCallback(() => {
       if (!canCreateTask) return;
       if (!editor) return;
-      instructionRef.current = String(editor.getDocument('markdown') ?? '');
+      instructionRef.current = String(editor.getDocument('markdown', { format: false }) ?? '');
     }, [canCreateTask, editor]);
 
     const handleAttach = useCallback(() => {
@@ -213,6 +227,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
       const hasFiles = getAttachmentFileIdsFromEditor(editor).length > 0;
       if (!instruction && !title.trim() && !hasFiles) return;
 
+      setSubmitError(null);
       const editorJson = editor?.getDocument?.('json') as unknown;
 
       // Only present when the user pinned a run location / directory —
@@ -245,8 +260,9 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             name: result.name ?? undefined,
           });
         }
-      } catch {
-        toast.error(t('createTask.createFailed'));
+      } catch (error) {
+        console.error(error);
+        setSubmitError(toInlineError(t('createTask.createFailedRetry'), error));
       }
     }, [
       activeWorkspaceId,
@@ -335,9 +351,12 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
               outline: 'none',
               padding: '4px 0',
             }}
-            onChange={(e) => setTitle(e.target.value)}
             onFocus={handleTitleFocus}
             onKeyDown={handleTitleKeyDown}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setSubmitError(null);
+            }}
           />
           <Flexbox horizontal gap={4} style={{ flexShrink: 0 }}>
             {showInlineToggle && (
@@ -369,6 +388,12 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
           </div>
         </div>
 
+        {submitError && (
+          <div style={{ flexShrink: 0, padding: '0 16px 8px' }}>
+            <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
+          </div>
+        )}
+
         <Flexbox
           horizontal
           align={'center'}
@@ -389,17 +414,8 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             )}
 
             <TaskPriorityTag priority={priority} onChange={setPriority}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
-                <TaskPriorityTag disableDropdown priority={priority} size={14} />
+              <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
+                <TaskPriorityTag disableDropdown priority={priority} size={ICON_SIZE.xs} />
                 <Text fontSize={12}>
                   {priority === 0
                     ? t('taskDetail.priority.none')
@@ -411,21 +427,12 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             </TaskPriorityTag>
 
             <TaskLabelPicker value={labels} onChange={setLabels}>
-              <Block
-                clickable
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
+              <Block clickable horizontal align="center" {...taskChip.chip} variant={'borderless'}>
                 {labels.length > 0 ? (
                   <TaskLabelChips labels={labels} max={3} />
                 ) : (
                   <>
-                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={14} />
+                    <Icon color={cssVar.colorTextDescription} icon={TagIcon} size={ICON_SIZE.xs} />
                     <Text fontSize={12}>{t('taskLabel.label')}</Text>
                   </>
                 )}
@@ -444,20 +451,17 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                   clickable
                   horizontal
                   align="center"
-                  gap={6}
-                  height={24}
-                  paddingBlock={3}
-                  paddingInline={8}
+                  {...taskChip.chip}
                   variant={'borderless'}
                 >
                   {assigneeUserId ? (
                     <>
-                      <AssigneeUserAvatar size={18} userId={assigneeUserId} />
+                      <AssigneeUserAvatar size={taskChip.avatarSize} userId={assigneeUserId} />
                       <Text fontSize={12}>{memberMeta?.title}</Text>
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'human'} size={14} />
+                      <UnassignedAssigneeIcon kind={'human'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.member')}
                       </Text>
@@ -468,16 +472,8 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             )}
 
             {lockAssignee ? (
-              <Block
-                horizontal
-                align="center"
-                gap={6}
-                height={24}
-                paddingBlock={3}
-                paddingInline={8}
-                variant={'borderless'}
-              >
-                <AssigneeAvatar agentId={assigneeAgentId} size={18} />
+              <Block horizontal align="center" {...taskChip.chip} variant={'borderless'}>
+                <AssigneeAvatar agentId={assigneeAgentId} size={taskChip.avatarSize} />
                 <Text fontSize={12}>{assigneeMeta?.title}</Text>
               </Block>
             ) : (
@@ -490,20 +486,17 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                   clickable
                   horizontal
                   align="center"
-                  gap={6}
-                  height={24}
-                  paddingBlock={3}
-                  paddingInline={8}
+                  {...taskChip.chip}
                   variant={'borderless'}
                 >
                   {assigneeAgentId ? (
                     <>
-                      <AssigneeAvatar agentId={assigneeAgentId} size={18} />
+                      <AssigneeAvatar agentId={assigneeAgentId} size={taskChip.avatarSize} />
                       <Text fontSize={12}>{assigneeMeta?.title}</Text>
                     </>
                   ) : (
                     <>
-                      <UnassignedAssigneeIcon kind={'agent'} size={14} />
+                      <UnassignedAssigneeIcon kind={'agent'} size={ICON_SIZE.sm} />
                       <Text color={cssVar.colorTextDescription} fontSize={12}>
                         {t('createTask.assignee')}
                       </Text>
@@ -530,11 +523,12 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
                 }
                 onChange={setVisibility}
               >
-                <TaskVisibilityChipLabel height={24} paddingBlock={3} visibility={visibility} />
+                <TaskVisibilityChipLabel {...taskChip.chip} visibility={visibility} />
               </TaskVisibilityTag>
             )}
 
             <TaskExecutionControls
+              canPinPrivateDevices
               assigneeAgentId={assigneeAgentId}
               disabled={!canCreateTask}
               value={execution}
@@ -555,7 +549,7 @@ const CreateTaskContent = memo<CreateTaskContentProps>(
             shape={'round'}
             size={'small'}
             title={canCreateTask ? undefined : reason}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSubmit}
           >
             {t(isScheduled ? 'createTask.submitScheduled' : 'createTask.submit')}

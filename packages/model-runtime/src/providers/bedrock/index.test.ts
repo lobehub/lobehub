@@ -265,7 +265,7 @@ describe('LobeBedrockAI', () => {
 
         expect(body.messages).toEqual([
           {
-            content: 'Continue this answer',
+            content: [{ text: 'Continue this answer', type: 'text' }],
             role: 'user',
           },
         ]);
@@ -292,7 +292,7 @@ describe('LobeBedrockAI', () => {
 
         expect(body.messages).toEqual([
           {
-            content: 'Continue this answer',
+            content: [{ text: 'Continue this answer', type: 'text' }],
             role: 'user',
           },
         ]);
@@ -349,7 +349,7 @@ describe('LobeBedrockAI', () => {
           .calls[0][0];
         expect(commandInput.modelId).toBe('global.anthropic.claude-opus-5');
         expect(JSON.parse(commandInput.body).messages).toEqual([
-          { content: 'Continue this answer', role: 'user' },
+          { content: [{ text: 'Continue this answer', type: 'text' }], role: 'user' },
         ]);
       });
 

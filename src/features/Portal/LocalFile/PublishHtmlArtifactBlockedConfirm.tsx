@@ -139,7 +139,7 @@ const BlockedConfirmContent = (input: OpenWorkspaceHtmlPublishBlockedConfirmInpu
         style={{ paddingBlock: 12, paddingInline: 16 }}
       >
         <Button onClick={cancel}>{t('cancel', { ns: 'common' })}</Button>
-        <Button loading={busy} type={'primary'} onClick={() => void handleContinue()}>
+        <Button loading={busy} variant={'primary'} onClick={() => void handleContinue()}>
           {busy && !force
             ? t('workingPanel.localFile.publish.outsideWorkspace.copying', { ns: 'chat' })
             : t(

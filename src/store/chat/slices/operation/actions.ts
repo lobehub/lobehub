@@ -5,6 +5,7 @@ import { t } from 'i18next';
 import { produce } from 'immer';
 
 import { topicService } from '@/services/topic';
+import { queuedMessagesFlagOf } from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUpMode';
 import { type ChatStore } from '@/store/chat/store';
 import { type MessageMapKeyInput } from '@/store/chat/utils/messageMapKey';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -19,6 +20,7 @@ import {
   type AfterCompletionCallback,
   AI_RUNTIME_OPERATION_TYPES,
   isClientHeldQueuedMessage,
+  isSendableQueuedMessage,
   type Operation,
   type OperationCancelContext,
   type OperationContext,
@@ -952,16 +954,23 @@ export class OperationActionsImpl {
    * Takes nothing while the server holds any of them: it delivers those
    * itself, and the ones queued after them must not overtake them.
    */
-  drainQueuedMessages = (contextKey: string): QueuedMessage[] => {
+  /**
+   * Take the queue to send it. `limit` takes only that many from its head (a
+   * queue sent one message per turn); the rest stays queued.
+   */
+  drainQueuedMessages = (contextKey: string, options?: { limit?: number }): QueuedMessage[] => {
     const queue = this.#get().queuedMessages[contextKey];
     if (!queue || queue.length === 0) return [];
     if (!queue.every(isClientHeldQueuedMessage)) return [];
 
-    const messages = [...queue];
+    // A steer that may already be with the agent is never sent on its own.
+    const sendable = queue.filter(isSendableQueuedMessage);
+    const messages = options?.limit ? sendable.slice(0, options.limit) : sendable;
+    if (messages.length === 0) return [];
 
     this.#set(
       produce((state: ChatStore) => {
-        state.queuedMessages[contextKey] = [];
+        state.queuedMessages[contextKey] = queue.filter((message) => !messages.includes(message));
       }),
       false,
       n(`drainQueuedMessages/${contextKey}`),
@@ -969,6 +978,22 @@ export class OperationActionsImpl {
 
     log('[drainQueuedMessages] contextKey=%s, drained %d', contextKey, messages.length);
     return messages;
+  };
+
+  /** Put messages taken from a queue back at its head, in their order (a failed hand-over). */
+  requeueQueuedMessages = (contextKey: string, messages: QueuedMessage[]): void => {
+    if (messages.length === 0) return;
+
+    this.#set(
+      produce((state: ChatStore) => {
+        state.queuedMessages[contextKey] = [
+          ...messages,
+          ...(state.queuedMessages[contextKey] ?? []),
+        ];
+      }),
+      false,
+      n(`requeueQueuedMessages/${contextKey}`),
+    );
   };
 
   moveQueuedMessages = (fromContextKey: string, toContextKey: string): void => {
@@ -1015,7 +1040,17 @@ export class OperationActionsImpl {
   updateQueuedMessage = (
     contextKey: string,
     messageId: string,
-    patch: Partial<Pick<QueuedMessage, 'serverDelivery' | 'serverRequest' | 'serverUnconfirmed'>>,
+    patch: Partial<
+      Pick<
+        QueuedMessage,
+        | 'heldBehindOperationId'
+        | 'localSteer'
+        | 'serverDelivering'
+        | 'serverDelivery'
+        | 'serverRequest'
+        | 'serverUnconfirmed'
+      >
+    >,
   ): void => {
     this.#set(
       produce((state: ChatStore) => {
@@ -1028,6 +1063,8 @@ export class OperationActionsImpl {
   };
 
   removeQueuedMessage = (contextKey: string, messageId: string): void => {
+    const flag = () => queuedMessagesFlagOf(this.#get().queuedMessages[contextKey]);
+    const flagBefore = flag();
     this.#set(
       produce((state: ChatStore) => {
         const queue = state.queuedMessages[contextKey];
@@ -1040,8 +1077,12 @@ export class OperationActionsImpl {
     );
 
     // The last message only this client holds is gone: let the run finish its
-    // turn normally.
-    if (!this.#get().queuedMessages[contextKey]?.some(isClientHeldQueuedMessage))
+    // turn normally. A new head sent the other way (Cmd/Ctrl+Enter) changes
+    // whether the run hands its turn back.
+    if (
+      !this.#get().queuedMessages[contextKey]?.some(isClientHeldQueuedMessage) ||
+      flag() !== flagBefore
+    )
       this.#get().internal_syncQueuedMessagesFlag(contextKey);
   };
 

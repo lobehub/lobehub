@@ -57,12 +57,14 @@ describe('resolveSelectorShape', () => {
   });
 
   it('gives catalog-only providers the bare picker', () => {
+    expect(resolveSelectorShape({ type: 'deepseek-harness' }, true).kind).toBe('catalog');
     expect(resolveSelectorShape({ type: 'kimi-code' }, true).kind).toBe('catalog');
     expect(resolveSelectorShape({ type: 'opencode' }, true).kind).toBe('catalog');
     expect(resolveSelectorShape({ type: 'pi' }, true).kind).toBe('catalog');
   });
 
   it('gives a catalog provider with another dimension the full menu', () => {
+    expect(resolveSelectorShape({ type: 'antigravity' }, true).kind).toBe('menu');
     expect(resolveSelectorShape({ type: 'codebuddy' }, true).kind).toBe('menu');
     expect(resolveSelectorShape({ type: 'codex' }, true).kind).toBe('menu');
     expect(resolveSelectorShape({ type: 'qoder' }, true).kind).toBe('menu');
@@ -75,6 +77,36 @@ describe('resolveSelectorShape', () => {
 });
 
 describe('dimensions per provider', () => {
+  it('shows the saved Antigravity variant as a base model and a separate effort', () => {
+    const models = [
+      {
+        effortLevels: ['low', 'medium', 'high'] as const,
+        id: 'gemini-4-argon',
+        label: 'Gemini 4 Argon',
+        modelId: 'gemini-4-argon',
+        providerId: 'antigravity',
+      },
+    ];
+    const capability = capabilityOf('antigravity');
+    const view = buildSelectorView({
+      capability,
+      models,
+      provider: { model: 'gemini-4-argon-high', type: 'antigravity' },
+      t,
+    });
+    expect(view.model).toBe('gemini-4-argon');
+    expect(view.dimensions[0].current).toBe('high');
+    expect(view.dimensions[0].options.map(({ value }) => value)).toEqual([
+      'default',
+      'low',
+      'medium',
+      'high',
+    ]);
+    expect(view.triggerLabel.text).toBe('Gemini 4 Argon');
+    expect(
+      resolveModelSwitchSelection({ capability, effort: 'high', models, value: 'orchestrator' }),
+    ).toEqual({ effort: 'default', model: 'orchestrator' });
+  });
   it('uses the Codex catalog while preserving reasoning levels through max', () => {
     expect(viewOf({ type: 'codex' }).isCatalogModel).toBe(true);
 
@@ -427,5 +459,69 @@ describe('what a pick persists', () => {
       args: ['-p'],
       effort: 'low',
     });
+  });
+});
+
+describe('selector for a member of a shared Workspace Agent', () => {
+  it('drops the Agent-level mode, leaving nothing to show for Amp', () => {
+    expect(resolveSelectorShape({ type: 'amp' }, true, { member: true }).kind).toBe('none');
+  });
+
+  it('wraps a locked catalog model in the menu instead of opening the picker', () => {
+    const shape = resolveSelectorShape({ type: 'cursor' }, true, { modelLocked: true });
+
+    expect(shape.kind).toBe('menu');
+  });
+
+  it('shows a locked model as one disabled entry carrying the reason', () => {
+    const view = buildSelectorView({
+      capability: selectorCapabilityOf('codex'),
+      modelLocked: 'fixed by the agent',
+      provider: { model: 'gpt-5.6', type: 'codex' },
+      t,
+    });
+    const model = view.dimensions.find((dimension) => dimension.key === 'model');
+
+    expect(view.isCatalogModel).toBe(false);
+    expect(model?.options).toEqual([
+      { desc: 'fixed by the agent', disabled: true, label: expect.any(String), value: 'gpt-5.6' },
+    ]);
+    // Effort stays the member's to pick.
+    expect(view.dimensions.some((dimension) => dimension.key === 'reasoning')).toBe(true);
+  });
+});
+
+describe('selector under API auth', () => {
+  const apiCodex: HeterogeneousProviderConfig = {
+    apiConfig: { model: 'gpt-5.6-sol', providerId: 'openai' },
+    authMode: 'api',
+    type: 'codex',
+  };
+
+  it('leaves the bound model out of the menu for a member', () => {
+    const shape = resolveSelectorShape(apiCodex, true, { member: true });
+
+    expect(shape.kind).toBe('menu');
+    expect(shape.kind === 'menu' && shape.capability.model).toBeUndefined();
+  });
+
+  it('shows nothing for a model-only runtime', () => {
+    expect(resolveSelectorShape({ authMode: 'api', type: 'cursor' }, true).kind).toBe('none');
+  });
+
+  it('offers the reasoning levels of the bound API model', () => {
+    const { model: _model, ...withoutModel } = selectorCapabilityOf('codex');
+    const view = buildSelectorView({
+      capability: withoutModel,
+      provider: {
+        apiConfig: { model: 'gpt-5.6-sol', providerId: 'openai' },
+        authMode: 'api',
+        type: 'codex',
+      },
+      t,
+    });
+    const reasoning = view.dimensions.find((dimension) => dimension.key === 'reasoning');
+
+    expect(reasoning?.options.map((option) => option.value)).toContain('ultra');
   });
 });

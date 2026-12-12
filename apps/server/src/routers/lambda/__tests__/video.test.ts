@@ -7,6 +7,7 @@ import { AsyncTaskStatus } from '@/types/asyncTask';
 // ---- hoisted mocks (available inside vi.mock factories) ----
 
 const {
+  mockAssertFfmpegAvailable,
   mockCreateVideo,
   mockFillVideoPricingDefaults,
   mockFindPreviousGeneration,
@@ -33,6 +34,7 @@ const {
     },
     transaction: mockTransaction,
   };
+  const mockAssertFfmpegAvailable = vi.fn();
   const mockCreateVideo = vi.fn();
   const mockAfter = vi.fn(function (cb: () => void) {
     return cb();
@@ -51,6 +53,7 @@ const {
   const mockProcessBackgroundVideoPolling = vi.fn().mockResolvedValue(undefined);
   const mockResolveBusinessModelMapping = vi.fn();
   return {
+    mockAssertFfmpegAvailable,
     mockCreateVideo,
     mockFillVideoPricingDefaults,
     mockFindPreviousGeneration,
@@ -121,11 +124,11 @@ vi.mock('@lobechat/business-model-bank/model-config', () => ({
 vi.mock('@/server/services/generation/videoPricingDefaults', () => ({
   fillVideoPricingDefaults: mockFillVideoPricingDefaults,
 }));
-vi.mock('@/business/server/video-generation/getVideoFreeQuota', () => ({
-  getVideoFreeQuota: vi.fn().mockResolvedValue({ remaining: 10 }),
-}));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
   after: (cb: () => void) => mockAfter(cb),
+}));
+vi.mock('@/server/services/generation/ffmpeg', () => ({
+  assertFfmpegAvailable: mockAssertFfmpegAvailable,
 }));
 vi.mock('@/server/services/generation/videoBackgroundPolling', () => ({
   processBackgroundVideoPolling: mockProcessBackgroundVideoPolling,
@@ -237,6 +240,7 @@ describe('videoRouter', () => {
     mockServerDB.query.generationBatches.findFirst.mockResolvedValue(undefined);
     mockAppEnv.VIDEO_GENERATION_PREFER_WEBHOOK = false;
     mockAppEnv.WEBHOOK_PROXY_URL = undefined;
+    mockAssertFfmpegAvailable.mockResolvedValue(undefined);
   });
 
   describe('createVideo - async strategy routing', () => {
@@ -639,6 +643,32 @@ describe('videoRouter', () => {
     });
   });
 
+  describe('createVideo - ffmpeg', () => {
+    it('fails the task before the provider generates a video the deployment cannot process', async () => {
+      const { mockUpdate } = setupMocks();
+      mockAssertFfmpegAvailable.mockRejectedValue(
+        new Error('Vercel deployments do not include it. Deploy LobeHub with Docker'),
+      );
+
+      const caller = videoRouter.createCaller(mockCtx);
+      const result = await caller.createVideo(defaultInput);
+
+      expect(result.success).toBe(true);
+      expect(mockCreateVideo).not.toHaveBeenCalled();
+      expect(mockUpdate).toHaveBeenCalledWith(
+        'async-1',
+        expect.objectContaining({
+          error: expect.objectContaining({
+            body: expect.objectContaining({
+              detail: expect.stringContaining('Deploy LobeHub with Docker'),
+            }),
+          }),
+          status: AsyncTaskStatus.Error,
+        }),
+      );
+    });
+  });
+
   describe('createVideo - pre-charge', () => {
     it('forwards the request spend origin to pre-charge', async () => {
       setupMocks();
@@ -776,6 +806,14 @@ describe('videoRouter', () => {
       ]);
       expect(mockGetVideoAvgLatencies).toHaveBeenCalledOnce();
       expect(mockGetVideoAvgLatencies).toHaveBeenCalledWith(models);
+    });
+  });
+
+  describe('getVideoFreeQuota', () => {
+    it('reports no free quota for released clients that still query it', async () => {
+      const caller = videoRouter.createCaller(mockCtx);
+
+      await expect(caller.getVideoFreeQuota({ model: 'model-1' })).resolves.toBeNull();
     });
   });
 });

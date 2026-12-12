@@ -20,16 +20,16 @@ import type { ActivateSkillParams, ActivateSkillSource, ActivateSkillState } fro
 const resolveLabel = (t: TFunction<'plugin'>, source: ActivateSkillSource | undefined): string => {
   switch (source) {
     case 'agent': {
-      return t('builtins.lobe-skills.apiName.activateAgentSkill');
+      return t('builtins.builtin-skills.apiName.activateAgentSkill');
     }
     case 'device': {
-      return t('builtins.lobe-skills.apiName.activateDeviceSkill');
+      return t('builtins.builtin-skills.apiName.activateDeviceSkill');
     }
     case 'project': {
-      return t('builtins.lobe-skills.apiName.activateProjectSkill');
+      return t('builtins.builtin-skills.apiName.activateProjectSkill');
     }
     default: {
-      return t('builtins.lobe-skills.apiName.activateSkill');
+      return t('builtins.builtin-skills.apiName.activateSkill');
     }
   }
 };
@@ -50,6 +50,7 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
     borderRadius: '999px',
+    fontSize: '12px',
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
   },
@@ -85,7 +86,7 @@ export const ActivateSkillInspector = memo<
       <div className={inspectorTextStyles.root}>
         <span className={shinyTextStyles.shinyText}>{label}:</span>
         <span {...stylex.props(styles.chip)}>
-          <SkillsIcon className={stylex.props(styles.skillIcon).className} size={12} />
+          <SkillsIcon className={stylex.props(styles.skillIcon).className} size="1em" />
           <span {...stylex.props(styles.skillName)}>{displayName}</span>
         </span>
       </div>
@@ -97,7 +98,7 @@ export const ActivateSkillInspector = memo<
       <span className={cx(isLoading && shinyTextStyles.shinyText)}>{label}:</span>
       {displayName && (
         <span {...stylex.props(styles.chip)}>
-          <SkillsIcon className={stylex.props(styles.skillIcon).className} size={12} />
+          <SkillsIcon className={stylex.props(styles.skillIcon).className} size="1em" />
           <span {...stylex.props(styles.skillName)}>{displayName}</span>
         </span>
       )}

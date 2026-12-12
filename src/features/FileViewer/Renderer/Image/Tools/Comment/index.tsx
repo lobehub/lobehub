@@ -286,7 +286,7 @@ const CommentMode = ({ markup, onChange, onExit, onSent }: CommentModeProps) => 
                     <Button
                       disabled={!draftText.trim()}
                       size={'small'}
-                      type={'primary'}
+                      variant={'primary'}
                       onClick={submitDraft}
                     >
                       {t('imageViewer.comment.post')}

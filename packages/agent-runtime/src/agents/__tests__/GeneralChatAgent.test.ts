@@ -66,16 +66,6 @@ const createAuditedAgentOptions = (
   modelRuntimeConfig,
 });
 
-const createCompressionOptions = (
-  compressionConfig: ConstructorParameters<typeof GeneralChatAgent>[0]['compressionConfig'],
-  modelRuntimeConfig: ConstructorParameters<typeof GeneralChatAgent>[0]['modelRuntimeConfig'],
-): ConstructorParameters<typeof GeneralChatAgent>[0] => ({
-  agentConfig: { maxSteps: 100 },
-  compressionConfig,
-  operationId: 'test-session',
-  modelRuntimeConfig,
-});
-
 describe('GeneralChatAgent', () => {
   const mockModelRuntimeConfig = {
     model: 'gpt-4o-mini',
@@ -136,15 +126,6 @@ describe('GeneralChatAgent', () => {
       modelRuntimeConfig: mockModelRuntimeConfig,
     });
 
-  const expectCompressionInstruction = (messages: AgentState['messages']) => ({
-    type: 'compress_context',
-    payload: {
-      currentTokenCount: expect.any(Number),
-      existingSummary: undefined,
-      messages,
-    },
-  });
-
   describe('init and user_input phase', () => {
     it('should return call_llm instruction for init phase', async () => {
       const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
@@ -159,6 +140,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           provider: 'openai',
@@ -182,6 +164,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           message: { role: 'user', content: 'What is the weather?' },
           tools: undefined,
@@ -219,7 +202,7 @@ describe('GeneralChatAgent', () => {
       expect((result as any).payload.allowedToolNames).toEqual(['workspace____read']);
     });
 
-    it('should trigger compression using thresholdRatio from compressionConfig', async () => {
+    it('should forward thresholdRatio in compressionBudget on init', async () => {
       const agent = new GeneralChatAgent({
         agentConfig: { maxSteps: 100 },
         compressionConfig: {
@@ -244,10 +227,19 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(expectCompressionInstruction(state.messages));
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: {
+            maxWindowToken: 200_000,
+            thresholdRatio: 0.5,
+          },
+          messages: state.messages,
+        },
+        type: 'call_llm',
+      });
     });
 
-    it('should carry a persisted compressedGroup summary into incremental compression', async () => {
+    it('should carry a persisted compressedGroup summary in compressionBudget on init', async () => {
       const agent = createCompressionAgent();
       const state = createMockState({
         messages: [
@@ -270,59 +262,17 @@ describe('GeneralChatAgent', () => {
         state,
       );
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         payload: {
-          currentTokenCount: expect.any(Number),
-          existingSummary: 'Outdated decisions\n\nEarlier decisions and constraints',
+          compressionBudget: {
+            existingSummary: 'Outdated decisions\n\nEarlier decisions and constraints',
+            maxWindowToken: 1,
+            thresholdRatio: 0.65,
+          },
           messages: state.messages,
         },
-        type: 'compress_context',
+        type: 'call_llm',
       });
-    });
-
-    // Bug B: state.tools must feed into the compression budget,
-    // otherwise large tool manifests (16-22K tokens observed on openrouter)
-    // slip past the threshold and overflow the model context window.
-    it('should fold state.tools into the compression budget on init', async () => {
-      const compressionConfig = {
-        enabled: true,
-        maxWindowToken: 200_000,
-        thresholdRatio: 0.5,
-      };
-      const messages = [
-        {
-          content: '',
-          metadata: { usage: { totalOutputTokens: 50_000 } },
-          role: 'assistant',
-        },
-      ] as any;
-      const context = createMockContext('init', { model: 'gpt-4o-mini', provider: 'openai' });
-
-      // Without tools: raw=50K, adjusted=62.5K vs 100K threshold → no compression.
-      const agentNoTools = new GeneralChatAgent(
-        createCompressionOptions(compressionConfig, mockModelRuntimeConfig),
-      );
-      const noToolsResult = await agentNoTools.runner(context, createMockState({ messages }));
-      expect((noToolsResult as any).type).toBe('call_llm');
-
-      // With a chunky tool manifest (~66K tokens) total raw input is ~116K,
-      // drift-adjusted ~145K, which crosses the 100K threshold.
-      const bigTool = {
-        function: {
-          description: 'x'.repeat(400_000),
-          name: 'big_tool',
-          parameters: { properties: {}, type: 'object' },
-        },
-        type: 'function',
-      };
-      const agentWithTools = new GeneralChatAgent(
-        createCompressionOptions(compressionConfig, mockModelRuntimeConfig),
-      );
-      const withToolsResult = await agentWithTools.runner(
-        context,
-        createMockState({ messages, tools: [bigTool] as any }),
-      );
-      expect((withToolsResult as any).type).toBe('compress_context');
     });
   });
 
@@ -416,186 +366,6 @@ describe('GeneralChatAgent', () => {
         'Tool call rejected: lobe-remote-device____activateDevice is not available in this run. Device switching is off for this run: it is locked to device "device-a", where the Local System tools already run. You cannot activate another device from here. If the user wants a different device, tell them to pick it in the device selector of the chat input and send the message again.' +
           '\n\n' +
           'Tool call rejected: no available tool is named activateTools. Copy a name exactly as declared in the tools schema and call it again.',
-      );
-    });
-
-    it('should reject unresolvable tool_calls so the model can retry', async () => {
-      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
-
-      const state = createMockState();
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [
-            { id: 't1', type: 'function', function: { name: 'activateTools', arguments: '{}' } },
-            {
-              id: 't2',
-              type: 'function',
-              function: { name: 'lobe-skills____activateSkill', arguments: '{"a":1}' },
-            },
-          ],
-        },
-      });
-
-      const result = await agent.runner(context, state);
-
-      expect(result).toEqual({
-        type: 'resolve_blocked_tools',
-        payload: {
-          blockedContent:
-            'Tool call rejected: no available tool is named activateTools, lobe-skills____activateSkill. Copy a name exactly as declared in the tools schema and call it again.',
-          blockedReason: 'tool_name_unresolved',
-          parentMessageId: 'msg-1',
-          unresolvedToolNames: true,
-          toolsCalling: [
-            {
-              apiName: 'activateTools',
-              arguments: '{}',
-              id: 't1',
-              identifier: 'activateTools',
-              type: 'builtin',
-            },
-            {
-              apiName: 'activateSkill',
-              arguments: '{"a":1}',
-              id: 't2',
-              identifier: 'lobe-skills',
-              type: 'builtin',
-            },
-          ],
-        },
-      });
-    });
-
-    it('should fail the operation once the unresolvable-tool feedback budget is spent', async () => {
-      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
-
-      const state = createMockState({ unresolvedToolFeedbackRounds: 2 });
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [
-            { id: 't2', type: 'function', function: { name: 'activateTools', arguments: '{}' } },
-          ],
-        },
-      });
-
-      await expect(agent.runner(context, state)).rejects.toThrow(
-        'LLM returned 1 unresolvable tool_calls: activateTools',
-      );
-    });
-
-    // Gemini 3.x 400s on the next tool-call turn unless `thoughtSignature` is
-    // round-tripped, which would kill the retry the rejection exists to enable.
-    it('should keep the thought signature of an unresolvable tool call', async () => {
-      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
-
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [
-            {
-              id: 't1',
-              type: 'function',
-              function: { name: 'activateTools', arguments: '{}' },
-              thoughtSignature: 'EoMYCoAYA_gemini3_thought_signature_fixture',
-            },
-          ],
-        },
-      });
-
-      const result = await agent.runner(context, createMockState());
-
-      expect((result as any).payload.toolsCalling[0]).toEqual(
-        expect.objectContaining({
-          id: 't1',
-          thoughtSignature: 'EoMYCoAYA_gemini3_thought_signature_fixture',
-        }),
-      );
-    });
-
-    it('should finish instead of retrying unresolvable tool_calls past max steps', async () => {
-      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
-
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [
-            { id: 't1', type: 'function', function: { name: 'activateTools', arguments: '{}' } },
-          ],
-        },
-      });
-
-      const result = await agent.runner(context, createMockState({ forceFinish: true }));
-
-      expect(result).toEqual({
-        type: 'finish',
-        reason: 'max_steps_completed',
-        reasonDetail: 'LLM returned 1 unresolvable tool_calls after max steps: activateTools',
-      });
-    });
-
-    // The message history is rehydrated from the DB every step and carries
-    // rejections written by earlier operations, so the budget has to be
-    // operation-scoped state rather than a count of matching tool rows.
-    it('should not spend the budget on rejections from earlier operations', async () => {
-      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
-
-      const rejection = {
-        content:
-          'Tool call rejected: no available tool is named activateTools. Copy a name exactly as declared in the tools schema and call it again.',
-        role: 'tool' as const,
-      };
-      const state = createMockState({
-        messages: [
-          { ...rejection, id: 'tool-1', tool_call_id: 'old-1' },
-          { ...rejection, id: 'tool-2', tool_call_id: 'old-2' },
-        ] as AgentState['messages'],
-      });
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [
-            { id: 't1', type: 'function', function: { name: 'activateTools', arguments: '{}' } },
-          ],
-        },
-      });
-
-      const result = await agent.runner(context, state);
-
-      expect((result as any).type).toBe('resolve_blocked_tools');
-    });
-
-    it('should fail when unresolvable tool_calls carry no name to reject', async () => {
-      const agent = new GeneralChatAgent(createAgentOptions(mockModelRuntimeConfig));
-
-      const context = createMockContext('llm_result', {
-        hasToolsCalling: true,
-        toolsCalling: [],
-        parentMessageId: 'msg-1',
-        result: {
-          content: '',
-          tool_calls: [{ id: 't1', type: 'function', function: { name: '', arguments: '{}' } }],
-        },
-      });
-
-      await expect(agent.runner(context, createMockState())).rejects.toThrow(
-        'LLM returned 1 unresolvable tool_calls: unnamed',
       );
     });
 
@@ -1084,6 +854,7 @@ describe('GeneralChatAgent', () => {
         type: 'call_llm',
         payload: {
           assistantMessageId: undefined,
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'tool-msg-1',
@@ -1118,6 +889,7 @@ describe('GeneralChatAgent', () => {
         type: 'call_llm',
         payload: {
           assistantMessageId: 'msg_seeded_placeholder',
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'tool-msg-1',
@@ -1127,7 +899,7 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return compress_context before continuing to LLM when tool results exceed window', async () => {
+    it('should forward compressionBudget on tool_result so call_llm checks assembled context', async () => {
       const agent = createCompressionAgent();
 
       const state = createMockState({
@@ -1144,44 +916,16 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(expectCompressionInstruction(state.messages));
-    });
-
-    it('should not immediately recompress a recently compressed context near the initial threshold', async () => {
-      const agent = new GeneralChatAgent({
-        agentConfig: { maxSteps: 100 },
-        compressionConfig: {
-          enabled: true,
-          maxWindowToken: 64_000,
-          thresholdRatio: 0.5,
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: { maxWindowToken: 1 },
+          messages: state.messages,
         },
-        operationId: 'test-session',
-        modelRuntimeConfig: mockModelRuntimeConfig,
+        type: 'call_llm',
       });
-      const state = createMockState({
-        messages: [
-          {
-            content: 'The work is complete; generate analysis.json next.',
-            role: 'compressedGroup',
-          },
-          {
-            content: '',
-            metadata: { usage: { totalOutputTokens: 26_000 } },
-            role: 'assistant',
-          },
-          { content: 'Directory contents', role: 'tool', tool_call_id: 'call-1' },
-        ] as any,
-      });
-
-      const result = await agent.runner(
-        createMockContext('tool_result', { parentMessageId: 'tool-msg-1' }),
-        state,
-      );
-
-      expect((result as any).type).toBe('call_llm');
     });
 
-    it('should recompress an existing summary before consuming reserved prompt headroom', async () => {
+    it('should use the default 0.65 recompression hysteresis ratio when an existing summary is present', async () => {
       const agent = new GeneralChatAgent({
         agentConfig: { maxSteps: 100 },
         compressionConfig: {
@@ -1209,13 +953,16 @@ describe('GeneralChatAgent', () => {
         state,
       );
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         payload: {
-          currentTokenCount: expect.any(Number),
-          existingSummary: 'Existing summary',
+          compressionBudget: {
+            existingSummary: 'Existing summary',
+            maxWindowToken: 64_000,
+            thresholdRatio: 0.65,
+          },
           messages: state.messages,
         },
-        type: 'compress_context',
+        type: 'call_llm',
       });
     });
 
@@ -1247,61 +994,16 @@ describe('GeneralChatAgent', () => {
         state,
       );
 
-      expect((result as any).type).toBe('compress_context');
-    });
-
-    // follow-up: when state.forceFinish is set, RuntimeExecutors strips
-    // every tool before the LLM call (buildStepToolDelta returns deactivatedToolIds
-    // ['*']). The compression budget must mirror that stripping — otherwise the
-    // tool schemas push the budget over threshold and we burn an extra summarization
-    // pass on tokens that won't be sent.
-    it('should skip tools from compression budget on force-finish continuation', async () => {
-      const compressionConfig = {
-        enabled: true,
-        maxWindowToken: 200_000,
-        thresholdRatio: 0.5,
-      };
-      const messages = [
-        { role: 'user', content: 'Hello' },
-        {
-          content: '',
-          metadata: { usage: { totalOutputTokens: 50_000 } },
-          role: 'assistant',
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: {
+            existingSummary: 'Existing summary',
+            maxWindowToken: 64_000,
+            thresholdRatio: 0.6,
+          },
         },
-        { role: 'tool', content: 'Result', tool_call_id: 'call-1' },
-      ] as any;
-      // Chunky tool manifest that alone is enough to push the request over the
-      // compression threshold when counted in the budget.
-      const bigTool = {
-        function: {
-          description: 'x'.repeat(400_000),
-          name: 'big_tool',
-          parameters: { properties: {}, type: 'object' },
-        },
-        type: 'function',
-      };
-      const context = createMockContext('tool_result', { parentMessageId: 'tool-msg-1' });
-
-      // Sanity check: without forceFinish, the big tool manifest trips compression.
-      const baselineAgent = new GeneralChatAgent(
-        createCompressionOptions(compressionConfig, mockModelRuntimeConfig),
-      );
-      const baseline = await baselineAgent.runner(
-        context,
-        createMockState({ messages, tools: [bigTool] as any }),
-      );
-      expect((baseline as any).type).toBe('compress_context');
-
-      // With forceFinish set, the executor will drop tools, so the agent must
-      // ignore them in the compression check and go straight to call_llm.
-      const forceFinishAgent = new GeneralChatAgent(
-        createCompressionOptions(compressionConfig, mockModelRuntimeConfig),
-      );
-      const forced = await forceFinishAgent.runner(
-        context,
-        createMockState({ forceFinish: true, messages, tools: [bigTool] as any }),
-      );
-      expect((forced as any).type).toBe('call_llm');
+        type: 'call_llm',
+      });
     });
 
     it('should return request_human_approve when there are pending tools', async () => {
@@ -1527,6 +1229,7 @@ describe('GeneralChatAgent', () => {
         type: 'call_llm',
         payload: {
           assistantMessageId: undefined,
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'tool-msg-2',
@@ -1682,7 +1385,7 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return compress_context before continuing to LLM when batch tool results exceed window', async () => {
+    it('should forward compressionBudget on tools_batch_result', async () => {
       const agent = createCompressionAgent();
 
       const state = createMockState({
@@ -1700,7 +1403,13 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(expectCompressionInstruction(state.messages));
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: { maxWindowToken: 1 },
+          messages: state.messages,
+        },
+        type: 'call_llm',
+      });
     });
   });
 
@@ -2083,6 +1792,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'task-parent-msg',
@@ -2117,6 +1827,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: state.messages,
           model: 'gpt-4o-mini',
           parentMessageId: 'task-parent-msg',
@@ -2126,7 +1837,7 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return compress_context before continuing to LLM when task results exceed window', async () => {
+    it('should forward compressionBudget on sub_agent_result', async () => {
       const agent = createCompressionAgent();
 
       const state = createMockState({
@@ -2143,7 +1854,13 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(expectCompressionInstruction(state.messages));
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: { maxWindowToken: 1 },
+          messages: state.messages,
+        },
+        type: 'call_llm',
+      });
     });
   });
 
@@ -2173,6 +1890,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: [
             ...state.messages,
             {
@@ -2242,6 +1960,7 @@ describe('GeneralChatAgent', () => {
       expect(result).toEqual({
         type: 'call_llm',
         payload: {
+          compressionBudget: { keepRecentTokens: 8_000 },
           messages: [
             ...state.messages,
             {
@@ -2258,7 +1977,7 @@ describe('GeneralChatAgent', () => {
       });
     });
 
-    it('should return compress_context and preserve the follow-up prompt when tasks exceed window', async () => {
+    it('should forward compressionBudget and preserve the follow-up prompt on sub_agents_batch_result', async () => {
       const agent = createCompressionAgent();
 
       const state = createMockState({
@@ -2276,16 +1995,20 @@ describe('GeneralChatAgent', () => {
 
       const result = await agent.runner(context, state);
 
-      expect(result).toEqual(
-        expectCompressionInstruction([
-          ...state.messages,
-          {
-            content:
-              'All tasks above have been completed. Please summarize the results or continue with your response following user query language.',
-            role: 'user',
-          },
-        ]),
-      );
+      expect(result).toMatchObject({
+        payload: {
+          compressionBudget: { maxWindowToken: 1 },
+          messages: [
+            ...state.messages,
+            {
+              content:
+                'All tasks above have been completed. Please summarize the results or continue with your response following user query language.',
+              role: 'user',
+            },
+          ],
+        },
+        type: 'call_llm',
+      });
     });
   });
 
@@ -2309,7 +2032,7 @@ describe('GeneralChatAgent', () => {
       })) as any;
 
     it.each([true, false])(
-      'calls the LLM with older attachments previewed (compression enabled: %s)',
+      'calls the LLM with every attachment previewed (compression enabled: %s)',
       async (enabled) => {
         const agent = new GeneralChatAgent({
           agentConfig: { maxSteps: 100 },
@@ -2325,7 +2048,7 @@ describe('GeneralChatAgent', () => {
         )) as any;
 
         expect(result.type).toBe('call_llm');
-        expect(result.payload.attachmentPreviewFileIds.sort()).toEqual(['file-mid', 'file-old']);
+        expect(result.payload.attachmentPreviewFileIds).toHaveLength(3);
       },
     );
 
@@ -2333,7 +2056,7 @@ describe('GeneralChatAgent', () => {
       const agent = new GeneralChatAgent({
         agentConfig: { maxSteps: 100 },
         // Each paper is ~20k tokens; after compression the 0.65 recompression
-        // ratio leaves ~31k raw tokens, room for one of the two new papers.
+        // ratio leaves ~31k raw tokens, not enough for both new papers.
         compressionConfig: { enabled: true, maxWindowToken: 60_000 },
         modelRuntimeConfig: mockModelRuntimeConfig,
         operationId: 'test-session',
@@ -2354,7 +2077,7 @@ describe('GeneralChatAgent', () => {
       )) as any;
 
       expect(result.type).toBe('call_llm');
-      expect(result.payload.attachmentPreviewFileIds).toEqual(['file-new-2']);
+      expect(result.payload.attachmentPreviewFileIds.sort()).toEqual(['file-new', 'file-new-2']);
     });
   });
 

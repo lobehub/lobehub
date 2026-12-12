@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import { formatPercent } from '@/features/DeviceManager/DeviceHealth/format';
 import { agentQuotaSelectors, type QuotaAccount, useAgentQuotaStore } from '@/store/agentQuota';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { accountDisplayName, providerAvatar } from './AccountRow';
 import {
@@ -60,9 +61,9 @@ const styles = stylex.create({
   card: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '12px',
-    paddingBlock: '16px',
-    paddingInline: '16px',
+    gap: densityTokens['--lobe-density-content-gap'],
+    paddingBlock: densityTokens['--lobe-density-card-padding'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     backgroundColor: cssVar.colorBgContainer,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -231,7 +232,7 @@ const dayName = (at: number, now: number, t: TFunction<'setting'>) => {
 };
 
 /** `Today 14:20` / `Tomorrow 09:00` / `Fri 09:00`: the day matters more than the date within a week. */
-const formatTime = (at: number, now: number, t: TFunction<'setting'>) => {
+export const formatTime = (at: number, now: number, t: TFunction<'setting'>) => {
   const day = resetDayOf(at, now);
   const time = dayjs(at).format('HH:mm');
   if (day === 'today') return t('subscriptionAccounts.calendar.today', { time });
@@ -443,7 +444,7 @@ const AccountWindowsRow = ({
             <Button
               loading={isValidating}
               size={'small'}
-              type={'link'}
+              variant={'link'}
               onClick={(e) => {
                 // The row itself opens the account; retrying must not.
                 e.stopPropagation();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PipelineContext } from '../../types';
-import { SelectedSkillInjector } from '../SelectedSkillInjector';
+import { formatSelectedSkills, SelectedSkillInjector } from '../SelectedSkillInjector';
 
 const createContext = (messages: any[] = []): PipelineContext => ({
   initialState: {
@@ -15,6 +15,17 @@ const createContext = (messages: any[] = []): PipelineContext => ({
     maxTokens: 4096,
     model: 'gpt-4',
   },
+});
+
+describe('formatSelectedSkills', () => {
+  // The same text is persisted into the user message, where the run's tools are unknown, so a
+  // skill without content defers to <available_skills> instead of naming activateSkill.
+  it('does not require activateSkill for a selected skill without content', () => {
+    const content = formatSelectedSkills([{ identifier: 'deploy', name: 'deploy' }])!;
+
+    expect(content).not.toContain('activateSkill');
+    expect(content).toContain('<available_skills>');
+  });
 });
 
 describe('SelectedSkillInjector', () => {

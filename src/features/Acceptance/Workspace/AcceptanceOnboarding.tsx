@@ -17,15 +17,17 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import CommandLine from '@/components/CommandLine';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { CLI_INSTALL_COMMAND } from '@/features/Apps/const';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { acceptanceHomePath } from '../Viewer/routes';
 
 const styles = stylex.create({
   description: {
     maxWidth: '520px',
-    fontSize: '14px',
+    fontSize: densityTokens['--lobe-density-font-size'],
     lineHeight: 1.6,
     color: cssVar.colorTextSecondary,
     textAlign: 'center',
@@ -81,9 +83,9 @@ const styles = stylex.create({
   step: {
     display: 'grid',
     gridTemplateColumns: '24px minmax(0, 1fr)',
-    gap: '12px',
+    gap: densityTokens['--lobe-density-content-gap'],
     minWidth: '0',
-    padding: '12px',
+    padding: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -105,7 +107,7 @@ const styles = stylex.create({
   steps: {
     display: 'grid',
     gridTemplateColumns: { 'default': 'minmax(0, 1fr)', '@media (width <= 680px)': '1fr' },
-    gap: '12px',
+    gap: densityTokens['--lobe-density-content-gap'],
   },
   tab: { flex: '1', justifyContent: 'center' },
   tabList: { width: '100%' },
@@ -129,7 +131,7 @@ const styles = stylex.create({
     overflowWrap: 'anywhere',
   },
   promptBox: {
-    padding: '12px',
+    padding: densityTokens['--lobe-density-content-gap'],
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
@@ -137,7 +139,11 @@ const styles = stylex.create({
     backgroundColor: cssVar.colorFillQuaternary,
     backgroundImage: 'none',
   },
-  sectionTitle: { fontSize: '14px', fontWeight: 600, color: cssVar.colorText },
+  sectionTitle: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 600,
+    color: cssVar.colorText,
+  },
   title: {
     fontSize: cssVar.fontSizeHeading2,
     fontWeight: 600,
@@ -157,14 +163,14 @@ const AcceptanceOnboarding = () => {
     <Flexbox className={stylex.props(styles.page).className}>
       <Flexbox className={stylex.props(styles.container).className}>
         <Flexbox horizontal align={'center'} padding={16}>
-          <Button icon={ArrowLeft} type={'text'} onClick={() => navigate(acceptanceHomePath())}>
+          <Button icon={ArrowLeft} variant={'ghost'} onClick={() => navigate(acceptanceHomePath())}>
             {t('back', { ns: 'common' })}
           </Button>
         </Flexbox>
         <Flexbox className={stylex.props(styles.content).className} gap={32}>
           <Flexbox align={'center'} gap={16}>
             <span {...stylex.props(styles.icon)}>
-              <Icon icon={ClipboardCheck} size={28} />
+              <Icon icon={ClipboardCheck} size={ICON_DISPLAY_SIZE.xs} />
             </span>
             <Flexbox align={'center'} gap={12}>
               <span {...stylex.props(styles.title)}>
@@ -188,11 +194,11 @@ const AcceptanceOnboarding = () => {
               <TabsList className={stylex.props(styles.tabList).className}>
                 <TabsIndicator />
                 <TabsTab className={stylex.props(styles.tab).className} value={'agent'}>
-                  <Icon icon={Bot} size={16} />
+                  <Icon icon={Bot} />
                   {t('acceptance.workspace.onboarding.agent.title')}
                 </TabsTab>
                 <TabsTab className={stylex.props(styles.tab).className} value={'manual'}>
-                  <Icon icon={Terminal} size={16} />
+                  <Icon icon={Terminal} />
                   {t('acceptance.workspace.onboarding.manual.title')}
                 </TabsTab>
               </TabsList>

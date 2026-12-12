@@ -1,7 +1,8 @@
+import { getAntigravitySpawnEnv } from '../adapters/antigravity/launch';
 import {
+  buildClaudeCodeEntrypointEnv,
   CLAUDE_CODE_ENTRYPOINT_ENV,
-  dropClearedClaudeCodeEntrypoint,
-} from '../claudeCodeEntrypoint';
+} from '../adapters/claudeCode/entrypoint';
 
 /**
  * Environment variables a host always sets for a heterogeneous agent, shared by
@@ -17,41 +18,50 @@ const HETEROGENEOUS_AGENT_PRESET_ENV: Partial<Record<string, Readonly<Record<str
    * Our runs send the prompt at spawn and usually exit after one turn, so those
    * tools never reach the model. Waiting costs about 1.5s per turn and is
    * capped by `MCP_CONNECT_TIMEOUT_MS` (5s by default) when a server hangs.
+   *
+   * `CLAUDE_CODE_MCP_STARTUP_WAIT_MS=0` keeps that cap. Once `--mcp-config`
+   * names a server (the `lobe_cc` server LobeHub mounts), Claude Code holds the
+   * first turn again for every server still connecting, up to `MCP_TIMEOUT`
+   * (30s; measured on 2.1.332), so a single server slower than 5s delayed every
+   * turn by up to 30s. A server past the cap keeps connecting in the background
+   * and its tools join later calls of the turn. `lobe_cc` is `alwaysLoad`, so
+   * the connect wait above still covers it; that wait exists only because of
+   * `MCP_CONNECTION_NONBLOCKING=false`, and without it AskUserQuestion can be
+   * missing from the first call. Builds predating the variable (2.1.274) ignore
+   * it. https://code.claude.com/docs/en/env-vars
    */
-  'claude-code': { MCP_CONNECTION_NONBLOCKING: 'false' },
+  'claude-code': { CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '0', MCP_CONNECTION_NONBLOCKING: 'false' },
   /** A one-shot print-mode process cannot reliably service background tasks. */
   'codebuddy': { CODEBUDDY_CODE_DISABLE_BACKGROUND_TASKS: '1' },
 };
 
 /**
- * @param agentEnv the agent's configured `env`, which the host applies over
- * the result. Presets that only make sense next to a setting the agent chose
- * are derived from it.
- */
-const getHeterogeneousAgentPresetEnv = (
-  agentType: string,
-  agentEnv?: Readonly<Record<string, string | undefined>>,
-): Readonly<Record<string, string>> => {
-  const preset = HETEROGENEOUS_AGENT_PRESET_ENV[agentType] ?? {};
-  // An agent that picks its own entrypoint also gets the terminal title off.
-  if (agentType === 'claude-code' && agentEnv?.[CLAUDE_CODE_ENTRYPOINT_ENV]?.trim()) {
-    return { ...preset, CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' };
-  }
-  return preset;
-};
-
-/**
  * The environment a host spawns a run with: what it inherited, then the
- * presets, then the agent's own `env` on top. An entrypoint the agent cleared
- * is removed from the result, so an inherited one does not stand in for it.
+ * presets, then the agent's own `env` on top. For Claude Code,
+ * use the agent's launch source choice, or the one forwarded by a wrapper.
+ * Claude Code receives either the fixed LobeHub entrypoint or its own default.
  */
 export const getHeterogeneousAgentSpawnEnv = <T extends Record<string, string | undefined>>(
   agentType: string,
   agentEnv?: Readonly<Record<string, string>>,
   inheritedEnv?: T,
-): T =>
-  dropClearedClaudeCodeEntrypoint({
+): T => {
+  const entrypointEnv =
+    agentType === 'claude-code'
+      ? buildClaudeCodeEntrypointEnv(
+          agentEnv?.[CLAUDE_CODE_ENTRYPOINT_ENV] ?? inheritedEnv?.[CLAUDE_CODE_ENTRYPOINT_ENV],
+        )
+      : {};
+  const env: Record<string, string | undefined> = {
     ...inheritedEnv,
-    ...getHeterogeneousAgentPresetEnv(agentType, agentEnv),
+    ...HETEROGENEOUS_AGENT_PRESET_ENV[agentType],
+    ...entrypointEnv,
     ...agentEnv,
-  } as T);
+  };
+  if (agentType === 'claude-code') {
+    const entrypoint = entrypointEnv[CLAUDE_CODE_ENTRYPOINT_ENV];
+    if (entrypoint) env[CLAUDE_CODE_ENTRYPOINT_ENV] = entrypoint;
+    else delete env[CLAUDE_CODE_ENTRYPOINT_ENV];
+  }
+  return agentType === 'antigravity' ? getAntigravitySpawnEnv(env as T) : (env as T);
+};

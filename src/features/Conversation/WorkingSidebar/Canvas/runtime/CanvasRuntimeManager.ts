@@ -1,4 +1,4 @@
-import type { CanvasRuntimeBundle } from '@lobechat/canvas/runtime';
+import type { CanvasAddonName, CanvasRuntimeBundle } from '@lobechat/canvas/runtime';
 
 import type { CanvasRuntimeEntry, CanvasRuntimeSource } from './CanvasRuntimeSource';
 
@@ -40,7 +40,7 @@ export class CanvasRuntimeManager {
     };
     return {
       ready: load('runtime'),
-      loadAddon: (name: 'highlight' | 'mermaid') => load(name),
+      loadAddon: (name: CanvasAddonName) => load(name),
       release: () => {
         if (released) return;
         released = true;

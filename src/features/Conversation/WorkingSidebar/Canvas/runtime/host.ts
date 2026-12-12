@@ -1,3 +1,4 @@
+import { isCanvasAddonName } from '@lobechat/canvas/runtime';
 import manifestUrl from 'virtual:canvas-runtime';
 
 import { CanvasRuntimeManager } from './CanvasRuntimeManager';
@@ -37,7 +38,7 @@ export const attachCanvasRuntime = (
       return;
     if (event.data.type === 'load-addon' && event.data.instanceId === instanceId) {
       const { name, requestId } = event.data;
-      if ((name !== 'highlight' && name !== 'mermaid') || typeof requestId !== 'number') return;
+      if (!isCanvasAddonName(name) || typeof requestId !== 'number') return;
       const nextId = instanceId;
       void lease
         .loadAddon(name)

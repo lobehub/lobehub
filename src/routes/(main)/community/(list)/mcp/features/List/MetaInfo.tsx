@@ -17,13 +17,13 @@ const MetaInfo = memo<MetaInfoProps>(({ style, stars, installCount, className })
     <Flexbox horizontal align={'center'} className={className} gap={8} style={style}>
       {Boolean(installCount) && (
         <Flexbox horizontal align={'center'} gap={4}>
-          <Icon icon={DownloadIcon} size={14} />
+          <Icon icon={DownloadIcon} />
           {installCount}
         </Flexbox>
       )}
       {Boolean(stars) && (
         <Flexbox horizontal align={'center'} gap={4}>
-          <Icon icon={StarIcon} size={14} />
+          <Icon icon={StarIcon} />
           {stars}
         </Flexbox>
       )}

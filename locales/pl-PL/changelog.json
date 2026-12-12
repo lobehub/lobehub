@@ -10,5 +10,15 @@
   "readDetails": "Przeczytaj szczegóły",
   "title": "Dziennik zmian",
   "versionDetails": "Szczegóły wersji",
-  "welcomeBack": "Witamy ponownie!"
+  "welcomeBack": "Witamy ponownie!",
+  "whatsNew.compactDensity.desc": "Listy, menu i panele mają teraz mniejsze odstępy, więc na ekranie mieści się więcej. Możesz w każdej chwili wrócić do poprzedniego układu w Ustawienia › Wygląd.",
+  "whatsNew.compactDensity.setting": "Kompaktowy interfejs",
+  "whatsNew.compactDensity.settingHint": "Wyłącz, aby wrócić do luźniejszych odstępów",
+  "whatsNew.compactDensity.title": "Domyślnie bardziej kompaktowy interfejs",
+  "whatsNew.done": "Rozumiem",
+  "whatsNew.eyebrow": "Co nowego",
+  "whatsNew.eyebrowStep": "Co nowego · {{current}} / {{total}}",
+  "whatsNew.next": "Dalej",
+  "whatsNew.prev": "Wstecz",
+  "whatsNew.skip": "Pomiń"
 }

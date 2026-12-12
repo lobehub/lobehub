@@ -1,25 +1,36 @@
-import { BaseExecutor, type BuiltinToolContext, type BuiltinToolResult } from '@lobechat/types';
+import {
+  BaseExecutor,
+  type BuiltinServerRuntimeOutput,
+  type BuiltinToolContext,
+  type BuiltinToolResult,
+} from '@lobechat/types';
 
 import type { SkillsExecutionRuntime } from '../ExecutionRuntime';
 import {
   type ActivateSkillParams,
+  type CreateSkillArgs,
   type ExecScriptParams,
   type ExportFileParams,
+  type GetSkillArgs,
+  type ListSkillsArgs,
   type ReadReferenceParams,
   type RunCommandParams,
   SkillsApiName,
   SkillsIdentifier,
+  type UpdateSkillArgs,
 } from '../types';
 
 class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
   readonly identifier = SkillsIdentifier;
   protected readonly apiEnum = SkillsApiName;
 
-  private runtime: SkillsExecutionRuntime;
+  private getRuntime: (ctx: BuiltinToolContext) => SkillsExecutionRuntime;
 
-  constructor(runtime: SkillsExecutionRuntime) {
+  constructor(
+    runtime: SkillsExecutionRuntime | ((ctx: BuiltinToolContext) => SkillsExecutionRuntime),
+  ) {
     super();
-    this.runtime = runtime;
+    this.getRuntime = typeof runtime === 'function' ? runtime : () => runtime;
   }
 
   execScript = async (
@@ -35,14 +46,25 @@ class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
       // Server will resolve zipUrls for all activated skills
       const activatedSkills = ctx.stepContext?.activatedSkills;
 
-      const result = await this.runtime.execScript({
-        ...params,
-        activatedSkills: activatedSkills?.map((s) => ({
-          description: s.description,
-          id: s.id,
-          name: s.name,
-        })),
-      });
+      const result = await this.getRuntime(ctx).execScript(
+        {
+          ...params,
+          activatedSkills: activatedSkills?.map((s) => ({
+            description: s.description,
+            id: s.id,
+            name: s.name,
+          })),
+        },
+        // The fence is the run owner's decision, resolved into ctx by the
+        // caller exactly as for `local-system.runCommand` — never from params.
+        ctx.localSandbox === true
+          ? {
+              localSandbox: true,
+              localSandboxNetwork: ctx.localSandboxNetwork === true,
+              workingDirectory: ctx.workingDirectory,
+            }
+          : undefined,
+      );
 
       if (result.success) {
         return { content: result.content, state: result.state, success: true };
@@ -71,7 +93,7 @@ class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
         return { stop: true, success: false };
       }
 
-      const result = await this.runtime.activateSkill(params);
+      const result = await this.getRuntime(ctx).activateSkill(params);
 
       if (result.success) {
         return { content: result.content, state: result.state, success: true };
@@ -100,7 +122,7 @@ class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
         return { stop: true, success: false };
       }
 
-      const result = await this.runtime.readReference(params);
+      const result = await this.getRuntime(ctx).readReference(params);
 
       if (result.success) {
         return { content: result.content, state: result.state, success: true };
@@ -129,7 +151,7 @@ class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
         return { stop: true, success: false };
       }
 
-      const result = await this.runtime.runCommand(params);
+      const result = await this.getRuntime(ctx).runCommand(params);
 
       if (result.success) {
         return { content: result.content, state: result.state, success: true };
@@ -158,7 +180,7 @@ class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
         return { stop: true, success: false };
       }
 
-      const result = await this.runtime.exportFile(params);
+      const result = await this.getRuntime(ctx).exportFile(params);
 
       if (result.success) {
         return { content: result.content, state: result.state, success: true };
@@ -177,6 +199,60 @@ class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
       };
     }
   };
+
+  /**
+   * Result funnel for the authoring APIs: a registry refusal keeps its code
+   * (`NAME_TAKEN`, `STALE`, …) as `error.type`, so the UI and the model see
+   * the same stable reason the server runtime reports.
+   */
+  private toAuthoringResult(output: BuiltinServerRuntimeOutput): BuiltinToolResult {
+    const errorMessage =
+      typeof output.error?.message === 'string' ? output.error.message : undefined;
+    const content = output.content || errorMessage || 'Tool execution failed';
+
+    if (output.success) return { content, state: output.state, success: true };
+
+    return {
+      content,
+      error: {
+        body: output.error,
+        message: errorMessage ?? content,
+        type: typeof output.error?.type === 'string' ? output.error.type : 'PluginServerError',
+      },
+      state: output.state,
+      success: false,
+    };
+  }
+
+  private runAuthoring = async (
+    ctx: BuiltinToolContext,
+    call: (runtime: SkillsExecutionRuntime) => Promise<BuiltinServerRuntimeOutput>,
+  ): Promise<BuiltinToolResult> => {
+    if (ctx.signal?.aborted) return { stop: true, success: false };
+
+    try {
+      return this.toAuthoringResult(await call(this.getRuntime(ctx)));
+    } catch (e) {
+      const err = e as Error;
+      return {
+        content: err.message,
+        error: { body: e, message: err.message, type: 'PluginServerError' },
+        success: false,
+      };
+    }
+  };
+
+  listSkills = async (params: ListSkillsArgs, ctx: BuiltinToolContext) =>
+    this.runAuthoring(ctx, (runtime) => runtime.listSkills(params));
+
+  getSkill = async (params: GetSkillArgs, ctx: BuiltinToolContext) =>
+    this.runAuthoring(ctx, (runtime) => runtime.getSkill(params));
+
+  createSkill = async (params: CreateSkillArgs, ctx: BuiltinToolContext) =>
+    this.runAuthoring(ctx, (runtime) => runtime.createSkill(params));
+
+  updateSkill = async (params: UpdateSkillArgs, ctx: BuiltinToolContext) =>
+    this.runAuthoring(ctx, (runtime) => runtime.updateSkill(params));
 }
 
 export { SkillsExecutor };

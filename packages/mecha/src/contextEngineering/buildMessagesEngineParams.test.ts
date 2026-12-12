@@ -11,6 +11,25 @@ const baseSnapshot = (): ContextSnapshot => ({
 });
 
 describe('buildMessagesEngineParams', () => {
+  it('prepares activation proposals alongside durable context replay', () => {
+    const snapshot = baseSnapshot();
+    snapshot.run.contextReplay = { invocationId: 'assistant' };
+    expect(buildMessagesEngineParams(snapshot).toolsConfig?.anchorActivatedTools).toBe(true);
+    snapshot.model.provider = 'anthropic';
+    expect(buildMessagesEngineParams(snapshot).toolsConfig?.anchorActivatedTools).toBe(true);
+  });
+  it('prepares activation proposals for Responses providers even with a logical model alias', () => {
+    const forProvider = (provider: string) =>
+      buildMessagesEngineParams({ ...baseSnapshot(), model: { model: 'my-model', provider } })
+        .toolsConfig?.anchorActivatedTools;
+    expect(forProvider('openai')).toBe(true);
+    expect(forProvider('chatgpt')).toBe(true);
+    expect(forProvider('lobehub')).toBe(true);
+    expect(forProvider('deepseek')).toBe(true);
+    expect(forProvider('my-openai-relay')).toBe(true);
+    expect(forProvider('anthropic')).toBe(false);
+  });
+
   it('hides the page agent system role unless the run enabled the tool', () => {
     expect(buildMessagesEngineParams(baseSnapshot()).toolsConfig?.disabledToolIdentifiers).toEqual([
       PageAgentIdentifier,
@@ -50,6 +69,54 @@ describe('buildMessagesEngineParams', () => {
     expect(filled.skillsConfig).toEqual({ enabledSkills: [{ identifier: 's1' }] });
     expect(filled.topicReferences).toEqual([{ id: 't1' }]);
     expect(filled.documentReferences).toEqual([{ documentId: 'd1' }]);
+  });
+
+  it('leaves out every runtime-prompt input when the world says runtimePrompt none', () => {
+    const snapshot: ContextSnapshot = {
+      ...baseSnapshot(),
+      agent: { identity: { title: 'Weather' }, systemRole: 'You are helpful.' },
+      run: { contextReplay: { invocationId: 'assistant' }, enableExpertise: true, messages: [] },
+      step: {
+        agentManagementContext: {} as any,
+        planTodo: { enabled: true },
+        workspaceContext: {} as any,
+      },
+      tools: {
+        enabledSkills: [{ identifier: 's1' } as any],
+        manifests: [{ identifier: 'lobe-web-browsing' } as any],
+        skillChanges: {} as any,
+        toolDiscoveryConfig: { availableTools: [] },
+      },
+      world: { userMemory: { enabled: true } as any },
+    };
+    const full = buildMessagesEngineParams(snapshot);
+    expect(full.contextReplay?.runtimeContext).toBeDefined();
+
+    const params = buildMessagesEngineParams({
+      ...snapshot,
+      world: { ...snapshot.world, runtimePrompt: 'none' },
+    });
+
+    expect(params).toMatchObject({
+      enableExpertise: false,
+      enableModelInfo: false,
+      enableSystemDate: false,
+      planTodo: { enabled: true },
+      systemRole: 'You are helpful.',
+      toolsConfig: { manifests: [] },
+    });
+    expect(params.agentIdentity).toBeUndefined();
+    expect(params.contextReplay?.runtimeContext).toBeUndefined();
+    expect(params.toolDiscoveryConfig).toBeUndefined();
+    for (const key of [
+      'agentManagementContext',
+      'skillChanges',
+      'skillsConfig',
+      'userMemory',
+      'workspaceContext',
+    ]) {
+      expect(params).not.toHaveProperty(key);
+    }
   });
 
   it('places world and step facts without leaking undefined keys', () => {
