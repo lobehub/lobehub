@@ -23,6 +23,11 @@ export interface BaseGenerationAsset {
 
 /** One layer of a layer decomposition, stored like the main asset (storage keys in the DB). */
 export interface ImageGenerationLayer {
+  /**
+   * The layer's own `files` row, so it shows in the file library next to the composite. That row
+   * owns `url`; the generation owns only `thumbnailUrl`.
+   */
+  fileId: string;
   height?: number;
   thumbnailUrl: string;
   url: string;

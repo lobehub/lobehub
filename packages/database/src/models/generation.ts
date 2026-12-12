@@ -4,18 +4,20 @@ import type {
   Generation,
   GenerationAsset,
   ImageGenerationAsset,
+  ImageGenerationLayer,
   MusicGenerationAsset,
   VideoGenerationAsset,
   VideoGenerationTaskMetadata,
 } from '@lobechat/types';
 import { FileSource } from '@lobechat/types';
 import debug from 'debug';
-import { and, count, desc, eq, exists, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, exists, inArray, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import { FileService } from '@/server/services/file';
 
 import type { NewFile } from '../schemas';
+import { files } from '../schemas/file';
 import type {
   GenerationBatchItem,
   GenerationItem,
@@ -141,8 +143,9 @@ export class GenerationModel {
   }
 
   /**
-   * Storage keys a generation owns besides its main file (thumbnail and decomposition layers),
-   * for generations whose main file is in `fileIds`.
+   * Storage keys a generation owns besides its files, for generations whose main file is in
+   * `fileIds`: its thumbnail and its layers' thumbnails. Each layer image is a `files` row of
+   * its own and stays in the file library.
    *
    * Deleting a file cascades to its generation row, and these keys have no `files` row of their
    * own, so callers must read them before the delete or they stay in storage forever.
@@ -162,11 +165,61 @@ export class GenerationModel {
         keys.add(imageAsset.thumbnailUrl);
       }
       for (const layer of imageAsset?.layers ?? []) {
-        if (layer.url) keys.add(layer.url);
         if (layer.thumbnailUrl) keys.add(layer.thumbnailUrl);
       }
     }
     return [...keys];
+  }
+
+  /**
+   * Remove the layers whose `files` rows are about to be deleted from their generations, so the
+   * layers view never shows a deleted file. Layer files name their generation in
+   * `metadata.generationId`, which finds them without scanning every generation's asset.
+   *
+   * Call before the file delete: the lookup reads those rows, and a delete that then fails leaves
+   * the file in the library rather than a layer pointing at a removed object.
+   * @returns The removed layers' thumbnail keys, which nothing else owns
+   */
+  async detachLayerFiles(fileIds: string[]): Promise<string[]> {
+    if (fileIds.length === 0) return [];
+
+    // Locked read-modify-write: two concurrent deletes of one generation's layers would
+    // otherwise each write back a snapshot that still holds the other's layer
+    return this.db.transaction(async (tx: Transaction) => {
+      const rows = await tx
+        .select({ asset: generations.asset, id: generations.id })
+        .from(generations)
+        .where(
+          and(
+            inArray(
+              generations.id,
+              this.db
+                .select({ id: sql<string>`${files.metadata}->>'generationId'` })
+                .from(files)
+                .where(inArray(files.id, fileIds)),
+            ),
+            this.ownership(),
+          ),
+        )
+        .for('update');
+
+      const detached = new Set(fileIds);
+      const thumbnailKeys: string[] = [];
+      for (const { asset, id } of rows) {
+        const imageAsset = asset as ImageGenerationAsset | null;
+        const layers = imageAsset?.layers ?? [];
+        const kept = layers.filter((layer) => !detached.has(layer.fileId));
+        if (!imageAsset || kept.length === layers.length) continue;
+
+        for (const layer of layers) {
+          if (detached.has(layer.fileId) && layer.thumbnailUrl)
+            thumbnailKeys.push(layer.thumbnailUrl);
+        }
+        const { layers: _removed, ...rest } = imageAsset;
+        await this.update(id, { asset: kept.length > 0 ? { ...rest, layers: kept } : rest }, tx);
+      }
+      return thumbnailKeys;
+    });
   }
 
   async update(id: string, value: Partial<NewGeneration>, trx?: Transaction) {
@@ -193,6 +246,14 @@ export class GenerationModel {
     asset: GenerationAsset | MusicGenerationAsset,
     file: Omit<NewFile, 'id' | 'userId'>,
     source: FileSource = FileSource.ImageGeneration,
+    /**
+     * Layers of a layer decomposition, each with its own file, so every layer shows in the file
+     * library; the stored asset gets each layer's `fileId`.
+     */
+    layers?: {
+      file: Omit<NewFile, 'id' | 'userId'>;
+      layer: Omit<ImageGenerationLayer, 'fileId'>;
+    }[],
   ): Promise<{ file: { id: string } } | undefined> {
     log('Creating generation asset and file with transaction: %s', id);
 
@@ -200,25 +261,35 @@ export class GenerationModel {
       const topicVisibility = await this.findTopicVisibilityByGenerationId(id, tx);
       if (!topicVisibility) return;
 
-      // Create file first using transaction
       // Since duplicates are very rare, we always create globalFile - checking existence first would be wasteful
-      const newFile = await this.fileModel.create(
-        {
-          ...file,
-          parentId: file.parentId ?? undefined,
-          source,
-          ...(this.workspaceId ? { visibility: topicVisibility } : {}),
-        },
-        true,
-        tx,
-      );
+      const createFile = (value: Omit<NewFile, 'id' | 'userId'>) =>
+        this.fileModel.create(
+          {
+            ...value,
+            parentId: value.parentId ?? undefined,
+            source,
+            ...(this.workspaceId ? { visibility: topicVisibility } : {}),
+          },
+          true,
+          tx,
+        );
+
+      const newFile = await createFile(file);
+      // Sequential: the inserts share one transaction connection
+      const storedLayers: ImageGenerationLayer[] = [];
+      for (const { file: layerFile, layer } of layers ?? []) {
+        const { id: fileId } = await createFile(layerFile);
+        storedLayers.push({ ...layer, fileId });
+      }
 
       // Update generation with asset and fileId using the transaction-aware update method
       await this.update(
         id,
         {
           // The column type predates music; the stored JSON shape is self-describing via `type`
-          asset: asset as GenerationAsset,
+          asset: (storedLayers.length > 0
+            ? { ...asset, layers: storedLayers }
+            : asset) as GenerationAsset,
           fileId: newFile.id,
         },
         tx,

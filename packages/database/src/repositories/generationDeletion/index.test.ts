@@ -219,12 +219,27 @@ describe('deleting generations releases file storage usage', () => {
     );
   });
 
-  it('returns the layer keys of a layer decomposition, which have no files rows', async () => {
+  it('deletes the layer files of a layer decomposition and returns their keys', async () => {
+    const layerFiles = await Promise.all(
+      ['layer-0.jpg', 'layer-1.png'].map((url, index) =>
+        fileModel.create(
+          {
+            fileHash: `layer-hash-${index}`,
+            fileType: 'image/png',
+            name: url,
+            size: 1000,
+            source: FileSource.ImageGeneration,
+            url,
+          },
+          true,
+        ),
+      ),
+    );
     await serverDB.insert(generations).values({
       asset: {
         layers: [
-          { thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg' },
-          { thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png' },
+          { fileId: layerFiles[0].id, thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg' },
+          { fileId: layerFiles[1].id, thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png' },
         ],
         thumbnailUrl: 'composite_thumb.webp',
         type: 'image',
@@ -244,6 +259,14 @@ describe('deleting generations releases file storage usage', () => {
         'layer-1_thumb.webp',
       ]),
     );
+    const remaining = await serverDB.query.files.findMany({
+      where: (table, { inArray }) =>
+        inArray(
+          table.id,
+          layerFiles.map(({ id }) => id),
+        ),
+    });
+    expect(remaining).toEqual([]);
   });
 
   it('includes the topic cover when a topic is deleted', async () => {

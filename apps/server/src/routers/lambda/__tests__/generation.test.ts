@@ -267,12 +267,12 @@ describe('generationRouter', () => {
       expect(mockDeleteFile).not.toHaveBeenCalled();
     });
 
-    it('should delete the layers of a layer decomposition with the generation', async () => {
+    it('should keep the layer files but delete their thumbnails with the generation', async () => {
       const mockDeletedGeneration = {
         asset: {
           layers: [
-            { thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg' },
-            { thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png' },
+            { fileId: 'file-layer-0', thumbnailUrl: 'layer-0_thumb.webp', url: 'layer-0.jpg' },
+            { fileId: 'file-layer-1', thumbnailUrl: 'layer-1_thumb.webp', url: 'layer-1.png' },
           ],
           thumbnailUrl: 'thumb-key',
           url: 'composite.png',
@@ -296,12 +296,8 @@ describe('generationRouter', () => {
       await caller.deleteGeneration({ generationId: 'gen-1' });
 
       expect(mockDeleteFile).toHaveBeenCalledWith('thumb-key');
-      expect(mockDeleteFiles).toHaveBeenCalledWith([
-        'layer-0.jpg',
-        'layer-0_thumb.webp',
-        'layer-1.png',
-        'layer-1_thumb.webp',
-      ]);
+      // Like the main file, each layer image stays in the file library
+      expect(mockDeleteFiles).toHaveBeenCalledWith(['layer-0_thumb.webp', 'layer-1_thumb.webp']);
     });
 
     it('should handle when generation not found', async () => {

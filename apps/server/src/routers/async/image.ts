@@ -246,7 +246,7 @@ export const imageRouter = router({
           // Until the asset row commits, nothing references the stored layers or main image, so a
           // cancel, upload or write failure removes them with the failed run.
           const uploadedKeys =
-            layerResult?.layers.flatMap((layer) => [layer.url, layer.thumbnailUrl]) ?? [];
+            layerResult?.layers.flatMap(({ layer }) => [layer.url, layer.thumbnailUrl]) ?? [];
           let uploadedImageUrl: string;
           let thumbnailImageUrl: string;
           try {
@@ -262,11 +262,11 @@ export const imageRouter = router({
             checkAbortSignal(signal);
 
             log('Updating generation asset and file');
+            const fileBaseName = sanitizeFileName(params.prompt, generationId);
             await generationModel.createAssetAndFile(
               generationId,
               {
                 height: layerResult ? image.height : (height ?? image.height),
-                ...(layerResult ? { layers: layerResult.layers } : {}),
                 // If imageUrl is base64 data, use uploadedImageUrl instead to avoid storing large base64 in DB
                 originalUrl: imageUrl.startsWith('data:') ? uploadedImageUrl : imageUrl,
                 thumbnailUrl: thumbnailImageUrl,
@@ -283,10 +283,28 @@ export const imageRouter = router({
                   path: uploadedImageUrl,
                   width: image.width,
                 },
-                name: `${sanitizeFileName(params.prompt, generationId)}.${image.extension}`,
+                name: `${fileBaseName}.${image.extension}`,
                 size: image.size,
                 url: uploadedImageUrl,
               },
+              undefined,
+              layerResult?.layers.map(({ image: layerImage, layer }, index) => ({
+                file: {
+                  fileHash: layerImage.hash,
+                  fileType: layerImage.mime,
+                  metadata: {
+                    generationId,
+                    height: layerImage.height,
+                    layerIndex: index,
+                    path: layer.url,
+                    width: layerImage.width,
+                  },
+                  name: `${fileBaseName}_layer-${index}.${layerImage.extension}`,
+                  size: layerImage.size,
+                  url: layer.url,
+                },
+                layer,
+              })),
             );
           } catch (error) {
             await generationService.discardUploadedImages(uploadedKeys);

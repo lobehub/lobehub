@@ -51,16 +51,20 @@ describe('assertFilesNotInRestrictedKnowledgeBase', () => {
 });
 
 describe('deleteWithGenerationKeys', () => {
-  it('reads generation keys before the cascade and removes them after the delete', async () => {
+  it('detaches layer files and reads generation keys before the delete, removing them after', async () => {
     const calls: string[] = [];
     const ctx = {
       fileService: {
         deleteFiles: vi.fn(async (keys: string[]) => calls.push(`deleteFiles:${keys.join(',')}`)),
       },
       generationModel: {
+        detachLayerFiles: vi.fn(async () => {
+          calls.push('detach');
+          return ['layer-2_thumb.webp'];
+        }),
         findOwnedStorageKeysByFileIds: vi.fn(async () => {
           calls.push('findKeys');
-          return ['thumb.webp', 'layer-1.png'];
+          return ['thumb.webp', 'layer-1_thumb.webp'];
         }),
       },
     };
@@ -77,13 +81,22 @@ describe('deleteWithGenerationKeys', () => {
 
     expect(result).toEqual({ url: 'composite.png' });
     expect(ctx.generationModel.findOwnedStorageKeysByFileIds).toHaveBeenCalledWith(['file-1']);
-    expect(calls).toEqual(['findKeys', 'deleteRows', 'deleteFiles:thumb.webp,layer-1.png']);
+    expect(ctx.generationModel.detachLayerFiles).toHaveBeenCalledWith(['file-1']);
+    expect(calls).toEqual([
+      'detach',
+      'findKeys',
+      'deleteRows',
+      'deleteFiles:layer-2_thumb.webp,thumb.webp,layer-1_thumb.webp',
+    ]);
   });
 
   it('skips storage deletion for files without generations', async () => {
     const ctx = {
       fileService: { deleteFiles: vi.fn() },
-      generationModel: { findOwnedStorageKeysByFileIds: vi.fn(async () => []) },
+      generationModel: {
+        detachLayerFiles: vi.fn(async () => []),
+        findOwnedStorageKeysByFileIds: vi.fn(async () => []),
+      },
     };
 
     await deleteWithGenerationKeys(ctx, ['file-1'], async () => undefined, true);
@@ -91,10 +104,13 @@ describe('deleteWithGenerationKeys', () => {
     expect(ctx.fileService.deleteFiles).not.toHaveBeenCalled();
   });
 
-  it('keeps generation objects when the deployment keeps stored files', async () => {
+  it('keeps generation objects but still detaches layers when the deployment keeps stored files', async () => {
     const ctx = {
       fileService: { deleteFiles: vi.fn() },
-      generationModel: { findOwnedStorageKeysByFileIds: vi.fn(async () => ['layer-1.png']) },
+      generationModel: {
+        detachLayerFiles: vi.fn(async () => ['layer-1_thumb.webp']),
+        findOwnedStorageKeysByFileIds: vi.fn(async () => ['thumb.webp']),
+      },
     };
     const deleteRows = vi.fn(async () => 'deleted');
 
@@ -102,6 +118,7 @@ describe('deleteWithGenerationKeys', () => {
 
     expect(result).toBe('deleted');
     expect(deleteRows).toHaveBeenCalledOnce();
+    expect(ctx.generationModel.detachLayerFiles).toHaveBeenCalledWith(['file-1']);
     expect(ctx.generationModel.findOwnedStorageKeysByFileIds).not.toHaveBeenCalled();
     expect(ctx.fileService.deleteFiles).not.toHaveBeenCalled();
   });

@@ -59,9 +59,10 @@ export const generationRouter = router({
           await ctx.fileService.deleteFile(asset.thumbnailUrl);
         }
 
-        // Layer decomposition layers have no `files` row, so nothing else would ever remove them
+        // Each layer image is a file of its own and stays in the library like the main file;
+        // only the layer thumbnails belong to the generation
         const layerKeys = ((asset.layers ?? []) as ImageGenerationLayer[]).flatMap((layer) =>
-          [layer.url, layer.thumbnailUrl].filter((key): key is string => !!key),
+          layer.thumbnailUrl ? [layer.thumbnailUrl] : [],
         );
         if (layerKeys.length > 0) {
           await ctx.fileService.deleteFiles(layerKeys);

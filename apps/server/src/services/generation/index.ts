@@ -135,6 +135,12 @@ interface ImageForGeneration {
   width: number;
 }
 
+/** A stored decomposition layer, before its `files` row gives it a `fileId` */
+export interface StoredLayer {
+  image: Omit<ImageForGeneration, 'buffer'>;
+  layer: Omit<ImageGenerationLayer, 'fileId'>;
+}
+
 /**
  * Image generation service
  * Handles conversion, upload and cover creation for AI-generated images
@@ -371,14 +377,15 @@ export class GenerationService {
    * API callers that read a single `asset.url` show the full scene rather than the empty
    * background plate.
    * @param layerUrls - Layer image URLs or data URIs, ordered bottom (background) to top
-   * @returns The composite, ready for `uploadImageForGeneration`, and the stored layers (storage keys)
+   * @returns The composite, ready for `uploadImageForGeneration`, and each stored layer (storage
+   * keys) with the image facts its `files` row needs
    */
   async uploadLayersForGeneration(
     layerUrls: string[],
     fetchHeaders?: Record<string, string>,
   ): Promise<{
     composite: { image: ImageForGeneration; thumbnailImage: ImageForGeneration };
-    layers: ImageGenerationLayer[];
+    layers: StoredLayer[];
   }> {
     // Each transform decodes a full layer; an 8K RGBA layer is ~130 MB decoded, so decoding all
     // seven at once could exhaust a serverless function's memory.
@@ -441,18 +448,21 @@ export class GenerationService {
       throw failed.error;
     }
     // Every item holds a result here; flatMap narrows the type without a cast
-    const layers: ImageGenerationLayer[] = settled.flatMap((item, index) =>
-      item.ok
-        ? [
-            {
-              height: transformed[index].image.height,
-              thumbnailUrl: item.result.thumbnailImageUrl,
-              url: item.result.imageUrl,
-              width: transformed[index].image.width,
-            },
-          ]
-        : [],
-    );
+    const layers: StoredLayer[] = settled.flatMap((item, index) => {
+      if (!item.ok) return [];
+      const { buffer: _buffer, ...image } = transformed[index].image;
+      return [
+        {
+          image,
+          layer: {
+            height: image.height,
+            thumbnailUrl: item.result.thumbnailImageUrl,
+            url: item.result.imageUrl,
+            width: image.width,
+          },
+        },
+      ];
+    });
 
     return { composite, layers };
   }
