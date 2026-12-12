@@ -16,6 +16,7 @@ const RateLimitState = ({
   onRetry,
   onHandoff,
   schedule,
+  switchAccountAction,
   variant,
 }: HeterogeneousAgentGuideStateProps) => {
   const { t, i18n } = useTranslation('chat');
@@ -73,6 +74,18 @@ const RateLimitState = ({
     return t('cliRateLimitGuide.resetInApprox', { duration: relativeDuration });
   }, [effectiveResetsAt, relativeDuration, t]);
 
+  // Continuing on another account, where one is offered, comes before handing the topic off.
+  const continueAction = useMemo(
+    () =>
+      switchAccountAction ??
+      (onHandoff && (
+        <Button icon={<Forward size="1em" />} size="small" variant="primary" onClick={onHandoff}>
+          {t('cliRateLimitGuide.actions.handoff')}
+        </Button>
+      )),
+    [onHandoff, switchAccountAction, t],
+  );
+
   const scheduleActions = useMemo(() => {
     if (!schedule) return;
 
@@ -85,16 +98,7 @@ const RateLimitState = ({
           <Button size="small" onClick={schedule.onCancel}>
             {t('cliRateLimitGuide.schedule.cancel')}
           </Button>
-          {onHandoff && (
-            <Button
-              icon={<Forward size="1em" />}
-              size="small"
-              variant="primary"
-              onClick={onHandoff}
-            >
-              {t('cliRateLimitGuide.actions.handoff')}
-            </Button>
-          )}
+          {continueAction}
         </Flexbox>
       );
     }
@@ -111,14 +115,10 @@ const RateLimitState = ({
             ? t('cliRateLimitGuide.schedule.continueAfter', { duration: relativeDuration })
             : t('cliRateLimitGuide.schedule.continueAfterReset')}
         </Button>
-        {onHandoff && (
-          <Button icon={<Forward size="1em" />} size="small" variant="primary" onClick={onHandoff}>
-            {t('cliRateLimitGuide.actions.handoff')}
-          </Button>
-        )}
+        {continueAction}
       </Flexbox>
     );
-  }, [onRetry, onHandoff, relativeDuration, schedule, t]);
+  }, [continueAction, onRetry, relativeDuration, schedule, t]);
 
   const isScheduled = Boolean(schedule?.isScheduled);
   const title = isScheduled

@@ -10,6 +10,13 @@ import type { ManagedDeviceScope } from './managedDevice';
 
 /** An agent run about to be dispatched to a device. */
 export interface DeviceAgentRunCredentialRequest extends ManagedDeviceScope {
+  /**
+   * The deployment-supplied account the run's topic chose for this device
+   * (`ChatTopicMetadata.heteroRunAccount`), or the agent's default for it.
+   * Opaque here: the deployment validates it against the run's owner and the
+   * device, and ignores one it does not recognize.
+   */
+  accountId?: string;
   agentId?: string;
   /** The heterogeneous agent type, e.g. `claude-code`. */
   agentType: string;
@@ -31,3 +38,22 @@ export interface DeviceAgentRunCredentialRequest extends ManagedDeviceScope {
 export const resolveDeviceAgentRunCredential = async (
   _request: DeviceAgentRunCredentialRequest,
 ): Promise<AgentRunCredential | undefined> => undefined;
+
+/** An agent's runs on one device, for a topic that has not chosen an account there. */
+export interface DeviceAgentRunAccountDefaultRequest extends ManagedDeviceScope {
+  agentId: string;
+  /** The heterogeneous agent type, e.g. `claude-code`. */
+  agentType: string;
+  /** `devices.deviceId` the run is dispatched to. */
+  deviceId: string;
+}
+
+/**
+ * The deployment-supplied account an agent's runs on a device default to, so
+ * a topic's first run there can record it (`ChatTopicMetadata.heteroRunAccount`).
+ * `null` is an explicit default to the device's own login; `undefined` means no
+ * default, and nothing is recorded. The open-source build has none.
+ */
+export const resolveDeviceAgentRunAccountDefault = async (
+  _request: DeviceAgentRunAccountDefaultRequest,
+): Promise<string | null | undefined> => undefined;

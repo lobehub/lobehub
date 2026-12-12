@@ -1,7 +1,7 @@
 import type { HeterogeneousAgentSessionError } from '@lobechat/electron-client-ipc';
 import type { LocalHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import { LOCAL_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/heterogeneous-agents';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 export type HeterogeneousAgentStatusGuideVariant = 'compact' | 'embedded' | 'inline';
 
@@ -46,6 +46,8 @@ export interface HeterogeneousAgentStatusGuideProps {
   onOpenSystemTools?: () => void;
   onRetry?: () => void;
   schedule?: HeterogeneousAgentScheduleState;
+  /** Continue a rate-limited run on another account; shown in place of the hand-off action. */
+  switchAccountAction?: ReactNode;
   variant?: HeterogeneousAgentStatusGuideVariant;
   /**
    * Present when the missing directory is a deleted worktree the conversation
@@ -76,6 +78,7 @@ export interface HeterogeneousAgentGuideStateProps {
   onOpenSystemTools?: () => void;
   onRetry?: () => void;
   schedule?: HeterogeneousAgentScheduleState;
+  switchAccountAction?: ReactNode;
   variant: HeterogeneousAgentStatusGuideVariant;
   workingDirectoryReset?: HeterogeneousAgentWorkingDirectoryResetState;
 }
