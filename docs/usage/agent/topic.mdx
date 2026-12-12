@@ -38,7 +38,7 @@ Check the box in the top-right corner of one or more cards to select them. A bul
 - **Favorite** — Favorite the selected topics.
 - **Archive** — Archive them without deleting conversation content.
 - **Move to Agent** — Choose a target Agent and move the selected topics there together.
-- **Delete** — Delete the selected topics. This requires confirmation and cannot be undone.
+- **Delete** — Move the selected topics to **Trash** after confirmation.
 - **×** — Clear the selection and leave bulk mode.
 
 Click any topic in the panel to open its conversation and continue.
@@ -62,7 +62,7 @@ In the sidebar topic list, click the **···** button next to a topic (or right
 | **Forward to another agent** | Send the conversation content to other Agents for further work in new topics |
 | **Move to another agent** | Move the original topic under a different Agent |
 | **Export** | Open image, text, PDF, and JSON export options |
-| **Delete** | Permanently delete the topic after confirmation |
+| **Delete** | Move the topic to **Trash** after confirmation |
 
 Available actions depend on the topic's state, your client, and your permissions. **Open in New Tab** and **Open in a new window** are desktop app actions. Actions that require creating or editing content may be unavailable if you lack those permissions.
 
@@ -224,7 +224,15 @@ The shared page is for read-only access to the conversation; visitors cannot dir
 
 ## Delete a Topic
 
-Choose **Delete** from the topic menu, review the prompt, and confirm. **Deletion is permanent and cannot be undone.** Export any content you still need first. Use archive instead if you only want to tidy the list.
+Choose **Delete** from the topic menu and confirm to move it to **Trash**.
+Choose **Archive** to tidy the list and keep the conversation.
+
+To recover a topic within 30 days, open **Settings** → **Trash**.
+Find the topic and choose **Restore**. After 30 days, LobeHub automatically
+and permanently deletes any topics still in Trash.
+
+To remove a topic permanently before then, find it in **Trash**, choose
+**Delete forever**, and confirm. You cannot undo this action.
 
 If the confirmation includes **Also delete images and files uploaded in this topic**, check its selection before proceeding and decide whether those resources should also be removed.
 
