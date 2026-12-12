@@ -1,4 +1,5 @@
 import { type ChatToolPayload, type RuntimeStepContext } from '@lobechat/types';
+import { checkToolArguments } from '@lobechat/utils';
 
 import { messageService } from '@/services/message';
 import { type ChatStore } from '@/store/chat/store';
@@ -43,6 +44,20 @@ export class PluginPublicApiActionImpl {
         expectedDeviceId:
           authorization?.expectedDeviceId ?? getElectronStoreState().gatewayDeviceInfo?.deviceId,
       });
+
+    // Same guard as the server executors: a call whose arguments are not valid
+    // JSON (typically cut off by the output limit) is rejected with a message
+    // the model can act on, instead of running on `{}` or a half-written payload.
+    const argsError = checkToolArguments(payload.arguments);
+    if (argsError) {
+      const error = { message: argsError.message, type: argsError.code };
+      await store.optimisticUpdateToolMessage(id, {
+        content: argsError.content,
+        pluginError: error as any,
+      });
+      return { content: argsError.content, error, success: false };
+    }
+
     switch (payload.type) {
       // @ts-ignore
       case 'mcp': {

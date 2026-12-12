@@ -1,7 +1,7 @@
 import { type ChatTopic, type ExportedTopic, type UIChatMessage } from '@lobechat/types';
 import { cleanObject } from '@lobechat/utils';
 
-import { LOADING_FLAT } from '@/const/message';
+import { excludeLoadingPlaceholders } from '@/features/ShareModal/excludeLoadingPlaceholders';
 
 import { type BaseExportOptions } from './type';
 
@@ -20,36 +20,34 @@ export const generateFullExport = ({
   systemRole,
   withSystemRole,
 }: FullExportParams): ExportedTopic => {
-  const exportedMessages: Record<string, any>[] = messages
-    .filter((m) => m.content !== LOADING_FLAT)
-    .map((m) =>
-      cleanObject({
-        // Core fields
-        content: m.content,
-        createdAt: new Date(m.createdAt).toISOString(),
-        error: m.error,
-        id: m.id,
-        model: m.model,
-        parentId: m.parentId,
-        provider: m.provider,
-        role: m.role,
-        updatedAt: new Date(m.updatedAt).toISOString(),
+  const exportedMessages: Record<string, any>[] = excludeLoadingPlaceholders(messages).map((m) =>
+    cleanObject({
+      // Core fields
+      content: m.content,
+      createdAt: new Date(m.createdAt).toISOString(),
+      error: m.error,
+      id: m.id,
+      model: m.model,
+      parentId: m.parentId,
+      provider: m.provider,
+      role: m.role,
+      updatedAt: new Date(m.updatedAt).toISOString(),
 
-        // Tool/Plugin fields
-        plugin: m.plugin,
-        pluginError: m.pluginError,
-        pluginIntervention: m.pluginIntervention,
-        pluginState: m.pluginState,
-        tool_call_id: m.tool_call_id,
-        tools: m.tools,
+      // Tool/Plugin fields
+      plugin: m.plugin,
+      pluginError: m.pluginError,
+      pluginIntervention: m.pluginIntervention,
+      pluginState: m.pluginState,
+      tool_call_id: m.tool_call_id,
+      tools: m.tools,
 
-        // Extended fields
-        metadata: m.metadata,
-        reasoning: m.reasoning,
-        search: m.search,
-        traceId: m.traceId,
-      }),
-    );
+      // Extended fields
+      metadata: m.metadata,
+      reasoning: m.reasoning,
+      search: m.search,
+      traceId: m.traceId,
+    }),
+  );
 
   // Add system role as a separate message if requested
   if (withSystemRole && !!systemRole) {
