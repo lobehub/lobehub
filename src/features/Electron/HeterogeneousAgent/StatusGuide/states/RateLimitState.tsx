@@ -79,7 +79,7 @@ const RateLimitState = ({
     () =>
       switchAccountAction ??
       (onHandoff && (
-        <Button icon={<Forward size="1em" />} size="small" variant="primary" onClick={onHandoff}>
+        <Button icon={<Forward size="1em" />} size="small" onClick={onHandoff}>
           {t('cliRateLimitGuide.actions.handoff')}
         </Button>
       )),
