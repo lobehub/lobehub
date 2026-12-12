@@ -4,6 +4,7 @@ import debug from 'debug';
 import {
   DEFAULT_TTS_AUDIO_FORMAT,
   FISH_AUDIO_DEFAULT_VOICE_ID,
+  FISH_AUDIO_FREE_TIER_PRICING,
   FISH_AUDIO_MAX_INPUT_CHARACTERS,
   type TTSParamsIssue,
   validateTTSParams,
@@ -123,15 +124,24 @@ export const createOpenAICompatibleSpeech = async (
   const fishCatalogModel = fishAudio
     ? [context.requestModel, payload.model].find((model) => isFishAudioSpeechModel(model))
     : undefined;
+  const catalogId = fishCatalogModel
+    ? toFishAudioCatalogModel(fishCatalogModel).toLowerCase()
+    : undefined;
+  // A free tier without a card of its own falls back to its published zero rate.
+  const fishPricing = async () =>
+    catalogId
+      ? ((await getModelPricing(catalogId, 'fishaudio', options?.pricingContext)) ??
+        FISH_AUDIO_FREE_TIER_PRICING[catalogId])
+      : undefined;
+  const aliasPricing = () =>
+    getModelPricing(payload.model, context.provider, options?.pricingContext);
+  // When the alias is mapped to a different Fish model, the mapped model sets the price:
+  // a lookup by the alias could borrow another provider's card for the alias name, e.g.
+  // the paid `s3-pro` card for an `s3-pro` alias mapped to `fish-audio/s3-pro-free`.
   const pricing =
-    (await getModelPricing(payload.model, context.provider, options?.pricingContext)) ??
-    (fishCatalogModel
-      ? await getModelPricing(
-          toFishAudioCatalogModel(fishCatalogModel),
-          'fishaudio',
-          options?.pricingContext,
-        )
-      : undefined);
+    fishCatalogModel && fishCatalogModel !== payload.model
+      ? ((await fishPricing()) ?? (await aliasPricing()))
+      : ((await aliasPricing()) ?? (await fishPricing()));
   const streamUsage = isTokenBilledTextToSpeech(pricing);
 
   // Fish Audio returns the whole audio inline; a longer input would be billed and then
@@ -152,8 +162,8 @@ export const createOpenAICompatibleSpeech = async (
     // The TTS service validates params against the static card, which a gateway or mapped
     // id never matches; check them against the Fish catalog card of the model actually
     // called, so e.g. S1 refuses `instructions` it would otherwise speak aloud.
-    // `s2.1-pro-free` has no card of its own and follows the S2.1 Pro schema.
-    const catalogId = fishCatalogModel ? toFishAudioCatalogModel(fishCatalogModel) : undefined;
+    // The free tiers (`s2.1-pro-free`, `s3-pro-free`) have no card of their own and follow
+    // their paid model's schema.
     const card = catalogId
       ? (fishAudioModels.find((item) => item.id === catalogId) ??
         fishAudioModels.find((item) => item.id === catalogId.replace(/-free$/, '')))
