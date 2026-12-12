@@ -33,7 +33,7 @@ interface MinimalMessage {
   parentId?: string;
   role: string;
   tool_call_id?: string;
-  tools?: Array<{ id: string; [key: string]: any }>;
+  tools?: Array<{ id: string; result_msg_id?: string; [key: string]: any }>;
 }
 
 /**
@@ -60,6 +60,26 @@ const buildMessageMaps = (messages: MinimalMessage[]) => {
   return { childrenMap, messageMap };
 };
 
+const resolveToolMessage = (
+  assistant: MinimalMessage,
+  tool: { id: string; result_msg_id?: string },
+  messageMap: Map<string, MinimalMessage>,
+  childrenMap: Map<string, string[]>,
+): MinimalMessage | undefined => {
+  if (tool.result_msg_id) {
+    const explicit = messageMap.get(tool.result_msg_id);
+    if (explicit?.role === 'tool') return explicit;
+  }
+
+  const childIds = childrenMap.get(assistant.id) || [];
+  for (const childId of childIds) {
+    const child = messageMap.get(childId);
+    if (child?.role === 'tool' && child.tool_call_id === tool.id) return child;
+  }
+
+  return undefined;
+};
+
 /**
  * Collect all message IDs in an AssistantGroup chain
  * Follows the same logic as MessageCollector.collectAssistantChain
@@ -71,42 +91,48 @@ const collectAssistantGroupIds = (
   collected: Set<string>,
 ): void => {
   const assistant = messageMap.get(assistantId);
-  if (!assistant || assistant.role !== 'assistant') return;
+  if (!assistant || assistant.role !== 'assistant' || collected.has(assistantId)) return;
 
-  // Mark assistant as collected
   collected.add(assistantId);
 
-  // Get the agentId from the first assistant in chain
   const groupAgentId = assistant.agentId;
+  let hasFanOutTool = false;
 
-  // Collect tool messages
   const tools = assistant.tools || [];
   for (const tool of tools) {
-    const toolId = tool.id;
-    const toolMsg = messageMap.get(toolId);
+    const toolMsg = resolveToolMessage(assistant, tool, messageMap, childrenMap);
     if (!toolMsg) continue;
 
-    // Mark tool as collected
-    collected.add(toolId);
+    collected.add(toolMsg.id);
 
-    // Check if tool has agentCouncil metadata (stop here if true)
-    if (toolMsg.metadata?.agentCouncil === true) continue;
+    if (toolMsg.metadata?.agentCouncil === true) {
+      hasFanOutTool = true;
+      continue;
+    }
 
-    // Check if tool has multiple task children (stop here if true)
-    const toolChildren = childrenMap.get(toolId) || [];
+    const toolChildren = childrenMap.get(toolMsg.id) || [];
     const taskChildren = toolChildren.filter((cid) => messageMap.get(cid)?.role === 'task');
-    if (taskChildren.length > 1) continue;
+    if (taskChildren.length > 1) {
+      hasFanOutTool = true;
+      continue;
+    }
 
-    // Find first child of tool message
-    const firstChildId = toolChildren[0];
-    if (!firstChildId) continue;
+    const nextId = toolChildren.find((cid) => {
+      const nextMsg = messageMap.get(cid);
+      return nextMsg?.role === 'assistant' && nextMsg.agentId === groupAgentId;
+    });
+    if (nextId) {
+      collectAssistantGroupIds(nextId, messageMap, childrenMap, collected);
+    }
+  }
 
-    const nextMsg = messageMap.get(firstChildId);
-    if (!nextMsg) continue;
-
-    // If next message is assistant with same agentId, recurse
-    if (nextMsg.role === 'assistant' && nextMsg.agentId === groupAgentId) {
-      collectAssistantGroupIds(firstChildId, messageMap, childrenMap, collected);
+  if (!hasFanOutTool) {
+    const assistantChildren = childrenMap.get(assistantId) || [];
+    for (const childId of assistantChildren) {
+      const child = messageMap.get(childId);
+      if (child?.role === 'assistant' && child.agentId === groupAgentId) {
+        collectAssistantGroupIds(childId, messageMap, childrenMap, collected);
+      }
     }
   }
 };
@@ -174,7 +200,8 @@ const collectGroupIds = (
       const child = messageMap.get(childId);
       if (child?.tools) {
         for (const tool of child.tools) {
-          collected.add(tool.id);
+          const toolMsg = resolveToolMessage(child, tool, messageMap, childrenMap);
+          if (toolMsg) collected.add(toolMsg.id);
         }
       }
     }
