@@ -645,6 +645,7 @@ export const messageRouter = router({
         {
           ...queryParams,
           ...resolved,
+          omitOversizedToolContent: projectToolPayloads,
           omitReasoningContent,
           viewModelPluginState: projectToolPayloads,
         },
