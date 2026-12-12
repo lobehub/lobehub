@@ -481,7 +481,12 @@ export interface SystemStatus {
    * Display mode of the Scheduled tasks tab, kept apart from the ordinary
    * list's: only recurring tasks have a time to place on a calendar.
    */
-  scheduledTaskViewMode?: ScheduledTaskViewMode;
+  /**
+   * The scheduled tab's view. Renamed from `scheduledTaskViewMode` when the
+   * default moved from the calendar to the list: the whole status is persisted,
+   * so the old field still holds the old default for everyone who never picked.
+   */
+  scheduledTaskView?: ScheduledTaskViewMode;
   /**
    * Visibility of the Agent profile right-side Agent Builder panel.
    * Independent from `showRightPanel` so builder creation flows do not affect chat pages.
@@ -740,7 +745,7 @@ export const INITIAL_STATUS = {
     subGroupBy: 'none',
   },
   taskListViewMode: 'list' as const,
-  scheduledTaskViewMode: 'calendar' as const,
+  scheduledTaskView: 'list' as const,
   taskKanbanHiddenColumns: ['done', 'canceled'],
   taskKanbanHiddenPanelCollapsed: false,
   disabledModelProvidersSortType: 'default',
