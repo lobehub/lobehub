@@ -40,6 +40,7 @@ import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineeri
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import { loadContextReplays, revokedContextSources } from '@/server/services/contextReplay';
 import { getCurrentExecutionBinding } from '@/server/services/contextReplay/toolDispatch';
+import { resolveKnowledgeFileContents } from '@/server/services/file/resolveKnowledgeFileContents';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRuntimes/groupAgentBuilderTarget';
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
@@ -365,26 +366,18 @@ export const buildServerCallLlmContext = async ({
     historyCount,
     initialContext: (state as any).initialContext?.initialContext,
     knowledge: {
-      // A mount the caller cannot see comes back with a null id. Its empty source id would be
-      // judged revoked by context replay and reset the history on every turn.
-      fileContents: agentConfig.files
-        ?.filter(
-          (file: { enabled?: boolean | null; id?: string | null }) =>
-            file.enabled === true && !!file.id,
-        )
-        .map(
-          (file: {
-            content?: string | null;
-            id?: string;
-            name?: string;
-            originalCharCount?: number;
-          }) => ({
-            content: file.content ?? '',
-            fileId: file.id ?? '',
-            filename: file.name ?? '',
-            originalChars: file.originalCharCount,
-          }),
-        ),
+      // Files whose parse never ran (or failed at upload time) carry a null
+      // content here; resolve them the way message attachments are resolved
+      // instead of injecting an empty <file> block the model reads as a
+      // missing attachment.
+      fileContents: await resolveKnowledgeFileContents({
+        db: ctx.serverDB,
+        files: agentConfig.files,
+        userId: ctx.userId,
+        // Same workspace source as the context fact providers: the operation's
+        // workspace wins over the executor's, so the document scope matches.
+        workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
+      }),
       knowledgeBases: agentConfig.knowledgeBases
         ?.filter(
           (knowledgeBase: { enabled?: boolean | null; id?: string | null }) =>

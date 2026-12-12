@@ -806,6 +806,31 @@ it.each(['http', 'stdio'] as const)(
     if (type === 'stdio') expect(result.toolExecutorMap['installed-mcp']).toBe('client');
   },
 );
+describe('discoverTools — oversized knowledge files', () => {
+  // The context builder parses an unparsed knowledge file on demand, after discovery, so its
+  // length is unknown here; counting it as possibly oversized keeps the attachments tool
+  // available on the turn whose preview may be cut.
+  const knowledgeFile = (content: string | null) => ({
+    content,
+    enabled: true,
+    fileType: 'application/pdf',
+    id: 'file-1',
+    name: 'spec.pdf',
+  });
+
+  it('counts an enabled knowledge file that is still unparsed as possibly oversized', async () => {
+    await run({ agentConfig: { files: [knowledgeFile(null)] } }).promise;
+
+    expect(lastEngineOptions().hasOversizedFiles).toBe(true);
+  });
+
+  it('does not count a parsed knowledge file under the inline limit', async () => {
+    await run({ agentConfig: { files: [knowledgeFile('short')] } }).promise;
+
+    expect(lastEngineOptions().hasOversizedFiles).toBe(false);
+  });
+});
+
 describe('discoverTools — exact eval mock bindings', () => {
   it.each(['notion', 'lobe-web-browsing'])(
     'replaces ordinary manifests for bound alias %s and skips identifier resolution',
