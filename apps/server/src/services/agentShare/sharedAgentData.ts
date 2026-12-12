@@ -19,6 +19,7 @@ import { AgentShareProfileModel } from '@/database/models/agentShareProfile';
 import { AiModelModel } from '@/database/models/aiModel';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
+import { readProviderServerModelList } from '@/server/globalConfig';
 import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
 import { AgentService } from '@/server/services/agent';
 import { listShareActivatableExtensionIds } from '@/server/services/agentShare/activatableExtensions';
@@ -72,10 +73,21 @@ const resolveVisitorUploadAbility = async (
       share.ownerId,
       share.workspaceId ?? undefined,
     ).findByIdAndProvider(model, provider);
+    const serverModels = await readProviderServerModelList(provider).catch((error) => {
+      log(
+        'failed to read env model list for %s/%s (owner %s): %O',
+        provider,
+        model,
+        share.ownerId,
+        error,
+      );
+      return undefined;
+    });
     const abilities = resolveModelMediaCapabilities({
       builtinModels,
       model,
       provider,
+      serverModels,
       userAbilities: ownerModel?.abilities as ModelAbilities | undefined,
     });
 
