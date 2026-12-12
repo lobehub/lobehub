@@ -1,12 +1,14 @@
 import { memo, type SVGProps } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 interface AccordionArrowIconProps extends Omit<SVGProps<SVGSVGElement>, 'fill'> {
   isOpen?: boolean;
   size?: number | string;
 }
 
 const AccordionArrowIcon = memo<AccordionArrowIconProps>(
-  ({ isOpen = false, size = 18, style, ...rest }) => (
+  ({ isOpen = false, size = ICON_SIZE.lg, style, ...rest }) => (
     <svg
       fill="currentColor"
       fillRule="evenodd"

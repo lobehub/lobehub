@@ -123,6 +123,7 @@
             "children": [
               {
                 "content": "Let me run a benchmark test to compare these two sorting algorithms with real data.",
+                "createdAt": 1704067205200,
                 "id": "msg-304",
                 "performance": {
                   "duration": 730,
@@ -139,6 +140,7 @@
                     "type": "default",
                     "result": {
                       "content": "{\"algorithm\":\"bubble_sort\",\"arraySize\":1000,\"executionTime\":\"2.34s\",\"comparisons\":499500,\"swaps\":250000}",
+                      "createdAt": 1704067207540,
                       "id": "msg-305",
                       "state": {
                         "cached": false,
@@ -155,6 +157,7 @@
                     "type": "default",
                     "result": {
                       "content": "{\"algorithm\":\"quicksort\",\"arraySize\":1000,\"executionTime\":\"0.012s\",\"comparisons\":9976,\"recursionDepth\":12}",
+                      "createdAt": 1704067207552,
                       "id": "msg-306",
                       "state": {
                         "cached": false,
@@ -173,6 +176,7 @@
               },
               {
                 "content": "**Benchmark Results (Array Size: 1000):**\n\n**Bubble Sort:**\n- Execution Time: 2.34 seconds\n- Comparisons: 499,500\n- Swaps: 250,000\n\n**QuickSort:**\n- Execution Time: 0.012 seconds\n- Comparisons: 9,976\n- Recursion Depth: 12\n\n**Conclusion:** QuickSort is approximately **195x faster** than Bubble Sort for an array of 1000 elements. This demonstrates why QuickSort is the industry standard for general-purpose sorting.",
+                "createdAt": 1704067208000,
                 "id": "msg-307",
                 "performance": {
                   "duration": 2791,

@@ -9,6 +9,19 @@ describe('buildRemoteDeviceHeteroContext', () => {
     expect(buildRemoteDeviceHeteroContext({ conversationHistory: [] })).toBeUndefined();
   });
 
+  it('identifies the requested repositories without claiming a checkout or exposing URL credentials', () => {
+    const result = buildRemoteDeviceHeteroContext({
+      repos: [
+        'org/private',
+        'https://github.com/org/other.git',
+        'https://secret@github.com/org/leak',
+      ],
+    });
+    expect(result).toContain('org/private');
+    expect(result).toContain('org/other');
+    expect(result).not.toContain('secret');
+  });
+
   it('puts the agent static context first', () => {
     const result = buildRemoteDeviceHeteroContext({ agentSystemContext: 'Follow the repo rules.' });
     expect(result).toBe('Follow the repo rules.');
@@ -33,5 +46,43 @@ describe('buildRemoteDeviceHeteroContext', () => {
     })!;
     expect(result.indexOf('AGENT_CTX')).toBeLessThan(result.indexOf('<previous_conversation>'));
     expect(result).not.toContain('## Workspace');
+  });
+
+  it('names the active worktree and the source repo to fall back to', () => {
+    const result = buildRemoteDeviceHeteroContext({
+      activeWorktree: { path: '/repo-wt', sourceDirectory: '/repo' },
+    })!;
+    expect(result).toContain('<active_worktree>');
+    expect(result).toContain('selected git worktree is /repo-wt');
+    expect(result).toContain('If it no longer exists, work in /repo.');
+  });
+
+  it('says nothing about a worktree that is the source repo itself', () => {
+    expect(
+      buildRemoteDeviceHeteroContext({
+        activeWorktree: { path: '/repo', sourceDirectory: '/repo' },
+      }),
+    ).toBeUndefined();
+  });
+
+  it('appends unanswered user messages after the agent context', () => {
+    const result = buildRemoteDeviceHeteroContext({
+      agentSystemContext: 'AGENT_CTX',
+      unansweredUserTurns: [{ content: 'Clone the repo', files: [] }],
+    })!;
+    expect(result.indexOf('AGENT_CTX')).toBeLessThan(result.indexOf('<unanswered_user_messages>'));
+    expect(result).toContain('Clone the repo');
+  });
+
+  // Lin (11-27): a project conversation in the agent's own checkout tells the
+  // agent to take a worktree before touching someone's uncommitted work.
+  it('tells the agent to work in a worktree over uncommitted changes', () => {
+    const result = buildRemoteDeviceHeteroContext({
+      agentSystemContext: 'AGENT_CTX',
+      uncommittedChanges: { count: 1, path: '/repo' },
+    })!;
+    expect(result).toContain('<uncommitted_changes>');
+    expect(result).toContain('1 uncommitted change ');
+    expect(result).toContain('git worktree add');
   });
 });

@@ -1,11 +1,12 @@
 'use client';
 
 import { createStaticStyles, cx, Flexbox, Popover } from '@lobehub/ui';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useChatStore } from '@/store/chat';
 import { threadSelectors } from '@/store/chat/selectors';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   item: css`
@@ -48,7 +49,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     border: none;
     border-radius: 6px;
 
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 600;
     line-height: 1.5;
     color: ${cssVar.colorText};
@@ -91,7 +92,11 @@ const ThreadSwitcher = memo<ThreadSwitcherProps>(({ title }) => {
   const threads = useChatStore(threadSelectors.currentTopicThreads);
   const switchThread = useChatStore((s) => s.switchThread);
 
+  const [open, setOpen] = useState(false);
+
   const handleSwitch = (id: string) => {
+    // A pick, including the current thread, completes the switcher.
+    setOpen(false);
     if (id === activeThreadId) return;
     void switchThread(id);
   };
@@ -125,9 +130,11 @@ const ThreadSwitcher = memo<ThreadSwitcherProps>(({ title }) => {
       classNames={{ trigger: styles.trigger }}
       content={content}
       nativeButton={false}
+      open={open}
       placement={'bottomLeft'}
       styles={{ content: { padding: 4 } }}
       trigger={'click'}
+      onOpenChange={setOpen}
     >
       {title}
     </Popover>

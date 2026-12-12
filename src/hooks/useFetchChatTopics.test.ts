@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAIN_SIDEBAR_EXCLUDE_TRIGGERS } from '@/const/topic';
+import { sidebarTopicTriggerFilter } from '@/const/topic';
 
 import { useFetchAgentChatTopics, useFetchChatTopics } from './useFetchChatTopics';
 
@@ -15,7 +15,20 @@ const mocks = vi.hoisted(() => ({
   ),
   topicGroupMode: 'byStatus' as string,
   topicIncludeCompleted: false,
+  topicOnlyMine: false,
+  topicOnlyMineOwners: [] as (string | undefined)[],
   topicPageSize: 20,
+}));
+
+vi.mock('@/hooks/useTopicOnlyMine', () => ({
+  useTopicOnlyMine: (ownerId?: string) => {
+    mocks.topicOnlyMineOwners.push(ownerId);
+    return mocks.topicOnlyMine;
+  },
+}));
+
+vi.mock('@/features/AgentSidebar/Topic/hooks/useAgentTopicSources', () => ({
+  useAgentTopicSources: () => ({ sources: ['chat', 'bot'], updateSources: vi.fn() }),
 }));
 
 vi.mock('@/features/AgentSidebar/Topic/hooks/useAgentTopicGroupMode', () => ({
@@ -56,12 +69,16 @@ vi.mock('@/store/user', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
-  preferenceSelectors: { topicIncludeCompleted: () => mocks.topicIncludeCompleted },
+  preferenceSelectors: {
+    topicIncludeCompleted: () => mocks.topicIncludeCompleted,
+  },
 }));
 
 describe('chat topic list fetches', () => {
   beforeEach(() => {
     mocks.storeFetchTopics.mockClear();
+    mocks.topicOnlyMine = false;
+    mocks.topicOnlyMineOwners = [];
   });
 
   it('asks the same query for a named agent as the sidebar does for the active one', () => {
@@ -87,7 +104,29 @@ describe('chat topic list fetches', () => {
       pageSize: sidebarArgs.pageSize,
       sortBy: sidebarArgs.sortBy,
     });
-    expect(panelArgs.excludeTriggers).toEqual(MAIN_SIDEBAR_EXCLUDE_TRIGGERS);
+    expect(panelArgs.excludeTriggers).toEqual(
+      sidebarTopicTriggerFilter(['chat', 'bot']).excludeTriggers,
+    );
+  });
+
+  it('forwards the per-agent only-mine filter from both the sidebar and the panel', () => {
+    mocks.topicOnlyMine = true;
+
+    renderHook(() => useFetchChatTopics());
+    const [, sidebarArgs = {}] = mocks.storeFetchTopics.mock.calls.at(-1)!;
+
+    renderHook(() => useFetchAgentChatTopics('agent-1'));
+    const [, panelArgs = {}] = mocks.storeFetchTopics.mock.calls.at(-1)!;
+
+    expect(sidebarArgs.onlyMine).toBe(true);
+    expect(panelArgs.onlyMine).toBe(true);
+  });
+
+  /** @example A goal-chat panel reads the choice of the agent it names, not the active session's. */
+  it('reads the panel agent its own only-mine choice', () => {
+    renderHook(() => useFetchAgentChatTopics('agent-2'));
+
+    expect(mocks.topicOnlyMineOwners.at(-1)).toBe('agent-2');
   });
 
   it('stays disabled until the panel knows its agent', () => {

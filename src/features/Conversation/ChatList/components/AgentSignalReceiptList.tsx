@@ -1,13 +1,17 @@
 'use client';
 
+import { isSkillRegistryId } from '@lobechat/const';
 import { LayersEnum } from '@lobechat/types';
-import { createStaticStyles, Icon, toast } from '@lobehub/ui';
+import { Icon, toast } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
+import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import { Brain, ClipboardCheck } from 'lucide-react';
 import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import { openAgentSkillModal } from '@/features/AgentSkillModal/loader';
 import PortalResourceCard from '@/features/Conversation/components/PortalResourceCard';
 import {
   getMemoryDetailPath,
@@ -17,20 +21,21 @@ import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { mutate } from '@/libs/swr';
 import { userMemoryKeys } from '@/libs/swr/keys';
 import { agentSignalService } from '@/services/agentSignal';
+import { agentOwnedSkillActions } from '@/store/agentOwnedSkill';
+import { agentSignalActions } from '@/store/agentSignal';
 import { useChatStore } from '@/store/chat';
 
 import type { AgentSignalReceiptView } from '../hooks/useAgentSignalReceipts';
 
-const styles = createStaticStyles(({ css }) => ({
-  list: css`
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-
-    width: 100%;
-    margin-block-start: 8px;
-  `,
-}));
+const styles = stylex.create({
+  list: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    width: '100%',
+    marginBlockStart: '8px',
+  },
+});
 
 const RECEIPT_LUCIDE_ICON_BY_KIND = {
   memory: Brain,
@@ -67,9 +72,11 @@ const RECEIPT_ROLLBACK_ERROR_FALLBACK = {
 } as const;
 
 const renderReceiptIcon = (kind: AgentSignalReceiptView['kind']) => {
-  if (kind === 'skill') return <SkillsIcon size={28} />;
+  if (kind === 'skill') return <SkillsIcon size={ICON_DISPLAY_SIZE.xs} />;
   const LucideIconComponent = RECEIPT_LUCIDE_ICON_BY_KIND[kind];
-  return LucideIconComponent ? <Icon icon={LucideIconComponent} size={28} /> : null;
+  return LucideIconComponent ? (
+    <Icon icon={LucideIconComponent} size={ICON_DISPLAY_SIZE.xs} />
+  ) : null;
 };
 
 interface AgentSignalReceiptListProps {
@@ -177,8 +184,13 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
       target?.type === 'memory' &&
       target.operation === 'create' &&
       Boolean(target.id);
+    // A registry skill refine is undone by republishing the version before it.
+    const rollbackSkillId = receipt.metadata?.skillId;
+    const isRegistrySkillUndo = Boolean(rollbackSkillId && receipt.metadata?.skillVersion);
     const hasRollbackTarget =
-      isMemoryUndo || (Boolean(rollbackDocumentId) && Boolean(rollbackHistoryId));
+      isMemoryUndo ||
+      isRegistrySkillUndo ||
+      (Boolean(rollbackDocumentId) && Boolean(rollbackHistoryId));
     const canRollback = hasRollbackTarget && effectiveRollbackStatus === 'available';
     const handleOpen = useCallback(() => {
       if (memoryOpenTarget?.type === 'portal') {
@@ -193,6 +205,16 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
       if (target?.type !== 'skill') return;
       if (!documentId) return;
 
+      // A skill in the skill registry is not a document: open it as a skill.
+      if (isSkillRegistryId(documentId)) {
+        void openAgentSkillModal({
+          agentDocumentId: documentId,
+          agentId: receipt.agentId,
+          title: target.title,
+        });
+        return;
+      }
+
       openDocument(documentId, agentDocumentId);
     }, [
       agentDocumentId,
@@ -201,6 +223,7 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
       navigate,
       openDocument,
       openMemoryDetail,
+      receipt.agentId,
       target,
     ]);
     const handleRollback = useCallback(async () => {
@@ -220,9 +243,18 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
         onRollbackStatusChange(receipt.id, status);
 
         if (ROLLBACK_SUCCESS_STATUSES.has(status)) {
+          agentSignalActions.markReceiptRolledBack(
+            { agentId: receipt.agentId, topicId: receipt.topicId },
+            receipt.id,
+          );
           // Drop the cached detail so an open Portal / memory page shows the memory is gone.
           if (target?.type === 'memory' && target.memoryLayer && target.id) {
             void mutate(userMemoryKeys.memoryDetail(target.memoryLayer, target.id));
+          }
+          // The undo published a version: refresh the skills tab and an open skill view.
+          if (rollbackSkillId) {
+            void agentOwnedSkillActions.syncSkillChange(receipt.agentId, rollbackSkillId);
+            void mutate(['agent-managed-skill', receipt.agentId, rollbackSkillId]);
           }
           return;
         }
@@ -265,10 +297,13 @@ const AgentSignalReceiptItem = memo<AgentSignalReceiptItemProps>(
     }, [
       canRollback,
       onRollbackStatusChange,
+      receipt.agentId,
       receipt.id,
+      receipt.topicId,
       rollbackAgentDocumentId,
       rollbackDocumentId,
       rollbackHistoryId,
+      rollbackSkillId,
       t,
       target,
     ]);
@@ -316,7 +351,7 @@ const AgentSignalReceiptList = memo<AgentSignalReceiptListProps>(({ receipts }) 
 
   // TODO: Migrate this temporary receipt UI into the final Agent Signal feedback surface.
   return (
-    <div className={styles.list}>
+    <div {...stylex.props(styles.list)}>
       {receipts.map((receipt) => (
         <AgentSignalReceiptItem
           key={receipt.id}

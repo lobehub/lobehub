@@ -100,6 +100,23 @@ vi.mock('@/server/workflows/onboardingUnderstanding', () => {
   };
 });
 
+const completedUnderstandingSource = () => ({
+  errors: [],
+  failedCount: 0,
+  revision: 1,
+  status: 'completed',
+  succeededCount: 2,
+});
+
+const understandingRetryInput = (): Parameters<
+  ReturnType<typeof userRouter.createCaller>['retryOnboardingUnderstandingSource']
+>[0] => ({
+  sessionId: 'session-1',
+  providerId: 'github',
+  responseLanguage: 'en-US',
+  topicId: 'topic-1',
+});
+
 describe('userRouter', () => {
   const mockUserId = 'test-user-id';
   const mockCtx = {
@@ -190,12 +207,9 @@ describe('userRouter', () => {
       );
 
       await expect(
-        userRouter.createCaller(scopedCtx).retryOnboardingUnderstandingSource({
-          sessionId: 'session-1',
-          providerId: 'github',
-          responseLanguage: 'en-US',
-          topicId: 'topic-1',
-        }),
+        userRouter
+          .createCaller(scopedCtx)
+          .retryOnboardingUnderstandingSource(understandingRetryInput()),
       ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     });
 
@@ -252,13 +266,7 @@ describe('userRouter', () => {
       mockUnderstandingService.get.mockResolvedValueOnce({
         id: 'session-1',
         sources: {
-          github: {
-            errors: [],
-            failedCount: 0,
-            revision: 1,
-            status: 'completed',
-            succeededCount: 2,
-          },
+          github: completedUnderstandingSource(),
         },
         status: 'completed',
         writing: {
@@ -294,8 +302,11 @@ describe('userRouter', () => {
       await expect(iterator.next()).resolves.toMatchObject({ done: true });
     });
 
-    /** @example An initialized session without a connected provider is still collecting sources. */
-    it('keeps an empty pending session in the collecting-sources phase', async () => {
+    /**
+     * @example An initialized session without a connected provider reports collecting-sources once
+     * and ends, because no workflow can publish progress until the client revises its sources.
+     */
+    it('ends the stream for an empty pending session after its collecting-sources event', async () => {
       mockUnderstandingService.get.mockResolvedValueOnce({
         id: 'session-1',
         sources: {},
@@ -323,7 +334,7 @@ describe('userRouter', () => {
           understanding: 'pending',
         },
       });
-      await iterator.return?.();
+      await expect(iterator.next()).resolves.toMatchObject({ done: true });
     });
 
     /** @example A completed source waits for the downstream writer instead of ending the stream. */
@@ -331,13 +342,7 @@ describe('userRouter', () => {
       mockUnderstandingService.get.mockResolvedValueOnce({
         id: 'session-1',
         sources: {
-          github: {
-            errors: [],
-            failedCount: 0,
-            revision: 1,
-            status: 'completed',
-            succeededCount: 2,
-          },
+          github: completedUnderstandingSource(),
         },
         status: 'processing',
       });
@@ -388,13 +393,7 @@ describe('userRouter', () => {
         mockUnderstandingService.get.mockResolvedValueOnce({
           id: 'session-1',
           sources: {
-            github: {
-              errors: [],
-              failedCount: 0,
-              revision: 1,
-              status: 'completed',
-              succeededCount: 2,
-            },
+            github: completedUnderstandingSource(),
           },
           status: 'processing',
           writing,
@@ -414,6 +413,46 @@ describe('userRouter', () => {
         expect(first.value[1]).toMatchObject({ phase: expectedPhase });
         await iterator.return?.();
       }
+    });
+
+    /** @example Partial Understanding does not end the progress stream while recommendations are still pending or running. */
+    it('keeps the progress stream in recommending-tasks when Understanding is partial and recommendations are pending', async () => {
+      mockUnderstandingService.get.mockResolvedValueOnce({
+        id: 'session-1',
+        sources: {
+          github: completedUnderstandingSource(),
+          gmail: {
+            errors: [],
+            failedCount: 1,
+            revision: 1,
+            status: 'failed' as const,
+            succeededCount: 0,
+          },
+        },
+        status: 'partial',
+        writing: {
+          detailed: { status: 'completed' as const, updatedAt: '2026-08-09T00:00:00.000Z' },
+          status: 'completed' as const,
+          updatedAt: '2026-08-09T00:00:00.000Z',
+        },
+      });
+      mockTaskRecommendationService.get.mockResolvedValueOnce({ status: 'pending' });
+
+      const stream = await userRouter
+        .createCaller(scopedCtx)
+        .watchOnboardingGenerationProgress({ topicId: 'topic-1' });
+      const iterator = stream[Symbol.asyncIterator]();
+      const first = await iterator.next();
+
+      expect(first.done).toBe(false);
+      if (first.done || !isTrackedEnvelope(first.value)) {
+        throw new Error('Expected a tracked active progress event');
+      }
+      expect(first.value[1]).toMatchObject({
+        phase: 'recommending-tasks',
+        steps: { taskRecommendations: 'pending' },
+      });
+      await iterator.return?.();
     });
 
     /** @example A reconnect cursor suppresses a duplicate terminal progress event. */
@@ -460,12 +499,9 @@ describe('userRouter', () => {
     it('delegates retry for only the requested provider', async () => {
       mockUnderstandingService.retry.mockResolvedValueOnce(pollingResult);
 
-      const result = await userRouter.createCaller(scopedCtx).retryOnboardingUnderstandingSource({
-        sessionId: 'session-1',
-        providerId: 'github',
-        responseLanguage: 'en-US',
-        topicId: 'topic-1',
-      });
+      const result = await userRouter
+        .createCaller(scopedCtx)
+        .retryOnboardingUnderstandingSource(understandingRetryInput());
 
       expect(mockUnderstandingService.retry).toHaveBeenCalledWith({
         providerId: 'github',
@@ -590,12 +626,9 @@ describe('userRouter', () => {
       );
 
       await expect(
-        userRouter.createCaller(scopedCtx).retryOnboardingUnderstandingSource({
-          sessionId: 'session-1',
-          providerId: 'github',
-          responseLanguage: 'en-US',
-          topicId: 'topic-1',
-        }),
+        userRouter
+          .createCaller(scopedCtx)
+          .retryOnboardingUnderstandingSource(understandingRetryInput()),
       ).rejects.toMatchObject({
         code: 'PRECONDITION_FAILED',
         message: 'Onboarding understanding action is not currently available',
@@ -1010,6 +1043,47 @@ describe('userRouter', () => {
           .createCaller({ ...mockCtx, workspaceId: 'ws_1' } as any)
           .updateToolChannels({ crawlerImpls: ['jina'] }),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+  });
+
+  describe('updatePersonalSystemAgent', () => {
+    it('patches only the given entry inside a workspace without a permission check', async () => {
+      const { RbacModel } = await import('@/database/models/rbac');
+      const hasPermission = vi.fn().mockResolvedValue(false);
+      vi.mocked(RbacModel).mockImplementation(function () {
+        return { hasAnyPermission: hasPermission, hasPermission } as any;
+      });
+      const mergeSystemAgentItemSetting = vi.fn().mockResolvedValue({ rowCount: 1 });
+      vi.mocked(UserModel).mockImplementation(function () {
+        return { mergeSystemAgentItemSetting } as any;
+      });
+
+      await userRouter
+        .createCaller({ ...mockCtx, workspaceId: 'ws_1' } as any)
+        .updatePersonalSystemAgent({ key: 'followUpAction', value: { enabled: false } });
+
+      expect(hasPermission).not.toHaveBeenCalled();
+      expect(mergeSystemAgentItemSetting).toHaveBeenCalledWith('followUpAction', {
+        enabled: false,
+      });
+    });
+
+    it('rejects workspace-governed service-model keys', async () => {
+      await expect(
+        userRouter.createCaller({ ...mockCtx }).updatePersonalSystemAgent({
+          key: 'topic' as any,
+          value: { model: 'gpt-4o', provider: 'openai' },
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    });
+
+    it('rejects fields beyond the switch and the model choice', async () => {
+      await expect(
+        userRouter.createCaller({ ...mockCtx }).updatePersonalSystemAgent({
+          key: 'inputCompletion',
+          value: { customPrompt: 'x' } as any,
+        }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     });
   });
 

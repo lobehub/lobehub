@@ -2,12 +2,14 @@
 
 import { isDesktop } from '@lobechat/const';
 import { RENDERER_HANDLED_LINK_ATTR } from '@lobechat/desktop-bridge';
-import { createStaticStyles, Icon } from '@lobehub/ui';
+import { ActionIcon, createStaticStyles, Icon } from '@lobehub/ui';
 import {
   BadgeCheckIcon,
   BotIcon,
   CheckCircleIcon,
   CheckSquareIcon,
+  DraftingCompassIcon,
+  ExternalLinkIcon,
   FileTextIcon,
   TargetIcon,
 } from 'lucide-react';
@@ -15,9 +17,12 @@ import type { MouseEvent } from 'react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
+import { openArtboard } from '@/features/Artboard/openArtboard';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { shouldHardNavigateToWorkbench } from '@/libs/next/workbenchNavigation';
-import { useClientDataSWR } from '@/libs/swr';
 import { useAgentStore } from '@/store/agent';
 import {
   agentDocumentActions,
@@ -25,16 +30,23 @@ import {
   useAgentDocumentStore,
 } from '@/store/agentDocument';
 import { useChatStore } from '@/store/chat';
+import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import { useEntityLinkHostDismiss, useEntityLinkPortal } from '../host';
 import { type InternalLinkReference, isBareLinkLabel, isEntityIdLabel } from '../internalLink';
-import {
-  getPreviewData,
-  InternalEntityPreview,
-  internalEntityPreviewKey,
-} from './InternalEntityPreview';
+import { InternalEntityPreview } from './InternalEntityPreview';
+import { useAcceptanceBrowserUrl } from './useAcceptanceBrowserUrl';
+import { useEntityPreview } from './useEntityPreview';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
+  browser: css`
+    color: ${cssVar.colorTextTertiary};
+    transition: color 0.15s;
+
+    &:hover {
+      color: ${cssVar.colorText};
+    }
+  `,
   icon: css`
     margin-inline-end: 4px;
     color: ${cssVar.colorTextSecondary};
@@ -69,11 +81,17 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
       outline-offset: 2px;
     }
   `,
+  wrapper: css`
+    display: inline-flex;
+    gap: 2px;
+    align-items: center;
+  `,
 }));
 
 const ENTITY_ICONS = {
   acceptance: BadgeCheckIcon,
   agent: BotIcon,
+  artboard: DraftingCompassIcon,
   document: FileTextIcon,
   goal: TargetIcon,
   task: CheckSquareIcon,
@@ -87,11 +105,12 @@ interface InternalEntityLinkProps {
 }
 
 export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, reference }) => {
-  const { t } = useTranslation('chat');
+  const { t: tVerify } = useTranslation('verify');
   const navigate = useWorkspaceAwareNavigate();
   const activeAgentId = useAgentStore((s) => s.activeAgentId);
   const portalAvailable = useEntityLinkPortal(reference.type);
   const dismissHost = useEntityLinkHostDismiss();
+  const workspaces = useWorkspaces();
   const [
     openAcceptance,
     openAgentDetail,
@@ -108,8 +127,9 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     s.openVerifyReport,
   ]);
   // A pasted URL says nothing about what it points to, so resolve the entity's
-  // own title and show that instead — the same read the hover preview makes,
-  // under the same key, so the eager fetch also makes the hover card instant.
+  // own title and show that instead — the same preview replica the hover card
+  // reads, so the eager fetch also makes the card instant, and a reload paints
+  // the remembered title instead of flashing the URL first.
   // Bare links are sparse in real messages, which is why prefetching the full
   // preview beats a dedicated title read. Cross-workspace links are skipped:
   // the ambient client resolves against the ACTIVE scope, where a
@@ -119,12 +139,16 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     reference.type !== 'route' &&
     !reference.workspaceSlug &&
     (isBareLinkLabel(label, href) || isEntityIdLabel(label, reference));
-  const { data: entity } = useClientDataSWR(
-    shouldResolveTitle ? internalEntityPreviewKey(reference) : null,
-    () => getPreviewData(reference, t),
-    { revalidateOnFocus: false },
-  );
-  const displayLabel = (shouldResolveTitle && entity?.title) || label;
+  const { title: entityTitle } = useEntityPreview(reference, shouldResolveTitle);
+  const displayLabel = (shouldResolveTitle && entityTitle) || label;
+  // A click on the link opens the acceptance in the side panel, which another
+  // surface (a session overlay) can cover; this one-click way out to the full
+  // browser page needs no hover on the preview first. Mobile opens it in a
+  // modal on top of everything, and a small icon right beside the link would
+  // be a mis-tap target there, so the action stays off the mobile build.
+  const isMobile = typeof __MOBILE__ !== 'undefined' && __MOBILE__;
+  const acceptanceBrowserUrl = useAcceptanceBrowserUrl(reference);
+  const browserUrl = isMobile ? undefined : acceptanceBrowserUrl;
 
   const linkedAgentId = reference.type === 'document' ? reference.agentId : undefined;
   const shouldResolveAgentDocument = !!linkedAgentId && linkedAgentId === activeAgentId;
@@ -155,8 +179,25 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
           reference.type === 'verify') &&
         shouldHardNavigateToWorkbench(reference.pathname)
       ) {
-        window.location.assign(reference.pathname);
+        // A workspace-prefixed path is already scoped; an unprefixed one (or one
+        // whose active slug was normalized away) is scoped like `navigate` does.
+        window.location.assign(
+          reference.workspaceSlug
+            ? reference.pathname
+            : buildWorkspaceAwarePath(reference.pathname, getActiveWorkspaceSlug()),
+        );
         return;
+      }
+
+      // A task in another workspace still opens beside the conversation: the
+      // panel reads it through that workspace's scope (read-only) instead of
+      // switching the whole page into it.
+      if (reference.type === 'task' && reference.workspaceSlug && portalAvailable) {
+        const workspace = workspaces.find((item) => item.slug === reference.workspaceSlug);
+        if (workspace) {
+          openTaskDetail(reference.taskId, { id: workspace.id, slug: workspace.slug });
+          return;
+        }
       }
 
       // Portal-backed entities (verify / acceptance) open in-context regardless
@@ -181,8 +222,13 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       }
 
       // The mobile portal is a modal over the chat, too cramped to read or edit
-      // a page in — open the standalone page route instead, so back returns here.
-      if (reference.type === 'document' && typeof __MOBILE__ !== 'undefined' && __MOBILE__) {
+      // a page or a board in — open the standalone route instead, so back
+      // returns here.
+      if (
+        (reference.type === 'document' || reference.type === 'artboard') &&
+        typeof __MOBILE__ !== 'undefined' &&
+        __MOBILE__
+      ) {
         navigate(reference.pathname);
         return;
       }
@@ -214,6 +260,12 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
         }
         case 'agent': {
           openAgentDetail(reference.agentId);
+          break;
+        }
+        case 'artboard': {
+          // Its own conversation docks it in the working sidebar; anywhere else
+          // with a side panel shows it there instead of leaving the chat.
+          void openArtboard(reference.artboardId, { portal: true });
           break;
         }
         case 'goal': {
@@ -261,6 +313,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       reference,
       linkedAgentId,
       shouldResolveAgentDocument,
+      workspaces,
     ],
   );
 
@@ -275,17 +328,37 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       target="_blank"
       onClick={handleClick}
     >
-      {icon && <Icon className={styles.icon} icon={icon} size={14} />}
+      {icon && <Icon className={styles.icon} icon={icon} />}
       {displayLabel}
     </a>
   );
 
-  if (reference.type === 'route' || reference.workspaceSlug) return link;
+  const preview =
+    reference.type === 'route' || reference.type === 'artboard' || reference.workspaceSlug ? (
+      link
+    ) : (
+      <InternalEntityPreview fallbackTitle={displayLabel} reference={reference}>
+        {link}
+      </InternalEntityPreview>
+    );
+
+  if (!browserUrl) return preview;
 
   return (
-    <InternalEntityPreview fallbackTitle={displayLabel} reference={reference}>
-      {link}
-    </InternalEntityPreview>
+    <span className={styles.wrapper}>
+      {preview}
+      {/* Outside the anchor, like the side-browser action: the desktop preload
+          claims clicks via `closest('a')`, so a nested button would never fire. */}
+      <ActionIcon
+        data-acceptance-browser
+        aria-label={tVerify('report.actions.openInBrowser')}
+        className={styles.browser}
+        icon={ExternalLinkIcon}
+        size={'small'}
+        title={tVerify('report.actions.openInBrowser')}
+        onClick={() => openTrustedExternalUrl(browserUrl)}
+      />
+    </span>
   );
 });
 

@@ -5,6 +5,8 @@ import { Check } from 'lucide-react';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = createStaticStyles(({ css }) => ({
   mark: css`
     width: 56px;
@@ -27,7 +29,7 @@ const CaptureSuccess: FC<CaptureSuccessProps> = ({ datasetName }) => {
   return (
     <Center gap={16} paddingBlock={40}>
       <Center className={styles.mark}>
-        <Icon icon={Check} size={26} />
+        <Icon icon={Check} size={ICON_SIZE.xxl} />
       </Center>
       <Flexbox align="center" gap={6}>
         <Text style={{ fontSize: 16, fontWeight: 600 }}>{t('capture.saved')}</Text>

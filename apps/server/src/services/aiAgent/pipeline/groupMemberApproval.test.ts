@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_SUB_AGENT_MAX_STEPS } from '../subAgentStepBudget';
 import { resolveGroupMemberApprovalContinuation } from './groupMemberApproval';
 
 const bridgeBody = {
@@ -71,6 +72,53 @@ describe('resolveGroupMemberApprovalContinuation', () => {
       resumeApproval: approveParams.resumeApproval,
       topicStartOwnerOperationId: 'op_sup',
     });
+  });
+
+  it.each(['submitted', 'skipped'] as const)(
+    'recovers authoritative member context for a %s tool result',
+    async (outcome) => {
+      const { bridgeHook, deps } = createDeps({ ...member, threadId: 'thd_1' });
+      const resumeToolResult = {
+        content: outcome === 'submitted' ? 'Yes' : 'User skipped',
+        outcome,
+        parentMessageId: 'msg_ask_user',
+        toolCallId: 'call_ask',
+      };
+      const result = await resolveGroupMemberApprovalContinuation(deps as any, {
+        agentId: 'agt_sup',
+        // A Web thread view may omit the group; a supplied group is not authority either.
+        appContext: { groupId: 'untrusted-group', scope: 'thread', threadId: 'thd_1' },
+        prompt: '',
+        resumeToolResult,
+      });
+
+      expect(deps.findMessagePlugin).toHaveBeenCalledWith('msg_ask_user');
+      expect(result).toMatchObject({
+        agentId: member.agentId,
+        appContext: {
+          groupId: member.groupId,
+          isolationThread: true,
+          isSubAgent: true,
+          orchestrationRole: 'member',
+          threadId: 'thd_1',
+          topicId: member.topicId,
+        },
+        hooks: [expect.objectContaining({ id: 'thread-completion' }), bridgeHook],
+        parentOperationId: bridgeBody.parentOperationId,
+        resumeToolResult,
+        topicStartOwnerOperationId: bridgeBody.parentOperationId,
+      });
+    },
+  );
+
+  // lobehub#17284: the approval continuation starts a fresh member op, which must
+  // keep the sub-agent step budget the original member run had.
+  it('keeps the sub-agent step budget on the continued member', async () => {
+    const { deps } = createDeps(member);
+
+    const result = await resolveGroupMemberApprovalContinuation(deps as any, approveParams);
+
+    expect(result?.maxSteps).toBe(DEFAULT_SUB_AGENT_MAX_STEPS);
   });
 
   it('keeps an isolated member in its own thread', async () => {

@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block, Flexbox } from '@lobehub/ui';
-import { Alert, Button, Text } from '@lobehub/ui';
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { Alert, Block, Button, createStaticStyles, cx, Flexbox, Text } from '@lobehub/ui';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -184,7 +182,7 @@ const ProviderSection = memo<{ provider: VideoGenerationProviderModels }>(({ pro
           <Button
             icon={expanded ? ChevronUp : ChevronDown}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => setExpanded((value) => !value)}
           >
             {expanded

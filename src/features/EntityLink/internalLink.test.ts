@@ -121,6 +121,32 @@ describe('parseInternalLink', () => {
     });
   });
 
+  it('normalizes away the active workspace slug so the link opens in-context', () => {
+    expect(
+      parseInternalLink(
+        'https://app.lobehub.com/lobehub/page/docs_LgOiA6TLUUKQro6L',
+        'app://renderer',
+        ['lobehub'],
+        'lobehub',
+      ),
+    ).toEqual({
+      documentId: 'docs_LgOiA6TLUUKQro6L',
+      pathname: '/page/docs_LgOiA6TLUUKQro6L',
+      type: 'document',
+    });
+  });
+
+  it('keeps the slug of a workspace other than the active one', () => {
+    expect(
+      parseInternalLink(
+        '/lobe-team/page/docs_document',
+        undefined,
+        ['lobe-team', 'lobehub'],
+        'lobehub',
+      ),
+    ).toMatchObject({ pathname: '/lobe-team/page/docs_document', workspaceSlug: 'lobe-team' });
+  });
+
   it('accepts the current self-hosted origin', () => {
     expect(
       parseInternalLink('https://chat.example.com/task/T-200', 'https://chat.example.com'),
@@ -146,6 +172,64 @@ describe('parseInternalLink', () => {
       acceptanceId: 'acceptance-4',
       pathname: '/acceptance/acceptance-4',
       type: 'acceptance',
+    });
+  });
+
+  it('parses artboard page links, workspace-prefixed or not', () => {
+    expect(parseInternalLink('https://app.lobehub.com/resource/artboards/art_1')).toEqual({
+      artboardId: 'art_1',
+      pathname: '/resource/artboards/art_1',
+      type: 'artboard',
+    });
+    expect(
+      parseInternalLink(
+        'https://app.lobehub.com/lobehub/resource/artboards/art_2',
+        'https://app.lobehub.com',
+        ['lobehub'],
+        'lobehub',
+      ),
+    ).toEqual({ artboardId: 'art_2', pathname: '/resource/artboards/art_2', type: 'artboard' });
+    expect(
+      parseInternalLink('/lobe-team/resource/artboards/art_3', undefined, ['lobe-team']),
+    ).toEqual({
+      artboardId: 'art_3',
+      pathname: '/lobe-team/resource/artboards/art_3',
+      type: 'artboard',
+      workspaceSlug: 'lobe-team',
+    });
+  });
+
+  it('parses the standalone /artboards/:id links the CLI prints', () => {
+    expect(parseInternalLink('https://app.lobehub.com/artboards/art_1')).toEqual({
+      artboardId: 'art_1',
+      pathname: '/artboards/art_1',
+      type: 'artboard',
+    });
+    expect(
+      parseInternalLink(
+        'https://app.lobehub.com/lobehub/artboards/art_2',
+        'https://app.lobehub.com',
+        ['lobehub'],
+        'lobehub',
+      ),
+    ).toEqual({ artboardId: 'art_2', pathname: '/artboards/art_2', type: 'artboard' });
+    expect(parseInternalLink('/lobe-team/artboards/art_3', undefined, ['lobe-team'])).toEqual({
+      artboardId: 'art_3',
+      pathname: '/lobe-team/artboards/art_3',
+      type: 'artboard',
+      workspaceSlug: 'lobe-team',
+    });
+  });
+
+  it('keeps other resource pages as SPA routes', () => {
+    expect(parseInternalLink('/resource/artboards')).toEqual({
+      pathname: '/resource/artboards',
+      type: 'route',
+    });
+    expect(parseInternalLink('/lobe-team/resource/library', undefined, ['lobe-team'])).toEqual({
+      pathname: '/lobe-team/resource/library',
+      type: 'route',
+      workspaceSlug: 'lobe-team',
     });
   });
 

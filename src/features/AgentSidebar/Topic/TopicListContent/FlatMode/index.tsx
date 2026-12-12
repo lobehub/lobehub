@@ -52,12 +52,14 @@ const FlatMode = memo(() => {
       {activeTopicList?.map((topic) => (
         <TopicItem
           fav={topic.favorite}
+          hasGoal={topic.hasGoal}
           id={topic.id}
           key={topic.id}
           metadata={topic.metadata}
           runStartedAt={topic.runStartedAt}
           status={topic.status}
           title={topic.title}
+          trigger={topic.trigger}
           userId={topic.userId}
         />
       ))}

@@ -1,12 +1,15 @@
 'use client';
 
 import type { TaskTemplate } from '@lobechat/const';
-import { cssVar, Flexbox, Icon, Markdown } from '@lobehub/ui';
 import {
   ActionIcon,
   Button,
   createModal,
+  cssVar,
   Divider,
+  Flexbox,
+  Icon,
+  Markdown,
   type ModalInstance,
   Text,
   useModalContext,
@@ -64,11 +67,9 @@ const TaskTemplateDetailContent = memo<TaskTemplateDetailContentProps>(
               <Text ellipsis fontSize={18} weight={600}>
                 {title}
               </Text>
-              <Flexbox horizontal align={'center'} gap={4}>
-                <Icon color={cssVar.colorTextSecondary} icon={Clock} size={12} />
-                <Text fontSize={12} type={'secondary'}>
-                  {scheduleText}
-                </Text>
+              <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 12 }}>
+                <Icon color={cssVar.colorTextSecondary} icon={Clock} />
+                <Text type={'secondary'}>{scheduleText}</Text>
               </Flexbox>
             </Flexbox>
           </Flexbox>
@@ -102,7 +103,7 @@ const TaskTemplateDetailContent = memo<TaskTemplateDetailContentProps>(
             disabled={disabled}
             loading={loading || pendingCreate}
             shape={'round'}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleAddTask}
           >
             {primaryButtonLabel}

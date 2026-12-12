@@ -1,9 +1,10 @@
 'use client';
 
-import { cssVar, Flexbox } from '@lobehub/ui';
 import {
   Button,
   createModal,
+  cssVar,
+  Flexbox,
   Input,
   type ModalInstance,
   Text,
@@ -260,7 +261,7 @@ const ConvertToSkillContent = memo<ConvertToSkillContentProps>(
           <Button
             disabled={!canSubmit || generating}
             loading={loading}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSubmit}
           >
             {tChat('workingPanel.skills.convert.action')}

@@ -36,11 +36,7 @@ const CheckRow = memo<{ check: GateCheckLike }>(({ check }) => {
         : { color: cssVar.colorError, icon: CircleX };
   return (
     <Flexbox horizontal align={'flex-start'} gap={6}>
-      <Icon
-        icon={visual.icon}
-        size={13}
-        style={{ color: visual.color, flex: 'none', marginTop: 2 }}
-      />
+      <Icon icon={visual.icon} style={{ color: visual.color, flex: 'none', marginTop: 2 }} />
       <span>
         {label}
         {detail && <span className={styles.detail}> · {detail}</span>}

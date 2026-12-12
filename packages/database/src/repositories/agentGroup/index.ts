@@ -5,12 +5,23 @@ import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 
 import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../../models/agentCopyJob';
 import { AGENT_TRANSFER_IN_PROGRESS, AgentTransferJobModel } from '../../models/agentTransferJob';
-import type { AgentItem, ChatGroupItem, NewChatGroup, NewChatGroupAgent } from '../../schemas';
+import type {
+  AgentItem,
+  ChatGroupItem,
+  FileItem,
+  NewChatGroup,
+  NewChatGroupAgent,
+} from '../../schemas';
 import { agents, chatGroups, chatGroupsAgents, sessionGroups } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { GROUP_SUPERVISOR_ROLE, resolveGroupMembershipType } from '../../utils/groupMembership';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
 import { buildWorkspaceWhere } from '../../utils/workspace';
+import {
+  type AgentStorageReleaseOptions,
+  AgentStorageReleaseRepository,
+} from '../agentStorageRelease';
+import { GROUP_HAS_INACCESSIBLE_MEMBER } from './constants';
 import {
   type CopyAgentGroupToWorkspaceOptions,
   copyGroupToWorkspace,
@@ -62,6 +73,8 @@ export interface RemoveAgentsCheckResult {
 export interface RemoveAgentsFromGroupResult {
   /** IDs of virtual agents that were permanently deleted */
   deletedVirtualAgentIds: string[];
+  /** Files only the deleted virtual agents held; remove their objects after commit. */
+  releasedFiles: FileItem[];
   /** Number of agents removed from group */
   removedFromGroup: number;
 }
@@ -261,75 +274,84 @@ export class AgentGroupRepository {
     // private. Defaults to 'public' to match the column default.
     const groupVisibility = groupParams.visibility ?? folderVisibility ?? 'public';
 
-    // 1. Create supervisor agent (virtual agent)
-    const [supervisorAgent] = await this.db
-      .insert(agents)
-      .values({
-        avatar: supervisorConfig?.avatar,
-        backgroundColor: supervisorConfig?.backgroundColor,
-        chatConfig: supervisorConfig?.chatConfig,
-        description: supervisorConfig?.description,
-        model: supervisorConfig?.model,
-        params: supervisorConfig?.params,
-        // The `plugins` column is still typed `string[]` at the schema layer
-        // (widening deferred to the tri-state rollout's final phase) but
-        // legitimately holds mixed AgentPluginEntry[] at runtime — JSONB has
-        // no schema enforcement.
-        plugins: supervisorConfig?.plugins as unknown as string[] | undefined,
-        provider: supervisorConfig?.provider,
-        systemRole: supervisorConfig?.systemRole,
-        tags: supervisorConfig?.tags,
-        title: supervisorConfig?.title ?? 'Supervisor',
+    // A failed group insert (e.g. a duplicate clientId on retry) must not
+    // leave the synthetic supervisor agent behind.
+    return this.db.transaction(async (trx) => {
+      const memberIds = [...new Set(agentMembers)];
+      if (memberIds.length > 0) {
+        const visibleMembers = await trx
+          .select({ id: agents.id })
+          .from(agents)
+          .where(and(inArray(agents.id, memberIds), this.scope.agentOwnership()));
+
+        if (visibleMembers.length !== memberIds.length) {
+          throw new Error(GROUP_HAS_INACCESSIBLE_MEMBER);
+        }
+      }
+
+      // 1. Create supervisor agent (virtual agent)
+      const [supervisorAgent] = await trx
+        .insert(agents)
+        .values({
+          avatar: supervisorConfig?.avatar,
+          backgroundColor: supervisorConfig?.backgroundColor,
+          chatConfig: supervisorConfig?.chatConfig,
+          description: supervisorConfig?.description,
+          model: supervisorConfig?.model,
+          params: supervisorConfig?.params,
+          plugins: supervisorConfig?.plugins,
+          provider: supervisorConfig?.provider,
+          systemRole: supervisorConfig?.systemRole,
+          tags: supervisorConfig?.tags,
+          title: supervisorConfig?.title ?? 'Supervisor',
+          userId: this.userId,
+          virtual: true,
+          visibility: groupVisibility,
+          workspaceId: this.workspaceId ?? null,
+        })
+        .returning();
+
+      // 2. Create the group
+      const [group] = await trx
+        .insert(chatGroups)
+        .values({
+          ...groupParams,
+          userId: this.userId,
+          visibility: groupVisibility,
+          workspaceId: this.workspaceId ?? null,
+        })
+        .returning();
+
+      // 3. Add supervisor agent to group with role 'supervisor'
+      const supervisorGroupAgent: NewChatGroupAgent = {
+        agentId: supervisorAgent.id,
+        chatGroupId: group.id,
+        order: -1, // Supervisor always first (negative order)
+        role: GROUP_SUPERVISOR_ROLE,
         userId: this.userId,
-        virtual: true,
-        visibility: groupVisibility,
         workspaceId: this.workspaceId ?? null,
-      })
-      .returning();
+      };
 
-    // 2. Create the group
-    const [group] = await this.db
-      .insert(chatGroups)
-      .values({
-        ...groupParams,
+      // 4. Add member agents to group with role 'participant'
+      const memberGroupAgents: NewChatGroupAgent[] = agentMembers.map((agentId, index) => ({
+        agentId,
+        chatGroupId: group.id,
+        order: index,
+        role: 'participant',
         userId: this.userId,
-        visibility: groupVisibility,
         workspaceId: this.workspaceId ?? null,
-      })
-      .returning();
+      }));
 
-    // 3. Add supervisor agent to group with role 'supervisor'
-    const supervisorGroupAgent: NewChatGroupAgent = {
-      agentId: supervisorAgent.id,
-      chatGroupId: group.id,
-      order: -1, // Supervisor always first (negative order)
-      role: GROUP_SUPERVISOR_ROLE,
-      userId: this.userId,
-      workspaceId: this.workspaceId ?? null,
-    };
+      // 5. Insert all group-agent relationships
+      const allGroupAgents = [supervisorGroupAgent, ...memberGroupAgents];
+      const insertedAgents = await trx.insert(chatGroupsAgents).values(allGroupAgents).returning();
 
-    // 4. Add member agents to group with role 'participant'
-    const memberGroupAgents: NewChatGroupAgent[] = agentMembers.map((agentId, index) => ({
-      agentId,
-      chatGroupId: group.id,
-      order: index,
-      role: 'participant',
-      userId: this.userId,
-      workspaceId: this.workspaceId ?? null,
-    }));
-
-    // 5. Insert all group-agent relationships
-    const allGroupAgents = [supervisorGroupAgent, ...memberGroupAgents];
-    const insertedAgents = await this.db
-      .insert(chatGroupsAgents)
-      .values(allGroupAgents)
-      .returning();
-
-    return {
-      agents: insertedAgents,
-      group,
-      supervisorAgentId: supervisorAgent.id,
-    };
+      return {
+        agents: insertedAgents,
+        group,
+        supervisorAgentId: supervisorAgent.id,
+      };
+    });
   }
 
   /**
@@ -396,20 +418,23 @@ export class AgentGroupRepository {
   }
 
   /**
-   * Remove agents from a group. Virtual agents will be permanently deleted.
+   * Remove agents from a group. Virtual agents will be permanently deleted,
+   * releasing the storage only they held.
    *
    * @param groupId - The chat group ID
    * @param agentIds - Array of agent IDs to remove
    * @param deleteVirtualAgents - Whether to delete virtual agents (default: true)
-   * @returns Result containing counts and deleted virtual agent IDs
+   * @param options - `removeGlobalFile`, as `FileModel.deleteMany` takes it
+   * @returns Result containing counts, deleted virtual agent IDs and released files
    */
   async removeAgentsFromGroup(
     groupId: string,
     agentIds: string[],
     deleteVirtualAgents: boolean = true,
+    options: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'> = {},
   ): Promise<RemoveAgentsFromGroupResult> {
     if (agentIds.length === 0) {
-      return { deletedVirtualAgentIds: [], removedFromGroup: 0 };
+      return { deletedVirtualAgentIds: [], releasedFiles: [], removedFromGroup: 0 };
     }
 
     // 1. Check which agents are virtual
@@ -467,27 +492,39 @@ export class AgentGroupRepository {
       // 3. Delete virtual agents if requested
       // Note: Virtual agents are standalone (no associated sessions), so we can delete them directly
       // The messages sent by these agents in the group chat will remain (orphaned agentId reference)
-      if (deleteVirtualAgents && virtualAgentIds.length > 0) {
-        await trx.delete(agents).where(
-          and(
-            this.scope.agentOwnership(),
-            inArray(agents.id, virtualAgentIds),
-            // Same backstop as `deleteGroup`: builtins (Inbox, the
-            // agent builders) are `virtual` too, so a malformed roster row
-            // would otherwise classify one as this group's own and take it
-            // down on removal. `addAgentsToGroup` refuses them at the door;
-            // this is the belt to that brace, on a delete whose blast radius
-            // is somebody's Inbox.
-            //
-            // A NULL slug predates slug generation and is not a builtin;
-            // `NOT IN` alone would evaluate to NULL and skip those rows.
-            or(isNull(agents.slug), notInArray(agents.slug, RESERVED_BUILTIN_AGENT_SLUGS)),
-          ),
-        );
-      }
+      const deletable = and(
+        this.scope.agentOwnership(),
+        inArray(agents.id, virtualAgentIds),
+        // Same backstop as `deleteGroup`: builtins (Inbox, the
+        // agent builders) are `virtual` too, so a malformed roster row
+        // would otherwise classify one as this group's own and take it
+        // down on removal. `addAgentsToGroup` refuses them at the door;
+        // this is the belt to that brace, on a delete whose blast radius
+        // is somebody's Inbox.
+        //
+        // A NULL slug predates slug generation and is not a builtin;
+        // `NOT IN` alone would evaluate to NULL and skip those rows.
+        or(isNull(agents.slug), notInArray(agents.slug, RESERVED_BUILTIN_AGENT_SLUGS)),
+      );
+      const targets =
+        deleteVirtualAgents && virtualAgentIds.length > 0
+          ? await trx.select({ id: agents.id }).from(agents).where(deletable)
+          : [];
+      const { releasedFiles } = await new AgentStorageReleaseRepository(
+        trx as unknown as LobeChatDatabase,
+        this.scope.userId,
+        this.scope.workspaceId,
+      ).deleteAgents(
+        targets.map((row) => row.id),
+        async () => {
+          if (targets.length > 0) await trx.delete(agents).where(deletable);
+        },
+        options,
+      );
 
       return {
         deletedVirtualAgentIds: deleteVirtualAgents ? virtualAgentIds : [],
+        releasedFiles,
         removedFromGroup: removed.length,
       };
     });
@@ -628,13 +665,16 @@ export class AgentGroupRepository {
    */
   async deleteGroup(
     groupId: string,
-  ): Promise<{ deletedOwnedAgentIds: string[]; group: ChatGroupItem }> {
-    return deleteGroupWithOwnedAgents(this.scope, groupId);
+    options?: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'>,
+  ): Promise<{ deletedOwnedAgentIds: string[]; group: ChatGroupItem; releasedFiles: FileItem[] }> {
+    return deleteGroupWithOwnedAgents(this.scope, groupId, options);
   }
 
   /** Delete every group in scope together with the agents they own. */
-  async deleteAllGroups(): Promise<void> {
-    return deleteAllGroupsWithOwnedAgents(this.scope);
+  async deleteAllGroups(
+    options?: Pick<AgentStorageReleaseOptions, 'removeGlobalFile'>,
+  ): Promise<{ releasedFiles: FileItem[] }> {
+    return deleteAllGroupsWithOwnedAgents(this.scope, options);
   }
 
   /**

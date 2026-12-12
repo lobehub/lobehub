@@ -8,14 +8,18 @@ import { resolveCliDirName } from '../constants/identity';
 import { log } from '../utils/logger';
 import {
   loadActiveWorkspace,
+  loadDeviceGatewayUrl,
   loadOrCreateConnectionId,
   loadSettings,
   normalizeUrl,
   resolveDeviceMetricsBacklogPath,
   resolveServerUrl,
   saveActiveWorkspace,
+  saveDeviceGatewayUrl,
   saveSettings,
+  settingsForLogin,
 } from './index';
+import { resolveWebUrl } from './webUrl';
 
 const tmpDir = path.join(os.tmpdir(), 'lobehub-cli-test-settings');
 // The shared test setup redirects the CLI home via `LOBEHUB_CLI_HOME`, so the
@@ -59,6 +63,67 @@ describe('settings', () => {
     });
   });
 
+  describe('device gateway addresses', () => {
+    it('binds a saved address to its server only', () => {
+      saveDeviceGatewayUrl('https://a.example.com/', 'https://gw-a.example.com/');
+
+      expect(loadDeviceGatewayUrl('https://a.example.com')).toBe('https://gw-a.example.com');
+      expect(loadDeviceGatewayUrl('https://b.example.com')).toBeUndefined();
+      expect(loadDeviceGatewayUrl('https://app.lobehub.com')).toBeUndefined();
+    });
+
+    it('reads a pre-discovery gatewayUrl only for the server it was saved with', () => {
+      saveSettings({ gatewayUrl: 'http://localhost:8788', serverUrl: 'https://self.example.com' });
+      // LOBEHUB_SERVER points this run at another server than the saved login.
+      process.env.LOBEHUB_SERVER = 'https://other.example.com';
+
+      expect(loadDeviceGatewayUrl('https://self.example.com/')).toBe('http://localhost:8788');
+      expect(loadDeviceGatewayUrl(resolveServerUrl())).toBeUndefined();
+    });
+
+    it('reads a gatewayUrl saved with official cloud as official cloud’s address only', () => {
+      saveSettings({ gatewayUrl: 'http://localhost:8788' });
+
+      expect(loadDeviceGatewayUrl('https://app.lobehub.com/')).toBe('http://localhost:8788');
+      expect(loadDeviceGatewayUrl('https://self.example.com')).toBeUndefined();
+    });
+
+    it('supersedes the legacy value when saving for its server', () => {
+      saveSettings({ gatewayUrl: 'http://localhost:8788', serverUrl: 'https://self.example.com' });
+
+      saveDeviceGatewayUrl('https://self.example.com', 'https://gw.self.example.com');
+
+      expect(loadSettings()).toEqual({
+        deviceGatewayUrls: { 'https://self.example.com': 'https://gw.self.example.com' },
+        serverUrl: 'https://self.example.com',
+      });
+    });
+
+    it('keeps each address with its own server across logins', () => {
+      saveSettings({ gatewayUrl: 'https://gw-a.example.com', serverUrl: 'https://a.example.com' });
+
+      saveSettings(settingsForLogin(loadSettings(), 'https://b.example.com'));
+
+      expect(loadSettings()).toEqual({
+        deviceGatewayUrls: { 'https://a.example.com': 'https://gw-a.example.com' },
+        serverUrl: 'https://b.example.com',
+      });
+      expect(loadDeviceGatewayUrl('https://b.example.com')).toBeUndefined();
+
+      saveSettings(settingsForLogin(loadSettings(), 'https://a.example.com'));
+      expect(loadDeviceGatewayUrl('https://a.example.com')).toBe('https://gw-a.example.com');
+    });
+
+    it('keeps an official cloud gatewayUrl with official cloud across a login elsewhere', () => {
+      saveSettings({ gatewayUrl: 'http://localhost:8788' });
+
+      saveSettings(settingsForLogin(loadSettings(), 'https://b.example.com'));
+
+      expect(loadDeviceGatewayUrl('https://b.example.com')).toBeUndefined();
+      expect(loadDeviceGatewayUrl('https://app.lobehub.com')).toBe('http://localhost:8788');
+    });
+  });
+
   it('should clear official server settings instead of persisting them', () => {
     saveSettings({ serverUrl: 'https://app.lobehub.com/' });
 
@@ -95,13 +160,51 @@ describe('settings', () => {
 
     fs.unlinkSync(settingsFile);
 
-    expect(resolveServerUrl()).toBe('https://app.lobehub.com');
+    expect(resolveServerUrl()).toBe('https://api.lobehub.com');
+  });
+
+  it('should treat the legacy app.lobehub.com origin as the official API server', () => {
+    process.env.LOBEHUB_SERVER = 'https://app.lobehub.com/';
+    expect(resolveServerUrl()).toBe('https://api.lobehub.com');
+
+    delete process.env.LOBEHUB_SERVER;
+    fs.mkdirSync(settingsDir, { recursive: true });
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        deviceGatewayUrls: { 'https://app.lobehub.com': 'http://localhost:8788' },
+        serverUrl: 'https://app.lobehub.com',
+      }),
+    );
+    expect(resolveServerUrl()).toBe('https://api.lobehub.com');
+    // A gateway saved under the legacy origin still belongs to the official server.
+    expect(loadDeviceGatewayUrl('https://api.lobehub.com')).toBe('http://localhost:8788');
+  });
+
+  it('should keep a workspace scope saved under the legacy origin on the official server', () => {
+    saveActiveWorkspace({
+      identity: 'user:u1',
+      serverUrl: 'https://app.lobehub.com',
+      workspaceId: 'ws_abc123',
+    });
+
+    expect(loadActiveWorkspace()?.serverUrl).toBe(resolveServerUrl());
+  });
+
+  it('should build web links on lobehub.com for the official server only', () => {
+    expect(resolveWebUrl()).toBe('https://lobehub.com');
+
+    process.env.LOBEHUB_SERVER = 'https://app.lobehub.com';
+    expect(resolveWebUrl()).toBe('https://lobehub.com');
+
+    process.env.LOBEHUB_SERVER = 'https://self-hosted.example.com/';
+    expect(resolveWebUrl()).toBe('https://self-hosted.example.com');
   });
 
   it('should persist the active workspace and clear it back to personal', () => {
     const record = {
       identity: 'user:u1',
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: 'https://api.lobehub.com',
       workspaceId: 'ws_abc123',
     };
     saveActiveWorkspace(record);

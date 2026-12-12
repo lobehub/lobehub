@@ -1,8 +1,10 @@
 import type * as DeviceControlModule from '@lobechat/device-control';
+import type * as DeviceGatewayModule from '@lobechat/device-gateway-client';
 import { GatewayClient } from '@lobechat/device-gateway-client';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ApiClientModule from '../api/client';
 import type * as RefreshModule from '../auth/refresh';
 import { resolveToken } from '../auth/resolveToken';
 import type * as DeviceRegister from '../device/register';
@@ -31,6 +33,16 @@ const registerDeviceMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined)
 const mintWorkspaceConnectTokenMock = vi.hoisted(() => vi.fn());
 const registerWorkspaceDeviceMock = vi.hoisted(() => vi.fn());
 
+// Reporting the Codex login would sample the machine's real Codex install.
+const codexLoginReporter = vi.hoisted(() => ({
+  forget: vi.fn(),
+  report: vi.fn(async () => undefined),
+  stop: vi.fn(),
+}));
+const createCodexLoginReporterMock = vi.hoisted(() => vi.fn(() => codexLoginReporter));
+vi.mock('../device/codexLogins', () => ({
+  createCodexLoginReporter: createCodexLoginReporterMock,
+}));
 vi.mock('../device/register', async (importOriginal) => {
   const actual = await importOriginal<typeof DeviceRegister>();
   return {
@@ -59,13 +71,22 @@ vi.mock('../auth/resolveToken', () => ({
 vi.mock('../settings', () => ({
   addWorkspaceEnrollment: vi.fn(),
   loadOrCreateConnectionId: vi.fn().mockReturnValue('test-connection-id'),
+  loadDeviceGatewayUrl: vi.fn().mockReturnValue(undefined),
   loadSettings: vi.fn().mockReturnValue(null),
   // Default: no persisted workspace shares, so runConnect skips the restore path.
   loadWorkspaceEnrollments: vi.fn().mockReturnValue([]),
   normalizeUrl: vi.fn((url?: string) => (url ? url.replace(/\/$/, '') : undefined)),
   removeWorkspaceEnrollment: vi.fn(),
   resolveDeviceMetricsBacklogPath: vi.fn((id: string) => `/tmp/device-metrics/${id}.json`),
+  saveDeviceGatewayUrl: vi.fn(),
   saveSettings: vi.fn(),
+}));
+
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiClientModule>()),
+  createPublicLambdaClient: vi.fn(() => ({
+    config: { getGlobalConfig: { query: vi.fn().mockResolvedValue({ serverConfig: {} }) } },
+  })),
 }));
 
 vi.mock('../tools/shell', () => ({
@@ -122,7 +143,8 @@ vi.mock('@lobechat/device-control', async (importOriginal) => ({
   }),
 }));
 
-vi.mock('@lobechat/device-gateway-client', () => ({
+vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof DeviceGatewayModule>()),
   GatewayClient: vi.fn().mockImplementation(function () {
     clientEventHandlers = {};
     lastSentSystemInfoResponse = null;
@@ -187,7 +209,14 @@ describe('connect native agent runtimes', () => {
     await createProgram().parseAsync(['node', 'test', 'connect', 'capabilities']);
     /** @example Only a successful native handshake is advertised in machine-readable output. */
     expect(output).toHaveBeenCalledWith(
-      JSON.stringify({ supportedAgentRuntimes: ['codex-app-server-v1'] }),
+      JSON.stringify({
+        supportedAgentRuntimes: [
+          'codex-app-server-v1',
+          'codex-collaboration-mode-v1',
+          'codex-account-routing-v1',
+          'deny-tool-permissions-v1',
+        ],
+      }),
     );
     /** @example Capability discovery does not consume a user login or gateway connection. */
     expect(resolveToken).not.toHaveBeenCalled();
@@ -217,6 +246,9 @@ describe('connect native agent runtimes', () => {
     expect(codexProbe.connect).toHaveBeenCalledOnce();
     expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([
       'codex-app-server-v1',
+      'codex-collaboration-mode-v1',
+      'codex-account-routing-v1',
+      'deny-tool-permissions-v1',
     ]);
   });
 
@@ -234,7 +266,10 @@ describe('connect native agent runtimes', () => {
       type: 'system_info_request',
     });
     /** @example A later unsupported binary revokes the previous capability. */
-    expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([]);
+    expect(lastSentSystemInfoResponse.result.systemInfo.supportedAgentRuntimes).toEqual([
+      'codex-account-routing-v1',
+      'deny-tool-permissions-v1',
+    ]);
     expect(codexProbe.connect).toHaveBeenCalledTimes(2);
   });
 });

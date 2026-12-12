@@ -10,9 +10,11 @@ import { viteMarkdownImport } from '../../plugins/vite/markdownImport';
 import { viteNodeModuleStub } from '../../plugins/vite/nodeModuleStub';
 import { vitePlatformResolve } from '../../plugins/vite/platformResolve';
 import {
+  sharedRendererClientBuild,
   sharedRendererDedupe,
   sharedRendererDefine,
 } from '../../plugins/vite/sharedRendererConfig';
+import { stylexPlugin, stylexTokenModules } from '../../plugins/vite/stylex';
 
 export interface ShareRrConfigOptions {
   /** Directory holding `app/` and `src/` — the submodule copy when a host repo overlays this app. */
@@ -58,6 +60,20 @@ export const createShareRrConfig = ({
     'shiki/wasm': stub('shikiWasm.ts'),
     ...extraSsrStubs,
   };
+
+  // Artboards are private to signed-in projects, and their canvas frames need the
+  // main SPA's `virtual:canvas-runtime` plugin, which the Share build lacks.
+  const appOnlyStubs: Record<string, string> = {
+    '@/features/Artboard/Gallery/loader': stub('artboardLoader.ts'),
+  };
+
+  const shareAppOnlyStubs = (): Plugin => ({
+    enforce: 'pre',
+    name: 'share-app-only-stubs',
+    resolveId(source) {
+      return appOnlyStubs[source];
+    },
+  });
 
   const shareSsrStubs = (): Plugin => ({
     applyToEnvironment: (environment) => environment.name === 'ssr',
@@ -169,12 +185,14 @@ export const createShareRrConfig = ({
   return defineConfig({
     base: isDev ? '/' : process.env.VITE_CDN_BASE || '/',
     environments: {
-      client: { define },
-      ssr: { define: ssrDefine },
+      client: { build: sharedRendererClientBuild, define },
+      ssr: { define: ssrDefine, optimizeDeps: { exclude: [...stylexTokenModules] } },
     },
+    optimizeDeps: { exclude: [...stylexTokenModules] },
     plugins: [
       process.env.SHARE_CHUNK_REPORT ? ssrChunkReport() : undefined,
       process.env.SHARE_TRACE_MODULE ? ssrModuleTrace(process.env.SHARE_TRACE_MODULE) : undefined,
+      shareAppOnlyStubs(),
       shareSsrStubs(),
       shareClientOnlyStub(),
       buildInputsManifest(),
@@ -182,6 +200,8 @@ export const createShareRrConfig = ({
       viteNodeModuleStub(),
       vitePlatformResolve('web'),
       cloudflare({ viteEnvironment: { name: 'ssr' } }),
+      // Both environments render StyleX components; the client build emits the CSS.
+      stylexPlugin({ overlaySrcDirs: [path.join(repoRoot, 'src')] }),
       reactRouter(),
       ...lobeIconImports(),
       ...(resolvePlugins ?? []),

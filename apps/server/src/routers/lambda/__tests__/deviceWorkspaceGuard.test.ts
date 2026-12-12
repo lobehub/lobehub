@@ -7,6 +7,7 @@ import {
   assertWorkspaceDeviceEditable,
   assertWorkspaceDeviceVisible,
   assertWorkspaceRootApproved,
+  registerDeviceSkillRoots,
 } from '../deviceWorkspaceGuard';
 
 const mockModel = (
@@ -78,6 +79,34 @@ describe('assertWorkspaceRootApproved', () => {
     ).rejects.toBeInstanceOf(TRPCError);
   });
 
+  it('keeps parent-level skill roots of earlier projects while their project stays approved', async () => {
+    registerDeviceSkillRoots('dev-skills', [
+      { projectRoot: '/repo-a/pkg', root: '/repo-a/.agents/skills' },
+    ]);
+    registerDeviceSkillRoots('dev-skills', [
+      { projectRoot: '/repo-b/pkg', root: '/repo-b/.agents/skills' },
+    ]);
+    const model = mockModel({ workingDirs: [{ path: '/repo-a/pkg' }, { path: '/repo-b/pkg' }] });
+
+    await expect(
+      assertWorkspaceRootApproved(model, 'dev-skills', '/repo-a/.agents/skills'),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertWorkspaceRootApproved(model, 'dev-skills', '/repo-b/.agents/skills'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('revokes a parent-level skill root once its project is no longer approved', async () => {
+    registerDeviceSkillRoots('dev-revoke', [
+      { projectRoot: '/repo-a/pkg', root: '/repo-a/.agents/skills' },
+    ]);
+    const model = mockModel({ workingDirs: [{ path: '/elsewhere' }] });
+
+    await expect(
+      assertWorkspaceRootApproved(model, 'dev-revoke', '/repo-a/.agents/skills'),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
   it('rejects an empty workspace root with BAD_REQUEST before hitting the DB', async () => {
     const model = mockModel({ workingDirs: [{ path: '/Users/me/proj' }] });
     await expect(assertWorkspaceRootApproved(model, 'dev-1', '')).rejects.toMatchObject({
@@ -126,5 +155,22 @@ describe('assertWorkspaceDeviceEditable', () => {
 
   it('rejects any other member', () => {
     expect(() => assertWorkspaceDeviceEditable('member', 'member', 'enroller')).toThrow(TRPCError);
+  });
+
+  it('lets an admin edit a public managed cloud device only', () => {
+    const managed = { identitySource: 'managed-cloud-device', visibility: 'public' } as const;
+    expect(() =>
+      assertWorkspaceDeviceEditable('admin', 'admin', 'enroller', managed),
+    ).not.toThrow();
+    expect(() => assertWorkspaceDeviceEditable('admin', 'admin', 'enroller')).toThrow(TRPCError);
+    expect(() =>
+      assertWorkspaceDeviceEditable('admin', 'admin', 'enroller', {
+        ...managed,
+        visibility: 'private',
+      }),
+    ).toThrow(TRPCError);
+    expect(() => assertWorkspaceDeviceEditable('member', 'member', 'enroller', managed)).toThrow(
+      TRPCError,
+    );
   });
 });

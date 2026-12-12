@@ -17,10 +17,13 @@ import { Fragment, memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import { openAddGoalTaskModal } from '@/features/AgentGoals/AddTaskModal';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 import { useActivityTime } from '@/hooks/useActivityTime';
 import { useChatStore } from '@/store/chat';
+import { useDensityTokens } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
 
 import GoalClarification, { type PendingGoalClarification } from '../GoalClarification';
 import GoalDecisionCase, {
@@ -37,6 +40,7 @@ import {
 } from './coordinatorCopy';
 import type { FrontierItem, GoalGraphView, GoalNodeView } from './goalGraphViewModel';
 import ReleaseGateEntry from './ReleaseGateEntry';
+import { TASK_HOLD_VISUALS, useQuotaResumeText } from './taskHold';
 import { useElapsed } from './useElapsed';
 
 /**
@@ -66,7 +70,7 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: center;
 
     padding-block: 8px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
 
     font-size: 12px;
     color: ${cssVar.colorTextTertiary};
@@ -83,7 +87,7 @@ const styles = createStaticStyles(({ css }) => ({
   // A gate is an intent card: lifted off the list so it reads as the one thing
   // asking for the owner, not another row.
   decisionCard: css`
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -155,26 +159,35 @@ const RowGlyph = memo<{ kind: FrontierItem['kind']; view: GoalNodeView }>(({ kin
         view.node.status === 'resolved'
           ? TASK_STATUS_VISUALS.completed
           : TASK_STATUS_VISUALS.canceled;
-      return <Icon color={visual.color} icon={visual.icon} size={16} />;
+      return <Icon color={visual.color} icon={visual.icon} size={ICON_SIZE.md} />;
     }
     case 'gate': {
       return (
         <Icon
           color={TASK_STATUS_VISUALS.paused.color}
           icon={TASK_STATUS_VISUALS.paused.icon}
-          size={16}
+          size={ICON_SIZE.md}
         />
       );
     }
     case 'running': {
-      return <RunningGlyph size={16} />;
+      return <RunningGlyph size={ICON_SIZE.md} />;
     }
     case 'stale': {
       return (
         <Icon
-          color={TASK_STATUS_VISUALS.failed.color}
-          icon={TASK_STATUS_VISUALS.failed.icon}
-          size={16}
+          color={TASK_HOLD_VISUALS.stalled.color}
+          icon={TASK_HOLD_VISUALS.stalled.icon}
+          size={ICON_SIZE.md}
+        />
+      );
+    }
+    case 'quota': {
+      return (
+        <Icon
+          color={TASK_HOLD_VISUALS.waitingQuota.color}
+          icon={TASK_HOLD_VISUALS.waitingQuota.icon}
+          size={ICON_SIZE.md}
         />
       );
     }
@@ -183,7 +196,7 @@ const RowGlyph = memo<{ kind: FrontierItem['kind']; view: GoalNodeView }>(({ kin
         <Icon
           color={TASK_STATUS_VISUALS.backlog.color}
           icon={TASK_STATUS_VISUALS.backlog.icon}
-          size={16}
+          size={ICON_SIZE.md}
         />
       );
     }
@@ -262,6 +275,19 @@ const RunningClock = memo<{ startedAt?: Date }>(({ startedAt }) => {
 
 RunningClock.displayName = 'GoalRunningClock';
 
+const QuotaResumeTime = memo<{ retryAt?: Date }>(({ retryAt }) => {
+  const { t } = useTranslation('chat');
+  const text = useQuotaResumeText(retryAt);
+  if (!text) return null;
+  return (
+    <Text fontSize={12} title={t('goalProcess.quota.tooltip')} type={'secondary'}>
+      {text}
+    </Text>
+  );
+});
+
+QuotaResumeTime.displayName = 'GoalQuotaResumeTime';
+
 const DoneTime = memo<{ view: GoalNodeView }>(({ view }) => {
   const { text, title } = useActivityTime(view.node.resolvedAt ?? view.node.updatedAt);
   return (
@@ -278,7 +304,7 @@ const StaleBody = memo<{ view: GoalNodeView }>(({ view }) => {
   const { text } = useActivityTime(view.heartbeatAt);
   return (
     <Text fontSize={13} type={'secondary'}>
-      {t('goalProcess.stale.description', { duration: text })}
+      {t('goalProcess.stalled.description', { duration: text })}
     </Text>
   );
 });
@@ -355,7 +381,7 @@ const GateLinks = memo<{
 
   return (
     <>
-      <Button icon={ListTodo} size={'small'} style={quiet} type={'text'} onClick={onOpen}>
+      <Button icon={ListTodo} size={'small'} style={quiet} variant={'ghost'} onClick={onOpen}>
         {t('goalProcess.decision.viewRun')}
       </Button>
       {attempts > 0 && (
@@ -363,7 +389,7 @@ const GateLinks = memo<{
           icon={ledgerOpen ? ChevronDown : History}
           size={'small'}
           style={quiet}
-          type={'text'}
+          variant={'ghost'}
           onClick={onToggleLedger}
         >
           {t('goalProcess.decision.attempts', { count: attempts })}
@@ -505,16 +531,18 @@ const FrontierRow = memo<{
         ? null
         : { color: 'info', text: t('goalProcess.tag.verifying') }
       : item.kind === 'stale'
-        ? { color: 'error', text: t('goalProcess.tag.lost') }
-        : item.kind === 'done'
-          ? {
-              color: undefined,
-              text:
-                node.status === 'resolved'
-                  ? t('goalProcess.tag.done')
-                  : t('goalProcess.tag.retired'),
-            }
-          : null;
+        ? { color: 'warning', text: t('goalProcess.tag.stalled') }
+        : item.kind === 'quota'
+          ? { color: 'warning', text: t('goalProcess.tag.waitingQuota') }
+          : item.kind === 'done'
+            ? {
+                color: undefined,
+                text:
+                  node.status === 'resolved'
+                    ? t('goalProcess.tag.done')
+                    : t('goalProcess.tag.retired'),
+              }
+            : null;
 
   return (
     <Block
@@ -545,6 +573,7 @@ const FrontierRow = memo<{
         <Flexbox horizontal align={'center'} gap={8} style={{ flex: 'none' }}>
           <AcceptanceChip view={view} />
           {item.kind === 'running' && <RunningClock startedAt={view.startedAt} />}
+          {item.kind === 'quota' && <QuotaResumeTime retryAt={view.quotaRetryAt} />}
           {item.kind === 'done' && <DoneTime view={view} />}
         </Flexbox>
       </Flexbox>
@@ -570,8 +599,13 @@ const FrontierRow = memo<{
               {node.description}
             </Text>
           )}
-          {item.kind === 'stale' && <StaleBody view={view} />}
-          <AttemptLedger view={subject ?? view} />
+          {item.kind === 'stale' ? (
+            // The open attempt would read "Running" under a "Stalled" badge; the
+            // body already says when it went quiet and what happens next.
+            <StaleBody view={view} />
+          ) : (
+            <AttemptLedger view={subject ?? view} />
+          )}
         </Flexbox>
       )}
     </Block>
@@ -587,7 +621,7 @@ const AddTaskButton = memo<{ onAdd: FrontierActions['addTask'] }>(({ onAdd }) =>
     <Button
       icon={<Icon icon={Plus} />}
       size={'small'}
-      type={'text'}
+      variant={'ghost'}
       onClick={() => openAddGoalTaskModal({ onAdd })}
     >
       {t('goalProcess.frontier.add')}
@@ -599,6 +633,7 @@ AddTaskButton.displayName = 'GoalAddTaskButton';
 
 const Frontier = memo<FrontierProps>(({ actions, canEdit, graph, onSelect, planning }) => {
   const { t } = useTranslation('chat');
+  const { pageTitleFontSize } = useDensityTokens();
   const [showBlocked, setShowBlocked] = useState(false);
 
   const numbers = new Map(
@@ -635,7 +670,7 @@ const Frontier = memo<FrontierProps>(({ actions, canEdit, graph, onSelect, plann
     <Flexbox gap={8}>
       <Flexbox horizontal align={'baseline'} justify={'space-between'}>
         <Flexbox horizontal align={'baseline'} gap={8}>
-          <Text fontSize={16} weight={600}>
+          <Text fontSize={pageTitleFontSize} weight={600}>
             {t('goalProcess.frontier.title')}
           </Text>
           {graph.frontier.length > 0 && (
@@ -679,7 +714,7 @@ const Frontier = memo<FrontierProps>(({ actions, canEdit, graph, onSelect, plann
             {graph.frontier.length === 0 &&
               (planning ? (
                 <Flexbox horizontal align={'center'} gap={10} padding={12}>
-                  <RunningGlyph size={16} />
+                  <RunningGlyph size={ICON_SIZE.md} />
                   <Flexbox gap={2}>
                     <Text weight={500}>{t('goalProcess.planning.title')}</Text>
                     <Text fontSize={12} type={'secondary'}>
@@ -734,7 +769,7 @@ const Frontier = memo<FrontierProps>(({ actions, canEdit, graph, onSelect, plann
             <>
               <Divider dashed style={{ margin: 0 }} />
               <div className={styles.blockedHead} onClick={() => setShowBlocked(!showBlocked)}>
-                <Icon icon={showBlocked ? ChevronDown : ChevronRight} size={12} />
+                <Icon icon={showBlocked ? ChevronDown : ChevronRight} />
                 <span>{t('goalProcess.frontier.blocked', { count: graph.blocked.length })}</span>
               </div>
               {showBlocked && (

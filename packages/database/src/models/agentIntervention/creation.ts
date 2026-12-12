@@ -3,6 +3,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 
 import { type AgentInterventionItem, agentInterventions, agentOperations } from '../../schemas';
 import type { Transaction } from '../../type';
+import { isUniqueViolation } from '../../utils/uniqueViolation';
 import {
   AGENT_INTERVENTION_IDENTITY_CONFLICT,
   AGENT_INTERVENTION_INVALID_ACTION,
@@ -19,7 +20,6 @@ import type {
 import {
   hasValidCustomDetail,
   isCanonicalDtoJsonSafe,
-  isUniqueViolation,
   normalizeDtoJson,
   sameDtoJson,
   sameJson,
@@ -41,6 +41,15 @@ export const createBatchInTransaction = async (
   params: CreateAgentInterventionBatchParams,
   lockedOperationStatus?: AgentInterventionOperationIdentity['status'],
 ): Promise<AgentInterventionItem[]> => {
+  const mcp = ctx.family === 'mcp';
+  if (
+    (params.source === 'mcp') !== mcp ||
+    params.items.some(
+      (item) => (item.sanitizedRequest.customDetail?.kind === 'mcp_elicitation') !== mcp,
+    )
+  ) {
+    throw new Error(AGENT_INTERVENTION_INVALID_BATCH);
+  }
   let operationStatus = lockedOperationStatus;
   if (operationStatus === undefined) {
     const [ownedOperation] = await tx

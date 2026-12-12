@@ -7,8 +7,10 @@ import type {
   LLMAttemptInput,
   LLMAttemptOutput,
   LLMCallErrorInput,
+  LLMContextStreamInput,
   LLMRetryInput,
   LLMRetryPolicy,
+  LLMStreamHandlers,
   LLMStreamPayload,
   LLMStreamResult,
   LLMTrace,
@@ -43,7 +45,11 @@ import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
 import { type AiModelConfig, ModelProvider } from 'model-bank';
 
 import { AiModelModel } from '@/database/models/aiModel';
-import { initModelRuntimeFromDB, resolveServerModel } from '@/server/modules/ModelRuntime';
+import {
+  initModelRuntimeFromDB,
+  resolveProviderResponseApiMode,
+  resolveServerModel,
+} from '@/server/modules/ModelRuntime';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -59,7 +65,8 @@ import type { LlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
 import { resolveLlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
 import { getAgentRuntimeRedisClient } from '../redis';
 import type { IStreamEventManager } from '../types';
-import { createServerCallLlmAttempt } from './serverCallLlmAttempt';
+import { createServerCallLlmAttempt, isLlmStepTimeoutError } from './serverCallLlmAttempt';
+import { resolveStepMaxTokens } from './stepOutputCap';
 
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error && error.message) return error.message;
@@ -286,6 +293,17 @@ export class ServerLLMTransport implements LLMTransport {
 
   private readonly executionSitePromises = new Map<string, Promise<LlmExecutionSite>>();
 
+  /**
+   * Provider-level Responses API preference (`ai_providers.config.enableResponseApi`),
+   * resolved once per provider. The run's attempts share it, exactly like
+   * {@link modelRuntimePromises} — a gateway run makes the provider call here, so
+   * without it the browser-side `apiMode` never reaches the wire.
+   */
+  private readonly responseApiModePromises = new Map<
+    string,
+    ReturnType<ServerLLMTransport['loadResponseApiMode']>
+  >();
+
   private readonly modelRuntimePromises = new Map<
     string,
     ReturnType<ServerLLMTransport['createModelRuntime']>
@@ -356,7 +374,40 @@ export class ServerLLMTransport implements LLMTransport {
     }
 
     const modelRuntime = await this.getModelRuntime(input.provider);
-    return this.runAttemptWithRuntime(input, modelRuntime);
+    const execution = await this.runAttemptWithRuntime(input, modelRuntime, this.ctx, {
+      enforceInvocationDeadline: true,
+    });
+    if (!execution.ok && isLlmStepTimeoutError(execution.error)) {
+      await this.keepPartialOnStepTimeout(input, execution);
+    }
+    return execution;
+  }
+
+  /**
+   * A call stopped at the invocation deadline already streamed its reasoning
+   * and text to the user. Keep it on the message,
+   * marked as cut short, instead of replacing it with only the error.
+   */
+  private async keepPartialOnStepTimeout(
+    input: LLMAttemptInput,
+    execution: Extract<LLMAttemptExecution, { ok: false }>,
+  ) {
+    const messageId = input.assistantMessageId;
+    const { content, thinkingContent } = execution.output;
+    if (!messageId || (!content && !thinkingContent)) return;
+
+    try {
+      await this.ctx.messageModel.update(messageId, {
+        content,
+        metadata: { interruptedMidStream: true } as any,
+        ...(thinkingContent && { reasoning: { content: thinkingContent } }),
+      });
+    } catch (error) {
+      console.error(
+        '[ServerLLMTransport] Failed to keep partial output after step timeout:',
+        error,
+      );
+    }
   }
 
   async stream(
@@ -384,33 +435,94 @@ export class ServerLLMTransport implements LLMTransport {
         ? frozenCard.deploymentName
         : await this.resolveStreamDeploymentName(payload.provider, payload.model);
     const { provider: _provider, ...runtimePayload } = payload;
+    // Compression shares the run's provider, so it must share the same wire protocol:
+    // the browser resolved `apiMode` from the provider switch, a server run has to as well.
+    const apiMode = await this.getResponseApiMode(payload.provider);
+
+    return this.streamCompletion(
+      runtime,
+      {
+        ...runtimePayload,
+        ...(deploymentName && { deploymentName }),
+        ...(apiMode && { apiMode }),
+      },
+      handlers,
+    );
+  }
+
+  /**
+   * Context compression on top of a built `call_llm` context: the request is
+   * assembled exactly like the run's attempts (same messages, tools, tool choice,
+   * model parameters, output cap) with the summary instruction appended, so the
+   * provider serves the unchanged prefix from its prompt cache.
+   */
+  async streamWithContext(
+    input: LLMContextStreamInput,
+    handlers?: LLMStreamHandlers,
+  ): Promise<LLMStreamResult> {
+    const { runtime } = await this.createStreamRuntime(input.provider);
+    const chatPayload = await this.buildContextChatPayload({
+      context: input.context,
+      model: input.model,
+      provider: input.provider,
+      state: input.state,
+    });
+
+    return this.streamCompletion(
+      runtime,
+      {
+        ...chatPayload,
+        messages: [
+          ...chatPayload.messages,
+          ...input.appendMessages,
+        ] as ChatStreamPayload['messages'],
+        stream: true,
+      },
+      handlers,
+    );
+  }
+
+  /** Streams a compression request to completion and aggregates its text and usage. */
+  private async streamCompletion(
+    runtime: Pick<ModelRuntime, 'chat'>,
+    payload: Record<string, unknown>,
+    handlers?: LLMStreamHandlers,
+  ): Promise<LLMStreamResult> {
     let content = '';
     let usage: LLMStreamResult['usage'];
     let streamError: unknown;
 
-    const response = await runtime.chat(
-      { ...runtimePayload, ...(deploymentName && { deploymentName }) } as any,
-      {
-        callback: {
-          onCompletion: async (data: any) => {
-            if (data.usage) usage = data.usage;
-          },
-          onError: async (errorData: unknown) => {
-            streamError = errorData;
-            handlers?.onError?.(errorData);
-          },
-          onText: async (text: string) => {
-            content += text;
-            handlers?.onText?.(text);
-          },
+    const response = await runtime.chat(payload as any, {
+      callback: {
+        onCompletion: async (data: any) => {
+          if (data.usage) usage = data.usage;
         },
-        // `stream()` only serves context compression. Without a trigger, RouterRuntime
-        // rejects the call in development (skipping compression) and bills it as
-        // trigger=null in production.
-        metadata: { topicId: this.ctx.topicId, trigger: RequestTrigger.ContextCompression },
-        user: this.ctx.userId,
+        onError: async (errorData: unknown) => {
+          streamError = errorData;
+          handlers?.onError?.(errorData);
+        },
+        onText: async (text: string) => {
+          content += text;
+          handlers?.onText?.(text);
+        },
       },
-    );
+      // `stream()` only serves context compression. Without a trigger, RouterRuntime
+      // rejects the call in development (skipping compression) and bills it as
+      // trigger=null in production.
+      // A share-visitor run bills its share, like the run's own LLM calls;
+      // any other run bills its root agent.
+      metadata: {
+        topicId: this.ctx.topicId,
+        trigger: RequestTrigger.ContextCompression,
+        ...(this.ctx.agentShareVisitor
+          ? {
+              agentShare: toAgentShareVisitorIds(this.ctx.agentShareVisitor),
+              trigger: RequestTrigger.AgentShare,
+            }
+          : { billingAgentId: this.ctx.billingAgentId }),
+      },
+      user: this.ctx.userId,
+    });
 
     await consumeStreamUntilDone(response);
 
@@ -614,6 +726,24 @@ export class ServerLLMTransport implements LLMTransport {
     );
   }
 
+  private async loadResponseApiMode(provider: string) {
+    return resolveProviderResponseApiMode(
+      this.ctx.serverDB,
+      this.ctx.userId!,
+      provider,
+      this.ctx.workspaceId,
+    );
+  }
+
+  private getResponseApiMode(provider: string) {
+    let promise = this.responseApiModePromises.get(provider);
+    if (!promise) {
+      promise = this.loadResponseApiMode(provider);
+      this.responseApiModePromises.set(provider, promise);
+    }
+    return promise;
+  }
+
   private getModelRuntime(provider: string) {
     let promise = this.modelRuntimePromises.get(provider);
     if (!promise) {
@@ -623,15 +753,17 @@ export class ServerLLMTransport implements LLMTransport {
     return promise;
   }
 
-  private async runAttemptWithRuntime(
-    input: LLMAttemptInput,
-    modelRuntime: Pick<ModelRuntime, 'chat' | 'handleChatStreamError'>,
-    ctx: RuntimeExecutorContext = this.ctx,
-  ): Promise<LLMAttemptExecution> {
-    const resolved = input.context.resolvedTools;
-    if (!resolved) throw new Error('Resolved tools are required for a server LLM attempt');
-
-    const tools = resolved.tools.length > 0 ? resolved.tools : undefined;
+  /**
+   * The provider request for a built context, shared by the run's attempts and
+   * warm-prefix compression so both send byte-identical prefixes. `stream` is
+   * left to the caller.
+   */
+  private async buildContextChatPayload(
+    input: Pick<LLMAttemptInput, 'context' | 'model' | 'provider' | 'state'>,
+  ) {
+    const tools = input.context.resolvedTools?.tools.length
+      ? input.context.resolvedTools.tools
+      : undefined;
     // Providers that address models by a deployment/catalog name (Azure,
     // Volcengine Ark, Spark) resolve the request model from the card's
     // `config.deploymentName`. The run froze the matching card at operation
@@ -655,23 +787,55 @@ export class ServerLLMTransport implements LLMTransport {
       : frozenCard
         ? frozenCard.deploymentName
         : await this.resolveAttemptDeploymentName(input.provider, input.model);
-    const chatPayload = {
+    const apiMode = await this.getResponseApiMode(input.provider);
+    const modelParameters = input.context.modelParameters as Partial<ChatStreamPayload> | undefined;
+    const stepMaxTokens = resolveStepMaxTokens({
+      cards: input.state.modelRuntimeConfig?.modelFacts?.cards,
+      model: input.model,
+      provider: input.provider,
+      requested: modelParameters?.max_tokens,
+    });
+    return {
       messages: input.context.messages as ChatStreamPayload['messages'],
       model: input.model,
-      stream: resolveRequestStream(this.ctx, input.context),
       tools,
-      ...(input.context.modelParameters as Partial<ChatStreamPayload>),
+      ...(tools && input.state.toolChoice && { tool_choice: input.state.toolChoice }),
+      ...(apiMode && { apiMode }),
+      ...modelParameters,
+      // After the agent's parameters: they carry `max_tokens: undefined` when
+      // the user has not enabled a limit.
+      ...(stepMaxTokens && { max_tokens: stepMaxTokens }),
       ...(typeof input.context.preserveThinking === 'boolean' && {
         preserveThinking: input.context.preserveThinking,
       }),
       ...(deploymentName && { deploymentName }),
     };
+  }
+
+  private async runAttemptWithRuntime(
+    input: LLMAttemptInput,
+    modelRuntime: Pick<ModelRuntime, 'chat' | 'handleChatStreamError'>,
+    ctx: RuntimeExecutorContext = this.ctx,
+    options: { enforceInvocationDeadline?: boolean } = {},
+  ): Promise<LLMAttemptExecution> {
+    const resolved = input.context.resolvedTools;
+    if (!resolved) throw new Error('Resolved tools are required for a server LLM attempt');
+
+    const chatPayload = {
+      ...(await this.buildContextChatPayload(input)),
+      stream: resolveRequestStream(this.ctx, input.context),
+    };
     const operationLogId = `${this.ctx.operationId}:${this.ctx.stepIndex}`;
     const attempt = createServerCallLlmAttempt({
       attempt: input.attempt,
+      billingAgentId: ctx.billingAgentId,
       blobStore: this.blobStore,
       chatPayload,
+      getToolActivationContext: input.context.getToolActivationContext,
       ctx,
+      // Relayed attempts size their own deadlines to the invocation
+      // (`fitLlmRelayDeadlines`) and keep their partials themselves.
+      enforceInvocationDeadline: options.enforceInvocationDeadline,
       events: input.events,
       maxAttempts: input.maxAttempts,
       messageCount: chatPayload.messages.length,

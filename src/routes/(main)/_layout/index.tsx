@@ -1,7 +1,8 @@
 'use client';
 
 import { HotkeyScopeEnum } from '@lobechat/const/hotkeys';
-import { cx, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { type FC } from 'react';
 import { Suspense } from 'react';
 import { HotkeysProvider } from 'react-hotkeys-hook';
@@ -20,6 +21,7 @@ import { RouteMetaBridge } from '@/features/RouteMeta';
 import { usePlatform } from '@/hooks/usePlatform';
 import CmdkLazy from '@/layout/GlobalProvider/CmdkLazy';
 import dynamic from '@/libs/next/dynamic';
+import AppShellSkeleton from '@/spa/BootShell/AppShellSkeleton';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import DesktopHome from '../home';
@@ -32,6 +34,7 @@ import { styles } from './style';
 
 const CloudBanner = dynamic(() => import('@/features/AlertBanner/CloudBanner'));
 const GlobalApprovalNotification = dynamic(() => import('@/features/GlobalApprovalNotification'));
+const WhatsNew = dynamic(() => import('@/features/WhatsNew'));
 
 // The Electron shell (title bar, tab bridges, overlays, zoom HUD) lives in
 // index.desktop.tsx; only the auth recovery pair stays here so a desktop build
@@ -44,15 +47,17 @@ const Layout: FC = () => {
     <HotkeysProvider initiallyActiveScopes={[HotkeyScopeEnum.Global]}>
       {isDesktop && <DesktopAutoOidcOnFirstOpen />}
       {isDesktop && <AuthRequiredModal />}
-      <WorkspaceContextSlot>
+      <WorkspaceContextSlot fallback={<AppShellSkeleton />}>
         <RouteMetaBridge />
         <Suspense fallback={null}>{showCloudPromotion && <CloudBanner />}</Suspense>
         <DndContextWrapper>
           <Flexbox
             horizontal
-            className={cx(isPWA ? styles.mainContainerPWA : styles.mainContainer)}
             height={showCloudPromotion ? `calc(100% - ${BANNER_HEIGHT}px)` : '100%'}
             width={'100%'}
+            className={
+              stylex.props(isPWA ? styles.mainContainerPWA : styles.mainContainer).className
+            }
           >
             <NavPanelShell />
             <DesktopLayoutContainer>
@@ -72,6 +77,7 @@ const Layout: FC = () => {
           <RegisterHotkeys />
           <CmdkLazy />
           <GlobalApprovalNotification />
+          <WhatsNew />
         </Suspense>
       </WorkspaceContextSlot>
     </HotkeysProvider>

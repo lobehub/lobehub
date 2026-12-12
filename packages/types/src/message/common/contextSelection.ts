@@ -110,12 +110,43 @@ export interface ElementContextSelection extends ContextSelectionBase {
   source: 'element';
 }
 
+export const MessageContextSelectionSchema = ContextSelectionBaseSchema.extend({
+  messageId: z.string(),
+  senderName: z.string(),
+  source: z.literal('message'),
+  surrounding: z.string().optional(),
+});
+
+export interface MessageContextSelection extends ContextSelectionBase {
+  messageId: string;
+  senderName: string;
+  source: 'message';
+  /** Text of the block the selection sits in, kept for when the message itself is out of context. */
+  surrounding?: string;
+}
+
+export const McpAppContextSelectionSchema = ContextSelectionBaseSchema.extend({
+  identifier: z.string(),
+  source: z.literal('mcpApp'),
+});
+export interface McpAppContextSelection extends ContextSelectionBase {
+  identifier: string;
+  source: 'mcpApp';
+}
+
 export const ContextSelectionSchema = z.discriminatedUnion('source', [
   PageContextSelectionSchema,
   CodeContextSelectionSchema,
   TextContextSelectionSchema,
   ElementContextSelectionSchema,
+  McpAppContextSelectionSchema,
+  MessageContextSelectionSchema,
 ]);
 
 export type ContextSelection =
-  PageContextSelection | CodeContextSelection | TextContextSelection | ElementContextSelection;
+  | PageContextSelection
+  | CodeContextSelection
+  | TextContextSelection
+  | ElementContextSelection
+  | McpAppContextSelection
+  | MessageContextSelection;

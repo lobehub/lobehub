@@ -9,7 +9,9 @@ import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { Acceptance } from './Acceptance';
 import { AcceptanceCheck } from './AcceptanceCheck';
 import { AgentDetail } from './AgentDetail';
+import { Artboard } from './Artboard';
 import { Artifacts } from './Artifacts';
+import { Browser } from './Browser';
 import Header from './components/Header';
 import { PortalMoreMenuProvider } from './components/PortalMoreMenu/context';
 import { DashboardWidget } from './DashboardWidget';
@@ -41,11 +43,13 @@ const VIEW_COMPONENTS: Record<PortalViewType, PortalImpl> = {
   [PortalViewType.Acceptance]: Acceptance,
   [PortalViewType.AcceptanceCheck]: AcceptanceCheck,
   [PortalViewType.AgentDetail]: AgentDetail,
+  [PortalViewType.Artboard]: Artboard,
   [PortalViewType.Home]: {
     Body: HomeBody,
     Title: HomeTitle,
   },
   [PortalViewType.Artifact]: Artifacts,
+  [PortalViewType.Browser]: Browser,
   [PortalViewType.DashboardWidget]: DashboardWidget,
   [PortalViewType.Document]: Document,
   [PortalViewType.Notebook]: Notebook,

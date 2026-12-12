@@ -14,6 +14,7 @@ import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import { formatSpan, formatUsd } from '@/features/AgentGoals/goalPresentation';
 import AssigneeProfileAvatar from '@/features/AgentGoals/ProcessControl/AssigneeProfileAvatar';
 import {
@@ -22,6 +23,7 @@ import {
   type GoalNodeView,
 } from '@/features/AgentGoals/ProcessControl/goalGraphViewModel';
 import { KindDot } from '@/features/AgentGoals/ProcessControl/shared';
+import { TASK_HOLD_VISUALS } from '@/features/AgentGoals/ProcessControl/taskHold';
 import { formatElapsed, useElapsed } from '@/features/AgentGoals/ProcessControl/useElapsed';
 import AssigneeAvatar from '@/features/AgentTasks/features/AssigneeAvatar';
 import { formatTaskItemDate } from '@/features/AgentTasks/features/formatTaskItemDate';
@@ -178,9 +180,10 @@ TaskStartDate.displayName = 'GoalMetricTaskStartDate';
 const STATE_VISUAL = {
   decision: TASK_STATUS_VISUALS.paused,
   done: TASK_STATUS_VISUALS.completed,
-  lost: TASK_STATUS_VISUALS.failed,
   queued: TASK_STATUS_VISUALS.backlog,
   retired: TASK_STATUS_VISUALS.canceled,
+  stalled: TASK_HOLD_VISUALS.stalled,
+  waitingQuota: TASK_HOLD_VISUALS.waitingQuota,
 } as const satisfies Record<Exclude<TaskRowState, 'running'>, unknown>;
 
 /**
@@ -196,9 +199,13 @@ const TaskStatusGlyph = memo<{ view: GoalNodeView }>(({ view }) => {
     <Tooltip title={t(taskRowStateLabelKey(view, state))}>
       <span style={{ display: 'inline-flex', flex: 'none' }}>
         {state === 'running' ? (
-          <RunningGlyph size={16} />
+          <RunningGlyph size={ICON_SIZE.md} />
         ) : (
-          <Icon color={STATE_VISUAL[state].color} icon={STATE_VISUAL[state].icon} size={16} />
+          <Icon
+            color={STATE_VISUAL[state].color}
+            icon={STATE_VISUAL[state].icon}
+            size={ICON_SIZE.md}
+          />
         )}
       </span>
     </Tooltip>

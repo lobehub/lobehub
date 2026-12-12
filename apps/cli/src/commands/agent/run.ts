@@ -1,23 +1,45 @@
 import { readFileSync } from 'node:fs';
 
 import type { UserInterventionConfig } from '@lobechat/types';
+import { HETERO_PERMISSION_MODES, isHeteroPermissionMode } from '@lobechat/types';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../../api/client';
-import { getAgentStreamAuthInfo } from '../../api/http';
-import { resolveAgentGatewayUrl } from '../../settings';
 import type { AgentRunOutcome } from '../../utils/agentRunOutcome';
 import { AGENT_RUN_EXIT_CODES } from '../../utils/agentRunOutcome';
-import {
-  replayAgentEvents,
-  streamAgentEvents,
-  streamAgentEventsViaWebSocket,
-} from '../../utils/agentStream';
+import { replayAgentEvents } from '../../utils/agentStream';
 import { resolveLocalDeviceId } from '../../utils/device';
 import { outputJson } from '../../utils/format';
 import { log, setVerbose } from '../../utils/logger';
+import { followAgentRun } from './followRun';
 import { pollAgentRunStatus, probeRunOutcome, RUN_POLL_INTERVAL_MS } from './runStatus';
+
+/**
+ * Start a run, retrying without `streamFeatures` on a server old enough to
+ * validate its input strictly: the CLI ships independently of the server, and
+ * `streamFeatures` is an optional key that such a server rejects outright.
+ */
+const startAgentRun = async (
+  client: Awaited<ReturnType<typeof getTrpcClient>>,
+  input: Record<string, any>,
+) => {
+  try {
+    return await client.aiAgent.execAgent.mutate(input as any);
+  } catch (error) {
+    const { data, message } = (error ?? {}) as { data?: { code?: string }; message?: unknown };
+    if (
+      data?.code !== 'BAD_REQUEST' ||
+      typeof message !== 'string' ||
+      !message.includes('unrecognized_keys') ||
+      !message.includes('streamFeatures')
+    ) {
+      throw error;
+    }
+    const { streamFeatures: _rejected, ...legacyInput } = input;
+    return await client.aiAgent.execAgent.mutate(legacyInput as any);
+  }
+};
 
 export function registerAgentRunCommand(agent: Command) {
   agent
@@ -37,6 +59,16 @@ export function registerAgentRunCommand(agent: Command) {
       "Disable headless mode: tool calls that need approval park the run for a human (default: headless — tools auto-run, matching the CLI's non-interactive nature). The CLI does not wait for that approval; it returns with exit code 2 and the run continues once it is answered in LobeHub",
     )
     .option(
+      '--permission-mode <mode>',
+      `Claude Code permission mode for a NEW topic: ${HETERO_PERMISSION_MODES.join(' | ')} (default: bypassPermissions, nothing asks). A topic keeps the mode it was born with, so this cannot be combined with --topic-id`,
+      (value: string) => {
+        if (!isHeteroPermissionMode(value)) {
+          throw new InvalidArgumentError(`Use one of: ${HETERO_PERMISSION_MODES.join(', ')}.`);
+        }
+        return value;
+      },
+    )
+    .option(
       '--tool <id>',
       "Enable a tool for this run on top of the agent's own, like @-mentioning it in chat (repeatable)",
       collectId,
@@ -47,10 +79,13 @@ export function registerAgentRunCommand(agent: Command) {
       collectId,
     )
     .option('--json', 'Output full JSON event stream')
+    .option(
+      '--jsonl',
+      'Stream events as JSON Lines while the run is live: one object per line, the first is `operation_started` with the operation and topic ids',
+    )
     .option('--detach', 'Start the operation and return its IDs without waiting for events')
     .option('-v, --verbose', 'Show detailed tool call info')
     .option('--replay <file>', 'Replay events from a saved JSON file (offline)')
-    .option('--sse', 'Force SSE stream instead of WebSocket gateway')
     .option(
       '--timeout <seconds>',
       'Stop waiting after this many seconds (exit code 3; the run keeps going server-side). Default: wait as long as the server reports the run active',
@@ -72,18 +107,21 @@ Exit codes:
         device?: string;
         detach?: boolean;
         headless?: boolean;
+        permissionMode?: string;
         json?: boolean;
+        jsonl?: boolean;
         prompt?: string;
         replay?: string;
         skill?: string[];
         slug?: string;
-        sse?: boolean;
         timeout?: number;
         tool?: string[];
         topicId?: string;
         verbose?: boolean;
       }) => {
         if (options.verbose) setVerbose(true);
+        // --jsonl is --json delivered live: same quiet stdout, events one per line.
+        if (options.jsonl) options.json = true;
 
         // Replay mode: render from saved JSON file, no network needed
         if (options.replay) {
@@ -148,11 +186,31 @@ Exit codes:
         }
 
         // 1. Exec agent to get operationId
-        const input: Record<string, any> = { prompt: options.prompt, trigger: 'cli' };
+        const input: Record<string, any> = {
+          prompt: options.prompt,
+          trigger: 'cli',
+          // A group/supervisor run mirrors each member's events onto this
+          // operation's socket. Declaring the feature is what makes the server
+          // forward a member's terminal as the non-terminal `member_runtime_end`
+          // instead of `agent_runtime_end` — the Gateway closes the session on
+          // the latter, which would drop every later member and supervisor event
+          // before this CLI could render it.
+          streamFeatures: ['member_runtime_end'],
+        };
         if (options.agentId) input.agentId = options.agentId;
         if (deviceId) input.deviceId = deviceId;
         if (options.slug) input.slug = options.slug;
         if (options.topicId) input.appContext = { topicId: options.topicId };
+        if (options.permissionMode) {
+          if (options.topicId) {
+            log.error('--permission-mode only applies to a new topic; drop --topic-id.');
+            process.exit(1);
+          }
+          input.appContext = {
+            ...input.appContext,
+            initialTopicMetadata: { heteroPermissionMode: options.permissionMode },
+          };
+        }
         if (options.autoStart === false) input.autoStart = false;
         if (options.tool?.length) input.selectedToolIds = options.tool;
         if (options.skill?.length) input.selectedSkillIds = options.skill;
@@ -181,8 +239,7 @@ Exit codes:
           // for a human, as this flag's help text promises.
           const savedConfig = (
             (await client.user.getUserState.query().catch(() => undefined)) as
-              | { settings?: { tool?: { humanIntervention?: UserInterventionConfig } } }
-              | undefined
+              { settings?: { tool?: { humanIntervention?: UserInterventionConfig } } } | undefined
           )?.settings?.tool?.humanIntervention;
           // The Web tool-intervention selector treats a persisted 'headless' as
           // a backend-only value and shows 'auto-run' instead (settings
@@ -206,7 +263,7 @@ Exit codes:
           };
         }
 
-        const result = await client.aiAgent.execAgent.mutate(input as any);
+        const result = await startAgentRun(client, input);
         const r = result as any;
 
         if (!r.success) {
@@ -226,54 +283,32 @@ Exit codes:
           else log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
           return;
         }
-        if (!options.json) {
+        if (options.jsonl) {
+          console.log(JSON.stringify({ operationId, topicId: r.topicId, type: 'operation_started' }));
+        } else if (!options.json) {
           log.info(`Operation: ${pc.dim(operationId)} · Topic: ${pc.dim(r.topicId || 'n/a')}`);
         }
 
-        // 2. Connect to stream (WebSocket via Gateway, or fallback to SSE)
-        const { serverUrl, headers, token, tokenType } = await getAgentStreamAuthInfo();
-        const agentGatewayUrl = options.sse ? undefined : resolveAgentGatewayUrl();
-
+        // 2. Follow the run over the agent gateway WebSocket
         const waitForRun = async (): Promise<AgentRunOutcome> => {
-          let streamed: AgentRunOutcome | undefined;
           try {
-            if (agentGatewayUrl) {
-              streamed = await streamAgentEventsViaWebSocket({
-                gatewayUrl: agentGatewayUrl,
-                json: options.json,
-                // A quiet stream is checked against the run status rather than
-                // treated as finished or failed — a long tool call can be silent.
-                onStall: () => probeRunOutcome(client, operationId, { json: options.json }),
-                operationId,
-                serverUrl,
-                token,
-                tokenType,
-                verbose: options.verbose,
-              });
-            } else {
-              const streamUrl = `${serverUrl}/api/agent/stream?operationId=${encodeURIComponent(operationId)}`;
-              streamed = await streamAgentEvents(streamUrl, headers, {
-                json: options.json,
-                // SSE heartbeats keep the response open even when the terminal
-                // event was published before this subscription (in-memory event
-                // manager), so a quiet stream is checked against the run status.
-                onStall: () => probeRunOutcome(client, operationId, { json: options.json }),
-                verbose: options.verbose,
-              });
-            }
+            return await followAgentRun(operationId, {
+              json: options.json,
+              jsonl: options.jsonl,
+              // A quiet stream is checked against the run status rather than
+              // treated as finished or failed — a long tool call can be silent.
+              onStall: () => probeRunOutcome(client, operationId, { json: options.json }),
+              verbose: options.verbose,
+            });
           } catch (error) {
-            // The live stream (gateway WS / SSE) dropped before the run finished —
-            // the run may still be executing server-side, in --json mode too.
-            // Fall back to polling the run status until it reaches a terminal state.
+            // The live stream could not be followed at all — the run may still
+            // be executing server-side, in --json mode too. Fall back to polling
+            // the run status until it reaches a terminal state.
             log.warn(
               `Live stream unavailable (${(error as Error).message}). Polling run status every ${RUN_POLL_INTERVAL_MS / 1000}s…`,
             );
             return pollAgentRunStatus(client, operationId, { json: options.json });
           }
-
-          // The stream closed without a terminal event: that is not a success
-          // signal, so ask the server how the run actually ended.
-          return streamed ?? pollAgentRunStatus(client, operationId, { json: options.json });
         };
 
         let timeoutTimer: ReturnType<typeof setTimeout> | undefined;

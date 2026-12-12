@@ -1,8 +1,10 @@
 'use client';
 
 import { type BuiltinInspectorProps } from '@lobechat/types';
+import { cx } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { type TFunction } from 'i18next';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,53 +20,50 @@ import type { ActivateSkillParams, ActivateSkillSource, ActivateSkillState } fro
 const resolveLabel = (t: TFunction<'plugin'>, source: ActivateSkillSource | undefined): string => {
   switch (source) {
     case 'agent': {
-      return t('builtins.lobe-skills.apiName.activateAgentSkill');
+      return t('builtins.builtin-skills.apiName.activateAgentSkill');
     }
     case 'device': {
-      return t('builtins.lobe-skills.apiName.activateDeviceSkill');
+      return t('builtins.builtin-skills.apiName.activateDeviceSkill');
     }
     case 'project': {
-      return t('builtins.lobe-skills.apiName.activateProjectSkill');
+      return t('builtins.builtin-skills.apiName.activateProjectSkill');
     }
     default: {
-      return t('builtins.lobe-skills.apiName.activateSkill');
+      return t('builtins.builtin-skills.apiName.activateSkill');
     }
   }
 };
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chip: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    gap: 6px;
-    align-items: center;
-
-    min-width: 0;
-    max-width: 100%;
-    margin-inline-start: 6px;
-    padding-block: 3px;
-    padding-inline: 10px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 999px;
-
-    background: ${cssVar.colorBgContainer};
-  `,
-  skillIcon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextDescription};
-  `,
-  skillName: css`
-    overflow: hidden;
-
-    min-width: 0;
-
-    font-size: 12px;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
+const styles = stylex.create({
+  chip: {
+    overflow: 'hidden',
+    display: 'inline-flex',
+    flexShrink: 1,
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: '0',
+    maxWidth: '100%',
+    marginInlineStart: '6px',
+    paddingBlock: '3px',
+    paddingInline: '10px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '999px',
+    fontSize: '12px',
+    backgroundColor: cssVar.colorBgContainer,
+    backgroundImage: 'none',
+  },
+  skillIcon: { flexShrink: 0, color: cssVar.colorTextDescription },
+  skillName: {
+    overflow: 'hidden',
+    minWidth: '0',
+    fontSize: '12px',
+    color: cssVar.colorText,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+});
 
 export const ActivateSkillInspector = memo<
   BuiltinInspectorProps<ActivateSkillParams, ActivateSkillState>
@@ -86,9 +85,9 @@ export const ActivateSkillInspector = memo<
     return (
       <div className={inspectorTextStyles.root}>
         <span className={shinyTextStyles.shinyText}>{label}:</span>
-        <span className={styles.chip}>
-          <SkillsIcon className={styles.skillIcon} size={12} />
-          <span className={styles.skillName}>{displayName}</span>
+        <span {...stylex.props(styles.chip)}>
+          <SkillsIcon className={stylex.props(styles.skillIcon).className} size="1em" />
+          <span {...stylex.props(styles.skillName)}>{displayName}</span>
         </span>
       </div>
     );
@@ -98,9 +97,9 @@ export const ActivateSkillInspector = memo<
     <div className={inspectorTextStyles.root}>
       <span className={cx(isLoading && shinyTextStyles.shinyText)}>{label}:</span>
       {displayName && (
-        <span className={styles.chip}>
-          <SkillsIcon className={styles.skillIcon} size={12} />
-          <span className={styles.skillName}>{displayName}</span>
+        <span {...stylex.props(styles.chip)}>
+          <SkillsIcon className={stylex.props(styles.skillIcon).className} size="1em" />
+          <span {...stylex.props(styles.skillName)}>{displayName}</span>
         </span>
       )}
     </div>

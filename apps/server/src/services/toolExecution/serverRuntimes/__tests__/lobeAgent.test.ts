@@ -1,4 +1,8 @@
-import { LobeAgentIdentifier, MAX_MEDIA_URLS } from '@lobechat/builtin-tool-lobe-agent';
+import {
+  DEFAULT_SUB_AGENT_TIMEOUT_MS,
+  LobeAgentIdentifier,
+  MAX_MEDIA_URLS,
+} from '@lobechat/builtin-tool-lobe-agent';
 import { createMediaFileRef } from '@lobechat/const/mediaRef';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -119,6 +123,14 @@ vi.mock('../lobeAgentPlan', () => ({
 
 const { lobeAgentRuntime } = await import('../lobeAgent');
 
+const previousImageMessage = () => ({
+  id: 'msg-previous',
+  imageList: [
+    { alt: 'previous.png', id: 'file-previous', url: 'https://example.com/previous.png' },
+  ],
+  role: 'user',
+});
+
 describe('lobeAgentRuntime', () => {
   const baseContext: ToolExecutionContext = {
     messageId: 'msg-1',
@@ -218,7 +230,7 @@ describe('lobeAgentRuntime', () => {
     expect([...pixel.subarray(0, 3)]).toEqual([255, 255, 255]);
   });
 
-  it('should explain that media analysis needs LobeHub credits when the budget is exhausted', async () => {
+  it('should explain that media analysis needs LobeHub balance when the budget is exhausted', async () => {
     mockChat.mockRejectedValueOnce({
       budget: { availableCredits: 0, requiredCredits: 1219, shortfallCredits: 1219 },
       error: { message: 'Budget exceeded' },
@@ -234,7 +246,7 @@ describe('lobeAgentRuntime', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatchObject({ code: 'InsufficientBudgetForModel' });
-    expect(result.content).toContain('credits');
+    expect(result.content).toContain('balance');
     expect(result.content).toContain('test-provider/vision-model');
     expect(result.content).toMatch(/own API key/i);
   });
@@ -452,6 +464,24 @@ describe('lobeAgentRuntime', () => {
     });
     expect(result.content).toContain('Either refs or urls is required');
     expect(mockMessageModelQueryByIds).not.toHaveBeenCalled();
+  });
+
+  it('bills media analysis to the root agent, or to the share for a share visitor', async () => {
+    const ids = { agentId: 'agt_shared', shareId: 'shr_1', visitorUserId: 'visitor-1' };
+    const analyze = (origin: object) =>
+      lobeAgentRuntime
+        .factory({ ...baseContext, ...origin } as any)
+        .analyzeMedia({ question: 'q', urls: ['https://example.com/a.png'] });
+
+    await analyze({ billingAgentId: 'agt_public' });
+    await analyze({ agentShareVisitor: ids, billingAgentId: 'agt_shared' });
+
+    const [ordinary, share] = mockChat.mock.calls.slice(-2).map(([, options]) => options.metadata);
+    expect(ordinary).toMatchObject({
+      billingAgentId: 'agt_public',
+      trigger: RequestTrigger.MultimodalAnalysis,
+    });
+    expect(share).toEqual({ agentShare: ids, trigger: RequestTrigger.AgentShare });
   });
 
   it('should analyze direct media urls without querying message refs', async () => {
@@ -706,13 +736,7 @@ describe('lobeAgentRuntime', () => {
       },
     ]);
     mockMessageModelQuery.mockResolvedValue([
-      {
-        id: 'msg-previous',
-        imageList: [
-          { alt: 'previous.png', id: 'file-previous', url: 'https://example.com/previous.png' },
-        ],
-        role: 'user',
-      },
+      previousImageMessage(),
       {
         id: 'msg-1',
         imageList: [
@@ -768,15 +792,7 @@ describe('lobeAgentRuntime', () => {
         topicId: 'topic-1',
       },
     ]);
-    mockMessageModelQuery.mockResolvedValue([
-      {
-        id: 'msg-previous',
-        imageList: [
-          { alt: 'previous.png', id: 'file-previous', url: 'https://example.com/previous.png' },
-        ],
-        role: 'user',
-      },
-    ]);
+    mockMessageModelQuery.mockResolvedValue([previousImageMessage()]);
     const runtime = lobeAgentRuntime.factory({ ...baseContext, topicId: 'topic-1' });
 
     const result = await runtime.analyzeMedia({
@@ -824,15 +840,7 @@ describe('lobeAgentRuntime', () => {
     for (const { expectedQuery, sourceMessage } of cases) {
       vi.clearAllMocks();
       mockMessageModelQueryByIds.mockResolvedValue([sourceMessage]);
-      mockMessageModelQuery.mockResolvedValue([
-        {
-          id: 'msg-previous',
-          imageList: [
-            { alt: 'previous.png', id: 'file-previous', url: 'https://example.com/previous.png' },
-          ],
-          role: 'user',
-        },
-      ]);
+      mockMessageModelQuery.mockResolvedValue([previousImageMessage()]);
       mockInitModelRuntimeFromDB.mockResolvedValue({ chat: mockChat });
       mockConsumeStreamUntilDone.mockResolvedValue(undefined);
 
@@ -963,14 +971,15 @@ describe('lobeAgentRuntime', () => {
         .mockResolvedValue({ started: true, subOperationId: 'sub-op-1', threadId: 'thread-1' });
 
       const result = await runtime.callSubAgent(
-        { description: 'Research', instruction: 'Find the answer', timeout: 1000 },
+        { description: 'Research', instruction: 'Find the answer', timeout: 120_000 },
         { ...baseContext, subAgent: { run } } as ToolExecutionContext,
       );
 
       expect(run).toHaveBeenCalledWith({
+        background: false,
         description: 'Research',
         instruction: 'Find the answer',
-        timeout: 1000,
+        timeout: 120_000,
       });
       expect(result).toMatchObject({
         content: '',
@@ -1034,7 +1043,7 @@ describe('lobeAgentRuntime', () => {
     it('explains why an earlier sub-agent could not be continued', async () => {
       const runtime = lobeAgentRuntime.factory(baseContext);
       const run = vi.fn().mockResolvedValue({
-        error: 'Sub-agent "thread-1" is still running.',
+        error: 'Sub-agent "thread-1" already has too many instructions waiting.',
         started: false,
         threadId: 'thread-1',
       });
@@ -1046,8 +1055,33 @@ describe('lobeAgentRuntime', () => {
 
       expect(result.deferred).toBeUndefined();
       expect(result.content).toBe(
-        'Sub-agent could not be continued: Sub-agent "thread-1" is still running.',
+        'Sub-agent could not be continued: Sub-agent "thread-1" already has too many instructions waiting.',
       );
+    });
+
+    it('returns a receipt instead of parking when it steers a running sub-agent', async () => {
+      const runtime = lobeAgentRuntime.factory(baseContext);
+      const run = vi.fn().mockResolvedValue({
+        started: true,
+        steered: true,
+        subOperationId: 'sub-op-1',
+        threadId: 'thread-1',
+        toolMessageId: 'tool-msg-steer',
+      });
+
+      const result = await runtime.callSubAgent(
+        { description: 'Correct course', instruction: 'Only cover 2025', subAgentId: 'thread-1' },
+        { ...baseContext, subAgent: { run } } as ToolExecutionContext,
+      );
+
+      expect(result.deferred).toBeUndefined();
+      expect(result).toMatchObject({
+        state: { status: 'completed', steered: true, threadId: 'thread-1' },
+        success: true,
+        toolMessageId: 'tool-msg-steer',
+      });
+      expect(result.content).toContain('queued');
+      expect(result.content).toContain('<sub_agent id="thread-1" />');
     });
 
     // GPT-family models fill every declared field, so "start a new sub-agent"
@@ -1064,10 +1098,11 @@ describe('lobeAgentRuntime', () => {
       );
 
       expect(run).toHaveBeenCalledWith({
+        background: false,
         description: 'Research',
         instruction: 'Find the answer',
         subAgentId: undefined,
-        timeout: undefined,
+        timeout: DEFAULT_SUB_AGENT_TIMEOUT_MS,
       });
       expect(result).toMatchObject({ deferred: true, success: true });
     });
@@ -1148,6 +1183,16 @@ describe('lobeAgentRuntime', () => {
 
       expect(result.state.todos.items).toHaveLength(4);
       expect(result.state.todos.items[3].text).toBe('publish report');
+    });
+
+    it('forwards ctx.todoCallStreak so a todo-only loop gets paused', async () => {
+      const loopingContext = { ...todoContext, todoCallStreak: 10 };
+      const runtime = lobeAgentRuntime.factory(loopingContext);
+
+      const result = await runtime.createTodos({ adds: ['publish report'] }, loopingContext);
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('Todo tools paused');
     });
   });
 });

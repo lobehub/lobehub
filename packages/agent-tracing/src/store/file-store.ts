@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import type { ExecutionSnapshot, SnapshotSummary } from '../types';
-import type { ISnapshotStore } from './types';
+import type { ISnapshotStore, PartialSaveOptions } from './types';
 
 const DEFAULT_DIR = '.agent-tracing';
 const PARTIAL_DIR = '_partial';
@@ -160,13 +160,17 @@ export class FileSnapshotStore implements ISnapshotStore {
    * `SIGKILL` leaves truncated JSON, which fails to parse at exactly the moment
    * the file is needed. `rename` within one directory is atomic.
    */
-  async savePartial(operationId: string, partial: Partial<ExecutionSnapshot>): Promise<void> {
+  async savePartial(
+    operationId: string,
+    partial: Partial<ExecutionSnapshot>,
+    options?: PartialSaveOptions,
+  ): Promise<void> {
     await fs.mkdir(this.partialDir(), { recursive: true });
     const target = this.partialPath(operationId);
     const tmp = `${target}.${process.pid}.tmp`;
 
     try {
-      await fs.writeFile(tmp, JSON.stringify(partial), 'utf8');
+      await fs.writeFile(tmp, options?.encoded ?? JSON.stringify(partial), 'utf8');
       await fs.rename(tmp, target);
     } catch (error) {
       await fs.unlink(tmp).catch(() => {});

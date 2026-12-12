@@ -5,6 +5,8 @@ import { CircleAlertIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const styles = createStaticStyles(({ css }) => ({
   detail: css`
     overflow: auto;
@@ -37,12 +39,12 @@ export const ErrorLine = memo<{ detail?: ReactNode; summary: ReactNode }>(({ sum
   return (
     <Flexbox gap={4}>
       <Flexbox horizontal align={'center'} gap={6} wrap={'wrap'}>
-        <Icon color={cssVar.colorError} icon={CircleAlertIcon} size={14} />
-        <Text fontSize={12} type={'secondary'}>
+        <Icon color={cssVar.colorError} icon={CircleAlertIcon} size={ICON_SIZE.xs} />
+        <Text fontSize={12} style={{ flex: 1, minWidth: 0 }} type={'secondary'}>
           {summary}
         </Text>
         {detail && (
-          <Button size={'small'} type={'text'} onClick={() => setOpen((value) => !value)}>
+          <Button size={'small'} variant={'ghost'} onClick={() => setOpen((value) => !value)}>
             {open ? t('error.hideDetails') : t('error.showDetails')}
           </Button>
         )}

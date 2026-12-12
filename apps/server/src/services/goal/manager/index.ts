@@ -13,11 +13,11 @@ import { TRPCError } from '@trpc/server';
 
 import { TopicTrigger } from '@/const/topic';
 import { AgentOperationModel } from '@/database/models/agentOperation';
-import { GoalModel } from '@/database/models/goal';
 import { GoalGraphModel } from '@/database/models/goalGraph';
 import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { TopicModel } from '@/database/models/topic';
+import { GoalRepository } from '@/database/repositories/goal';
 import type { LobeChatDatabase } from '@/database/type';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { readDeviceDispatchRoute } from '@/server/services/aiAgent/helpers/heteroErrors';
@@ -26,7 +26,7 @@ import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { goalModelOverride } from '../modelConfig';
 import { countUnchargedRuns, DEFAULT_MANAGER_MAX_TURNS } from '../recoveryPolicy';
-import { scheduleGoalAdvance } from '../scheduler';
+import { goalPollDelay, scheduleGoalAdvance } from '../scheduler';
 import { recoveryEligibility } from '../supervisor/policy';
 import { GoalWaitService } from '../wait';
 import { assertOperationOwnsTurn, planAdmission } from './admission';
@@ -37,7 +37,7 @@ import {
   moveConversationTo,
 } from './conversation';
 import { decideFailedTurn } from './failedTurn';
-import { budgetBlocked, managerUsage, reviewFeedback } from './planningInputs';
+import { budgetBlocked, managerUsage, reviewFeedback, verifiedTasks } from './planningInputs';
 import type { GoalPlan } from './planSchema';
 import { submitPlan } from './submit';
 import {
@@ -63,6 +63,12 @@ export {
 } from './turnState';
 
 const TIMEOUT_MS = 20 * 60_000;
+/**
+ * How old a turn whose dispatch outcome was never recorded must be before its
+ * owner may settle it: far beyond any request that could still be running
+ * `execAgent`. Covers receipts recorded before `dispatchReturnedWithoutRun`.
+ */
+const STRANDED_DISPATCH_MS = 24 * 60 * 60_000;
 /** Task comments listed in one planning turn's message; older ones are counted, not shown. */
 const FEEDBACK_NOTE_LIMIT = 20;
 
@@ -106,12 +112,17 @@ export class GoalManagerService {
       type: 'system',
     });
 
-  private wait = async (goalId: string, message: string): Promise<GoalTickResult> => {
+  private wait = async (
+    goalId: string,
+    message: string,
+    since?: string,
+  ): Promise<GoalTickResult> => {
     await scheduleGoalAdvance({
       goalId,
       userId: this.userId,
       workspaceId: this.workspaceId,
-      delay: 5,
+      delay: goalPollDelay(since),
+      poll: true,
     });
     return { goalId, outcome: 'waiting_external', message };
   };
@@ -126,7 +137,7 @@ export class GoalManagerService {
 
   private pause = async (goalId: string, message: string): Promise<GoalTickResult> => {
     await this.db.transaction(async (db) => {
-      const model = new GoalModel(db, this.userId, this.workspaceId);
+      const model = new GoalRepository(db, this.userId, this.workspaceId);
       const goal = await model.lockById(goalId);
       if (goal && activeStatuses.has(goal.status)) {
         await model.updateStatus(goalId, 'paused');
@@ -138,13 +149,63 @@ export class GoalManagerService {
     return { goalId, outcome: 'no_progress', message };
   };
 
-  stop = async (graph: GoalGraphSnapshot) => {
+  /**
+   * Interrupt the main Agent turn the Goal is on.
+   *
+   * `ownerConfirmsExit` is a person ending or deleting the Goal themselves. A
+   * turn with no operation id and no operation row is one nothing here can
+   * interrupt — its dispatch failed before the run was written, e.g. a database
+   * timeout in `execAgent`. That person's decision settles it the way
+   * `confirmTurnExit` does once the dispatch is known to be over: it returned
+   * without a run (`dispatchReturnedWithoutRun`) or was refused its topic
+   * reservation (`dispatchNeverStarted`) and the turn is past the turn timeout,
+   * or no outcome was recorded and the turn is older than any request could
+   * run. Otherwise such a Goal could never be closed from the product. A
+   * turn that did get an operation id (or was adopted from a local run) may be
+   * live without a row, so it keeps refusing; should a dispatch still return
+   * late, `startTurn` stops its run.
+   */
+  stop = async (graph: GoalGraphSnapshot, options?: { ownerConfirmsExit?: boolean }) => {
     const state = graph.goal.config?.managerState;
     if (!state || state.consumed) return;
-    const operations = new AgentOperationModel(this.db, this.userId, this.workspaceId);
-    const op = state.operationId
-      ? await operations.findById(state.operationId)
-      : await operations.findByTopicSourceMessage(state.topicId, `msg_goal_manager_${state.token}`);
+    const findRun = (db: LobeChatDatabase, receipt: GoalManagerState) => {
+      const operations = new AgentOperationModel(db, this.userId, this.workspaceId);
+      return receipt.operationId
+        ? operations.findById(receipt.operationId)
+        : operations.findByTopicSourceMessage(receipt.topicId, `msg_goal_manager_${receipt.token}`);
+    };
+    let op = await findRun(this.db, state);
+    if (
+      !op &&
+      options?.ownerConfirmsExit &&
+      !state.operationId &&
+      !state.adopted &&
+      Date.now() - Date.parse(state.startedAt) >
+        (state.dispatchReturnedWithoutRun || state.dispatchNeverStarted
+          ? TIMEOUT_MS
+          : STRANDED_DISPATCH_MS)
+    ) {
+      // Decide again under the goal row lock the dispatch records its
+      // operation id under: a straggling `execAgent` may have written its run
+      // since the read above, and that run must be interrupted, not settled.
+      const settled = await this.db.transaction(async (db) => {
+        const fresh = await new GoalRepository(db, this.userId, this.workspaceId).lockById(
+          graph.goal.id,
+        );
+        const current = fresh?.config?.managerState;
+        if (current?.token !== state.token || current.consumed) return { done: true as const };
+        const run = await findRun(db, current);
+        if (run || current.operationId || current.adopted) return { done: false as const, run };
+        await saveManagerState(db, graph.goal.id, { ...current, consumed: true });
+        console.warn('[goal:manager] owner settled a main Agent turn that never wrote a run', {
+          goalId: graph.goal.id,
+          token: state.token,
+        });
+        return { done: true as const };
+      });
+      if (settled.done) return;
+      op = settled.run;
+    }
     if (!op)
       throw new TRPCError({
         code: 'CONFLICT',
@@ -242,7 +303,9 @@ export class GoalManagerService {
     if (!this.eligible(graph)) return null;
     if (!graph.goal.config?.managerState) return this.startTurn(graph, undefined, reason);
     const changed = await this.db.transaction(async (db) => {
-      const goal = await new GoalModel(db, this.userId, this.workspaceId).lockById(graph.goal.id);
+      const goal = await new GoalRepository(db, this.userId, this.workspaceId).lockById(
+        graph.goal.id,
+      );
       const state = goal?.config?.managerState;
       if (
         !goal ||
@@ -314,7 +377,7 @@ export class GoalManagerService {
         (!operation || isAgentOperationInFlight(operation.status))
       ) {
         if (operation?.status === 'waiting_for_human') {
-          await this.wait(goal.id, 'Main Agent is waiting for a human decision');
+          await this.wait(goal.id, 'Main Agent is waiting for a human decision', state.startedAt);
           return {
             goalId: goal.id,
             outcome: 'waiting_human',
@@ -327,10 +390,10 @@ export class GoalManagerService {
             `Main Agent execution is unconfirmed or timed out; no replacement was dispatched. Once its run has ended, confirm and resume with: lh goal resume ${goal.id} --confirm-exit`,
           );
         }
-        return this.wait(goal.id, 'Waiting for main Agent CLI planning turn');
+        return this.wait(goal.id, 'Waiting for main Agent CLI planning turn', state.startedAt);
       }
       const failed = await this.db.transaction(async (db) => {
-        const fresh = await new GoalModel(db, this.userId, this.workspaceId).lockById(goal.id);
+        const fresh = await new GoalRepository(db, this.userId, this.workspaceId).lockById(goal.id);
         const current = fresh?.config?.managerState;
         if (current?.token !== state.token || current.consumed) return;
         const settled: GoalManagerState = {
@@ -359,7 +422,10 @@ export class GoalManagerService {
           await saveManagerState(db, goal.id, { ...settled, ...cleared });
           const message = `${decision.reason}. Resume with: lh goal resume ${goal.id}`;
           if (activeStatuses.has(fresh!.status)) {
-            await new GoalModel(db, this.userId, this.workspaceId).updateStatus(goal.id, 'paused');
+            await new GoalRepository(db, this.userId, this.workspaceId).updateStatus(
+              goal.id,
+              'paused',
+            );
             await this.graph(db).recordGoalStatus(goal.id, fresh!.status, 'paused', message);
           }
           return { ...decision, reason: message };
@@ -497,7 +563,7 @@ export class GoalManagerService {
         message: `Main Agent turn deferred until ${state.retryAfter} after a failed turn`,
       };
     const claimed = await this.db.transaction(async (db) => {
-      const model = new GoalModel(db, this.userId, this.workspaceId);
+      const model = new GoalRepository(db, this.userId, this.workspaceId);
       const fresh = await model.lockById(goal.id);
       // `managerSnapshot` does not cover the goal agent, so a handoff landing
       // between the caller's graph read and this lock would otherwise dispatch
@@ -556,6 +622,7 @@ export class GoalManagerService {
       // dated before a turn that did not see it; at worst it is shown as new twice.
       const startedAt = new Date().toISOString();
       const reviews = await reviewFeedback(this.ctx, current, db);
+      const verified = await verifiedTasks(this.ctx, current, db);
       const next: GoalManagerState = {
         ...(problem
           ? {
@@ -597,6 +664,7 @@ export class GoalManagerService {
         modelOverride: goalModelOverride(fresh.config),
         earlierFeedback: listed.filter((n) => !isNew(n)).map(note),
         newFeedback: listed.filter(isNew).map(note),
+        verifiedTasks: verified,
         omittedFeedback: {
           earlier: omitted.filter((n) => !isNew(n)).length,
           new: omitted.filter(isNew).length,
@@ -608,6 +676,8 @@ export class GoalManagerService {
       };
     });
     if (!claimed) return this.wait(goal.id, 'Another advance owns the planning turn');
+    let lateRun: string | undefined;
+    let returned = false;
     try {
       const result = await new AiAgentService(this.db, this.userId, {
         workspaceId: this.workspaceId,
@@ -630,6 +700,7 @@ export class GoalManagerService {
           newFeedback: claimed.newFeedback,
           omittedFeedback: claimed.omittedFeedback,
           earlierFeedback: claimed.earlierFeedback,
+          verifiedTasks: claimed.verifiedTasks,
           problem: problem?.reason,
           problemKind: problem?.kind,
           continuation:
@@ -640,15 +711,21 @@ export class GoalManagerService {
               : undefined),
         }),
       });
-      await this.db.transaction(async (db) => {
-        const fresh = await new GoalModel(db, this.userId, this.workspaceId).lockById(goal.id);
-        if (fresh?.config?.managerState?.token === claimed.token) {
-          await saveManagerState(db, goal.id, {
-            ...fresh.config.managerState,
-            operationId: result.operationId,
-          });
-        }
+      returned = true;
+      const orphaned = await this.db.transaction(async (db) => {
+        const fresh = await new GoalRepository(db, this.userId, this.workspaceId).lockById(goal.id);
+        // The other half of the owner's settle in `stop`: a dispatch that
+        // returns after the owner settled this turn as never started — and the
+        // Goal was ended, deleted, or moved on to a newer turn — has a run
+        // nothing else will stop. Whichever side takes the lock second stops it:
+        // `stop` when the id is already recorded here, this dispatch otherwise.
+        if (!fresh) return true;
+        const current = fresh.config?.managerState;
+        if (current?.token !== claimed.token) return true;
+        await saveManagerState(db, goal.id, { ...current, operationId: result.operationId });
+        return !!current.consumed && !current.operationId;
       });
+      if (orphaned && result.operationId) lateRun = result.operationId;
     } catch (error) {
       console.error(
         '[goal:manager] dispatch failed; next wakeup adopts any persisted operation',
@@ -669,8 +746,13 @@ export class GoalManagerService {
           return false;
         });
         if (recorded && declineRefused) return null;
+      } else if (!returned) {
+        await this.recordReturnedWithoutRun(goal.id, claimed.token).catch((saveError) =>
+          console.error('[goal:manager] failed to record the failed dispatch', saveError),
+        );
       }
     }
+    if (lateRun) await this.stopLateRun(goal.id, claimed.token, lateRun, claimed.topicId);
     return this.wait(goal.id, 'Main Agent dispatched with CLI planning access');
   };
 
@@ -683,7 +765,7 @@ export class GoalManagerService {
    */
   confirmTurnExit = async (goalId: string) =>
     this.db.transaction(async (db) => {
-      const fresh = await new GoalModel(db, this.userId, this.workspaceId).lockById(goalId);
+      const fresh = await new GoalRepository(db, this.userId, this.workspaceId).lockById(goalId);
       const state = fresh?.config?.managerState;
       if (!state || state.consumed) return false;
       const operation = await turnOperation(
@@ -699,13 +781,65 @@ export class GoalManagerService {
       return true;
     });
 
+  /** The dispatch call is over without an operation id; see `stop`. */
+  private recordReturnedWithoutRun = async (goalId: string, token: string) =>
+    this.db.transaction(async (db) => {
+      const fresh = await new GoalRepository(db, this.userId, this.workspaceId).lockById(goalId);
+      const current = fresh?.config?.managerState;
+      if (current?.token !== token || current.operationId) return;
+      await saveManagerState(db, goalId, { ...current, dispatchReturnedWithoutRun: true });
+    });
+
+  /**
+   * Stop a run whose dispatch returned after its turn was settled. When the
+   * stop is not confirmed and the Goal still holds that turn, the run is put
+   * back on the receipt and an ended Goal is paused, so closing it again
+   * interrupts the run the confirmed way through `stop`.
+   */
+  private stopLateRun = async (
+    goalId: string,
+    token: string,
+    operationId: string,
+    topicId: string,
+  ) => {
+    const result = await new AiAgentService(this.db, this.userId, {
+      workspaceId: this.workspaceId,
+    })
+      .interruptTask({ operationId, topicId })
+      .catch((error) => {
+        console.error('[goal:manager] failed to stop a run its turn no longer owns', error);
+        return undefined;
+      });
+    if (result?.success && result.deviceCancellationConfirmed !== false) return;
+    console.error('[goal:manager] stop of a late planning run was not confirmed', {
+      goalId,
+      operationId,
+    });
+    await this.db
+      .transaction(async (db) => {
+        const model = new GoalRepository(db, this.userId, this.workspaceId);
+        const fresh = await model.lockById(goalId);
+        const current = fresh?.config?.managerState;
+        if (!fresh || current?.token !== token) return;
+        await saveManagerState(db, goalId, { ...current, consumed: false, operationId });
+        if (!['achieved', 'canceled', 'failed'].includes(fresh.status)) return;
+        const message =
+          'A planning run that started after the Goal was closed could not be stopped; close the Goal again to stop it';
+        await model.updateStatus(goalId, 'paused');
+        await this.coordinatorGraph(db).recordGoalStatus(goalId, fresh.status, 'paused', message);
+      })
+      .catch((error) =>
+        console.error('[goal:manager] failed to keep a late planning run stoppable', error),
+      );
+  };
+
   /**
    * Mark a turn whose dispatch was refused its topic reservation as never
    * started; `settle` also consumes it, for a caller that will not wait it out.
    */
   private recordUnstartedDispatch = async (goalId: string, token: string, settle: boolean) =>
     this.db.transaction(async (db) => {
-      const fresh = await new GoalModel(db, this.userId, this.workspaceId).lockById(goalId);
+      const fresh = await new GoalRepository(db, this.userId, this.workspaceId).lockById(goalId);
       if (fresh?.config?.managerState?.token !== token) return false;
       await saveManagerState(db, goalId, {
         ...fresh.config.managerState,

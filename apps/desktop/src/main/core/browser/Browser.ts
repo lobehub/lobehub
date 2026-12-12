@@ -10,6 +10,7 @@ import { preloadDir, resourcesDir } from '@/const/dir';
 import { DESKTOP_EXTERNAL_NAVIGATION_HOSTS, isMac } from '@/const/env';
 import RemoteServerConfigCtr from '@/controllers/RemoteServerConfigCtr';
 import { backendProxyProtocolManager } from '@/core/infrastructure/BackendProxyProtocolManager';
+import { getRemoteDebuggingRendererArgs } from '@/modules/remoteDebugging';
 import { appendVercelCookie, setResponseHeader } from '@/utils/http-headers';
 import { createLogger } from '@/utils/logger';
 import { getSystemLanguage, resolveUILocale } from '@/utils/system-language';
@@ -17,6 +18,7 @@ import { LOADING_SCREEN_PAINTED_CHANNEL } from '~common/loadingScreen';
 import { SYSTEM_LANGUAGE_ARG_PREFIX } from '~common/systemLanguage';
 
 import type { App } from '../App';
+import { attachDevInstanceLabel, getDevInstanceLabel } from './devInstanceLabel';
 import { WindowStateManager } from './WindowStateManager';
 import { WindowThemeManager } from './WindowThemeManager';
 
@@ -241,7 +243,10 @@ export default class Browser {
       show: false,
       title,
       webPreferences: {
-        additionalArguments: [`${SYSTEM_LANGUAGE_ARG_PREFIX}${getSystemLanguage()}`],
+        additionalArguments: [
+          `${SYSTEM_LANGUAGE_ARG_PREFIX}${getSystemLanguage()}`,
+          ...getRemoteDebuggingRendererArgs(),
+        ],
         backgroundThrottling: false,
         contextIsolation: true,
         preload: path.join(preloadDir, 'index.js'),
@@ -329,9 +334,13 @@ export default class Browser {
     this.setupCloseListener(browserWindow);
     this.setupFocusListener(browserWindow);
     this.setupFullscreenListener(browserWindow);
+    this.setupVisibilityListener(browserWindow);
     this.setupTopLevelNavigationListener(browserWindow);
     this.setupWillPreventUnloadListener(browserWindow);
     this.setupContextMenu(browserWindow);
+
+    const devInstanceLabel = getDevInstanceLabel();
+    if (devInstanceLabel) attachDevInstanceLabel(browserWindow, devInstanceLabel);
   }
 
   private setupTopLevelNavigationListener(browserWindow: BrowserWindow): void {
@@ -484,6 +493,21 @@ export default class Browser {
     });
   }
 
+  private setupVisibilityListener(browserWindow: BrowserWindow): void {
+    const broadcastVisibility = () => {
+      if (browserWindow.isDestroyed()) return;
+      this.broadcast('windowVisibilityChanged', {
+        visible: browserWindow.isVisible() && !browserWindow.isMinimized(),
+      });
+    };
+
+    browserWindow.on('show', broadcastVisibility);
+    browserWindow.on('hide', broadcastVisibility);
+    browserWindow.on('minimize', broadcastVisibility);
+    browserWindow.on('restore', broadcastVisibility);
+    browserWindow.webContents.on('did-finish-load', broadcastVisibility);
+  }
+
   /**
    * Setup context menu with platform-specific features
    * Delegates to MenuManager for consistent platform behavior
@@ -492,18 +516,24 @@ export default class Browser {
     logger.debug(`[${this.identifier}] Setting up context menu.`);
 
     browserWindow.webContents.on('context-menu', (_event, params) => {
-      const { x, y, selectionText, linkURL, srcURL, mediaType, isEditable } = params;
+      const { x, y, selectionText, linkURL, srcURL, mediaType, isEditable, hasImageContents } =
+        params;
 
       // Use the platform menu system with full context data
-      this.app.menuManager.showContextMenu('default', {
-        isEditable,
-        linkURL: linkURL || undefined,
-        mediaType: mediaType as any,
-        selectionText: selectionText || undefined,
-        srcURL: srcURL || undefined,
-        x,
-        y,
-      });
+      this.app.menuManager.showContextMenu(
+        'default',
+        {
+          hasImageContents,
+          isEditable,
+          linkURL: linkURL || undefined,
+          mediaType: mediaType as any,
+          selectionText: selectionText || undefined,
+          srcURL: srcURL || undefined,
+          x,
+          y,
+        },
+        browserWindow,
+      );
     });
   }
 
@@ -755,7 +785,6 @@ export default class Browser {
       if (requestHeaders['Origin']) {
         originMap.set(details.id, requestHeaders['Origin']);
         delete requestHeaders['Origin'];
-        logger.debug(`[${this.identifier}] Removed Origin header for: ${details.url}`);
       }
 
       appendVercelCookie(requestHeaders);

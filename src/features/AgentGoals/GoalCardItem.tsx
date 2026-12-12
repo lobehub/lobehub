@@ -4,12 +4,15 @@ import { Block, ContextMenuTrigger, createStaticStyles, cssVar, Flexbox, Text } 
 import type { KeyboardEvent } from 'react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 
 import GoalAgentLabel from './GoalAgentLabel';
+import GoalArchivedMark from './GoalArchivedMark';
 import GoalItemMoreButton from './GoalItemMoreButton';
 import { goalItemPath } from './goalItemPath';
+import GoalPrivateMark from './GoalPrivateMark';
 import { GoalProgress } from './GoalProgress';
 import GoalStatusGlyph from './GoalStatusGlyph';
 import type { GoalItemProps } from './types';
@@ -72,10 +75,12 @@ export const GoalCardItem = memo<GoalItemProps>(({ globalScopeId, goal: item, pr
         <Flexbox horizontal align={'flex-start'} gap={12} justify={'space-between'}>
           <Flexbox gap={4} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={7}>
-              <GoalStatusGlyph size={13} status={goal.status} />
+              <GoalStatusGlyph size={ICON_SIZE.sm} status={goal.status} />
               <Text ellipsis fontSize={15} weight={600}>
                 {goal.title}
               </Text>
+              <GoalPrivateMark goal={goal} />
+              <GoalArchivedMark goal={goal} />
             </Flexbox>
             {goal.requirement && goal.requirement !== goal.title && (
               <Text ellipsis fontSize={12} type={'secondary'}>

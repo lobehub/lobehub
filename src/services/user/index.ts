@@ -1,8 +1,10 @@
-import type { OnboardingUserInfo } from '@lobechat/context-engine';
-import { type MarkdownPatchHunk } from '@lobechat/markdown-patch';
 import type {
   ConfirmOnboardingUnderstandingInput,
+  FavoriteModel,
+  HeteroPermissionMode,
+  HeteroPermissionModeDir,
   OnboardingUnderstandingPollingResult,
+  PersonalSystemAgentKey,
   RetryOnboardingUnderstandingProviderInput,
   ReviseOnboardingUnderstandingInput,
   StartOnboardingUnderstandingInput,
@@ -11,7 +13,6 @@ import { type PartialDeep } from 'type-fest';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import {
-  type SaveUserQuestionInput,
   type SSOProvider,
   type UserGuide,
   type UserInitializationState,
@@ -54,35 +55,8 @@ export class UserService {
     return lambdaClient.user.getUserSSOProviders.query();
   };
 
-  getOnboardingAgentContext = async (): Promise<{
-    personaContent: string | null;
-    phaseGuidance: string;
-    soulContent: string | null;
-    userInfo?: OnboardingUserInfo;
-  }> => {
-    return lambdaClient.user.getOnboardingAgentContext.query();
-  };
-
-  saveUserQuestion = async (params: SaveUserQuestionInput) => {
-    return lambdaClient.user.saveUserQuestion.mutate(
-      params as Parameters<typeof lambdaClient.user.saveUserQuestion.mutate>[0],
-    );
-  };
-
   finishOnboarding = async () => {
     return lambdaClient.user.finishOnboarding.mutate({});
-  };
-
-  readOnboardingDocument = async (type: 'soul' | 'persona') => {
-    return lambdaClient.user.readOnboardingDocument.query({ type });
-  };
-
-  updateOnboardingDocument = async (type: 'soul' | 'persona', content: string) => {
-    return lambdaClient.user.updateOnboardingDocument.mutate({ content, type });
-  };
-
-  patchOnboardingDocument = async (type: 'soul' | 'persona', hunks: MarkdownPatchHunk[]) => {
-    return lambdaClient.user.patchOnboardingDocument.mutate({ hunks, type });
   };
 
   retryOnboardingUnderstandingSource = async (
@@ -123,9 +97,34 @@ export class UserService {
     return lambdaClient.user.updateUsername.mutate(username);
   };
 
+  /** Wave goal asks off the approval island for every client of this account. */
+  addIslandDismissals = async (keys: string[]): Promise<string[]> => {
+    return lambdaClient.user.addIslandDismissals.mutate({ keys });
+  };
+
   updatePreference = async (preference: Partial<UserPreference>) => {
     return lambdaClient.user.updatePreference.mutate(preference);
   };
+
+  /** Star or unstar a model of the model switch panel; resolves to the stored list. */
+  setFavoriteModel = async (item: FavoriteModel, favorite: boolean): Promise<FavoriteModel[]> =>
+    lambdaClient.user.setFavoriteModel.mutate({ ...item, favorite });
+
+  /** Personal-mode "New worktree" switch for one directory; resolves to the stored list. */
+  setWorktreeModeDir = async (key: string, enabled: boolean): Promise<string[]> => {
+    return lambdaClient.user.setWorktreeModeDir.mutate({ enabled, key });
+  };
+
+  /** Personal-mode Codex Plan switch for one directory; resolves to the stored list. */
+  setHeteroPlanModeDir = async (key: string, enabled: boolean): Promise<string[]> =>
+    lambdaClient.user.setHeteroPlanModeDir.mutate({ enabled, key });
+
+  /** Personal-mode Claude Code permission mode for one directory; resolves to the stored list. */
+  setHeteroPermissionModeDir = async (
+    key: string,
+    mode: HeteroPermissionMode,
+  ): Promise<HeteroPermissionModeDir[]> =>
+    lambdaClient.user.setHeteroPermissionModeDir.mutate({ key, mode });
 
   updateGuide = async (guide: Partial<UserGuide>) => {
     return lambdaClient.user.updateGuide.mutate(guide);
@@ -136,6 +135,13 @@ export class UserService {
     approvalMode?: 'auto-run' | 'allow-list' | 'manual';
   }) => {
     return lambdaClient.user.updateToolIntervention.mutate(value);
+  };
+
+  updatePersonalSystemAgent = async (
+    key: PersonalSystemAgentKey,
+    value: { enabled?: boolean; model?: string; provider?: string },
+  ) => {
+    return lambdaClient.user.updatePersonalSystemAgent.mutate({ key, value });
   };
 
   updateToolChannels = async (value: { crawlerImpls?: string[]; searchProviders?: string[] }) => {

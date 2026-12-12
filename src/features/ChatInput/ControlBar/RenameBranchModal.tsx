@@ -1,7 +1,15 @@
 'use client';
 
-import { cssVar, Flexbox } from '@lobehub/ui';
-import { Button, createModal, Input, type ModalInstance, Text, useModalContext } from '@lobehub/ui';
+import {
+  Button,
+  createModal,
+  cssVar,
+  Flexbox,
+  Input,
+  type ModalInstance,
+  Text,
+  useModalContext,
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -70,7 +78,7 @@ const RenameBranchContent = memo<RenameBranchContentProps>(({ currentName, onSub
         <Button
           disabled={!trimmed || trimmed === currentName}
           loading={loading}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleSubmit}
         >
           {tDevice('workingDirectory.renameBranchAction')}

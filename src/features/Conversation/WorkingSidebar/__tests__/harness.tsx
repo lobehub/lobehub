@@ -28,6 +28,8 @@ const rightPanel = vi.hoisted(() => ({
 
 const agentStore = vi.hoisted(() => ({
   activeAgentId: undefined as string | undefined,
+  heterogeneousType: undefined as string | undefined,
+  isChatMode: false,
   isHeterogeneous: false,
   rawAgencyConfig: undefined as
     { boundDeviceId?: string; executionTarget?: 'device' | 'local' } | undefined,
@@ -40,23 +42,37 @@ const effectiveConfig = vi.hoisted(() => ({
 }));
 
 const platform = vi.hoisted(() => ({ isDesktop: true }));
+/** The pull request the topic's Work rows link, as the sidebar reads it. */
 const linkedPR = vi.hoisted(() => ({
   number: undefined as number | undefined,
   branch: 'feature' as string | undefined,
-  status: undefined as string | undefined,
 }));
 
 vi.mock('@/store/device', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useFetchGitBranch: () => ({ data: linkedPR.branch ? { branch: linkedPR.branch } : undefined }),
-  useFetchGitLinkedPR: () => ({
-    data: {
-      pullRequestStatus: linkedPR.status,
-      pullRequest: linkedPR.number
-        ? { number: linkedPR.number, state: 'open', url: 'https://github.com/test/repo/pull/1' }
-        : undefined,
-    },
-  }),
+}));
+
+vi.mock('@/features/TopicPullRequests/useTopicPullRequests', () => ({
+  useTopicPullRequests: () => {
+    const views = linkedPR.number
+      ? [
+          {
+            confirmed: true,
+            identifier: `test/repo#${linkedPR.number}`,
+            isDraft: false,
+            localDetail: true,
+            number: linkedPR.number,
+            repoFullName: 'test/repo',
+            state: 'open',
+            title: `PR ${linkedPR.number}`,
+            url: `https://github.com/test/repo/pull/${linkedPR.number}`,
+            vouched: true,
+          },
+        ]
+      : [];
+    return { primary: views[0], probes: [], views };
+  },
 }));
 
 vi.mock('../PullRequest', async () => {
@@ -85,6 +101,8 @@ const filesPrefetchProps = vi.hoisted(() => ({
 const reviewState = vi.hoisted(() => ({
   repoType: undefined as string | undefined,
   setRepoType: undefined as ((repoType?: string) => void) | undefined,
+  /** The directory only comes from the desktop home fallback, not a user choice. */
+  isHomeFallback: false,
   showTree: false,
   workingDirectory: undefined as string | undefined,
 }));
@@ -107,7 +125,7 @@ const browserPanes = vi.hoisted(() => ({
 }));
 
 const renderedReview = vi.hoisted(() => ({
-  current: undefined as { composerTarget: ComposerTarget } | undefined,
+  current: undefined as { active: boolean; composerTarget: ComposerTarget } | undefined,
 }));
 
 const localStorageState = vi.hoisted(() => ({
@@ -127,7 +145,12 @@ const chatStore = vi.hoisted(() => ({
   activeGroupId: undefined as string | undefined,
   activeThreadId: undefined as string | undefined,
   activeTopicId: undefined as string | undefined,
+  // useSandboxPlacement reads the topics a first send is creating
+  creatingTopicIds: [] as string[],
   openTopicComments: vi.fn(),
+  // useSandboxPlacement reads an unlisted topic by id and reads it back after a pick
+  refreshTopicDetail: vi.fn(),
+  useFetchTopicDetail: vi.fn(),
   portalStack: [] as Array<{ startMessageId?: string; threadId?: string; type: string }>,
   showPortal: false,
   threadMaps: {} as Record<string, any[]>,
@@ -141,6 +164,7 @@ const globalStore = vi.hoisted(() => ({
   updateSystemStatus: vi.fn(),
   toggleRightPanel: vi.fn(),
   toggleTerminalPanel: vi.fn(),
+  setWorkingSidebarPullRequestUrl: vi.fn(),
   setWorkingSidebarTab: vi.fn(),
   status: {
     portalWidth: 400 as number | undefined,
@@ -189,7 +213,7 @@ vi.mock('../Files/FilesPrefetch', () => ({
   },
 }));
 vi.mock('../Review', () => ({
-  default: (props: { composerTarget: ComposerTarget }) => {
+  default: (props: { active: boolean; composerTarget: ComposerTarget }) => {
     renderedReview.current = props;
     return <div data-testid="review" />;
   },
@@ -205,7 +229,14 @@ vi.mock('../ParamsSection', () => ({
     return <div data-testid="params-section" />;
   },
 }));
+vi.mock('../ToolsSection', () => ({ default: () => <div data-testid="tools-section" /> }));
 vi.mock('../WorksSection', () => ({ default: () => <div /> }));
+vi.mock('../Search', () => ({
+  TopicSearchPane: ({ topicId }: { topicId: string }) => (
+    <div data-testid="topic-search">{topicId}</div>
+  ),
+}));
+vi.mock('@/hooks/useHotkeys', () => ({ useFindInTopicHotkey: () => undefined }));
 vi.mock('../Browser', () => ({
   default: (props: (typeof browserPanes.current)[number]) => {
     browserPanes.current.push(props);
@@ -252,10 +283,11 @@ vi.mock('@/store/agent/selectors', () => ({
     isWorkspaceAgentById: () => () => false,
   },
   agentSelectors: {
+    currentAgentHeterogeneousProviderType: () => agentStore.heterogeneousType,
     isCurrentAgentHeterogeneous: () => agentStore.isHeterogeneous,
   },
   chatConfigByIdSelectors: {
-    isChatModeById: () => () => false,
+    isChatModeById: () => () => agentStore.isChatMode,
   },
 }));
 vi.mock('@/store/global', () => ({
@@ -280,6 +312,12 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => workspace.id,
 }));
 
+vi.mock('@/features/Conversation/WorkingSidebar/Memory/MemoryPane', () => ({
+  MemoryPane: (props: { deviceId?: string; workingDirectory: string }) => (
+    <div data-testid="memory-pane">{props.workingDirectory}</div>
+  ),
+}));
+
 vi.mock('@/business/client/features/WorkingSidebarTabs', () => ({
   useBusinessWorkingSidebarTabs: () => businessTabs.current,
 }));
@@ -296,7 +334,10 @@ vi.mock('@/features/ChatInput/ControlBar/useRepoType', async () => {
   };
 });
 vi.mock('@/hooks/useEffectiveWorkingDirectory', () => ({
-  useEffectiveWorkingDirectory: () => reviewState.workingDirectory,
+  useEffectiveWorkingDirectory: (_agentId?: string, options?: { homeFallback?: boolean }) =>
+    options?.homeFallback === false && reviewState.isHomeFallback
+      ? undefined
+      : reviewState.workingDirectory,
 }));
 vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
   useEffectiveAgencyConfig: () => ({
@@ -331,6 +372,19 @@ vi.mock('@/helpers/executionTarget', () => ({
   },
 }));
 vi.mock('@/helpers/gatewayMode', () => ({ useIsGatewayModeEnabled: () => false }));
+// Every suite renders the sidebar with MCP Apps off: the flag lives in the
+// server-config store, which needs its provider, and app discovery is covered
+// on its own (it would pull the whole tool store into the sidebar's import)
+vi.mock('@/store/serverConfig', () => ({
+  getServerConfigStoreState: () => undefined,
+  serverConfigSelectors: { enableMcpApps: () => false },
+  useServerConfigStore: () => false,
+}));
+vi.mock('@/features/MCPApp/useMcpAppEntrypoints', () => ({ useMcpAppEntrypoints: () => [] }));
+vi.mock('../McpEntryTabLabel', () => ({
+  McpEntryTabIcon: () => null,
+  McpEntryTabLabel: () => null,
+}));
 vi.mock('@/const/version', () => ({
   get isDesktop() {
     return platform.isDesktop;
@@ -449,6 +503,8 @@ beforeEach(() => {
   chatStore.threadMaps = {};
   chatStore.openTopicComments.mockReset();
   agentStore.activeAgentId = undefined;
+  agentStore.heterogeneousType = undefined;
+  agentStore.isChatMode = false;
   agentStore.isHeterogeneous = false;
   agentStore.rawAgencyConfig = undefined;
   effectiveConfig.agencyConfig = undefined;
@@ -456,7 +512,6 @@ beforeEach(() => {
   platform.isDesktop = true;
   linkedPR.number = undefined;
   linkedPR.branch = 'feature';
-  linkedPR.status = undefined;
   chatStore.topicDataMap = {};
   chatStore.topicDetailMap = {};
   filesProps.current = undefined;
@@ -468,6 +523,7 @@ beforeEach(() => {
   reviewState.setRepoType = undefined;
   reviewState.showTree = false;
   reviewState.workingDirectory = undefined;
+  reviewState.isHomeFallback = false;
   dropdownMenuState.onOpenChangeComplete = undefined;
   dropdownMenuState.items = [];
   globalStore.status.workingSidebarWidth = 360;

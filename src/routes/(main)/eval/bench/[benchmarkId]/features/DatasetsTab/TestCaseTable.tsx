@@ -1,8 +1,21 @@
-import { createStaticStyles, cssVar, DropdownMenu, Flexbox } from '@lobehub/ui';
-import { ActionIcon, Button, Input, Pagination, Table, type TableColumn, Text } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Button,
+  createStaticStyles,
+  cssVar,
+  DropdownMenu,
+  Flexbox,
+  Input,
+  Pagination,
+  Table,
+  type TableColumn,
+  Text,
+} from '@lobehub/ui';
 import { Ellipsis, ExternalLink, FileUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { densityVars } from '@/styles/densityVars';
 
 import SegmentBar from '../../../../features/SegmentBar';
 
@@ -61,8 +74,8 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: center;
     justify-content: space-between;
 
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   // Summary strip — leads the table with the case total as a mono figure plus a
@@ -74,11 +87,11 @@ const styles = createStaticStyles(({ css }) => ({
   `,
   summaryRow: css`
     display: flex;
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
     align-items: center;
 
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   summaryValue: css`
@@ -254,7 +267,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                   ...(onOpen
                     ? [
                         {
-                          icon: <ExternalLink size={14} />,
+                          icon: <ExternalLink size="1em" />,
                           key: 'open',
                           label: t('testCaseDetail.open'),
                           onClick: () => onOpen(record),
@@ -263,7 +276,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                       ]
                     : []),
                   {
-                    icon: <Pencil size={14} />,
+                    icon: <Pencil size="1em" />,
                     key: 'edit',
                     label: t('common.edit'),
                     onClick: () => onEdit?.(record),
@@ -271,7 +284,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
                   { type: 'divider' as const },
                   {
                     danger: true,
-                    icon: <Trash2 size={14} />,
+                    icon: <Trash2 size="1em" />,
                     key: 'delete',
                     label: t('common.delete'),
                     onClick: () => onDelete?.(record),
@@ -328,7 +341,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
           <Flexbox horizontal align="center" gap={8}>
             <Input
               placeholder={t('testCase.search.placeholder')}
-              prefix={<Search size={14} />}
+              prefix={<Search size="1em" />}
               size="small"
               style={{ fontSize: 12, width: 192 }}
               value={search}
@@ -356,7 +369,7 @@ const TestCaseTable = memo<TestCaseTableProps>(
               <Button icon={FileUp} size="small" onClick={onImport}>
                 {t('testCase.actions.import')}
               </Button>
-              <Button icon={Plus} size="small" type="primary" onClick={onAddCase}>
+              <Button icon={Plus} size="small" variant="primary" onClick={onAddCase}>
                 {t('testCase.actions.add')}
               </Button>
             </Flexbox>

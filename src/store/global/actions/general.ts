@@ -7,6 +7,7 @@ import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { WEB_APP_VERSION } from '@/const/appVersion';
 import { CURRENT_VERSION, isDesktop } from '@/const/version';
+import { migrateHomeCustomization } from '@/features/Home/CustomizeModal/config';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useOnlyFetchOnceSWR } from '@/libs/swr';
 import { globalKeys } from '@/libs/swr/keys';
@@ -223,6 +224,12 @@ export class GlobalGeneralActionImpl {
     );
   };
 
+  setNavPanelResizing = (resizing: boolean): void => {
+    if (!!this.#get().isNavPanelResizing === resizing) return;
+
+    this.#set({ isNavPanelResizing: resizing }, false, n('setNavPanelResizing'));
+  };
+
   updateSystemStatus = (
     status: Partial<SystemStatus>,
     action?: any,
@@ -323,8 +330,12 @@ export class GlobalGeneralActionImpl {
       globalKeys.systemStatus(),
       () => this.#get().statusStorage.getFromLocalStorage(),
       {
-        onSuccess: (status) => {
+        onSuccess: (storedStatus) => {
           this.#set({ isStatusInit: true }, false, 'setStatusInit');
+
+          // Same one-time Home defaults migration as `createInitialSystemStatus`;
+          // without it this merge would restore the stored old Full values.
+          const status = migrateHomeCustomization(storedStatus);
 
           // Reset transient UI states that should not persist across page reloads
           const statusWithResetTransientStates = {

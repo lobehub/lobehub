@@ -8,13 +8,19 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useWorkspaceMembers } from '@/business/client/hooks/useWorkspaceMembers';
-import Avatar from '@/components/Avatar';
+import UserAvatar from '@/components/UserAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { usePermission } from '@/hooks/usePermission';
 import { useTaskStore } from '@/store/task';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { densityVars } from '@/styles/densityVars';
+import {
+  getWorkspaceMemberName,
+  getWorkspaceMemberSearchLabels,
+} from '@/utils/workspaceMemberName';
 
 import { hasWorkspaceMemberDirectory } from '../shared/memberAssigneeMode';
 import { partitionSelfMember } from './assigneeMemberOptions';
@@ -22,7 +28,6 @@ import { partitionSelfMember } from './assigneeMemberOptions';
 interface AssigneeMemberSelectorProps {
   children: ReactNode;
   currentUserId?: string | null;
-  disabled?: boolean;
   fullWidth?: boolean;
   onChange?: (userId: string | null) => void;
   taskCreatorId?: string | null;
@@ -38,7 +43,7 @@ type MemberOption =
 const styles = createStaticStyles(({ css, cssVar }) => ({
   searchInput: css`
     width: 100%;
-    padding-block: 6px;
+    padding-block: ${densityVars.spaceXs};
     padding-inline: 10px;
     border: none;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
@@ -55,7 +60,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     }
   `,
   sectionHeader: css`
-    padding-block: 4px;
+    padding-block: ${densityVars.space2xs};
     padding-inline: 8px;
 
     font-size: 12px;
@@ -64,17 +69,13 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-const memberName = (member: WorkspaceMemberRow) =>
-  member.user?.fullName?.trim() ||
-  member.user?.username?.trim() ||
-  member.user?.email?.trim() ||
-  member.userId;
+const memberName = (member: WorkspaceMemberRow) => getWorkspaceMemberName(member);
 
 const toMemberOption = (member: WorkspaceMemberRow) =>
   ({ key: `member:${member.userId}`, kind: 'member', member }) as const;
 
 const matchesSearch = (member: WorkspaceMemberRow, query: string) =>
-  [member.user?.fullName, member.user?.username, member.user?.email].some((label) =>
+  getWorkspaceMemberSearchLabels(member).some((label) =>
     (label ?? '').toLowerCase().includes(query),
   );
 
@@ -96,7 +97,6 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
   ({
     children,
     currentUserId,
-    disabled,
     fullWidth,
     onChange,
     taskCreatorId,
@@ -186,7 +186,7 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
                 ? {
                     avatar: member.user?.avatar ?? null,
                     id: member.userId,
-                    name: member.user?.fullName ?? null,
+                    name: memberName(member),
                     type: 'user',
                   }
                 : undefined,
@@ -245,14 +245,14 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
             title={member ? memberName(member) : unassignedLabel}
             icon={
               member ? (
-                <Avatar
-                  avatar={member.user?.avatar || undefined}
+                <UserAvatar
+                  avatar={member.user?.avatar}
                   name={memberName(member)}
                   shape={'circle'}
                   size={22}
                 />
               ) : (
-                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={18} />
+                <Icon color={cssVar.colorTextDescription} icon={UserRoundX} size={ICON_SIZE.lg} />
               )
             }
             onClick={() => handleSelect(option)}
@@ -261,10 +261,13 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
       );
     };
 
-    const blocked = disabled || !canEditTask;
+    // Only permission blocks this picker. The member assignee is the person who
+    // owns the outcome, not the executor, so a running task can still change
+    // hands — unlike the agent assignee, which stays locked while a run is live.
+    const blocked = !canEditTask;
     const currentTriggerStyle = fullWidth ? { ...triggerStyle, width: '100%' } : triggerStyle;
     const trigger = blocked ? (
-      <Tooltip title={disabled ? t('taskDetail.reassignDisabled') : reason}>
+      <Tooltip title={reason}>
         <div
           style={{ ...currentTriggerStyle, cursor: 'not-allowed', opacity: 0.5 }}
           onClick={(event) => event.stopPropagation()}
@@ -307,8 +310,8 @@ const AssigneeMemberSelector = memo<AssigneeMemberSelectorProps>(
               </Flexbox>
             ) : (
               <Flexbox
-                gap={4}
-                padding={8}
+                gap={densityVars.space2xs}
+                padding={densityVars.spaceSm}
                 ref={listRef}
                 style={{ maxHeight: '50vh', overflowY: 'auto', width: '100%' }}
               >

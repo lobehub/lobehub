@@ -1,5 +1,13 @@
-import { useWatchBroadcast } from '@lobechat/electron-client-ipc';
-import { ActionIcon, createStaticStyles, Flexbox, Popover, Switch } from '@lobehub/ui';
+import { type GatewayConnectionErrorCode, useWatchBroadcast } from '@lobechat/electron-client-ipc';
+import {
+  ActionIcon,
+  Button,
+  createStaticStyles,
+  Flexbox,
+  Popover,
+  Switch,
+  Tooltip,
+} from '@lobehub/ui';
 import { HardDrive, SettingsIcon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,8 +21,37 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useDeviceList } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
+import { useGlobalStore } from '@/store/global';
+import { systemStatusSelectors } from '@/store/global/selectors';
+
+import { useGatewayKeepAwake } from './useGatewayKeepAwake';
+
+/** Why the last attempt ended, phrased with the next step. */
+const ERROR_MESSAGE_KEYS = {
+  auth_failed: 'gateway.error.authRejected',
+  config_unavailable: 'gateway.error.configUnavailable',
+  invalid_gateway_url: 'gateway.error.invalidAddress',
+  not_signed_in: 'gateway.error.notSignedIn',
+} as const satisfies Record<GatewayConnectionErrorCode, string>;
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
+  errorDot: css`
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-end: 0;
+
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid ${cssVar.colorBgContainer};
+    border-radius: 50%;
+
+    background: ${cssVar.colorError};
+  `,
+  errorHint: css`
+    font-size: 12px;
+    line-height: 1.5;
+    color: ${cssVar.colorError};
+  `,
   greenDot: css`
     position: absolute;
     inset-block-end: 0;
@@ -26,6 +63,15 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     border-radius: 50%;
 
     background: #52c41a;
+  `,
+  keepAwakeRow: css`
+    margin-block-start: 4px;
+    padding-block-start: 8px;
+    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+  `,
+  keepAwakeTitle: css`
+    font-size: 12px;
+    color: ${cssVar.colorTextSecondary};
   `,
   popoverContent: css`
     width: 250px;
@@ -44,23 +90,31 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 interface DeviceGatewayProps {
+  /** Keeps the status subscriptions running while a page claims the corner for its own actions. */
+  hidden?: boolean;
+  /** User preference; when off the icon only surfaces to report a failed connection. */
+  showIndicator: boolean;
   workspaceScoped: boolean;
 }
 
-const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
+const DeviceGateway = memo<DeviceGatewayProps>(({ hidden, showIndicator, workspaceScoped }) => {
   const { t } = useTranslation('electron');
+  const { t: tSetting } = useTranslation('setting');
   const navigate = useWorkspaceAwareNavigate();
+  const { enabled: keepAwake, isLoading: keepAwakeLoading, setKeepAwake } = useGatewayKeepAwake();
   const [
     gatewayStatus,
+    gatewayError,
     connectGateway,
     disconnectGateway,
-    setGatewayConnectionStatus,
+    setGatewayConnectionState,
     useFetchGatewayStatus,
   ] = useElectronStore((s) => [
     s.gatewayConnectionStatus,
+    s.gatewayConnectionError,
     s.connectGateway,
     s.disconnectGateway,
-    s.setGatewayConnectionStatus,
+    s.setGatewayConnectionState,
     s.useFetchGatewayStatus,
   ]);
 
@@ -70,9 +124,7 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
   const deviceList = useDeviceList();
   const devices = deviceList.data;
 
-  useWatchBroadcast('gatewayConnectionStatusChanged', ({ status }) => {
-    setGatewayConnectionStatus(status);
-  });
+  useWatchBroadcast('gatewayConnectionStatusChanged', setGatewayConnectionState);
 
   const isConnected = gatewayStatus === 'connected';
   const isConnecting =
@@ -80,7 +132,15 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
     gatewayStatus === 'connecting' ||
     gatewayStatus === 'reconnecting';
 
+  // Only the personal connection is toggled from here; workspace rows have their own status.
+  const failure = !workspaceScoped && !isConnected && !isConnecting ? gatewayError : undefined;
+
   const [open, setOpen] = useState(false);
+
+  const openDeviceSettings = () => {
+    setOpen(false);
+    navigate('/settings/devices');
+  };
 
   const handleSwitchChange = useCallback(
     async (checked: boolean) => {
@@ -124,10 +184,7 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
             icon={SettingsIcon}
             size="small"
             title={t('gateway.manageDevices')}
-            onClick={() => {
-              setOpen(false);
-              navigate('/settings/devices');
-            }}
+            onClick={openDeviceSettings}
           />
           {!workspaceScoped && (
             <Switch
@@ -141,8 +198,38 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
         </Flexbox>
       </Flexbox>
       <span className={styles.scopeHint}>{connectionHint}</span>
+      {failure && (
+        <Flexbox align="flex-start" gap={4}>
+          <span className={styles.errorHint} title={failure.detail}>
+            {t(ERROR_MESSAGE_KEYS[failure.code])}
+          </span>
+          <Flexbox horizontal gap={4}>
+            {failure.code !== 'not_signed_in' && failure.code !== 'invalid_gateway_url' && (
+              <Button size="small" variant="text" onClick={() => void connectGateway()}>
+                {t('gateway.retry')}
+              </Button>
+            )}
+          </Flexbox>
+        </Flexbox>
+      )}
+      {!workspaceScoped && (
+        <Flexbox horizontal align="center" className={styles.keepAwakeRow} justify="space-between">
+          <Tooltip title={tSetting('devices.keepAwake.desc')}>
+            <span className={styles.keepAwakeTitle}>{tSetting('devices.keepAwake.title')}</span>
+          </Tooltip>
+          <Switch
+            aria-label={tSetting('devices.keepAwake.title')}
+            checked={!!keepAwake}
+            disabled={keepAwakeLoading}
+            size="small"
+            onChange={(checked) => void setKeepAwake(checked)}
+          />
+        </Flexbox>
+      )}
     </Flexbox>
   );
+
+  if (hidden || (!showIndicator && !failure)) return null;
 
   return (
     <Popover
@@ -162,19 +249,30 @@ const DeviceGateway = memo<DeviceGatewayProps>(({ workspaceScoped }) => {
           title={t('gateway.title')}
           tooltipProps={{ placement: 'bottomRight' }}
         />
-        {scopeConnected && <div className={styles.greenDot} />}
+        {scopeConnected ? (
+          <div className={styles.greenDot} />
+        ) : (
+          failure && <div className={styles.errorDot} />
+        )}
       </div>
     </Popover>
   );
 });
 
-const DeviceGatewayWithAuth = memo(() => {
+const DeviceGatewayWithAuth = memo<{ hidden?: boolean }>(({ hidden }) => {
   const isSyncActive = useElectronStore(electronSyncSelectors.isSyncActive);
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
+  const showIndicator = useGlobalStore(systemStatusSelectors.showDeviceGatewayIndicator);
 
   if (!isSyncActive) return null;
 
-  return <DeviceGateway workspaceScoped={!!activeWorkspaceSlug} />;
+  return (
+    <DeviceGateway
+      hidden={hidden}
+      showIndicator={showIndicator}
+      workspaceScoped={!!activeWorkspaceSlug}
+    />
+  );
 });
 
 export default DeviceGatewayWithAuth;

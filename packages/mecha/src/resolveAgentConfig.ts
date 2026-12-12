@@ -2,20 +2,28 @@ import { type BuiltinAgentSlug } from '@lobechat/builtin-agents';
 import {
   BUILTIN_AGENT_SLUGS,
   getAgentRuntimeConfig,
+  getReplyLanguageInstruction,
   isCollaborativeBuiltinAgentRow,
 } from '@lobechat/builtin-agents';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
 import { TaskIdentifier } from '@lobechat/builtin-tool-task';
+import { isOnDemandBuiltinTool } from '@lobechat/builtin-tools';
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import {
   type AgentModelConfig,
   type AgentModelOverride,
+  applyMemberModelOverrideToHeterogeneousProvider,
   type ChatCompletionTool,
+  type ConversationMode,
   getActivePluginIds,
+  getOptedInPluginIds,
   type LobeAgentChatConfig,
   type LobeAgentConfig,
   type MessageMapScope,
   resolveAgentModelConfig,
+  resolveEffectiveMemberModelOverride,
+  resolveToolMode,
+  withConversationMode,
 } from '@lobechat/types';
 import debug from 'debug';
 import { produce } from 'immer';
@@ -107,6 +115,8 @@ export interface AgentConfigSnapshot {
   canManage: boolean;
   /** The agent's stored chat config. */
   chatConfig: LobeAgentChatConfig;
+  /** Committed topic intent, applied after personal preferences. */
+  conversationMode?: ConversationMode;
   /** The group named by `groupId`, when the caller is running in group scope. */
   group?: {
     agents?: unknown[];
@@ -172,6 +182,11 @@ export interface AgentConfigResolverContext {
    * the shared default.
    */
   modelOverride?: Partial<AgentModelOverride> | null;
+  /**
+   * In page scope: the page agent cannot run here (no sandbox for this user),
+   * so its tools are not injected. Defaults to available.
+   */
+  pageAgentUnavailable?: boolean;
   /** Plugins enabled for the agent */
   plugins?: string[];
 
@@ -258,6 +273,8 @@ export const resolveAgentConfig = (
   // tools-engine build time. That keeps lobe-agent's plan / todo / media-analysis
   // available to sub-agents — only the nested dispatch API is removed — instead of
   // dropping the whole tool here.
+  const injectPageAgent = ctx.scope === 'page' && !ctx.pageAgentUnavailable;
+
   const applyPluginFilters = (pluginIds: string[]) => {
     if (disableTools) {
       log('disableTools is true, returning empty plugins');
@@ -266,7 +283,7 @@ export const resolveAgentConfig = (
 
     let nextPluginIds = pluginIds;
 
-    if (ctx.scope !== 'page') {
+    if (!injectPageAgent) {
       nextPluginIds = nextPluginIds.filter((id) => id !== PageAgentIdentifier);
     }
 
@@ -296,30 +313,49 @@ export const resolveAgentConfig = (
       ? snapshot.memberModelOverride
       : undefined;
   const memberModeOverride = usesWorkspaceMemberSelection ? snapshot.memberModeOverride : undefined;
-  const agentConfig = {
+  const sharedModelConfig = {
     ...sharedAgentConfig,
-    ...resolveAgentModelConfig(
-      {
-        ...sharedAgentConfig,
-        canManage,
-        personalModelSelection,
-        visibility: agent?.visibility,
-        workspaceId: agent?.workspaceId,
-      },
-      memberModelOverride,
-      modelOverride,
-    ),
+    canManage,
+    personalModelSelection,
+    visibility: agent?.visibility,
+    workspaceId: agent?.workspaceId,
   };
+  // A heterogeneous Agent's row model is a runtime wrapper (e.g. `claude-code`);
+  // the CLI model lives in `heterogeneousProvider`. A member's choice for it
+  // names a CLI model, so it lands there and never replaces the wrapper.
+  const sharedHeterogeneousProvider = sharedAgentConfig?.agencyConfig?.heterogeneousProvider;
+  const agentConfig = sharedHeterogeneousProvider
+    ? {
+        ...sharedAgentConfig,
+        ...resolveAgentModelConfig(sharedModelConfig, undefined, modelOverride),
+        agencyConfig: {
+          ...sharedAgentConfig.agencyConfig,
+          heterogeneousProvider: applyMemberModelOverrideToHeterogeneousProvider(
+            sharedHeterogeneousProvider,
+            resolveEffectiveMemberModelOverride(sharedModelConfig, memberModelOverride),
+          ),
+        },
+      }
+    : {
+        ...sharedAgentConfig,
+        ...resolveAgentModelConfig(sharedModelConfig, memberModelOverride, modelOverride),
+      };
   // Runtime templates render `{{model}}` for the model the run will actually use.
   const model = ctx.model ?? agentConfig.model;
   const sharedChatConfig = snapshot.chatConfig;
-  const chatConfig =
+  const preferredChatConfig =
     memberModeOverride === undefined
       ? sharedChatConfig
       : { ...sharedChatConfig, enableAgentMode: memberModeOverride };
+  const chatConfig = withConversationMode(preferredChatConfig, snapshot.conversationMode);
 
-  // Base plugins from agent config (pinned identifiers only — disabled entries excluded)
-  const basePlugins = getActivePluginIds(agentConfig?.plugins);
+  // Base plugins from agent config: Agent mode loads on-demand builtins and `auto`
+  // entries through the activator; Chat and Custom modes have no activator by default,
+  // so every opted-in entry (`auto` or legacy `pinned`) joins the base toolset directly.
+  const basePlugins =
+    resolveToolMode(chatConfig) === 'agent'
+      ? getActivePluginIds(agentConfig?.plugins).filter((id) => !isOnDemandBuiltinTool(id))
+      : getOptedInPluginIds(agentConfig?.plugins);
 
   // Check if this is a builtin agent
   // Priority: supervisor check (when in group scope) > agent store slug
@@ -377,9 +413,7 @@ export const resolveAgentConfig = (
 
     // Inject response language preference into system role for regular agents
     const { userLocale } = snapshot;
-    const localeInstruction = userLocale
-      ? `Preferred reply language: ${userLocale}. Use this language unless the user explicitly asks to switch.`
-      : '';
+    const localeInstruction = userLocale && getReplyLanguageInstruction(userLocale);
     const systemRoleWithLocale = localeInstruction
       ? agentConfig.systemRole
         ? `${agentConfig.systemRole}\n\n${localeInstruction}`
@@ -396,7 +430,7 @@ export const resolveAgentConfig = (
     // === Page Editor Auto-Injection ===
     // When custom agent is used in page editor (scope === 'page'),
     // automatically inject page-agent tools and system role
-    if (ctx.scope === 'page') {
+    if (injectPageAgent) {
       // 1. Inject page-agent tool if not already present
       const pageAgentPlugins = finalPlugins.includes(PageAgentIdentifier)
         ? finalPlugins
@@ -541,10 +575,13 @@ export const resolveAgentConfig = (
       : basePlugins;
 
   // Merge chatConfig: runtime chatConfig overrides base chatConfig
-  let resolvedChatConfig: LobeAgentChatConfig = {
-    ...chatConfig,
-    ...runtimeConfig?.chatConfig,
-  };
+  let resolvedChatConfig: LobeAgentChatConfig = withConversationMode(
+    {
+      ...chatConfig,
+      ...runtimeConfig?.chatConfig,
+    },
+    snapshot.conversationMode,
+  );
   const resolvedAgencyConfig = runtimeConfig?.agencyConfig
     ? {
         ...agentConfig.agencyConfig,
@@ -555,7 +592,7 @@ export const resolveAgentConfig = (
   // === Page Editor Auto-Injection for Builtin Agents ===
   // When a builtin agent (other than page-agent itself) is used in page editor,
   // inject page-agent tools and system role
-  if (ctx.scope === 'page' && slug !== BUILTIN_AGENT_SLUGS.pageAgent) {
+  if (injectPageAgent && slug !== BUILTIN_AGENT_SLUGS.pageAgent) {
     // 1. Inject page-agent tool if not already present
     if (!finalPlugins.includes(PageAgentIdentifier)) {
       finalPlugins = [PageAgentIdentifier, ...finalPlugins];

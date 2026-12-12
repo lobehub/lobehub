@@ -32,7 +32,12 @@ const extensionFromUrl = (url: string): string => {
  * downloaded content is replaced; anything else — prompt text that merely contains
  * a period — has the real extension appended after it.
  */
-const withResolvedExtension = (fileName: string, mimeType: string, finalUrl: string): string => {
+const withResolvedExtension = (
+  fileName: string,
+  mimeType: string,
+  finalUrl: string,
+  requestUrl: string,
+): string => {
   // A trailing dot or space is invalid on Windows, and it is what makes the name
   // look like it already has an extension. Drop it before deciding.
   const base = fileName.replace(/[\s.]+$/, '');
@@ -43,7 +48,7 @@ const withResolvedExtension = (fileName: string, mimeType: string, finalUrl: str
   const essence = mimeType.split(';')[0].trim().toLowerCase();
   const fromMimeType =
     essence && essence !== 'application/octet-stream' ? mime.getExtension(essence) : null;
-  const resolved = fromMimeType || extensionFromUrl(finalUrl);
+  const resolved = fromMimeType || extensionFromUrl(finalUrl) || extensionFromUrl(requestUrl);
   if (!resolved) return base;
 
   const lastDot = base.lastIndexOf('.');
@@ -95,7 +100,7 @@ export const downloadFile = async (
     const link = document.createElement('a');
     link.href = blobUrl;
     link.download = resolveExtension
-      ? withResolvedExtension(fileName, blob.type, response.url || url)
+      ? withResolvedExtension(fileName, blob.type, response.url, url)
       : fileName;
     link.style.display = 'none';
 

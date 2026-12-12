@@ -1,10 +1,10 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
 import {
   Button,
   Checkbox,
   createModal,
+  Flexbox,
   type ModalInstance,
   Text,
   useModalContext,
@@ -48,10 +48,9 @@ const WorkspaceDeleteAllModalContent = memo<WorkspaceDeleteAllModalContentProps>
             {cancelText}
           </Button>
           <Button
-            danger
             disabled={!acknowledged}
             loading={loading}
-            type={'primary'}
+            variant={'destructive'}
             onClick={handleConfirm}
           >
             {confirmText}

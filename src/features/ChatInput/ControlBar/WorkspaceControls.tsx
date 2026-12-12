@@ -8,6 +8,7 @@ import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatIn
 
 import CloudRepoSwitcher from './CloudRepoSwitcher';
 import DeviceSwitcher from './DeviceSwitcher';
+import DeviceWakeHint from './DeviceWakeHint';
 import SandboxStorageSection from './SandboxStorageSection';
 import { useWorkspaceSurface, type WorkspaceSurface } from './useWorkspaceSurface';
 import WorkingDirectorySection from './WorkingDirectorySection';
@@ -21,6 +22,11 @@ interface WorkspaceControlsProps {
    * local mode.
    */
   alwaysShowWorkspace?: boolean;
+  /**
+   * The selected cloud machine is waking up: its folders cannot be listed yet, so the wake hint
+   * takes the workspace's place until it is online.
+   */
+  deviceWaking?: boolean;
 }
 
 /**
@@ -29,11 +35,11 @@ interface WorkspaceControlsProps {
  *
  * Both ControlBar (normal agents) and HeteroControlBar (heterogeneous agents)
  * compose this, so the Device / Branch / diff / PR cluster can't drift between
- * them. The bar-specific bits (ModeSelector, ApprovalMode, ContextWindow, the
+ * them. The bar-specific bits (ApprovalMode, ContextWindow, the
  * full-access badge) stay in their respective bars.
  */
 const WorkspaceControls = memo<WorkspaceControlsProps>(
-  ({ agentId, alwaysShowWorkspace = false }) => {
+  ({ agentId, alwaysShowWorkspace = false, deviceWaking }) => {
     const { t } = useTranslation('setting');
     const { canConfigureResource, canUseResource } = useChatInputResourceAccess();
     // Resolved from the effective (override-merged) execution target so the
@@ -95,9 +101,11 @@ const WorkspaceControls = memo<WorkspaceControlsProps>(
     return (
       <>
         <DeviceSwitcher agentId={agentId} />
-        {surfaces.map((surface) => (
-          <Fragment key={surface}>{withAccessGate(surface)}</Fragment>
-        ))}
+        {deviceWaking ? (
+          <DeviceWakeHint />
+        ) : (
+          surfaces.map((surface) => <Fragment key={surface}>{withAccessGate(surface)}</Fragment>)
+        )}
       </>
     );
   },

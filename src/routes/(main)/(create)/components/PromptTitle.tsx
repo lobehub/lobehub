@@ -5,20 +5,22 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import GenerationMediaModeSegment from '@/routes/(main)/(create)/features/GenerationInput/GenerationMediaModeSegment';
+import { useDensityTokens } from '@/styles/density';
 
 interface PromptTitleProps {
-  mode: 'image' | 'video';
+  mode: 'image' | 'music' | 'video';
 }
 
 const PromptTitle = memo<PromptTitleProps>(({ mode }) => {
   const { t } = useTranslation('common');
+  const { displayFontSize, space3xl } = useDensityTokens();
 
   return (
     <Flexbox
       horizontal
       align={'center'}
       justify={'center'}
-      style={{ fontSize: 28, fontWeight: 'bold', marginBottom: 24 }}
+      style={{ fontSize: displayFontSize, fontWeight: 'bold', marginBottom: space3xl }}
       width={'100%'}
     >
       {t('generation.hero.taglinePrefix')}

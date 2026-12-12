@@ -3,13 +3,24 @@ import { OFFICIAL_SITE, OFFICIAL_URL } from '@lobechat/const';
 
 import { getIdFromIdentifier } from '@/utils/identifier';
 
-const ROUTE_ROOTS = new Set(['acceptance', 'agent', 'goal', 'page', 'task', 'tasks', 'verify']);
+const ROUTE_ROOTS = new Set([
+  'acceptance',
+  'agent',
+  'artboards',
+  'goal',
+  'page',
+  'resource',
+  'task',
+  'tasks',
+  'verify',
+]);
 const BUILTIN_AGENT_SLUG_SET = new Set<string>(Object.values(BUILTIN_AGENT_SLUGS));
 const NON_SPA_ROUTE_ROOTS = new Set(['_next', 'api', 'f', 'oidc', 'trpc', 'webapi']);
 const SPA_ROUTE_ROOTS = new Set([
   'agent',
   'acceptance',
   'community',
+  'marketplace',
   'apps',
   'eval',
   'goal',
@@ -19,6 +30,8 @@ const SPA_ROUTE_ROOTS = new Set([
   'page',
   'resource',
   'settings',
+  // An agent-owned skill's own page (`/skills/:id`).
+  'skills',
   'task',
   'tasks',
   'video',
@@ -28,6 +41,7 @@ const SPA_ROUTE_ROOTS = new Set([
 export type InternalLinkReference =
   | { acceptanceId: string; pathname: string; type: 'acceptance'; workspaceSlug?: string }
   | { agentId: string; pathname: string; type: 'agent'; workspaceSlug?: string }
+  | { artboardId: string; pathname: string; type: 'artboard'; workspaceSlug?: string }
   | {
       agentId?: string;
       documentId: string;
@@ -96,11 +110,38 @@ export const isBareLinkLabel = (label: string, href: string) => label === href;
 export const isEntityIdLabel = (label: string, reference: InternalLinkReference) =>
   reference.type === 'goal' && label === reference.goalId;
 
-/** Parse a LobeHub route into a semantic entity reference. */
+/**
+ * Parse a LobeHub route into a semantic entity reference.
+ *
+ * A link scoped to the active workspace (`/lobehub/page/...` while `lobehub`
+ * is active) addresses the same scope as an unprefixed one, so its slug is
+ * normalized away: it then opens in-context like any same-scope entity instead
+ * of escaping to a full-page navigation.
+ */
 export const parseInternalLink = (
   href: string | undefined,
   currentOrigin?: string,
   workspaceSlugs: readonly string[] = [],
+  activeWorkspaceSlug?: string | null,
+): InternalLinkReference | null => {
+  const reference = parseInternalLinkReference(href, currentOrigin, workspaceSlugs);
+  if (!reference?.workspaceSlug || reference.workspaceSlug !== activeWorkspaceSlug) {
+    return reference;
+  }
+
+  const { workspaceSlug, ...rest } = reference;
+  const prefix = `/${workspaceSlug}`;
+  const pathname = rest.pathname.startsWith(`${prefix}/`)
+    ? rest.pathname.slice(prefix.length)
+    : rest.pathname;
+
+  return { ...rest, pathname } as InternalLinkReference;
+};
+
+const parseInternalLinkReference = (
+  href: string | undefined,
+  currentOrigin: string | undefined,
+  workspaceSlugs: readonly string[],
 ): InternalLinkReference | null => {
   if (!href) return null;
 
@@ -141,6 +182,24 @@ export const parseInternalLink = (
       acceptanceId: segments[1],
       pathname,
       type: 'acceptance',
+      ...(workspaceSlug ? { workspaceSlug } : {}),
+    };
+  }
+
+  // An artboard's own page (`/artboards/:id`) is the link replies and the CLI
+  // hand out; older replies still carry `/resource/artboards/:id`, which
+  // redirects there. The conversation opens either beside itself instead.
+  const artboardId =
+    segments[0] === 'artboards' && segments[1] && !segments[2]
+      ? segments[1]
+      : segments[0] === 'resource' && segments[1] === 'artboards' && segments[2] && !segments[3]
+        ? segments[2]
+        : undefined;
+  if (artboardId) {
+    return {
+      artboardId,
+      pathname,
+      type: 'artboard',
       ...(workspaceSlug ? { workspaceSlug } : {}),
     };
   }

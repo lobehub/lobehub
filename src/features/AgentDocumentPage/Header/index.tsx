@@ -7,13 +7,13 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ShareButton from '@/business/client/features/PageShare/ShareButton';
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import { AutoSaveHint } from '@/features/EditorCanvas';
 import NavHeader from '@/features/NavHeader';
 import ToggleRightPanelButton from '@/features/RightPanel/ToggleRightPanelButton';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { oneLineEllipsis } from '@/styles';
+import { useHeaderActionSize } from '@/styles/density';
 
 import { useMenu } from './useMenu';
 
@@ -26,7 +26,10 @@ interface HeaderProps {
   itemError?: unknown;
   onBack: () => void;
   onDeleted: () => void;
+  onToggleTopicPanel?: () => void;
   title?: string;
+  /** Topic panel visibility; omit while the page has no topic panel. */
+  topicPanelExpand?: boolean;
   updatedAt?: Date | string | null;
 }
 
@@ -40,10 +43,13 @@ const Header = memo<HeaderProps>(
     onBack,
     onDeleted,
     title,
+    topicPanelExpand,
+    onToggleTopicPanel,
     updatedAt,
   }) => {
     const { t } = useTranslation(['file', 'chat']);
     const meta = useAgentStore(agentSelectors.getAgentMetaById(agentId));
+    const headerActionSmallSize = useHeaderActionSize(true);
     const showTitleError = !!itemError && !title;
     const resolvedTitle = showTitleError
       ? t('workingPanel.resources.error', { ns: 'chat' })
@@ -87,7 +93,7 @@ const Header = memo<HeaderProps>(
               placement={'bottomLeft'}
               popupProps={{ style: { minWidth: 200 } }}
             >
-              <ActionIcon icon={MoreHorizontal} size={DESKTOP_HEADER_ICON_SMALL_SIZE} />
+              <ActionIcon icon={MoreHorizontal} size={headerActionSmallSize} />
             </DropdownMenu>
           </Flexbox>
         }
@@ -95,7 +101,13 @@ const Header = memo<HeaderProps>(
           <Flexbox horizontal align={'center'} gap={4}>
             {documentId && !fileBacked && <AutoSaveHint documentId={documentId} />}
             {documentId && !fileBacked && <ShareButton documentId={documentId} />}
-            <ToggleRightPanelButton hideWhenExpanded />
+            {topicPanelExpand !== undefined && (
+              <ToggleRightPanelButton
+                hideWhenExpanded
+                expand={topicPanelExpand}
+                onToggle={onToggleTopicPanel}
+              />
+            )}
           </Flexbox>
         }
       />

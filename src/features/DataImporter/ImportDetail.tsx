@@ -1,7 +1,14 @@
 'use client';
 
-import { createStaticStyles, Flexbox } from '@lobehub/ui';
-import { Button, ModalFooter, Table, type TableColumn, Text } from '@lobehub/ui';
+import {
+  Button,
+  createStaticStyles,
+  Flexbox,
+  ModalFooter,
+  Table,
+  type TableColumn,
+  Text,
+} from '@lobehub/ui';
 import { Info } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -135,7 +142,7 @@ const ImportPreviewModal = ({
           >
             {t('cancel')}
           </Button>
-          <Button type="primary" onClick={handleConfirm}>
+          <Button variant="primary" onClick={handleConfirm}>
             {t('importPreview.confirmImport')}
           </Button>
         </ModalFooter>
@@ -147,7 +154,7 @@ const ImportPreviewModal = ({
           <Flexbox gap={4}>
             <Flexbox horizontal align="center" justify="space-between" width="100%">
               <Flexbox horizontal align="center" gap={8}>
-                <Info className={styles.infoIcon} size={16} />
+                <Info className={styles.infoIcon} size="1em" />
                 <Text strong>{t('importPreview.totalRecords', { count: totalRecords })}</Text>
               </Flexbox>
               <Flexbox horizontal>

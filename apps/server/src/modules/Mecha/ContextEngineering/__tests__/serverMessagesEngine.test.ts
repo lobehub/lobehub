@@ -773,27 +773,6 @@ describe('serverMessagesEngine', () => {
 
       expect(result).toBeDefined();
     });
-
-    it('should inject Page Editor context when provided', async () => {
-      const messages = createBasicMessages();
-
-      const { messages: result } = await serverMessagesEngine({
-        messages,
-        model: 'gpt-4',
-        pageContentContext: {
-          markdown: '# Test Document\n\nPage content',
-          metadata: {
-            charCount: 30,
-            lineCount: 3,
-            title: 'Test Document',
-          },
-          xml: '<doc><h1 id="1">Test Document</h1><p id="2">Page content</p></doc>',
-        },
-        provider: 'openai',
-      });
-
-      expect(result).toBeDefined();
-    });
   });
 
   describe('input template', () => {
@@ -941,6 +920,34 @@ describe('serverMessagesEngine', () => {
     });
   });
 
+  describe('inline visuals', () => {
+    const toolDiscoveryConfig = {
+      availableTools: [{ description: 'Draw a card', identifier: 'lobe-a2ui', name: 'Cards' }],
+    };
+    const systemOf = async (inlineVisuals?: boolean, model = 'gpt-6-luna') => {
+      const { messages } = await serverMessagesEngine({
+        inlineVisuals,
+        messages: createBasicMessages(),
+        model,
+        provider: 'openai',
+        toolDiscoveryConfig,
+      });
+      return messages.find((message) => message.role === 'system')?.content as string;
+    };
+
+    it('teaches the a2ui fence by default', async () => {
+      expect(await systemOf()).toContain('<inline_visuals>');
+    });
+
+    it('leaves the guide out when the run turns inline visuals off', async () => {
+      expect(await systemOf(false)).not.toContain('<inline_visuals>');
+    });
+
+    it('leaves the guide out for a model that failed the inline visuals evaluation', async () => {
+      expect(await systemOf(undefined, 'gpt-5.4-nano')).not.toContain('<inline_visuals>');
+    });
+  });
+
   describe('extended context params forwarding', () => {
     it('should forward discordContext when provided', async () => {
       const messages = createBasicMessages();
@@ -1004,11 +1011,6 @@ describe('serverMessagesEngine', () => {
         },
         messages,
         model: 'gpt-4',
-        pageContentContext: {
-          markdown: '# Doc',
-          metadata: { charCount: 5, lineCount: 1, title: 'Doc' },
-          xml: '<doc><h1 id="1">Doc</h1></doc>',
-        },
         provider: 'openai',
       });
 

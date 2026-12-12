@@ -1,6 +1,9 @@
 export * from './abstractChunk';
 export * from './agentSignal/analyzeIntent';
 export * from './answerWithContext';
+export * from './botReplyOpener';
+export * from './botRetro';
+export * from './botWakeClassifier';
 export * from './builderSuggestion';
 export * from './compressContext';
 export * from './expertise';
@@ -27,3 +30,4 @@ export * from './topicAutoSummary';
 export * from './translate';
 export * from './understanding';
 export * from './verify';
+export * from './verifyDispute';

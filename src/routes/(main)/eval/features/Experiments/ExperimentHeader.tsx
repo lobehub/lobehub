@@ -1,8 +1,17 @@
 'use client';
 
 import type { AgentEvalExperimentDetail } from '@lobechat/types';
-import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
-import { Button, confirmModal, type DropdownItem, DropdownMenu, Text, toast } from '@lobehub/ui';
+import {
+  Button,
+  confirmModal,
+  createStaticStyles,
+  cssVar,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Text,
+  toast,
+} from '@lobehub/ui';
 import { Ellipsis, Pencil, Trash2 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,7 +40,7 @@ const ExperimentHeader = memo<ExperimentHeaderProps>(({ experiment }) => {
   const menuItems: DropdownItem[] = [
     {
       danger: true,
-      icon: <Trash2 size={16} />,
+      icon: <Trash2 size="1em" />,
       key: 'delete',
       label: t('common.delete'),
       onClick: () =>

@@ -1,15 +1,22 @@
 'use client';
 
-import { type DropdownItem, DropdownMenu, Icon, type MenuInfo } from '@lobehub/ui';
-import { ActionIcon, cssVar } from '@lobehub/ui';
+import {
+  ActionIcon,
+  cssVar,
+  type DropdownItem,
+  DropdownMenu,
+  Icon,
+  type MenuInfo,
+} from '@lobehub/ui';
 import { CheckIcon, LockIcon, UsersIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import type { ResourceListVisibilityFilter } from '@/features/ResourceManager/store/initialState';
+import { useHeaderActionSize } from '@/styles/density';
 
 const OPTIONS: Array<{
   icon: typeof LockIcon;
@@ -41,6 +48,7 @@ const OPTIONS: Array<{
  */
 const ResourceModeToggle = memo(() => {
   const { t } = useTranslation('chat');
+  const headerActionSmallSize = useHeaderActionSize(true);
   const activeWorkspaceId = useActiveWorkspaceId();
   const [listVisibility, setListVisibility, hydrateListVisibility] = useResourceManagerStore(
     (s) => [s.listVisibility, s.setListVisibility, s.hydrateListVisibility],
@@ -64,9 +72,9 @@ const ResourceModeToggle = memo(() => {
         return {
           extra:
             option.key === listVisibility ? (
-              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={14} />
+              <Icon color={cssVar.colorTextSecondary} icon={CheckIcon} size={ICON_SIZE.sm} />
             ) : undefined,
-          icon: <Icon color={cssVar.colorTextSecondary} icon={OptionIcon} size={16} />,
+          icon: <Icon color={cssVar.colorTextSecondary} icon={OptionIcon} />,
           key: option.key,
           label: t(option.labelKey as never),
           onClick: ({ domEvent }: MenuInfo) => {
@@ -88,7 +96,7 @@ const ResourceModeToggle = memo(() => {
     <DropdownMenu items={menuItems} open={open} onOpenChange={setOpen}>
       <ActionIcon
         icon={current.icon}
-        size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+        size={headerActionSmallSize}
         title={`${t('resources.visibility.label')}: ${currentLabel}`}
       />
     </DropdownMenu>

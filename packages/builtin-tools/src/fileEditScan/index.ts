@@ -1,6 +1,6 @@
 import { CloudSandboxApiName, CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
-import { SkillsApiName, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { isSkillsIdentifier, SkillsApiName } from '@lobechat/builtin-tool-skills';
 
 import type {
   EditedFileCategory,
@@ -22,7 +22,7 @@ export type {
  * (cloud-sandbox + local-system writeFile/editFile/moveFiles, codex
  * file_change, claude-code Edit/Write/MultiEdit) plus HETERO-SHELL command-text
  * scanning (lobe-local-system runCommand, claude-code Bash, codex
- * command_execution, device-routed lobe-skills runCommand/execScript) —
+ * command_execution, device-routed builtin-skills runCommand/execScript) —
  * see `extractShellCommandOps`. Built-in tool identifiers / apiNames use their
  * packages' canonical exported contracts; heterogeneous-agent names remain
  * local because those packages are intentionally not dependencies here.
@@ -61,7 +61,7 @@ const LOCAL_SYSTEM_FILE_APIS = new Map<string, StructuredFileApiKind>([
 
 /**
  * Codex heterogeneous agent.
- * Source: `@lobechat/heterogeneous-agents` `adapters/codex.ts` — `toToolPayload`
+ * Source: `@lobechat/heterogeneous-agents` `adapters/codex/` — `toToolPayload`
  * stamps every Codex tool call with `identifier = 'codex'` (`CODEX_IDENTIFIER`)
  * and `synthesizeFileChangePluginState` produces apiName `file_change`, state
  * shape `{ changes: [{ path, kind, diffText?, linesAdded, linesDeleted }] }`
@@ -75,7 +75,7 @@ const CODEX_FILE_CHANGE_API = 'file_change';
 
 /**
  * Claude Code heterogeneous agent.
- * Source: `@lobechat/heterogeneous-agents` `adapters/claudeCode.ts` — the
+ * Source: `@lobechat/heterogeneous-agents` `adapters/claudeCode/adapter.ts` — the
  * `tool_use` mapping stamps `identifier = 'claude-code'`
  * (`CLAUDE_CODE_IDENTIFIER`), `apiName = block.name`, and
  * `arguments = JSON.stringify(input)`. The file-editing tools all carry a single
@@ -95,13 +95,13 @@ const CLAUDE_CODE_EDIT_APIS = new Set(['Edit', 'Write', 'MultiEdit']);
  *   `LocalSystemIdentifier` + `LocalSystemApiName.runCommand`; state
  *   `@lobechat/tool-runtime` `RunCommandState` (`{ exitCode?, success, … }`).
  * - claude-code Bash. Source: `@lobechat/heterogeneous-agents`
- *   `transcript/claudeCode.ts` `CLAUDE_CODE_IDENTIFIER` + tool name `Bash`;
+ *   `adapters/claudeCode/transcript/index.ts` `CLAUDE_CODE_IDENTIFIER` + tool name `Bash`;
  *   failures surface via the tool-result `error` (is_error), not a state field.
  * - codex command_execution. Source: `@lobechat/heterogeneous-agents`
- *   `adapters/codex.ts` `CODEX_IDENTIFIER` + `CODEX_COMMAND_API`; state pluginState
+ *   `adapters/codex/` `CODEX_IDENTIFIER` + `CODEX_COMMAND_API`; state pluginState
  *   carries `{ exitCode?, success, … }`.
  *
- * - lobe-skills runCommand / execScript, DEVICE rows only. Source:
+ * - builtin-skills runCommand / execScript, DEVICE rows only. Source:
  *   `@lobechat/builtin-tool-skills` — both APIs carry the shell text in
  *   `arguments.command` (execScript's script body shares the field name), and
  *   the server runtime stamps `state.executionEnv: 'device' | 'sandbox'` on
@@ -112,9 +112,9 @@ const CLAUDE_CODE_EDIT_APIS = new Set(['Edit', 'Write', 'MultiEdit']);
  *   data) are ambiguous — excluded to preserve the heuristic's precision.
  *
  * Deliberately NOT in scope: `lobe-cloud-sandbox` runCommand and SANDBOX-side
- * `lobe-skills` rows (sandbox delivery is covered by `exportFile` registration;
+ * `builtin-skills` rows (sandbox delivery is covered by `exportFile` registration;
  * un-exported sandbox shell output is usually intermediate). Skill-produced
- * deliverables are still captured: a successful `lobe-skills` exportFile row is
+ * deliverables are still captured: a successful `builtin-skills` exportFile row is
  * a registration source in the server's file-work registration, alongside the
  * sandbox tool's exportFile.
  */
@@ -351,20 +351,135 @@ const extractCodexOps = (record: FileEditToolCallRecord): EditOp[] => {
   });
 };
 
+const toPatchLines = (text: string) => {
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  return lines;
+};
+
+/** Above this LCS table size an edit is shown as a whole-snippet replacement. */
+const MAX_LCS_CELLS = 1_000_000;
+
+/**
+ * Line diff of an edit's old/new snippets as unified-patch body lines: shared
+ * lines become context (` `) so only real changes count as added/deleted.
+ */
+const diffSnippetLines = (oldLines: string[], newLines: string[]): string[] => {
+  const m = oldLines.length;
+  const n = newLines.length;
+  if (m * n > MAX_LCS_CELLS) {
+    return [...oldLines.map((line) => `-${line}`), ...newLines.map((line) => `+${line}`)];
+  }
+
+  // lcs[i][j] = LCS length of oldLines[i..] and newLines[j..]
+  const lcs = Array.from({ length: m + 1 }, () => Array.from<number>({ length: n + 1 }).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      lcs[i][j] =
+        oldLines[i] === newLines[j]
+          ? lcs[i + 1][j + 1] + 1
+          : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+
+  const lines: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m || j < n) {
+    if (i < m && j < n && oldLines[i] === newLines[j]) {
+      lines.push(` ${oldLines[i]}`);
+      i += 1;
+      j += 1;
+    } else if (i < m && (j === n || lcs[i + 1][j] >= lcs[i][j + 1])) {
+      lines.push(`-${oldLines[i]}`);
+      i += 1;
+    } else {
+      lines.push(`+${newLines[j]}`);
+      j += 1;
+    }
+  }
+  return lines;
+};
+
+/**
+ * Build a display-only unified patch from Claude Code's own tool arguments
+ * (`Write.content`, `Edit.old_string/new_string`, `MultiEdit.edits[]`). CC
+ * reports no diff of its own, and the file usually lives on the agent's host
+ * (often outside the working directory, e.g. `/tmp/…`) where nothing can read
+ * it back — so this snapshot is the only preview the edited-files card has.
+ * Hunk positions are unknown for edits, so they are numbered from line 1.
+ */
+const buildClaudeCodePatch = (
+  apiName: FileEditToolCallRecord['apiName'],
+  path: string,
+  args: Record<string, unknown>,
+): Pick<EditOpBase, 'diffText' | 'linesAdded' | 'linesDeleted'> | undefined => {
+  const hunks: string[] = [];
+  const edits: unknown[] =
+    apiName === 'Write'
+      ? []
+      : apiName === 'MultiEdit' && Array.isArray(args.edits)
+        ? args.edits
+        : [args];
+
+  if (apiName === 'Write') {
+    const content = typeof args.content === 'string' ? toPatchLines(args.content) : [];
+    if (content.length === 0) return undefined;
+    hunks.push(`@@ -0,0 +1,${content.length} @@`, ...content.map((line) => `+${line}`));
+  } else {
+    for (const edit of edits) {
+      if (!isRecord(edit)) continue;
+      const oldLines = typeof edit.old_string === 'string' ? toPatchLines(edit.old_string) : [];
+      const newLines = typeof edit.new_string === 'string' ? toPatchLines(edit.new_string) : [];
+      if (oldLines.length === 0 && newLines.length === 0) continue;
+      hunks.push(
+        `@@ -1,${oldLines.length} +1,${newLines.length} @@`,
+        ...diffSnippetLines(oldLines, newLines),
+      );
+    }
+  }
+
+  if (hunks.length === 0) return undefined;
+  // Count from the hunk bodies: a content line like `++x` would read as a
+  // `+++` file header once the patch is assembled.
+  let linesAdded = 0;
+  let linesDeleted = 0;
+  for (const line of hunks) {
+    if (line.startsWith('@@')) continue;
+    if (line.startsWith('+')) linesAdded += 1;
+    else if (line.startsWith('-')) linesDeleted += 1;
+  }
+  // `replace_all` applies the hunk at every occurrence, and the arguments do
+  // not say how many there were — leave the counts unknown rather than wrong.
+  const replacesAll = edits.some((edit) => isRecord(edit) && edit.replace_all === true);
+  if (replacesAll) {
+    linesAdded = 0;
+    linesDeleted = 0;
+  }
+  const headerPath = path.replace(/^\/+/, '');
+  return {
+    diffText: [`--- a/${headerPath}`, `+++ b/${headerPath}`, ...hunks].join('\n'),
+    linesAdded,
+    linesDeleted,
+  };
+};
+
 const extractClaudeCodeOps = (record: FileEditToolCallRecord): EditOp[] => {
   const args = parseArguments(record.arguments);
   const path = normalizePath(args?.file_path);
   if (!path) return [];
-  // CC edit tools surface no line/diff data — record the touch with 0 deltas.
+  const deltas = buildClaudeCodePatch(record.apiName, path, args!) ?? {
+    linesAdded: 0,
+    linesDeleted: 0,
+  };
   // Write is create-or-overwrite (ambiguous), Edit/MultiEdit always modify.
   if (record.apiName === 'Write') {
-    return [{ linesAdded: 0, linesDeleted: 0, path, toolCallId: record.toolCallId, type: 'write' }];
+    return [{ ...deltas, path, toolCallId: record.toolCallId, type: 'write' }];
   }
   return [
     {
+      ...deltas,
       kind: 'modified',
-      linesAdded: 0,
-      linesDeleted: 0,
       path,
       toolCallId: record.toolCallId,
       type: 'change',
@@ -633,7 +748,7 @@ const extractRecordOps = (record: FileEditToolCallRecord): EditOp[] => {
   }
 
   // Hetero-shell: lobe-local-system runCommand / claude-code Bash / codex
-  // command_execution / DEVICE-routed lobe-skills runCommand+execScript — scan
+  // command_execution / DEVICE-routed builtin-skills runCommand+execScript — scan
   // the raw command text for entity-document write markers. Gated on
   // identifier+apiName so lobe-cloud-sandbox runCommand (covered by exportFile
   // registration) stays out; skills rows additionally require
@@ -644,7 +759,7 @@ const extractRecordOps = (record: FileEditToolCallRecord): EditOp[] => {
       record.apiName === LocalSystemApiName.runCommand) ||
     (record.identifier === CLAUDE_CODE_IDENTIFIER && record.apiName === CLAUDE_CODE_BASH_API) ||
     (record.identifier === CODEX_IDENTIFIER && record.apiName === CODEX_COMMAND_API) ||
-    (record.identifier === SkillsIdentifier &&
+    (isSkillsIdentifier(record.identifier) &&
       SKILLS_SHELL_APIS.has(record.apiName) &&
       isRecord(record.state) &&
       record.state.executionEnv === 'device')

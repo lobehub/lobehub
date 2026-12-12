@@ -1,5 +1,6 @@
 'use client';
 
+import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { type IconProps } from '@lobehub/ui';
 import { Block, Button, cssVar, Flexbox, Icon, Steps, Text } from '@lobehub/ui';
 import { TypewriterEffect } from '@lobehub/ui/awesome';
@@ -9,6 +10,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { useUserStore } from '@/store/user';
 
 interface WelcomeStepProps {
@@ -38,14 +40,14 @@ const WelcomeStep = memo<WelcomeStepProps>(({ onNext }) => {
         variant="outlined"
         width={32}
       >
-        <Icon color={cssVar.colorTextDescription} icon={icon} size={16} />
+        <Icon color={cssVar.colorTextDescription} icon={icon} size={ICON_SIZE.md} />
       </Block>
     );
   }, []);
 
   return (
     <Flexbox align="center" gap={16} justify="center">
-      <ProductLogo size={64} />
+      <ProductLogo size={ICON_DISPLAY_SIZE.xl} />
       <Flexbox align="center" gap={16} justify="center" style={{ marginBottom: 16 }}>
         <Text as={'h1'} fontSize={28} weight={'bold'}>
           <TypewriterEffect
@@ -58,7 +60,7 @@ const WelcomeStep = memo<WelcomeStepProps>(({ onNext }) => {
             pauseDuration={16_000}
             typingSpeed={64}
             sentences={[
-              t('telemetry.title', { name: 'Lobe AI' }),
+              t('telemetry.title', { name: DEFAULT_INBOX_TITLE }),
               t('telemetry.title2'),
               t('telemetry.title3'),
             ]}
@@ -112,7 +114,7 @@ const WelcomeStep = memo<WelcomeStepProps>(({ onNext }) => {
       />
       <Button
         size={'large'}
-        type="primary"
+        variant="primary"
         style={{
           marginBlock: 8,
           maxWidth: 240,

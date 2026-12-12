@@ -5,8 +5,10 @@ import { createTopicModelContext } from './context';
 import * as create from './create';
 import * as remove from './delete';
 import * as find from './find';
+import * as inFlight from './inFlight';
 import * as list from './list';
 import * as memoryExtractor from './memoryExtractor';
+import * as ownedWorktree from './ownedWorktree';
 import * as runningOperation from './runningOperation';
 import * as scheduledRun from './scheduledRun';
 import * as shareVisitor from './shareVisitor';
@@ -14,6 +16,7 @@ import * as taskCallback from './taskCallback';
 import * as trash from './trash';
 import * as update from './update';
 
+export type { OwnedWorktreeTopicRow } from './ownedWorktree';
 export { getTopicDeviceId } from './runningOperation';
 export { hasLiveTaskCallbackReservation } from './taskCallback';
 export type {
@@ -106,6 +109,17 @@ export class TopicModel {
   }
 
   /**
+   * Whether this instance was opted in to share-visitor topics (see
+   * {@link TopicModelOptions.includeShareVisitor}). Run pipelines read it so a
+   * server entry point that drives a visitor topic (an Agent share run, or a
+   * Channel run of a personal Agent connected to a workspace group) is not
+   * rejected by the guards that keep ordinary runs off visitor topics.
+   */
+  get includesShareVisitors(): boolean {
+    return this.ctx.includeShareVisitor ?? false;
+  }
+
+  /**
    * Binds an operation module function to this instance's context. The context
    * is read at call time, so the bound methods can be class fields even though
    * the context is assigned in the constructor body.
@@ -118,10 +132,12 @@ export class TopicModel {
 
   query = this.withContext(list.query);
   queryTopics = this.withContext(list.queryTopics);
+  listChildTopicAgentIds = this.withContext(list.listChildTopicAgentIds);
 
   // **************** Read *************** //
 
   findById = this.withContext(find.findById);
+  resolveConversationMode = this.withContext(update.resolveConversationMode);
   findOwnTopicById = this.withContext(find.findOwnTopicById);
   findShareVisitorTopicIds = this.withContext(find.findShareVisitorTopicIds);
   findByIds = this.withContext(find.findByIds);
@@ -130,16 +146,25 @@ export class TopicModel {
   findByAgentAndDocumentTrigger = this.withContext(find.findByAgentAndDocumentTrigger);
   findRunInitiators = this.withContext(find.findRunInitiators);
   findRecentByBotThread = this.withContext(find.findRecentByBotThread);
+  findByWebhookThread = this.withContext(find.findByWebhookThread);
   queryByKeyword = this.withContext(find.queryByKeyword);
   count = this.withContext(find.countTopics);
   rank = this.withContext(find.rank);
   queryRecent = this.withContext(find.queryRecent);
   getCronTopicsGroupedByCronJob = this.withContext(find.getCronTopicsGroupedByCronJob);
+  countInFlightInDirectory = this.withContext(inFlight.countInFlightInDirectory);
+  findOwnedWorktreeTopics = this.withContext(ownedWorktree.findOwnedWorktreeTopics);
+  findPendingOwnedWorktreeTopics = this.withContext(ownedWorktree.findPendingOwnedWorktreeTopics);
+  findOwnersOfWorktree = this.withContext(ownedWorktree.findOwnersOfWorktree);
+  findWaitingCleanupTopicsUnder = this.withContext(ownedWorktree.findWaitingCleanupTopicsUnder);
+  countLiveTopicsUsingWorktree = this.withContext(ownedWorktree.countLiveTopicsUsingWorktree);
+  updateOwnedWorktree = this.withContext(ownedWorktree.updateOwnedWorktree);
+  recordFirstSendWorktreeCheckout = this.withContext(ownedWorktree.recordFirstSendWorktreeCheckout);
 
   // **************** Agent Share (visitor-scoped) *************** //
 
   queryBySender = this.withContext(shareVisitor.queryBySender);
-  countBySender = this.withContext(shareVisitor.countBySender);
+  countMessagesBySender = this.withContext(shareVisitor.countMessagesBySender);
   countShareVisitors = this.withContext(shareVisitor.countShareVisitors);
 
   // **************** Create *************** //
@@ -173,6 +198,7 @@ export class TopicModel {
 
   update = this.withContext(update.update);
   settleRunningStatus = this.withContext(update.settleRunningStatus);
+  markRead = this.withContext(update.markRead);
   recomputeUsage = this.withContext(update.recomputeUsage);
   updateMetadata = this.withContext(update.updateMetadata);
   updateModelPin = this.withContext(update.updateModelPin);
@@ -201,6 +227,7 @@ export class TopicModel {
 
   cancelRateLimitContinuation = this.withContext(scheduledRun.cancelRateLimitContinuation);
   armScheduledRun = this.withContext(scheduledRun.armScheduledRun);
+  retryWorktreeStart = this.withContext(scheduledRun.retryWorktreeStart);
 
   // **************** Memory extraction *************** //
 
@@ -211,6 +238,8 @@ export class TopicModel {
   // **************** Scheduled run (backend cron) *************** //
 
   static getDueScheduledTopics = scheduledRun.getDueScheduledTopics;
+
+  static finishWorktreeStart = scheduledRun.finishWorktreeStart;
 
   static claimScheduledTopic = scheduledRun.claimScheduledTopic;
 

@@ -1,10 +1,18 @@
 export {
   AmpAdapter,
+  AntigravityAcpAdapter,
   ClaudeCodeAdapter,
   CodeBuddyAdapter,
+  CopilotAcpAdapter,
   GrokBuildAdapter,
   QoderAdapter,
 } from './adapters';
+export {
+  CLAUDE_CODE_ENTRYPOINT,
+  CLAUDE_CODE_ENTRYPOINT_ENV,
+  resolveClaudeCodeEntrypoint,
+} from './adapters/claudeCode/entrypoint';
+export { createAdapter, listAgentTypes, listLocalAgentTypes } from './adapters/registry';
 export {
   appendAttachedFilesToPrompt,
   buildAttachedFilesPrompt,
@@ -12,6 +20,12 @@ export {
   type HeteroAttachedFileRef,
 } from './attachedFiles';
 export type {
+  ExternalAgentDescriptor,
+  ExternalAgentInvocation,
+  ExternalAgentListing,
+  ExternalAgentPresetType,
+  ExternalAgentRegistration,
+  ExternalAgentType,
   HeterogeneousAgentCliError,
   HeterogeneousAgentDescriptor,
   HeterogeneousAgentMenuLabelKey,
@@ -34,15 +48,22 @@ export {
   CODEBUDDY_CLI_INSTALL_DOCS_URL,
   CODEX_CLI_INSTALL_COMMANDS,
   CODEX_CLI_INSTALL_DOCS_URL,
+  COPILOT_CLI_INSTALL_COMMANDS,
+  COPILOT_CLI_INSTALL_DOCS_URL,
   CURSOR_CLI_INSTALL_COMMANDS,
   CURSOR_CLI_INSTALL_DOCS_URL,
+  CUSTOM_EXTERNAL_AGENT_TYPE,
   DROID_CLI_INSTALL_COMMANDS,
   DROID_CLI_INSTALL_DOCS_URL,
+  EXTERNAL_AGENT_CONFIGS,
+  EXTERNAL_AGENT_TYPES,
+  getExternalAgentPreset,
   getHeterogeneousAgentConfig,
   getHeterogeneousAgentConfigOrThrow,
   GROK_BUILD_CLI_INSTALL_COMMANDS,
   GROK_BUILD_CLI_INSTALL_DOCS_URL,
   HETEROGENEOUS_AGENT_CONFIGS,
+  isExternalAgentType,
   isHeterogeneousAgentAuthRequired,
   isLocalHeterogeneousType,
   isLocalRuntimeHeterogeneousType,
@@ -58,6 +79,8 @@ export {
   QODER_CLI_INSTALL_DOCS_URL,
   REMOTE_HETEROGENEOUS_AGENT_CONFIGS,
   resolveHeterogeneousAgentCommand,
+  usesHeterogeneousAgentSystemRole,
+  usesHeterogeneousSessionInitialModel,
 } from './config';
 export type {
   HeteroErrorAttribution,
@@ -74,7 +97,24 @@ export {
   HETERO_ERROR_SPECS,
   isUserSideHeteroError,
 } from './errors';
+export {
+  buildExternalAgentCommandLine,
+  captureExternalAgentSessionId,
+  type ExternalAgentCommandLine,
+  type ExternalAgentTurn,
+  invocationFromRegistration,
+  readExternalAgentReply,
+} from './externalAgentInvocation';
+export { heteroAgentSupportsImageInput } from './imageInput';
 export { getHeterogeneousTypeLabel, HETEROGENEOUS_TYPE_LABELS } from './labels';
+export {
+  buildHeterogeneousSystemPrompt,
+  computerUsePrompt,
+  lobeHubIdentityPrompt,
+  persistentTerminalPrompt,
+  remoteViewerFilePrompt,
+  shareVisitorContextPrompt,
+} from './lobeHubSystemPrompt';
 export type {
   CreateAssistantIntent,
   MainAgentIntent,
@@ -88,6 +128,7 @@ export type {
   MainResolveToolResultIntent,
   MainSetToolInterventionIntent,
   MainStreamContentIntent,
+  MainUpdateBackgroundTaskIntent,
   MainUpdateToolStateIntent,
   PersistAssistantIntent,
   SetErrorIntent,
@@ -123,34 +164,51 @@ export {
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_CONFIG,
   SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES,
 } from './providerBinding';
-export { createAdapter, listAgentTypes, listLocalAgentTypes } from './registry';
 export type { HeterogeneousAgentScanMap, HeterogeneousAgentScanStatus } from './scan/types';
 export type {
   CreateMessageIntent,
   CreateThreadIntent,
+  FinalizedSubagentRunSnapshot,
   FinalizeThreadIntent,
   PersistContentIntent,
   PersistToolBatchEntry,
   PersistToolBatchIntent,
   RecordUsageIntent,
+  ReopenThreadIntent,
   ResolveToolResultIntent,
   StreamContentIntent,
   SubagentIntent,
   SubagentReduceCtx,
+  SubagentRun,
   SubagentRunSnapshot,
   SubagentRunsState,
+  SubagentThreadMessage,
   UpdateToolStateIntent,
 } from './subagentCoordinator';
 export {
+  buildFinalizedSubagentRunSnapshot,
+  buildSubagentRunSnapshot,
   createSubagentRunsState,
   type EventScope,
   getEventScope,
   reduceSubagentRuns,
   rehydrateSubagentRunsState,
+  restoreFinalizedSubagentRun,
+  restoreSubagentRun,
 } from './subagentCoordinator';
+export {
+  applyTextSnapshot,
+  HETERO_TEXT_SPLICE_CAPABILITY,
+  type HeteroTextSnapshotMode,
+  isSequencedSnapshot,
+  spliceHasGap,
+} from './textSnapshot';
 export type {
   AgentEventAdapter,
   AgentProcessConfig,
+  BackgroundTaskEventData,
+  HeteroBackgroundTask,
+  HeteroBackgroundTaskStatus,
   HeterogeneousAgentEvent,
   HeterogeneousEventType,
   HeterogeneousTerminalErrorData,

@@ -195,4 +195,10 @@ describe('downloadFile', () => {
 
     expect(open).toHaveBeenCalledWith(PROXY_URL);
   });
+  it('falls back to the request URL when a redirect has no extension', async () => {
+    mockResponse({ mimeType: 'application/octet-stream', url: PROXY_URL });
+    await downloadFile('https://cdn.test/lobe/photo.webp', 'sunset_2026-08-12', false, RESOLVE);
+    expect(downloadName).toBe('sunset_2026-08-12.webp');
+  });
+
 });

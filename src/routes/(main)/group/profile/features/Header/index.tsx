@@ -1,24 +1,27 @@
 'use client';
 
-import { type DropdownItem, Flexbox, Icon } from '@lobehub/ui';
-import { createStaticStyles } from '@lobehub/ui';
+import { createStaticStyles, type DropdownItem, Flexbox, Icon } from '@lobehub/ui';
 import { Crown, Sparkles, Users, UsersRound } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
+import AddGroupMemberModal from '@/features/AddAgentMemberModal';
+import MobileHeaderNav from '@/features/NavHeader/MobileHeaderNav';
 import ToggleLeftPanelButton from '@/features/NavPanel/ToggleLeftPanelButton';
 import { usePermission } from '@/hooks/usePermission';
 import { parseAsString, useQueryState } from '@/hooks/useQueryParam';
-import AddGroupMemberModal from '@/routes/(main)/group/_layout/Sidebar/AddGroupMemberModal';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { agentGroupSelectors } from '@/store/agentGroup/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { densityVars } from '@/styles/densityVars';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import AgentBuilderToggle from './AgentBuilderToggle';
-import { type ChromeTabItem } from './ChromeTabs';
 import ChromeTabs from './ChromeTabs';
+import { type ChromeTabItem } from './ChromeTabs';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   header: css`
@@ -26,9 +29,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     flex: none;
 
     width: 100%;
-    height: 44px;
-    padding-block: 8px;
-    padding-inline: 12px;
+    height: ${densityVars.headerHeight};
+    padding-block: 0;
+    padding-inline: ${densityVars.contentGap};
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
   `,
   tabsWrapper: css`
@@ -72,7 +75,7 @@ const Header = memo(() => {
   const tabItems = useMemo<ChromeTabItem[]>(() => {
     const items: ChromeTabItem[] = [
       {
-        icon: <Users size={16} />,
+        icon: <Users size={ICON_SIZE.xs} />,
         id: 'group',
         title: t('group.profile.groupSettings'),
       },
@@ -82,7 +85,8 @@ const Header = memo(() => {
     for (const agent of members) {
       items.push({
         avatar: agent.isSupervisor ? undefined : agent.avatar || undefined,
-        icon: agent.isSupervisor ? <Crown size={16} /> : undefined,
+        backgroundColor: agent.isSupervisor ? undefined : agent.backgroundColor || undefined,
+        icon: agent.isSupervisor ? <Crown size={ICON_SIZE.xs} /> : undefined,
         id: agent.id,
         isExternal: !agent.isSupervisor && !agent.virtual,
         title: agent.isSupervisor ? t('group.profile.supervisor') : agent.title || 'Untitled Agent',
@@ -129,7 +133,7 @@ const Header = memo(() => {
   return (
     <>
       <Flexbox horizontal align="center" className={styles.header} gap={4} justify="space-between">
-        {!showLeftPanel && <ToggleLeftPanelButton />}
+        {isMobileSurface() ? <MobileHeaderNav /> : !showLeftPanel && <ToggleLeftPanelButton />}
         <div className={styles.tabsWrapper}>
           <ChromeTabs
             activeId={selectedTabId}

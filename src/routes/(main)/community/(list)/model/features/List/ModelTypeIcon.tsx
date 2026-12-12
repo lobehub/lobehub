@@ -9,14 +9,18 @@ import {
   MicIcon,
   MusicIcon,
   PhoneIcon,
+  SplitIcon,
   VideoIcon,
 } from 'lucide-react';
 import { type AiModelType } from 'model-bank';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 const icons: Record<AiModelType, LucideIcon> = {
   asr: MicIcon,
   chat: MessageSquareTextIcon,
+  decision: SplitIcon,
   embedding: BoltIcon,
   image: ImageIcon,
   realtime: PhoneIcon,
@@ -25,12 +29,14 @@ const icons: Record<AiModelType, LucideIcon> = {
   video: VideoIcon,
 };
 
-const ModelTypeIcon = memo<{ size?: number; type: AiModelType }>(({ type, size = 20 }) => {
-  return (
-    <Tooltip title={`${startCase(type)} Model`}>
-      <Icon color={cssVar.colorTextDescription} icon={icons?.[type]} size={size} />
-    </Tooltip>
-  );
-});
+const ModelTypeIcon = memo<{ size?: number; type: AiModelType }>(
+  ({ type, size = ICON_SIZE.xl }) => {
+    return (
+      <Tooltip title={`${startCase(type)} Model`}>
+        <Icon color={cssVar.colorTextDescription} icon={icons?.[type]} size={size} />
+      </Tooltip>
+    );
+  },
+);
 
 export default ModelTypeIcon;

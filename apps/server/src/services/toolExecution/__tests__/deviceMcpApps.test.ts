@@ -1,0 +1,225 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { deviceGateway } from '@/server/services/deviceGateway';
+import {
+  resolveMcpClientKinds,
+  resolveMcpDeviceFeatures,
+} from '@/server/services/deviceGateway/deviceChannels';
+import { getMcpParamsFingerprint } from '@/server/services/mcp/deviceView';
+import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
+
+import { ToolExecutionService } from '../index';
+
+const row = vi.hoisted(() => ({ boundDeviceId: '', workspaceId: null as string | null }));
+vi.mock('@/database/models/connector', () => ({
+  ConnectorModel: vi.fn(function () {
+    return {
+      resolveToolSets: async () => [
+        {
+          id: 'c',
+          identifier: 'apps',
+          isEnabled: true,
+          mcpConnectionType: 'stdio',
+          metadata: { boundDeviceId: row.boundDeviceId },
+          toolIdentifier: 'apps',
+          workspaceId: row.workspaceId,
+        },
+      ],
+    };
+  }),
+}));
+vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
+  KeyVaultsGateKeeper: { initWithEnvKey: async () => ({}) },
+}));
+vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: vi.fn() }));
+vi.mock('@/server/services/deviceGateway', () => ({
+  deviceGateway: { executeMcpCall: vi.fn(), isConfigured: true },
+}));
+vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
+  resolveMcpClientKinds: vi.fn(async () => ['cli']),
+  resolveMcpDeviceFeatures: vi.fn(),
+}));
+vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
+  resolveDeviceDispatchAuthorizationFailure: async () => undefined,
+}));
+vi.mock('@/server/services/mcp/deviceTunnel', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  resolveBoundMcpDevice: async ({ binding }: any) => ({
+    clientKinds: ['cli'],
+    deviceId: binding.deviceId,
+    workspaceId: binding.workspaceId,
+  }),
+}));
+
+/** A stdio MCP Apps server, run on the user's device through `lh connect`. */
+const stdio = {
+  args: ['server.mjs'],
+  command: 'node',
+  env: { A: '1' },
+  name: 'apps',
+  type: 'stdio',
+};
+const payload = {
+  apiName: 'show',
+  arguments: '{}',
+  id: 'call',
+  identifier: 'apps',
+  type: 'mcp',
+} as any;
+const run = (
+  manifest: Record<string, unknown>,
+  workspaceId?: string,
+  activeDeviceScope?: 'personal',
+) =>
+  new ToolExecutionService({
+    builtinToolsExecutor: {} as never,
+    mcpService: { callTool: vi.fn() } as never,
+  }).executeTool(payload, {
+    activeDeviceId: 'nas',
+    activeDeviceScope,
+    serverDB: {},
+    toolManifestMap: { apps: manifest },
+    userId: 'me',
+    ...(workspaceId && { workspaceId }),
+  } as any);
+const connectorManifest = { connector: { id: 'c', identifier: 'apps' }, mcpParams: stdio };
+const sentParams = () => vi.mocked(deviceGateway.executeMcpCall).mock.calls[0][0].params;
+
+describe('ToolExecutionService — MCP Apps views of a tunneled call', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    row.boundDeviceId = '';
+    row.workspaceId = null;
+    vi.mocked(isMcpAppsEnabled).mockResolvedValue(true);
+    vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue(['apps']);
+    vi.mocked(deviceGateway.executeMcpCall).mockResolvedValue({
+      content: 'shown',
+      state: {
+        content: [{ text: 'shown', type: 'text' }],
+        mcpApp: { resourceUri: 'ui://apps/view', server: 'fingerprint-of-what-the-device-spawned' },
+      },
+      success: true,
+    });
+  });
+
+  it("keeps a connector's view, relayed through the device that ran it", async () => {
+    const result = await run(connectorManifest, 'ws1', 'personal');
+
+    expect(sentParams()).toMatchObject({ mcpCall: { mcpApps: true } });
+    expect(resolveMcpDeviceFeatures).toHaveBeenCalledWith('me', {
+      clientKinds: ['cli'],
+      deviceId: 'nas',
+      workspaceId: undefined,
+    });
+    expect(result.content).toBe('shown');
+    expect((result.state as any).mcpApp).toEqual({
+      relayDeviceId: 'nas',
+      resourceUri: 'ui://apps/view',
+      server: await getMcpParamsFingerprint(stdio as any),
+    });
+  });
+
+  it("gives a plain result from a device client that can't serve views", async () => {
+    vi.mocked(resolveMcpDeviceFeatures).mockResolvedValue([]);
+
+    const result = await run(connectorManifest);
+
+    expect(sentParams()).not.toHaveProperty('mcpCall');
+    expect(result.state).not.toHaveProperty('mcpApp');
+  });
+
+  it('gives a plain result while MCP Apps are off, without asking the device', async () => {
+    vi.mocked(isMcpAppsEnabled).mockResolvedValue(false);
+
+    const result = await run(connectorManifest);
+
+    expect(resolveMcpDeviceFeatures).not.toHaveBeenCalled();
+    expect(sentParams()).not.toHaveProperty('mcpCall');
+    expect(result.state).not.toHaveProperty('mcpApp');
+  });
+
+  it("drops a plugin's view: no server route reads it back from the device", async () => {
+    const result = await run({ mcpParams: stdio });
+
+    expect(sentParams()).not.toHaveProperty('mcpCall');
+    expect(result.state).not.toHaveProperty('mcpApp');
+  });
+
+  // Only views the connector routes can relay back are kept (resolveConnectorDevice)
+  it("drops the view of a shared connector that isn't bound to a device", async () => {
+    row.workspaceId = 'ws1';
+
+    const result = await run(connectorManifest, 'ws1');
+
+    expect(deviceGateway.executeMcpCall).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'nas', workspaceId: 'ws1' }),
+      undefined,
+    );
+    expect(sentParams()).not.toHaveProperty('mcpCall');
+    expect(result.state).not.toHaveProperty('mcpApp');
+  });
+
+  it('does not tunnel an unbound workspace connector to the active personal device', async () => {
+    row.workspaceId = 'ws1';
+
+    const result = await run(connectorManifest, 'ws1', 'personal');
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('Select a device in this workspace');
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+  });
+
+  it('asks for a new message when the connector device binding changes', async () => {
+    row.workspaceId = 'ws1';
+    row.boundDeviceId = 'new-device';
+    const bound = { ...stdio, boundDevice: { deviceId: 'previous-device', workspaceId: 'ws1' } };
+
+    const result = await run({ ...connectorManifest, mcpParams: bound }, 'ws1', 'personal');
+
+    expect(result.success).toBe(false);
+    expect(result.content).toBe(
+      'The connector device binding changed. Ask the user to send a new message to retry.',
+    );
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+  });
+
+  it('does not send an unbound personal connector to a workspace device', async () => {
+    const result = await run(connectorManifest, 'ws1');
+
+    expect(result).toMatchObject({
+      content: expect.stringContaining('Switch to a personal device'),
+      error: { code: 'MCP_DEVICE_UNAVAILABLE' },
+      success: false,
+    });
+    expect(result.content).toContain('bind the connector');
+    expect(resolveMcpClientKinds).not.toHaveBeenCalled();
+    expect(deviceGateway.executeMcpCall).not.toHaveBeenCalled();
+  });
+
+  it('runs a bound personal connector on its device even in workspace device mode', async () => {
+    row.boundDeviceId = 'my-laptop';
+    const bound = { ...stdio, boundDevice: { deviceId: 'my-laptop' } };
+
+    const result = await run({ ...connectorManifest, mcpParams: bound }, 'ws1');
+
+    expect(result.success).toBe(true);
+    expect(deviceGateway.executeMcpCall).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'my-laptop', workspaceId: undefined }),
+      undefined,
+    );
+  });
+
+  it("keeps the view of a shared connector bound to a device, in that device's pool", async () => {
+    row.workspaceId = 'ws1';
+    row.boundDeviceId = 'ws-nas';
+    const bound = { ...stdio, boundDevice: { deviceId: 'ws-nas', workspaceId: 'ws1' } };
+
+    const result = await run({ ...connectorManifest, mcpParams: bound }, 'ws1', 'personal');
+
+    expect((result.state as any).mcpApp).toMatchObject({
+      relayDeviceId: 'ws-nas',
+      relayWorkspaceId: 'ws1',
+    });
+  });
+});

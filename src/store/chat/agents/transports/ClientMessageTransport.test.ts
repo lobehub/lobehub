@@ -9,6 +9,7 @@ import { ClientMessageTransport } from './ClientMessageTransport';
 const createStore = () =>
   ({
     dbMessagesMap: { 'message-key': [] },
+    internal_confirmClientMessages: vi.fn(),
     internal_dispatchMessage: vi.fn(),
     operations: {
       'operation-1': {
@@ -38,6 +39,80 @@ describe('ClientMessageTransport', () => {
     vi.restoreAllMocks();
   });
 
+  it('awaits a durable assistant identity and reuses it after a recovered step', async () => {
+    const store = createStore();
+    vi.spyOn(messageService, 'createMessage').mockResolvedValue({
+      id: 'durable',
+      messages: [{ id: 'durable', role: 'assistant', content: '' } as never],
+    });
+    const first = new ClientMessageTransport(() => store, 'message-key', 'operation-1');
+    const second = new ClientMessageTransport(() => store, 'message-key', 'operation-1');
+    const params = { role: 'assistant', content: '' } as const;
+    expect((await first.createAssistantMessage(params, { idempotencyKey: 'step:1' })).id).toBe(
+      'durable',
+    );
+    expect((await second.createAssistantMessage(params, { idempotencyKey: 'step:1' })).id).toBe(
+      'durable',
+    );
+    expect(messageService.createMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ clientId: 'step:1' }),
+    );
+    expect(messageService.batchMutate).not.toHaveBeenCalled();
+  });
+
+  it('persists the client origin without dropping shared intervention IDs', async () => {
+    const store = createStore();
+    const transport = new ClientMessageTransport(() => store, 'message-key', 'operation-1');
+    await transport.createToolMessage({
+      agentId: 'agent-1',
+      content: '',
+      role: 'tool',
+      pluginIntervention: {
+        batchId: 'operation-1:1:assistant',
+        operationId: 'operation-1',
+        status: 'pending',
+      },
+    });
+    expect(messageService.batchMutate).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'createMessage',
+          message: expect.objectContaining({
+            pluginIntervention: {
+              batchId: 'operation-1:1:assistant',
+              operationId: 'operation-1',
+              runtimeType: 'client',
+              status: 'pending',
+            },
+          }),
+        }),
+      ]),
+    );
+  });
+
+  it('keeps raw Work intents available to replay but outside runtime conversation messages', async () => {
+    const store = createStore();
+    const intent = {
+      type: 'skill' as const,
+      provider: 'example',
+      toolName: 'create',
+      data: { body: 'raw payload' },
+    };
+    const row = {
+      id: 'tool-1',
+      role: 'tool',
+      content: 'truncated',
+      metadata: { operationId: 'op', toolWorkRegistration: intent },
+    };
+    store.dbMessagesMap['message-key'] = [row as any];
+    const transport = new ClientMessageTransport(() => store, 'message-key', 'operation-1');
+    expect((await transport.getToolMessage('tool-1'))?.metadata?.toolWorkRegistration).toEqual(
+      intent,
+    );
+    expect((await transport.query())[0].metadata).toEqual({ operationId: 'op' });
+    expect(row.metadata.toolWorkRegistration).toEqual(intent);
+  });
+
   describe('query', () => {
     const projectedRow = {
       content: '',
@@ -51,6 +126,18 @@ describe('ClientMessageTransport', () => {
       (store as any).dbMessagesMap['message-key'] = messages;
       return store;
     };
+
+    it('refuses to treat an unavailable projected result as a pending tool', async () => {
+      vi.spyOn(messageService, 'getToolResultPayloads').mockResolvedValue({});
+      const transport = new ClientMessageTransport(
+        () => storeWith([projectedRow]),
+        'message-key',
+        'operation-1',
+      );
+      await expect(transport.getToolMessage('tool-1')).rejects.toThrow(
+        'Cannot restore tool result',
+      );
+    });
 
     it('refills a projected tool payload before the list becomes a context', async () => {
       const fetchPayloads = vi
@@ -132,10 +219,13 @@ describe('ClientMessageTransport', () => {
     expect(store.internal_dispatchMessage).toHaveBeenCalledWith(
       { id: message.id, type: 'createMessage', value: { ...params, id: message.id } },
       { operationId: 'operation-1' },
+      { creationOrigin: 'client' },
     );
     expect(messageService.batchMutate).toHaveBeenCalledWith([
       { message: { ...params, id: message.id }, type: 'createMessage' },
     ]);
+    // The quiet write returns no snapshot, so the acknowledgement confirms the row.
+    expect(store.internal_confirmClientMessages).toHaveBeenCalledWith([message.id]);
     expect(store.optimisticCreateMessage).not.toHaveBeenCalled();
     expect(store.replaceMessages).not.toHaveBeenCalled();
   });
@@ -200,6 +290,7 @@ describe('ClientMessageTransport', () => {
         role: 'assistant',
       }),
     ).rejects.toThrow('Failed to create assistant message');
+    expect(store.internal_confirmClientMessages).not.toHaveBeenCalled();
 
     expect(store.internal_dispatchMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({

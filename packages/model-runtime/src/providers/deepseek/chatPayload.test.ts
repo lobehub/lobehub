@@ -181,3 +181,41 @@ describe('buildDeepSeekAnthropicPayload — thinking history normalization', () 
     }
   });
 });
+
+describe('buildDeepSeekAnthropicPayload tool_choice', () => {
+  const base = {
+    messages: [{ content: 'What is 2+2?', role: 'user' as const }],
+    model: 'deepseek-v4-flash',
+    tools: [
+      {
+        function: {
+          description: 'Give the answer',
+          name: 'answer',
+          parameters: { type: 'object' },
+        },
+        type: 'function' as const,
+      },
+    ],
+  };
+
+  it('asks for the call in the prompt while thinking', async () => {
+    const payload = (await buildDeepSeekAnthropicPayload({
+      ...base,
+      thinking: { budget_tokens: 2048, type: 'enabled' },
+      tool_choice: 'required',
+    } as any)) as any;
+    expect(payload.tool_choice).toEqual({ type: 'auto' });
+    expect(JSON.stringify(payload.system)).toContain(
+      'You must respond by calling one of the provided tools.',
+    );
+  });
+
+  it('forces the call with thinking disabled', async () => {
+    const payload = (await buildDeepSeekAnthropicPayload({
+      ...base,
+      thinking: { type: 'disabled' },
+      tool_choice: { function: { name: 'answer' }, type: 'function' },
+    } as any)) as any;
+    expect(payload.tool_choice).toEqual({ name: 'answer', type: 'tool' });
+  });
+});

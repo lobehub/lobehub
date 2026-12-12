@@ -1,7 +1,9 @@
 import { createStaticStyles, cssVar } from '@lobehub/ui';
 
+import { densityVars } from '@/styles/densityVars';
+
 /**
- * Shared look for the task-side execution chips (run location + working
+ * Shared look for the task-side execution chips (environment + working
  * directory) and their popover rows.
  *
  * They live in one module for the reason the chat side keeps `gitChipStyles`:
@@ -20,11 +22,23 @@ export const taskExecutionStyles = createStaticStyles(({ css }) => ({
 
     height: 24px;
     padding-block: 3px;
-    padding-inline: 8px;
+    padding-inline: ${densityVars.spaceSm};
 
     font-size: 12px;
     color: ${cssVar.colorTextSecondary};
     white-space: nowrap;
+
+    html[data-density='compact'] & {
+      height: 22px;
+    }
+  `,
+  iconSlot: css`
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+
+    width: 16px;
   `,
   chipLabel: css`
     overflow: hidden;
@@ -37,8 +51,8 @@ export const taskExecutionStyles = createStaticStyles(({ css }) => ({
    * wears.
    *
    * Where a run goes is the task's one real decision; the directory follows from
-   * that target and is inherited most of the time. Giving the two the same
-   * weight reads as two equal choices. This is the muted text affordance the
+   * that target and only shows once the task stops following the agent. Giving
+   * the two the same weight reads as two equal choices. This is the muted text affordance the
    * chat composer's own directory / repo pickers use, so the two surfaces agree
    * on the hierarchy as well.
    */
@@ -92,34 +106,25 @@ export const taskExecutionStyles = createStaticStyles(({ css }) => ({
     display: inline-flex;
     flex: none;
   `,
+  /** What "follow the agent" resolves to, under the switch's description. */
+  followSummary: css`
+    min-width: 0;
+    padding-block-start: 2px;
+    font-size: 11px;
+    color: ${cssVar.colorTextTertiary};
+  `,
+  /** The "follow the agent" row: a label block and its switch, aligned with the picker rows. */
+  switchRow: css`
+    padding-block: 6px;
+    padding-inline: 8px;
+  `,
   emptyHint: css`
-    padding-block: 12px;
+    padding-block: ${densityVars.contentGap};
     padding-inline: 8px;
 
     font-size: 12px;
     color: ${cssVar.colorTextQuaternary};
     text-align: center;
-  `,
-  /**
-   * A selection the task does NOT own, reported rather than offered.
-   *
-   * The directory axis follows the target: on a machine it is a path, in the
-   * cloud it is a repo, and when the task's target leaves nothing choosable the
-   * honest answer is a muted line saying what the run will use — not an
-   * interactive chip that looks like it can change something.
-   */
-  hint: css`
-    display: flex;
-    flex: none;
-    gap: 4px;
-    align-items: center;
-
-    min-width: 0;
-    padding-inline: 6px;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextQuaternary};
-    white-space: nowrap;
   `,
   hintValue: css`
     overflow: hidden;

@@ -45,6 +45,16 @@ export const buildReviewedGoalContent = (instruction: string) => ({
 });
 
 /**
+ * What the user originally typed (attachments included), kept on the goal
+ * config so AI drafting and later planning never overwrite it. Nothing to keep
+ * when it is the reviewed text itself.
+ */
+export const buildOriginalInputConfig = (instruction: string, originalInput?: string) => {
+  const original = originalInput?.trim();
+  return original && original !== instruction.trim() ? { originalInput: original } : {};
+};
+
+/**
  * Who the goal goes to: its main agent, plus a dedicated executor only when one
  * was picked that is not the main agent — naming the main agent there is the
  * same as leaving Tasks with it.

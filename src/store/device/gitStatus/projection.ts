@@ -1,5 +1,7 @@
 import type {
   DeviceGitAheadBehind,
+  DeviceGitBranchListItem,
+  DeviceGitRemoteBranchListItem,
   DeviceGitWorkingTreeStatus,
   DeviceGitWorktreeListItem,
 } from '@lobechat/types';
@@ -19,14 +21,21 @@ import type { GitBranchSummary } from '@/services/git';
  * state.
  */
 export interface GitStatusParams {
+  /**
+   * A local branch the read describes instead of HEAD. Only the ahead/behind
+   * read takes one (the composer counts the branch picked for a new topic,
+   * which is not checked out yet); a branchless key is unchanged, so rows
+   * persisted before this field keep their keys.
+   */
+  branch?: string;
   /** Remote device; `undefined` reads this machine over Electron IPC. */
   deviceId?: string;
   path: string;
 }
 
 /** `local` stands for this machine, like the SWR device keys. */
-export const gitStatusKey = ({ deviceId, path }: GitStatusParams) =>
-  `${deviceId ?? 'local'}\u0000${path}`;
+export const gitStatusKey = ({ branch, deviceId, path }: GitStatusParams) =>
+  `${deviceId ?? 'local'}\u0000${path}${branch ? `\u0000${branch}` : ''}`;
 
 /**
  * One answered read. The value is wrapped so a read that answered with nothing
@@ -90,6 +99,33 @@ export const gitWorktreesResource = defineReplica<
 >({
   key: gitStatusKey,
   name: 'deviceGitWorktrees',
+  persist,
+  storage: 'indexedDB',
+  version: 1,
+});
+
+/**
+ * Local branches of a directory — the branch switcher's list and the names a
+ * new worktree branch must avoid. Names + flags only.
+ */
+export const gitBranchListResource = defineReplica<
+  GitStatusParams,
+  GitStatusRead<DeviceGitBranchListItem[]>
+>({
+  key: gitStatusKey,
+  name: 'deviceGitBranchList',
+  persist,
+  storage: 'indexedDB',
+  version: 1,
+});
+
+/** `refs/remotes/origin/*` of a directory, for the Review / PR base-ref pickers. */
+export const gitRemoteBranchListResource = defineReplica<
+  GitStatusParams,
+  GitStatusRead<DeviceGitRemoteBranchListItem[]>
+>({
+  key: gitStatusKey,
+  name: 'deviceGitRemoteBranchList',
   persist,
   storage: 'indexedDB',
   version: 1,

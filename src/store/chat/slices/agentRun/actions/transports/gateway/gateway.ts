@@ -13,51 +13,26 @@ import {
   type OperationClientOptions,
   type ToolResultPayload,
 } from '@lobechat/agent-gateway-client';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT } from '@lobechat/const';
 import type {
   ChatTopic,
-  ChatTopicMetadata,
   ChatTopicStatus,
   ConversationContext,
-  ExecAgentClientIds,
   ExecAgentResult,
-  MessageMetadata,
-  RuntimeMentionedAgent,
 } from '@lobechat/types';
-import { resolveAgentAgencyConfig } from '@lobechat/types';
 
-import { isDesktop } from '@/const/version';
-import {
-  ensureAgentManagementAccess,
-  getRuntimeCanManageAgent,
-} from '@/helpers/agentManagementAccess';
-import {
-  applyTopicDeviceBinding,
-  getTopicBoundDeviceId,
-  resolveExecutionTarget,
-  resolveWorkspaceScoped,
-} from '@/helpers/executionTarget';
+import { getGatewayServerConfig, resolveGatewayModeEnabled } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { trackProductUsageEvent } from '@/libs/analytics/productUsageEvent';
-import {
-  aiAgentService,
-  type ClientOperationSnapshot,
-  type ResumeApprovalParam,
-  type ResumeToolResultParam,
-} from '@/services/aiAgent';
-import { gatewayConnectionService } from '@/services/electron/gatewayConnection';
+import { aiAgentService } from '@/services/aiAgent';
 import { getLlmExecutorDeclarationFor, getLlmRelayClientId } from '@/services/llmRelay';
 import { messageService } from '@/services/message';
 import { shareChatService } from '@/services/shareChat';
 import { topicService } from '@/services/topic';
-import { getAgentStoreState } from '@/store/agent';
-import { agentByIdSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
-import {
-  consumePendingSandboxSelection,
-  getPendingSandboxSelection,
-} from '@/store/chat/pendingSandboxSelection';
-import { consumePendingTopicRepos, getPendingTopicRepos } from '@/store/chat/pendingTopicRepos';
+import { consumePendingSandboxSelection } from '@/store/chat/pendingSandboxSelection';
+import { consumePendingTopicRepos } from '@/store/chat/pendingTopicRepos';
 import { topicSelectors } from '@/store/chat/selectors';
+import { leaveBlankConversationBucket } from '@/store/chat/slices/agentRun/actions/clearBlankBucket';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import {
   SETTLEABLE_TOPIC_RUN_OPERATION_TYPES,
@@ -68,26 +43,26 @@ import { isInterventionRunActive } from '@/store/chat/utils/interventionSync';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import type { TopicMapScope } from '@/store/chat/utils/topicMapKey';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
-import { getElectronStoreState } from '@/store/electron';
 import { getFileStoreState } from '@/store/file/store';
-import { getServerConfigStoreState } from '@/store/serverConfig';
 import type { StoreSetter } from '@/store/types';
-import { useUserStore } from '@/store/user';
-import {
-  settingsSelectors,
-  toolInterventionSelectors,
-  userProfileSelectors,
-} from '@/store/user/selectors';
 import { isTrpcErrorCode } from '@/utils/trpcError';
 
-import { resolveNewThreadIntent } from '../../dispatch/newThreadIntent';
 import { buildRunLifecycle } from '../../lifecycle/buildRunLifecycle';
 import { scheduleQueuedFollowUp } from '../../lifecycle/queuedFollowUp';
 import type { RunScope } from '../../lifecycle/types';
+import {
+  buildExecAppContext,
+  resolveDesktopDeviceHints,
+  resolveUserInterventionConfig,
+} from './execRequest';
+import type { ExecuteGatewayAgentParams } from './executeGatewayAgentParams';
+import { retireLocalRowIfServerSettled } from './externalProducerSettle';
 import { createGatewayEventBuffer } from './gatewayEventBuffer';
-import { createGatewayEventHandler, isCompletedRuntimeEnd } from './gatewayEventHandler';
+import { createGatewayEventHandler } from './gatewayEventHandler';
 import { createGatewayEventRouter } from './gatewayEventRouter';
 import { createGatewayMemberStreamHandler, mergeGroupSnapshot } from './gatewayMemberStreamHandler';
+import { interruptGatewayTaskOrThrow } from './gatewayStartRequest';
+import { resolveInitialTopicMetadata } from './initialTopicMetadata';
 import {
   type GatewayMuxIdentity,
   getGatewayMux,
@@ -95,177 +70,14 @@ import {
   markGatewayMuxUnavailable,
 } from './muxRegistry';
 import { flagQueuedMessagesOnRunStart, syncQueuedMessagesFlag } from './queuedMessagesFlag';
-
-const getGatewayServerConfig = () =>
-  (typeof window !== 'undefined'
-    ? window.global_serverConfigStore?.getState()?.serverConfig
-    : undefined) ?? getServerConfigStoreState()?.serverConfig;
-
-/**
- * Interrupts a gateway operation and rejects when its physical shutdown is unconfirmed.
- *
- * Device confirmation is authoritative for local heterogeneous agents because
- * their server runtime may already be absent while the native process still
- * needs to release its writer. Other runtimes fall back to the service result.
- */
-const interruptGatewayTaskOrThrow = async (
-  params: Parameters<typeof aiAgentService.interruptTask>[0],
-): Promise<void> => {
-  const result = await aiAgentService.interruptTask(params);
-  const cancellationConfirmed = result.deviceCancellationConfirmed ?? result.success;
-
-  if (!cancellationConfirmed) {
-    throw new Error(
-      `Gateway operation ${params.operationId ?? 'unknown'} cancellation unconfirmed`,
-    );
-  }
-};
-
-/**
- * Waits for a server start request while honoring a caller abort locally.
- *
- * Use when:
- * - The ChatInput Stop can fire while `execAgentTask` is still in flight.
- *
- * Expects:
- * - `request` was issued WITHOUT the abort signal. Aborting the fetch only
- *   drops the response: the server still persists the turn and dispatches the
- *   run (for a connected device, it spawns the native CLI), and the client
- *   would never learn the operation id needed to stop it.
- *
- * Returns:
- * - The server result, or rejects with an AbortError as soon as the caller
- *   aborts. After such an abort, `onAbandoned` receives the result the server
- *   eventually returns so the caller can interrupt that orphaned run.
- */
-const awaitStartRequest = <T>(
-  request: Promise<T>,
-  signal: AbortSignal | undefined,
-  onAbandoned: (result: T) => Promise<unknown>,
-): Promise<T> => {
-  if (!signal) return request;
-
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      reject(new DOMException('Message send was cancelled', 'AbortError'));
-      request
-        .then(onAbandoned)
-        .catch((error) => console.error('[Gateway] interrupt after aborted start failed:', error));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    request.then(
-      (result) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(result);
-      },
-      (error) => {
-        signal.removeEventListener('abort', onAbort);
-        reject(error);
-      },
-    );
-  });
-};
-
-/**
- * When the agent runs against the local machine, resolve this desktop's
- * own gateway deviceId so it can be passed as the run's routing `deviceId` and
- * `localDeviceId` capability hint. The server then presets `activeDeviceId`,
- * injects `lobe-local-system` into the first LLM payload, and advertises direct
- * image reads only when the routed device still matches this desktop. This
- * skips the extra `activateDevice` round-trip the model is otherwise forced to
- * make whenever more than one device is online (with a single device the
- * server's heuristic already covered it).
- *
- * Gated on the effective runtime mode (`isLocalSystemEnabledById`), which
- * derives from `agencyConfig.executionTarget` — only a `local` target presets
- * the device. Resolving a device for `sandbox` / `none` / `device` targets
- * would wrongly route the run to this machine.
- *
- * Desktop-only and best-effort: any failure falls back to the server-side
- * device-resolution heuristics. We don't pre-check online status here — an
- * offline id simply fails the server's `onlineDevices` guard and stays unrouted.
- */
-const resolveDesktopDeviceHints = async (
-  agentId?: string,
-  topic?: ChatTopic,
-): Promise<{ deviceId?: string; localDeviceId?: string }> => {
-  if (!isDesktop || !agentId) return {};
-
-  const agentState = getAgentStoreState();
-  // Chat mode means "no execution environment" — never resolve a device, even
-  // when the target is `local`. The server enforces this too (it auto-activates
-  // a single online device), but skipping the deviceId round-trip here avoids
-  // sending an id the server would only discard.
-  if (chatConfigByIdSelectors.isChatModeById(agentId)(agentState)) return {};
-
-  const agent = agentByIdSelectors.getAgentById(agentId)(agentState);
-  const userState = useUserStore.getState();
-  const currentUserId = userProfileSelectors.userId(userState);
-  // Author-or-admin, mirroring the picker (`useAgentManagementAccess`) and the
-  // server (`isResourceAuthorOrAdmin`) — an admin's own override must survive
-  // a `fixed` selection policy just like the author's does. Resolve from the
-  // server first when the picker's hook never primed the cache (cold load /
-  // direct mention); no-op for authors and cached answers.
-  await ensureAgentManagementAccess({
-    agentId,
-    agentUserId: agent?.userId,
-    currentUserId,
-    visibility: agent?.visibility,
-    workspaceId: agent?.workspaceId,
-  });
-  const canManage = getRuntimeCanManageAgent({
-    agentId,
-    agentUserId: agent?.userId,
-    currentUserId,
-  });
-  const usesWorkspaceMemberSelection =
-    !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  // Every workspace caller's override matters — a manager's / private owner's
-  // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-  // never reference a personal device); `resolveAgentAgencyConfig` decides how
-  // it applies per role.
-  const deviceOverride = agent?.workspaceId
-    ? userState.workspaceUserPreference.agentDeviceOverrides?.[agentId]
-    : undefined;
-  // A conversation pinned to another machine must not be preset to this one —
-  // the server then routes it by the topic's own binding.
-  const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
-    {
-      agencyConfig: resolveAgentAgencyConfig(
-        agentByIdSelectors.getAgencyConfigById(agentId)(agentState),
-        deviceOverride,
-        {
-          canManage,
-          visibility: agent?.visibility,
-          workspaceId: agent?.workspaceId,
-        },
-      ),
-      workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
-    },
-    getTopicBoundDeviceId(topic, agentId),
-    getElectronStoreState().gatewayDeviceInfo?.deviceId,
-  );
-  const isPlatformTask = isRemoteHeterogeneousType(agencyConfig?.heterogeneousProvider?.type ?? '');
-  const executionTarget = resolveExecutionTarget(agencyConfig, {
-    clientExecutionAvailable: true,
-    isHetero: !!agencyConfig?.heterogeneousProvider,
-    workspaceScoped,
-  });
-  // Platform hints are capability claims, not routing overrides. Always send
-  // this desktop best-effort and let the server's authoritative execution plan
-  // decide whether the effective target may consume it.
-  if (!isPlatformTask && executionTarget !== 'local') return {};
-
-  try {
-    const info = await gatewayConnectionService.getDeviceInfo();
-    if (!info?.deviceId) return {};
-    return isPlatformTask
-      ? { localDeviceId: info.deviceId }
-      : { deviceId: info.deviceId, localDeviceId: info.deviceId };
-  } catch {
-    return {};
-  }
-};
+import { watchQuietRun } from './quietRunWatch';
+import { gatewayRunOperationMetadata, isLocalStopNotice } from './runOperationMetadata';
+import { isCompletedRuntimeEnd } from './runtimeEndReason';
+import { handoffCreatedTopic } from './seedNewTopicMessages';
+import * as serverSteerQueue from './serverSteerQueue';
+import { createSessionEndResync } from './sessionEndResync';
+import { isRunOverByMarker } from './silentEndMarker';
+import { watchSubAgentRun, type WatchSubAgentRunParams } from './watchSubAgentRun';
 
 type Setter = StoreSetter<ChatStore>;
 
@@ -402,7 +214,7 @@ const isSuccessfulGatewayCompletion = (params: {
 
 // ─── Action Implementation ───
 
-interface ReconnectToGatewayOperationParams {
+interface ReconnectToGatewayOperationParams extends Pick<ConversationContext, 'workspaceSlug'> {
   /**
    * Agent that owns the rendered conversation. Callers outside the agent route
    * (task detail / home run drawer) MUST pass it: `activeAgentId` is whatever
@@ -424,11 +236,7 @@ interface ReconnectToGatewayOperationParams {
   heteroType?: string | null;
   operationId: string;
   scope?: string;
-  /**
-   * Server-written ISO timestamp of when the run claimed the topic — carried
-   * on the topic's `runningOperation` marker so elapsed-time anchors survive
-   * a page refresh even when the messages list hasn't loaded yet.
-   */
+  /** Server start time, retained on reconnect before the messages load. */
   startedAt?: string;
   threadId?: string | null;
   topicId: string;
@@ -489,6 +297,7 @@ export class GatewayActionImpl {
       // A one-shot relay channel (a single LLM call outside any run) is not a
       // run of this user's: nothing in the feed is about it.
       if (isLlmRelayChannelId(lifecycle.operationId)) return;
+      const previousStatus = this.#get().gatewayFeed[lifecycle.operationId]?.status;
       this.#set(
         (state) => ({
           gatewayFeed: {
@@ -503,7 +312,71 @@ export class GatewayActionImpl {
         false,
         'gateway/lifecycle',
       );
+      // The hub repeats a status on every stored change; act on transitions only.
+      if (lifecycle.status !== previousStatus) this.#followUnownedRun(lifecycle);
     });
+  };
+
+  /**
+   * React to a run this tab is not streaming. The hub announces every op the
+   * user owns, and for a run the server started on its own — a background
+   * sub-agent's result waking its parent, a run from another tab — that notice
+   * is the only signal this tab gets.
+   *
+   * - A top-level run starting: refetch its topic so the row carries the run's
+   *   `runningOperation` marker; the conversation's `useGatewayReconnect` then
+   *   attaches to it exactly as on a page load.
+   * - A child run starting or ending: refetch the topic's threads so it shows
+   *   up as a sub-agent (right panel, the result message's thread link); when
+   *   its parent is not streaming here (a background sub-agent), refetch the
+   *   messages on its end too so its tool card settles.
+   * - A top-level run ending that this tab neither followed nor stopped: refetch
+   *   its messages and row, in case the live attach missed a short run.
+   */
+  #followUnownedRun = (lifecycle: MuxOpLifecycleMessage): void => {
+    const { agentId, groupId, parentOperationId, topicId } = lifecycle.meta ?? {};
+    if (!agentId || !topicId) return;
+
+    const state = this.#get();
+    if (state.gatewayConnections[lifecycle.operationId]) return;
+
+    if (lifecycle.status === 'running' && !parentOperationId) {
+      // A run this tab just started is announced before its own connection is
+      // registered (even before its runtime operation exists — only the send
+      // is in flight); following it would open a second, resuming stream that
+      // leaves the original run's spinner on forever. Such a turn is already
+      // in progress on the topic here — a server-started run (a wake-up after
+      // the parent's turn ended) is not.
+      if (operationSelectors.isInputLoadingByContext({ agentId, topicId })(state)) return;
+
+      state.refreshTopic(topicMapKey({ agentId, groupId })).catch(console.error);
+      return;
+    }
+
+    const ended =
+      lifecycle.status === 'completed' ||
+      lifecycle.status === 'error' ||
+      lifecycle.status === 'interrupted';
+
+    // The running notice can beat the topic's running marker to the database,
+    // and a short wake-up may finish before anything else refetches the topic
+    // — so its end converges the conversation even if the live attach missed.
+    if (!parentOperationId) {
+      // A turn of this tab still finishing, or stopped here, settles through its own stream.
+      if (isLocalStopNotice(state.operations, lifecycle)) return;
+      if (ended && !operationSelectors.isInputLoadingByContext({ agentId, topicId })(state)) {
+        state.refreshMessages({ agentId, topicId }).catch(console.error);
+        state.refreshTopic(topicMapKey({ agentId, groupId })).catch(console.error);
+      }
+      return;
+    }
+
+    // The parent's stream carries the child's result but never the topic's
+    // thread list, so the sub-agent list refreshes either way.
+    if (lifecycle.status === 'running' || ended) state.refreshThreads(topicId).catch(console.error);
+    if (ended && !state.gatewayConnections[parentOperationId]) {
+      state.refreshMessages({ agentId, topicId }).catch(console.error);
+    }
   };
 
   /**
@@ -620,14 +493,8 @@ export class GatewayActionImpl {
 
     let superseded = false;
 
-    // Share visitors take protocol v2 wherever the deployment has it: the
-    // public surface has no user to carry a rollout flag. Owner runs wait for
-    // the rollout to reach them.
     const muxIdentity: GatewayMuxIdentity = { agentShareId, gatewayUrl };
-    const useGatewayMux =
-      (agentShareId
-        ? getGatewayServerConfig()?.agentGatewayProtocol === 2
-        : canUseGatewayProtocolV2()) && !isGatewayMuxUnavailable(muxIdentity);
+    const useGatewayMux = canUseGatewayProtocolV2() && !isGatewayMuxUnavailable(muxIdentity);
     let muxClient: OperationClient | undefined;
     if (useGatewayMux) {
       const mux = this.resolveGatewayMux(muxIdentity);
@@ -711,6 +578,7 @@ export class GatewayActionImpl {
     let terminalSucceeded = false;
     let sessionCompleted = false;
     const eventBuffer = createGatewayEventBuffer((event) => onEvent?.(event));
+    const resync = createSessionEndResync(operationId, (event) => eventBuffer.push(event));
     const fireSessionComplete = (opts?: {
       authFailed?: boolean;
       completion?: AgentStreamSessionCompletion;
@@ -735,16 +603,16 @@ export class GatewayActionImpl {
     // treat as this op's to preserve prior behavior).
     client.on('agent_event', (event) => {
       if (superseded) return;
+      quietRun.kick();
       const isOwnOp = !event.operationId || event.operationId === operationId;
       // Same rule the transport ends the session by: a parked LLM call's error
       // is not the run's end.
       if (isOwnOp && isSessionTerminalEvent(event)) {
         receivedTerminalEvent = true;
       }
-      // Only a clean completion counts as success — a cancel ('interrupted') or
-      // deferred-tool park ('waiting_for_async_tool') must take the non-success
-      // branch so onSessionComplete clears the run back to 'active' instead of
-      // leaving the topic persisted as an unread completion.
+      // Only a clean completion counts as success — a cancel, park or failure
+      // (see `isCompletedRuntimeEnd`) takes the non-success branch so the topic
+      // settles back to 'active' instead of persisting as an unread completion.
       if (
         isOwnOp &&
         event.type === 'agent_runtime_end' &&
@@ -752,29 +620,21 @@ export class GatewayActionImpl {
       ) {
         terminalSucceeded = true;
       }
+      resync.observeEvent();
       eventBuffer.push(event);
     });
 
-    // Mux resume with a gap: the hub could not replay every missed event
-    // (its per-op buffer was trimmed), so the DB is the only complete record.
-    // Ride the `notify_update` path instead of a second refetch routine: the
-    // synthetic event goes through the same buffer → router → handler chain,
-    // so it lands in the handler's sequential queue after the replayed events
-    // and under its snapshot-generation guard.
+    // Mux resume with a gap: the DB is the only complete record.
     muxClient?.on('resume_complete', ({ gap }) => {
       if (superseded || !gap) return;
-      eventBuffer.push({
-        data: { reason: 'resume_gap' },
-        operationId,
-        stepIndex: 0,
-        timestamp: Date.now(),
-        type: 'notify_update',
-      });
+      resync.queue('resume_gap');
     });
 
     // Handle session completion
     client.on('session_complete', (completion) => {
       if (superseded) return;
+      // Without this op's terminal frame the final messages were never applied.
+      resync.onSessionComplete({ sessionCompleted, terminalReceived: receivedTerminalEvent });
       this.internal_cleanupGatewayConnection(operationId);
       fireSessionComplete({ completion });
     });
@@ -797,29 +657,24 @@ export class GatewayActionImpl {
       this.internal_cleanupGatewayConnection(operationId);
     };
 
-    // Reconcile a stream that ended without the run's terminal frame.
+    // Reconcile a stream that ended (or went quiet) without the run's terminal frame.
     //
-    // A terminal agent event has already told the shared run lifecycle to complete
-    // the op, and a session we already fired for has nothing left to settle — both
-    // bail. Otherwise the transport cannot read the end: the socket may merely have
-    // dropped (a reconnect finishes the run), or the run may already be over with
-    // its terminal lost (a hibernated DO buffer, a resumed op that never replied
-    // with its status). Guessing "over" here would settle live runs, and treating
-    // it as "still running" left the local operation stuck `running` forever — the
-    // input stop button never cleared and the status tray kept counting, with
-    // nothing on the server able to repair it because its own marker was already
-    // gone. So defer to the caller, which reads the server's reservation of the
-    // topic and retires the run only once the server proves it ended, through the
-    // terminal-missing `onSessionComplete`.
+    // A terminal agent event or an already fired session has nothing left to
+    // settle. Otherwise the transport cannot read the end: the socket may merely
+    // have dropped (a reconnect finishes the run), or the run may be over with its
+    // terminal lost (a hibernated DO buffer, a dropped push, a resumed op that
+    // never replied). Guessing "over" would settle live runs; assuming "running"
+    // left the op stuck forever (stop button, status tray). So defer to the
+    // caller, which reads the server's reservation of the topic and retires the
+    // run only once the server proves it ended, via the terminal-missing
+    // `onSessionComplete`.
     //
-    // Retiring also tears the transport down, in the same order
-    // `disconnectFromGateway` uses: `internal_cleanupGatewayConnection` only drops
-    // store state, so without the `disconnect()` the discarded handle left a v1
-    // reconnect timer opening sockets and a mux operation still subscribed for a
-    // run nobody will ever read. It also keeps a finished run from reading as
-    // `connecting`/`reconnecting` — `reconnectToGatewayOperation` skips any status
-    // other than `disconnected`. Completion is fired first so the `disconnected`
-    // the teardown provokes is a no-op.
+    // Retiring also tears the transport down, in `disconnectFromGateway`'s order:
+    // `internal_cleanupGatewayConnection` only drops store state, so without the
+    // `disconnect()` a v1 reconnect timer kept opening sockets and a mux op stayed
+    // subscribed, and the run read as `connecting`/`reconnecting` (which
+    // `reconnectToGatewayOperation` skips). Completion fires first so the
+    // `disconnected` the teardown provokes is a no-op.
     const reconcileSilentEnd = (): void => {
       if (superseded || receivedTerminalEvent || sessionCompleted) return;
       if (!onSilentEnd || silentEndReconciling) return;
@@ -838,16 +693,8 @@ export class GatewayActionImpl {
           // terminal-missing completion only closes the op and settles the topic.
           // Retiring without it leaves the last text/tool state stale or absent,
           // and tearing the transport down cancels the reconnect that could have
-          // replayed it. Ride the `notify_update` path the gapped resume already
-          // uses: the DB is the complete record, and the synthetic event lands in
-          // the handler's sequential queue under its snapshot-generation guard.
-          eventBuffer.push({
-            data: { reason: 'silent_end' },
-            operationId,
-            stepIndex: 0,
-            timestamp: Date.now(),
-            type: 'notify_update',
-          });
+          // replayed it. The DB is the complete record (see `sessionEndResync`).
+          resync.queue('silent_end');
           fireSessionComplete();
           client.disconnect();
           cleanupOwnConnection();
@@ -884,19 +731,22 @@ export class GatewayActionImpl {
       reconcileSilentEnd();
     });
 
-    // `disconnected` is NOT the signal an unintentional loss produces, so hooking
-    // it alone left the reconcile unreachable for the very cases it targets:
-    // v1 takes its `reconnecting` branch on a socket close
-    // (`packages/agent-gateway-client/src/client.ts`), and the mux only broadcasts
-    // a per-op `status_changed` / `reconnecting` while it backs off
-    // (`packages/agent-gateway-client/src/mux/GatewayMuxClient.ts`). A per-op
-    // `disconnected` instead follows terminal completion, auth failure or an
-    // explicit unsubscribe. Ride the loss signals the transports actually emit;
-    // the backoff retries re-check, so a drop that reconnects reads a row still
-    // naming this run and keeps waiting.
+    // `disconnected` is NOT the signal an unintentional loss produces: v1 takes
+    // its `reconnecting` branch on a socket close and the mux only broadcasts a
+    // per-op `status_changed` / `reconnecting` while it backs off
+    // (`packages/agent-gateway-client`). A per-op `disconnected` follows terminal
+    // completion, auth failure or an explicit unsubscribe. Ride the loss signals
+    // the transports emit (a drop that reconnects reads a row still naming this
+    // run and keeps waiting), and `watchQuietRun` for an open socket gone quiet.
     client.on('reconnecting', () => reconcileSilentEnd());
     client.on('status_changed', (status) => {
       if (status === 'disconnected') reconcileSilentEnd();
+    });
+    const quietRun = watchQuietRun(() => {
+      if (superseded || sessionCompleted || receivedTerminalEvent) return false;
+      if (this.#get().gatewayConnections[operationId]?.client !== client) return false;
+      reconcileSilentEnd();
+      return true;
     });
 
     // Handle auth failures — server-side terminal: the op no longer exists on
@@ -962,6 +812,10 @@ export class GatewayActionImpl {
     syncQueuedMessagesFlag(this.#get, contextKey);
   };
 
+  /** Withdraw a queued message (also from the server); `false`: already taken to deliver. */
+  withdrawQueuedMessage = (contextKey: string, messageId: string): Promise<boolean> =>
+    serverSteerQueue.withdrawQueuedMessage(this.#get, contextKey, messageId);
+
   /**
    * Get the connection status for a specific operation.
    */
@@ -969,11 +823,6 @@ export class GatewayActionImpl {
     return this.#get().gatewayConnections[operationId]?.status;
   };
 
-  /**
-   * Check if Gateway mode is available and enabled.
-   * Returns true when the server supports Gateway mode and the agent config
-   * has not disabled it. `disableGatewayMode: undefined` means enabled.
-   */
   /**
    * Dial the page-wide mux as soon as the user is in the app, so the session's
    * first run never pays the WebSocket handshake on its critical path —
@@ -999,23 +848,7 @@ export class GatewayActionImpl {
     });
   };
 
-  isGatewayModeEnabled = (agentId?: string): boolean => {
-    const serverConfig = getGatewayServerConfig();
-    const agentState = getAgentStoreState();
-    const resolvedAgentId = agentId ?? agentState.activeAgentId;
-    const agentDisableGatewayMode = resolvedAgentId
-      ? chatConfigByIdSelectors.getChatConfigById(resolvedAgentId)(agentState).disableGatewayMode
-      : undefined;
-    const defaultDisableGatewayMode = settingsSelectors.defaultAgentConfig(useUserStore.getState())
-      .chatConfig?.disableGatewayMode;
-    const disableGatewayMode = agentDisableGatewayMode ?? defaultDisableGatewayMode;
-
-    return (
-      !!serverConfig?.agentGatewayUrl &&
-      !!serverConfig.enableGatewayMode &&
-      disableGatewayMode !== true
-    );
-  };
+  isGatewayModeEnabled = (_agentId?: string): boolean => resolveGatewayModeEnabled();
 
   /**
    * Execute agent task via Gateway WebSocket.
@@ -1031,107 +864,7 @@ export class GatewayActionImpl {
    * The backend creates user + assistant messages and the topic (if needed),
    * then starts the agent. This method handles topic switching and WebSocket connection.
    */
-  executeGatewayAgent = async (params: {
-    /**
-     * Client-minted ids for the rows this run creates (fresh sends only), honoured
-     * verbatim so optimistic rows keep their ids — see `ExecAgentClientIds`.
-     */
-    clientIds?: ExecAgentClientIds;
-    /** Agent/runtime context used to execute the server operation. */
-    context: ConversationContext;
-    /** File IDs of already-uploaded attachments to attach to the new user message */
-    fileIds?: string[];
-    message: string;
-    /**
-     * Conversation context that owns the rendered messages. Defaults to the
-     * execution context. Sub-agent calls keep this on the parent conversation
-     * while executing with the target agent from `context`.
-     */
-    messageContext?: ConversationContext;
-    /** Request metadata carried from the originating user message. */
-    metadata?: Pick<MessageMetadata, 'steer' | 'trigger'>;
-    /** Called as soon as phase-1 returns with a persisted user message. */
-    onMessageAccepted?: () => void;
-    /** Called when a new topic is persisted, before UI hydration and stream setup. */
-    onTopicCreated?: (topicId: string) => void | Promise<void>;
-    /** Called when the gateway session completes (agent finished running) */
-    onComplete?: () => void;
-    /** Temporary sidebar topic inserted by sendMessage before the server creates the real topic. */
-    optimisticTopic?: { id: string; metadata?: ChatTopicMetadata; title: string };
-    /** Parent message ID for regeneration/continue (skip user message creation, branch from this message) */
-    parentMessageId?: string;
-    /**
-     * Operation already created by the generic intervention claim+dispatch
-     * endpoint. The client adopts it here so streaming setup stays identical
-     * without issuing a second legacy resume request.
-     */
-    precreatedResult?: ExecAgentResult;
-    /**
-     * Project working directory the NEW topic is born in — the blank
-     * conversation a project group's "+" staged. The caller reads it before the
-     * send adopts its minted topic, since that switch clears the staging.
-     */
-    projectWorkingDirectoryId?: string;
-    /** Server operation whose visible output ended before this fresh turn. */
-    replacesOperationId?: string;
-    /** Diagnostic snapshot of the conversation's server runs, see `ExecAgentTaskParams`. */
-    clientOperations?: ClientOperationSnapshot[];
-    /**
-     * Caller-owned operation that should be completed once the gateway side
-     * has finished phase-1 init (network round-trip + child
-     * `execServerAgentRuntime` op started). Lets the caller keep its own
-     * loading state running through `execAgentTask` without any gap before
-     * the child op takes over. The relationship is also recorded as
-     * parent/child lineage on the new op.
-     */
-    parentOperationId?: string;
-    /**
-     * Resume a paused op waiting on `human_approve_required`. Forwarded to
-     * `aiAgentService.execAgentTask` so the new server-side op knows to apply
-     * the user's decision to the target tool message instead of starting from
-     * a fresh user prompt.
-     */
-    resumeApproval?: ResumeApprovalParam;
-    /**
-     * Batch form of `resumeApproval` — every decision made in one "approve all"
-     * action. Forwarded so the server resolves the whole pending batch in a
-     * single op instead of one op (and one LLM continuation) per tool.
-     */
-    resumeApprovals?: ResumeApprovalParam[];
-    /**
-     * Resume a paused op waiting on a human-intervention tool (e.g. lobe-agent
-     * `askUserQuestion`). Forwarded to `aiAgentService.execAgentTask` so the new
-     * server-side op writes the human answer as the tool result and resumes from
-     * `phase: 'tool_result'` WITHOUT re-executing the tool.
-     */
-    resumeToolResult?: ResumeToolResultParam;
-    /** Skills the user selected in this message; forwarded as `selectedSkillIds`. */
-    selectedSkillIds?: string[];
-    /**
-     * Tool identifiers the user @-mentioned in this message. Forwarded to the
-     * server as `selectedToolIds` so the server runtime enables them for this
-     * run (mirrors the client runtime's mention → callable-tool wiring). Lets a
-     * user invoke a tool that isn't pinned to the agent (e.g. a custom MCP
-     * connector picked from the @ list).
-     */
-    selectedToolIds?: string[];
-    /**
-     * Agents the user @-mentioned in this message (multi-mention). Forwarded to
-     * the server so the supervisor run enables the callAgent tool and injects the
-     * mentioned-agents delegation context — mirrors the client runtime's
-     * `initialContext.mentionedAgents` + injected callAgent manifest. Without
-     * this the gateway supervisor never sees the mention and answers itself
-     * instead of delegating.
-     */
-    mentionedAgents?: RuntimeMentionedAgent[];
-    /**
-     * Temporary message IDs created during the initial sendMessage phase.
-     * These are associated with the new gateway operation so the UI doesn't
-     * show a blank loading state while waiting for the first `step_start`
-     * event to call `replaceMessages` with the server's real message IDs.
-     */
-    tempMessageIds?: string[];
-  }): Promise<ExecAgentResult> => {
+  executeGatewayAgent = async (params: ExecuteGatewayAgentParams): Promise<ExecAgentResult> => {
     const {
       clientIds,
       clientOperations,
@@ -1142,11 +875,15 @@ export class GatewayActionImpl {
       metadata,
       onComplete,
       onMessageAccepted,
+      onStartRequestSent,
+      newTopicMetadata,
+      newTopicModel,
       onTopicCreated,
       optimisticTopic,
       parentMessageId,
       parentOperationId,
       precreatedResult,
+      projectId,
       projectWorkingDirectoryId,
       replacesOperationId,
       resumeApproval,
@@ -1156,6 +893,7 @@ export class GatewayActionImpl {
       selectedToolIds,
       mentionedAgents,
       tempMessageIds,
+      userMessage,
     } = params;
 
     const agentGatewayUrl = getGatewayServerConfig()?.agentGatewayUrl;
@@ -1172,66 +910,21 @@ export class GatewayActionImpl {
     // server materialises it as part of this run. Without forwarding the intent
     // the turn persists onto the topic's main spine and the subtopic collapses
     // back into the main chat.
-    const newThread = resolveNewThreadIntent(executionContext);
-    const taskId =
-      executionContext.viewedTask?.type === 'detail'
-        ? executionContext.viewedTask.taskId
-        : undefined;
 
-    // If this is a new topic, read any repos the user pre-selected before
-    // sending the first message. We read without consuming yet — if execAgentTask
-    // fails or is aborted, the selection is preserved so a retry can still pick
-    // it up. We clear only after the server confirms the topic was created.
-    const pendingRepos =
-      isCreateNewTopic && messageContext.agentId
-        ? getPendingTopicRepos(messageContext.agentId)
-        : [];
-    // Pending repo selection wins; otherwise carry the caller-resolved topic
-    // metadata (e.g. the hetero cwd `conversationLifecycle` resolved from the
-    // effective device + per-user legacy slot) so the SERVER topic is born with
-    // it — the server can't read client-local state, and without this a
-    // workspace hetero run's first send would fall back to the device default
-    // cwd instead of the member's pick.
-    // The instance the composer bound before any topic existed. Merged rather
-    // than folded into the branches below: it is orthogonal to the cwd, and a
-    // conversation can start with one, the other, or both.
-    const pendingSandboxSelection =
-      isCreateNewTopic && executionContext.agentId
-        ? getPendingSandboxSelection(executionContext.agentId)
-        : undefined;
-    const sandboxTopicMetadata = pendingSandboxSelection
-      ? {
-          sandboxInstanceId: pendingSandboxSelection.instanceId,
-          sandboxMode: pendingSandboxSelection.mode,
-        }
-      : undefined;
-    const cwdTopicMetadata =
-      pendingRepos.length > 0
-        ? {
-            repos: pendingRepos,
-            workingDirectory: pendingRepos[0],
-            workingDirectoryConfig: { path: pendingRepos[0], repoType: 'github' as const },
-          }
-        : isCreateNewTopic && optimisticTopic?.metadata?.workingDirectory
-          ? {
-              repos: optimisticTopic.metadata.repos,
-              workingDirectory: optimisticTopic.metadata.workingDirectory,
-              workingDirectoryConfig: optimisticTopic.metadata.workingDirectoryConfig,
-            }
-          : undefined;
-    const initialTopicMetadata =
-      cwdTopicMetadata || sandboxTopicMetadata
-        ? { ...cwdTopicMetadata, ...sandboxTopicMetadata }
-        : undefined;
+    const initialTopicMetadata = resolveInitialTopicMetadata({
+      callerTopicMetadata: optimisticTopic?.metadata ?? newTopicMetadata,
+      isCreateNewTopic,
+      repoAgentId: messageContext.agentId,
+      sandboxAgentId: executionContext.agentId,
+    });
 
     // Honour user-initiated cancel during phase-1 init: while we await the
-    // execAgentTask round-trip the caller's loading state (e.g. `sendMessage`)
-    // is still running, so the ChatInput stop button is active. Forward the
-    // abort into the round-trip wait (never into the fetch itself, see
-    // `awaitStartRequest`): the send rejects at once and the run the server
-    // still creates is interrupted when its result arrives. If the server has
-    // already persisted the turn, interrupt generation but still reconcile the
-    // message locally before returning.
+    // execAgentTask round-trip the caller's loading state is still running, so
+    // the ChatInput stop button is active. A Stop before the request is sent
+    // rejects the send. After that the abort never reaches the fetch: the server
+    // persists the turn regardless, so the run it creates (or the intervention
+    // claim already precreated) is interrupted when its result arrives and the
+    // persisted turn is reconciled locally.
     const abortSignal = parentOperationId
       ? this.#get().getOperationAbortSignal(parentOperationId)
       : undefined;
@@ -1242,12 +935,9 @@ export class GatewayActionImpl {
         ? topicSelectors.getTopicById(executionContext.topicId)(this.#get())
         : undefined,
     );
-    const userInterventionConfig = {
-      approvalMode: toolInterventionSelectors.approvalMode(useUserStore.getState()),
-      allowList: toolInterventionSelectors.allowList(useUserStore.getState()),
-    };
+    const userInterventionConfig = resolveUserInterventionConfig();
 
-    if (abortSignal?.aborted) {
+    if (abortSignal?.aborted && !precreatedResult) {
       throw abortSignal.reason ?? new DOMException('Aborted', 'AbortError');
     }
 
@@ -1259,108 +949,62 @@ export class GatewayActionImpl {
     // config, never by this client.
     const agentShareId = executionContext.agentShareId;
 
-    const serverResult =
-      precreatedResult ??
-      (agentShareId
-        ? await awaitStartRequest(
-            shareChatService.execAgentTask({
-              clientIds,
-              fileIds,
-              parentMessageId,
-              prompt: message,
-              resumeApproval,
-              resumeApprovals,
-              resumeToolResult,
-              shareId: agentShareId,
-              steer: metadata?.steer,
-              topicId: executionContext.topicId,
-              userInterventionConfig,
+    const startRequest = precreatedResult
+      ? undefined
+      : agentShareId
+        ? shareChatService.execAgentTask({
+            clientIds,
+            fileIds,
+            parentMessageId,
+            prompt: message,
+            resumeApproval,
+            resumeApprovals,
+            resumeToolResult,
+            shareId: agentShareId,
+            steer: metadata?.steer,
+            topicId: executionContext.topicId,
+            userInterventionConfig,
+          })
+        : aiAgentService.execAgentTask({
+            agentId: executionContext.agentId,
+            // Fresh sends only — resume flows never pass this, and the server drops
+            // it defensively on resume-like params anyway.
+            clientIds,
+            appContext: buildExecAppContext(this.#get, {
+              executionContext,
+              initialTopicMetadata,
+              messageContext,
+              newTopicProject: isCreateNewTopic ? { projectId, projectWorkingDirectoryId } : {},
             }),
-            abortSignal,
-            (abandoned) =>
-              shareChatService.interruptTask(
-                agentShareId,
-                abandoned.topicId,
-                abandoned.operationId,
-              ),
-          )
-        : await awaitStartRequest(
-            aiAgentService.execAgentTask({
-              agentId: executionContext.agentId,
-              // Fresh sends only — resume flows never pass this, and the server drops
-              // it defensively on resume-like params anyway.
-              clientIds,
-              appContext: {
-                agentDocumentId: executionContext.agentDocumentId,
-                ...(messageContext.agentId !== executionContext.agentId && {
-                  conversationAgentId: messageContext.agentId,
-                }),
-                defaultTaskAssigneeAgentId: executionContext.defaultTaskAssigneeAgentId,
-                documentId: executionContext.documentId,
-                // When AgentBuilder runs, context.agentId is the builtin builder agent.
-                // The actual editing target is chatStore.activeAgentId (kept in sync by
-                // AgentBuilderProvider). Pass it so the server can route tool calls to
-                // the correct agent rather than the builder itself.
-                ...(executionContext.scope === 'agent_builder' && {
-                  editingAgentId: this.#get().activeAgentId ?? undefined,
-                }),
-                // Same shape as `editingAgentId`, for the Group Agent Builder panel on
-                // the group Profile page. The builder conversation is keyed by the
-                // builtin builder agent (no groupId in its ConversationContext, so the
-                // message map key and the group's own chat stay separate), which left
-                // the server runtime with no idea which group it was editing.
-                // The context value wins, and every surface that opens this scope sets
-                // it from its own route/group: it is fixed for the run, so a mid-run
-                // navigation cannot make the server stamp a different group than the
-                // panel is reading from. The `activeGroupId` fallback is a last resort
-                // for a caller that forgot — it is sampled here, AFTER the async
-                // preflight above, so it can already be stale by this point.
-                ...(executionContext.scope === 'group_agent_builder' && {
-                  editingGroupId: executionContext.editingGroupId ?? this.#get().activeGroupId,
-                }),
-                groupId: executionContext.groupId,
-                ...(initialTopicMetadata && { initialTopicMetadata }),
-                ...(newThread && { newThread }),
-                // Forward the group orchestration role so the server can stamp it onto
-                // the assistant message metadata. Without this the gateway-created
-                // supervisor turn loses its role on the step_start snapshot / refetch
-                // and renders as a generic assistant.
-                orchestrationRole: executionContext.orchestrationRole,
-                ...(isCreateNewTopic && projectWorkingDirectoryId && { projectWorkingDirectoryId }),
-                scope: executionContext.scope,
-                taskId,
-                threadId: executionContext.threadId,
-                topicId: executionContext.topicId,
-                // Goal-page side conversation: lets the server build the goal
-                // overview injection for gateway-run agents (mirrors the client
-                // streaming executor).
-                viewedGoal: executionContext.viewedGoal,
-              },
-              ...desktopDeviceHints,
-              clientOperations,
-              fileIds,
-              replacesOperationId,
-              mentionedAgents,
-              parentMessageId,
-              prompt: message,
-              resumeApproval,
-              resumeApprovals,
-              resumeToolResult,
-              selectedSkillIds,
-              selectedToolIds,
-              // A queued follow-up keeps its continuation mark on the row the
-              // server persists, which replaces the optimistic one.
-              steer: metadata?.steer,
-              trigger: metadata?.trigger,
-              userInterventionConfig,
-            }),
-            abortSignal,
-            (abandoned) =>
-              interruptGatewayTaskOrThrow({
-                operationId: abandoned.operationId,
-                topicId: abandoned.topicId,
-              }),
-          ));
+            ...desktopDeviceHints,
+            clientOperations,
+            fileIds,
+            replacesOperationId,
+            mentionedAgents,
+            ...(isCreateNewTopic ? newTopicModel : undefined),
+            parentMessageId,
+            prompt: message,
+            resumeApproval,
+            resumeApprovals,
+            resumeToolResult,
+            selectedSkillIds,
+            selectedToolIds,
+            // A queued follow-up keeps its continuation mark on the row the
+            // server persists, which replaces the optimistic one.
+            steer: metadata?.steer,
+            trigger: metadata?.trigger,
+            userInterventionConfig,
+            userMessage,
+            // Dual-write for servers that predate `userMessage` (they read only these
+            // top-level fields and strip the rest); a current server folds them in.
+            contextSelections: userMessage?.metadata?.contextSelections,
+            pageSelections: userMessage?.metadata?.pageSelections,
+          });
+    // Once sent, the server persists the turn whatever the caller does, so a
+    // Stop from here on is a late cancel: the interrupt below stops the run and
+    // the persisted turn is reconciled instead of being taken back.
+    if (startRequest) onStartRequestSent?.();
+    const serverResult = precreatedResult ?? (await startRequest!);
     // A member continuation names the supervisor's run as `operationId` (safe
     // for older clients); this run is the member's continuation.
     const result: ExecAgentResult =
@@ -1376,19 +1020,33 @@ export class GatewayActionImpl {
       console.error('[Gateway] onMessageAccepted callback failed:', error);
     }
 
+    // Keep execution identity separate from the conversation bucket that owns
+    // the streamed messages, and pivot `thread_..._new` onto the persisted thread.
+    const resolveThread = <T extends ConversationContext>(context: T): T =>
+      result.createdThreadId
+        ? { ...context, isNew: false, threadId: result.createdThreadId }
+        : context;
+    const resolvedExecutionContext = resolveThread({
+      ...executionContext,
+      topicId: result.topicId,
+    });
+    const resolvedMessageContext = resolveThread({ ...messageContext, topicId: result.topicId });
+    this.#get().moveVoiceMessages(messageContext, resolvedMessageContext);
+
     if (isCreateNewTopic && result.topicId) {
-      try {
-        await onTopicCreated?.(result.topicId);
-      } catch (error) {
-        console.error('[Gateway] onTopicCreated callback failed:', error);
-      }
+      await handoffCreatedTopic(this.#get, {
+        clientIds,
+        onTopicCreated,
+        parentOperationId,
+        resolvedMessageContext,
+        result,
+        sourceContext: messageContext,
+      });
     }
 
     let hasInterruptedAfterPersistence = false;
-    // Owner-scoped late interrupt, resolved to whether the server confirmed it.
     let lateInterruptConfirmed: Promise<boolean> | undefined;
-    // The fire-and-forget sidebar refetch below; it may install the server's
-    // `running` row after the interrupt has already been confirmed.
+    // The fire-and-forget sidebar refetch below may install a `running` row after stop settles.
     let topicRefresh: Promise<void> | undefined;
     const interruptIfCancelledAfterPersistence = () => {
       if (!abortSignal?.aborted) return false;
@@ -1422,22 +1080,6 @@ export class GatewayActionImpl {
     };
     let cancelledAfterPersistence = interruptIfCancelledAfterPersistence();
 
-    // Keep execution identity separate from the conversation bucket that owns
-    // the streamed messages. They differ for callAgent/sub-agent runs.
-    // Pivot the optimistic `thread_..._new` bucket onto the persisted thread the
-    // server just created: with `threadId` set, `messageMapKey` ignores `isNew`
-    // and both contexts resolve to the real thread key.
-    const resolveThread = <T extends ConversationContext>(context: T): T =>
-      result.createdThreadId
-        ? { ...context, isNew: false, threadId: result.createdThreadId }
-        : context;
-    const resolvedExecutionContext = resolveThread({
-      ...executionContext,
-      topicId: result.topicId,
-    });
-    const resolvedMessageContext = resolveThread({ ...messageContext, topicId: result.topicId });
-    this.#get().moveVoiceMessages(messageContext, resolvedMessageContext);
-
     if (precreatedResult) {
       // V2 resolves the intervention before returning this continuation. Apply
       // that persisted state before subscribing, so the answered form closes
@@ -1463,7 +1105,7 @@ export class GatewayActionImpl {
       // Attachments picked in the subtopic composer were staged under the
       // `_new` key; carry them over so the next turn in the thread still sees
       // them (mirrors the new-topic handoff below).
-      getFileStoreState().moveChatContextSelections(
+      getFileStoreState().moveChatComposerAttachments(
         messageMapKey(messageContext),
         messageMapKey(resolvedMessageContext),
       );
@@ -1483,7 +1125,10 @@ export class GatewayActionImpl {
       }
     }
 
-    if (!isCreateNewTopic && cancelledAfterPersistence) {
+    // A run the server failed at dispatch is already settled and has no token;
+    // treating it as started wrote `running` back over that settlement.
+    const failedBeforeStart = result.success === false && result.status === 'error';
+    if (!isCreateNewTopic && (cancelledAfterPersistence || failedBeforeStart)) {
       try {
         const messages = await messageService.getMessages(resolvedMessageContext);
         this.#get().replaceMessages(messages, { context: resolvedMessageContext });
@@ -1511,7 +1156,7 @@ export class GatewayActionImpl {
             title: optimisticTopic.title,
           },
         });
-        getFileStoreState().moveChatContextSelections(
+        getFileStoreState().moveChatComposerAttachments(
           messageMapKey({ ...messageContext, topicId: optimisticTopic.id }),
           messageMapKey({ ...messageContext, topicId: result.topicId }),
         );
@@ -1523,33 +1168,20 @@ export class GatewayActionImpl {
         /* non-critical */
       }
 
-      if (!messageContext.isolatedTopic) {
-        await this.#get().switchTopic(result.topicId, {
-          clearNewKey: true,
-          // The cleanup targets the blank bucket this send came from — the
-          // user may be viewing a different conversation by now.
-          clearNewKeyContext: {
-            agentId: messageContext.agentId,
-            groupId: messageContext.groupId,
-          },
-          // Guard against yanking the user back if they navigated to another
-          // topic while execAgentTask's persistence round-trip was in flight.
-          // Both ids are accepted: the optimistic-topic re-key above moves
-          // `activeTopicId` from the minted id to the persisted one.
-          onlyIfActiveTopicIn: [messageContext.topicId ?? null, result.topicId],
-          skipRefreshMessage: true,
-        });
-      }
+      await leaveBlankConversationBucket(this.#get, messageContext, {
+        isolated: messageContext.isolatedTopic,
+        topicId: result.topicId,
+      });
 
-      // Refresh the topic list so the new topic appears in topicDataMap (sidebar).
-      // Unlike the direct-API sendMessage path (which receives topics[] in the
-      // response and calls internal_updateTopics), the gateway path only gets a
-      // topicId — we must explicitly refetch so the sidebar shows the new topic.
-      // Share visitors have no owner topic sidebar — their list refreshes via
-      // the share feature's own SWR hook, and refreshTopic is owner-scoped.
+      // The gateway only returns a topicId: refetch the topic's OWN bucket (not the
+      // page's, which differs on a project home) for the row and what only the
+      // server adds, such as the project environment. Share visitors have no
+      // owner topic sidebar; refreshTopic is owner-scoped.
       if (!agentShareId)
         topicRefresh = this.#get()
-          .refreshTopic()
+          .refreshTopic(
+            topicMapKey({ agentId: messageContext.agentId, groupId: messageContext.groupId }),
+          )
           .catch((err) =>
             console.error('[Gateway] refreshTopic after topic creation failed:', err),
           );
@@ -1568,11 +1200,10 @@ export class GatewayActionImpl {
       );
     cancelledAfterPersistence = interruptIfCancelledAfterPersistence() || cancelledAfterPersistence;
 
-    if (cancelledAfterPersistence) {
-      // This path never opens a socket, so no terminal frame will ever retire
-      // the topic row. Settle it once the stop is confirmed AND the sidebar
-      // refetch has landed: settling first would find no marker to clear, and
-      // the refetch would then install a `running` row nobody retires.
+    if (cancelledAfterPersistence || failedBeforeStart) {
+      // No socket opens here, so no terminal frame retires the row. A stop settles
+      // once confirmed AND the sidebar refetch landed: settling first finds no
+      // marker, and the refetch would reinstall a `running` row nobody retires.
       const { topicId } = result;
       if (lateInterruptConfirmed && topicId) {
         void Promise.all([lateInterruptConfirmed, topicRefresh]).then(([confirmed]) => {
@@ -1583,16 +1214,25 @@ export class GatewayActionImpl {
             operationId: result.operationId,
             topicId,
           });
+          // No socket reports the end: mirror the server's stopped-placeholder marker.
+          if (cancelledAfterPersistence && result.assistantMessageId)
+            this.#get().internal_dispatchMessage(
+              {
+                id: result.assistantMessageId,
+                type: 'updateMessageMetadata',
+                value: { interruptedMidStream: true },
+              },
+              { conversationContext: resolvedMessageContext },
+            );
         });
       }
       if (parentOperationId) this.#get().completeOperation(parentOperationId);
       return result;
     }
 
-    // `updateTopicStatus` persists through the owner-scoped `topic.updateTopic`
-    // procedure, which a share visitor is never authorized to call — firing it
-    // would only produce a rejected request (and a pinned optimistic write that
-    // no owner topic list ever consumes).
+    // `updateTopicStatus` persists through the owner-scoped `topic.updateTopic`,
+    // which a share visitor may never call — it would only be rejected (and pin
+    // an optimistic write that no owner topic list ever consumes).
     if (result.topicId && !agentShareId) {
       void this.#get().updateTopicStatus?.({
         agentId: messageContext.agentId,
@@ -1602,13 +1242,11 @@ export class GatewayActionImpl {
       });
     }
 
-    // Create a dedicated operation for gateway execution with correct context.
-    // Stash the server operation id in metadata so human-intervention flows
-    // (approve/reject/reject_continue) can look it up and call the server
-    // without needing an out-of-band lookup.
+    // Create a dedicated operation for gateway execution with correct context,
+    // carrying the server run's identity (see gatewayRunOperationMetadata).
     const { operationId: gatewayOpId } = this.#get().startOperation({
       context: resolvedMessageContext,
-      metadata: { heteroAutoRetryAvailable: true, serverOperationId: result.operationId },
+      metadata: { heteroAutoRetryAvailable: true, ...gatewayRunOperationMetadata(result) },
       parentOperationId,
       type: 'execServerAgentRuntime',
     });
@@ -1698,6 +1336,10 @@ export class GatewayActionImpl {
         operationId: result.operationId,
         topicId: result.topicId,
       });
+      await serverSteerQueue.reclaimServerQueuedMessages(
+        this.#get,
+        messageMapKey(resolvedMessageContext),
+      );
 
       if (result.topicId) {
         this.#settleLocalTopicAfterConfirmedStop({
@@ -1763,28 +1405,27 @@ export class GatewayActionImpl {
           topicId: result.topicId,
         }),
       onSessionComplete: ({ authFailed, completion, succeeded, terminalReceived }) => {
-        // The gateway event handler already completed the op via the shared run
-        // lifecycle on `agent_runtime_end` / `error`. Only complete here as the
-        // terminal-missing fallback so the op never sticks `running`.
+        // The shared run lifecycle completes the op on `agent_runtime_end` / `error`;
+        // this is the terminal-missing fallback so the op never sticks `running`.
         if (!terminalReceived) this.#get().completeOperation(gatewayOpId);
 
         // An external hetero producer does not run on this socket: the CLI
-        // streams through `heteroIngest` and ends the run through
-        // `heteroFinish`, so nothing the transport observes proves it stopped.
-        // A terminal resume status can mean the Gateway simply has no
-        // initialized DO session; a raw `session_complete` or a terminal
-        // `status_change` can arrive for a run that is still producing; and on
-        // the multiplexed socket ONE auth failure is fanned out to every
-        // operation on the tab. Settling on any of those clears
-        // `topic.metadata.runningOperation`, after which the server discards
-        // every later batch as stale — the CLI keeps burning tokens and its
-        // whole output is thrown away. Only an in-band terminal for THIS op
-        // (`terminalReceived`) is authoritative; otherwise leave the settle to
-        // the server, which owns `heteroFinish` and the liveness lease behind
-        // it. Preserve unknown (`undefined`) during rolling deploys too; new
-        // normal runtimes explicitly return `heteroType: null`.
-        const preserveExternalProducer = !terminalReceived && result.heteroType !== null;
-        if (preserveExternalProducer) return;
+        // streams through `heteroIngest` and ends through `heteroFinish`, so no
+        // transport signal proves it stopped — a terminal resume status (no DO
+        // session yet), a raw `session_complete` / terminal `status_change` for
+        // a run still producing, or ONE auth failure fanned out across the mux.
+        // Settling on those clears `runningOperation`, and the server then
+        // discards every later batch as stale. Only an in-band terminal for THIS
+        // op is authoritative; otherwise the server owns the settle, and the
+        // local row only follows once the server proves the run over. Unknown
+        // (`undefined`, rolling deploys) is preserved; normal runs send `null`.
+        if (!terminalReceived && result.heteroType !== null) {
+          const { agentId, groupId } = resolvedMessageContext;
+          const { operationId, topicId } = result;
+          if (topicId && !agentShareId)
+            this.#retireExternalRow({ agentId, groupId, operationId, topicId });
+          return;
+        }
 
         const effectiveSucceeded = isSuccessfulGatewayCompletion({
           authFailed,
@@ -1861,6 +1502,7 @@ export class GatewayActionImpl {
     provider: string;
     threadId?: string | null;
     topicId?: string;
+    workspaceSlug?: string;
   }): Promise<boolean> => {
     const { agentId, assistantMessageId, operationId, provider, threadId, topicId } = params;
     const llmExecutor = getLlmExecutorDeclarationFor(provider);
@@ -1877,6 +1519,7 @@ export class GatewayActionImpl {
         operationId,
         threadId,
         topicId,
+        workspaceSlug: params.workspaceSlug,
       });
     }
     // A socket still handshaking when the call goes out is not counted as a
@@ -1899,6 +1542,13 @@ export class GatewayActionImpl {
     }
     return resumed;
   };
+
+  /** Stream a sub-agent run this tab dispatched but does not drive; see `watchSubAgentRun`. */
+  watchSubAgentRun = (params: WatchSubAgentRunParams): (() => void) =>
+    watchSubAgentRun(this.#get, params, {
+      disconnect: this.disconnectFromGateway,
+      gatewayUrl: getGatewayServerConfig()?.agentGatewayUrl,
+    });
 
   /**
    * Reconnect to an existing Gateway operation after page reload.
@@ -1954,11 +1604,11 @@ export class GatewayActionImpl {
     // does — `createGatewayEventHandler` branches on `context.agentShareId` to
     // skip owner-only side effects (agent-signal emission, message.update on
     // error), and this context otherwise matches the one
-    // ReadOnlyConversationArea.tsx builds ({ agentId, agentShareId, scope:
-    // 'main', topicId }) for the visitor-rendered bucket.
+    // ReadOnlyConversationArea.tsx builds for the visitor-rendered bucket.
     const context = {
       agentId,
       ...(agentShareId && { agentShareId }),
+      workspaceSlug: params.workspaceSlug,
       scope: (scope ?? 'main') as ConversationContext['scope'],
       threadId: threadId ?? null,
       topicId,
@@ -2002,13 +1652,14 @@ export class GatewayActionImpl {
     const { operationId: gatewayOpId } = this.#get().startOperation({
       context,
       metadata: {
-        serverOperationId: operationId,
+        ...gatewayRunOperationMetadata({ heteroType, operationId }),
         ...(startTime !== undefined ? { startTime } : {}),
       },
       type: 'execServerAgentRuntime',
     });
 
     this.#get().associateMessageWithOperation(assistantMessageId, gatewayOpId);
+    void serverSteerQueue.restoreServerQueuedMessages(this.#get, context);
 
     // Forward local-op cancellation to the server-side agent loop via tRPC.
     // See note in executeGatewayAgent for details.
@@ -2024,6 +1675,7 @@ export class GatewayActionImpl {
       }
 
       await interruptGatewayTaskOrThrow({ operationId });
+      await serverSteerQueue.reclaimServerQueuedMessages(this.#get, messageMapKey(context));
 
       this.#settleLocalTopicAfterConfirmedStop({
         agentId: context.agentId,
@@ -2032,11 +1684,10 @@ export class GatewayActionImpl {
       });
     });
 
-    // Get a fresh JWT token (original expired after 5 min). The server throws
-    // TRPCError NOT_FOUND when it has no running operation on this topic — our
-    // local marker is stale (e.g. an error run cleared the server marker but not
-    // the store). Clear it and bail silently so the reconnect SWR fetcher resolves
-    // and does not retry the 404 forever.
+    // Get a fresh JWT token (original expired after 5 min). NOT_FOUND: no running
+    // operation on this topic, so the local marker is stale — clear it. FORBIDDEN:
+    // a workspace teammate's live run the gateway only streams to its starter —
+    // keep the marker. Both bail silently so the reconnect SWR fetcher resolves.
     let token: string;
     try {
       // Share visitors have no owner-scoped access to `aiAgentService.refreshGatewayToken`
@@ -2060,6 +1711,7 @@ export class GatewayActionImpl {
         this.clearLocalRunningOperation({ operationId, topicId });
         return;
       }
+      if (isTrpcErrorCode(error, 'FORBIDDEN')) return;
       throw error;
     }
 
@@ -2139,16 +1791,10 @@ export class GatewayActionImpl {
         // the preserved external producer case below) must close it here.
         if (!terminalReceived) this.#get().completeOperation(gatewayOpId);
 
-        // A reconnect is passive, and an external producer's output never
-        // travelled over this socket in the first place — see the same guard in
-        // `executeGatewayAgent`. No transport signal (terminal resume status,
-        // raw `session_complete`, terminal `status_change`, or an auth failure
-        // fanned out across the multiplexed socket) proves such a run ended, and
-        // settling on one discards everything it produces afterwards. New normal
-        // runtime markers carry `heteroType: null`; old markers omit the field,
-        // so the rolling-deploy fallback is deliberately fail-safe.
-        const preserveExternalProducer = !terminalReceived && heteroType !== null;
-        if (preserveExternalProducer) {
+        // External producer: no transport signal proves it ended (see `executeGatewayAgent`).
+        if (!terminalReceived && heteroType !== null) {
+          const { agentId } = context;
+          if (!agentShareId) this.#retireExternalRow({ agentId, operationId, topicId });
           return;
         }
 
@@ -2163,21 +1809,11 @@ export class GatewayActionImpl {
         // terminal status inside the topic row lock, comparing the operation id
         // so a late close from another tab cannot settle a newer run.
         //
-        // This was hand-rolled here as two independent fire-and-forget writes: an
-        // UNCONDITIONAL `updateTopicMetadata({ runningOperation: null })` plus an
-        // `updateTopicStatus('active')` that was SKIPPED whenever the run finished
-        // cleanly while the user was on another topic. That case delegated the
-        // status write to `markTopicUnread` — a separate call, on a separate
-        // guard — and when it did not land the topic stayed `running` forever:
-        // the marker was already gone, so every later `settleRunningOperation`
-        // returned `missing` and nothing on the server could repair it. Observed
-        // on a self-hosted deployment as 7 topics stuck `running` whose
-        // `metadata.runningOperation` was present-and-JSON-null (the signature of
-        // that unconditional clear) with their operation rows already terminal.
-        //
-        // Reconnect is the path a page refresh takes, which is why the symptom
-        // was always "still spinning after a reload" — refreshing is what moved
-        // the run off the primary path and onto this one.
+        // It used to be two independent writes: an unconditional marker clear
+        // plus an `active` status write skipped for an unwatched clean finish,
+        // left to `markTopicUnread`. When that did not land the topic stayed
+        // `running` forever with no marker left for any settle to match (seen
+        // self-hosted: 7 topics stuck after a reload, the path this one serves).
         const viewing = this.#get().activeTopicId === topicId;
         // Share visitors cannot settle the creator-owned topic row (the topic
         // router is owner-scoped) — the local clear below still runs. Same
@@ -2304,8 +1940,8 @@ export class GatewayActionImpl {
    * `metadata.runningOperation` is that state: the server's own `finish` clears it
    * before it publishes the terminal event, and a newer run replaces it. A
    * refreshed row that no longer names THIS operation therefore proves the run is
-   * over; a row that still names it proves the run is alive (a drop that will
-   * reconnect, or a run parked on a tool/approval) and must be left alone.
+   * over; a row that still names it means the run is alive (a drop that will
+   * reconnect) unless the server parked it on a human answer (`isRunOverByMarker`).
    *
    * Deliberately false when the row cannot be read: an unreadable row is not
    * evidence that the run ended, and "never guess completion from silence" is the
@@ -2337,21 +1973,19 @@ export class GatewayActionImpl {
     // transport is torn down, so no later loss signal ever retries.
 
     // A share visitor cannot read the creator-owned topic through the owner-scoped
-    // `topicService` — `topic.getTopicDetail` resolves with `findOwnTopicById`, so
-    // a visitor's read fails and reconciliation would always return false, leaving
-    // a terminal-less share run stuck. Read the visitor's own topic through the
-    // share-authorized list instead: it is the same read the share surface already
-    // hands `useGatewayReconnect`, carrying the sanitized `runningOperation`
-    // projection. That projection has no `childOperations` (they describe
-    // creator-side dispatch a visitor must not see), so a marker naming a
-    // different operation is not proof THIS run ended — keep waiting rather than
-    // risk retiring a live run.
+    // `topicService` (`findOwnTopicById` fails), which left a terminal-less share
+    // run stuck. Read the visitor's own topic through the share-authorized list
+    // the share surface hands `useGatewayReconnect`. Its sanitized
+    // `runningOperation` has no `childOperations` (creator-side dispatch), so a
+    // marker naming another operation is not proof THIS run ended. The list is
+    // capped and newest-updated first, so a topic missing from a full page is no
+    // proof either: keep waiting rather than retire a live run.
     if (agentShareId) {
       try {
-        const topics = await shareChatService.getTopics(agentShareId);
-        // The row is gone, or the share-authorized projection names no run on the
-        // topic: both prove this run is over.
-        return !topics?.find((topic) => topic.id === topicId)?.runningOperation;
+        const topics = (await shareChatService.getTopics(agentShareId)) ?? [];
+        const topic = topics.find((item) => item.id === topicId);
+        if (!topic) return topics.length < AGENT_SHARE_VISITOR_TOPIC_LIST_LIMIT;
+        return !topic.runningOperation;
       } catch (error) {
         console.error('[Gateway] Silent-end share topic read failed:', error);
         return false;
@@ -2367,16 +2001,7 @@ export class GatewayActionImpl {
     }
     if (!detail) return false;
 
-    const runningOperation = detail.metadata?.runningOperation;
-    if (!runningOperation) return true;
-    if (runningOperation.operationId === serverOperationId) return false;
-
-    // A member continuation rides the supervisor's root marker instead of owning
-    // one: while the run still lists this operation as its child, the run is alive.
-    // Same ownership test the server's own settle uses.
-    return !runningOperation.childOperations?.some(
-      (child) => child.operationId === serverOperationId,
-    );
+    return isRunOverByMarker(detail.metadata?.runningOperation, serverOperationId);
   };
 
   /**
@@ -2719,6 +2344,21 @@ export class GatewayActionImpl {
         );
       })
       .catch(console.error);
+  };
+
+  /** See {@link retireLocalRowIfServerSettled}; what waited here behind the run goes next. */
+  #retireExternalRow = (params: {
+    agentId?: string;
+    groupId?: string;
+    operationId: string;
+    topicId: string;
+  }) => {
+    void retireLocalRowIfServerSettled({
+      clear: (status) => this.clearLocalRunningOperation({ ...params, status }),
+      isViewing: () => this.#get().activeTopicId === params.topicId,
+      readTopic: () => topicService.getTopicDetail(params.topicId),
+    });
+    if (!params.groupId) serverSteerQueue.resumeClientHeldQueue(this.#get, params);
   };
 
   /**

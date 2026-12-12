@@ -15,7 +15,10 @@ import GoalReportFullscreen from './GoalReportFullscreen';
 const PREVIEW_MAX_HEIGHT = 480;
 
 const styles = createStaticStyles(({ css }) => ({
+  // `isolation` keeps the shadow and hit layers' z-index inside the card, so
+  // the result page's sticky follow-up dock still covers them on scroll.
   card: css`
+    isolation: isolate;
     position: relative;
 
     overflow: hidden;
@@ -90,7 +93,7 @@ const GoalReportPage = memo<{ documentId: string }>(({ documentId }) => {
           }}
         />
         <div className={styles.expand}>
-          <Button icon={<Maximize2 size={14} />} shape={'round'} onClick={expand}>
+          <Button icon={<Maximize2 size={'1em'} />} shape={'round'} onClick={expand}>
             {t('goalProcess.result.report.expand')}
           </Button>
         </div>

@@ -1,13 +1,15 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import { RequestTrigger } from '@lobechat/types';
+import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import type { ComposerRunContext } from '../composerRun';
 import { createUserTurnAnchor } from '../pipeline/resolveUserMessageParentId';
 import { buildUserTurnMetadata } from '../pipeline/userTurnMetadata';
+import { createFollowUpModeResolver, takeLeadingSteers } from './entryFollowUpMode';
 import {
   ackFollowUps,
   checkFollowUpAccess,
@@ -15,6 +17,7 @@ import {
   mergeQueuedFollowUps,
   type QueuedFollowUp,
   returnFollowUps,
+  takeSameSenderFollowUps,
 } from './index';
 
 const log = debug('lobe-server:steer-queue');
@@ -45,6 +48,7 @@ const matchesRunningTurnSettings = (
   if (request.clientProtocol && request.clientProtocol !== (state.host?.clientProtocol ?? 1)) {
     return false;
   }
+  if (!!request.acceptsArtboardWorks !== !!state.host?.acceptsArtboardWorks) return false;
   if (!!request.acceptsFileWorks !== !!state.host?.acceptsFileWorks) return false;
 
   if (request.llmExecutor) {
@@ -66,7 +70,7 @@ const matchesRunningTurnSettings = (
 /**
  * Whether a follow-up can join the run that is already going: plain text for
  * the same agent, sent with the turn settings the run already has. Anything
- * that needs a turn configured for it — attachments, tool or skill selections,
+ * that needs a turn configured for it — attachments, attached selections, tool or skill selections,
  * @-mentions, another agent, a different device, executor, protocol or approval
  * setting — waits for the hand-back and starts as the next turn instead.
  */
@@ -74,11 +78,15 @@ export const canJoinRunningTurn = (entry: QueuedFollowUp, state: AgentState): bo
   const { request } = entry;
   if (!request.prompt.trim()) return false;
   if (request.fileIds?.length) return false;
+  // Attached content is injected per user message; a steer message joins a
+  // turn whose context is already built.
+  if (request.userMessage?.metadata) return false;
   if (request.selectedToolIds?.length || request.selectedSkillIds?.length) return false;
   if (request.mentionedAgents?.length) return false;
 
   const runAgentId = state.origin?.agentId;
   if (!request.agentId || !runAgentId || request.agentId !== runAgentId) return false;
+  if (entry.subAgentSteer) return true;
 
   return matchesRunningTurnSettings(request, state);
 };
@@ -102,9 +110,18 @@ export const injectQueuedFollowUp = async (
   const { entries } = drained;
   if (entries.length === 0) return;
 
-  const firstHeld = entries.findIndex((entry) => !canJoinRunningTurn(entry, state));
-  const joining = firstHeld === -1 ? entries : entries.slice(0, firstHeld);
-  const held = entries.slice(joining.length);
+  // A person's follow-up sent in Queue mode waits for the run end, and so does
+  // what follows it; a parent's steer of its sub-agent always joins.
+  const resolveMode = createFollowUpModeResolver(ctx.db, ctx.userId);
+  const joinable = await takeLeadingSteers(
+    entries,
+    resolveMode,
+    (entry) => canJoinRunningTurn(entry, state),
+    (entry) => !!entry.subAgentSteer,
+  );
+  // One author per message: a different sender's follow-ups wait their turn.
+  const { agentSender, taken: joining } = takeSameSenderFollowUps(joinable);
+  const held = entries.filter((entry) => !joining.includes(entry));
   // Back at the head, for the hand-back at the next decision point. Should
   // that fail, they stay in the batch and return when it lapses.
   await returnFollowUps(scope, drained, held, 'needs a turn of its own');
@@ -123,6 +140,18 @@ export const injectQueuedFollowUp = async (
       return;
     }
 
+    if (agentSender) {
+      const recorded = await new AgentOperationModel(
+        ctx.db,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).mergeMetadata(operationId, channelRunMetadata({ requesterAuthored: false }));
+      if (!recorded) {
+        await returnFollowUps(scope, drained, joining, 'operation unavailable');
+        return;
+      }
+    }
+
     const messageModel = new MessageModel(ctx.db, ctx.userId, ctx.workspaceId ?? undefined);
     const groupId = request.appContext?.groupId ?? undefined;
     const parentId = await createUserTurnAnchor(messageModel, {
@@ -135,8 +164,10 @@ export const injectQueuedFollowUp = async (
     const message = await messageModel.create({
       agentId: state.origin?.agentId,
       content: request.prompt,
+      editorData: request.userMessage?.editorData,
       groupId,
       metadata: buildUserTurnMetadata({
+        agentSender,
         steer: true,
         trigger: request.trigger ?? RequestTrigger.Chat,
       }),

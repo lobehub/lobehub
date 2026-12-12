@@ -39,6 +39,35 @@ const scheduleOnHost = (work: () => Promise<void>): void => {
   void work();
 };
 
+/**
+ * Keep the host process alive until `promise` settles, independently of the
+ * HTTP connection that started it.
+ *
+ * A request handler normally lives exactly as long as its connection: a server
+ * that drains on shutdown waits for open connections, then for `after()`
+ * work, then exits. A handler that keeps running after its client went away
+ * (a proxy timed the request out) is neither, so the drain would exit under
+ * it. Registering it with the host's `waitUntil` (`after()` with a promise)
+ * makes the drain wait for it as well. Does not change what the promise
+ * resolves to, and does nothing where no host supports it.
+ */
+export const holdUntilSettled = (promise: Promise<unknown>): void => {
+  const settled = promise.then(
+    () => undefined,
+    () => undefined,
+  );
+
+  try {
+    const nextServer = require('next/server') as {
+      after?: (task: Promise<unknown>) => void;
+    };
+    nextServer.after?.(settled);
+  } catch (error) {
+    // Outside a request, or next/server is not available in standalone Hono.
+    log('next/server after() unavailable, not holding the process: %O', error);
+  }
+};
+
 interface ScheduledWorkScope {
   pending: Set<Promise<void>>;
 }

@@ -17,6 +17,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderItemRender } from '@/components/ModelSelect';
+import { ICON_SIZE } from '@/const/iconSize';
 import type { PricingMode } from '@/features/ModelSwitchPanel/components/ModelDetailPanel';
 import ModelDetailPanel from '@/features/ModelSwitchPanel/components/ModelDetailPanel';
 import { styles as modelSwitchPanelStyles } from '@/features/ModelSwitchPanel/styles';
@@ -47,8 +48,11 @@ const GenerationMultipleProvidersItem = memo<GenerationMultipleProvidersItemProp
       <Flexbox style={{ marginBlock: 1, marginInline: 4 }}>
         <DropdownMenuSubmenuRoot open={subOpen} onOpenChange={setSubOpen}>
           <DropdownMenuSubmenuTrigger
-            className={cx(menuSharedStyles.item, isActive && modelSwitchPanelStyles.menuItemActive)}
-            style={{ paddingBlock: 8, paddingInline: 8 }}
+            className={cx(
+              menuSharedStyles.item,
+              modelSwitchPanelStyles.rowTrigger,
+              isActive && modelSwitchPanelStyles.menuItemActive,
+            )}
             onClick={() => {
               setSubOpen(false);
               onModelChange(item.data.model.id, (activeProvider ?? item.data.providers[0]).id);
@@ -62,7 +66,7 @@ const GenerationMultipleProvidersItem = memo<GenerationMultipleProvidersItemProp
             />
           </DropdownMenuSubmenuTrigger>
           <DropdownMenuPortal>
-            <DropdownMenuPositioner anchor={null} placement="right" sideOffset={12}>
+            <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
               <DropdownMenuPopup
                 className={cx(
                   modelSwitchPanelStyles.detailPopup,
@@ -98,7 +102,7 @@ const GenerationMultipleProvidersItem = memo<GenerationMultipleProvidersItemProp
                           provider={p.id}
                           source={p.source}
                         />
-                        {isProviderActive ? <Check size={16} /> : null}
+                        {isProviderActive ? <Check size={ICON_SIZE.md} /> : null}
                       </Flexbox>
                     );
                   })}

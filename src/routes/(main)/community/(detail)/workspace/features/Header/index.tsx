@@ -24,7 +24,7 @@ const normalizeUrl = (input?: string | null) => {
   return input;
 };
 
-const getWorkspacePublicProfileUrl = (username: string) => `/community/org/${username}`;
+const getWorkspacePublicProfileUrl = (username: string) => `/marketplace/org/${username}`;
 
 const WorkspaceHeader = memo(() => {
   const { t } = useTranslation('discover');
@@ -78,7 +78,7 @@ const WorkspaceHeader = memo(() => {
                 <Button
                   icon={Settings}
                   shape={'round'}
-                  type={'primary'}
+                  variant={'primary'}
                   onClick={onEditWorkspaceProfile}
                 >
                   {t(isSetup ? 'user.setupWorkspaceProfile' : 'user.editWorkspaceProfile')}

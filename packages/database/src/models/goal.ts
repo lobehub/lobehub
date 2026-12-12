@@ -10,7 +10,7 @@ import type {
   GoalSupervisionState,
   GoalUnderstanding,
 } from '@lobechat/types';
-import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { GoalItem, NewGoal } from '../schemas/goal';
@@ -20,12 +20,28 @@ import { tasks, taskTopics } from '../schemas/task';
 import { topics } from '../schemas/topic';
 import type { LobeChatDatabase } from '../type';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+import { GoalArchivedError, goalSignedOffSql } from './goalArchive';
 
 /** States after which a goal's loop no longer advances. */
 const TERMINAL_GOAL_STATUSES = new Set<GoalStatus>(['achieved', 'failed', 'canceled']);
 
 /** Node states the coordinator will never pick up again. */
 const TERMINAL_NODE_STATUSES = new Set<GoalNodeStatus>(['resolved', 'rejected', 'retired']);
+
+/** First wait after a sweep advance that found nothing to do. */
+export const GOAL_SWEEP_BACKOFF_BASE_MS = 15 * 60 * 1000;
+/** Longest the sweep leaves an idle goal alone; it still gets looked at a few times a day. */
+export const GOAL_SWEEP_BACKOFF_MAX_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * A numeric field of `config.sweepBackoff`, or 0. Read only when the stored
+ * value is a JSON number: `config` is JSON a client could once write freely,
+ * and the sweep scans every goal, so a cast that can throw on one malformed row
+ * would fail the whole sweep. A JSON number always converts to `numeric`.
+ */
+const sweepBackoffNumber = (key: 'misses' | 'until') =>
+  sql`(CASE WHEN jsonb_typeof(${goals.config}->'sweepBackoff'->${key}) = 'number'
+    THEN (${goals.config}->'sweepBackoff'->>${key})::numeric ELSE 0 END)`;
 
 /**
  * Owns the `goals` table: one row per goal — an independent target entity with
@@ -59,8 +75,8 @@ export class GoalModel {
     buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, goals);
 
   /** Visibility-aware task scope for recursive raw-SQL carrier aggregation. */
-  private taskOwnershipSql = (alias?: string) => {
-    const prefix = alias ? sql.raw(`${alias}.`) : sql.raw('');
+  private taskOwnershipSql = (alias: string) => {
+    const prefix = sql.raw(`${alias}.`);
     return this.workspaceId
       ? sql`${prefix}workspace_id = ${this.workspaceId}
             AND (${prefix}visibility = 'public' OR ${prefix}created_by_user_id = ${this.userId})`
@@ -68,9 +84,12 @@ export class GoalModel {
   };
 
   create = async (params: Omit<NewGoal, 'userId' | 'workspaceId'>): Promise<GoalItem> => {
+    // The sweep backoff is coordinator-owned; a client must never seed it.
+    const { sweepBackoff: _sweepBackoff, ...config } = params.config ?? {};
+    const values = params.config ? { ...params, config } : params;
     const [row] = await this.db
       .insert(goals)
-      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, params))
+      .values(buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, values))
       .returning();
     return row;
   };
@@ -104,6 +123,28 @@ export class GoalModel {
       .where(and(eq(goalNodes.taskId, taskId), eq(goalNodes.kind, 'task'), this.ownership()))
       .limit(1);
     return row?.goal;
+  };
+
+  /**
+   * Lock the unfinished goals supervised from these conversations
+   * (`subject_type = 'topic'`). Finished goals are left out: nothing dispatches
+   * for them, so the agent they were run by stays part of their record. Call
+   * inside a transaction; the locks hold the rows until it commits.
+   */
+  lockUnfinishedBySubjectTopics = async (topicIds: string[]): Promise<GoalItem[]> => {
+    if (topicIds.length === 0) return [];
+    return this.db
+      .select()
+      .from(goals)
+      .where(
+        and(
+          eq(goals.subjectType, 'topic'),
+          inArray(goals.subjectId, topicIds),
+          notInArray(goals.status, [...TERMINAL_GOAL_STATUSES]),
+          this.ownership(),
+        ),
+      )
+      .for('update');
   };
 
   /** The Goal that owns a graph node, or undefined when the node is not in the caller's scope. */
@@ -316,11 +357,19 @@ export class GoalModel {
     return row ? next : undefined;
   };
 
-  update = async (id: string, value: Partial<Omit<GoalItem, 'id' | 'userId'>>) => {
+  update = async (
+    id: string,
+    value: Partial<Omit<GoalItem, 'id' | 'userId'>>,
+    /**
+     * Match an archived goal only when its status already is this one — an
+     * archived goal's status is frozen until it is restored (see `updateStatus`).
+     */
+    options: { archivedKeepsStatus?: GoalStatus } = {},
+  ) => {
     // Policy editors may carry a pre-claim or pre-release snapshot. Runtime
     // ownership always comes from the current row, never that snapshot, and
     // policy edits cannot replace the concurrently written incident ledger.
-    const merged = sql`(COALESCE(${JSON.stringify(value.config ?? {})}::jsonb, '{}'::jsonb) - 'planningCheckpoint' - 'planningProtocol' - 'supervisorState' - 'managerState' - 'understanding' - 'quotaRetryWakeAt' - 'rolloutState')
+    const merged = sql`(COALESCE(${JSON.stringify(value.config ?? {})}::jsonb, '{}'::jsonb) - 'planningCheckpoint' - 'planningProtocol' - 'supervisorState' - 'managerState' - 'understanding' - 'quotaRetryWakeAt' - 'rolloutState' - 'sweepBackoff')
       || jsonb_strip_nulls(jsonb_build_object(
         'planningCheckpoint', ${goals.config}->'planningCheckpoint',
         'planningProtocol', ${goals.config}->'planningProtocol',
@@ -351,7 +400,15 @@ export class GoalModel {
           : {}),
         updatedAt: new Date(),
       })
-      .where(and(eq(goals.id, id), this.ownership()))
+      .where(
+        and(
+          eq(goals.id, id),
+          this.ownership(),
+          options.archivedKeepsStatus
+            ? or(isNull(goals.archivedAt), eq(goals.status, options.archivedKeepsStatus))
+            : undefined,
+        ),
+      )
       .returning();
     return row as GoalItem | undefined;
   };
@@ -435,11 +492,24 @@ export class GoalModel {
     const existing = await this.findById(id);
     if (!existing) return undefined;
 
-    return this.update(id, {
-      completedAt: TERMINAL_GOAL_STATUSES.has(status) ? (existing.completedAt ?? new Date()) : null,
-      startedAt: existing.startedAt ?? (status === 'running' ? new Date() : null),
-      status,
-    });
+    // Every status write — resume, pause, close, a sign-off sent back, the
+    // coordinator — lands here, so this is where an archived goal is kept put:
+    // its status is frozen until it is restored, which keeps the archive's own
+    // rule (completed or canceled) true while it is hidden. The check is part
+    // of the UPDATE, which serializes with the guarded archive write.
+    const row = await this.update(
+      id,
+      {
+        completedAt: TERMINAL_GOAL_STATUSES.has(status)
+          ? (existing.completedAt ?? new Date())
+          : null,
+        startedAt: existing.startedAt ?? (status === 'running' ? new Date() : null),
+        status,
+      },
+      { archivedKeepsStatus: status },
+    );
+    if (!row && (await this.findById(id))?.archivedAt) throw new GoalArchivedError(id);
+    return row;
   };
 
   /**
@@ -468,6 +538,8 @@ export class GoalModel {
           // Only a goal parked on its questions asks them; one the user paused
           // or ended keeps its open questions without nagging about them.
           notInArray(goals.status, ['paused', 'achieved', 'failed', 'canceled']),
+          // An archived goal was put away; its open questions stay with it.
+          isNull(goals.archivedAt),
           eq(goalNodeDecisions.status, 'pending'),
           eq(goalNodes.title, GOAL_CLARIFICATION_TITLE),
         ),
@@ -525,6 +597,7 @@ export class GoalModel {
               sql`${goals.config} ->> 'pausedBy' in ('release_review', 'pattern_break')`,
             ),
           ),
+          isNull(goals.archivedAt),
           eq(goalNodeDecisions.status, 'pending'),
           eq(goalNodeDecisions.authority, 'user'),
           // In a workspace every member can see the goal, but a gate is asked
@@ -545,6 +618,43 @@ export class GoalModel {
   };
 
   /**
+   * Back the stalled-goal sweep off a goal its last sweep advance found nothing
+   * to do for. Each consecutive idle sweep doubles the wait, from
+   * {@link GOAL_SWEEP_BACKOFF_BASE_MS} up to {@link GOAL_SWEEP_BACKOFF_MAX_MS},
+   * so a goal stuck where no tick can move it is still looked at a few times a
+   * day instead of 288 times.
+   *
+   * Patches `config.sweepBackoff` alone, in one statement, so concurrent writers
+   * of other config keys are untouched. `updatedAt` is kept: the backoff is
+   * bookkeeping, not a change to the goal.
+   */
+  recordIdleSweep = async (id: string, now: Date = new Date()): Promise<void> => {
+    const misses = sql`(LEAST(${sweepBackoffNumber('misses')}, 1000)::integer + 1)`;
+    const waitMs = sql`LEAST(${GOAL_SWEEP_BACKOFF_BASE_MS}::bigint * power(2, LEAST(${misses} - 1, 20))::bigint, ${GOAL_SWEEP_BACKOFF_MAX_MS}::bigint)`;
+    await this.db
+      .update(goals)
+      .set({
+        config: sql`jsonb_set(COALESCE(${goals.config}, '{}'::jsonb), '{sweepBackoff}', jsonb_build_object(
+          'misses', ${misses},
+          'until', ${now.getTime()}::bigint + ${waitMs}
+        ))`,
+        updatedAt: sql`${goals.updatedAt}`,
+      })
+      .where(and(eq(goals.id, id), this.ownership()));
+  };
+
+  /** Drop the sweep backoff: something happened to the goal, so the sweep may look again. */
+  clearSweepBackoff = async (id: string): Promise<void> => {
+    await this.db
+      .update(goals)
+      .set({
+        config: sql`${goals.config} - 'sweepBackoff'`,
+        updatedAt: sql`${goals.updatedAt}`,
+      })
+      .where(and(eq(goals.id, id), this.ownership(), sql`${goals.config} ? 'sweepBackoff'`));
+  };
+
+  /**
    * Open goals that nothing is currently moving — the sweep's work list.
    *
    * A goal qualifies when it is still open and has no task node that is both
@@ -552,16 +662,18 @@ export class GoalModel {
    * completion event that should have re-entered the coordinator was lost, or a
    * running Task outlived its operation lease and needs reclaiming. Goals with a
    * decision gate open are excluded — only a human moves those, and ticking them
-   * would just report `waiting_human` on every sweep.
+   * would just report `waiting_human` on every sweep. So are goals still in a
+   * sweep backoff: re-ticking a goal that changed nothing since the last sweep
+   * every five minutes cost an advance (and a whole trajectory rewrite) each time.
    *
    * Global by design (no ownership filter): the sweep runs as infrastructure and
    * carries each goal's own `userId` / `workspaceId` into its advance.
    */
   static async listStalled(
     db: LobeChatDatabase,
-    options: { limit?: number; staleBefore: Date },
+    options: { limit?: number; now?: Date; staleBefore: Date },
   ): Promise<GoalItem[]> {
-    const { limit = 200, staleBefore } = options;
+    const { limit = 200, now = new Date(), staleBefore } = options;
 
     return db
       .select()
@@ -578,6 +690,9 @@ export class GoalModel {
             OR COALESCE(${goals.config} #>> '{managerState,wait,until}', '') = ''
             OR COALESCE(${goals.config} #>> '{managerState,wait,wake,at}', '') <> ''
             OR (${goals.config} #>> '{managerState,wait,until}')::timestamptz <= NOW())`,
+          // A goal the sweep keeps finding with nothing to do waits out its
+          // backoff (see `recordIdleSweep`); any real event clears it.
+          sql`${sweepBackoffNumber('until')} <= ${now.getTime()}::numeric`,
           sql`NOT EXISTS (
             SELECT 1 FROM ${goalNodes}
             WHERE ${goalNodes.goalId} = ${goals.id}
@@ -610,6 +725,11 @@ export class GoalModel {
   list = async (
     options: {
       agentId?: string;
+      /**
+       * Archived goals are put away by the user and left out of every list
+       * unless asked for: `true` lists only them (the list page's Archived tab).
+       */
+      archived?: boolean;
       limit?: number;
       offset?: number;
       projectId?: string;
@@ -618,13 +738,17 @@ export class GoalModel {
       topicId?: string;
     } = {},
   ): Promise<{ goals: GoalListItem[]; total: number }> => {
-    const { agentId, limit = 50, offset = 0, projectId, statuses, topicId } = options;
+    const { agentId, archived, limit = 50, offset = 0, projectId, statuses, topicId } = options;
 
     // Only goals that actually have a graph. Rows created by the earlier
     // task-carried flow have no `goal_nodes`, so they would render as a
     // zero-task goal page that can never advance; they stay out of the list
     // until something backfills them into graphs.
-    const conditions = [this.ownership(), GoalModel.hasGraphSql];
+    const conditions = [
+      this.ownership(),
+      GoalModel.hasGraphSql,
+      archived ? isNotNull(goals.archivedAt) : isNull(goals.archivedAt),
+    ];
     if (agentId) conditions.push(eq(goals.agentId, agentId));
     if (projectId) conditions.push(eq(goals.projectId, projectId));
     if (statuses && statuses.length > 0) conditions.push(inArray(goals.status, statuses));
@@ -642,12 +766,14 @@ export class GoalModel {
       .select()
       .from(goals)
       .where(and(...conditions))
-      .orderBy(desc(goals.createdAt))
+      // The Archived tab reads newest-put-away first: ordering by creation would bury a
+      // just-archived older goal far down the list.
+      .orderBy(archived ? desc(goals.archivedAt) : desc(goals.createdAt), desc(goals.id))
       .limit(limit)
       .offset(offset);
 
     const goalIds = rows.map((goal) => goal.id);
-    const [nodeRows, decisionRows, runStats] = await Promise.all([
+    const [nodeRows, decisionRows, runStats, signedOffRows] = await Promise.all([
       this.db
         .select({
           goalId: goalNodes.goalId,
@@ -665,7 +791,13 @@ export class GoalModel {
         .where(and(inArray(goalNodes.goalId, goalIds), eq(goalNodeDecisions.status, 'pending')))
         .groupBy(goalNodes.goalId),
       this.graphTaskRunStats(goalIds),
+      // Archiving needs the owner's sign-off, which the row alone cannot say.
+      this.db
+        .select({ id: goals.id })
+        .from(goals)
+        .where(and(inArray(goals.id, goalIds), eq(goals.status, 'achieved'), goalSignedOffSql)),
     ]);
+    const signedOff = new Set(signedOffRows.map((row) => row.id));
 
     const stats = new Map<string, { findingCount: number; taskDone: number; taskTotal: number }>();
     for (const row of nodeRows) {
@@ -687,6 +819,7 @@ export class GoalModel {
         findingCount: counts.findingCount,
         goal,
         pendingDecisions: pendingByGoal.get(goal.id) ?? 0,
+        signedOff: signedOff.has(goal.id),
         taskDone: counts.taskDone,
         taskTotal: counts.taskTotal,
         totalRunCost: run.totalRunCost,
@@ -759,6 +892,8 @@ export interface GoalListItem {
   goal: GoalItem;
   /** Decision gates waiting on a human right now. */
   pendingDecisions: number;
+  /** Achieved and accepted by its owner (its Goal-level acceptance is `accepted`). */
+  signedOff: boolean;
   /** Task nodes in a terminal status (resolved / rejected / retired). */
   taskDone: number;
   taskTotal: number;

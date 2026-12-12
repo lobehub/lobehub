@@ -4,6 +4,7 @@ import urlJoin from 'url-join';
 
 import { OFFICIAL_SITE } from '@/const/url';
 import { isCustomORG } from '@/const/version';
+import { findAppSignInPage } from '@/utils/oidcAppSignIn';
 
 import { readAuthResources } from '../shell/authResources';
 
@@ -11,10 +12,15 @@ const OG_IMAGE_URL = 'https://lobehub.com/assets/cao-og.webp';
 const TWITTER_SITE = '@lobehub';
 const INDEXABLE_PATHS = new Set(['/signin', '/signup']);
 
-const interpolate = (text: string) => text.replaceAll('{{appName}}', BRANDING_NAME);
+const interpolate = (text: string, appName = BRANDING_NAME) =>
+  text.replaceAll('{{appName}}', appName);
 
-const lookup = (resources: Record<string, string>, key: string, fallback: string) =>
-  interpolate(resources[key] || fallback);
+const lookup = (
+  resources: Record<string, string>,
+  key: string,
+  fallback: string,
+  appName?: string,
+) => interpolate(resources[key] || fallback, appName);
 
 export const buildAuthMeta = (locale: string, pathname: string): MetaDescriptor[] => {
   const normalized =
@@ -26,6 +32,17 @@ export const buildAuthMeta = (locale: string, pathname: string): MetaDescriptor[
   let title = BRANDING_NAME;
   let description = descriptionFallback;
   let canonical: string | undefined;
+
+  // An app's own pages carry its name and are reached only from the app: not indexed.
+  const appPage = findAppSignInPage(normalized);
+  if (appPage) {
+    const { appName } = appPage.app;
+    title =
+      appPage.page === 'signIn'
+        ? lookup(auth, 'appSignIn.start.title', 'Start using {{appName}}', appName)
+        : lookup(auth, 'betterAuth.signup.cardTitle', 'Create a {{appName}} account', appName);
+    description = title;
+  }
 
   switch (normalized) {
     case '/signin': {

@@ -1,12 +1,12 @@
 /**
  * @vitest-environment happy-dom
  */
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useCreateMenuItems } from './useCreateMenuItems';
 
-const createAgentMock = vi.hoisted(() => vi.fn().mockResolvedValue({ agentId: 'agent-codex' }));
+const openIdentityModalMock = vi.hoisted(() => vi.fn());
 const refreshAgentListMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const addGroupMock = vi.hoisted(() => vi.fn());
 const switchToGroupMock = vi.hoisted(() => vi.fn());
@@ -15,10 +15,14 @@ const loadGroupsMock = vi.hoisted(() => vi.fn());
 const createNewPageMock = vi.hoisted(() => vi.fn());
 const messageErrorMock = vi.hoisted(() => vi.fn());
 const navigateMock = vi.hoisted(() => vi.fn());
-const openConnectAgentModalMock = vi.hoisted(() => vi.fn());
 const openCreateGroupModalMock = vi.hoisted(() => vi.fn());
 const agentModalMock = vi.hoisted(() => ({
-  current: undefined as { openCreateGroupModal: (id?: string, v?: string) => void } | undefined,
+  current: undefined as
+    | {
+        openCreateGroupModal?: (id?: string, v?: string) => void;
+        openCreateModal?: (type: 'agent' | 'group', options?: object) => void;
+      }
+    | undefined,
 }));
 
 vi.mock('@lobechat/const', () => ({
@@ -50,8 +54,8 @@ vi.mock('@/components/ChatGroupWizard/templates', () => ({
   useGroupTemplates: () => [],
 }));
 
-vi.mock('@/features/ConnectAgent', () => ({
-  openConnectAgentModal: openConnectAgentModalMock,
+vi.mock('@/features/AgentIdentityModal/useOpenCreateAgentModal', () => ({
+  useOpenCreateAgentModal: () => openIdentityModalMock,
 }));
 
 vi.mock('@/features/HomeSidebar/Body/Agent/ModalProvider', () => ({
@@ -62,13 +66,6 @@ vi.mock('@/services/chatGroup', () => ({
   chatGroupService: {
     createGroupWithMembers: vi.fn(),
   },
-}));
-
-vi.mock('@/store/agent', () => ({
-  useAgentStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({
-      createAgent: createAgentMock,
-    }),
 }));
 
 vi.mock('@/store/agentGroup', () => ({
@@ -106,6 +103,33 @@ describe('useCreateMenuItems', () => {
     agentModalMock.current = undefined;
   });
 
+  it('opens the identity form through the provider when one is mounted', () => {
+    const openCreateModal = vi.fn();
+    agentModalMock.current = { openCreateModal };
+    const { result } = renderHook(() => useCreateMenuItems());
+
+    const item = result.current.createAgentMenuItem({ groupId: 'grp', visibility: 'private' });
+    act(() => {
+      void (item as any).onClick({ domEvent: { stopPropagation: vi.fn() } });
+    });
+
+    expect(openCreateModal).toHaveBeenCalledWith('agent', {
+      groupId: 'grp',
+      visibility: 'private',
+    });
+    expect(openIdentityModalMock).not.toHaveBeenCalled();
+  });
+
+  // Surfaces outside the provider (desktop File menu, ⌘K) used to create a
+  // blank agent here; every entry now goes through the form.
+  it('opens the identity form directly without a provider instead of creating a blank agent', () => {
+    const { result } = renderHook(() => useCreateMenuItems());
+
+    result.current.openCreateAgentModal({ visibility: 'private' });
+
+    expect(openIdentityModalMock).toHaveBeenCalledWith({ visibility: 'private' });
+  });
+
   it('adds Agent-list and Market entries while omitting Page creation', async () => {
     const { result } = renderHook(() => useCreateMenuItems());
 
@@ -121,8 +145,6 @@ describe('useCreateMenuItems', () => {
     expect(itemKeys).toEqual([
       'newAgent',
       'newGroupChat',
-      'divider',
-      'newPlatformAgent',
       'divider',
       'addAgentFromList',
       'addAgentFromMarket',
@@ -161,7 +183,7 @@ describe('useCreateMenuItems', () => {
     });
 
     expect(stopPropagation).toHaveBeenCalled();
-    expect(navigateMock).toHaveBeenCalledWith('/community/agent');
+    expect(navigateMock).toHaveBeenCalledWith('/marketplace/agent');
   });
 
   it('opens the agent list on the Private tab for the private bucket', async () => {
@@ -229,39 +251,5 @@ describe('useCreateMenuItems', () => {
     }
 
     expect(configItem.label).toBe('sessionGroup.manageCategory');
-  });
-
-  it('opens the connect wizard and renders its explanatory label', async () => {
-    const { result } = renderHook(() => useCreateMenuItems());
-    const connectItem = result.current.createConnectAgentMenuItem();
-
-    if (!isActionItem(connectItem)) throw new Error('Expected Connect Agent menu item');
-
-    render(<>{connectItem.label}</>);
-    expect(screen.getByText('newPlatformAgent')).toBeTruthy();
-    expect(screen.getByText('newPlatformAgentDesc')).toBeTruthy();
-
-    await act(async () => {
-      await connectItem.onClick?.({ domEvent: { stopPropagation: vi.fn() } });
-    });
-    expect(openConnectAgentModalMock).toHaveBeenCalledWith(undefined);
-  });
-
-  it('threads groupId and visibility into the connect wizard', async () => {
-    const { result } = renderHook(() => useCreateMenuItems());
-    const connectItem = result.current.createConnectAgentMenuItem({
-      groupId: 'group-1',
-      visibility: 'private',
-    });
-
-    if (!isActionItem(connectItem)) throw new Error('Expected Connect Agent menu item');
-
-    await act(async () => {
-      await connectItem.onClick?.({ domEvent: { stopPropagation: vi.fn() } });
-    });
-    expect(openConnectAgentModalMock).toHaveBeenCalledWith({
-      groupId: 'group-1',
-      visibility: 'private',
-    });
   });
 });
