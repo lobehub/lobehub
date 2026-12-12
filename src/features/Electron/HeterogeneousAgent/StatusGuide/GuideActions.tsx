@@ -35,24 +35,24 @@ const GuideActions = ({
     <Flexbox horizontal gap={8} justify="flex-end" style={{ flexWrap: 'wrap' }}>
       {showRetryButton && (
         <Button
-          icon={<RotateCcw size={14} />}
+          icon={<RotateCcw size="1em" />}
           size="small"
-          type={retryPrimary ? 'primary' : undefined}
+          variant={retryPrimary ? 'primary' : 'outline'}
           onClick={onRetry}
         >
           {retryLabel}
         </Button>
       )}
       {showSystemToolsButton && (
-        <Button icon={<Settings2 size={14} />} size="small" onClick={onOpenSystemTools}>
+        <Button icon={<Settings2 size="1em" />} size="small" onClick={onOpenSystemTools}>
           {openSystemToolsLabel}
         </Button>
       )}
       {showDocsButton && docsUrl && openDocsLabel && (
         <Button
-          icon={<ExternalLink size={14} />}
+          icon={<ExternalLink size="1em" />}
           size="small"
-          type="primary"
+          variant={retryPrimary ? 'outline' : 'primary'}
           onClick={() => {
             const openLink = isDesktop
               ? electronSystemService.openExternalLink(docsUrl)

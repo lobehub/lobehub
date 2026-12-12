@@ -576,4 +576,135 @@ describe('DataExporterRepos', () => {
       });
     });
   });
+
+  describe('exportBatches', () => {
+    const collect = async (repo: DataExporterRepos, batchSize?: number) => {
+      const order: string[] = [];
+      const batches: { rows: any[]; table: string }[] = [];
+      for await (const batch of repo.exportBatches({ batchSize })) {
+        if (order.at(-1) !== batch.table) order.push(batch.table);
+        batches.push(batch);
+      }
+      const data: Record<string, any[]> = {};
+      for (const { rows, table } of batches) data[table] = [...(data[table] ?? []), ...rows];
+      return { batches, data, order };
+    };
+
+    const sortById = (data: Record<string, any[]>) =>
+      Object.fromEntries(
+        Object.entries(data).map(([table, rows]) => [
+          table,
+          [...rows].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+        ]),
+      );
+
+    it('hands out the same rows as export(), a page at a time, one table after another', async () => {
+      const visitorUserId = 'batch-visitor-user-id';
+      await db.transaction(async (trx) => {
+        await trx.insert(users).values({ id: visitorUserId });
+        await trx.insert(topics).values({
+          id: 'batch-visitor-topic',
+          senderId: visitorUserId,
+          sessionId: testIds.sessionId,
+          userId,
+        });
+        await trx.insert(messages).values([
+          ...Array.from({ length: 5 }, (_, i) => ({
+            content: `Message ${i}`,
+            id: `batch-message-${i}`,
+            role: 'user',
+            sessionId: testIds.sessionId,
+            topicId: testIds.topicId,
+            userId,
+          })),
+          {
+            content: 'Visitor message',
+            id: 'batch-visitor-message',
+            role: 'user',
+            sessionId: testIds.sessionId,
+            topicId: 'batch-visitor-topic',
+            userId,
+          },
+        ]);
+        await trx.insert(messagePlugins).values([
+          { id: 'batch-message-0', identifier: 'own-plugin', userId },
+          { id: 'batch-visitor-message', identifier: 'visitor-plugin', userId },
+        ]);
+      });
+      const repo = new DataExporterRepos(db, userId);
+
+      const { batches, data, order } = await collect(repo, 2);
+
+      expect(sortById(data)).toEqual(sortById(await repo.export()));
+      // Every table once, in export() key order, even the empty ones.
+      expect(order).toEqual(Object.keys(await repo.export()));
+      const messageBatches = batches.filter((batch) => batch.table === 'messages');
+      expect(messageBatches.map((batch) => batch.rows.length)).toEqual([2, 2, 2]);
+      expect(data.messages.map((message) => message.id)).not.toContain('batch-visitor-message');
+      expect(data.messagePlugins.map((plugin) => plugin.id)).toEqual(['batch-message-0']);
+      expect(data.messages[0]).not.toHaveProperty('userId');
+    });
+
+    it('keeps the workspace scope of export()', async () => {
+      const workspaceId = 'workspace-export-batches';
+      await db.transaction(async (trx) => {
+        await trx.insert(workspaces).values({
+          id: workspaceId,
+          name: 'Workspace Export Batches',
+          primaryOwnerId: userId,
+          slug: workspaceId,
+        });
+        await trx.insert(agents).values({ id: 'ws-batch-agent', userId, workspaceId });
+        await trx.insert(sessions).values({
+          id: 'ws-batch-session',
+          slug: 'ws-batch-session',
+          userId,
+          workspaceId,
+        });
+        await trx.insert(agentsToSessions).values({
+          agentId: 'ws-batch-agent',
+          sessionId: 'ws-batch-session',
+          userId,
+        });
+        await trx.insert(topics).values({
+          id: 'ws-batch-topic',
+          sessionId: 'ws-batch-session',
+          userId,
+          workspaceId,
+        });
+        await trx.insert(messages).values({
+          content: 'Workspace message',
+          id: 'ws-batch-message',
+          role: 'user',
+          topicId: 'ws-batch-topic',
+          userId,
+          workspaceId,
+        });
+      });
+      const repo = new DataExporterRepos(db, userId, workspaceId);
+
+      const { data } = await collect(repo, 1);
+
+      expect(sortById(data)).toEqual(sortById(await repo.export()));
+      expect(data.messages.map((message) => message.id)).toEqual(['ws-batch-message']);
+      expect(data.userSettings).toEqual([]);
+      expect(data.agentsToSessions).toHaveLength(1);
+    });
+
+    it('stops once the signal aborts', async () => {
+      const controller = new AbortController();
+      const tables: string[] = [];
+
+      await expect(async () => {
+        for await (const batch of new DataExporterRepos(db, userId).exportBatches({
+          signal: controller.signal,
+        })) {
+          tables.push(batch.table);
+          controller.abort(new Error('deadline'));
+        }
+      }).rejects.toThrow('deadline');
+
+      expect(tables).toEqual([DATA_EXPORT_CONFIG.baseTables[0].table]);
+    });
+  });
 });

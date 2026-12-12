@@ -139,7 +139,7 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
 
     if (installing) {
       return (
-        <Button size="small" type="fill" onClick={handleCancel}>
+        <Button size="small" variant="secondary" onClick={handleCancel}>
           {t('store.actions.cancel')}
         </Button>
       );

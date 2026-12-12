@@ -16,7 +16,7 @@ vi.mock('node:child_process', async () => {
     spawn: vi.fn((_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
       spawnCalls.push({ env: options.env });
       const proc = new EventEmitter() as any;
-      proc.stdin = { end: vi.fn(), once: vi.fn(), write: vi.fn(() => true) };
+      proc.stdin = { end: vi.fn(), on: vi.fn(), once: vi.fn(), write: vi.fn(() => true) };
       proc.stdout = new PassThrough();
       proc.stderr = new PassThrough();
       proc.kill = vi.fn();
@@ -82,9 +82,23 @@ describe('spawnAgent preset env', () => {
     expect(env.MCP_CONNECTION_NONBLOCKING).toBe('false');
   });
 
-  it('lets an agent-configured env override the preset', async () => {
-    const env = await spawnClaudeCode({ MCP_CONNECTION_NONBLOCKING: 'true' });
+  // With `--mcp-config`, a server slower than the 5s connect wait otherwise holds
+  // the first turn for up to MCP_TIMEOUT (30s).
+  it('caps the first-turn MCP wait at the connect timeout', async () => {
+    vi.stubEnv('CLAUDE_CODE_MCP_STARTUP_WAIT_MS', undefined);
 
+    const env = await spawnClaudeCode();
+
+    expect(env.CLAUDE_CODE_MCP_STARTUP_WAIT_MS).toBe('0');
+  });
+
+  it('lets an agent-configured env override the preset', async () => {
+    const env = await spawnClaudeCode({
+      CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '30000',
+      MCP_CONNECTION_NONBLOCKING: 'true',
+    });
+
+    expect(env.CLAUDE_CODE_MCP_STARTUP_WAIT_MS).toBe('30000');
     expect(env.MCP_CONNECTION_NONBLOCKING).toBe('true');
   });
 
@@ -139,6 +153,7 @@ describe('spawnAgent preset env', () => {
     vi.stubEnv('MCP_CONNECTION_NONBLOCKING', undefined);
     vi.stubEnv('CLAUDE_CODE_ENTRYPOINT', undefined);
     vi.stubEnv('CLAUDE_CODE_DISABLE_TERMINAL_TITLE', undefined);
+    vi.stubEnv('CLAUDE_CODE_MCP_STARTUP_WAIT_MS', undefined);
 
     const handle = await spawnAgent({ agentType: 'codebuddy', operationId: 'op-cb', prompt: 'hi' });
     handle.kill();
@@ -146,6 +161,7 @@ describe('spawnAgent preset env', () => {
     expect(spawnCalls.at(-1)!.env.MCP_CONNECTION_NONBLOCKING).toBeUndefined();
     expect(spawnCalls.at(-1)!.env.CLAUDE_CODE_ENTRYPOINT).toBeUndefined();
     expect(spawnCalls.at(-1)!.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE).toBeUndefined();
+    expect(spawnCalls.at(-1)!.env.CLAUDE_CODE_MCP_STARTUP_WAIT_MS).toBeUndefined();
     expect(spawnCalls.at(-1)!.env.CODEBUDDY_CODE_DISABLE_BACKGROUND_TASKS).toBe('1');
   });
 });

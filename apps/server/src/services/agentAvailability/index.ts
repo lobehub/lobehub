@@ -5,6 +5,7 @@ import debug from 'debug';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
 
+import { readAccountPoolPlacements } from '@/business/server/accountPool';
 import { agentDispatchPolicy } from '@/business/server/agentDispatchPolicy';
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { AgentModel } from '@/database/models/agent';
@@ -90,8 +91,18 @@ export class AgentAvailabilityService {
     const ids = visible.map((agent) => agent.id);
     if (ids.length === 0) return {};
 
+    // A pool-placed agent runs wherever its pool places the run, so its own
+    // (possibly stale) device binding says nothing about it: judge the pool.
+    const pools = await readAccountPoolPlacements(
+      { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+      visible,
+      now,
+    ).catch((error): Awaited<ReturnType<typeof readAccountPoolPlacements>> => {
+      log('account pool placement read failed; judging by device binding: %O', error);
+      return new Map();
+    });
     const deviceByAgent = await loadAgentDeviceBindings({
-      agentIds: ids,
+      agentIds: ids.filter((id) => !pools.has(id)),
       db: this.db,
       userId: this.userId,
       workspaceId: this.workspaceId,
@@ -112,13 +123,24 @@ export class AgentAvailabilityService {
 
     const result: Record<string, AgentAvailability> = {};
     for (const agentId of ids) {
-      const deviceId = deviceByAgent[agentId];
-      const availability = resolveAgentAvailability({
-        activeJobs: activeJobs.get(agentId) ?? 0,
-        device: deviceId ? devices.get(deviceId) : undefined,
-        deviceId,
-        quota: quotas.get(agentId),
-      });
+      const pool = pools.get(agentId);
+      const poolId = pool?.poolId;
+      const deviceId = poolId ? (pool?.deviceId ?? `pool:${poolId}`) : deviceByAgent[agentId];
+      const availability = resolveAgentAvailability(
+        poolId
+          ? {
+              activeJobs: activeJobs.get(agentId) ?? 0,
+              device: { online: !!pool?.online },
+              deviceId,
+              quota: pool?.quota,
+            }
+          : {
+              activeJobs: activeJobs.get(agentId) ?? 0,
+              device: deviceId ? devices.get(deviceId) : undefined,
+              deviceId,
+              quota: quotas.get(agentId),
+            },
+      );
       result[agentId] = {
         ...availability,
         dispatchable: agentDispatchPolicy.canTakeUnaddressed(availability),

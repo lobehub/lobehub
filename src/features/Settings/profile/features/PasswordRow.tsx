@@ -31,8 +31,8 @@ const PasswordRow = () => {
       }
     >
       {sent && (
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon color={cssVar.colorSuccess} icon={CheckCircle2Icon} size={14} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Icon color={cssVar.colorSuccess} icon={CheckCircle2Icon} />
           <Text fontSize={12} type={'secondary'}>
             {t('profile.resetPasswordSent', { email: userProfile?.email })}
           </Text>

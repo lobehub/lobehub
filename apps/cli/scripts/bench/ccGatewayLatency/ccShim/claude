@@ -1,0 +1,33 @@
+#!/bin/sh
+# Bench-only stand-in for `claude` on a local device. Put this directory first
+# on the PATH of `lh connect` (see ../README.md): every stream-json run of
+# Claude Code is then timestamped line by line by traceClaude.mjs, so the bench
+# can split a turn into Claude Code's own time and the pipeline's. Any other
+# call, such as the `claude --version` probe of command detection, execs the
+# real binary directly and costs nothing.
+self=$(realpath "$0" 2>/dev/null || printf '%s' "$0")
+self_dir=$(dirname "$self")
+
+real=${LOBEHUB_BENCH_REAL_CLAUDE:-}
+if [ -z "$real" ]; then
+  old_ifs=$IFS
+  IFS=:
+  for dir in $PATH; do
+    candidate="$dir/claude"
+    [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    # Skip this shim, also when another PATH entry links to it.
+    [ "$(realpath "$candidate" 2>/dev/null || printf '%s' "$candidate")" = "$self" ] && continue
+    real=$candidate
+    break
+  done
+  IFS=$old_ifs
+fi
+if [ -z "$real" ]; then
+  echo 'claude bench shim: no other `claude` on PATH; set LOBEHUB_BENCH_REAL_CLAUDE' >&2
+  exit 127
+fi
+
+case " $* " in
+  *stream-json*) exec node "$self_dir/traceClaude.mjs" "$real" "$@" ;;
+esac
+exec "$real" "$@"

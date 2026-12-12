@@ -10,7 +10,11 @@ import {
   MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
 } from '../initialState';
 import {
+  applyChannelsHiddenByDefault,
+  applyGenerationInMoreByDefault,
+  CHANNELS_HIDDEN_BY_DEFAULT,
   DEFAULT_SIDEBAR_ITEMS,
+  GENERATION_IN_MORE_BY_DEFAULT,
   readOverridableField,
   reorderSidebarItems,
   routeOverlayWrites,
@@ -214,42 +218,6 @@ describe('systemStatusSelectors', () => {
       expect(systemStatusSelectors.modelDetailPanelExpandedKeys(s)).toEqual(
         MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
       );
-    });
-  });
-
-  describe('modelSwitchPanelGroupMode', () => {
-    it('should default to byModel so the everyday list looks unchanged before the user flips the switch', () => {
-      const s: GlobalState = {
-        ...initialState,
-        status: { ...initialState.status, modelSwitchPanelGroupBy: undefined },
-      };
-
-      expect(systemStatusSelectors.modelSwitchPanelGroupMode(s)).toBe('byModel');
-    });
-
-    it('should not seed the preference into the initial status', () => {
-      // `updateSystemStatus` persists the whole merged status, so a seeded
-      // value would be written to storage as if the user had chosen it.
-      expect(INITIAL_STATUS).not.toHaveProperty('modelSwitchPanelGroupBy');
-    });
-
-    it('should return the persisted byProvider preference', () => {
-      const s: GlobalState = merge(initialState, {
-        status: { modelSwitchPanelGroupBy: 'byProvider' },
-      });
-
-      expect(systemStatusSelectors.modelSwitchPanelGroupMode(s)).toBe('byProvider');
-    });
-
-    it('should ignore the legacy seeded byProvider value from a pre-upgrade persisted status', () => {
-      // Before the key was renamed, the store seeded `byProvider` and persisted
-      // it for everyone; the switch itself was hidden behind developer tools,
-      // so these users were effectively on `byModel` and must stay there.
-      const s: GlobalState = merge(initialState, {
-        status: { modelSwitchPanelGroupMode: 'byProvider' } as Record<string, unknown>,
-      });
-
-      expect(systemStatusSelectors.modelSwitchPanelGroupMode(s)).toBe('byModel');
     });
   });
 
@@ -842,6 +810,10 @@ describe('systemStatusSelectors', () => {
       it('hiddenSidebarSections prefers overlay in workspace mode', () => {
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(stateWithOverlay)).toEqual([
           'recents',
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
         ]);
       });
 
@@ -862,14 +834,25 @@ describe('systemStatusSelectors', () => {
         const s: GlobalState = merge(initialState, {
           status: { hiddenSidebarSections: undefined, workspace: undefined },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual(['recents']);
+        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
+          'recents',
+        ]);
       });
 
-      it('keeps `recents` visible in personal mode by default', () => {
+      it('keeps `recents` visible in personal mode by default, with Channels hidden', () => {
         const s: GlobalState = merge(initialState, {
           status: { hiddenSidebarSections: undefined, workspace: undefined },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([]);
+        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toEqual([
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
+        ]);
       });
 
       it('layers workspace defaults on top of personal-mode hides when overlay is untouched', () => {
@@ -878,15 +861,76 @@ describe('systemStatusSelectors', () => {
         });
         expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
           'pages',
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
           'recents',
         ]);
       });
 
       it('respects an explicit empty overlay as "show everything in this workspace"', () => {
         const s: GlobalState = merge(initialState, {
-          status: { hiddenSidebarSections: ['recents'], workspace: { hiddenSidebarSections: [] } },
+          status: {
+            hiddenSidebarSections: ['recents'],
+            workspace: {
+              hiddenSidebarSections: [CHANNELS_HIDDEN_BY_DEFAULT, GENERATION_IN_MORE_BY_DEFAULT],
+            },
+          },
         });
-        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([]);
+        expect(systemStatusSelectors.hiddenSidebarSections('ws-1')(s)).toEqual([
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          GENERATION_IN_MORE_BY_DEFAULT,
+        ]);
+      });
+    });
+
+    // Channels start hidden; a list saved before that rule hides them once, and the marker
+    // keeps a later "show Channels" from being undone.
+    describe('applyChannelsHiddenByDefault', () => {
+      it('hides Channels in a list saved before the rule, including an empty one', () => {
+        expect(applyChannelsHiddenByDefault([])).toEqual(['channels', CHANNELS_HIDDEN_BY_DEFAULT]);
+        expect(applyChannelsHiddenByDefault(['recents', 'channels'])).toEqual([
+          'recents',
+          'channels',
+          CHANNELS_HIDDEN_BY_DEFAULT,
+        ]);
+      });
+
+      it('keeps Channels shown once the user turned them on', () => {
+        const shown = ['recents', CHANNELS_HIDDEN_BY_DEFAULT];
+        expect(applyChannelsHiddenByDefault(shown)).toBe(shown);
+      });
+
+      it('survives showing Channels through the sidebar toggle', () => {
+        const hidden = applyChannelsHiddenByDefault([]);
+        const shown = setSidebarSectionHidden(hidden, 'channels', false);
+        expect(applyChannelsHiddenByDefault(shown)).toEqual([CHANNELS_HIDDEN_BY_DEFAULT]);
+      });
+    });
+
+    // Generation moved into the "More" menu, which lists the hidden nav links. Lists saved
+    // before that move get it once; pinning Generation back must stick.
+    describe('applyGenerationInMoreByDefault', () => {
+      it('moves Generation into More in a list saved before the move', () => {
+        expect(applyGenerationInMoreByDefault([CHANNELS_HIDDEN_BY_DEFAULT])).toEqual([
+          CHANNELS_HIDDEN_BY_DEFAULT,
+          'image',
+          GENERATION_IN_MORE_BY_DEFAULT,
+        ]);
+      });
+
+      it('moves Generation for a stored personal list that predates the move', () => {
+        const s: GlobalState = merge(initialState, {
+          status: { hiddenSidebarSections: ['recents', CHANNELS_HIDDEN_BY_DEFAULT] },
+        });
+        expect(systemStatusSelectors.hiddenSidebarSections(null)(s)).toContain('image');
+      });
+
+      it('keeps Generation in the sidebar once the user pinned it back', () => {
+        const hidden = applyGenerationInMoreByDefault([]);
+        const pinned = setSidebarSectionHidden(hidden, 'image', false);
+        expect(applyGenerationInMoreByDefault(pinned)).toEqual([GENERATION_IN_MORE_BY_DEFAULT]);
       });
     });
 
@@ -958,6 +1002,19 @@ describe('systemStatusSelectors', () => {
       });
 
       expect(systemStatusSelectors.teamBoardAttentionCollapsed(s)).toBe(true);
+    });
+  });
+
+  describe('showDeviceGatewayIndicator', () => {
+    it('hides the title bar device gateway icon by default', () => {
+      expect(systemStatusSelectors.showDeviceGatewayIndicator(initialState)).toBe(false);
+      const legacy = merge(initialState, { status: { showDeviceGatewayIndicator: undefined } });
+      expect(systemStatusSelectors.showDeviceGatewayIndicator(legacy)).toBe(false);
+    });
+
+    it('shows it once the user turns it on', () => {
+      const s: GlobalState = merge(initialState, { status: { showDeviceGatewayIndicator: true } });
+      expect(systemStatusSelectors.showDeviceGatewayIndicator(s)).toBe(true);
     });
   });
 

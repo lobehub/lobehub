@@ -1,0 +1,44 @@
+diff --git a/dist/public-C-9H-ftO.cjs b/dist/public-C-9H-ftO.cjs
+--- a/dist/public-C-9H-ftO.cjs
++++ b/dist/public-C-9H-ftO.cjs
+@@ -3429,14 +3429,17 @@
+ 		const acc = await fetchPage(void 0);
+ 		let cursor = acc.nextCursor;
+ 		let previous = acc;
++		const toolCursors = method === "tools/list" ? new Set() : undefined;
+ 		let pages = 1;
+ 		while (cursor !== void 0) {
++			if (toolCursors?.has(cursor)) throw new require_src.SdkError(require_src.SdkErrorCode.ListPaginationExceeded, "tools/list: repeated pagination cursor");
++			toolCursors?.add(cursor);
+ 			if (this._listMaxPages !== 0 && pages >= this._listMaxPages) throw new require_src.SdkError(require_src.SdkErrorCode.ListPaginationExceeded, `${method}: exceeded listMaxPages (${this._listMaxPages}); server pagination did not terminate`, {
+ 				method,
+ 				listMaxPages: this._listMaxPages
+ 			});
+ 			const page = await fetchPage(cursor);
+-			if (page.nextCursor === cursor && JSON.stringify(items(page)) === JSON.stringify(items(previous))) break;
++			if (!toolCursors && page.nextCursor === cursor && JSON.stringify(items(page)) === JSON.stringify(items(previous))) break;
+ 			items(acc).push(...items(page));
+ 			previous = page;
+ 			cursor = page.nextCursor;
+diff --git a/dist/public-CvV4ZHkX.mjs b/dist/public-CvV4ZHkX.mjs
+--- a/dist/public-CvV4ZHkX.mjs
++++ b/dist/public-CvV4ZHkX.mjs
+@@ -3426,14 +3426,17 @@
+ 		const acc = await fetchPage(void 0);
+ 		let cursor = acc.nextCursor;
+ 		let previous = acc;
++		const toolCursors = method === "tools/list" ? new Set() : undefined;
+ 		let pages = 1;
+ 		while (cursor !== void 0) {
++			if (toolCursors?.has(cursor)) throw new SdkError(SdkErrorCode.ListPaginationExceeded, "tools/list: repeated pagination cursor");
++			toolCursors?.add(cursor);
+ 			if (this._listMaxPages !== 0 && pages >= this._listMaxPages) throw new SdkError(SdkErrorCode.ListPaginationExceeded, `${method}: exceeded listMaxPages (${this._listMaxPages}); server pagination did not terminate`, {
+ 				method,
+ 				listMaxPages: this._listMaxPages
+ 			});
+ 			const page = await fetchPage(cursor);
+-			if (page.nextCursor === cursor && JSON.stringify(items(page)) === JSON.stringify(items(previous))) break;
++			if (!toolCursors && page.nextCursor === cursor && JSON.stringify(items(page)) === JSON.stringify(items(previous))) break;
+ 			items(acc).push(...items(page));
+ 			previous = page;
+ 			cursor = page.nextCursor;

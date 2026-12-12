@@ -3,6 +3,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { localFileService } from '@/services/electron/localFileService';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -28,7 +29,7 @@ const UnsupportedPreview = memo<UnsupportedPreviewProps>(({ filePath, isLocalFil
   return (
     <Center gap={16} height={'100%'} width={'100%'}>
       <Center className={styles.icon}>
-        <FileIcon fileName={filename} size={40} />
+        <FileIcon fileName={filename} size={ICON_DISPLAY_SIZE.md} />
       </Center>
       <Flexbox align={'center'} gap={4}>
         <Text style={{ fontWeight: 500 }}>{filename}</Text>

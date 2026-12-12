@@ -106,6 +106,24 @@ describe('CustomConnectorModal edit pre-fill', () => {
     expect(seeded.customParams.mcp.env).toEqual({ API_KEY: 'sk-live-secret' });
     expect(seeded.customParams.mcp.headers).toEqual({ Authorization: 'Bearer header-secret' });
     expect(seeded.customParams.mcp.command).toBe('npx');
+    expect(seeded.customParams.name).toBe('My MCP');
+  });
+
+  it('seeds avatar from metadata on edit', async () => {
+    mocks.state.getConnectorForEdit.mockResolvedValue({
+      credentials: null,
+      mcpStdioConfig: { args: ['-y'], command: 'npx' },
+      metadata: { avatar: 'https://example.com/icon.png', description: 'My MCP' },
+      oidcConfig: null,
+    });
+
+    render(<CustomConnectorModal open connectorId="c1" onClose={() => {}} />);
+
+    await waitFor(() => expect(screen.getByTestId('seed').textContent).not.toBe('null'));
+
+    const seeded = JSON.parse(screen.getByTestId('seed').textContent!);
+    expect(seeded.customParams.avatar).toBe('https://example.com/icon.png');
+    expect(seeded.customParams.description).toBe('My MCP');
   });
 
   it('falls back to the list row only when the edit read omits the field', async () => {
@@ -333,6 +351,59 @@ describe('CustomConnectorModal edit save', () => {
     expect(mocks.state.syncConnectorTools).not.toHaveBeenCalled();
     expect(popup.close).toHaveBeenCalled();
   });
+
+  it('persists a renamed display name, description and avatar without re-syncing tools when connection is unchanged', async () => {
+    render(<CustomConnectorModal open connectorId="c1" onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId('seed').textContent).not.toBe('null'));
+
+    await mocks.devModal!.onSave!({
+      customParams: {
+        avatar: ' https://example.com/new.png ',
+        description: ' Updated description ',
+        mcp: { args: ['-y'], command: 'npx', env: { API_KEY: 'old' }, type: 'stdio' },
+        name: ' 我的新 MCP ',
+      },
+      identifier: 'my-mcp',
+      type: 'customPlugin',
+    });
+
+    expect(mocks.state.updateConnector).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({
+        metadata: {
+          avatar: 'https://example.com/new.png',
+          description: 'Updated description',
+        },
+        name: '我的新 MCP',
+      }),
+    );
+    expect(mocks.state.syncConnectorTools).not.toHaveBeenCalled();
+  });
+
+  it('falls back to identifier when display name is cleared on edit', async () => {
+    render(<CustomConnectorModal open connectorId="c1" onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId('seed').textContent).not.toBe('null'));
+
+    await mocks.devModal!.onSave!({
+      customParams: {
+        avatar: '   ',
+        description: '',
+        mcp: { args: ['-y'], command: 'npx', env: { API_KEY: 'old' }, type: 'stdio' },
+        name: '   ',
+      },
+      identifier: 'my-mcp',
+      type: 'customPlugin',
+    });
+
+    expect(mocks.state.updateConnector).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({
+        metadata: {},
+        name: 'my-mcp',
+      }),
+    );
+    expect(mocks.state.syncConnectorTools).not.toHaveBeenCalled();
+  });
 });
 
 /**
@@ -465,5 +536,30 @@ describe('CustomConnectorModal create visibility', () => {
       expect(mocks.state.createConnector.mock.calls[0][0]).not.toHaveProperty('visibility');
       unmount();
     }
+  });
+
+  it('uses customParams.name, description and avatar when creating a custom connector', async () => {
+    render(<CustomConnectorModal open onClose={() => {}} />);
+    await mocks.devModal!.onSave!({
+      customParams: {
+        avatar: ' https://example.com/icon.png ',
+        description: ' Team docs search ',
+        mcp: { auth: { type: 'none' }, type: 'http', url: 'https://mcp.example' },
+        name: ' 团队文档 MCP ',
+      },
+      identifier: 'team-docs',
+      type: 'customPlugin',
+    });
+
+    expect(mocks.state.createConnector).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: 'team-docs',
+        metadata: {
+          avatar: 'https://example.com/icon.png',
+          description: 'Team docs search',
+        },
+        name: '团队文档 MCP',
+      }),
+    );
   });
 });

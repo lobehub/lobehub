@@ -20,6 +20,7 @@ import { lambdaClient } from '@/libs/trpc/client';
  */
 class AgentQuotaService {
   ingestCodexSnapshot = async (params: {
+    deviceId?: string;
     identity: QuotaAccountIdentity;
     readings: QuotaLimitReading[];
   }) => lambdaClient.agentQuota.ingestSnapshot.mutate({ ...params, provider: 'codex' });

@@ -44,7 +44,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: 6px;
     align-items: baseline;
 
-    padding-block: 8px;
+    padding-block: ${densityVars.spaceSm};
     padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorSplit};
 
@@ -69,7 +69,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: ${densityVars.contentGap};
     align-items: center;
 
-    padding-block: 10px;
+    padding-block: ${densityVars.spaceMd};
     padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorSplit};
 
@@ -101,7 +101,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: ${densityVars.contentGap};
     align-items: center;
 
-    padding-block: 10px;
+    padding-block: ${densityVars.spaceMd};
     padding-inline: ${densityVars.cardPadding};
     border-block-end: 1px solid ${cssVar.colorSplit};
 
@@ -206,14 +206,14 @@ const Row = memo<RowProps>(({ topic, agentId }) => {
         />
       </div>
       <div className={styles.cell}>
-        <Flexbox horizontal align={'center'} gap={6}>
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 13 }}>
           {topic.favorite && (
-            <Icon icon={Pin} size={12} style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }} />
+            <Icon icon={Pin} style={{ color: cssVar.colorTextTertiary, flexShrink: 0 }} />
           )}
           {BotPlatformIcon && (
             <BotPlatformIcon
               color={cssVar.colorTextDescription}
-              size={13}
+              size="1em"
               style={{ flexShrink: 0 }}
             />
           )}
@@ -229,7 +229,7 @@ const Row = memo<RowProps>(({ topic, agentId }) => {
       </div>
       <div className={styles.cell}>
         {projectLabel ? (
-          <Tag icon={<Icon icon={FolderIcon} size={11} />} size={'small'}>
+          <Tag icon={<Icon icon={FolderIcon} />} size={'small'}>
             {projectLabel}
           </Tag>
         ) : (

@@ -5,6 +5,8 @@ import { ChevronRight, SquareTerminal } from 'lucide-react';
 import { lazy, memo, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import {
   formatTerminalDuration,
   resolveTerminalViews,
@@ -112,10 +114,10 @@ export const TerminalEvidenceCard = memo<{
         <Icon
           className={cx(styles.foldChevron, expanded && styles.foldChevronOpen)}
           icon={ChevronRight}
-          size={14}
+          size={ICON_SIZE.xs}
         />
         <span className={styles.foldIcon}>
-          <Icon icon={SquareTerminal} size={13} />
+          <Icon icon={SquareTerminal} size={ICON_SIZE.xs} />
         </span>
         <span data-fold-title className={styles.foldTitle}>
           {command ? `$ ${title}` : title}

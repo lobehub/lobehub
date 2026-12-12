@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -263,5 +264,116 @@ describe('resolveAgentCredentialSpawnEnv (installed Claude Code credential)', ()
       kind: 'spawn',
       unsetEnv: OVERRIDDEN_ENV,
     });
+  });
+});
+
+const CODEX_RELAY_TOKEN = 'lbk_codex-relay-run-token';
+const CODEX_RELAY_BASE_URL = 'https://relay.example.com/v1';
+
+const codexRelayCredential = (
+  overrides: Partial<Record<'baseUrl' | 'expiresAt' | 'token' | 'type', string>> = {},
+): AgentRunCredential =>
+  ({
+    provider: 'codex',
+    secret: {
+      baseUrl: CODEX_RELAY_BASE_URL,
+      expiresAt: '2026-06-01T04:00:00.000Z',
+      token: CODEX_RELAY_TOKEN,
+      type: 'openai-relay',
+      ...overrides,
+    },
+  }) as AgentRunCredential;
+
+describe('resolveRunCredentialSpawnEnv (openai-relay for Codex)', () => {
+  const relayHome = (baseUrl = CODEX_RELAY_BASE_URL) =>
+    path.join(
+      rootDir,
+      'codex-relay',
+      createHash('sha256').update(baseUrl).digest('hex').slice(0, 16),
+      'home',
+    );
+
+  it('points Codex at the relay through its own CODEX_HOME, the token only in env', async () => {
+    const result = await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+
+    expect(result).toEqual({
+      env: { CODEX_HOME: relayHome(), LOBEHUB_CODEX_RELAY_TOKEN: CODEX_RELAY_TOKEN },
+      kind: 'spawn',
+      unsetEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
+    });
+    const config = await readFile(path.join(relayHome(), 'config.toml'), 'utf8');
+    expect(config.startsWith('model_provider = "lobehub_relay"\n')).toBe(true);
+    expect(config).toContain('[model_providers.lobehub_relay]');
+    expect(config).toContain(`base_url = "${CODEX_RELAY_BASE_URL}"`);
+    expect(config).toContain('env_key = "LOBEHUB_CODEX_RELAY_TOKEN"');
+    expect(config).toContain('wire_api = "responses"');
+    expect(await readTree(rootDir)).not.toContain(CODEX_RELAY_TOKEN);
+  });
+
+  it("keeps the user's settings but drops their own provider and auth keys", async () => {
+    const userHome = path.join(tempDir, '.codex');
+    await mkdir(userHome, { recursive: true });
+    await writeFile(
+      path.join(userHome, 'config.toml'),
+      [
+        'model = "gpt-5.5"',
+        'model_provider = "mine"',
+        'preferred_auth_method = "apikey"',
+        '[model_providers.mine]',
+        'base_url = "https://mine.example/v1"',
+        '[mcp_servers.docs]',
+        'command = "docs-mcp"',
+      ].join('\n'),
+    );
+
+    await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+
+    const config = await readFile(path.join(relayHome(), 'config.toml'), 'utf8');
+    expect(config).toContain('model = "gpt-5.5"');
+    expect(config).toContain('[mcp_servers.docs]');
+    expect(config).not.toContain('mine');
+    expect(config.match(/^model_provider = /gm)).toHaveLength(1);
+  });
+
+  it('gives each relay its own CODEX_HOME, so runs started together never swap relays', async () => {
+    const other = 'https://other-relay.example.com/v1';
+    const first = await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+    const second = await resolveRunCredentialSpawnEnv(
+      'codex',
+      codexRelayCredential({ baseUrl: other }),
+      options(),
+    );
+
+    expect(first.kind === 'spawn' && first.env.CODEX_HOME).toBe(relayHome());
+    expect(second.kind === 'spawn' && second.env.CODEX_HOME).toBe(relayHome(other));
+    expect(await readFile(path.join(relayHome(), 'config.toml'), 'utf8')).toContain(
+      `base_url = "${CODEX_RELAY_BASE_URL}"`,
+    );
+    expect(await readFile(path.join(relayHome(other), 'config.toml'), 'utf8')).toContain(
+      `base_url = "${other}"`,
+    );
+  });
+
+  it('is not used by Claude Code, and a Claude Code credential is not used by Codex', async () => {
+    expect(
+      await resolveRunCredentialSpawnEnv('claude-code', codexRelayCredential(), options()),
+    ).toEqual({ kind: 'none' });
+    expect(await resolveRunCredentialSpawnEnv('codex', relayCredential(), options())).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('rejects a malformed or expired one without naming the token', async () => {
+    for (const credential of [
+      codexRelayCredential({ type: 'anthropic-relay' }),
+      codexRelayCredential({ baseUrl: 'http://relay.example.com/v1' }),
+      codexRelayCredential({ baseUrl: 'https://user:pass@relay.example.com/v1' }),
+      codexRelayCredential({ expiresAt: '2026-05-01T00:00:00.000Z' }),
+    ]) {
+      const result = await resolveRunCredentialSpawnEnv('codex', credential, options());
+      expect(result.kind).toBe('reject');
+      expect(JSON.stringify(result)).not.toContain(CODEX_RELAY_TOKEN);
+      expect(JSON.stringify(result)).toContain('Codex');
+    }
   });
 });

@@ -27,6 +27,12 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
   readonly identifier = CredsIdentifier;
   protected readonly apiEnum = CredsApiName;
 
+  checkDeviceCredential = async (): Promise<BuiltinToolResult> => ({
+    content: 'Managed computer credentials require a server-side run.',
+    success: false,
+  });
+  authorizeDeviceCredential = this.checkDeviceCredential;
+
   /**
    * Connect a Composio integration service via OAuth
    * Creates a Composio connection and initiates the OAuth flow

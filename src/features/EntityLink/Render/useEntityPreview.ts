@@ -35,6 +35,9 @@ export const toEntityPreviewParams = (
     case 'verify': {
       return { id: reference.runId, type: 'verify' };
     }
+    case 'artboard': {
+      return { id: reference.artboardId, type: 'artboard' };
+    }
     case 'route': {
       return null;
     }

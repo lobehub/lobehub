@@ -20,6 +20,7 @@ import { PlusIcon, XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import {
   ConnectorConnectionMarketAuthRequiredError,
@@ -58,7 +59,7 @@ const MARKET_AUTH_TOOLS = [
     authType: 'market',
     avatar: '💻',
     identifier: 'lobe-cloud-sandbox',
-    label: 'Cloud Sandbox',
+    label: 'Cloud sandbox',
   },
 ] satisfies PendingMarketTool[];
 
@@ -226,7 +227,7 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
     if (typeof tool.icon === 'string') {
       return <Avatar alt={tool.label} avatar={tool.icon} size={20} style={{ flex: 'none' }} />;
     }
-    return <Icon fill={cssVar.colorText} icon={tool.icon} size={20} />;
+    return <Icon fill={cssVar.colorText} icon={tool.icon} size={ICON_SIZE.xl} />;
   };
 
   const isLoading = isConnecting || isWaitingAuth;
@@ -259,7 +260,7 @@ const ComposioToolAuthItem = memo<ComposioToolAuthItemProps>(({ tool, onAuthComp
         icon={PlusIcon}
         loading={isLoading}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleAuthorize}
       >
         {isLoading ? t('toolAuth.authorizing') : t('toolAuth.authorize')}
@@ -312,7 +313,7 @@ const LobehubToolAuthItem = ({ tool }: LobehubToolAuthItemProps) => {
     typeof tool.icon === 'string' ? (
       <Avatar alt={tool.label} avatar={tool.icon} size={20} style={{ flex: 'none' }} />
     ) : (
-      <Icon fill={cssVar.colorText} icon={tool.icon} size={20} />
+      <Icon fill={cssVar.colorText} icon={tool.icon} size={ICON_SIZE.xl} />
     );
 
   return (
@@ -343,7 +344,7 @@ const LobehubToolAuthItem = ({ tool }: LobehubToolAuthItemProps) => {
         icon={PlusIcon}
         loading={isConnecting}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={(event) => {
           event.stopPropagation();
           void handleAuthorize();
@@ -408,7 +409,7 @@ const MarketToolAuthItem = memo<MarketToolAuthItemProps>(({ tool }) => {
         icon={PlusIcon}
         loading={isLoading}
         size="small"
-        type="text"
+        variant="ghost"
         onClick={handleSignIn}
       >
         {isLoading ? t('toolAuth.authorizing') : t('toolAuth.signIn')}

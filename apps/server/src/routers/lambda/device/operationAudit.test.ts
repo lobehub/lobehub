@@ -18,6 +18,8 @@ describe('device operation audit', () => {
     expect(isAuditedDeviceOperation('device.writeTerminal')).toBe(true);
     expect(isAuditedDeviceOperation('device.getLocalFilePreview')).toBe(true);
     expect(isAuditedDeviceOperation('device.readTerminal')).toBe(false);
+    expect(isAuditedDeviceOperation('device.killShellCommand')).toBe(true);
+    expect(isAuditedDeviceOperation('device.getShellCommandStatus')).toBe(false);
     expect(isAuditedDeviceOperation('device.listDevices')).toBe(false);
   });
 

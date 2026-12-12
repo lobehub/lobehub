@@ -14,6 +14,16 @@ const preferenceMock = vi.hoisted(() => ({
   updatePreference: vi.fn(),
 }));
 const updateAgentModeMock = vi.hoisted(() => vi.fn());
+const updateSourcesMock = vi.hoisted(() => vi.fn());
+const sourcesMock = vi.hoisted(() => ({ channelsEnabled: true, sources: ['chat', 'bot'] }));
+
+vi.mock('./hooks/useAgentTopicSources', () => ({
+  useAgentTopicSources: () => ({ sources: sourcesMock.sources, updateSources: updateSourcesMock }),
+}));
+
+vi.mock('@/hooks/useChannelsEnabled', () => ({
+  useChannelsEnabled: () => sourcesMock.channelsEnabled,
+}));
 const workspaceMock = vi.hoisted(() => ({
   hasActiveWorkspace: false,
   ownerId: 'agent-1' as string | undefined,
@@ -108,7 +118,7 @@ describe('useTopicFilterDropdownMenu group modes', () => {
     ]);
   });
 
-  it('puts the status and device filters ahead of the archived toggle inside a project', () => {
+  it('puts the status and device filters ahead of the archived toggle inside a project, without the agent-level source filter', () => {
     scopeMock.scope = { projectId: 'prj-1' };
 
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
@@ -121,11 +131,73 @@ describe('useTopicFilterDropdownMenu group modes', () => {
     ]);
   });
 
-  it('keeps only the archived toggle in an agent sidebar', () => {
+  it('offers the source filter and the archived toggle in an agent sidebar', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
     const filter = result.current().find((item: any) => item.key === 'filter') as any;
 
-    expect(filter.children.map((child: any) => child.key)).toEqual(['showCompleted']);
+    expect(filter.children.map((child: any) => child.key)).toEqual([
+      'filter-source',
+      'showCompleted',
+    ]);
+  });
+
+  it('adds a picked source in menu order and keeps the last one picked', () => {
+    const { result } = renderHook(() => useTopicFilterDropdownMenu());
+    const source = filterGroup(result.current()).children.find(
+      (child: any) => child.key === 'filter-source',
+    );
+    const option = (key: string) => source.children.find((child: any) => child.key === key);
+
+    expect(option('source-chat').disabled).toBe(false);
+    option('source-webhook').onClick();
+    expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'bot', 'webhook']);
+    option('source-chat').onClick();
+    expect(updateSourcesMock).toHaveBeenCalledWith(['bot']);
+  });
+
+  describe('Channel source', () => {
+    const sourceOptions = () => {
+      const { result } = renderHook(() => useTopicFilterDropdownMenu());
+      return filterGroup(result.current()).children.find(
+        (child: any) => child.key === 'filter-source',
+      );
+    };
+    const option = (key: string) =>
+      sourceOptions().children.find((child: any) => child.key === key);
+
+    beforeEach(() => {
+      sourcesMock.channelsEnabled = true;
+      sourcesMock.sources = ['chat', 'bot'];
+    });
+
+    it('is offered right after chat while channels are on', () => {
+      expect(
+        sourceOptions()
+          .children.map((child: any) => child.key)
+          .slice(0, 3),
+      ).toEqual(['source-chat', 'source-channel', 'source-bot']);
+      option('source-channel').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot']);
+    });
+
+    it('never counts as the last topic-list source', () => {
+      sourcesMock.sources = ['chat', 'channel'];
+
+      expect(option('source-chat').disabled).toBe(true);
+      expect(option('source-channel').disabled).toBe(false);
+      option('source-channel').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat']);
+    });
+
+    it('is hidden while channels are off, keeping a stored pick', () => {
+      sourcesMock.channelsEnabled = false;
+      sourcesMock.sources = ['chat', 'channel'];
+
+      expect(option('source-channel')).toBeUndefined();
+      expect(sourceOptions().label).toBe('filter.bySource');
+      option('source-bot').onClick();
+      expect(updateSourcesMock).toHaveBeenCalledWith(['chat', 'channel', 'bot']);
+    });
   });
 });
 
@@ -143,7 +215,7 @@ describe('useTopicFilterDropdownMenu only-mine filter', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
 
     const keys = filterGroup(result.current()).children.map((child: any) => child.key);
-    expect(keys).toEqual(['showCompleted']);
+    expect(keys).toEqual(['filter-source', 'showCompleted']);
   });
 
   /** @example Turning it on for one agent must not filter every other agent's list. */
@@ -167,6 +239,6 @@ describe('useTopicFilterDropdownMenu only-mine filter', () => {
     const { result } = renderHook(() => useTopicFilterDropdownMenu());
 
     const keys = filterGroup(result.current()).children.map((child: any) => child.key);
-    expect(keys).toEqual(['showCompleted']);
+    expect(keys).toEqual(['filter-source', 'showCompleted']);
   });
 });

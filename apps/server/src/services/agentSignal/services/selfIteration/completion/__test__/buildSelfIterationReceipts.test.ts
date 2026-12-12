@@ -388,6 +388,37 @@ describe('buildSelfIterationReceipts', () => {
     });
   });
 
+  it('offers undo for a registry skill refine by its published version', () => {
+    const refine = (skillVersion: number) =>
+      buildSelfIterationReceipts({
+        ...baseInput,
+        mutations: [
+          {
+            apiName: 'replaceSkillContentCAS',
+            data: {
+              agentDocumentId: 'skl_1',
+              documentId: 'skl_1',
+              resourceId: 'skl_1',
+              skillId: 'skl_1',
+              skillVersion,
+              summary: 'Refined support skill',
+              target: { agentDocumentId: 'skl_1', id: 'skl_1', type: 'skill' },
+            },
+            kind: 'mutation',
+            toolCallId: 'call_skill',
+          },
+        ],
+      })[1];
+
+    expect(refine(3).metadata).toMatchObject({
+      rollbackStatus: 'available',
+      skillId: 'skl_1',
+      skillVersion: 3,
+    });
+    // Version 1 has nothing before it to go back to.
+    expect(refine(1).metadata?.rollbackStatus).toBeUndefined();
+  });
+
   it('is idempotent: re-projecting the same run yields the same receipt ids', () => {
     const input = {
       ...baseInput,

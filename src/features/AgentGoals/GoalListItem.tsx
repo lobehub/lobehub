@@ -4,6 +4,7 @@ import { Block, ContextMenuTrigger, createStaticStyles, cssVar, Flexbox, Text } 
 import type { KeyboardEvent } from 'react';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 import { DENSITY_TOKENS, useInterfaceDensity } from '@/styles/density';
@@ -94,7 +95,7 @@ export const GoalListItem = memo<GoalItemProps>(({ globalScopeId, goal: item, pr
       >
         <Flexbox className={styles.title} gap={4}>
           <Flexbox horizontal align={'center'} gap={7}>
-            <GoalStatusGlyph size={13} status={goal.status} />
+            <GoalStatusGlyph size={ICON_SIZE.sm} status={goal.status} />
             <Text ellipsis fontSize={density === 'compact' ? 14 : 15} weight={600}>
               {goal.title}
             </Text>

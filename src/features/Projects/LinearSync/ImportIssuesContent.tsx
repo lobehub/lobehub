@@ -149,7 +149,7 @@ const ImportIssuesContent = memo<LinearIssueImportModalOptions>(
       if (step === 'scope') {
         return (
           <Button
-            type={'primary'}
+            variant={'primary'}
             disabled={
               !canLeaveLinearScopeStep(filter, {
                 error: projectsError,
@@ -169,7 +169,7 @@ const ImportIssuesContent = memo<LinearIssueImportModalOptions>(
               disabled={starting !== null}
               icon={<Icon icon={ChevronLeftIcon} />}
               style={{ marginInlineEnd: 'auto' }}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setStep('scope')}
             >
               {t('linear.sync.wizard.back')}
@@ -185,7 +185,7 @@ const ImportIssuesContent = memo<LinearIssueImportModalOptions>(
             <Button
               disabled={selected.size === 0 || starting === 'rule'}
               loading={starting === 'import'}
-              type={'primary'}
+              variant={'primary'}
               onClick={importSelected}
             >
               {selected.size > 0
@@ -202,7 +202,7 @@ const ImportIssuesContent = memo<LinearIssueImportModalOptions>(
     const runActions = (() => {
       if (running) {
         return (
-          <Button type={'primary'} onClick={leaveRunning}>
+          <Button variant={'primary'} onClick={leaveRunning}>
             {t('linear.sync.job.leave')}
           </Button>
         );
@@ -211,14 +211,14 @@ const ImportIssuesContent = memo<LinearIssueImportModalOptions>(
         return (
           <>
             <Button onClick={close}>{t('linear.sync.job.close')}</Button>
-            <Button type={'primary'} onClick={() => setStep('issues')}>
+            <Button variant={'primary'} onClick={() => setStep('issues')}>
               {t('linear.sync.wizard.back')}
             </Button>
           </>
         );
       }
       return (
-        <Button type={'primary'} onClick={close}>
+        <Button variant={'primary'} onClick={close}>
           {t('linear.sync.job.close')}
         </Button>
       );
@@ -267,9 +267,15 @@ const ImportIssuesContent = memo<LinearIssueImportModalOptions>(
         {step === 'run' ? null : (
           <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
             {step === 'scope' ? (
-              <Flexbox horizontal align={'center'} flex={1} gap={6} style={{ minWidth: 0 }}>
-                <Icon color={cssVar.colorTextTertiary} icon={InfoIcon} size={14} />
-                <Text ellipsis fontSize={12} type={'secondary'}>
+              <Flexbox
+                horizontal
+                align={'center'}
+                flex={1}
+                gap={6}
+                style={{ fontSize: 12, minWidth: 0 }}
+              >
+                <Icon color={cssVar.colorTextTertiary} icon={InfoIcon} />
+                <Text ellipsis type={'secondary'}>
                   {t('linear.sync.modal.oneWayHint')}
                 </Text>
               </Flexbox>

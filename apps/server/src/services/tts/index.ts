@@ -5,7 +5,7 @@ import { AgentRuntimeErrorType, RequestTrigger } from '@lobechat/types';
 import type { AITTSModelCard, TTSAudioFormat } from 'model-bank';
 import { LOBE_DEFAULT_MODEL_LIST, TTS_AUDIO_MIME_TYPES, validateTTSParams } from 'model-bank';
 import { ModelProvider } from 'model-bank/modelProvider';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import type { LobeChatDatabase } from '@/database/type';
@@ -95,7 +95,7 @@ const isRecord = (value: unknown): value is Record<string, any> =>
   typeof value === 'object' && value !== null;
 
 const providerDisplayName = (provider: string): string =>
-  DEFAULT_MODEL_PROVIDER_LIST.find((card) => card.id === provider)?.name ?? provider;
+  getDefaultModelProviderList().find((card) => card.id === provider)?.name ?? provider;
 
 /**
  * The app's own `InvalidProviderAPIKey` copy, plus where to set the key. Server code renders

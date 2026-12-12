@@ -11,8 +11,13 @@ export interface CanvasMermaidAddon {
   mount: (element: HTMLElement, source: string, idPrefix: string) => CanvasMermaidMount;
 }
 
+export interface CanvasMathAddon {
+  render: (tex: string, block: boolean) => string;
+}
+
 export interface CanvasAddons {
   highlight: CanvasHighlightAddon;
+  math: CanvasMathAddon;
   mermaid: CanvasMermaidAddon;
 }
 

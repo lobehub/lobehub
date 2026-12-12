@@ -567,7 +567,10 @@ export class ActionImpl {
       })
       .catch(() => null);
     const identity = live?.identity ?? account.identity;
-    const readings = live?.status === 'ok' ? (live.readings ?? []) : [];
+    // An explicit `identity: null` means the sampler could not tie the reading
+    // to this login (e.g. a setup token shared by every profile), so the
+    // readings may belong to another account: register the login without them.
+    const readings = live?.status === 'ok' && live.identity !== null ? (live.readings ?? []) : [];
 
     const known = (await this.readQuotaAccounts().catch(() => [])).find(
       (row) => row.externalAccountId === identity.externalAccountId,
@@ -582,7 +585,10 @@ export class ActionImpl {
       if (newest(readings) <= newest(persisted)) return false;
     }
 
-    await agentQuotaService.ingestClaudeSnapshot({ identity, readings });
+    // Attribute the login to this machine, so the pool counts it as a device
+    // holding the account (without it only the account row is created).
+    const deviceId = (await getElectronStoreState().resolveGatewayDeviceId()) ?? undefined;
+    await agentQuotaService.ingestClaudeSnapshot({ deviceId, identity, readings });
     if (known) await this.readQuotaReadings(known.id, { fresh: true }).catch(() => []);
     return true;
   };

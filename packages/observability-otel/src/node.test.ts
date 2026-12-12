@@ -1,9 +1,10 @@
 import type { ViewOptions } from '@opentelemetry/sdk-metrics';
 import { AggregationType, MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   attributesCommon,
+  attributesForEnv,
   buildMetricViews,
   parseMetricsDropPatterns,
   register,
@@ -188,5 +189,97 @@ describe('OTEL_METRICS_DROP', () => {
     expect(mocks.nodeSdkOptions?.views).toEqual([
       { aggregation: { type: AggregationType.DROP }, instrumentName: 'fts_search_backend_*' },
     ]);
+  });
+});
+
+const PLATFORM_ENV_KEYS = [
+  'APP_GIT_REF',
+  'APP_GIT_SHA',
+  'APP_VERSION',
+  'DEPLOYMENT_ID',
+  'NEXT_PUBLIC_VERCEL_BRANCH_URL',
+  'NEXT_PUBLIC_VERCEL_ENV',
+  'NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA',
+  'NEXT_PUBLIC_VERCEL_URL',
+  'OTEL_RESOURCE_ATTRIBUTES',
+  'VERCEL',
+  'VERCEL_BRANCH_URL',
+  'VERCEL_DEPLOYMENT_ID',
+  'VERCEL_ENV',
+  'VERCEL_GIT_COMMIT_REF',
+  'VERCEL_GIT_COMMIT_SHA',
+  'VERCEL_PROJECT_ID',
+  'VERCEL_REGION',
+  'VERCEL_URL',
+] as const;
+
+const stubPlatformEnv = (values: Partial<Record<(typeof PLATFORM_ENV_KEYS)[number], string>>) => {
+  for (const key of PLATFORM_ENV_KEYS) vi.stubEnv(key, values[key]);
+};
+
+describe('build and environment attributes', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('reads the build identity a container image carries and leaves out Vercel attributes', () => {
+    stubPlatformEnv({
+      APP_GIT_REF: 'main',
+      APP_GIT_SHA: '0123456789abcdef0123456789abcdef01234567',
+      APP_VERSION: '0123456',
+      DEPLOYMENT_ID: 'deploy-123-1',
+      OTEL_RESOURCE_ATTRIBUTES: 'deployment.environment.name=production,k8s.pod.name=app-0',
+    });
+
+    const attributes = attributesForEnv();
+
+    expect(attributes).toMatchObject({
+      'deployment.id': 'deploy-123-1',
+      'env': 'production',
+      'service.version': '0123456',
+      'vcs.ref.head.name': 'main',
+      'vcs.ref.head.revision': '0123456789abcdef0123456789abcdef01234567',
+    });
+    expect(Object.keys(attributes).filter((key) => key.startsWith('vercel.'))).toEqual([]);
+  });
+
+  it('keeps the Vercel values when no build identity is set', () => {
+    stubPlatformEnv({
+      VERCEL: '1',
+      VERCEL_DEPLOYMENT_ID: 'dpl_abc',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_REF: 'feat/x',
+      VERCEL_GIT_COMMIT_SHA: 'fedcba9876543210fedcba9876543210fedcba98',
+    });
+
+    expect(attributesForEnv()).toMatchObject({
+      'deployment.id': 'dpl_abc',
+      'env': 'preview',
+      'service.version': 'dpl_abc',
+      'vcs.ref.head.name': 'feat/x',
+      'vcs.ref.head.revision': 'fedcba9876543210fedcba9876543210fedcba98',
+      'vercel.deployment_id': 'dpl_abc',
+      'vercel.runtime': expect.any(String),
+      'vercel.sha': 'fedcba9876543210fedcba9876543210fedcba98',
+    });
+  });
+
+  it('prefers the image build identity over Vercel values when both are present', () => {
+    stubPlatformEnv({
+      APP_VERSION: '1.2.3',
+      DEPLOYMENT_ID: 'deploy-456-2',
+      VERCEL_DEPLOYMENT_ID: 'dpl_abc',
+    });
+
+    expect(attributesForEnv()).toMatchObject({
+      'deployment.id': 'deploy-456-2',
+      'service.version': '1.2.3',
+    });
+  });
+
+  it('leaves env unset when neither Vercel nor OTEL_RESOURCE_ATTRIBUTES names an environment', () => {
+    stubPlatformEnv({ OTEL_RESOURCE_ATTRIBUTES: 'k8s.pod.name=app-0' });
+
+    expect(attributesForEnv().env).toBeUndefined();
   });
 });

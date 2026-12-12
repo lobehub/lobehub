@@ -82,7 +82,7 @@ const EmptyState = memo<{ provider: string }>(({ provider }) => {
             disabled={!canManageProvider}
             icon={<Icon icon={LucideRefreshCcwDot} />}
             loading={fetchRemoteModelsLoading}
-            type={'primary'}
+            variant={'primary'}
             onClick={async () => {
               if (!canManageProvider) return;
               setFetchRemoteModelsLoading(true);

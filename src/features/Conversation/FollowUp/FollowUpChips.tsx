@@ -55,7 +55,7 @@ const FollowUpChips = memo<FollowUpChipsProps>(({ conversationKey, messageId }) 
           type="button"
           onClick={() => handleClick(chip, i)}
         >
-          <Reply {...stylex.props(styles.chipIcon)} size={14} />
+          <Reply {...stylex.props(styles.chipIcon)} size="1em" />
           <span>{chip.label}</span>
         </button>
       ))}

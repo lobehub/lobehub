@@ -32,6 +32,13 @@ tags:
 - 默认值：`https://market.lobehub.com`
 - 示例：`https://market.example.com`
 
+### `MARKET_INTERNAL_URL`
+
+- 类型：可选
+- 描述：LobeHub 服务端自己请求 Market 服务时使用的地址，例如不经过公网 CDN 和代理的内网地址。登录以及返回给浏览器的链接仍使用 `MARKET_BASE_URL`。未设置时，服务端请求使用 `MARKET_BASE_URL`。
+- 默认值：-
+- 示例：`http://market:3000`
+
 ### `MARKET_TRUSTED_CLIENT_ID`
 
 - 类型：可选

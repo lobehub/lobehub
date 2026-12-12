@@ -353,6 +353,15 @@ export interface RpcResponseMessage {
   type: 'rpc_response';
 }
 
+/** Server → Client: open a dedicated binary WebSocket to the per-session exec relay. */
+export interface ExecSessionOpenMessage {
+  deviceToken: string;
+  relayPath: string;
+  sessionId: string;
+  sessionToken: string;
+  type: 'exec_session_open';
+}
+
 /** Server → Client: request the desktop to spawn `lh hetero exec`. */
 export interface AgentRunRequestMessage {
   agentId?: string;
@@ -382,11 +391,33 @@ export interface AgentRunRequestMessage {
    */
   claudeCodeEntrypoint?: string;
   /**
+   * Codex subscription account the run is routed to (a pool's pick, always
+   * `pinned`). A device holds one Codex login (`$CODEX_HOME`), so it only
+   * checks that login against the account and rejects the run on a mismatch.
+   * Sent only to a client advertising `codex-account-routing-v1`; omitted
+   * for other agent types and older servers.
+   */
+  codexAccountRouting?: {
+    candidates: Array<{ externalAccountId: string; name?: string }>;
+    mode: 'balanced' | 'pinned';
+  };
+  /**
    * Codex Plan switch, forwarded into the same
    * envelope. Sent only to a device advertising `codex-collaboration-mode-v1`.
    */
   collaborationMode?: CodexCollaborationMode;
+  /**
+   * One-use reference to the credentials the run's requester allowed. A managed device redeems it
+   * with its own identity; any other device and an older client ignore it.
+   */
+  credentialTicket?: string;
   cwd?: string;
+  /**
+   * Claude Code: deny tool permission requests with a reason instead of
+   * raising cards, because nobody may approve for this run (a share visitor's
+   * run on the agent owner's machine). An older `lh` ignores it.
+   */
+  denyToolPermissions?: boolean;
   /**
    * Image attachments from the user message, as URLs the device can fetch
    * (signed S3 URLs). Appended as image content blocks after the prompt so
@@ -431,6 +462,13 @@ export interface AgentRunRequestMessage {
    * that don't build a device-specific context.
    */
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (Claude Code only), unlike
+   * `systemContext`, which opens the user's turn: the agent's core
+   * instruction after LobeHub's rules. Optional — an older server sends none
+   * and an older `lh` ignores it.
+   */
+  systemPrompt?: string;
   topicId: string;
   type: 'agent_run_request';
   /**
@@ -638,6 +676,7 @@ export type ServerMessage =
   | AuthFailedMessage
   | AuthSuccessMessage
   | DeviceMetricsAckMessage
+  | ExecSessionOpenMessage
   | HeartbeatAckMessage
   | MessageApiRequestMessage
   | RpcRequestMessage
@@ -658,6 +697,7 @@ export interface GatewayClientEvents {
   connected: () => void;
   disconnected: () => void;
   error: (error: Error) => void;
+  exec_session_open: (request: ExecSessionOpenMessage) => void;
   heartbeat_ack: () => void;
   message_api_request: (request: MessageApiRequestMessage) => void;
   reconnecting: (delay: number) => void;

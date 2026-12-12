@@ -1,3 +1,4 @@
+export { default as ThinkingLevelSelect } from '@/features/Generation/ThinkingLevelSelect';
 export { default as AspectRatioSelect } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/AspectRatioSelect';
 export { default as CfgSliderInput } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/CfgSliderInput';
 export { default as DimensionControlGroup } from '@/routes/(main)/(create)/image/features/ConfigPanel/components/DimensionControlGroup';

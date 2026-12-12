@@ -1,4 +1,3 @@
-import type { AgentInterventionSourceAction } from '@/services/aiAgent';
 import { useChatStore } from '@/store/chat';
 import { type StoreSetter } from '@/store/types';
 import { useUserStore } from '@/store/user';
@@ -189,13 +188,10 @@ export class ToolActionImpl {
     }
   };
 
-  cancelToolInteraction = async (
-    toolMessageId: string,
-    options?: { onLegacyFallback?: () => Promise<void> },
-  ): Promise<void> => {
+  cancelToolInteraction = async (toolMessageId: string): Promise<void> => {
     const { context } = this.#get();
     const chatStore = useChatStore.getState();
-    await chatStore.cancelToolInteraction(toolMessageId, context, options);
+    await chatStore.cancelToolInteraction(toolMessageId, context);
   };
 
   rejectAndContinueToolCall = async (toolMessageId: string, reason?: string): Promise<void> => {
@@ -248,31 +244,17 @@ export class ToolActionImpl {
     await chatStore.rejectToolCalling(toolMessageId, reason, context);
   };
 
-  skipToolInteraction = async (
-    toolMessageId: string,
-    reason?: string,
-    options?: { onLegacyFallback?: () => Promise<void> },
-  ): Promise<void> => {
+  skipToolInteraction = async (toolMessageId: string, reason?: string): Promise<void> => {
     const { context } = this.#get();
     const chatStore = useChatStore.getState();
-    await chatStore.skipToolInteraction(toolMessageId, reason, context, options);
+    await chatStore.skipToolInteraction(toolMessageId, reason, context);
   };
 
   submitToolInteraction = async (
     toolMessageId: string,
     response: Record<string, unknown>,
     options?: {
-      agentInterventionAction?: Extract<
-        AgentInterventionSourceAction,
-        { type: 'submit_answers' | 'submit_custom' }
-      >;
       createUserMessage?: boolean;
-      prepareLegacyFallback?: () => Promise<{
-        createUserMessage?: boolean;
-        pluginState?: Record<string, unknown>;
-        response: Record<string, unknown>;
-        toolResultContent?: string;
-      }>;
       pluginState?: Record<string, unknown>;
       toolResultContent?: string;
     },

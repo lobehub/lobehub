@@ -765,6 +765,12 @@ describe('archiving a signed-off goal with its Tasks', () => {
     const { acceptanceTaskId, goalId, taskModel, workTaskId } = await achieveGoal();
     await signOff(acceptanceTaskId);
     expect(await new TaskArchiveModel(serverDB, userId).archive(workTaskId)).not.toBeNull();
+    // The goal tells its own Tasks by an equal archive time. The test database's clock ticks in
+    // milliseconds, so put the Task's own archive clearly earlier than the goal's.
+    await serverDB
+      .update(tasks)
+      .set({ archivedAt: new Date(Date.now() - 60_000) })
+      .where(eq(tasks.id, workTaskId));
     const archive = new GoalArchiveRepository(serverDB, userId);
 
     await archive.archive(goalId);

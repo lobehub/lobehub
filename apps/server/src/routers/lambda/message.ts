@@ -37,6 +37,10 @@ import {
   assertCanViewTopicTargets,
 } from './_helpers/conversationResourceGuard';
 import { getMessagesPageSizeSchema } from './_helpers/getMessagesPageSize';
+import {
+  assertCanViewMessageFilters,
+  filterViewableMessageRows,
+} from './_helpers/messageReadGuard';
 import { messagesByCursorInputSchema, readMessagesByCursor } from './_helpers/messagesByCursor';
 import { projectSharedTopicMessages } from './_helpers/projectSharedTopicMessages';
 import { resolveContext } from './_helpers/resolveContext';
@@ -282,13 +286,16 @@ export const messageRouter = router({
         .optional(),
     )
     .query(async ({ ctx, input }) => {
-      return ctx.messageModel.queryAll(input);
+      await assertCanViewMessageFilters(guardCtx(ctx), input);
+      // Unfiltered, the page spans every member's conversations.
+      return filterViewableMessageRows(guardCtx(ctx), await ctx.messageModel.queryAll(input));
     }),
 
   count: messageProcedure
     .input(messageAnalyticsSchema.extend({ approximate: z.boolean().optional() }).optional())
     .query(async ({ ctx, input }) => {
       const { approximate, ...filters } = input ?? {};
+      await assertCanViewMessageFilters(guardCtx(ctx), filters);
 
       // Dashboard totals tolerate an estimate; an exact COUNT over a heavy
       // account's messages takes tens of seconds.
@@ -304,6 +311,7 @@ export const messageRouter = router({
   countByTopic: messageProcedure
     .input(messageAnalyticsSchema.optional())
     .query(async ({ ctx, input }) => {
+      await assertCanViewMessageFilters(guardCtx(ctx), input);
       return ctx.messageModel.countGroupByTopic(input);
     }),
 
@@ -418,6 +426,7 @@ export const messageRouter = router({
   diagnoseTopic: messageProcedure
     .input(z.object({ agentId: z.string().nullish(), topicId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await assertCanViewTopicTargets(guardCtx(ctx), [input.topicId]);
       return ctx.topicDoctorRepo.diagnose(input);
     }),
 
@@ -430,6 +439,7 @@ export const messageRouter = router({
     .use(withScopedPermission('message:update'))
     .input(z.object({ agentId: z.string().nullish(), topicId: z.string() }))
     .mutation(async ({ ctx, input }) => {
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
       return ctx.topicDoctorRepo.repair(input);
     }),
 
@@ -699,6 +709,7 @@ export const messageRouter = router({
   topicStats: messageProcedure
     .input(messageAnalyticsSchema.optional())
     .query(async ({ ctx, input }) => {
+      await assertCanViewMessageFilters(guardCtx(ctx), input);
       return ctx.messageModel.topicMessageStats(input);
     }),
 
@@ -815,7 +826,8 @@ export const messageRouter = router({
   searchMessages: messageSearchProcedure
     .input(z.object({ keywords: z.string() }))
     .query(async ({ input, ctx }) => {
-      return ctx.messageModel.queryByKeyword(input.keywords);
+      const rows = await ctx.messageModel.queryByKeyword(input.keywords);
+      return filterViewableMessageRows(guardCtx(ctx), rows);
     }),
 
   /**
@@ -840,7 +852,10 @@ export const messageRouter = router({
     )
     .query(async ({ input, ctx }) => {
       const { keywords, ...params } = input;
-      return ctx.messageModel.searchByKeyword({ ...params, keyword: keywords });
+      await assertCanViewMessageFilters(guardCtx(ctx), params);
+      const result = await ctx.messageModel.searchByKeyword({ ...params, keyword: keywords });
+      // `hasMore` stays the raw page's: dropped hits still consumed their offsets.
+      return { ...result, items: await filterViewableMessageRows(guardCtx(ctx), result.items) };
     }),
 
   update: messageProcedure

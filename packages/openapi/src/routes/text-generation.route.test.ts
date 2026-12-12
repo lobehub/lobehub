@@ -13,7 +13,7 @@ process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 
 const holder = vi.hoisted(() => ({
   calls: [] as { ctor: unknown[]; input: any; kind: 'object' | 'text'; options: any }[],
-  object: undefined as undefined | ((input: any) => Promise<unknown>),
+  object: undefined as undefined | ((input: any, options: any) => Promise<unknown>),
   serverDB: undefined as unknown,
   text: undefined as undefined | ((input: any) => Promise<unknown>),
 }));
@@ -35,7 +35,7 @@ vi.mock('@/server/services/aiGeneration', () => ({
     }
     async generateObject(input: any, options: any) {
       holder.calls.push({ ctor: this.ctor, input, kind: 'object', options });
-      return holder.object ? holder.object(input) : { name: 'Peg hook' };
+      return holder.object ? holder.object(input, options) : { name: 'Peg hook' };
     }
   },
 }));
@@ -243,6 +243,7 @@ describe('text generation', () => {
       reasoning: 'The user wants one word.',
       text: 'Pegboard',
       usage: {
+        inputCachedTokens: 4,
         outputReasoningTokens: 6,
         totalInputTokens: 12,
         totalOutputTokens: 9,
@@ -272,7 +273,13 @@ describe('text generation', () => {
       provider: 'lobehub',
       reasoning: 'The user wants one word.',
       text: 'Pegboard',
-      usage: { inputTokens: 12, outputTokens: 9, reasoningTokens: 6, totalTokens: 21 },
+      usage: {
+        cachedInputTokens: 4,
+        inputTokens: 12,
+        outputTokens: 9,
+        reasoningTokens: 6,
+        totalTokens: 21,
+      },
     });
     expect(holder.calls[0].input).toEqual({
       maxTokens: 50,
@@ -328,10 +335,106 @@ describe('object generation', () => {
       model: 'deepseek-flash',
       object: { name: 'Peg hook' },
       provider: 'lobehub',
+      usage: null,
     });
     expect(holder.calls[0].input).toMatchObject({
       messages: [{ content: 'A pegboard hook', role: 'user' }],
       schema: { description: 'One concept', name: 'concept', schema: SCHEMA, strict: true },
+    });
+  });
+
+  it('runs the reasoning effort the caller picks, as the app does for the model', async () => {
+    const generate = (reasoningEffort?: string) =>
+      post(
+        'objects',
+        {
+          model: 'deepseek-flash',
+          prompt: 'hi',
+          provider: 'lobehub',
+          reasoningEffort,
+          schema: SCHEMA,
+        },
+        { key: KEYS.write },
+      );
+
+    for (const level of ['none', 'high', undefined]) {
+      expect((await generate(level)).status).toBe(200);
+    }
+
+    expect(
+      holder.calls.map(({ input }) => ({
+        reasoning_effort: input.reasoning_effort,
+        thinking: input.thinking,
+      })),
+    ).toEqual([
+      { reasoning_effort: undefined, thinking: { type: 'disabled' } },
+      { reasoning_effort: 'high', thinking: { type: 'enabled' } },
+      { reasoning_effort: undefined, thinking: undefined },
+    ]);
+  });
+
+  it('refuses an effort the model does not offer before calling it', async () => {
+    const medium = await post(
+      'objects',
+      {
+        model: 'deepseek-flash',
+        prompt: 'hi',
+        provider: 'lobehub',
+        reasoningEffort: 'medium',
+        schema: SCHEMA,
+      },
+      { key: KEYS.write },
+    );
+    const noControl = await post(
+      'objects',
+      {
+        model: 'no-such-model',
+        prompt: 'hi',
+        provider: 'openai',
+        reasoningEffort: 'high',
+        schema: SCHEMA,
+      },
+      { key: KEYS.write },
+    );
+    const unknown = await post(
+      'objects',
+      { prompt: 'hi', reasoningEffort: 'turbo', schema: SCHEMA },
+      { key: KEYS.write },
+    );
+
+    for (const res of [medium, noControl, unknown]) {
+      expect(res.status).toBe(400);
+      expect((await json(res)).code).toBe('validation_error');
+    }
+    expect(holder.calls).toEqual([]);
+  });
+
+  it('answers the tokens the call used, cached input included', async () => {
+    holder.object = async (_input, options) => {
+      await options.onUsage({
+        inputCachedTokens: 8,
+        outputReasoningTokens: 2,
+        totalInputTokens: 12,
+        totalOutputTokens: 9,
+        totalTokens: 21,
+      });
+      return { name: 'Peg hook' };
+    };
+
+    const res = await post(
+      'objects',
+      { model: 'deepseek-flash', prompt: 'A pegboard hook', provider: 'lobehub', schema: SCHEMA },
+      { key: KEYS.write },
+    );
+    const body = await json(res);
+
+    expect(res.status).toBe(200);
+    expect(ObjectGenerationSchema.parse(body.data).usage).toEqual({
+      cachedInputTokens: 8,
+      inputTokens: 12,
+      outputTokens: 9,
+      reasoningTokens: 2,
+      totalTokens: 21,
     });
   });
 
@@ -367,5 +470,106 @@ describe('object generation', () => {
       { content: 'Name the product.', role: 'system' },
       { content, role: 'user' },
     ]);
+  });
+});
+
+describe('stream: true', () => {
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+  const decoder = new TextDecoder();
+  const next = async (reader: ReadableStreamDefaultReader<Uint8Array>) =>
+    decoder.decode((await reader.read()).value);
+  const events = (text: string) =>
+    text
+      .split('\n\n')
+      .filter((block) => block.startsWith('event:'))
+      .map((block) => ({
+        data: JSON.parse(/^data: (.*)$/m.exec(block)![1]),
+        event: /^event: (.*)$/m.exec(block)![1],
+      }));
+
+  it('opens the event stream before the model answers, then sends the result as one event', async () => {
+    const reply = deferred<unknown>();
+    holder.object = () => reply.promise;
+
+    const res = await post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA, stream: true },
+      { key: KEYS.write },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const reader = res.body!.getReader();
+    expect(await next(reader)).toMatch(/^:/);
+
+    reply.resolve({ name: 'Peg hook' });
+    let rest = '';
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read())
+      rest += decoder.decode(chunk.value);
+    const [completed] = events(rest);
+    expect(completed.event).toBe('generation.completed');
+    expect(completed.data.success).toBe(true);
+    expect(ObjectGenerationSchema.parse(completed.data.data).object).toEqual({ name: 'Peg hook' });
+  });
+
+  it('keeps the stream alive with a comment every 15 seconds while the model works', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const reply = deferred<unknown>();
+      holder.text = () => reply.promise;
+
+      const res = await post('text', { prompt: 'hi', stream: true }, { key: KEYS.write });
+      const reader = res.body!.getReader();
+      await next(reader);
+
+      vi.advanceTimersByTime(15_000);
+      expect(await next(reader)).toMatch(/^: keepalive/);
+
+      reply.resolve({ finishReason: 'stop', text: 'done' });
+      const text = await new Response(
+        new ReadableStream({
+          async pull(controller) {
+            const chunk = await reader.read();
+            if (chunk.done) controller.close();
+            else controller.enqueue(chunk.value);
+          },
+        }),
+      ).text();
+      expect(TextGenerationSchema.parse(events(text)[0].data.data).text).toBe('done');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends a failure as an error event with the ApiError body', async () => {
+    holder.object = async () => {
+      throw new StructuredOutputError('not json');
+    };
+
+    const res = await post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA, stream: true },
+      { key: KEYS.write },
+    );
+    const [failed] = events(await res.text());
+
+    expect(res.status).toBe(200);
+    expect(failed.event).toBe('error');
+    expect(failed.data).toMatchObject({ code: 'unprocessable_entity', success: false });
+  });
+
+  it('still refuses with an HTTP error before opening the stream', async () => {
+    const res = await post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA, stream: true },
+      { key: KEYS.read },
+    );
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    expect(holder.calls).toEqual([]);
   });
 });

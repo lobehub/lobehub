@@ -542,10 +542,12 @@ export class MCPClient {
     );
   }
 
-  async listTools() {
+  async listTools({ refreshCatalog = false } = {}) {
     try {
       log('Listing tools...');
-      const { tools } = await this.mcp.listTools();
+      const { tools } = refreshCatalog
+        ? await this.mcp.listTools(undefined, { cacheMode: 'refresh' })
+        : await this.mcp.listTools();
       this.toolUiMeta = this.mcpApps
         ? new Map(tools.map((tool) => [tool.name, resolveMcpUiToolMeta(tool._meta)]))
         : undefined;
@@ -582,7 +584,7 @@ export class MCPClient {
         throw new Error('NoValidSessionId', { cause: e });
       }
 
-      if (ProtocolError.isInstance(e) && e.code === -32601) return [];
+      if (!refreshCatalog && ProtocolError.isInstance(e) && e.code === -32601) return [];
       throw e;
     }
   }

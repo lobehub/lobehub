@@ -455,6 +455,144 @@ describe('createGatewayEventHandler — stream lifecycle events', () => {
       });
     });
 
+    it('applies splice snapshots from their offset and drops redelivered seqs', async () => {
+      const store = createMockStore();
+      const handler = createHandler(store);
+      const splice = (content: string, snapshotOffset: number, snapshotSeq: number) =>
+        makeEvent('stream_chunk', {
+          chunkType: 'text',
+          content,
+          snapshotMode: 'splice',
+          snapshotOffset,
+          snapshotSeq,
+        });
+
+      handler(
+        makeEvent('stream_chunk', {
+          chunkType: 'text',
+          content: 'Hello ',
+          snapshotMode: 'replace',
+          snapshotSeq: 1,
+        }),
+      );
+      handler(splice('world', 6, 2));
+      handler(splice('world', 6, 2)); // redelivery: appending would render "Hello worldworld"
+      handler(splice('world!', 6, 3));
+      await flush();
+
+      const texts = store.internal_dispatchMessage.mock.calls
+        .filter(([action]: any[]) => action.type === 'updateMessage' && 'content' in action.value)
+        .map(([action]: any[]) => action.value.content);
+      expect(texts).toEqual(['Hello ', 'Hello world', 'Hello world!']);
+    });
+
+    it('drops a splice without a valid offset or seq instead of appending it', async () => {
+      const store = createMockStore();
+      const handler = createHandler(store);
+      const chunk = (extra: Record<string, unknown>) =>
+        makeEvent('stream_chunk', {
+          chunkType: 'text',
+          content: 'tail',
+          snapshotMode: 'splice',
+          ...extra,
+        });
+
+      handler(
+        makeEvent('stream_chunk', {
+          chunkType: 'text',
+          content: 'Hello ',
+          snapshotMode: 'replace',
+          snapshotSeq: 1,
+        }),
+      );
+      handler(chunk({ snapshotSeq: 2 })); // missing offset
+      handler(chunk({ snapshotOffset: -1, snapshotSeq: 3 }));
+      handler(chunk({ snapshotOffset: 6 })); // missing seq
+      await flush();
+
+      const texts = store.internal_dispatchMessage.mock.calls
+        .filter(([action]: any[]) => action.type === 'updateMessage' && 'content' in action.value)
+        .map(([action]: any[]) => action.value.content);
+      expect(texts).toEqual(['Hello ']);
+    });
+
+    it('applies an empty splice that shortens the text', async () => {
+      const store = createMockStore();
+      const handler = createHandler(store);
+      handler(
+        makeEvent('stream_chunk', {
+          chunkType: 'text',
+          content: 'Hello wor',
+          snapshotMode: 'replace',
+          snapshotSeq: 1,
+        }),
+      );
+      handler(
+        makeEvent('stream_chunk', {
+          chunkType: 'text',
+          content: '',
+          snapshotMode: 'splice',
+          snapshotOffset: 6,
+          snapshotSeq: 2,
+        }),
+      );
+      await flush();
+
+      expect(store.internal_dispatchMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ value: { content: 'Hello ' } }),
+        expect.anything(),
+      );
+    });
+
+    it('splices reasoning from its offset', async () => {
+      const store = createMockStore();
+      const handler = createHandler(store);
+      const reasoning = (text: string, seq: number, offset?: number) =>
+        makeEvent('stream_chunk', {
+          chunkType: 'reasoning',
+          reasoning: text,
+          snapshotMode: offset === undefined ? 'replace' : 'splice',
+          ...(offset === undefined ? {} : { snapshotOffset: offset }),
+          snapshotSeq: seq,
+        });
+
+      handler(reasoning('think ', 1));
+      handler(reasoning('more', 2, 6));
+      handler(reasoning('more', 2, 6));
+      await flush();
+
+      const dispatched = store.internal_dispatchMessage.mock.calls
+        .filter(([action]: any[]) => action.type === 'updateMessage' && 'reasoning' in action.value)
+        .map(([action]: any[]) => action.value.reasoning.content);
+      expect(dispatched).toEqual(['think ', 'think more']);
+    });
+
+    it('builds a splice on the persisted text when this tab joined mid-answer', async () => {
+      const store = createMockStore();
+      // A reload mid-run: the row holds what the server persisted so far, and
+      // the first event this tab sees is a suffix starting at offset 6.
+      store.dbMessagesMap['main_agent-1_topic-1'] = [
+        { content: 'Hello ', id: 'msg-initial', role: 'assistant' },
+      ];
+      const handler = createHandler(store);
+
+      handler(
+        makeEvent('stream_chunk', {
+          chunkType: 'text',
+          content: 'world',
+          snapshotMode: 'splice',
+          snapshotOffset: 6,
+          snapshotSeq: 7,
+        }),
+      );
+      await flush();
+
+      expect(store.internal_dispatchMessage).toHaveBeenLastCalledWith(
+        { id: 'msg-initial', type: 'updateMessage', value: { content: 'Hello world' } },
+        { operationId: 'op-1' },
+      );
+    });
+
     it('a snapshot replaces text accumulated from plain deltas', async () => {
       const store = createMockStore();
       const handler = createHandler(store);

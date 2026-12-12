@@ -30,7 +30,7 @@ import { safeParseJSON } from '@lobechat/utils';
 import type { AiFullModelCard } from 'model-bank';
 import { isAiModelVisible, ModelProvider } from 'model-bank';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiProviderModel } from '@/database/models/aiProvider';
@@ -595,8 +595,8 @@ export const initModelRuntimeFromDB = async (
   // the payload. Mounted here because every server-side LLM call path (webapi
   // chat, agent runtime transport, async image/video, lambda routers)
   // converges on this function.
-  const oauthDeviceFlowConfig = DEFAULT_MODEL_PROVIDER_LIST.find((p) => p.id === provider)?.settings
-    ?.oauthDeviceFlow;
+  const oauthDeviceFlowConfig = getDefaultModelProviderList().find((p) => p.id === provider)
+    ?.settings?.oauthDeviceFlow;
   if (oauthDeviceFlowConfig?.refreshTokenGrant) {
     const freshKeyVaults = await ensureFreshOAuthToken({
       config: oauthDeviceFlowConfig,

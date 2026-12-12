@@ -10,5 +10,15 @@
   "readDetails": "Detayları oku",
   "title": "Değişiklik Günlüğü",
   "versionDetails": "Sürüm detayları",
-  "welcomeBack": "Tekrar hoş geldiniz!"
+  "welcomeBack": "Tekrar hoş geldiniz!",
+  "whatsNew.compactDensity.desc": "Listeler, menüler ve paneller artık daha sıkı aralıklar kullanıyor, böylece ekrana daha fazlası sığıyor. Ayarlar › Görünüm bölümünden istediğiniz zaman geri dönebilirsiniz.",
+  "whatsNew.compactDensity.setting": "Kompakt arayüz",
+  "whatsNew.compactDensity.settingHint": "Daha geniş aralıklara geri dönmek için kapatın",
+  "whatsNew.compactDensity.title": "Varsayılan olarak daha kompakt bir arayüz",
+  "whatsNew.done": "Anladım",
+  "whatsNew.eyebrow": "Yenilikler",
+  "whatsNew.eyebrowStep": "Yenilikler · {{current}} / {{total}}",
+  "whatsNew.next": "İleri",
+  "whatsNew.prev": "Geri",
+  "whatsNew.skip": "Atla"
 }

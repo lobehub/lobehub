@@ -5,6 +5,8 @@ import { Block, Button, Flexbox, FluentEmoji, Result, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+
 const FailedPage = () => {
   const { t } = useTranslation('oauth');
   const [searchParams] = useSearchParams();
@@ -14,7 +16,7 @@ const FailedPage = () => {
 
   return (
     <Result
-      icon={<FluentEmoji emoji={'🥵'} size={96} type={'anim'} />}
+      icon={<FluentEmoji emoji={'🥵'} size={ICON_DISPLAY_SIZE.xxxl} type={'anim'} />}
       status="error"
       extra={
         <a href="/">

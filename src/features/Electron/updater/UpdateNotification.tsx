@@ -18,7 +18,6 @@ import { useTranslation } from 'react-i18next';
 
 import { autoUpdateService } from '@/services/electron/autoUpdate';
 import { rendererOtaService } from '@/services/electron/rendererOta';
-import { densityVars } from '@/styles/densityVars';
 
 import { applyCoreUpdate } from './applyCoreUpdate';
 import { formatCoreVersion } from './coreVersion';
@@ -64,7 +63,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
     max-inline-size: calc(100vw - 32px);
     padding-block: 8px;
-    padding-inline: ${densityVars.contentGap} 8px;
+    /* Start the text past the corner arc so no glyph sits under the curve */
+    padding-inline: calc(${cssVar.borderRadiusLG} + 4px) 8px;
     border-radius: ${cssVar.borderRadiusLG};
 
     font-size: ${cssVar.fontSizeSM};
@@ -121,7 +121,7 @@ const UpdateDetailContent = memo<UpdateDetailContentProps>(({ updateInfo }) => {
         </BaseButton>
         <BaseButton
           loading={isInstalling}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             setIsInstalling(true);
             autoUpdateService.installNow();
@@ -221,13 +221,13 @@ export const UpdateNotification: React.FC = () => {
         <span>
           {tElectron('updater.rendererReady', { version: formatCoreVersion(updateInfo.version) })}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => setUpdateInfo(null)}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={() => setUpdateInfo(null)}>
           {tElectron('updater.ignore')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => applyCoreUpdateNow(false)}
         >
           {tElectron('updater.upgradeNow')}
@@ -243,13 +243,13 @@ export const UpdateNotification: React.FC = () => {
           {tElectron('updater.updateReady')}
           {` · ${formatCoreVersion(updateInfo.version)}`}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => setUpdateInfo(null)}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={() => setUpdateInfo(null)}>
           {tElectron('updater.later')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => applyCoreUpdateNow(true)}
         >
           {tElectron('updater.upgradeNow')}
@@ -264,7 +264,7 @@ export const UpdateNotification: React.FC = () => {
         <span>
           {tElectron('updater.rendererUpdated', { version: formatCoreVersion(appliedVersion) })}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={dismissAppliedNotice}>
+        <BaseButton size={'small'} variant={'ghost'} onClick={dismissAppliedNotice}>
           {tElectron('updater.ignore')}
         </BaseButton>
       </div>
@@ -293,13 +293,17 @@ export const UpdateNotification: React.FC = () => {
           {tElectron('updater.updateReady')}
           {updateInfo?.version ? ` · ${updateInfo.version}` : ''}
         </span>
-        <BaseButton size={'small'} type={'text'} onClick={() => autoUpdateService.installLater()}>
+        <BaseButton
+          size={'small'}
+          variant={'ghost'}
+          onClick={() => autoUpdateService.installLater()}
+        >
           {tElectron('updater.later')}
         </BaseButton>
         <BaseButton
           loading={isInstalling}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             setIsInstalling(true);
             autoUpdateService.installNow();

@@ -120,6 +120,12 @@ export interface SendPromptParams {
   /** Extra context injected before the user prompt without mutating the prompt text. */
   systemContext?: string;
   /**
+   * (Claude Code only) The agent's core instruction, appended to Claude Code's
+   * own system prompt on every turn instead of being said by the user. See
+   * `SpawnAgentOptions.systemPrompt`.
+   */
+  systemPrompt?: string;
+  /**
    * Topic this run belongs to. Binds the op to its in-app browser session
    * (`topic:<topicId>`) so the browser MCP tools act on the right page.
    *

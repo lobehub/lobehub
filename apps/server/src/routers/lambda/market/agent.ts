@@ -10,9 +10,11 @@ import { marketSDK, marketUserInfo, serverDatabase } from '@/libs/trpc/lambda/mi
 import { type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { generateTrustedClientToken } from '@/libs/trusted-client';
 import { normalizeLocale } from '@/locales/resources';
+import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from '@/server/services/market/baseUrl';
 import type { AgentForkBatchResult, AgentForkResponse } from '@/types/discover';
 
-const MARKET_BASE_URL = process.env.MARKET_BASE_URL || 'https://market.lobehub.com';
+/** Public origin, kept for the Market OIDC userinfo request, which belongs to sign-in. */
+const MARKET_BASE_URL = getMarketPublicBaseUrl();
 
 interface MarketUserInfo {
   accountId: number;
@@ -162,7 +164,7 @@ const forkOneAgent = async (
   baseHeaders: Record<string, string>,
 ): Promise<AgentForkBatchResult> => {
   try {
-    const forkUrl = `${MARKET_BASE_URL}/api/v1/agents/${item.sourceIdentifier}/fork`;
+    const forkUrl = `${getMarketServerBaseUrl()}/api/v1/agents/${item.sourceIdentifier}/fork`;
     // Clone so per-item actAs doesn't leak across the batch.
     const headers = { ...baseHeaders };
     if (item.actAs !== undefined) {
@@ -509,7 +511,7 @@ export const agentRouter = router({
   getOnboardingFull: agentProcedure
     .input(z.object({ locale: z.string().optional() }).optional().default({}))
     .query(async ({ input, ctx }) => {
-      const url = new URL('/api/v1/agents/onboarding-full', MARKET_BASE_URL);
+      const url = new URL('/api/v1/agents/onboarding-full', getMarketServerBaseUrl());
       url.searchParams.set('_ts', String(Date.now()));
       url.searchParams.set('locale', normalizeLocale(input.locale));
 
@@ -566,7 +568,7 @@ export const agentRouter = router({
       log('getAgentForkSource input: %O', input);
 
       try {
-        const forkSourceUrl = `${MARKET_BASE_URL}/api/v1/agents/${input.identifier}/fork-source`;
+        const forkSourceUrl = `${getMarketServerBaseUrl()}/api/v1/agents/${input.identifier}/fork-source`;
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -624,7 +626,7 @@ export const agentRouter = router({
       log('getAgentForks input: %O', input);
 
       try {
-        const forksUrl = `${MARKET_BASE_URL}/api/v1/agents/${input.identifier}/forks`;
+        const forksUrl = `${getMarketServerBaseUrl()}/api/v1/agents/${input.identifier}/forks`;
 
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',

@@ -106,10 +106,15 @@ describe('stylexProxiedDevCssPlugin', () => {
 
     try {
       const settled = vi.fn();
-      runShim().waitForStylexCss(1).then(settled);
+      const shim = runShim();
+      shim.waitForStylexCss(1).then(settled);
       await vi.advanceTimersByTimeAsync(15_000);
 
       expect(settled).toHaveBeenCalledOnce();
+      // A dependent module begins evaluation only after the first one settles.
+      shim.waitForStylexCss(2).then(settled);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

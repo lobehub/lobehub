@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LobehubSkillStatus } from '@/store/tool/slices/lobehubSkillStore/types';
 
 import {
+  canReplaceBorrowedAuthorization,
   isAuthorizedForScope,
   isSettledByConnection,
   useConnectorManageGate,
@@ -95,5 +96,30 @@ describe('isAuthorizedForScope', () => {
     expect(isAuthorizedForScope({ ...server, status: LobehubSkillStatus.NOT_CONNECTED })).toBe(
       false,
     );
+  });
+});
+
+describe('canReplaceBorrowedAuthorization', () => {
+  const borrowed = {
+    identifier: 'github',
+    isConnected: true,
+    name: 'GitHub',
+    reference: { sourceUserId: 'user_owner' },
+    status: LobehubSkillStatus.CONNECTED,
+  };
+
+  it('should let an admin replace a borrowed personal authorization', () => {
+    expect(canReplaceBorrowedAuthorization(borrowed, true)).toBe(true);
+  });
+
+  it('should hide the replacement from members who cannot manage the connection', () => {
+    expect(canReplaceBorrowedAuthorization(borrowed, false)).toBe(false);
+  });
+
+  it('should not offer replacing a connection the workspace authorized itself', () => {
+    expect(canReplaceBorrowedAuthorization({ ...borrowed, reference: undefined }, true)).toBe(
+      false,
+    );
+    expect(canReplaceBorrowedAuthorization(undefined, true)).toBe(false);
   });
 });

@@ -66,6 +66,7 @@ vi.mock('@/store/agent/selectors', () => ({
 
 vi.mock('@/store/aiInfra', () => ({
   aiModelSelectors: {
+    modelChatImageResolutions: () => () => ['1K', '2K', '4K'],
     modelExtendParams: () => (state: TestAiState) => state.extendParams,
     modelReasoningEffortSettings: () => (state: TestAiState) => state.reasoningEffort,
   },

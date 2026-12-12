@@ -227,4 +227,58 @@ describe('buildContextMap', () => {
     expect(map.payloadSource).toBe('none');
     expect(map.summary.llmCalls).toBe(0);
   });
+
+  it('reports tools offered or withdrawn between calls', () => {
+    const payload = [sys('role'), user('hi')];
+    const map = buildContextMap(
+      snapshot([
+        {
+          contextEngine: { output: payload },
+          messagesBaseline: [],
+          stepIndex: 0,
+          stepType: 'call_llm',
+          toolsetBaseline: { enabledToolIds: ['search', 'calculator'] },
+        },
+        { activatedStepToolsDelta: [{ id: 'browser' }], stepIndex: 1, stepType: 'call_tool' },
+        { contextEngine: { output: payload }, stepIndex: 2, stepType: 'call_llm' },
+        { contextEngine: { output: payload }, stepIndex: 3, stepType: 'call_llm' },
+      ]),
+    );
+
+    expect(map.calls.map((c) => c.toolsChanged)).toEqual([false, true, false]);
+    expect(map.calls[1].toolsAdded).toEqual(['browser']);
+    expect(map.calls[1].toolsRemoved).toEqual([]);
+  });
+
+  it('flags a tool whose definition changed between two calls', () => {
+    const def = (description: string) => ({
+      function: { description, name: 'search' },
+      type: 'function',
+    });
+    const payload = [sys('role'), user('hi')];
+    const map = buildContextMap(
+      snapshot([
+        {
+          context: { payload: { tools: [def('v1')] }, phase: 'llm' },
+          contextEngine: { output: payload },
+          messagesBaseline: [],
+          stepIndex: 0,
+          stepType: 'call_llm',
+        },
+        {
+          context: { payload: { tools: [def('v2')] }, phase: 'llm' },
+          contextEngine: { output: payload },
+          stepIndex: 1,
+          stepType: 'call_llm',
+        },
+      ]),
+    );
+
+    expect(map.calls[1]).toMatchObject({
+      toolsAdded: [],
+      toolsChanged: true,
+      toolsModified: ['search'],
+      toolsRemoved: [],
+    });
+  });
 });

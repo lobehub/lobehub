@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { platform } from 'node:os';
 
-import { HETEROGENEOUS_AGENT_CONFIGS } from '../config';
+import { EXTERNAL_AGENT_CONFIGS, HETEROGENEOUS_AGENT_CONFIGS } from '../config';
 
 /**
  * Agents installed inside WSL, seen from Windows.
@@ -153,6 +153,11 @@ export interface WslSpawnPlan {
   env?: NodeJS.ProcessEnv;
 }
 
+export interface WslSpawnOptions {
+  additionalBinaryPath?: string;
+  translatePaths?: boolean;
+}
+
 /** A login shell's PATH, for a distro whose probe printed none. */
 const WSL_DEFAULT_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
@@ -174,17 +179,21 @@ export const buildWslSpawnPlan = (
   args: string[],
   env: NodeJS.ProcessEnv | undefined,
   pathEnv: string | undefined,
+  { additionalBinaryPath, translatePaths = true }: WslSpawnOptions = {},
 ): WslSpawnPlan => {
   const forwarded = env ? collectForwardedEnvNames(env) : [];
+  const guestPath = additionalBinaryPath
+    ? withWslBinaryFolder(additionalBinaryPath, pathEnv)
+    : pathEnv;
   return {
     args: [
       '--distribution',
       distro,
       '--exec',
       'env',
-      `PATH=${withWslBinaryFolder(linuxPath, pathEnv)}`,
+      `PATH=${withWslBinaryFolder(linuxPath, guestPath)}`,
       linuxPath,
-      ...args.map(toWslArg),
+      ...(translatePaths ? args.map(toWslArg) : args),
     ],
     command: getWslExecutable(env),
     env: env && forwarded.length > 0 ? { ...env, WSLENV: mergeWslEnv(env.WSLENV, forwarded) } : env,
@@ -207,6 +216,8 @@ const WSL_LOGIN_SHELL_TIMEOUT_S = 5;
 /** `wsl.exe --list` can wait for WSL's service to start after a reboot. */
 const WSL_LIST_TIMEOUT_MS = 15_000;
 
+export const WSL_NOTIFY_COMMAND = 'lh';
+
 const PATH_MARKER = '__LOBEHUB_WSL_PATH__=';
 const COMMAND_MARKER = '__LOBEHUB_WSL_CMD__=';
 const SHELL_PATH_MARKER = '__LOBEHUB_WSL_SHELL_PATH__=';
@@ -215,9 +226,12 @@ const SHELL_PATH_MARKER = '__LOBEHUB_WSL_SHELL_PATH__=';
 const WSL_PROBED_COMMANDS = [
   ...new Set([
     ...HETEROGENEOUS_AGENT_CONFIGS.map((config) => config.defaultCommand),
+    ...EXTERNAL_AGENT_CONFIGS.map((config) => config.cli.command),
+    WSL_NOTIFY_COMMAND,
     // DeepSeek Harness, and Cursor's unambiguous alias for `agent`.
     'cursor-agent',
     'dsh',
+    'qoder',
   ]),
 ].filter((name) => /^[\w.-]+$/.test(name));
 
@@ -271,7 +285,7 @@ lh_dirs() {
   for lh_v in $(lh_vs "$HOME/.local/share/mise/installs/node"); do echo "$HOME/.local/share/mise/installs/node/$lh_v/bin"; done
   echo "$HOME/.asdf/shims"; echo "$HOME/.cargo/bin"; echo "$HOME/.deno/bin"
   echo /home/linuxbrew/.linuxbrew/bin; echo "$HOME/.linuxbrew/bin"; echo /usr/local/bin; echo /snap/bin
-  for lh_a in .opencode .amp .kimi-code .grok; do echo "$HOME/$lh_a/bin"; done
+  for lh_a in .opencode .amp .kimi-code .grok .openclaw; do echo "$HOME/$lh_a/bin"; done
 }
 lh_ds=$(lh_dirs)
 for lh_name in "$@"; do

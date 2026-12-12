@@ -12,6 +12,7 @@ import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { RECALL_MAX_LIMIT_PER_TYPE, RECALL_TYPES, RecallService } from '@/server/services/recall';
 
 import { getRestrictedKnowledgeBaseIds } from './_helpers/knowledgeBaseAccess';
+import { filterViewableMessageRows } from './_helpers/messageReadGuard';
 
 const MARKETPLACE_SEARCH_TYPES = new Set(['communityAgent', 'mcp', 'plugin']);
 
@@ -372,7 +373,16 @@ export const searchRouter = router({
           return repo.search({ ...options, excludeKnowledgeBaseIds });
         },
         searchGoals: goalSearchRepo.search,
-        searchMessages: async (params) => (await messageModel()).searchByKeyword(params),
+        searchMessages: async (params) => {
+          const result = await (await messageModel()).searchByKeyword(params);
+          // Workspace ownership matches every member's messages; keep the
+          // conversations the caller may view.
+          const items = await filterViewableMessageRows(
+            { db: ctx.serverDB, userId: ctx.userId, workspaceId },
+            result.items,
+          );
+          return { ...result, items };
+        },
       }).recall(input);
     }),
 });

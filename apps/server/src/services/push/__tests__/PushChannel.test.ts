@@ -8,7 +8,19 @@ const { mockLog } = vi.hoisted(() => ({ mockLog: vi.fn() }));
 
 vi.mock('debug', () => ({ default: () => mockLog }));
 
+const { mockDeleteTokens, mockGetApnsConfig, mockSendApnsAlert } = vi.hoisted(() => ({
+  mockDeleteTokens: vi.fn(),
+  mockGetApnsConfig: vi.fn(),
+  mockSendApnsAlert: vi.fn(),
+}));
+
+vi.mock('../apns', () => ({
+  getApnsConfig: mockGetApnsConfig,
+  sendApnsAlert: mockSendApnsAlert,
+}));
+
 vi.mock('@/database/models/pushToken', () => ({
+  deletePushTokensByExpoTokens: mockDeleteTokens,
   PushTokenModel: vi.fn(function () {
     return {
       listByUserId: mockListByUserId,
@@ -274,5 +286,91 @@ describe('PushChannel', () => {
 
     const channel = new PushChannel(expo as any);
     await expect(channel.deliver(ctx)).rejects.toThrow('network down');
+  });
+
+  describe('Lobot', () => {
+    const lobotCtx: PushDeliveryContext = { ...ctx, app: 'lobot', type: 'channel_direct_message' };
+
+    it('only reads the tokens of the app the push is for', async () => {
+      mockListByUserId.mockResolvedValue([]);
+      const channel = new PushChannel(makeExpoMock() as any);
+
+      await channel.deliver(ctx);
+      await channel.deliver(lobotCtx);
+
+      expect(mockListByUserId.mock.calls).toEqual([['lobehub'], ['lobot']]);
+    });
+
+    it('sends through APNs, not Expo, and forgets dead tokens', async () => {
+      mockListByUserId.mockResolvedValueOnce([
+        { apnsEnvironment: 'sandbox', deviceId: 'a', expoToken: 'aa' },
+        { apnsEnvironment: 'production', deviceId: 'b', expoToken: 'bb' },
+      ]);
+      mockGetApnsConfig.mockReturnValueOnce({ keyId: 'k' });
+      mockSendApnsAlert
+        .mockResolvedValueOnce({ deadToken: false, ok: true })
+        .mockResolvedValueOnce({ deadToken: true, ok: false, reason: 'Unregistered' });
+      const expo = makeExpoMock();
+
+      const result = await new PushChannel(expo as any).deliver(lobotCtx);
+
+      expect(result).toEqual({ status: 'delivered' });
+      expect(expo.sendPushNotificationsAsync).not.toHaveBeenCalled();
+      expect(mockSendApnsAlert).toHaveBeenCalledWith(
+        { keyId: 'k' },
+        {
+          environment: 'sandbox',
+          payload: {
+            aps: {
+              'alert': { body: 'Your image is ready.', title: 'Image Generated' },
+              'mutable-content': 1,
+              'sound': 'default',
+            },
+            notificationId: 'notif-1',
+            type: 'channel_direct_message',
+            url: '/image?topic=t1',
+          },
+          token: 'aa',
+          topic: 'com.lobehub.lobot',
+        },
+      );
+      expect(mockDeleteTokens).toHaveBeenCalledWith({}, ['bb']);
+    });
+
+    it('lets Lobot word the alert from its own strings, keeping the text as fallback', async () => {
+      mockListByUserId.mockResolvedValueOnce([{ deviceId: 'a', expoToken: 'aa' }]);
+      mockGetApnsConfig.mockReturnValueOnce({ keyId: 'k' });
+      mockSendApnsAlert.mockResolvedValueOnce({ deadToken: false, ok: true });
+
+      await new PushChannel(makeExpoMock() as any).deliver({
+        ...lobotCtx,
+        pushPresentation: {
+          localizedAlert: {
+            bodyArgs: ['Bo'],
+            bodyKey: '%@ accepted your contact request',
+            titleKey: 'Contact request accepted',
+          },
+        },
+      });
+
+      expect(mockSendApnsAlert.mock.calls[0][1].payload.aps.alert).toEqual({
+        'body': 'Your image is ready.',
+        'loc-args': ['Bo'],
+        'loc-key': '%@ accepted your contact request',
+        'title': 'Image Generated',
+        'title-loc-args': [],
+        'title-loc-key': 'Contact request accepted',
+      });
+    });
+
+    it('fails without sending when APNs is not configured', async () => {
+      mockListByUserId.mockResolvedValueOnce([{ deviceId: 'a', expoToken: 'aa' }]);
+      mockGetApnsConfig.mockReturnValueOnce(undefined);
+
+      const result = await new PushChannel(makeExpoMock() as any).deliver(lobotCtx);
+
+      expect(result).toEqual({ failedReason: 'apns_not_configured', status: 'failed' });
+      expect(mockSendApnsAlert).not.toHaveBeenCalled();
+    });
   });
 });

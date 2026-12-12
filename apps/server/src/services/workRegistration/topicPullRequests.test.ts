@@ -1,15 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ConversationResourceGuard from '@/server/routers/lambda/_helpers/conversationResourceGuard';
+
 import {
   linkPushedPullRequests,
   listTopicPullRequestsWithStatus,
   listTopicsPullRequestsWithStatus,
 } from './topicPullRequests';
 
-const { listByIdentities, listOpenByHeadRefs } = vi.hoisted(() => ({
+const { createConversationViewFilter, listByIdentities, listOpenByHeadRefs } = vi.hoisted(() => ({
+  createConversationViewFilter: vi.fn(),
   listByIdentities: vi.fn(),
   listOpenByHeadRefs: vi.fn(),
 }));
+
+vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof ConversationResourceGuard>()),
+  createConversationViewFilter,
+}));
+
+/** A view filter that refuses the topics in `hidden`. */
+const viewFilterHiding =
+  (...hidden: string[]) =>
+  async () =>
+  (ref: { topic?: { id?: string } | null; topicId?: string | null }) =>
+    !hidden.includes(ref.topic?.id ?? ref.topicId ?? '');
+
+beforeEach(() => {
+  createConversationViewFilter.mockReset().mockImplementation(viewFilterHiding());
+});
 
 vi.mock('@/database/models/scm', () => ({
   ScmChangeRequestModel: { listByIdentities, listOpenByHeadRefs },
@@ -48,6 +67,59 @@ const workItem = (number: number, repoFullName = 'lobehub/lobehub') => ({
 
 describe('listTopicPullRequestsWithStatus', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('reads nothing for a topic the viewer cannot view', async () => {
+    createConversationViewFilter.mockImplementation(viewFilterHiding('t1'));
+    const workModel = workModelWith({ t1: [workItem(1)] });
+
+    const items = await listTopicPullRequestsWithStatus({
+      db,
+      topicId: 't1',
+      topicModel: topicModelWith(),
+      userId: 'u1',
+      workModel,
+      workspaceId: 'ws1',
+    });
+
+    expect(items).toEqual([]);
+    expect(workModel.listTopicsPullRequests).not.toHaveBeenCalled();
+    expect(createConversationViewFilter).toHaveBeenCalledWith(
+      { db, userId: 'u1', workspaceId: 'ws1' },
+      [expect.objectContaining({ topic: expect.objectContaining({ id: 't1' }) })],
+    );
+  });
+
+  it('leaves unnamed the conversation Auto-fix wakes when the viewer cannot view it', async () => {
+    createConversationViewFilter.mockImplementation(viewFilterHiding('other'));
+    listByIdentities.mockResolvedValue([
+      {
+        id: 'scr-1',
+        isDraft: false,
+        metadata: {},
+        number: 1,
+        repoFullName: 'lobehub/lobehub',
+        state: 'open',
+        topicId: 'other',
+        updatedAt: new Date(),
+        wakeCount: 0,
+      },
+    ]);
+
+    const items = await listTopicPullRequestsWithStatus({
+      db,
+      topicId: 't1',
+      topicModel: topicModelWith(undefined, [
+        { agentId: 'agt-private', id: 'other', title: 'Private conversation' },
+      ]),
+      userId: 'u1',
+      workModel: workModelWith({ t1: [workItem(1)] }),
+      workspaceId: 'ws1',
+    });
+
+    expect(items.map((item) => item.scm?.autoFix)).toEqual([
+      expect.objectContaining({ ownerTopic: null, ownerTopicId: 'other' }),
+    ]);
+  });
 
   it('attaches the GitHub App state where a row is visible, null elsewhere', async () => {
     const workModel = workModelWith({ t1: [workItem(1), workItem(2)] });

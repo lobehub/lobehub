@@ -8,7 +8,13 @@ import HeterogeneousAgentCtr from '../HeterogeneousAgentCtr';
 const implementationMocks = vi.hoisted(() => ({
   afterAppReady: vi.fn(),
   constructor: vi.fn<(app: App, remoteServerAuth?: RemoteServerAuth) => void>(),
+  quota: vi.fn(async (..._args: unknown[]) => ({ groups: [], status: 'ok' })),
   startSession: vi.fn(async (..._args: unknown[]) => ({ sessionId: 'session-1' })),
+}));
+
+vi.mock('@lobechat/device-control', () => ({ getAntigravityQuota: implementationMocks.quota }));
+vi.mock('@/modules/networkProxy/envBuilder', () => ({
+  buildProxyEnv: () => ({ HTTPS_PROXY: 'desktop-proxy' }),
 }));
 
 vi.mock('../HeterogeneousAgentImpl', () => ({
@@ -31,6 +37,22 @@ vi.mock('../HeterogeneousAgentImpl', () => ({
 describe('HeterogeneousAgentCtr lazy implementation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('queries Antigravity quota with the Desktop proxy and explicit profile overrides', async () => {
+    const app = { storeManager: { get: vi.fn() } } as unknown as App;
+    const controller = new HeterogeneousAgentCtr(app);
+    await controller.getAntigravityQuota({
+      command: '/custom/agy',
+      env: { HTTPS_PROXY: 'profile-proxy' },
+      force: true,
+    });
+    expect(implementationMocks.quota).toHaveBeenCalledWith({
+      command: '/custom/agy',
+      env: { HTTPS_PROXY: 'profile-proxy', PATH: '/base/bin' },
+      force: true,
+    });
+    expect(implementationMocks.constructor).not.toHaveBeenCalled();
   });
 
   it('defers the heavy implementation and initializes it exactly once on first use', async () => {

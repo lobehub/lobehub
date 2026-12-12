@@ -29,7 +29,7 @@ const ManageLink = ({ agentId }: { agentId: string }) => {
   return (
     <WorkspaceLink to={`/agent/${agentId}/webhook`} {...stylex.props(styles.link)}>
       {t('builtins.lobe-webhook.render.manage')}
-      <Icon icon={ArrowUpRightIcon} size={12} />
+      <Icon icon={ArrowUpRightIcon} />
     </WorkspaceLink>
   );
 };

@@ -73,6 +73,47 @@ describe('finalizeHeteroDispatchError', () => {
     );
   });
 
+  // A Channel failure card reads the operation, not the message row: without the pool's reason
+  // it could only say "no account available" and offer a retry that meets the same pool.
+  it('hands the account pool refusal to the operation', async () => {
+    const errorData = {
+      code: 'ACCOUNT_POOL_UNAVAILABLE',
+      poolId: 'pool-1',
+      reason: 'exhausted',
+      resetsAt: 1_765_000_000_000,
+    } as const;
+
+    await finalizeHeteroDispatchError(createDeps(), {
+      ...baseParams,
+      errorData,
+      errorType: ChatErrorType.AccountPoolUnavailable,
+      message: 'No account available in the account pool',
+    });
+
+    expect(mocks.completeOperation.mock.calls[0][0].error).toEqual({
+      body: errorData,
+      message: 'No account available in the account pool',
+      type: ChatErrorType.AccountPoolUnavailable,
+    });
+  });
+
+  it('keeps a missing device off the lifecycle error', async () => {
+    await finalizeHeteroDispatchError(createDeps(), {
+      ...baseParams,
+      errorData: {
+        code: 'DEVICE_NOT_FOUND',
+        deviceId: 'device-1',
+        retryable: true,
+        scope: 'personal',
+      },
+    });
+
+    expect(mocks.completeOperation.mock.calls[0][0].error).toEqual({
+      message: baseParams.message,
+      type: ChatErrorType.ServerAgentRuntimeError,
+    });
+  });
+
   it('keeps the lifecycle error unchanged for other dispatch failures', async () => {
     await finalizeHeteroDispatchError(createDeps(), baseParams);
 

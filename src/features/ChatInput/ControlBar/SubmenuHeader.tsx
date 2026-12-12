@@ -46,7 +46,7 @@ const SubmenuHeader = memo<SubmenuHeaderProps>(({ action, title }) => (
     <span {...stylex.props(styles.title)}>{title}</span>
     {action && (
       <button {...stylex.props(styles.action)} type={'button'} onClick={action.onClick}>
-        <Icon icon={action.icon} size={11} />
+        <Icon icon={action.icon} />
         <span>{action.label}</span>
       </button>
     )}
