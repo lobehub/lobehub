@@ -702,7 +702,7 @@ export class AgentQuotaService {
     options: Pick<SelectAccountOptions, 'deviceId' | 'modelScope' | 'now' | 'provider'> = {},
   ): Promise<QuotaAgentAvailability> => {
     const plan = await this.planDeviceAccounts(agentId, options);
-    if (!plan) return { accountIds: [], status: 'untracked' };
+    if (!plan) return this.resolveDefaultLoginAvailability(options);
 
     // A pin is sent to the device whatever the account's state, so its quota
     // decides; a disabled pool account is out of the rotation the dispatcher
@@ -727,7 +727,7 @@ export class AgentQuotaService {
       .filter((load) => load.enabled);
     // Every account in the rotation is disabled: the dispatcher routes
     // nothing and the device's default login runs.
-    if (loads.length === 0) return { accountIds: [], mode: plan.mode, status: 'untracked' };
+    if (loads.length === 0) return this.resolveDefaultLoginAvailability(options, plan.mode);
 
     const { available, resetsAt } = summarizeAvailability(loads, {
       modelScope: options.modelScope,
@@ -737,6 +737,51 @@ export class AgentQuotaService {
     return {
       accountIds: loads.map((load) => load.accountId),
       mode: plan.mode,
+      status: available ? 'available' : 'exhausted',
+      ...(resetsAt !== undefined && { resetsAt }),
+    };
+  };
+
+  /**
+   * Quota of the login a device runs on when the dispatcher routes nothing:
+   * the device's default login. A device reports its logins every 15 minutes
+   * (`ClaudeLoginReporter`) but not which one is the default, so it is known
+   * only when the device holds exactly one fresh login of the provider, as a
+   * CLI device always does. With none, or with several (desktop profiles),
+   * the run's account is unknown and stays `untracked`.
+   */
+  private resolveDefaultLoginAvailability = async (
+    options: Pick<SelectAccountOptions, 'deviceId' | 'modelScope' | 'now' | 'provider'>,
+    mode?: QuotaAgentAvailability['mode'],
+  ): Promise<QuotaAgentAvailability> => {
+    const untracked: QuotaAgentAvailability = {
+      accountIds: [],
+      ...(mode && { mode }),
+      status: 'untracked',
+    };
+    if (!options.deviceId || !options.provider) return untracked;
+
+    const now = options.now ?? Date.now();
+    const providerById = new Map((await this.accounts.list()).map((a) => [a.id, a.provider]));
+    const logins = (await this.logins.listFreshByDevice(options.deviceId, now)).filter(
+      (login) => providerById.get(login.accountId) === options.provider,
+    );
+    if (logins.length !== 1) return untracked;
+
+    // The default login runs whatever the account's rotation state.
+    const loads = (await this.resolveAccountLoads([logins[0].accountId], now)).map((load) => ({
+      ...load,
+      enabled: true,
+    }));
+    if (loads.length === 0) return untracked;
+
+    const { available, resetsAt } = summarizeAvailability(loads, {
+      modelScope: options.modelScope,
+      now,
+    });
+    return {
+      accountIds: [logins[0].accountId],
+      mode: 'default',
       status: available ? 'available' : 'exhausted',
       ...(resetsAt !== undefined && { resetsAt }),
     };
