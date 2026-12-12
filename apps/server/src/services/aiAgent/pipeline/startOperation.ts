@@ -54,6 +54,8 @@ export interface StartOperationInput {
   autoStart: boolean;
   botContext?: InternalExecAgentParams['botContext'];
   botPlatformContext?: InternalExecAgentParams['botPlatformContext'];
+  /** See {@link InternalExecAgentParams.client}. */
+  client?: InternalExecAgentParams['client'];
   clientIp?: string;
   /** Wire protocol the calling client declared; `2` opts the run into message_patch delivery. */
   clientProtocol?: 1 | 2;
@@ -145,6 +147,7 @@ export const startOperation = async (
     autoStart,
     botContext,
     botPlatformContext,
+    client,
     clientIp,
     disabledPluginIds,
     discordContext,
@@ -323,6 +326,7 @@ export const startOperation = async (
         // downstream LLM-call metadata can carry them for auditing and spend
         // attribution.
         apiKeyId,
+        client,
         clientIp,
         oauthClientId,
         userAgent,

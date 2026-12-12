@@ -315,6 +315,21 @@ describe('AiAgentService.execAgent - client-minted ids', () => {
     runSpy.mockRestore();
   });
 
+  it('runs a group turn with the app it was sent from', async () => {
+    const runSpy = vi
+      .spyOn(service, 'execAgent')
+      .mockResolvedValue({} as Awaited<ReturnType<AiAgentService['execAgent']>>);
+    await service.execGroupAgent({
+      agentId: 'agent-1',
+      client: 'lobot',
+      groupId: 'group-1',
+      message: 'Continue',
+      topicId: 'legacy-topic',
+    });
+    expect(runSpy).toHaveBeenCalledWith(expect.objectContaining({ client: 'lobot' }));
+    runSpy.mockRestore();
+  });
+
   it('should forward client-minted ids to topic and message creation on a fresh send', async () => {
     await service.execAgent({
       agentId: 'agent-1',

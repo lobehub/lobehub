@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { resolveRequestClient } from '@lobechat/const';
 import type { ExecAgentResult } from '@lobechat/types';
 import {
   ComposerUserMessageSchema,
@@ -297,6 +298,8 @@ export const execRouter = router({
       const result = await startComposerRun(
         {
           aiAgentService: ctx.aiAgentService,
+          // The token's OIDC client says which app sent this (Lobot or LobeHub).
+          client: resolveRequestClient(ctx.oidcClientId),
           clientIp: ctx.clientIp ?? undefined,
           db: ctx.serverDB,
           supersedeLiveRun,
@@ -405,7 +408,9 @@ export const execRouter = router({
           userId: ctx.userId,
           workspaceId: ctx.workspaceId,
         });
-        return await ctx.aiAgentService.scheduleAgentRun(input);
+        return await ctx.aiAgentService.scheduleAgentRun(input, {
+          client: resolveRequestClient(ctx.oidcClientId),
+        });
       } catch (error: any) {
         if (error instanceof TRPCError) throw error;
 
@@ -440,6 +445,7 @@ export const execRouter = router({
           workspaceId,
         },
         input,
+        { client: resolveRequestClient(ctx.oidcClientId) },
       );
       if (result.topic.status === 'scheduled') {
         afterUnscoped(() =>
@@ -558,6 +564,7 @@ export const execRouter = router({
           agentId,
           appContext,
           autoStart,
+          client: resolveRequestClient(ctx.oidcClientId),
           deviceId,
           existingMessageIds,
           parentMessageId,
@@ -647,6 +654,7 @@ export const execRouter = router({
         // Execute group agent
         const result = await ctx.aiAgentService.execGroupAgent({
           agentId,
+          client: resolveRequestClient(ctx.oidcClientId),
           files,
           groupId,
           message,

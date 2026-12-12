@@ -8,6 +8,7 @@ import { readTaskRun } from './runProvenance';
 
 const mocks = vi.hoisted(() => ({
   execAgent: vi.fn(),
+  findOperation: vi.fn(),
   mergeMetadata: vi.fn(),
 }));
 
@@ -23,7 +24,7 @@ vi.mock('@/database/models/agent', () => ({
 }));
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: vi.fn().mockImplementation(function () {
-    return { mergeMetadata: mocks.mergeMetadata };
+    return { findById: mocks.findOperation, mergeMetadata: mocks.mergeMetadata };
   }),
 }));
 vi.mock('@/database/models/brief', () => ({ BriefModel: vi.fn() }));
@@ -110,4 +111,33 @@ describe('TaskRunnerService.runTask run provenance', () => {
       expect(order).toEqual(['stamp', 'caller']);
     },
   );
+  const runWithContext = async (context: unknown) => {
+    const taskModel = new (TaskModel as any)();
+    const task = { ...(await taskModel.findById()), context };
+    taskModel.findById
+      .mockReset()
+      .mockResolvedValueOnce(task)
+      .mockResolvedValue({ ...task, status: 'running' });
+    taskModel.updateStatusIfCurrent.mockResolvedValue({ ...task, status: 'running' });
+    await new TaskRunnerService(db, 'user-1').runTask({ taskId: 'T-1', trigger: 'manual' });
+    return mocks.execAgent.mock.calls[0][0].client;
+  };
+
+  it('runs a task a person created with the app they created it from', async () => {
+    await expect(runWithContext({ client: 'lobot' })).resolves.toBe('lobot');
+    expect(mocks.findOperation).not.toHaveBeenCalled();
+  });
+
+  it('runs a task an Agent created with the source of the run that created it', async () => {
+    mocks.findOperation.mockResolvedValue({ metadata: { client: 'lobot' } });
+
+    await expect(
+      runWithContext({ origin: { agentId: 'agt_1', operationId: 'op-origin', topicId: 'tpc_1' } }),
+    ).resolves.toBe('lobot');
+    expect(mocks.findOperation).toHaveBeenCalledWith('op-origin');
+  });
+
+  it('leaves the source unset for a task with none recorded', async () => {
+    await expect(runWithContext(null)).resolves.toBeUndefined();
+  });
 });

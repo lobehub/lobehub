@@ -1,3 +1,4 @@
+import { resolveRequestClient } from '@lobechat/const';
 import { AgentRuntimeErrorType } from '@lobechat/model-runtime';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -154,7 +155,7 @@ export const lifecycleRouter = router({
         throw error;
       });
     }
-    // Origin is optional: without one the task stores no context, as before.
+    // Origin is optional: without one the task stores only its source (`context.client`).
     const origin = context?.origin;
     if (origin) {
       await assertTaskOriginAccessible(
@@ -175,7 +176,8 @@ export const lifecycleRouter = router({
       const { verify: _legacyVerify, ...taskConfig } = createInput.config ?? {};
       const task = await ctx.taskService.createTask({
         ...createInput,
-        ...(origin && { context: { origin } }),
+        // The app the task was created from: its runs route as if started there.
+        context: { client: resolveRequestClient(ctx.oidcClientId), ...(origin && { origin }) },
         parentTaskId: createInput.parentTaskId
           ? (await resolveTaskOrThrow(ctx.taskModel, createInput.parentTaskId)).id
           : undefined,

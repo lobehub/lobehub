@@ -1,6 +1,7 @@
 import type {
   ComposerUserMessage,
   FirstSendWorktree,
+  RequestClient,
   WorkingDirConfig,
   WorktreeStartRun,
 } from '@lobechat/types';
@@ -56,10 +57,14 @@ export type WorktreeTurnJob = Pick<
   worktree: FirstSendWorktree & { branch?: string; ownerNonce?: string; ownerToken?: string };
 };
 
-/** Persist the conversation, first message and dispatch reservation together. */
+/**
+ * Persist the conversation, first message and dispatch reservation together. `client` is the app
+ * the turn was sent from, kept on the reservation row for the run that later consumes it.
+ */
 export const submitWorktreeTurn = async (
   deps: PrecreatedTopicDeps,
   input: SubmitWorktreeTurnInput,
+  { client }: { client?: RequestClient } = {},
 ) => {
   const { db, userId, workspaceId } = deps;
   const { agentId, fileIds, prompt, topicId, userMessage, userMessageId, worktree } = input;
@@ -185,7 +190,7 @@ export const submitWorktreeTurn = async (
     await tx.insert(agentOperations).values({
       agentId,
       id: operationId,
-      metadata: { firstSendWorktree: job },
+      metadata: { ...(client && { client }), firstSendWorktree: job },
       status: 'idle',
       topicId,
       trigger: RequestTrigger.Chat,

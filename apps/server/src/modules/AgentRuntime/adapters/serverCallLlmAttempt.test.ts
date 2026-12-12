@@ -1,6 +1,7 @@
 import type { AgentEvent, BlobStore } from '@lobechat/agent-runtime';
 import { ToolNameResolver } from '@lobechat/context-engine';
 import type { ChatMethodOptions, ModelRuntime } from '@lobechat/model-runtime';
+import type { RequestClient } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runWithInvocationDeadline } from '@/server/utils/invocationDeadline';
@@ -75,6 +76,7 @@ const createAttempt = (
   runCallbacks: (options: ChatMethodOptions) => Promise<void>,
   blobStore?: BlobStore,
   attemptOverrides?: {
+    client?: RequestClient;
     clientIp?: string;
     agentShareVisitorIds?: { agentId: string; shareId: string; visitorUserId: string };
     billingAgentId?: string;
@@ -283,14 +285,14 @@ describe('ServerCallLlmAttempt', () => {
     expect(attempt.snapshot().promptCache).toBeUndefined();
   });
 
-  it('forwards clientIp / userAgent into the chat call metadata when provided', async () => {
+  it('forwards the source app, clientIp and userAgent into the chat call metadata when provided', async () => {
     const { attempt, chat } = createAttempt(
       async ({ callback }) => {
         await callback?.onText?.('Answer');
         await callback?.onCompletion?.({ text: '', usage: { totalOutputTokens: 1 } });
       },
       undefined,
-      { clientIp: '203.0.113.7', userAgent: 'Mozilla/5.0 (Test)' },
+      { client: 'lobot', clientIp: '203.0.113.7', userAgent: 'Mozilla/5.0 (Test)' },
     );
 
     await attempt.execute();
@@ -299,6 +301,7 @@ describe('ServerCallLlmAttempt', () => {
       expect.anything(),
       expect.objectContaining({
         metadata: expect.objectContaining({
+          client: 'lobot',
           clientIp: '203.0.113.7',
           operationId: 'operation-1',
           topicId: 'topic-1',
