@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { signWebhookPayload } from '@/server/services/developerWebhook/signature';
+import { signWebhookPayload } from './signature';
 
 const { postSignedWebhook } = vi.hoisted(() => ({ postSignedWebhook: vi.fn() }));
 
-vi.mock('@/server/services/developerWebhook/send', () => ({ postSignedWebhook }));
+vi.mock('./send', () => ({ postSignedWebhook }));
 
 const { BotWebhookAdapter } = await import('./adapter');
 

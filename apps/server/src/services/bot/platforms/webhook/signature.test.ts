@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { signWebhookPayload } from '@/server/services/developerWebhook/signature';
+import { signWebhookPayload } from './signature';
 
 import { verifyInboundSignature } from './signature';
 

@@ -5,7 +5,7 @@ import debug from 'debug';
 import {
   postSignedWebhook,
   type SignedWebhookResult,
-} from '@/server/services/developerWebhook/send';
+} from './send';
 
 import {
   BOT_WEBHOOK_HEADERS,

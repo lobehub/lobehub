@@ -1,10 +1,9 @@
-import { WEBHOOK_HEADERS } from '@lobechat/types';
 import { z } from 'zod';
 
 /**
  * Wire protocol of the custom webhook channel — see `protocol-spec.md` and the public
  * docs at `docs/usage/channels/webhook.mdx`. Both directions are JSON, signed with the
- * developer webhook scheme (`X-LobeHub-Signature: v1=<hex HMAC-SHA256(secret,
+ * HMAC scheme (`X-LobeHub-Signature: v1=<hex HMAC-SHA256(secret,
  * "<timestamp>.<raw body>")>` + `X-LobeHub-Timestamp`), using the bot's signing secret.
  */
 
@@ -15,8 +14,23 @@ export const BOT_ID_PATTERN =
   '^(?![\\dA-Fa-f]{8}-[\\dA-Fa-f]{4}-[\\dA-Fa-f]{4}-[\\dA-Fa-f]{4}-[\\dA-Fa-f]{12}$)[A-Za-z0-9][A-Za-z0-9_-]{2,63}$';
 export const MIN_SIGNING_SECRET_LENGTH = 32;
 
-/** Same header names as developer webhooks, so one verifier serves both. */
-export const BOT_WEBHOOK_HEADERS = WEBHOOK_HEADERS;
+export const BOT_WEBHOOK_HEADERS = {
+  deliveryId: 'X-LobeHub-Delivery-Id',
+  eventId: 'X-LobeHub-Event-Id',
+  eventType: 'X-LobeHub-Event-Type',
+  /** `v1=<hex HMAC-SHA256(secret, "<timestamp>.<raw body>")>` */
+  signature: 'X-LobeHub-Signature',
+  /** Unix seconds the signature was computed at; stale ones are refused to stop replays. */
+  timestamp: 'X-LobeHub-Timestamp',
+} as const;
+
+export const BOT_WEBHOOK_SIGNATURE_VERSION = 'v1';
+
+/** Per-attempt timeout and the response bytes read back from a callback URL. */
+export const BOT_WEBHOOK_CALLBACK_POLICY = {
+  maxResponseBodyBytes: 2048,
+  timeoutMs: 10_000,
+} as const;
 
 /** An inbound request whose timestamp is further than this from now is refused (replay). */
 export const BOT_WEBHOOK_TOLERANCE_SECONDS = 300;

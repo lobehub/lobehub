@@ -69,12 +69,20 @@ await fetch(inboundUrl, {
 });
 ```
 
-在回调端，`@lobehub/sdk` 的 `verifyWebhookSignature` 校验的是同一套方案：
+在回调端，用同一套方案对原始请求体做校验，并拒绝与当前时间相差超过 300 秒的时间戳：
 
 ```ts
-import { verifyWebhookSignature } from '@lobehub/sdk';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
-await verifyWebhookSignature({ headers: request.headers, payload: rawBody, secret });
+const timestamp = Number(request.headers.get('X-LobeHub-Timestamp'));
+const given = Buffer.from(request.headers.get('X-LobeHub-Signature') ?? '');
+const expected = Buffer.from(
+  `v1=${createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex')}`,
+);
+const valid =
+  Math.abs(Date.now() / 1000 - timestamp) <= 300 &&
+  given.length === expected.length &&
+  timingSafeEqual(given, expected);
 ```
 
 ## 入站：给智能体发消息

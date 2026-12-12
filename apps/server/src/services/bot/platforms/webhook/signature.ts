@@ -1,8 +1,13 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { signWebhookPayload } from '@/server/services/developerWebhook/signature';
+import { BOT_WEBHOOK_SIGNATURE_VERSION, BOT_WEBHOOK_TOLERANCE_SECONDS } from './protocol';
 
-import { BOT_WEBHOOK_TOLERANCE_SECONDS } from './protocol';
+/**
+ * `v1=<hex HMAC-SHA256(secret, "<timestamp>.<body>")>`. The timestamp is inside the
+ * signed string, so a captured request cannot be replayed with a fresh timestamp.
+ */
+export const signWebhookPayload = (secret: string, timestamp: number, body: string) =>
+  `${BOT_WEBHOOK_SIGNATURE_VERSION}=${createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex')}`;
 
 export type InboundSignatureFailure = 'invalid_signature' | 'missing_signature' | 'stale_timestamp';
 

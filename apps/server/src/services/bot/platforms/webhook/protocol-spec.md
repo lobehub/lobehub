@@ -14,7 +14,7 @@ Schemas live in `protocol.ts`; keep the docs, the schemas and `protocol.test.ts`
 - `POST /api/agent/webhooks/custom/:botId` (`router-hono/agent/handlers/customBotWebhook.ts`).
   `:botId` is the Bot ID, or the provider row UUID (`/api/v1/bots/{id}`), resolved to the Bot ID.
   The generic `/api/agent/webhooks/webhook/:appId` route reaches the same adapter.
-- Signature: the developer-webhook scheme from R2 (`developerWebhook/signature.ts`):
+- Signature (`signature.ts`):
   `X-LobeHub-Signature: v1=<hex HMAC-SHA256(secret, "<ts>.<raw body>")>`, `X-LobeHub-Timestamp`.
   ±300 s window; several space-separated signatures are accepted (rotation).
 - Body ≤ 256 KB. `type: "ping"` → 200 without dispatch; `type: "message"` → Chat SDK `processMessage`.
@@ -25,9 +25,8 @@ Schemas live in `protocol.ts`; keep the docs, the schemas and `protocol.test.ts`
 
 ## Outbound
 
-- Every reply is a signed POST to `callbackUrl` through `developerWebhook/send.ts`
-  (`postSignedWebhook`: `ssrfSafeFetch`, no redirects, 10 s timeout) — the same sender developer
-  webhook deliveries use.
+- Every reply is a signed POST to `callbackUrl` through `send.ts`
+  (`postSignedWebhook`: `ssrfSafeFetch`, no redirects, 10 s timeout).
 - Events: `bot.message.created`, `bot.message.updated`, `bot.ping` (test connection).
 - Retries (`callback.ts`): 3 attempts in-process (0.5 s, 2 s) on network error / timeout / 5xx /
   408 / 429, same event id. Other statuses are final. A final failure throws

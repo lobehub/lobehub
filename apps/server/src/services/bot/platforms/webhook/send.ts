@@ -1,13 +1,15 @@
 import { isSSRFBlockedError, ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
-import { WEBHOOK_DELIVERY_POLICY, WEBHOOK_HEADERS } from '@lobechat/types';
 
-import type { WebhookAttemptResult } from '@/database/models/developerWebhook';
-
+import { BOT_WEBHOOK_CALLBACK_POLICY, BOT_WEBHOOK_HEADERS } from './protocol';
 import { signWebhookPayload } from './signature';
 
-export interface SignedWebhookResult extends WebhookAttemptResult {
+export interface SignedWebhookResult {
+  durationMs: number | null;
+  error: string | null;
   /** A retry cannot succeed (e.g. the URL resolves to a private address). */
   permanent: boolean;
+  responseBody: string | null;
+  responseStatus: number | null;
 }
 
 export interface SignedWebhookRequest {
@@ -22,7 +24,7 @@ export interface SignedWebhookRequest {
 const readCappedText = async (response: Response) => {
   try {
     const text = await response.text();
-    return text.slice(0, WEBHOOK_DELIVERY_POLICY.maxResponseBodyBytes);
+    return text.slice(0, BOT_WEBHOOK_CALLBACK_POLICY.maxResponseBodyBytes);
   } catch {
     return null;
   }
@@ -30,8 +32,7 @@ const readCappedText = async (response: Response) => {
 
 /**
  * POST one signed request to a developer-supplied URL; every outcome, a thrown error
- * included, becomes a result. Shared by developer webhook deliveries and the custom
- * webhook bot channel so both sign, time out and refuse private addresses the same way.
+ * included, becomes a result. Signs, times out and refuses private addresses.
  */
 export const postSignedWebhook = async ({
   body,
@@ -53,15 +54,15 @@ export const postSignedWebhook = async ({
           'Content-Type': 'application/json',
           'User-Agent': 'LobeHub-Webhooks/1.0',
           ...headers,
-          [WEBHOOK_HEADERS.signature]: signWebhookPayload(secret, timestamp, body),
-          [WEBHOOK_HEADERS.timestamp]: String(timestamp),
+          [BOT_WEBHOOK_HEADERS.signature]: signWebhookPayload(secret, timestamp, body),
+          [BOT_WEBHOOK_HEADERS.timestamp]: String(timestamp),
         },
         method: 'POST',
         // A redirect would re-send the signed body to a URL the owner never registered.
         redirect: 'manual',
-        signal: AbortSignal.timeout(WEBHOOK_DELIVERY_POLICY.timeoutMs),
+        signal: AbortSignal.timeout(BOT_WEBHOOK_CALLBACK_POLICY.timeoutMs),
       },
-      { maxContentLength: WEBHOOK_DELIVERY_POLICY.maxResponseBodyBytes },
+      { maxContentLength: BOT_WEBHOOK_CALLBACK_POLICY.maxResponseBodyBytes },
     );
     const responseBody = await readCappedText(response);
     const ok = response.status >= 200 && response.status < 300;
@@ -90,7 +91,7 @@ export const postSignedWebhook = async ({
     return {
       durationMs,
       error: timedOut
-        ? `Timed out after ${WEBHOOK_DELIVERY_POLICY.timeoutMs} ms`
+        ? `Timed out after ${BOT_WEBHOOK_CALLBACK_POLICY.timeoutMs} ms`
         : error instanceof Error
           ? error.message.slice(0, 500)
           : 'Request failed',

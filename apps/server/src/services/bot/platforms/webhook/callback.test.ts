@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { postSignedWebhook } = vi.hoisted(() => ({ postSignedWebhook: vi.fn() }));
 
-vi.mock('@/server/services/developerWebhook/send', () => ({ postSignedWebhook }));
+vi.mock('./send', () => ({ postSignedWebhook }));
 
 const { BOT_WEBHOOK_CALLBACK_ATTEMPTS, BotWebhookCallbackError, sendBotWebhookEvent } =
   await import('./callback');
