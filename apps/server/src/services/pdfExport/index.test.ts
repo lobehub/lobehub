@@ -118,13 +118,16 @@ describe('generatePdfFromMarkdown', () => {
     const busy = Array.from({ length: PDF_EXPORT_MAX_CONCURRENCY }, () =>
       generatePdfFromMarkdown('busy', undefined, { timeoutMs: 1000 }).catch(() => {}),
     );
+    const timers = vi.spyOn(globalThis, 'setTimeout');
 
-    // Gets a slot after ~1 s of its 1.5 s budget, so its thread may only spin for the rest.
-    const startedAt = Date.now();
+    // Waits ~1 s for a slot, then its thread spins until the limit.
     await expect(
       generatePdfFromMarkdown('queued', undefined, { timeoutMs: 1500 }),
     ).rejects.toBeInstanceOf(PdfExportTimeoutError);
-    expect(Date.now() - startedAt).toBeLessThan(2200);
+
+    // The wait for a slot gets the whole budget; the render only what is left of it.
+    expect(timers.mock.calls.filter(([, delay]) => delay === 1500)).toHaveLength(1);
+    expect(timers.mock.calls.some(([, delay]) => (delay ?? 1500) < 1500)).toBe(true);
 
     await Promise.all(busy);
   }, 20_000);
