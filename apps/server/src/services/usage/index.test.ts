@@ -294,6 +294,56 @@ describe('UsageRecordService', () => {
       });
     });
 
+    it('selects only the metadata keys the totals read, never the whole column', async () => {
+      setupQueryChainMock([]);
+
+      await service.findByDateRange('2024-01-01', '2024-01-31');
+
+      const selection = vi.mocked(mockDb.select).mock.calls[0][0] as Record<string, unknown>;
+      expect(Object.values(selection)).not.toContain(messages.metadata);
+      expect(deepIncludes(selection.metadata, 'jsonb_build_object')).toBe(true);
+      for (const key of [
+        'cost',
+        'performance',
+        'totalInputTokens',
+        'totalOutputTokens',
+        'tps',
+        'ttft',
+        'usage',
+      ]) {
+        expect(deepIncludes(selection.metadata, `'${key}'`)).toBe(true);
+      }
+    });
+
+    it('does not return message metadata on the records', async () => {
+      setupQueryChainMock([
+        {
+          id: 'msg-1',
+          userId,
+          role: 'assistant',
+          provider: 'openai',
+          model: 'gpt-4',
+          createdAt: new Date(),
+          metadata: {
+            performance: { tps: 12, ttft: 300 },
+            usage: { cost: 0.05, totalInputTokens: 100, totalOutputTokens: 50 },
+          } as MessageMetadata,
+        },
+      ]);
+
+      const [record] = await service.findByMonth();
+
+      expect(record).not.toHaveProperty('metadata');
+      expect(record).toMatchObject({
+        spend: 0.05,
+        totalInputTokens: 100,
+        totalOutputTokens: 50,
+        totalTokens: 150,
+        tps: 12,
+        ttft: 300,
+      });
+    });
+
     it('should return empty array when no messages found', async () => {
       setupQueryChainMock([]);
 
@@ -452,6 +502,48 @@ describe('UsageRecordService', () => {
         expect(dayLog.totalTokens).toBe(240); // (100+50) + (60+30)
         expect(dayLog.totalRequests).toBe(2);
         expect(dayLog.records).toHaveLength(2);
+      }
+    });
+
+    it('keeps per-day totals while dropping metadata from the grouped records', async () => {
+      const row = (id: string, createdAt: string, metadata: MessageMetadata) => ({
+        createdAt: new Date(createdAt),
+        id,
+        metadata,
+        model: 'gpt-4',
+        provider: 'openai',
+        role: 'assistant',
+        userId,
+      });
+      setupQueryChainMock([
+        row('msg-3', '2024-01-05T12:00:00Z', {
+          usage: { cost: 0.02, totalInputTokens: 10, totalOutputTokens: 5 },
+        } as MessageMetadata),
+        row('msg-2', '2024-01-03T12:00:00Z', {
+          cost: 0.03,
+          totalInputTokens: 60,
+          totalOutputTokens: 30,
+        } as MessageMetadata),
+        row('msg-1', '2024-01-03T11:00:00Z', {
+          usage: { cost: 0.05, totalInputTokens: 100, totalOutputTokens: 50 },
+        } as MessageMetadata),
+      ]);
+
+      const result = await service.findAndGroupByDay('2024-01');
+      const activeDays = result.filter((log) => log.totalRequests > 0);
+
+      expect(
+        activeDays.map(({ totalRequests, totalSpend, totalTokens }) => ({
+          totalRequests,
+          totalSpend,
+          totalTokens,
+        })),
+      ).toEqual([
+        { totalRequests: 2, totalSpend: 0.08, totalTokens: 240 },
+        { totalRequests: 1, totalSpend: 0.02, totalTokens: 15 },
+      ]);
+      for (const record of activeDays.flatMap((log) => log.records)) {
+        expect(record).not.toHaveProperty('metadata');
       }
     });
 
