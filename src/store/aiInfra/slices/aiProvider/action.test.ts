@@ -127,4 +127,43 @@ describe('AiProviderAction', () => {
       expect(useAiInfraStore.getState().activeAiProvider).toBe('provider-b');
     });
   });
+
+  describe('updateAiProviderConfig', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      useAiInfraStore.setState({ aiProviderConfigUpdatingIds: [] });
+    });
+
+    it('clears the updating flag when the server rejects the update', async () => {
+      vi.spyOn(aiProviderService, 'updateAiProviderConfig').mockRejectedValue(
+        new Error('invalid input'),
+      );
+      const refresh = vi.fn(async () => {});
+      useAiInfraStore.setState({
+        aiProviderConfigUpdatingIds: [],
+        refreshAiProviderDetail: refresh,
+      });
+
+      await expect(
+        useAiInfraStore.getState().updateAiProviderConfig('openai', { keyVaults: {} }),
+      ).rejects.toThrow('invalid input');
+
+      expect(useAiInfraStore.getState().aiProviderConfigUpdatingIds).toEqual([]);
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it('clears the updating flag after a successful update', async () => {
+      vi.spyOn(aiProviderService, 'updateAiProviderConfig').mockResolvedValue(undefined as any);
+      const refresh = vi.fn(async () => {});
+      useAiInfraStore.setState({
+        aiProviderConfigUpdatingIds: [],
+        refreshAiProviderDetail: refresh,
+      });
+
+      await useAiInfraStore.getState().updateAiProviderConfig('openai', { keyVaults: {} });
+
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(useAiInfraStore.getState().aiProviderConfigUpdatingIds).toEqual([]);
+    });
+  });
 });
