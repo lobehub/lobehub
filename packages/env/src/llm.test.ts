@@ -44,3 +44,17 @@ describe('LobeBase enablement', () => {
     expect(getLLMConfig().ENABLED_LOBEBASE).toBe(false);
   });
 });
+
+describe('Vora Compute deployment credentials', () => {
+  it('exposes the configured key to model runtime and enables the provider', () => {
+    vi.stubEnv('VORA_API_KEY', 'vora_sk_test');
+    const config = getLLMConfig();
+    expect(config.ENABLED_VORA).toBe(true);
+    expect(config.VORA_API_KEY).toBe('vora_sk_test');
+  });
+
+  it.each([undefined, ''])('keeps Vora Compute disabled without a key (%s)', (key) => {
+    vi.stubEnv('VORA_API_KEY', key);
+    expect(getLLMConfig().ENABLED_VORA).toBe(false);
+  });
+});

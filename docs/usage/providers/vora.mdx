@@ -1,0 +1,49 @@
+---
+title: Using Vora Compute in LobeHub
+description: >-
+  Configure Vora Compute in LobeHub to run Qwen4 35B-A3B (1M context) on GPUs in
+  the European Union with zero API prompt retention and flat-rate unlimited token plans.
+tags:
+  - Vora Compute
+  - Qwen4
+  - European Union
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using Vora Compute in LobeHub
+
+[Vora Compute](https://voracompute.com/inference) provides an OpenAI-compatible inference API running open-weight models on GPUs in the European Union with zero API prompt retention. Paid plans are billed as a flat subscription with unlimited tokens and requests (subject to per-account concurrency limits); see [Models & limits](https://inference.voracompute.com/docs/models) and [pricing](https://voracompute.com/inference#pricing) for current rates and terms.
+
+The bundled default model is `qwen4-35b-a3b` (**Qwen4 35B-A3B**, FP8, 1,000,000 context window, 32,768 max output tokens) with tool calling, structured JSON output, base64 image input, and adjustable `reasoning_effort` (`none`, `low`, `medium`, `high`).
+
+<Steps>
+  ### Step 1: Create a Vora Compute API key
+
+  - Sign up or sign in at [Vora Compute](https://inference.voracompute.com/console/keys).
+  - API keys require an active paid plan or pilot grant (see [pricing](https://voracompute.com/inference#pricing)).
+  - Create a key in [API keys](https://inference.voracompute.com/console/keys) and copy the `vora_sk_...` secret.
+
+  ### Step 2: Configure Vora Compute in LobeHub
+
+  - Open **Settings → Provider** and select **Vora Compute**.
+  - Enable the provider and paste your `vora_sk_...` API key.
+  - Leave **API Proxy URL** empty to use the official endpoint `https://api.voracompute.com/v1`.
+  - Click **Check** to verify connectivity against `qwen4-35b-a3b`.
+
+  ### Step 3: Select a model
+
+  - `qwen4-35b-a3b` is enabled by default. Click **Fetch models** anytime to sync newly deployed live chat models from `https://api.voracompute.com/v1/models`.
+  - Pick **Qwen4 35B-A3B** in your assistant's model selector and start chatting.
+</Steps>
+
+## Server-side configuration
+
+For self-hosted deployments, set `VORA_API_KEY` (and optionally `VORA_PROXY_URL` or `VORA_MODEL_LIST`) in your environment. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#vora-compute).
+
+## Notes & Troubleshooting
+
+- **401 Unauthorized**: verify that your `vora_sk_...` key is active in [API keys](https://inference.voracompute.com/console/keys) and that your account has an active paid plan or pilot grant.
+- **429 Too Many Requests**: Vora Compute allows up to 4 concurrent admitted requests per account (and up to 2 concurrent long requests above 262,144 tokens) with a fair queue; wait for in-flight requests to finish and retry.
+- **Vision limits**: up to 8 base64 JPEG, PNG, or WebP images and 10 MiB decoded per request (15 MiB total JSON request body).
+- **Live availability**: check [Vora Compute Status](https://inference.voracompute.com/status).

@@ -1038,4 +1038,27 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：未设置，使用内置示例模型列表，示例默认不启用；不保证这些模型已在本地安装，也不会改变已有的模型选择。
 - 示例：`-all,+your-local-model-id=Local Model`
 
+## Vora Compute
+
+### `VORA_API_KEY`
+
+- 类型：可选
+- 描述：部署内所有用户共用的 Vora Compute API Key，可在 [Vora Compute API Keys 页面](https://inference.voracompute.com/console/keys) 创建。设置非空值时将在服务端启用该服务商；未设置时由用户在设置中填写自己的密钥。
+- 默认值：`-`
+- 示例：`vora_sk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
+
+### `VORA_PROXY_URL`
+
+- 类型：可选
+- 描述：覆盖 Vora Compute OpenAI 兼容 API 的请求基础 URL。
+- 默认值：`https://api.voracompute.com/v1`
+- 示例：`https://api.voracompute.com/v1`
+
+### `VORA_MODEL_LIST`
+
+- 类型：可选
+- 描述：使用共享的[模型列表语法][model-list]控制 Vora Compute 模型列表：`+` 增加模型，`-` 隐藏模型，`模型ID=展示名称` 自定义展示名称，多个条目用英文逗号分隔。
+- 默认值：`-`
+- 示例：`-all,+qwen4-35b-a3b`
+
 [model-list]: /zh/docs/self-hosting/advanced/model-list
