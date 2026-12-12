@@ -128,6 +128,7 @@
   "response.ProviderImageContentModerationCooldown": "Image generation is temporarily paused due to repeated safety rejections. Try again later with safer prompts.",
   "response.ProviderImageContentModerationCooldownExpired": "This generation was paused due to content safety restrictions. Its waiting period has ended. Revise your prompt and try again.",
   "response.ProviderImageContentModerationCooldownUntil": "Image generation is temporarily paused due to repeated safety rejections and is expected to resume at {{time}}. Revise your prompt before retrying.",
+  "response.ProviderImageContentModerationGroupCooldownUntil": "{{group}} image models are paused due to repeated safety rejections and are expected to resume at {{time}}. Revise your prompt, or switch to another image model for now.",
   "response.ProviderImageContentModerationWarning": "Repeated image safety rejections detected. Similar prompts may temporarily pause image generation.",
   "response.ProviderImageContentModerationWarningChat": "Repeated safety rejections detected. Another one may pause image models for a while. Try adjusting your message, or switch to another model or agent.",
   "response.QuotaLimitReachedCloud": "The model service is currently under heavy load. Please try again later or switch to another model.",
