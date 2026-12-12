@@ -3,6 +3,7 @@ import type { ModelProvider } from '../const/modelProvider';
 import { type AiFullModelCard, type LobeDefaultAiModelListItem } from '../types/aiModel';
 import { default as ai21 } from './ai21';
 import { default as ai302 } from './ai302';
+import { default as modelpop } from './modelpop';
 import { default as ai360 } from './ai360';
 import { default as aihubmix } from './aihubmix';
 import { default as akashchat } from './akashchat';
@@ -121,6 +122,7 @@ const buildDefaultModelList = (map: ModelsMap): LobeDefaultAiModelListItem[] => 
 const staticModelMap: ModelsMap = {
   ai21,
   ai302,
+  modelpop,
   ai360,
   aihubmix,
   akashchat,
@@ -265,6 +267,7 @@ export const loadModels = async (
 export { gptImage1Schema, gptImage2Schema } from '../const/imageParameters';
 export { default as ai21 } from './ai21';
 export { default as ai302 } from './ai302';
+export { default as modelpop } from './modelpop';
 export { default as ai360 } from './ai360';
 export { default as aihubmix } from './aihubmix';
 export { default as akashchat } from './akashchat';
@@ -309,6 +312,7 @@ export { default as meta } from './meta';
 export { default as minimax } from './minimax';
 export { default as minimaxcodingplan } from './minimaxCodingPlan';
 export { default as mistral } from './mistral';
+export { default as modelpop } from './modelpop';
 export { default as modelscope } from './modelscope';
 export { default as moonshot } from './moonshot';
 export { default as nebius } from './nebius';
