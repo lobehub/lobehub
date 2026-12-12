@@ -365,8 +365,13 @@ export const buildServerCallLlmContext = async ({
     historyCount,
     initialContext: (state as any).initialContext?.initialContext,
     knowledge: {
+      // A mount the caller cannot see comes back with a null id. Its empty source id would be
+      // judged revoked by context replay and reset the history on every turn.
       fileContents: agentConfig.files
-        ?.filter((file: { enabled?: boolean | null }) => file.enabled === true)
+        ?.filter(
+          (file: { enabled?: boolean | null; id?: string | null }) =>
+            file.enabled === true && !!file.id,
+        )
         .map(
           (file: {
             content?: string | null;
@@ -381,7 +386,10 @@ export const buildServerCallLlmContext = async ({
           }),
         ),
       knowledgeBases: agentConfig.knowledgeBases
-        ?.filter((knowledgeBase: { enabled?: boolean | null }) => knowledgeBase.enabled === true)
+        ?.filter(
+          (knowledgeBase: { enabled?: boolean | null; id?: string | null }) =>
+            knowledgeBase.enabled === true && !!knowledgeBase.id,
+        )
         .map((knowledgeBase: { id?: string; name?: string }) => ({
           id: knowledgeBase.id ?? '',
           name: knowledgeBase.name ?? '',

@@ -180,6 +180,43 @@ describe('buildServerCallLlmContext - system-message context reaches the engine'
     expect(serverMessagesEngineMock.mock.calls[0][0].inlineVisuals).toBe(inlineVisuals);
   });
 
+  it('leaves agent files and knowledge bases the caller cannot see out of the knowledge', async () => {
+    const knowledgeBases = [
+      { enabled: true, id: 'kb-visible', name: 'Visible KB' },
+      { enabled: true, id: null, name: null },
+    ];
+    const files = [
+      { content: 'Visible body', enabled: true, id: 'file-visible', name: 'visible.md' },
+      { content: null, enabled: true, id: null, name: null },
+      { content: 'Disabled body', enabled: false, id: 'file-disabled', name: 'disabled.md' },
+    ];
+
+    await buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        world: {
+          agent: { ...agent, files, knowledgeBases } as unknown as AgentWorldSnapshot['agent'],
+        },
+      }),
+      tooling,
+    });
+
+    expect(serverMessagesEngineMock.mock.calls[0][0].knowledge).toEqual({
+      fileContents: [
+        {
+          content: 'Visible body',
+          fileId: 'file-visible',
+          filename: 'visible.md',
+          originalChars: undefined,
+        },
+      ],
+      knowledgeBases: [{ id: 'kb-visible', name: 'Visible KB' }],
+    });
+  });
+
   it('forwards the project instructions off the world snapshot', async () => {
     const projectInstructions = [{ content: 'Use bun.', source: 'AGENTS.md' }];
 
