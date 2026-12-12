@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "متصل",
   "workspaceSetting.devices.orConnectOwn": "أو وصّل خادمك الخاص",
   "workspaceSetting.devices.readonlyHint": "يمكن فقط للعضو الذي سجل هذا الجهاز أو مالك مساحة العمل إعادة تسميته أو إزالته.",
-  "workspaceSetting.devices.readonlyHintManaged": "يمكن فقط للعضو الذي سجّل هذا الجهاز، أو مالك مساحة العمل أو مسؤول، إعادة تسميته أو إزالته.",
+  "workspaceSetting.devices.readonlyHintPublic": "يمكن فقط للعضو الذي سجّل هذا الجهاز، أو مالك مساحة العمل أو مسؤول، إعادة تسميته أو إزالته.",
   "workspaceSetting.devices.sections.own": "الأجهزة المستضافة ذاتيًا",
   "workspaceSetting.devices.unknownEnroller": "عضو غير معروف",
   "workspaceSetting.group.admin": "الإدارة",

@@ -4882,7 +4882,7 @@
   "workspaceSetting.devices.online": "En ligne",
   "workspaceSetting.devices.orConnectOwn": "Ou connectez votre propre serveur",
   "workspaceSetting.devices.readonlyHint": "Seul le membre qui a inscrit cet appareil ou un propriétaire de l'espace de travail peut le renommer ou le supprimer.",
-  "workspaceSetting.devices.readonlyHintManaged": "Seul le membre qui a inscrit cet appareil, un propriétaire de l'espace de travail ou un administrateur peut le renommer ou le supprimer.",
+  "workspaceSetting.devices.readonlyHintPublic": "Seul le membre qui a inscrit cet appareil, un propriétaire de l'espace de travail ou un administrateur peut le renommer ou le supprimer.",
   "workspaceSetting.devices.sections.own": "Appareils auto-hébergés",
   "workspaceSetting.devices.unknownEnroller": "un membre inconnu",
   "workspaceSetting.group.admin": "Administrateur",

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   findWorkspaceDeviceById: vi.fn(),
   hasFixedAgentBinding: vi.fn(),
   record: vi.fn(),
+  setWorkspaceDeviceVisibility: vi.fn(),
   updateWorkspaceDevice: vi.fn(),
 }));
 
@@ -35,6 +36,7 @@ vi.mock('@/database/models/device', () => ({
     deleteWorkspaceDevice = mocks.deleteWorkspaceDevice;
     findWorkspaceDeviceById = mocks.findWorkspaceDeviceById;
     hasFixedAgentBinding = mocks.hasFixedAgentBinding;
+    setWorkspaceDeviceVisibility = mocks.setWorkspaceDeviceVisibility;
     updateWorkspaceDevice = mocks.updateWorkspaceDevice;
   },
   WorkspaceDevicePrivateConflictError: class extends Error {},
@@ -112,13 +114,45 @@ describe('workspace device rename / remove by an admin', () => {
     expect(mocks.record).not.toHaveBeenCalled();
   });
 
-  it('rejects an admin on a non-managed device', async () => {
+  it('lets an admin manage a public non-managed device like its enroller', async () => {
     mocks.findWorkspaceDeviceById.mockResolvedValue({
       ...managedRow,
       identitySource: 'machine-id',
     });
     await expect(
+      caller('admin').updateWorkspaceDevice({ deviceId: 'device-1', friendlyName: 'Shared box' }),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      caller('admin').setWorkspaceDeviceVisibility({ deviceId: 'device-1', visibility: 'private' }),
+    ).resolves.toEqual({ success: true });
+    expect(mocks.setWorkspaceDeviceVisibility).toHaveBeenCalledWith('device-1', 'private');
+  });
+
+  it('keeps a member off the visibility of a public device they did not enroll', async () => {
+    mocks.findWorkspaceDeviceById.mockResolvedValue({
+      ...managedRow,
+      identitySource: 'machine-id',
+    });
+    await expect(
+      caller('member').setWorkspaceDeviceVisibility({
+        deviceId: 'device-1',
+        visibility: 'private',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mocks.setWorkspaceDeviceVisibility).not.toHaveBeenCalled();
+  });
+
+  it('rejects an admin on a private device', async () => {
+    mocks.findWorkspaceDeviceById.mockResolvedValue({
+      ...managedRow,
+      identitySource: 'machine-id',
+      visibility: 'private',
+    });
+    await expect(
       caller('admin').removeWorkspaceDevice({ deviceId: 'device-1' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(
+      caller('admin').updateWorkspaceDevice({ deviceId: 'device-1', friendlyName: 'x' }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });

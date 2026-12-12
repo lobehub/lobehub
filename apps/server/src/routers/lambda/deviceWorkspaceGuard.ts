@@ -1,4 +1,3 @@
-import { isManagedCloudDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { WorkspaceRole } from '@/business/server/trpc-middlewares/workspaceAuth';
@@ -7,8 +6,9 @@ import { isPathWithinRoot } from '@/server/services/deviceGateway';
 
 /**
  * Registration edits are limited to the enrolling member and workspace owners.
- * A public managed cloud device is shared platform infrastructure, so a
- * workspace admin may manage it too; pass `row` to let that rule apply.
+ * A public workspace device is shared infrastructure, so a workspace admin may
+ * manage it with the same rights as its enroller; pass `row` to let that rule
+ * apply.
  */
 export const canEditWorkspaceDevice = (
   role: WorkspaceRole | undefined,
@@ -18,7 +18,7 @@ export const canEditWorkspaceDevice = (
 ): boolean =>
   role === 'owner' ||
   enrollerUserId === actorUserId ||
-  (role === 'admin' && !!row && isManagedCloudDevice(row) && row.visibility === 'public');
+  (role === 'admin' && row?.visibility === 'public');
 
 /**
  * Using a workspace device (as opposed to editing its registration) is open to
@@ -42,7 +42,7 @@ export const assertWorkspaceDeviceEditable = (
   if (canEditWorkspaceDevice(role, actorUserId, enrollerUserId, row)) return;
   throw new TRPCError({
     code: 'FORBIDDEN',
-    message: 'Only the enrolling member or a workspace owner can modify this device.',
+    message: 'Only the enrolling member, a workspace owner, or a workspace admin (public devices) can modify this device.',
   });
 };
 
