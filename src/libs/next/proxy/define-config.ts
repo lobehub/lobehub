@@ -8,8 +8,10 @@ import { auth } from '@/auth';
 import { LOBE_LOCALE_COOKIE } from '@/const/locale';
 import { appEnv } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
+import { markAppSignInStarted } from '@/libs/oidc-provider/appSignIn';
 import { type Locales } from '@/locales/resources';
 import { parseBrowserLanguage } from '@/utils/locale';
+import { APP_SIGN_IN_PAGE_PATHS, resolveSignInPath } from '@/utils/oidcAppSignIn';
 import { DEFAULT_LANG, locales, RouteVariants } from '@/utils/server/routeVariants';
 
 import { authSpaRoutes, nextjsOnlyRoutes } from '../nextjsOnlyRoutes';
@@ -229,6 +231,7 @@ export function defineConfig() {
     // better auth
     '/signin',
     '/signup',
+    ...APP_SIGN_IN_PAGE_PATHS,
     '/auth-error',
     '/verify-email',
     '/reset-password',
@@ -243,6 +246,10 @@ export function defineConfig() {
     '/oidc/handoff',
     '/oidc/device/auth',
     '/oidc/token',
+    // RFC 7009 / RFC 7662: native clients revoke (sign out) and introspect with
+    // their client_id and token; a session gate sent them to the sign-in page.
+    '/oidc/token/revocation',
+    '/oidc/token/introspection',
     // OIDC protocol endpoints a client reads before (or without) any browser
     // session: discovery and JWKS are public by spec, and userinfo authenticates
     // with the bearer access token the provider itself checks. Session-gating them
@@ -306,7 +313,9 @@ export function defineConfig() {
         logBetterAuth('Request a protected route, redirecting to sign-in page');
 
         const callbackUrl = `${appEnv.APP_URL}${req.nextUrl.pathname}${req.nextUrl.search}`;
-        const signInUrl = new URL('/signin', appEnv.APP_URL);
+        // An app with sign-in pages of its own gets its entry page, not the LobeHub sign-in.
+        const signInPath = resolveSignInPath(`${req.nextUrl.pathname}${req.nextUrl.search}`);
+        const signInUrl = new URL(signInPath, appEnv.APP_URL);
         signInUrl.searchParams.set('callbackUrl', callbackUrl);
         const hl = req.nextUrl.searchParams.get('hl');
         if (hl) {
@@ -320,7 +329,7 @@ export function defineConfig() {
           signInUrl.searchParams.set('utm_source', utmSource);
           logBetterAuth('Preserving utm_source to sign-in: %s', utmSource);
         }
-        return Response.redirect(signInUrl);
+        return markAppSignInStarted(NextResponse.redirect(signInUrl, 302), new URL(callbackUrl));
       }
       logBetterAuth('Request a free route but not login, allow visit without auth header');
     }

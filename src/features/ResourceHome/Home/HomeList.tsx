@@ -20,6 +20,7 @@ import AsyncBoundary from '@/components/AsyncBoundary';
 import FileIcon from '@/components/FileIcon';
 import LibIcon from '@/components/LibIcon';
 import SkeletonBar from '@/components/Skeleton/Bar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useHomeStore } from '@/store/home';
 import type { DocsHomeRow, DocsHomeTab } from '@/store/home/slices/recent/projection';
@@ -27,6 +28,7 @@ import { homeRecentSelectors } from '@/store/home/slices/recent/selectors';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/slices/auth/selectors';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 
 import { isArtifactPage } from '../Layout/Body/PageSection/group';
 import { docsFilePath, docsPagePath, DRIVE_PATH, LIBRARY_INDEX_PATH } from '../paths';
@@ -75,9 +77,9 @@ const styles = stylex.create({
   header: {
     display: 'grid',
     gridTemplateColumns: { default: COLUMNS, [PHONE]: PHONE_COLUMNS },
-    gap: '16px',
+    gap: densityTokens['--lobe-density-section-gap'],
     paddingBlock: '8px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
@@ -93,18 +95,18 @@ const styles = stylex.create({
     color: cssVar.colorTextSecondary,
   },
   name: {
-    fontSize: '14px',
+    fontSize: densityTokens['--lobe-density-font-size'],
     color: cssVar.colorText,
   },
   row: {
     cursor: 'pointer',
     display: 'grid',
     gridTemplateColumns: { default: COLUMNS, [PHONE]: PHONE_COLUMNS },
-    gap: '16px',
+    gap: densityTokens['--lobe-density-section-gap'],
     alignItems: 'center',
     width: '100%',
-    paddingBlock: '10px',
-    paddingInline: '12px',
+    paddingBlock: `calc((${sidebarRow.listRowHeight} - 28px) / 2)`,
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderWidth: 0,
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
@@ -114,13 +116,13 @@ const styles = stylex.create({
   },
   tab: {
     cursor: 'pointer',
-    paddingBlock: '6px',
+    paddingBlock: `calc((${sidebarRow.controlHeight} - 20px) / 2)`,
     paddingInline: 0,
     borderWidth: 0,
     borderBlockEndWidth: '2px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: 'transparent',
-    fontSize: '14px',
+    fontSize: sidebarRow.textFontSize,
     color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
     backgroundColor: 'transparent',
   },
@@ -202,7 +204,7 @@ const Location = memo<LocationProps>(({ libraryNames, myId, onNavigate, row }) =
           <Fragment key={library.id}>
             {index > 0 && <span>,</span>}
             <LocationItem
-              icon={index === 0 ? <LibIcon size={14} /> : undefined}
+              icon={index === 0 ? <LibIcon size={ICON_SIZE.xs} /> : undefined}
               label={library.name}
               path={`${LIBRARY_INDEX_PATH}/${library.id}`}
               onNavigate={onNavigate}
@@ -210,12 +212,12 @@ const Location = memo<LocationProps>(({ libraryNames, myId, onNavigate, row }) =
           </Fragment>
         ))
       ) : (
-        <LocationItem icon={<LibIcon size={14} />} label={t('docs.section.library')} />
+        <LocationItem icon={<LibIcon size={ICON_SIZE.xs} />} label={t('docs.section.library')} />
       );
   } else if (row.kind === 'file') {
     items = (
       <LocationItem
-        icon={<Icon icon={HardDriveIcon} size={14} />}
+        icon={<Icon icon={HardDriveIcon} />}
         label={t('docs.section.drive')}
         path={DRIVE_PATH}
         onNavigate={onNavigate}
@@ -225,7 +227,7 @@ const Location = memo<LocationProps>(({ libraryNames, myId, onNavigate, row }) =
     const shared = row.userId && myId && row.userId !== myId;
     items = (
       <LocationItem
-        icon={<Icon icon={shared ? UsersIcon : FolderOpenIcon} size={14} />}
+        icon={<Icon icon={shared ? UsersIcon : FolderOpenIcon} />}
         label={shared ? t('docs.shared.title') : t('docs.myDocs.title')}
       />
     );
@@ -347,10 +349,13 @@ const HomeList = memo<HomeListProps>(({ onTabChange, tab }) => {
                   row.emoji ? (
                     <Avatar avatar={row.emoji} size={20} />
                   ) : (
-                    <Icon icon={isArtifactPage(row) ? GlobeIcon : FileTextIcon} size={18} />
+                    <Icon
+                      icon={isArtifactPage(row) ? GlobeIcon : FileTextIcon}
+                      size={ICON_SIZE.lg}
+                    />
                   )
                 ) : (
-                  <FileIcon fileName={row.name} fileType={row.fileType} size={20} />
+                  <FileIcon fileName={row.name} fileType={row.fileType} size={ICON_SIZE.xl} />
                 )}
                 <span {...stylex.props(styles.cell, styles.name)}>
                   {row.name || t('pageList.untitled')}

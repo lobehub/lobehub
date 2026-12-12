@@ -4,14 +4,21 @@ import { DraggablePanel, Flexbox, Icon, useResponsive } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { MessagesSquare } from 'lucide-react';
+import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import { AcceptanceDrawer } from '../../AcceptanceDrawer';
 import { useAcceptanceScope } from '../AcceptanceScope';
+import DeferredFallback from '../DeferredFallback';
 import { useAcceptanceRailState } from '../History/useAcceptanceRailState';
 import { useAcceptanceBundle } from '../useAcceptanceBundle';
-import CollaboratorTopicPanel from './CollaboratorTopicPanel';
+
+// The collaborator's conversation is the whole chat stack (composer, editor,
+// message renderers); only edit-collaborators ever mount it.
+const CollaboratorTopicPanel = lazy(() => import('./CollaboratorTopicPanel'));
 
 const styles = stylex.create({
   // Same footprint as the owner's collapsed ledger chip: a thumb-width strip on
@@ -59,7 +66,11 @@ const CollaboratorConversationRail = () => {
 
   if (!data || data.isOwner || !data.canCollaborate || !data.collaboration) return null;
 
-  const panel = <CollaboratorTopicPanel onCollapse={() => onExpandChange(false)} />;
+  const panel = (
+    <Suspense fallback={<DeferredFallback />}>
+      <CollaboratorTopicPanel onCollapse={() => onExpandChange(false)} />
+    </Suspense>
+  );
 
   return (
     <>
@@ -70,7 +81,7 @@ const CollaboratorConversationRail = () => {
           onClick={() => onExpandChange(true)}
           {...stylex.props(styles.toggle)}
         >
-          <Icon icon={MessagesSquare} size={14} />
+          <Icon icon={MessagesSquare} size={ICON_SIZE.sm} />
         </Flexbox>
       )}
       {isNarrowViewport ? (

@@ -188,6 +188,75 @@ describe('OperationTraceRecorder partial accumulation', () => {
     expect(store.savePartial).toHaveBeenCalledTimes(1);
   });
 
+  describe('encoded uploads', () => {
+    const decode = (call: unknown[] | undefined) =>
+      JSON.parse(Buffer.from((call?.[2] as { encoded: Uint8Array }).encoded).toString('utf8'));
+
+    const withContent = (stepIndex: number, content: unknown): AppendStepParams => {
+      const params = stepParams(stepIndex);
+      return { ...params, presentation: { ...params.presentation, content } as any };
+    };
+
+    it('uploads JSON equal to the accumulated partial, header included', async () => {
+      store.loadPartial.mockResolvedValue({
+        model: 'm',
+        provider: 'p',
+        startedAt: 1,
+        steps: [{ stepIndex: 0 } as any],
+      });
+
+      await recorder.appendStep(OPERATION_ID, stepParams(1));
+      await recorder.flushPartial();
+      await recorder.appendStep(OPERATION_ID, stepParams(2));
+      await recorder.flushPartial();
+
+      const [, partial] = store.savePartial.mock.calls.at(-1)!;
+      expect(decode(store.savePartial.mock.calls.at(-1))).toEqual(structuredClone(partial));
+      expect(decode(store.savePartial.mock.calls.at(-1))).toMatchObject({
+        model: 'm',
+        provider: 'p',
+        startedAt: 1,
+        steps: [{ stepIndex: 0 }, { stepIndex: 1 }, { stepIndex: 2 }],
+      });
+    });
+
+    it('serializes each step once across uploads instead of the whole partial every step', async () => {
+      const toJSON = vi.fn(() => 'first step content');
+
+      await recorder.appendStep(OPERATION_ID, withContent(0, { toJSON }));
+      await recorder.flushPartial();
+      await recorder.appendStep(OPERATION_ID, stepParams(1));
+      await recorder.flushPartial();
+      await recorder.appendStep(OPERATION_ID, stepParams(2));
+      await recorder.flushPartial();
+
+      expect(store.savePartial).toHaveBeenCalledTimes(3);
+      expect(toJSON).toHaveBeenCalledTimes(1);
+      expect(decode(store.savePartial.mock.calls.at(-1)).steps).toMatchObject([
+        { content: 'first step content', stepIndex: 0 },
+        { stepIndex: 1 },
+        { stepIndex: 2 },
+      ]);
+    });
+
+    it('re-encodes steps that a failed finalize edited', async () => {
+      store.save.mockRejectedValueOnce(new Error('s3 down'));
+
+      await recorder.appendStep(OPERATION_ID, stepParams(0));
+      await recorder.finalize(OPERATION_ID, {
+        appendEventsToLastStep: [{ type: 'signal' }],
+        completionReason: 'done',
+        state: {},
+      });
+      await recorder.appendStep(OPERATION_ID, stepParams(1));
+      await recorder.flushPartial();
+
+      expect(decode(store.savePartial.mock.calls.at(-1)).steps[0].events).toEqual([
+        { type: 'signal' },
+      ]);
+    });
+  });
+
   it('is a no-op without a store', async () => {
     const disabled = new OperationTraceRecorder(null);
     await disabled.appendStep(OPERATION_ID, stepParams(0));

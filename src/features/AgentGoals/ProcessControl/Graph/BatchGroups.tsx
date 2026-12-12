@@ -13,6 +13,7 @@ import {
 } from '@lobehub/ui';
 import { Handle, type NodeProps, Position } from '@xyflow/react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -32,6 +33,7 @@ import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 
 import type { GoalNodeView } from '../goalGraphViewModel';
@@ -51,6 +53,7 @@ import {
   type BatchUnitOrigin,
   countCells,
   reopenedRows,
+  unitsPhase,
 } from './batchModel';
 
 /**
@@ -299,8 +302,10 @@ const styles = createStaticStyles(({ css }) => ({
   square: css`
     cursor: default;
 
-    display: inline-block;
+    display: inline-flex;
     flex: none;
+    align-items: center;
+    justify-content: center;
 
     width: ${BATCH_SQUARE}px;
     height: ${BATCH_SQUARE}px;
@@ -388,7 +393,7 @@ interface GroupStatus {
 
 const StatusText = memo<GroupStatus>(({ color, icon, running, text }) => (
   <span className={styles.status} style={{ color }}>
-    {running ? <RunningGlyph size={13} /> : <Icon icon={icon} size={13} />}
+    {running ? <RunningGlyph size="1em" /> : <Icon icon={icon} />}
     {text}
   </span>
 ));
@@ -415,13 +420,18 @@ const GroupShell = memo<{
     <div className={styles.group}>
       <GroupHandles />
       <div className={styles.groupHead}>
-        <Flexbox horizontal align={'center'} gap={7} style={{ minWidth: 0, overflow: 'hidden' }}>
-          <Icon color={iconColor} icon={icon} size={14} />
+        <Flexbox
+          horizontal
+          align={'center'}
+          gap={7}
+          style={{ fontSize: 13, minWidth: 0, overflow: 'hidden' }}
+        >
+          <Icon color={iconColor} icon={icon} />
           <span className={styles.groupTitle}>{title}</span>
           {hint && (
             <Tooltip title={hint}>
               <span data-hint className={cx('nodrag', styles.hint)} role="img">
-                <Icon icon={Info} size={13} />
+                <Icon icon={Info} />
               </span>
             </Tooltip>
           )}
@@ -461,15 +471,33 @@ const GroupShell = memo<{
 
 GroupShell.displayName = 'GoalBatchGroupShell';
 
+/**
+ * Drawn at the square's own size and scaled about its centre: the glyph's box
+ * is centred in its 24-unit frame, so the tick lands in the middle of the
+ * square. A smaller icon box rounded to whole pixels and rendered off-centre.
+ */
+const AcceptedTick = () => (
+  <Check
+    data-accepted-tick
+    color={cssVar.colorBgContainer}
+    size={BATCH_SQUARE}
+    strokeWidth={3.5}
+    style={{ display: 'block', flex: 'none', transform: 'scale(0.78)' }}
+  />
+);
+
 export const Square = memo<{
+  /** Done and signed off: the square carries a check. */
+  accepted?: boolean;
   onSelect?: (nodeId: string) => void;
   nodeId?: string;
   state: BatchCellState;
   tooltip: string;
-}>(({ nodeId, onSelect, state, tooltip }) => (
+}>(({ accepted, nodeId, onSelect, state, tooltip }) => (
   <Tooltip title={tooltip}>
     <button
       aria-label={tooltip}
+      data-accepted={accepted || undefined}
       data-state={state}
       style={squareStyle(state)}
       type="button"
@@ -483,7 +511,9 @@ export const Square = memo<{
         event.stopPropagation();
         if (nodeId) onSelect?.(nodeId);
       }}
-    />
+    >
+      {accepted && <AcceptedTick />}
+    </button>
   </Tooltip>
 ));
 
@@ -491,7 +521,7 @@ Square.displayName = 'GoalBatchSquare';
 
 const useCellLabel = () => {
   const { t } = useTranslation('chat');
-  return (state: BatchCellState) => t(`goalBatch.cell.${state}` as const);
+  return (state: BatchCellState | 'accepted') => t(`goalBatch.cell.${state}` as const);
 };
 
 /** One group status from its units: a person first, then progress. */
@@ -501,20 +531,33 @@ const useUnitsStatus = () => {
     cells: { state: BatchCellState }[],
     copy: { done: string; pending: string; running: string },
     started: boolean,
+    held?: boolean,
   ): GroupStatus => {
     const counts = countCells(cells);
-    if (counts.human)
-      return { ...CELL_VISUAL.human, text: t('goalBatch.status.human', { count: counts.human }) };
-    if (counts.stale && counts.stale + counts.done < cells.length)
-      return {
-        color: cssVar.colorWarning,
-        icon: CircleSlash,
-        text: t('goalBatch.status.stale', { count: counts.stale }),
-      };
-    if (cells.length > 0 && counts.done + counts.stale === cells.length)
-      return { ...CELL_VISUAL.done, text: copy.done };
-    if (!started && !counts.running) return { ...CELL_VISUAL.backlog, text: copy.pending };
-    return { ...CELL_VISUAL.running, running: true, text: copy.running };
+    switch (unitsPhase(cells, started, held)) {
+      case 'human': {
+        return { ...CELL_VISUAL.human, text: t('goalBatch.status.human', { count: counts.human }) };
+      }
+      case 'stale': {
+        return {
+          color: cssVar.colorWarning,
+          icon: CircleSlash,
+          text: t('goalBatch.status.stale', { count: counts.stale }),
+        };
+      }
+      case 'done': {
+        return { ...CELL_VISUAL.done, text: copy.done };
+      }
+      case 'held': {
+        return { ...CELL_VISUAL.human, text: t('goalBatch.status.held') };
+      }
+      case 'pending': {
+        return { ...CELL_VISUAL.backlog, text: copy.pending };
+      }
+      default: {
+        return { ...CELL_VISUAL.running, running: true, text: copy.running };
+      }
+    }
   };
 };
 
@@ -532,6 +575,12 @@ const SquareLegend = memo(() => {
           {label(state)}
         </Flexbox>
       ))}
+      <Flexbox horizontal align={'center'} gap={6}>
+        <span className={styles.square} style={squareStyle('done')}>
+          <AcceptedTick />
+        </span>
+        {label('accepted')}
+      </Flexbox>
     </Flexbox>
   );
 });
@@ -598,7 +647,7 @@ const ProbeCell = memo<{ onSelect: (id: string) => void; probe: BatchProbe; view
               className={styles.glyph}
               style={{ background: KIND_COLOR.task.soft, color: KIND_COLOR.task.line }}
             >
-              <Icon icon={KIND_ICON.task} size={14} />
+              <Icon icon={KIND_ICON.task} size={ICON_SIZE.sm} />
             </span>
             <Flexbox style={{ flex: 1, minWidth: 0 }}>
               <span className={styles.cardTitle} title={probe.title}>
@@ -762,13 +811,14 @@ const WaveRows = memo<{
             <Flexbox horizontal gap={BATCH_SQUARE_GAP}>
               {cells.map((cell) => (
                 <Square
+                  accepted={cell.accepted}
                   key={cell.index}
                   nodeId={cell.nodeId}
                   state={cell.state}
                   tooltip={[
                     t('goalBatch.cell.tooltip', {
                       index: cell.index + 1,
-                      state: label(cell.state),
+                      state: label(cell.accepted ? 'accepted' : cell.state),
                       title: cell.title,
                       wave: wave + 1,
                     }),
@@ -819,6 +869,8 @@ const useOriginCopy = () => {
 };
 
 export interface BatchWavesData extends Record<string, unknown> {
+  /** The round's gate is holding the next wave for a person's release. */
+  held?: boolean;
   /** Open the batch on its own, the way a person reviews one batch at a time. */
   onEnter: () => void;
   onSelect: (nodeId: string) => void;
@@ -835,7 +887,7 @@ export interface BatchWavesData extends Record<string, unknown> {
 
 /** A round's waves: the units it re-opened, then the roster waves it owns. */
 export const BatchWavesGroup = memo<NodeProps>(({ data }) => {
-  const { onEnter, onSelect, probes, retros, revision, rows, started, waveSize } =
+  const { held, onEnter, onSelect, probes, retros, revision, rows, started, waveSize } =
     data as BatchWavesData;
   const { t } = useTranslation('chat');
   const label = useCellLabel();
@@ -858,6 +910,7 @@ export const BatchWavesGroup = memo<NodeProps>(({ data }) => {
       running: t('goalBatch.status.running'),
     },
     started,
+    held,
   );
   return (
     <GroupShell
@@ -884,10 +937,15 @@ export const BatchWavesGroup = memo<NodeProps>(({ data }) => {
             <Flexbox horizontal gap={BATCH_SQUARE_GAP}>
               {row.probes.map((probe) => (
                 <Square
+                  accepted={probe.accepted}
                   key={probe.nodeId}
                   nodeId={probe.nodeId}
                   state={probe.state}
-                  tooltip={[probe.title, originCopy(probe.from), label(probe.state)]
+                  tooltip={[
+                    probe.title,
+                    originCopy(probe.from),
+                    label(probe.accepted ? 'accepted' : probe.state),
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                   onSelect={onSelect}
@@ -963,7 +1021,7 @@ const RetroLayer = memo<{
   >
     <Flexbox horizontal align={'center'} gap={7}>
       <span className={styles.glyph} style={{ background: color.soft, color: color.line }}>
-        <Icon icon={icon} size={14} />
+        <Icon icon={icon} size={ICON_SIZE.sm} />
       </span>
       <Flexbox style={{ flex: 1, minWidth: 0 }}>
         <span className={styles.cardTitle}>{title}</span>

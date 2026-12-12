@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import BusinessKnowledgeBaseImportAction from '@/business/client/BusinessKnowledgeBaseImportAction';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useDragActive } from '@/features/ResourceManager/DndContextWrapper';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -105,7 +106,7 @@ const Head = memo<{ id: string }>(({ id }) => {
         icon: (
           <Center className={styles.menuIcon} style={{ minWidth: 16 }} width={16}>
             <LibraryStatusIcon
-              size={14}
+              size={ICON_SIZE.sm}
               visibility={library.visibility}
               memberRestricted={
                 (library as typeof library & { memberRestricted?: boolean }).memberRestricted
@@ -148,7 +149,7 @@ const Head = memo<{ id: string }>(({ id }) => {
       <Center style={{ minWidth: 32 }} width={32}>
         <LibraryStatusIcon
           memberRestricted={activeLibrary?.memberRestricted}
-          size={18}
+          size={ICON_SIZE.lg}
           visibility={activeLibrary?.visibility}
         />
       </Center>

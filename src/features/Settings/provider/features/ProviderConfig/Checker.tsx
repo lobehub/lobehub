@@ -12,8 +12,10 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelIcon } from '@/components/LobeIcons';
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useProviderName } from '@/hooks/useProviderName';
+import { aiProviderService } from '@/services/aiProvider';
 import { chatService } from '@/services/chat';
 import { aiModelSelectors, aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { getRuntimeErrorMessage } from '@/utils/locale/runtimeErrorMessage';
@@ -29,7 +31,7 @@ const Error = memo<{ error: ChatMessageError }>(({ error }) => {
     pickTrimmedString(error.message) ?? bodyMessage ?? t('response.UnknownChatFetchError');
 
   return (
-    <Flexbox gap={8} style={{ maxWidth: 600, width: '100%' }}>
+    <Flexbox gap={8} style={{ width: '100%' }}>
       <Alert
         showIcon
         title={getRuntimeErrorMessage(t, error.type, { provider: providerName }, fallbackMessage)}
@@ -57,16 +59,44 @@ export type CheckErrorRender = (props: {
   setError: (error?: ChatMessageError) => void;
 }) => ReactNode;
 
-interface ConnectionCheckerProps {
+interface CheckerErrorProps {
   checkErrorRender?: CheckErrorRender;
+  error: ChatMessageError;
+  setError: (error?: ChatMessageError) => void;
+}
+
+/**
+ * The failed check's details. ProviderConfig renders it as its own full-width form row: inside
+ * the checker row it would be squeezed into the control column.
+ */
+export const CheckerError = memo<CheckerErrorProps>(
+  ({ checkErrorRender: CheckErrorRender, error, setError }) => {
+    const defaultError = <Error error={error} />;
+
+    return CheckErrorRender ? (
+      <CheckErrorRender defaultError={defaultError} error={error} setError={setError} />
+    ) : (
+      defaultError
+    );
+  },
+);
+
+interface ConnectionCheckerProps {
+  /**
+   * `credentials`: verify the key on the server without a check model, for providers that
+   * serve no chat models. Defaults to a chat round-trip with `model`.
+   */
+  checkMode?: 'chat' | 'credentials';
   model: string;
   onAfterCheck: () => Promise<void>;
   onBeforeCheck: () => Promise<boolean>;
   provider: string;
+  /** Reports the check result; the caller renders a failure with {@link CheckerError}. */
+  setError: (error?: ChatMessageError) => void;
 }
 
 const Checker = memo<ConnectionCheckerProps>(
-  ({ model, provider, checkErrorRender: CheckErrorRender, onBeforeCheck, onAfterCheck }) => {
+  ({ checkMode = 'chat', model, provider, setError, onBeforeCheck, onAfterCheck }) => {
     const { t } = useTranslation('setting');
     const { allowed: canManageProvider } = usePermission('manage_provider_key');
 
@@ -111,17 +141,45 @@ const Checker = memo<ConnectionCheckerProps>(
     const [pass, setPass] = useState(false);
     const [checkModel, setCheckModel] = useState(model);
 
-    const [error, setError] = useState<ChatMessageError | undefined>();
-
     // Sync checkModel state when model prop changes
     useEffect(() => {
       setCheckModel(model);
     }, [model]);
 
+    const checkCredentials = async () => {
+      setLoading(true);
+      try {
+        const result = await aiProviderService.checkProviderConnectivity(provider);
+        if (result.ok) {
+          setPass(true);
+          return;
+        }
+
+        const errorType =
+          ('errorType' in result && typeof result.errorType === 'string' && result.errorType) ||
+          'ConnectionCheckFailed';
+        setError({
+          body: { error: result.error, provider },
+          message: result.error,
+          type: errorType as ChatMessageError['type'],
+        });
+      } catch (error) {
+        setError({
+          body: { provider },
+          message: (error as Error)?.message,
+          type: 'ConnectionCheckFailed',
+        });
+      } finally {
+        setLoading(false);
+      }
+    };
+
     const checkConnection = async () => {
       // Clear previous check results immediately
       setPass(false);
       setError(undefined);
+
+      if (checkMode === 'credentials') return checkCredentials();
 
       let isError = false;
 
@@ -171,17 +229,9 @@ const Checker = memo<ConnectionCheckerProps>(
       });
     };
 
-    const defaultError = error ? <Error error={error as ChatMessageError} /> : null;
-
-    const errorContent = CheckErrorRender ? (
-      <CheckErrorRender defaultError={defaultError} error={error} setError={setError} />
-    ) : (
-      defaultError
-    );
-
     return (
-      <Flexbox gap={8}>
-        <Flexbox horizontal gap={8}>
+      <Flexbox horizontal gap={8}>
+        {checkMode !== 'credentials' && (
           <Select
             virtual
             disabled={!canManageProvider}
@@ -193,7 +243,7 @@ const Checker = memo<ConnectionCheckerProps>(
             optionRender={({ value }) => {
               return (
                 <Flexbox horizontal align={'center'} gap={6}>
-                  <ModelIcon model={value as string} size={20} />
+                  <ModelIcon model={value as string} size={ICON_SIZE.xl} />
                   {value}
                 </Flexbox>
               );
@@ -215,35 +265,34 @@ const Checker = memo<ConnectionCheckerProps>(
               await updateAiProviderConfig(provider, { checkModel: value });
             }}
           />
-          <Button
-            disabled={!canManageProvider || isProviderConfigUpdating}
-            icon={pass ? CircleCheckIcon : undefined}
-            loading={loading}
-            style={
-              pass
-                ? {
-                    borderColor: cssVar.colorSuccess,
-                    color: cssVar.colorSuccess,
-                  }
-                : undefined
+        )}
+        <Button
+          disabled={!canManageProvider || isProviderConfigUpdating}
+          icon={pass ? CircleCheckIcon : undefined}
+          loading={loading}
+          style={
+            pass
+              ? {
+                  borderColor: cssVar.colorSuccess,
+                  color: cssVar.colorSuccess,
+                }
+              : undefined
+          }
+          onClick={async () => {
+            if (!canManageProvider) return;
+
+            try {
+              const shouldCheck = await onBeforeCheck();
+              if (!shouldCheck) return;
+
+              await checkConnection();
+            } finally {
+              await onAfterCheck();
             }
-            onClick={async () => {
-              if (!canManageProvider) return;
-
-              try {
-                const shouldCheck = await onBeforeCheck();
-                if (!shouldCheck) return;
-
-                await checkConnection();
-              } finally {
-                await onAfterCheck();
-              }
-            }}
-          >
-            {pass ? t('llm.checker.pass') : t('llm.checker.button')}
-          </Button>
-        </Flexbox>
-        {error && errorContent}
+          }}
+        >
+          {pass ? t('llm.checker.pass') : t('llm.checker.button')}
+        </Button>
       </Flexbox>
     );
   },

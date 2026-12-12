@@ -66,6 +66,27 @@ describe('MessageService', () => {
     messageService = new MessageService(mockDB, userId);
   });
 
+  it('returns the original assistant when a logical client step is delivered twice', async () => {
+    vi.mocked(mockMessageModel.create).mockRejectedValue({
+      cause: {
+        code: '23505',
+        constraint: 'message_client_id_user_unique',
+        severity: 'ERROR',
+      },
+    });
+    mockMessageModel.findByClientId = vi
+      .fn()
+      .mockResolvedValue({ id: 'saved-assistant', role: 'assistant', topicId: 'topic' });
+    vi.mocked(mockMessageModel.query).mockResolvedValue([]);
+    const result = await messageService.createMessage({
+      role: 'assistant',
+      content: '',
+      clientId: 'operation:step',
+      topicId: 'topic',
+    });
+    expect(result.id).toBe('saved-assistant');
+  });
+
   describe('prepareUiMessages', () => {
     it('derives nested UI views without changing raw model data', async () => {
       mockFileService.getFileAccessUrl = vi.fn(async (file) => `/proxy/${file.id}`);
@@ -306,6 +327,36 @@ describe('MessageService', () => {
       expect(mockMessageModel.updatePluginState).toHaveBeenCalledWith(messageId, state);
       expect(mockMessageModel.query).toHaveBeenCalled();
       expect(result).toEqual({ messages: mockMessages, success: true });
+    });
+  });
+
+  describe('returned message list', () => {
+    it('includes the Work types the client opted into', async () => {
+      vi.mocked(mockMessageModel.query).mockResolvedValue([]);
+      const service = new MessageService(mockDB, userId, undefined, {
+        workTypeOptIn: { includeArtboardWorks: true, includeFileWorks: true },
+      });
+
+      await service.updateMessage('msg-1', { content: 'x' } as any, { topicId: 'topic-1' });
+
+      expect(mockMessageModel.query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          includeArtboardWorks: true,
+          includeFileWorks: true,
+          topicId: 'topic-1',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('keeps the legacy Work set for a client that sent no opt-in', async () => {
+      vi.mocked(mockMessageModel.query).mockResolvedValue([]);
+
+      await messageService.updateMessage('msg-1', { content: 'x' } as any, { topicId: 'topic-1' });
+
+      const [params] = vi.mocked(mockMessageModel.query).mock.calls[0];
+      expect(params).not.toHaveProperty('includeArtboardWorks');
+      expect(params).not.toHaveProperty('includeFileWorks');
     });
   });
 

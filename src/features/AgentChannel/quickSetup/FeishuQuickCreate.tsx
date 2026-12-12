@@ -15,6 +15,7 @@ import { CheckIcon, ExternalLinkIcon, RefreshCwIcon } from 'lucide-react';
 import { memo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useClientDataSWR } from '@/libs/swr';
 import { agentBotProviderService } from '@/services/agentBotProvider';
 
@@ -159,7 +160,11 @@ const FeishuQuickCreate = memo<FeishuQuickCreateProps>(
               <Spin />
             )
           ) : created ? (
-            <Icon icon={CheckIcon} size={40} style={{ color: cssVar.colorSuccess }} />
+            <Icon
+              icon={CheckIcon}
+              size={ICON_DISPLAY_SIZE.md}
+              style={{ color: cssVar.colorSuccess }}
+            />
           ) : (
             <QRCode
               bgColor={'#fff'}
@@ -175,12 +180,8 @@ const FeishuQuickCreate = memo<FeishuQuickCreateProps>(
           <Text weight={600}>{t(scanCopyKey(platform, 'title'))}</Text>
           <Flexbox gap={6}>
             {(['app', 'permissions', 'credentials'] as const).map((item) => (
-              <Flexbox horizontal align={'flex-start'} gap={6} key={item}>
-                <Icon
-                  icon={CheckIcon}
-                  size={14}
-                  style={{ color: cssVar.colorSuccess, marginTop: 3 }}
-                />
+              <Flexbox horizontal align={'flex-start'} gap={6} key={item} style={{ fontSize: 13 }}>
+                <Icon icon={CheckIcon} style={{ color: cssVar.colorSuccess, marginTop: 3 }} />
                 <Text fontSize={13}>{t(`channel.quickSetup.feishu.scan.does.${item}`)}</Text>
               </Flexbox>
             ))}
@@ -244,9 +245,9 @@ const FeishuQuickCreate = memo<FeishuQuickCreateProps>(
                   </Text>
                 </Flexbox>
                 <a href={session.url} rel={'noreferrer'} target={'_blank'}>
-                  <Flexbox horizontal align={'center'} gap={4}>
+                  <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 13 }}>
                     <Text fontSize={13}>{t('channel.quickSetup.feishu.scan.openInBrowser')}</Text>
-                    <Icon icon={ExternalLinkIcon} size={12} />
+                    <Icon icon={ExternalLinkIcon} />
                   </Flexbox>
                 </a>
               </Flexbox>

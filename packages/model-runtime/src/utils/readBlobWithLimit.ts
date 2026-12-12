@@ -1,5 +1,19 @@
-const sizeLimitError = (maxBytes: number) =>
-  new RangeError(`Remote binary exceeds the ${maxBytes}-byte download limit`);
+/**
+ * A remote file was larger than the byte cap the caller allows. Typed so provider
+ * runtimes can map it to a non-retryable user error instead of a generic runtime failure.
+ * Still a `RangeError` for callers that only check that.
+ */
+export class RemoteBinaryTooLargeError extends RangeError {
+  readonly maxBytes: number;
+
+  constructor(maxBytes: number) {
+    super(`Remote binary exceeds the ${maxBytes}-byte download limit`);
+    this.name = 'RemoteBinaryTooLargeError';
+    this.maxBytes = maxBytes;
+  }
+}
+
+const sizeLimitError = (maxBytes: number) => new RemoteBinaryTooLargeError(maxBytes);
 
 /**
  * Read a response body while enforcing a byte limit, including chunked responses.
@@ -11,7 +25,7 @@ const sizeLimitError = (maxBytes: number) =>
  * - An unread response and a positive maximum byte count.
  *
  * Returns:
- * - A blob, or throws RangeError after cancelling an oversized response.
+ * - A blob, or throws RemoteBinaryTooLargeError (a RangeError) after cancelling an oversized response.
  */
 export const readBlobWithLimit = async (response: Response, maxBytes: number): Promise<Blob> => {
   const declaredLength = Number(response.headers.get('content-length'));

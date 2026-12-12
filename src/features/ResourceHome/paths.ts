@@ -12,8 +12,16 @@ export const RESOURCE_HOME_PATH = '/resource';
 export const DRIVE_PATH = '/resource/drive';
 /** The cloud sandbox's drives (public / personal) and their usage. */
 export const SANDBOX_STORAGE_PATH = '/resource/sandbox-storage';
+export const sandboxDrivePath = (drive?: 'personal' | 'public') =>
+  drive ? `${SANDBOX_STORAGE_PATH}?drive=${drive}` : SANDBOX_STORAGE_PATH;
+/**
+ * The sandbox storage page opened on its space analysis and cleanup, for a
+ * drive over its quota: where every refusal of a write points.
+ */
+export const SANDBOX_STORAGE_CLEANUP_PATH = `${SANDBOX_STORAGE_PATH}?view=cleanup`;
 export const LIBRARY_INDEX_PATH = '/resource/library';
 export const WORKS_PATH = '/resource/works';
+export { ARTBOARD_LIST_PATH as ARTBOARDS_PATH } from '@lobechat/types';
 
 /** Path segment → drive category: /resource/drive/documents, /resource/drive/images, … */
 export const DRIVE_CATEGORY_BY_SEGMENT: Record<string, FilesTabs> = {
@@ -119,7 +127,7 @@ export const resolveResourceRoute = (
   return { kind: 'redirect', to: RESOURCE_HOME_PATH };
 };
 
-export type DocsSection = 'drive' | 'home' | 'library' | 'sandboxStorage' | 'works';
+export type DocsSection = 'artboards' | 'drive' | 'home' | 'library' | 'sandboxStorage' | 'works';
 
 /**
  * Which top-level Docs section a pathname belongs to. Business routes under
@@ -136,6 +144,7 @@ export const resolveDocsSection = (
   if (section === 'drive') return 'drive';
   if (section === 'sandbox-storage') return 'sandboxStorage';
   if (section === 'library') return 'library';
+  if (section === 'artboards') return 'artboards';
   if (section === 'works') return 'works';
   if (worksPaths.includes(`${RESOURCE_HOME_PATH}/${section}`)) return 'works';
   return null;

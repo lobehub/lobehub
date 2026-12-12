@@ -1,0 +1,101 @@
+import { z } from 'zod';
+
+import type { OpenAIChatMessage } from '../../openai/chat';
+
+/** A rendered machine contribution. The anchor describes its historical placement. */
+export interface ContextReplaySegment {
+  key: string;
+  messages: Array<OpenAIChatMessage & { id: string }>;
+  sourceIds: string[];
+}
+
+/**
+ * The persisted execution choice a run started under: the topic's device pin,
+ * the agent's bound device and the agent's execution target. Dispatch compares
+ * it with the current persisted values to detect a change the user made after
+ * the run started — never with the device the run was routed to, which can
+ * legitimately differ (offline fallback, `auto` pick, wake-up, mid-run pick).
+ */
+export interface ContextReplayExecutionBinding {
+  agentDeviceId: string | null;
+  /** Absent on snapshots written before it was recorded: "unknown", not "none". */
+  executionTarget?: 'auto' | 'device' | 'local' | 'none' | 'sandbox' | null;
+  topicDeviceId: string | null;
+}
+
+export interface ContextReplaySnapshot {
+  changes: ContextReplaySegment[];
+  createdBy?: string;
+  executionBinding?: ContextReplayExecutionBinding;
+  historyStartId?: string;
+  invalidated?: boolean;
+  invocationId: string;
+  parentSnapshotId?: string;
+  sessionKey: string;
+  sourceIds: string[];
+  /** Present at the start of a baseline, not copied into every subsequent delta. */
+  system?: OpenAIChatMessage[];
+  toolDefinitions?: Record<string, string>;
+  version: 1;
+}
+
+export interface ContextReplayInput {
+  actorId?: string;
+  committedSnapshot?: ContextReplaySnapshot;
+  executionBinding?: ContextReplayExecutionBinding;
+  historyStartId?: string;
+  invocationId: string;
+  resetHistory?: boolean;
+  /** Current access decisions, checked again even when retrying a committed snapshot. */
+  revokedSourceIds?: string[];
+  runtimeContext?: Record<string, string | number | boolean | string[] | undefined>;
+  sessionKey?: string;
+  sourceIdsByProvider?: Record<string, string[]>;
+  /** Host authorization; a failed lookup is treated as revoked, never as allowed. */
+  validateSources?: (sourceIds: string[]) => Promise<string[]>;
+  withheldSourceIds?: string[];
+}
+
+const ReplayMessageSchema = z.object({
+  content: z.string(),
+  id: z.string().optional(),
+  name: z.string().optional(),
+  role: z.enum(['system', 'user', 'assistant', 'tool']),
+  tool_call_id: z.string().optional(),
+  tool_calls: z
+    .array(
+      z.object({
+        function: z.object({ arguments: z.string(), name: z.string() }),
+        id: z.string(),
+        type: z.literal('function'),
+      }),
+    )
+    .optional(),
+});
+
+export const ContextReplaySnapshotSchema = z.object({
+  executionBinding: z
+    .object({
+      agentDeviceId: z.string().nullable(),
+      executionTarget: z.enum(['auto', 'device', 'local', 'none', 'sandbox']).nullable().optional(),
+      topicDeviceId: z.string().nullable(),
+    })
+    .optional(),
+  historyStartId: z.string().optional(),
+  invalidated: z.boolean().optional(),
+  changes: z.array(
+    z.object({
+      key: z.string(),
+      messages: z.array(ReplayMessageSchema.extend({ id: z.string() })),
+      sourceIds: z.array(z.string()),
+    }),
+  ),
+  createdBy: z.string().optional(),
+  invocationId: z.string(),
+  parentSnapshotId: z.string().optional(),
+  sessionKey: z.string(),
+  sourceIds: z.array(z.string()),
+  system: z.array(ReplayMessageSchema).optional(),
+  toolDefinitions: z.record(z.string(), z.string()).optional(),
+  version: z.literal(1),
+}) as z.ZodType<ContextReplaySnapshot>;

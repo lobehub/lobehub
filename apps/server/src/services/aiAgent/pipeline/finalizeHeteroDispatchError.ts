@@ -1,5 +1,6 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type {
+  AccountPoolUnavailableErrorData,
   ChatErrorDispatchContext,
   DeviceUnavailableErrorData,
   ErrorType,
@@ -20,6 +21,11 @@ const log = debug('lobe-server:ai-agent-service');
 /** The part of `HeteroDispatchDeps` that settling a dispatch failure needs. */
 export interface HeteroDispatchErrorDeps {
   db: LobeChatDatabase;
+  /**
+   * A share visitor run: its topic and messages are visitor rows, which the
+   * models hide unless opted in, so settling the run must opt in too.
+   */
+  includeShareVisitor?: boolean;
   messageModel: MessageModel;
   topicModel: TopicModel;
   userId: string;
@@ -64,7 +70,7 @@ export const finalizeHeteroDispatchError = async (
     dispatch?: ChatErrorDispatchContext;
     /** The device this dispatch was routed to, when it was a device dispatch. */
     deviceRoute?: DeviceDispatchRoute;
-    errorData?: DeviceUnavailableErrorData;
+    errorData?: AccountPoolUnavailableErrorData | DeviceUnavailableErrorData;
     /**
      * Client error type. Defaults to the generic `ServerAgentRuntimeError`; pass a
      * dedicated `ChatErrorType` (e.g. `DeviceGatewayNotConfigured`) so the web
@@ -112,7 +118,14 @@ export const finalizeHeteroDispatchError = async (
   //     hooks, so asking afterwards can no longer tell "delivered" from "never
   //     had one".
   const terminalReported = hookDispatcher.canDeliver(operationId, 'onComplete');
-  await new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId).completeOperation(
+  // Allowlisted causes only: the dispatch stage, and the account pool's refusal (its reason and
+  // when quota comes back), which a Channel failure card explains without the message row.
+  const poolRefusal = errorData?.code === 'ACCOUNT_POOL_UNAVAILABLE' ? errorData : undefined;
+  const lifecycleBody =
+    dispatch || poolRefusal ? { ...poolRefusal, ...(dispatch && { dispatch }) } : undefined;
+  await new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId, {
+    includeShareVisitor: deps.includeShareVisitor,
+  }).completeOperation(
     {
       agentId,
       assistantMessageId,
@@ -120,7 +133,7 @@ export const finalizeHeteroDispatchError = async (
         message,
         type: errorType,
         ...(deviceRoute && { deviceRoute }),
-        ...(dispatch && { body: { dispatch } }),
+        ...(lifecycleBody && { body: lifecycleBody }),
       },
       operationId,
       serializedHooks: hookDispatcher.getSerializedHooks(operationId),

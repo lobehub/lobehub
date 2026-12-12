@@ -1,3 +1,4 @@
+import { topicService } from '@/services/topic';
 import type * as LobechatConstModule from '@lobechat/const';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { TRPCClientError } from '@trpc/client';
@@ -378,11 +379,9 @@ describe('ConversationLifecycle actions', () => {
           expect.any(Object),
           { creationOrigin: 'client' },
         );
-        expect(createCompressionGroupSpy).toHaveBeenCalledWith({
-          agentId,
-          messageIds: ['user-1', 'assistant-1'],
-          topicId,
-        });
+        expect(createCompressionGroupSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ agentId, messageIds: ['user-1', 'assistant-1'], topicId }),
+        );
       });
 
       describe('effective model', () => {
@@ -426,6 +425,37 @@ describe('ConversationLifecycle actions', () => {
 
           expect(sendMessageInServerSpy.mock.calls[0][0].newAssistantMessage).toEqual(
             expect.objectContaining(TOPIC_MODEL),
+          );
+        });
+
+        it('uses the same pin for an uncached topic in persistence and execution', async () => {
+          setupMockSelectors({ agentConfig: AGENT_MODEL });
+          const { result } = renderHook(() => useChatStore());
+          const agentId = TEST_IDS.SESSION_ID;
+          const topicId = TEST_IDS.TOPIC_ID;
+          vi.spyOn(topicService, 'getTopicDetail').mockResolvedValue({
+            id: topicId,
+            title: 'uncached topic',
+            ...TOPIC_MODEL,
+          } as any);
+          const send = vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
+            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+            messages: [],
+            topicId,
+          } as any);
+
+          await act(async () => {
+            await result.current.sendMessage({
+              context: { agentId, threadId: null, topicId },
+              message: TEST_CONTENT.USER_MESSAGE,
+            });
+          });
+
+          expect(send.mock.calls[0][0].newAssistantMessage).toEqual(
+            expect.objectContaining(TOPIC_MODEL),
+          );
+          expect(result.current.executeClientAgent).toHaveBeenCalledWith(
+            expect.objectContaining({ modelOverride: TOPIC_MODEL }),
           );
         });
 
@@ -1990,7 +2020,7 @@ describe('ConversationLifecycle actions', () => {
       it('should snapshot the agent model onto the newTopic (top-level) when the send creates the topic', async () => {
         const { result } = renderHook(() => useChatStore());
         const agentId = TEST_IDS.SESSION_ID;
-        vi.spyOn(aiModelSelectors, 'isModelHasReasoningExtendParams').mockReturnValue(() => true);
+        vi.spyOn(aiModelSelectors, 'isModelHasReasoningControls').mockReturnValue(() => true);
         let loaded = false;
         vi.spyOn(aiModelSelectors, 'isModelReasoningConfigLoaded').mockReturnValue(() => loaded);
         vi.spyOn(useAiInfraStore.getState(), 'ensureModelReasoningConfig').mockImplementation(

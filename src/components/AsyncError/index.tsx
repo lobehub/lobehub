@@ -7,6 +7,7 @@ import { RotateCwIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 
 /**
@@ -31,6 +32,12 @@ export interface AsyncErrorProps {
    * (e.g. a Back button on a 403).
    */
   action?: ReactNode;
+  /**
+   * `inline` only: where the line sits. Centered by default, for a slot that
+   * stands alone (a load-more footer); `start` when it replaces content that
+   * reads left-aligned, such as a result card in a conversation.
+   */
+  align?: 'center' | 'start';
   /** Override the auto-derived description (status-based copy otherwise). */
   description?: ReactNode;
   /**
@@ -75,13 +82,14 @@ const styles = stylex.create({
   icon: { color: cssVar.colorTextTertiary },
   inline: { paddingBlock: '8px' },
   inlineIcon: { flex: 'none', marginBlockStart: 3, color: cssVar.colorTextTertiary },
-  message: { flexBasis: 'auto', flexGrow: 0, flexShrink: 1, minWidth: 0 },
-  metric: { color: cssVar.colorTextQuaternary },
+  message: { flexBasis: 'auto', flexGrow: 0, flexShrink: 1, minWidth: 0, fontSize: 13 },
+  metric: { fontSize: 13, color: cssVar.colorTextQuaternary },
   page: { flex: '1', width: '100%', minHeight: '320px', padding: '48px' },
 });
 
 const AsyncError = memo<AsyncErrorProps>(
   ({
+    align = 'center',
     variant = 'block',
     error,
     onRetry,
@@ -112,7 +120,7 @@ const AsyncError = memo<AsyncErrorProps>(
           className={stylex.props(styles.metric).className}
           gap={6}
         >
-          <Icon icon={TriangleAlertIcon} size={14} />
+          <Icon icon={TriangleAlertIcon} />
           <Text color={cssVar.colorTextQuaternary} fontSize={13}>
             {t('asyncState.metricLabel')}
           </Text>
@@ -121,7 +129,7 @@ const AsyncError = memo<AsyncErrorProps>(
               disabled={retrying}
               loading={retrying}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={onRetry}
             >
               {t('error.retry')}
@@ -135,7 +143,13 @@ const AsyncError = memo<AsyncErrorProps>(
     if (variant === 'inline') {
       return (
         <Flexbox className={stylex.props(styles.inline).className} gap={4}>
-          <Flexbox horizontal align={'center'} gap={8} justify={'center'} wrap={'wrap'}>
+          <Flexbox
+            horizontal
+            align={'center'}
+            gap={8}
+            justify={align === 'start' ? 'flex-start' : 'center'}
+            wrap={'wrap'}
+          >
             {/* Icon and copy stay together; only the copy wraps in a narrow slot. */}
             <Flexbox
               horizontal
@@ -146,7 +160,6 @@ const AsyncError = memo<AsyncErrorProps>(
               <Icon
                 className={stylex.props(styles.inlineIcon).className}
                 icon={TriangleAlertIcon}
-                size={14}
               />
               <Text color={cssVar.colorTextSecondary} fontSize={13}>
                 {heading}
@@ -164,7 +177,7 @@ const AsyncError = memo<AsyncErrorProps>(
                   disabled={retrying}
                   loading={retrying}
                   size={'small'}
-                  type={'text'}
+                  variant={'ghost'}
                   onClick={onRetry}
                 >
                   {t('error.retry')}
@@ -174,7 +187,7 @@ const AsyncError = memo<AsyncErrorProps>(
               <Button
                 aria-expanded={detailsOpen}
                 size={'small'}
-                type={'text'}
+                variant={'ghost'}
                 onClick={() => setDetailsOpen((value) => !value)}
               >
                 {detailsOpen ? t('asyncState.hideDetails') : t('asyncState.showDetails')}
@@ -197,7 +210,7 @@ const AsyncError = memo<AsyncErrorProps>(
         <Icon
           className={stylex.props(styles.icon).className}
           icon={TriangleAlertIcon}
-          size={variant === 'page' ? 32 : 24}
+          size={variant === 'page' ? ICON_DISPLAY_SIZE.sm : ICON_SIZE.xxl}
         />
         <Flexbox align={'center'} gap={4}>
           <Text fontSize={variant === 'page' ? 16 : 15} weight={600}>
@@ -229,7 +242,7 @@ const AsyncError = memo<AsyncErrorProps>(
             <Button
               aria-expanded={detailsOpen}
               size={'small'}
-              type={'text'}
+              variant={'ghost'}
               onClick={() => setDetailsOpen((value) => !value)}
             >
               {detailsOpen ? t('asyncState.hideDetails') : t('asyncState.showDetails')}

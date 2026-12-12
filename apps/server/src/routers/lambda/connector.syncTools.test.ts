@@ -6,6 +6,13 @@ import superjson from 'superjson';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectorModel } from '@/database/models/connector';
+import { createMCPError } from '@/libs/mcp/types';
+import type * as ConnectorSyncModule from '@/server/services/connector/sync';
+import {
+  ConnectorDeviceOwnerOnlyError,
+  ConnectorNoMcpEndpointError,
+} from '@/server/services/connector/sync';
+import { McpBoundDeviceUnavailableError } from '@/server/services/mcp/deviceTunnel';
 
 import { connectorRouter } from './connector';
 
@@ -41,7 +48,10 @@ vi.mock('@/libs/trpc/lambda/middleware', async () => {
 });
 
 const sync = vi.hoisted(() => vi.fn());
-vi.mock('@/server/services/connector/sync', () => ({ syncConnectorToolsById: sync }));
+vi.mock('@/server/services/connector/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof ConnectorSyncModule>()),
+  syncConnectorToolsById: sync,
+}));
 
 const id = '9f1f6f30-0000-4000-8000-000000000001';
 
@@ -101,6 +111,57 @@ describe('connectorRouter.syncTools', () => {
         errorData: { code: 'StdioDesktopOnly' },
         httpStatus: 400,
       },
+    });
+  });
+
+  it('drops the auto tools the server no longer lists only for an install', async () => {
+    sync.mockResolvedValue({ toolCount: 1 });
+
+    await caller().syncTools({ id, pruneMissingAutoTools: true });
+    await caller().syncTools({ id });
+
+    expect(sync).toHaveBeenNthCalledWith(1, id, expect.anything(), {
+      pruneMissingAutoTools: true,
+    });
+    expect(sync).toHaveBeenNthCalledWith(2, id, expect.anything(), {
+      pruneMissingAutoTools: undefined,
+    });
+  });
+
+  it('reports a bound device that cannot list the tools as a precondition, naming it', async () => {
+    sync.mockRejectedValue(new McpBoundDeviceUnavailableError('nas', 'offline', 'devbox-b'));
+    await expect(caller().syncTools({ id })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: expect.stringContaining('"devbox-b", which is offline'),
+    });
+  });
+
+  it('rejects a connector with no MCP server to list as a bad request with its reason', async () => {
+    sync.mockRejectedValue(new ConnectorNoMcpEndpointError());
+    await expect(caller().syncTools({ id })).rejects.toMatchObject({
+      cause: { data: { code: 'NoMcpEndpoint' } },
+      code: 'BAD_REQUEST',
+      message: 'Connector has no MCP server URL configured',
+    });
+  });
+
+  it('reports a device connector only its creator can refresh as a precondition', async () => {
+    sync.mockRejectedValue(new ConnectorDeviceOwnerOnlyError('NAS'));
+    await expect(caller().syncTools({ id })).rejects.toMatchObject({
+      cause: { data: { code: 'DeviceOwnerOnly' } },
+      code: 'PRECONDITION_FAILED',
+      message: expect.stringContaining('only the member who set it up'),
+    });
+  });
+
+  it('reports credentials that need reconnecting as a precondition, not a sign-out', async () => {
+    sync.mockRejectedValue(
+      createMCPError('AUTHORIZATION_ERROR', 'Reconnect this connector to continue.'),
+    );
+    await expect(caller().syncTools({ id })).rejects.toMatchObject({
+      cause: { data: { type: 'AUTHORIZATION_ERROR' } },
+      code: 'PRECONDITION_FAILED',
+      message: 'Reconnect this connector to continue.',
     });
   });
 

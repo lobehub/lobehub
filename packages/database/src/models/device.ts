@@ -1,6 +1,7 @@
 import type { WorkingDirEntry } from '@lobechat/types';
 import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
-import { and, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { DeviceItem } from '../schemas';
 import { agents, devices, workspaces } from '../schemas';
@@ -344,6 +345,36 @@ export class DeviceModel {
     });
   };
 
+  /**
+   * Stamp `lastSeenAt` on rows the device gateway currently reports online.
+   *
+   * Registration stamps the column once per connect, so a device holding one
+   * session for weeks would otherwise go offline showing the time it last
+   * registered. Writes only rows the caller can read (its personal rows, or
+   * visible rows of the current workspace) and never moves the stamp back.
+   * `updatedAt` stays as it is: liveness is not an edit of the row.
+   *
+   * Only rows whose stored stamp is still older than `staleBefore` (at most
+   * `seenAt`) are written. The check sits in the UPDATE itself, so concurrent
+   * reads that all saw the same stale snapshot write the row once, not once each.
+   */
+  markSeen = async (rowIds: string[], seenAt: Date, staleBefore: Date): Promise<void> => {
+    if (rowIds.length === 0) return;
+
+    const personal = and(eq(devices.userId, this.userId), isNull(devices.workspaceId));
+    const readable = this.workspaceId
+      ? or(
+          personal,
+          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, devices),
+        )
+      : personal;
+
+    await this.db
+      .update(devices)
+      .set({ lastSeenAt: seenAt, updatedAt: sql`${devices.updatedAt}` })
+      .where(and(inArray(devices.id, rowIds), lt(devices.lastSeenAt, staleBefore), readable));
+  };
+
   findByDeviceId = async (deviceId: string) => {
     return this.db.query.devices.findFirst({
       where: and(eq(devices.userId, this.userId), eq(devices.deviceId, deviceId)),
@@ -433,9 +464,36 @@ export class DeviceModel {
     mutate: (current: WorkingDirEntry[]) => WorkingDirEntry[],
   ): Promise<WorkingDirEntry[] | undefined> => {
     if (!this.workspaceId) return undefined;
-    const where = and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId));
+    return this.mutateWorkingDirsWhere(
+      and(eq(devices.workspaceId, this.workspaceId), eq(devices.deviceId, deviceId)),
+      mutate,
+    );
+  };
 
-    return this.db.transaction(async (tx) => {
+  /**
+   * Read-modify-write the caller's PERSONAL device `workingDirs` under a row
+   * lock, so a picker save landing meanwhile is not overwritten by a stale
+   * snapshot. Returns the stored list, or `undefined` when the caller has no
+   * personal row for the deviceId.
+   */
+  mutatePersonalDeviceWorkingDirs = async (
+    deviceId: string,
+    mutate: (current: WorkingDirEntry[]) => WorkingDirEntry[],
+  ): Promise<WorkingDirEntry[] | undefined> =>
+    this.mutateWorkingDirsWhere(
+      and(
+        eq(devices.userId, this.userId),
+        eq(devices.deviceId, deviceId),
+        isNull(devices.workspaceId),
+      ),
+      mutate,
+    );
+
+  private mutateWorkingDirsWhere = async (
+    where: SQL | undefined,
+    mutate: (current: WorkingDirEntry[]) => WorkingDirEntry[],
+  ): Promise<WorkingDirEntry[] | undefined> =>
+    this.db.transaction(async (tx) => {
       const [row] = await tx
         .select({ workingDirs: devices.workingDirs })
         .from(devices)
@@ -447,7 +505,6 @@ export class DeviceModel {
       await tx.update(devices).set({ updatedAt: new Date(), workingDirs: next }).where(where);
       return next;
     });
-  };
 
   /**
    * Remove a WORKSPACE device, scoped by `workspace_id`. Permission

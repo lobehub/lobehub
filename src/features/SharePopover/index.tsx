@@ -33,13 +33,17 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ArticleSkeleton } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
+import SocialShare from '@/features/SocialShare';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useTopicSharePermission } from '@/hooks/useTopicSharePermission';
 import { useChatStore } from '@/store/chat';
+import { topicSelectors } from '@/store/chat/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useDensityTokens } from '@/styles/density';
 
 import { styles } from './style';
 import { type ShareVisibility as Visibility, useTopicShare } from './useTopicShare';
@@ -65,6 +69,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
   const { close } = usePopoverContext();
   const containerRef = useRef<HTMLDivElement>(null);
   const appOrigin = useAppOrigin();
+  const tokens = useDensityTokens();
   const { allowed: canShare, reason } = usePermission('edit_own_content');
   // Narrower than `canShare`: publishing a link may be reserved to the agent's
   // creator and workspace owners. Export and revoking stay open to everyone who
@@ -74,6 +79,9 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
 
   const chatActiveTopicId = useChatStore((s) => s.activeTopicId);
   const activeTopicId = topicId ?? chatActiveTopicId;
+  const topicTitle = useChatStore((s) =>
+    activeTopicId ? topicSelectors.getTopicById(activeTopicId)(s)?.title : undefined,
+  );
   const [hideTopicSharePrivacyWarning, updateSystemStatus] = useGlobalStore((s) => [
     systemStatusSelectors.systemStatus(s).hideTopicSharePrivacyWarning ?? false,
     s.updateSystemStatus,
@@ -135,7 +143,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
               <Flexbox gap={12} paddingBlock={8}>
                 {PRIVACY_WARNING_ITEMS.map(({ icon: ItemIcon, labelKey }) => (
                   <Flexbox horizontal align="center" gap={8} key={labelKey}>
-                    <ItemIcon size={16} />
+                    <ItemIcon size="1em" />
                     <Text>{t(labelKey)}</Text>
                   </Flexbox>
                 ))}
@@ -203,7 +211,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
         <Text strong>{t('share', { ns: 'common' })}</Text>
         <Text type="secondary">{t('shareModal.popover.loadError')}</Text>
         <Flexbox horizontal justify={'flex-end'}>
-          <Button size="small" type="text" onClick={handleRetry}>
+          <Button size="small" variant="ghost" onClick={handleRetry}>
             {t('retry', { ns: 'common' })}
           </Button>
         </Flexbox>
@@ -226,13 +234,18 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
 
   return (
     <Flexbox className={styles.panel} ref={containerRef}>
-      <Flexbox className={styles.section} gap={10}>
-        <Flexbox horizontal align={'center'} gap={10}>
+      <Flexbox className={styles.section} gap={tokens.spaceMd}>
+        <Flexbox horizontal align={'center'} gap={tokens.spaceMd}>
           <Center className={cx(styles.badge, isLinkShared && styles.badgeActive)} flex={'none'}>
-            <Icon icon={isLinkShared ? GlobeIcon : LockIcon} size={16} />
+            <Icon icon={isLinkShared ? GlobeIcon : LockIcon} size={ICON_SIZE.md} />
           </Center>
           <Flexbox flex={1} gap={1} style={{ minWidth: 0 }}>
-            <Text strong type={linkRestricted ? 'secondary' : undefined}>
+            <Text
+              strong
+              fontSize={tokens.fontSize}
+              lineHeight={`${tokens.lineHeight}px`}
+              type={linkRestricted ? 'secondary' : undefined}
+            >
               {t('shareModal.popover.linkShare')}
             </Text>
             <Text fontSize={12} type={'secondary'}>
@@ -259,7 +272,7 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
               value={shareUrl}
               onFocus={(e) => e.currentTarget.select()}
             />
-            <Button icon={CopyIcon} type={'primary'} onClick={handleCopyLink}>
+            <Button icon={CopyIcon} variant={'primary'} onClick={handleCopyLink}>
               {t('copy', { ns: 'common' })}
             </Button>
           </Flexbox>
@@ -268,11 +281,24 @@ const SharePopoverContent = memo<SharePopoverContentProps>(({ agentId, onOpenMod
 
       <div className={styles.divider} />
 
+      {/* Posting needs a public link; the section stays disabled until there is one. */}
+      <SocialShare
+        className={styles.section}
+        description={t('shareModal.social.description')}
+        // The publish restriction is already explained above.
+        disabledHint={linkRestricted ? undefined : t('shareModal.social.disabledHint')}
+        shareUrl={isLinkShared ? shareUrl : undefined}
+        title={topicTitle || t('shareModal.social.untitled')}
+        onLeave={close}
+      />
+
+      <div className={styles.divider} />
+
       <button className={styles.exportRow} type={'button'} onClick={handleOpenModal}>
-        <Icon className={styles.exportIcon} icon={DownloadIcon} size={16} />
+        <Icon className={styles.exportIcon} icon={DownloadIcon} />
         <span className={styles.exportLabel}>{t('shareModal.popover.export')}</span>
         <span className={styles.exportHint}>{t('shareModal.popover.exportFormats')}</span>
-        <Icon className={styles.exportIcon} icon={ChevronRightIcon} size={14} />
+        <Icon className={styles.exportIcon} icon={ChevronRightIcon} />
       </button>
     </Flexbox>
   );
@@ -325,5 +351,7 @@ const SharePopover = memo<SharePopoverProps>(
     );
   },
 );
+
+export { SharePopoverContent };
 
 export default SharePopover;

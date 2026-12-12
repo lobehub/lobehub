@@ -23,6 +23,7 @@ import { CompressionRepository } from '@/database/repositories/compression';
 import { TopicDoctorRepo } from '@/database/repositories/topicDoctor';
 import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
 import { FileService } from '@/server/services/file';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { type MessageBatchOperation, MessageService } from '@/server/services/message';
@@ -36,6 +37,10 @@ import {
   assertCanViewTopicTargets,
 } from './_helpers/conversationResourceGuard';
 import { getMessagesPageSizeSchema } from './_helpers/getMessagesPageSize';
+import {
+  assertCanViewMessageFilters,
+  filterViewableMessageRows,
+} from './_helpers/messageReadGuard';
 import { messagesByCursorInputSchema, readMessagesByCursor } from './_helpers/messagesByCursor';
 import { projectSharedTopicMessages } from './_helpers/projectSharedTopicMessages';
 import { resolveContext } from './_helpers/resolveContext';
@@ -64,7 +69,9 @@ const messageProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) 
       compressionRepo: new CompressionRepository(ctx.serverDB, ctx.userId, wsId),
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
       messageModel: new MessageModel(ctx.serverDB, ctx.userId, wsId),
-      messageService: new MessageService(ctx.serverDB, ctx.userId, wsId),
+      messageService: new MessageService(ctx.serverDB, ctx.userId, wsId, {
+        workTypeOptIn: ctx.workTypeOptIn,
+      }),
       topicDoctorRepo: new TopicDoctorRepo(ctx.serverDB, ctx.userId, wsId),
     },
   });
@@ -130,6 +137,26 @@ const messageBatchOperationSchema = z.discriminatedUnion('type', [
 ]);
 
 export const messageRouter = router({
+  assertToolDispatch: messageProcedure
+    .use(withScopedPermission('message:read'))
+    .input(
+      z.object({
+        agentId: z.string(),
+        topicId: z.string().optional(),
+        identifier: z.string(),
+        apiName: z.string(),
+        expectedDeviceId: z.string().optional(),
+        assistantMessageId: z.string().optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      await assertCurrentToolDispatch({
+        ...input,
+        ...guardCtx(ctx),
+        workspaceId: ctx.workspaceId ?? undefined,
+      });
+      return true;
+    }),
   addFilesToMessage: messageProcedure
     .use(withScopedPermission('message:update'))
     .input(
@@ -231,7 +258,6 @@ export const messageRouter = router({
         agentId: z.string(),
         groupId: z.string().nullish(),
         messageGroupId: z.string(),
-        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
@@ -260,13 +286,16 @@ export const messageRouter = router({
         .optional(),
     )
     .query(async ({ ctx, input }) => {
-      return ctx.messageModel.queryAll(input);
+      await assertCanViewMessageFilters(guardCtx(ctx), input);
+      // Unfiltered, the page spans every member's conversations.
+      return filterViewableMessageRows(guardCtx(ctx), await ctx.messageModel.queryAll(input));
     }),
 
   count: messageProcedure
     .input(messageAnalyticsSchema.extend({ approximate: z.boolean().optional() }).optional())
     .query(async ({ ctx, input }) => {
       const { approximate, ...filters } = input ?? {};
+      await assertCanViewMessageFilters(guardCtx(ctx), filters);
 
       // Dashboard totals tolerate an estimate; an exact COUNT over a heavy
       // account's messages takes tens of seconds.
@@ -282,6 +311,7 @@ export const messageRouter = router({
   countByTopic: messageProcedure
     .input(messageAnalyticsSchema.optional())
     .query(async ({ ctx, input }) => {
+      await assertCanViewMessageFilters(guardCtx(ctx), input);
       return ctx.messageModel.countGroupByTopic(input);
     }),
 
@@ -311,12 +341,13 @@ export const messageRouter = router({
         agentId: z.string(),
         groupId: z.string().nullish(),
         messageIds: z.array(z.string()),
+        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const { topicId, messageIds, agentId, groupId, threadId } = input;
+      const { topicId, messageIds, agentId, groupId, sourceGroupIds, threadId } = input;
       await assertCanUseTopicTargets(guardCtx(ctx), [topicId]);
       // Same visitor guard as `addFilesToMessage` above, plus the message ids
       // themselves — compression reads and rewrites their content.
@@ -326,6 +357,7 @@ export const messageRouter = router({
       return ctx.messageService.createCompressionGroup(topicId, messageIds, {
         agentId,
         groupId,
+        sourceGroupIds,
         threadId,
         topicId,
       });
@@ -373,6 +405,7 @@ export const messageRouter = router({
         content: z.string(),
         groupId: z.string().nullish(),
         messageGroupId: z.string(),
+        sourceGroupIds: z.array(z.string()).optional(),
         threadId: z.string().nullish(),
         topicId: z.string(),
       }),
@@ -393,6 +426,7 @@ export const messageRouter = router({
   diagnoseTopic: messageProcedure
     .input(z.object({ agentId: z.string().nullish(), topicId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await assertCanViewTopicTargets(guardCtx(ctx), [input.topicId]);
       return ctx.topicDoctorRepo.diagnose(input);
     }),
 
@@ -405,6 +439,7 @@ export const messageRouter = router({
     .use(withScopedPermission('message:update'))
     .input(z.object({ agentId: z.string().nullish(), topicId: z.string() }))
     .mutation(async ({ ctx, input }) => {
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
       return ctx.topicDoctorRepo.repair(input);
     }),
 
@@ -419,6 +454,41 @@ export const messageRouter = router({
       await assertCanViewMessageTargets(guardCtx(ctx), input.messageIds);
 
       return ctx.messageService.getToolResultPayloads(input.messageIds);
+    }),
+
+  /**
+   * Stored reasoning objects for messages whose list read projected `content`
+   * away (`ModelReasoning.contentOmitted`). Fetched on demand when the user
+   * expands a collapsed thinking block, or in bulk when exporting a topic.
+   */
+  getReasonings: messageProcedure
+    .input(z.object({ messageIds: z.array(z.string()).min(1).max(500) }))
+    .query(async ({ input, ctx }) => {
+      await assertCanViewMessageTargets(guardCtx(ctx), input.messageIds);
+
+      return ctx.messageModel.findReasoningByIds(input.messageIds);
+    }),
+
+  /**
+   * Change probe for a topic waiting on approval cards, for the client poll
+   * that waits for an answer from another device. A topic's full message page
+   * can be megabytes; this answers "did anything change?" in a few bytes: each
+   * card's intervention status (`null` when deleted or not visible) and a
+   * revision that moves on any message or card-argument change. The client
+   * re-reads the page only when a card settled or the revision moved.
+   */
+  getInterventionSnapshot: messageProcedure
+    .input(z.object({ messageIds: z.array(z.string()).min(1).max(50), topicId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      await Promise.all([
+        assertCanViewTopicTargets(guardCtx(ctx), [input.topicId]),
+        assertCanViewMessageTargets(guardCtx(ctx), input.messageIds),
+      ]);
+
+      return ctx.messageModel.getInterventionSnapshot({
+        ids: input.messageIds,
+        topicId: input.topicId,
+      });
     }),
 
   /**
@@ -479,10 +549,16 @@ export const messageRouter = router({
         before: z.object({ createdAt: z.date(), id: z.string() }).optional(),
         current: z.number().optional(),
         groupId: z.string().nullish(),
+        includeArtboardWorks: z.boolean().optional(),
         // Opt-in for `file` work summaries in the payload. Absent → the legacy
         // set, so already-deployed clients (no `file` descriptor) never receive
         // a `file` summary that would crash their works UI. New clients set it.
         includeFileWorks: z.boolean().optional(),
+        /**
+         * Opt-in: omit `reasoning.content` (and replay signatures) in SQL for
+         * settled messages; client lazy-loads via `message.getReasonings`.
+         */
+        omitReasoningContent: z.boolean().optional(),
         pageSize: getMessagesPageSizeSchema,
         /**
          * Hand back render-facing tool view models instead of the stored
@@ -500,7 +576,7 @@ export const messageRouter = router({
       }),
     )
     .query(async ({ input, ctx }) => {
-      const { topicShareId, ...queryParams } = input;
+      const { omitReasoningContent, projectToolPayloads, topicShareId, ...queryParams } = input;
 
       // Public access via topicShareId
       if (topicShareId) {
@@ -566,7 +642,12 @@ export const messageRouter = router({
       );
       await assertCanUseConversationTargets(guardCtx({ ...ctx, userId: ctx.userId }), [resolved]);
       const messages = await messageModel.query(
-        { ...queryParams, ...resolved },
+        {
+          ...queryParams,
+          ...resolved,
+          omitReasoningContent,
+          viewModelPluginState: projectToolPayloads,
+        },
         {
           postProcessUrl: (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path }),
         },
@@ -578,7 +659,7 @@ export const messageRouter = router({
       // silently disappear from it. Absent ⇒ whole payloads, which is never the
       // answer that loses data.
       const visibleMessages = messages.map(omitToolWorkRegistration);
-      return input.projectToolPayloads ? projectToolViewModels(visibleMessages) : visibleMessages;
+      return projectToolPayloads ? projectToolViewModels(visibleMessages) : visibleMessages;
     }),
 
   /**
@@ -593,6 +674,24 @@ export const messageRouter = router({
     .use(serverDatabase)
     .input(messagesByCursorInputSchema)
     .query(({ ctx, input }) => readMessagesByCursor(ctx, input)),
+
+  /**
+   * One older page of a compression group's members, for a reader scrolling
+   * up past the slice its `compressedGroup` node carries. Pass the newest id of
+   * the node's (or the previous page's) `compressedOmittedIds` as `untilId`.
+   */
+  getCompressedGroupMembers: messageProcedure
+    .input(z.object({ groupId: z.string(), topicId: z.string(), untilId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
+
+      const page = await ctx.messageModel.queryCompressedGroupMembers(input, {
+        postProcessUrl: (path, file) =>
+          ctx.fileService.getFileAccessUrl({ id: file.id, url: path }),
+      });
+
+      return { ...page, messages: page.messages.map(omitToolWorkRegistration) };
+    }),
 
   getTopicPreviews: messageProcedure
     .input(topicPreviewsInputSchema)
@@ -610,6 +709,7 @@ export const messageRouter = router({
   topicStats: messageProcedure
     .input(messageAnalyticsSchema.optional())
     .query(async ({ ctx, input }) => {
+      await assertCanViewMessageFilters(guardCtx(ctx), input);
       return ctx.messageModel.topicMessageStats(input);
     }),
 
@@ -726,7 +826,8 @@ export const messageRouter = router({
   searchMessages: messageSearchProcedure
     .input(z.object({ keywords: z.string() }))
     .query(async ({ input, ctx }) => {
-      return ctx.messageModel.queryByKeyword(input.keywords);
+      const rows = await ctx.messageModel.queryByKeyword(input.keywords);
+      return filterViewableMessageRows(guardCtx(ctx), rows);
     }),
 
   /**
@@ -751,7 +852,10 @@ export const messageRouter = router({
     )
     .query(async ({ input, ctx }) => {
       const { keywords, ...params } = input;
-      return ctx.messageModel.searchByKeyword({ ...params, keyword: keywords });
+      await assertCanViewMessageFilters(guardCtx(ctx), params);
+      const result = await ctx.messageModel.searchByKeyword({ ...params, keyword: keywords });
+      // `hasMore` stays the raw page's: dropped hits still consumed their offsets.
+      return { ...result, items: await filterViewableMessageRows(guardCtx(ctx), result.items) };
     }),
 
   update: messageProcedure

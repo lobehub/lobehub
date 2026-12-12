@@ -8,6 +8,8 @@ import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type { OperationStatus } from '@/store/chat/slices/operation/types';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 import type { AssistantContentBlock } from '@/types/index';
 
 import { messageStateSelectors, useConversationStore } from '../../../store';
@@ -17,7 +19,12 @@ import { CollapsedMessage } from './CollapsedMessage';
 import type { GroupChainInput, GroupChainView } from './groupChain';
 import { buildChainView, getChainDurationsMs, getLastBlockCreatedAt } from './groupChain';
 import ProcessFold from './ProcessFold';
-import { getChainSegmentKey, renderChainSegment } from './renderChainSegment';
+import type { ChainSegmentRenderOptions } from './renderChainSegment';
+import {
+  getChainSegmentKey,
+  isCollapsibleWorkflowSegment,
+  renderChainSegment,
+} from './renderChainSegment';
 import type { GroupRenderSegment } from './segments';
 import {
   countAssistantLlmCalls,
@@ -134,9 +141,10 @@ const Group = memo<GroupChildrenProps>(
       () => chains.map((chain) => ({ assistantGroupId: chain.id })),
       [chains],
     );
-    // Off: no view is lifted or broken out, and the turn renders as it did
-    // before MCP Apps.
+    // Off: no MCP App view is lifted or broken out; drawn cards and boards
+    // still are.
     const enableMcpApps = useServerConfigStore(serverConfigSelectors.enableMcpApps);
+    const showImageReads = useUserStore(userGeneralSettingsSelectors.showImageReadPreview);
 
     const views = useMemo(
       () =>
@@ -145,9 +153,10 @@ const Group = memo<GroupChildrenProps>(
             enableMcpApps,
             hasActiveOperation: !!activeFlags[index],
             isGenerating: !!generatingFlags[index],
+            showImageReads,
           }),
         ),
-      [activeFlags, chainsWithFinishTypes, enableMcpApps, generatingFlags],
+      [activeFlags, chainsWithFinishTypes, enableMcpApps, generatingFlags, showImageReads],
     );
     const lastView = views.at(-1)!;
     const isGenerating = lastView.isGenerating;
@@ -173,6 +182,7 @@ const Group = memo<GroupChildrenProps>(
       view: GroupChainView,
       segments: GroupRenderSegment[],
       variant: 'process' | 'folded' | 'final',
+      options: ChainSegmentRenderOptions = renderOptions,
     ) => (
       <MessageAggregationContext
         key={`${view.id}.${variant}`}
@@ -185,7 +195,7 @@ const Group = memo<GroupChildrenProps>(
             every segment. */}
         {segments.map((segment) => (
           <Fragment key={getChainSegmentKey(view, segment)}>
-            {renderChainSegment(view, segment, renderOptions)}
+            {renderChainSegment(view, segment, options)}
           </Fragment>
         ))}
       </MessageAggregationContext>
@@ -231,13 +241,19 @@ const Group = memo<GroupChildrenProps>(
         return renderChain(view, segments, 'folded');
       }
       const durationMs = chainDurations[index] ?? 0;
+      // A lone workflow would nest a second "N calls" fold inside this one, both
+      // summarizing the same work. Show its steps directly; with several
+      // workflows split by narration, their summary rows still group the steps.
+      const bareWorkflow = segments.filter(isCollapsibleWorkflowSegment).length === 1;
       return (
         <ProcessFold
           durationText={durationMs >= 1000 ? formatReasoningDuration(durationMs) : undefined}
           key={view.id}
           stepCount={countAssistantLlmCalls(view.segments)}
         >
-          <Flexbox gap={8}>{renderChain(view, segments, 'folded')}</Flexbox>
+          <Flexbox gap={8}>
+            {renderChain(view, segments, 'folded', { ...renderOptions, bareWorkflow })}
+          </Flexbox>
         </ProcessFold>
       );
     };

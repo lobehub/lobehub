@@ -11,7 +11,6 @@ import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
 import { type ChatInputEditor } from '@/features/ChatInput';
-import { lambdaClient } from '@/libs/trpc/client';
 import {
   type AgentInterventionSourceAction,
   aiAgentService,
@@ -31,12 +30,13 @@ import { useUserStore } from '@/store/user';
 
 import { buildRunLifecycle } from '../lifecycle/buildRunLifecycle';
 import { type RunScope } from '../lifecycle/types';
-import { readClientRunMessages } from './ensureFullHistoryForClientRun';
+import { readClientRunInputs } from './ensureFullHistoryForClientRun';
 import {
   shouldUseConfiguredGatewayResume as resolveConfiguredGatewayResume,
   shouldUseGatewayResume as resolveGatewayResume,
 } from './gatewayResume';
 import { createInterventionProjection } from './interventionProjection';
+import { submitRemoteHeteroIntervention } from './remoteHeteroIntervention';
 
 /**
  * Actions for controlling conversation operations like cancellation and error handling
@@ -782,15 +782,15 @@ export class ConversationControlActionImpl {
 
     // 3. Get current messages for state construction using context
     const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
-    const currentMessages = await readClientRunMessages(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
     const currentRequestMetadata = this.#getRequestMetadataFromMessageChain(
       toolMessageId,
-      currentMessages,
+      runInputs.messages,
     );
 
     // 4. Create agent state and context with user intervention config
     const { state, context: initialContext } = this.#get().internal_createAgentState({
-      messages: currentMessages,
+      ...runInputs,
       parentMessageId: toolMessageId,
       agentId,
       topicId,
@@ -813,7 +813,7 @@ export class ConversationControlActionImpl {
     try {
       await executeClientAgent({
         context: effectiveContext,
-        messages: currentMessages,
+        ...runInputs,
         parentMessageId: toolMessageId, // Start from tool message
         parentMessageType: 'tool', // Type is 'tool'
         initialState: state,
@@ -985,17 +985,7 @@ export class ConversationControlActionImpl {
     response: Record<string, unknown>,
     context?: ConversationContext,
     options?: {
-      agentInterventionAction?: Extract<
-        AgentInterventionSourceAction,
-        { type: 'submit_answers' | 'submit_custom' }
-      >;
       createUserMessage?: boolean;
-      prepareLegacyFallback?: () => Promise<{
-        createUserMessage?: boolean;
-        pluginState?: Record<string, unknown>;
-        response: Record<string, unknown>;
-        toolResultContent?: string;
-      }>;
       pluginState?: Record<string, unknown>;
       toolResultContent?: string;
     },
@@ -1026,16 +1016,13 @@ export class ConversationControlActionImpl {
     });
 
     const optimisticContext: OptimisticUpdateContext = { operationId };
-    let resolvedOptions = options;
-    let resolvedResponse = response;
     const shouldUseGatewayResume = await resolveGatewayResume(
       effectiveContext,
       [toolMessageId],
       this.#get,
     );
 
-    let toolContent =
-      resolvedOptions?.toolResultContent ?? `User submitted: ${JSON.stringify(resolvedResponse)}`;
+    const toolContent = options?.toolResultContent ?? `User submitted: ${JSON.stringify(response)}`;
 
     if (shouldUseGatewayResume) {
       const toolCallId = toolMessage.tool_call_id;
@@ -1050,30 +1037,16 @@ export class ConversationControlActionImpl {
       // Retire paused operations only after a successful server resume.
       const pausedOpIds = this.#getRunningServerOps(effectiveContext).map((op) => op.id);
       try {
-        const answerResult = toAgentInterventionAnswerResult(resolvedResponse);
-        const sourceAction =
-          resolvedOptions?.agentInterventionAction ??
-          (answerResult ? ({ result: answerResult, type: 'submit_answers' } as const) : undefined);
-        const sourceResolution = sourceAction
+        const answerResult = toAgentInterventionAnswerResult(response);
+        const sourceResolution = answerResult
           ? await this.tryResolveAgentInterventionBySource({
-              action: sourceAction,
+              action: { result: answerResult, type: 'submit_answers' },
               context: effectiveContext,
               toolMessageIds: [toolMessageId],
             })
           : { handled: false as const };
 
         if (this.#discardAlreadyResolvedSource(sourceResolution, operationId)) return;
-
-        if (!sourceResolution.handled) {
-          const legacyFallback = await resolvedOptions?.prepareLegacyFallback?.();
-          if (legacyFallback) {
-            resolvedResponse = legacyFallback.response;
-            resolvedOptions = { ...resolvedOptions, ...legacyFallback };
-            toolContent =
-              resolvedOptions.toolResultContent ??
-              `User submitted: ${JSON.stringify(resolvedResponse)}`;
-          }
-        }
 
         if (
           sourceResolution.handled ||
@@ -1106,9 +1079,7 @@ export class ConversationControlActionImpl {
                 outcome: 'submitted',
                 parentMessageId: toolMessageId,
                 toolCallId,
-                ...(resolvedOptions?.pluginState
-                  ? { pluginState: resolvedOptions.pluginState }
-                  : {}),
+                ...(options?.pluginState ? { pluginState: options.pluginState } : {}),
               },
             });
           }
@@ -1128,7 +1099,7 @@ export class ConversationControlActionImpl {
       }
     }
 
-    const shouldCreateUserMessage = resolvedOptions?.createUserMessage !== false;
+    const shouldCreateUserMessage = options?.createUserMessage !== false;
     this.#writeTopicStatus(effectiveContext, 'active');
     // Park → resume: a new op continues the run paused on this tool interaction.
     this.#emitRunResumed(effectiveContext, {
@@ -1150,10 +1121,10 @@ export class ConversationControlActionImpl {
       optimisticContext,
     );
 
-    if (resolvedOptions?.pluginState) {
+    if (options?.pluginState) {
       await this.#get().optimisticUpdatePluginState(
         toolMessageId,
-        resolvedOptions.pluginState,
+        options.pluginState,
         optimisticContext,
       );
     }
@@ -1162,14 +1133,14 @@ export class ConversationControlActionImpl {
 
     // A completed interaction result resumes without a synthetic user message or tool re-execution.
     if (!shouldCreateUserMessage) {
-      const currentMessages = await readClientRunMessages(this.#get, effectiveContext, chatKey);
+      const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
       const requestMetadata = this.#getRequestMetadataFromMessageChain(
         toolMessageId,
-        currentMessages,
+        runInputs.messages,
       );
 
       const { state, context: initialContext } = this.#get().internal_createAgentState({
-        messages: currentMessages,
+        ...runInputs,
         parentMessageId: toolMessageId,
         agentId,
         topicId,
@@ -1189,7 +1160,7 @@ export class ConversationControlActionImpl {
       try {
         await executeClientAgent({
           context: effectiveContext,
-          messages: currentMessages,
+          ...runInputs,
           parentMessageId: toolMessageId,
           parentMessageType: 'tool',
           initialState: state,
@@ -1211,7 +1182,7 @@ export class ConversationControlActionImpl {
 
     // 2b. Default path: create a user message summarizing the response, resume from user
     const requestMetadata = this.#getRequestMetadataFromMessageChain(toolMessageId);
-    const userMessageContent = Object.values(resolvedResponse).join(', ');
+    const userMessageContent = Object.values(response).join(', ');
     const groupId = toolMessage.groupId;
     const userMsg = await this.#get().optimisticCreateMessage(
       {
@@ -1239,12 +1210,12 @@ export class ConversationControlActionImpl {
     // optimisticCreateMessage above is another await round-trip after the earlier
     // guard, and executeClientAgent would otherwise start a fresh child run that
     // wasn't present when the cancellation propagated.
-    const currentMessages = await readClientRunMessages(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
     if (this.#wasInterimOpStopped(operationId)) return;
 
     // 3. Resume agent from user message (not tool re-execution)
     const { state, context: initialContext } = this.#get().internal_createAgentState({
-      messages: currentMessages,
+      ...runInputs,
       parentMessageId: userMsg.id,
       agentId,
       topicId,
@@ -1255,7 +1226,7 @@ export class ConversationControlActionImpl {
     try {
       await executeClientAgent({
         context: effectiveContext,
-        messages: currentMessages,
+        ...runInputs,
         parentMessageId: userMsg.id,
         parentMessageType: 'user',
         initialState: state,
@@ -1278,7 +1249,6 @@ export class ConversationControlActionImpl {
     toolMessageId: string,
     reason?: string,
     context?: ConversationContext,
-    options?: { onLegacyFallback?: () => Promise<void> },
   ): Promise<void> => {
     const { executeClientAgent, startOperation, completeOperation } = this.#get();
 
@@ -1336,7 +1306,6 @@ export class ConversationControlActionImpl {
           toolMessageIds: [toolMessageId],
         });
         if (this.#discardAlreadyResolvedSource(sourceResolution, operationId)) return;
-        if (!sourceResolution.handled) await options?.onLegacyFallback?.();
 
         if (
           sourceResolution.handled ||
@@ -1447,12 +1416,12 @@ export class ConversationControlActionImpl {
     // optimisticCreateMessage above is another await round-trip after the guard
     // before it, and executeClientAgent would otherwise start a fresh child run
     // that wasn't present when the cancellation propagated.
-    const currentMessages = await readClientRunMessages(this.#get, effectiveContext, chatKey);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
     if (this.#wasInterimOpStopped(operationId)) return;
 
     // 3. Resume agent from user message
     const { state, context: initialContext } = this.#get().internal_createAgentState({
-      messages: currentMessages,
+      ...runInputs,
       parentMessageId: userMsg.id,
       agentId,
       topicId,
@@ -1463,7 +1432,7 @@ export class ConversationControlActionImpl {
     try {
       await executeClientAgent({
         context: effectiveContext,
-        messages: currentMessages,
+        ...runInputs,
         parentMessageId: userMsg.id,
         parentMessageType: 'user',
         initialState: state,
@@ -1485,7 +1454,6 @@ export class ConversationControlActionImpl {
   cancelToolInteraction = async (
     toolMessageId: string,
     context?: ConversationContext,
-    options?: { onLegacyFallback?: () => Promise<void> },
   ): Promise<void> => {
     const { startOperation, completeOperation } = this.#get();
 
@@ -1518,10 +1486,9 @@ export class ConversationControlActionImpl {
 
     const optimisticContext = { operationId };
 
-    // A Gateway custom cancel is terminal: recordCustomInteractionResolution
-    // has already persisted the custom side effect, then this path stops the
-    // authoritative parked operation and its complete sealed batch. It must
-    // not merely paint the one card rejected and leave the server op waiting.
+    // A Gateway cancel is terminal: this path stops the authoritative parked
+    // operation and its complete sealed batch. It must not merely paint the one
+    // card rejected and leave the server op waiting.
     if (shouldUseGatewayStop) {
       const batchId = toolMessage.pluginIntervention?.batchId;
       const parkedOperationId = toolMessage.pluginIntervention?.operationId;
@@ -1551,7 +1518,6 @@ export class ConversationControlActionImpl {
           toolMessageIds: [toolMessageId],
         });
         if (this.#discardAlreadyResolvedSource(sourceResolution, operationId)) return;
-        if (!sourceResolution.handled) await options?.onLegacyFallback?.();
 
         if (
           sourceResolution.handled ||
@@ -1730,7 +1696,10 @@ export class ConversationControlActionImpl {
       optimisticContext,
     );
     if (actionType === 'submit') {
-      await this.setInterventionAnswers(toolMessageId, payload ?? {}, optimisticContext);
+      // A share visitor cannot write the creator's rows; the tool result persists it.
+      await this.setInterventionAnswers(toolMessageId, payload ?? {}, optimisticContext, {
+        persist: !effectiveContext.agentShareId,
+      });
     }
     if (this.#discardSettledHeteroQuestion(toolMessageId)) return;
 
@@ -1770,22 +1739,13 @@ export class ConversationControlActionImpl {
         const resolutionRequestId =
           this.#heteroResolutionRequestIds.get(resolutionKey) ?? globalThis.crypto.randomUUID();
         this.#heteroResolutionRequestIds.set(resolutionKey, resolutionRequestId);
-        await lambdaClient.aiAgent.submitHeteroIntervention.mutate(
-          actionType === 'submit'
-            ? {
-                operationId: remoteOperationId,
-                resolutionRequestId,
-                result: payload ?? {},
-                toolCallId,
-              }
-            : {
-                cancelReason: 'user_cancelled',
-                cancelled: true,
-                operationId: remoteOperationId,
-                resolutionRequestId,
-                toolCallId,
-              },
-        );
+        await submitRemoteHeteroIntervention(effectiveContext, {
+          actionType,
+          operationId: remoteOperationId,
+          payload,
+          resolutionRequestId,
+          toolCallId,
+        });
       }
     } catch (err) {
       if (this.#discardSettledHeteroQuestion(toolMessageId)) return;
@@ -1854,16 +1814,13 @@ export class ConversationControlActionImpl {
     toolMessageId: string,
     answers: Record<string, unknown>,
     context?: OptimisticUpdateContext,
+    { persist = true }: { persist?: boolean } = {},
   ): Promise<void> => {
     this.#get().internal_dispatchMessage(
-      {
-        id: toolMessageId,
-        key: 'askUserAnswers',
-        type: 'updatePluginState',
-        value: answers,
-      },
+      { id: toolMessageId, key: 'askUserAnswers', type: 'updatePluginState', value: answers },
       context,
     );
+    if (!persist) return;
     try {
       const { messageService } = await import('@/services/message');
       const ctx = this.#get().internal_getConversationContext(context);
@@ -2150,12 +2107,12 @@ export class ConversationControlActionImpl {
 
     // Get current messages for state construction using context
     const chatKey = messageMapKey({ agentId, topicId, threadId, scope });
-    const currentMessages = await readClientRunMessages(this.#get, effectiveContext, chatKey);
-    const requestMetadata = this.#getRequestMetadataFromMessageChain(messageId, currentMessages);
+    const runInputs = await readClientRunInputs(this.#get, effectiveContext, chatKey);
+    const requestMetadata = this.#getRequestMetadataFromMessageChain(messageId, runInputs.messages);
 
     // Create agent state and context to continue from rejected tool message
     const { state, context: initialContext } = this.#get().internal_createAgentState({
-      messages: currentMessages,
+      ...runInputs,
       parentMessageId: messageId,
       agentId,
       topicId,
@@ -2173,7 +2130,7 @@ export class ConversationControlActionImpl {
     try {
       await executeClientAgent({
         context: effectiveContext,
-        messages: currentMessages,
+        ...runInputs,
         parentMessageId: messageId,
         parentMessageType: 'tool',
         initialState: state,

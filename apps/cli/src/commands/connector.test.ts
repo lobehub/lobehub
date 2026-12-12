@@ -294,6 +294,7 @@ describe('connector command', () => {
           name: 'DeepWiki',
           sourceType: 'custom',
           status: 'connected',
+          links: [{ id: 'a' }, { id: 'b' }],
           tools: [{}, {}, {}],
         },
       ]);
@@ -302,8 +303,9 @@ describe('connector command', () => {
 
       const output = consoleSpy.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
       expect(output).toContain('TOOLS');
+      expect(output).toContain('ACCOUNTS');
       expect(output).toContain('deepwiki');
-      expect(output).toMatch(/custom\s+\S*connected\S*\s+3/);
+      expect(output).toMatch(/custom\s+\S*connected\S*\s+3\s+2/);
     });
 
     it('outputs JSON with toolCount and field selection', async () => {
@@ -638,6 +640,22 @@ describe('connector command', () => {
         );
       },
     );
+
+    it.each([
+      { mcpConnectionType: 'cloud', mcpServerUrl: null },
+      { mcpConnectionType: 'http', mcpServerUrl: null },
+      {},
+    ])('does not ask the server to refresh a connector with no MCP server (%o)', async (row) => {
+      mockTrpcClient.connector.list.query.mockResolvedValue([
+        { id: ID, identifier: 'notion', ...row },
+      ]);
+
+      await expect(run('refresh', 'notion')).rejects.toThrow('exit:1');
+
+      expect(mockTrpcClient.connector.syncTools.mutate).not.toHaveBeenCalled();
+      expect(mockTrpcClient.connector.syncToolsFromClientById.mutate).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no MCP server URL'));
+    });
 
     it('registers sync as an alias of refresh', () => {
       const refresh = createProgram()

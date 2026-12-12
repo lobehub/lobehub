@@ -1,5 +1,5 @@
 import { AGENT_DOCUMENT_CATEGORY } from '@lobechat/const';
-import { Center, createStaticStyles, Empty, Flexbox, Icon } from '@lobehub/ui';
+import { Center, createStaticStyles, cx, Empty, Flexbox, Icon } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   FilePlusIcon,
@@ -37,6 +37,8 @@ import { agentDocumentService } from '@/services/agentDocument';
 import { useGlobalStore } from '@/store/global';
 import type { AgentDocumentSort } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useDensityTokens } from '@/styles/density';
+import { sidebarRow } from '@/styles/density.stylex';
 
 import { openConvertToSkillModal, slugifySkillName } from './ConvertToSkillModal';
 import DocumentExplorerToolbar from './DocumentExplorerToolbar';
@@ -55,6 +57,14 @@ const DOCUMENT_TREE_UNSAFE_CSS = [
   DOCUMENT_TREE_ROW_CSS,
   HIDE_POINTER_FOCUS_RING_CSS,
   DISABLE_ROW_TEXT_SELECTION_CSS,
+].join('\n');
+
+// The WorkingSidebar row system pads rows by its own inset instead of DOCUMENT_TREE_ROW_CSS's 8px.
+const DOCUMENT_TREE_COMPACT_UNSAFE_CSS = [
+  DOCUMENT_TREE_UNSAFE_CSS,
+  `[data-type='item'] {
+    padding-inline-start: ${sidebarRow.paddingInline};
+  }`,
 ].join('\n');
 
 // pierre/trees auto-selects the full value when the rename input mounts. For
@@ -109,11 +119,22 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     /* Consumed by DOCUMENT_TREE_ICON_CSS inside the shadow root. */
     --explorer-tree-icon-fg: ${cssVar.colorTextDescription};
   `,
+  treeCompact: css`
+    --trees-fg-override: ${cssVar.colorTextSecondary};
+    --trees-fg-muted-override: ${cssVar.colorTextTertiary};
+    --trees-font-size-override: ${sidebarRow.textFontSize};
+    --trees-item-padding-x-override: ${sidebarRow.paddingInline};
+    --trees-padding-inline-override: ${sidebarRow.paneInline};
+    --trees-border-radius-override: ${sidebarRow.radius};
+    --explorer-tree-icon-fg: ${cssVar.colorTextTertiary};
+  `,
 }));
 
 interface Props {
   agentId: string;
   data: AgentDocumentItem[];
+  /** `compact`: the WorkingSidebar row system. */
+  density?: 'compact' | 'default';
   mutate: AgentDocumentListMutator;
   /**
    * Starts dragging a plain document out of the tree (e.g. into the chat
@@ -125,7 +146,9 @@ interface Props {
 }
 
 const DocumentExplorerTree = memo<Props>((props) => {
-  const { agentId, data, mutate, onDocumentDragStart, onOpenDocument, style } = props;
+  const { agentId, data, density, mutate, onDocumentDragStart, onOpenDocument, style } = props;
+  const compact = density === 'compact';
+  const densityTokens = useDensityTokens();
   const { t } = useTranslation(['chat', 'common']);
   const navigate = useWorkspaceAwareNavigate();
   const treeRef = useRef<ExplorerTreeHandle | null>(null);
@@ -309,6 +332,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
                 tracingId: generation.tracingId,
               });
             }
+            // The service already refreshed the agent's own skills (skills tab, `/` menu).
             await mutate();
             return undefined;
           } catch (error) {
@@ -415,21 +439,21 @@ const DocumentExplorerTree = memo<Props>((props) => {
       if (isFolder && !isSkill && !isMulti) {
         items.push(
           {
-            icon: <FolderPlusIcon size={14} />,
+            icon: <FolderPlusIcon size={'1em'} />,
             key: 'new-folder',
             label: t('workingPanel.resources.tree.newFolder'),
             onClick: () => handleCreateFolder(targetParentId),
             sfSymbol: 'folder.badge.plus',
           },
           {
-            icon: <FilePlusIcon size={14} />,
+            icon: <FilePlusIcon size={'1em'} />,
             key: 'new-document',
             label: t('workingPanel.resources.tree.newDocument'),
             onClick: () => handleCreateDocument(targetParentId),
             sfSymbol: 'doc.badge.plus',
           },
           {
-            icon: <FileUpIcon size={14} />,
+            icon: <FileUpIcon size={'1em'} />,
             key: 'upload-file',
             label: t('workingPanel.resources.tree.uploadFile'),
             onClick: () => openFolderFilePicker(targetParentId),
@@ -444,14 +468,14 @@ const DocumentExplorerTree = memo<Props>((props) => {
       if (isPlainDocument && !isMulti) {
         items.push(
           {
-            icon: <FilePlusIcon size={14} />,
+            icon: <FilePlusIcon size={'1em'} />,
             key: 'new-sub-document',
             label: t('workingPanel.resources.tree.newSubDocument'),
             onClick: () => handleCreateDocument(node.id),
             sfSymbol: 'doc.badge.plus',
           },
           {
-            icon: <FolderPlusIcon size={14} />,
+            icon: <FolderPlusIcon size={'1em'} />,
             key: 'new-sub-folder',
             label: t('workingPanel.resources.tree.newFolder'),
             onClick: () => handleCreateFolder(node.id),
@@ -463,7 +487,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
 
       if (!isSkill && !isMulti) {
         items.push({
-          icon: <PenLineIcon size={14} />,
+          icon: <PenLineIcon size={'1em'} />,
           key: 'rename',
           label: t('workingPanel.resources.tree.rename'),
           onClick: () => startInlineRename(node.id),
@@ -475,7 +499,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
       // into the full-page document route — the standalone view agent links open.
       if (!isFolder && !isSkill && !isMulti && node.data?.documentId) {
         items.push({
-          icon: <Maximize2Icon size={14} />,
+          icon: <Maximize2Icon size={'1em'} />,
           key: 'open-as-page',
           label: t('agentDocument.openAsPage'),
           onClick: () => navigate(buildAgentDocumentPath(agentId, node.data!.documentId)),
@@ -493,7 +517,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
         node.data?.category === AGENT_DOCUMENT_CATEGORY;
       if (isConvertibleToSkill && !isMulti) {
         items.push({
-          icon: <Icon icon={SkillsIcon} size={14} />,
+          icon: <Icon icon={SkillsIcon} />,
           key: 'convert-to-skill',
           label: t('workingPanel.resources.tree.convertToSkill'),
           onClick: () => handleConvertToSkill(node.data!),
@@ -503,7 +527,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
 
       items.push({
         danger: true,
-        icon: <Trash2Icon size={14} />,
+        icon: <Trash2Icon size={'1em'} />,
         key: 'delete',
         label: isMulti
           ? t('workingPanel.resources.tree.deleteSelected', { count: deleteIds.length })
@@ -530,6 +554,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
 
   const toolbar = (
     <DocumentExplorerToolbar
+      compact={compact}
       sort={sort}
       onCreateDocument={() => handleCreateDocument(null)}
       onCreateFolder={() => handleCreateFolder(null)}
@@ -539,7 +564,11 @@ const DocumentExplorerTree = memo<Props>((props) => {
   );
 
   return (
-    <div className={styles.tree} ref={containerRef} style={treeStyle}>
+    <div
+      className={cx(styles.tree, compact && styles.treeCompact)}
+      ref={containerRef}
+      style={treeStyle}
+    >
       <input
         hidden
         multiple
@@ -566,12 +595,12 @@ const DocumentExplorerTree = memo<Props>((props) => {
           getContextMenuItems={getContextMenuItems}
           header={toolbar}
           iconSet="complete"
-          itemHeight={DOCUMENT_TREE_LAYOUT.itemHeight}
+          itemHeight={compact ? densityTokens.treeItemHeight : DOCUMENT_TREE_LAYOUT.itemHeight}
           nodes={nodes}
           ref={treeRef}
           sort={compareNodes}
           style={{ height: '100%' }}
-          unsafeCSS={DOCUMENT_TREE_UNSAFE_CSS}
+          unsafeCSS={compact ? DOCUMENT_TREE_COMPACT_UNSAFE_CSS : DOCUMENT_TREE_UNSAFE_CSS}
           onCommitRename={handleCommitRename}
           onMove={handleMove}
           onNodeClick={handleNodeClick}

@@ -286,7 +286,7 @@ const ResizeMode = ({ onExit }: ResizeModeProps) => {
             icon={SaveIcon}
             label={saving ? t('imageViewer.saving') : t('imageViewer.saveAsNew')}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void handleSave()}
           />
         </div>

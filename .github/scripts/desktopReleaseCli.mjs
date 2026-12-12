@@ -7,6 +7,8 @@ import { promisify } from 'node:util';
 import { createGithubStore } from './desktopReleaseGithub.mjs';
 import {
   formatIntent,
+  isOrdinaryRelease,
+  parseIntent,
   stripIntent,
   validatePrIntent,
   validateReleaseIntent,
@@ -14,6 +16,7 @@ import {
 import {
   deliveredBaseline,
   normalizeVersion,
+  persistSources,
   recordPublication,
   resolveSources,
   sourcesHash,
@@ -89,6 +92,29 @@ export async function runReleaseCli(command, env = process.env) {
       `## Release v${normalizeVersion(env.RELEASE_VERSION)}\n\nFrom PR #${pr.number}: ${pr.html_url}\n\n${stripIntent(pr.body || '')}\n\n${formatIntent(bound)}\n`,
     );
     await output(env, { body_file: file });
+    return;
+  }
+  if (command === 'pair-pr') {
+    // An ordinary release PR must type-check against the Cloud its Stable build will pair with,
+    // with no "already broken on main" allowance: main is older than the release branch.
+    const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'));
+    const pr = event.pull_request;
+    if (!pr) throw new Error('A pull request event is required');
+    if (pr.base?.ref !== 'main' || !isOrdinaryRelease(pr)) {
+      await output(env, { release: false, cloud_sha: '' });
+      return;
+    }
+    // A release PR carrying hotfix/recovery metadata ships its explicit Cloud instead.
+    const cloudSha = parseIntent(pr.body || '')?.cloudSha || (await store.pairedCloud(pr.head.sha));
+    await output(env, { release: true, cloud_sha: cloudSha });
+    return;
+  }
+  if (command === 'persist') {
+    const sources = JSON.parse(env.SOURCES_JSON || 'null');
+    if (sourcesHash(sources) !== env.SOURCES_HASH) throw new Error('Resolved source hash mismatch');
+    const result = await persistSources(sources, store);
+    if (result.hash !== env.SOURCES_HASH) throw new Error('Stored source hash mismatch');
+    await output(env, { persisted: true });
     return;
   }
   if (command === 'list') {
@@ -200,6 +226,10 @@ export async function runReleaseCli(command, env = process.env) {
       ossSha,
       mode,
       firstRelease: intent?.mode === 'initialize' || env.FIRST_RELEASE === 'true',
+      pairingSha:
+        intent?.mode === 'initialize' && intent.prNumber
+          ? await store.releasePrHead(intent.prNumber)
+          : undefined,
       write: env.WRITE_SOURCES === 'true',
       cloudSha: intent?.cloudSha || env.CLOUD_REF || undefined,
       baseVersion: intent?.baseVersion || env.BASE_VERSION || undefined,
@@ -213,7 +243,7 @@ export async function runReleaseCli(command, env = process.env) {
     },
     {
       store,
-      latestCloud: store.latestCloud,
+      pairedCloud: store.pairedCloud,
       assertCloudCommit: store.assertCloudCommit,
       assertImportEvidence: store.assertImportEvidence,
     },
@@ -231,6 +261,7 @@ export async function runReleaseCli(command, env = process.env) {
     persisted: result.persisted,
     build_required: mode !== 'import',
     version,
+    sources_json: JSON.stringify(result.sources),
   });
 }
 

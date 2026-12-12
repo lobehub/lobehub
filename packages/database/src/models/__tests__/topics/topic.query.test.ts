@@ -1084,9 +1084,9 @@ describe('TopicModel - Query', () => {
       expect(item).not.toHaveProperty('firstUserMessage');
       expect(item).not.toHaveProperty('messageCount');
       expect(item).not.toHaveProperty('description');
-      expect(item).not.toHaveProperty('trigger');
       expect(item).not.toHaveProperty('cost');
       expect(item).not.toHaveProperty('tokenUsage');
+      expect(item.trigger).toBe('chat'); // plain column the sidebar reads, not a detail
     });
 
     it('returns detail columns when withDetails is true', async () => {
@@ -1097,7 +1097,7 @@ describe('TopicModel - Query', () => {
         'a short description',
         'cron',
       );
-
+      await serverDB.update(topics).set({ totalCost: 0.25, totalTokens: 300 });
       const result = await topicModel.query({
         agentId: 'agt-detailed-topic',
         withDetails: true,
@@ -1110,10 +1110,9 @@ describe('TopicModel - Query', () => {
       expect(item.messageCount).toBe(4);
       expect(item.description).toBe('a short description');
       expect(item.trigger).toBe('cron');
-      // cost / tokenUsage are not yet returned — waiting on a schema
-      // migration to add real columns before they come back.
-      expect(item).not.toHaveProperty('cost');
-      expect(item).not.toHaveProperty('tokenUsage');
+      // Spend totals are the topic's own rolled-up usage columns.
+      expect(item.cost).toBe(0.25);
+      expect(item.tokenUsage).toBe(300);
     });
 
     it('returns null firstUserMessage when no user message exists', async () => {
@@ -1690,6 +1689,31 @@ describe('TopicModel - Query', () => {
 
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe('topic1');
+    });
+
+    it('should include group topics when no scope is named', async () => {
+      await serverDB.transaction(async (tx) => {
+        await tx.insert(agents).values([{ id: 'kw-scope-agent', userId }]);
+        await tx.insert(chatGroups).values({ id: 'kw-scope-group', userId });
+        await tx.insert(topics).values([
+          {
+            agentId: 'kw-scope-agent',
+            groupId: 'kw-scope-group',
+            id: 'kw-group',
+            title: 'Pelican migration',
+            userId,
+          },
+          { agentId: 'kw-scope-agent', id: 'kw-agent', title: 'Pelican notes', userId },
+          { agentId: 'kw-scope-agent', id: 'kw-other', title: 'Unrelated', userId },
+        ]);
+      });
+
+      // Unscoped search: every topic the caller can read, not only the rows with
+      // neither a session nor a group (the old `matchContainer(undefined)` fallback
+      // dropped all group topics).
+      const result = await topicModel.queryByKeyword('pelican', {});
+
+      expect(result.map((topic) => topic.id).sort()).toEqual(['kw-agent', 'kw-group']);
     });
 
     it('should return topics matching message content keyword', async () => {

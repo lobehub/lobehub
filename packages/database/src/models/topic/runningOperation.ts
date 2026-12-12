@@ -173,7 +173,11 @@ export const settleRunningOperation = async (
       .update(topics)
       .set({
         metadata,
-        ...(isRoot && existing.status === 'running' ? { status } : {}),
+        ...(isRoot &&
+        (existing.status === 'running' ||
+          (options.settleWaitingForHuman && existing.status === 'waitingForHuman'))
+          ? { status }
+          : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(topics.id, id), ctx.ownership()));

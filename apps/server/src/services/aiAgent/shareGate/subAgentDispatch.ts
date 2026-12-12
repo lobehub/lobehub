@@ -1,7 +1,7 @@
 import {
-  LobeAgentApiName,
+  LOBE_AGENT_SUB_AGENT_APIS,
   LobeAgentIdentifier,
-  systemPromptWithoutSubAgent,
+  systemPromptForShareVisitor,
 } from '@lobechat/builtin-tool-lobe-agent';
 import { PLUGIN_SCHEMA_SEPARATOR } from '@lobechat/const';
 
@@ -12,11 +12,11 @@ import type { ShareGateToolSet } from './types';
  * Sub-agent dispatch is not available in shared visitor runs. This strip runs
  * unconditionally on `lobe-agent`, independent of whether the manifest was
  * resolved through the normal context-aware path, so a whitelisted entry can
- * never surface `callSubAgent` — nor a `systemRole` that instructs the model
- * to call it — to a share visitor's model or the activator. `lobe-agent`
- * already ships a precise systemRole variant without the dispatch section
- * (`systemPromptWithoutSubAgent`, also used by its own context-aware
- * `resolveManifest`).
+ * never surface `callSubAgent` / `cancelSubAgent` — nor a `systemRole` that instructs the model
+ * to call it — to a share visitor's model or the activator. The pinned
+ * `systemPromptForShareVisitor` drops the dispatch section and the pointer to
+ * `lobe-task`, which visitors are never granted (the group / sub-agent variant
+ * `systemPromptWithoutSubAgent` keeps that pointer).
  *
  * `lobe-agent-management`'s dispatch API (`callAgent`) does NOT need an entry
  * here: the whole tool — dispatch included — is simply absent from
@@ -24,16 +24,16 @@ import type { ShareGateToolSet } from './types';
  */
 export const SUB_AGENT_DISPATCH_APIS: Record<
   string,
-  { apiName: string; systemRoleWithoutDispatch: string }
+  { apiNames: ReadonlySet<string>; systemRoleWithoutDispatch: string }
 > = {
   [LobeAgentIdentifier]: {
-    apiName: LobeAgentApiName.callSubAgent,
-    systemRoleWithoutDispatch: systemPromptWithoutSubAgent,
+    apiNames: LOBE_AGENT_SUB_AGENT_APIS,
+    systemRoleWithoutDispatch: systemPromptForShareVisitor,
   },
 };
 
 export const stripSubAgentDispatchApis = (toolSet: ShareGateToolSet): void => {
-  for (const [identifier, { apiName, systemRoleWithoutDispatch }] of Object.entries(
+  for (const [identifier, { apiNames, systemRoleWithoutDispatch }] of Object.entries(
     SUB_AGENT_DISPATCH_APIS,
   )) {
     const manifest = toolSet.manifestMap[identifier];
@@ -44,14 +44,16 @@ export const stripSubAgentDispatchApis = (toolSet: ShareGateToolSet): void => {
       // still instructs the model to call the removed tool.
       toolSet.manifestMap[identifier] = {
         ...manifest,
-        api: manifest.api.filter((api) => api.name !== apiName),
+        api: manifest.api.filter((api) => !apiNames.has(api.name)),
         systemRole: systemRoleWithoutDispatch,
       };
     }
 
     if (toolSet.tools) {
-      const dispatchToolName = `${identifier}${PLUGIN_SCHEMA_SEPARATOR}${apiName}`;
-      pruneArrayInPlace(toolSet.tools, (tool) => tool?.function?.name !== dispatchToolName);
+      const dispatchToolNames = new Set(
+        [...apiNames].map((apiName) => `${identifier}${PLUGIN_SCHEMA_SEPARATOR}${apiName}`),
+      );
+      pruneArrayInPlace(toolSet.tools, (tool) => !dispatchToolNames.has(tool?.function?.name));
     }
   }
 };

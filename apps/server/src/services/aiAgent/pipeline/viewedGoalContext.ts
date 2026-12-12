@@ -1,4 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
+import { buildGoalOverviewPrompt } from '@lobechat/prompts';
 import { buildGoalOverviewContext } from '@lobechat/types';
 import debug from 'debug';
 
@@ -29,4 +30,17 @@ export const buildViewedGoalOverview = async (
     log('execAgent: failed to build goal overview context: %O', error);
     return;
   }
+};
+
+/**
+ * The same overview as text for an external agent (Claude Code, Codex): the
+ * hetero dispatch never reaches `operationPrep`, so its CLI only learns which
+ * goal "this goal" means from the system context that opens the user's turn.
+ */
+export const buildViewedGoalContextPrompt = async (
+  deps: { db: LobeChatDatabase; userId: string; workspaceId?: string },
+  appContext: InternalExecAgentParams['appContext'],
+): Promise<string | undefined> => {
+  const overview = await buildViewedGoalOverview(deps, appContext);
+  return overview ? buildGoalOverviewPrompt(overview) : undefined;
 };

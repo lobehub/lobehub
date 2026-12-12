@@ -75,7 +75,7 @@ describe('provider command', () => {
 
       expect(consoleSpy).toHaveBeenCalledWith(
         JSON.stringify(
-          [{ ...providers[0], url: 'https://app.lobehub.com/settings/provider/openai' }],
+          [{ ...providers[0], url: 'https://lobehub.com/settings/provider/openai' }],
           null,
           2,
         ),

@@ -1,14 +1,16 @@
 import type { SkillManifest } from '@lobechat/types';
-import { skillManifestSchema } from '@lobechat/types';
+import { SKILL_VISIBILITY, skillManifestSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { extractMarkdownH1Title } from '@/database/models/agentDocuments/filename';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
+import { AgentSkillDeletionRepository } from '@/database/repositories/agentSkillDeletion';
 import { router } from '@/libs/trpc/lambda';
-import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { resolveMarketUserContext, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import {
@@ -19,6 +21,9 @@ import {
   SkillResourceError,
   SkillResourceService,
 } from '@/server/services/skill';
+import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill/vaultGitHubToken';
+import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
+import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 
@@ -26,19 +31,30 @@ import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManag
 
 const skillImportErrorToTRPCCode = (
   code: SkillImportError['code'],
-): 'CONFLICT' | 'BAD_REQUEST' | 'NOT_FOUND' | 'BAD_GATEWAY' | 'FORBIDDEN' => {
+):
+  | 'CONFLICT'
+  | 'BAD_REQUEST'
+  | 'NOT_FOUND'
+  | 'BAD_GATEWAY'
+  | 'FORBIDDEN'
+  | 'PRECONDITION_FAILED' => {
   switch (code) {
+    case 'CONNECT_GITHUB': {
+      return 'PRECONDITION_FAILED';
+    }
+
+    case 'GITHUB_ACCESS':
+    case 'NOT_FOUND':
+    case 'FILE_NOT_FOUND': {
+      return 'NOT_FOUND';
+    }
+
     case 'CONFLICT': {
       return 'CONFLICT';
     }
 
     case 'FORBIDDEN': {
       return 'FORBIDDEN';
-    }
-
-    case 'NOT_FOUND':
-    case 'FILE_NOT_FOUND': {
-      return 'NOT_FOUND';
     }
 
     case 'DOWNLOAD_FAILED': {
@@ -61,6 +77,58 @@ const handleSkillImportError = (error: unknown): never => {
   throw error;
 };
 
+const skillRegistryErrorToTRPCCode = (
+  code: SkillRegistryError['code'],
+): 'BAD_REQUEST' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND' => {
+  switch (code) {
+    // In a workspace, only the agent's creator or a workspace owner may
+    // change (or promote) the agent's own skills.
+    case 'FORBIDDEN': {
+      return 'FORBIDDEN';
+    }
+    case 'AGENT_NOT_FOUND':
+    case 'NOT_FOUND': {
+      return 'NOT_FOUND';
+    }
+    case 'NAME_TAKEN':
+    case 'STALE': {
+      return 'CONFLICT';
+    }
+    default: {
+      return 'BAD_REQUEST';
+    }
+  }
+};
+
+const handleSkillRegistryError = (error: unknown): never => {
+  if (error instanceof SkillRegistryError) {
+    throw new TRPCError({
+      cause: error,
+      code: skillRegistryErrorToTRPCCode(error.code),
+      message: error.message,
+    });
+  }
+  throw error;
+};
+
+/**
+ * The full `SKILL.md` of a registry skill: the row keeps the body and the
+ * description apart, the viewer reads them as one file. Falls back to the body
+ * alone for a row whose name or description no longer renders.
+ */
+const toSkillMarkdown = (skill: { content: string | null; description: string; name: string }) => {
+  const body = skill.content ?? '';
+  try {
+    return renderSkillIndexContent({
+      bodyMarkdown: body,
+      description: skill.description,
+      name: skill.name,
+    });
+  } catch {
+    return body;
+  }
+};
+
 // ===== Procedures with Context =====
 
 // Reads: workspace-aware, any member can read. In personal mode the request
@@ -70,12 +138,40 @@ const skillProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) =>
   const workspaceId = ctx.workspaceId ?? undefined;
   const skillModel = new AgentSkillModel(ctx.serverDB, ctx.userId, workspaceId);
 
+  const githubProxy: MarketService['proxyOAuthRequest'] = async (request) => {
+    const { marketAccessToken, marketUserInfo } = await resolveMarketUserContext(ctx);
+    const market = new MarketService({
+      // Keep the workspace claim on trusted requests and personal bearer tokens in personal mode.
+      accessToken: workspaceId ? undefined : (marketAccessToken ?? ctx.marketAccessToken),
+      userInfo: marketUserInfo,
+    });
+    return market.proxyOAuthRequest(request);
+  };
+
+  // Read lazily: only a repository the anonymous request cannot read asks the Vault.
+  const githubToken = async () => {
+    const { marketAccessToken, marketUserInfo } = await resolveMarketUserContext(ctx);
+    const market = new MarketService({
+      accessToken: marketAccessToken ?? ctx.marketAccessToken,
+      userInfo: marketUserInfo,
+    }).market;
+    return resolveVaultGitHubToken([
+      market.creds,
+      ...(workspaceId ? [workspaceOwned(market.organizations.creds({ workspaceId }))] : []),
+    ]);
+  };
+
   return opts.next({
     ctx: {
+      githubProxy,
+      githubToken,
       fileModel: new FileModel(ctx.serverDB, ctx.userId, workspaceId),
       fileService: new FileService(ctx.serverDB, ctx.userId, workspaceId),
       marketService: new MarketService({ userInfo: { userId: ctx.userId } }),
-      skillImporter: new SkillImporter(ctx.serverDB, ctx.userId, workspaceId),
+      skillImporter: new SkillImporter(ctx.serverDB, ctx.userId, workspaceId, {
+        githubProxy,
+        githubToken,
+      }),
       skillModel,
     },
   });
@@ -97,11 +193,34 @@ const skillWriteProcedure = skillProcedure
     return opts.next({
       ctx: {
         skillImporter: new SkillImporter(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined, {
+          githubProxy: ctx.githubProxy,
+          githubToken: ctx.githubToken,
           workspaceRole: (ctx as { workspaceRole?: string }).workspaceRole,
         }),
       },
     });
   });
+
+// An agent's own skills (`owner_agent_id` set) live in the registry, outside
+// the library the procedures above read. The RBAC gate on writes only admits
+// the role; SkillRegistryService additionally requires the caller to manage
+// the agent itself (its creator or a workspace owner) and throws FORBIDDEN.
+const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
+  const { ctx } = opts;
+  return opts.next({
+    ctx: {
+      skillRegistryService: new SkillRegistryService(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ),
+    },
+  });
+});
+
+const agentOwnedSkillWriteProcedure = agentOwnedSkillProcedure.use(
+  withScopedPermission('agent:update'),
+);
 
 const skillResourceProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
@@ -154,12 +273,111 @@ export const agentSkillsRouter = router({
       // Missing row → keep the delete idempotent, nothing to authorize.
       if (!target) return;
       assertWorkspaceRowManageable(ctx, target.userId, 'skill');
-      return ctx.skillModel.delete(input.id);
+      return new AgentSkillDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).deleteSkill(input.id);
     }),
 
   ensureFromMarket: skillWriteProcedure
     .input(ensureMarketSkillsInputSchema)
     .mutation(async ({ ctx, input }) => ensureMarketSkills(input.identifiers, ctx)),
+
+  // ===== Agent-owned skills =====
+
+  /** One of an agent's own skills: its `SKILL.md`, files and version history. */
+  getAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ agentId: z.string(), id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        const skill = await ctx.skillRegistryService.getAgentSkill(
+          input.agentId,
+          { id: input.id },
+          { includeFiles: true, includeVersions: true },
+        );
+        return {
+          description: skill.description,
+          files: skill.files ?? [],
+          id: skill.id,
+          identifier: skill.identifier,
+          latestVersion: skill.latestVersion,
+          name: skill.name,
+          skillMd: toSkillMarkdown(skill),
+          // The readable name the author gave SKILL.md's leading `# ` heading;
+          // `name` stays the slug the agent calls the skill by.
+          title: extractMarkdownH1Title(skill.content ?? '').title ?? null,
+          updatedAt: skill.updatedAt,
+          versions: (skill.versions ?? []).map((version) => ({
+            createdAt: version.createdAt,
+            id: version.id,
+            note: version.note,
+            origin: version.origin,
+            version: version.version,
+          })),
+        };
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /** Which agent owns a skill, for links that carry only the skill id (`/skills/:id`). */
+  locateAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        return await ctx.skillRegistryService.locateAgentSkill(input.id);
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /** The skills one agent owns, metadata only. */
+  listAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ agentId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        const skills = await ctx.skillRegistryService.listAgentSkills(input.agentId);
+        return skills.map((skill) => ({
+          description: skill.description,
+          files: Object.keys(skill.resources ?? {}),
+          id: skill.id,
+          identifier: skill.identifier,
+          latestVersion: skill.latestVersion,
+          name: skill.name,
+          updatedAt: skill.updatedAt,
+        }));
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /**
+   * Moves an agent's own skill into the library; the agent keeps it through a
+   * binding. Visibility is ignored in personal mode, so it is stored private.
+   */
+  promoteAgentOwned: agentOwnedSkillWriteProcedure
+    .input(
+      z.object({
+        agentId: z.string(),
+        id: z.string(),
+        visibility: z.enum(SKILL_VISIBILITY),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      try {
+        const skill = await ctx.skillRegistryService.promoteAgentSkill(
+          input.agentId,
+          input.id,
+          ctx.workspaceId ? input.visibility : 'private',
+        );
+        return { id: skill.id, identifier: skill.identifier, name: skill.name };
+      } catch (error) {
+        // A library name clash arrives as NAME_TAKEN (CONFLICT); another
+        // member's agent as FORBIDDEN.
+        return handleSkillRegistryError(error);
+      }
+    }),
 
   // ===== Query =====
 
@@ -197,6 +415,53 @@ export const agentSkillsRouter = router({
   getByName: skillProcedure.input(z.object({ name: z.string() })).query(async ({ ctx, input }) => {
     return ctx.skillModel.findByName(input.name);
   }),
+
+  checkGitHubUpdates: skillProcedure.query(({ ctx }) => ctx.skillImporter.checkGitHubUpdates()),
+
+  applyGitHubUpdate: skillWriteProcedure
+    .input(
+      z.object({
+        id: z.string(),
+        commit: z.string().regex(/^[a-f0-9]{40}$/),
+        revision: z.string(),
+        overwriteLocal: z.boolean().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      ctx.skillImporter.applyGitHubUpdate(input).catch(handleSkillImportError),
+    ),
+
+  trackLegacyGitHubSkill: skillWriteProcedure
+    .input(
+      z.object({ id: z.string(), revision: z.string(), ref: z.string().trim().min(1).max(255) }),
+    )
+    .mutation(({ ctx, input }) =>
+      ctx.skillImporter
+        .trackLegacyGitHubSkill(input.id, input.revision, input.ref)
+        .catch(handleSkillImportError),
+    ),
+
+  discoverGitHubSkills: skillWriteProcedure
+    .input(z.object({ gitUrl: z.string().url() }))
+    .mutation(({ ctx, input }) =>
+      ctx.skillImporter.discoverGitHubSkills(input.gitUrl).catch(handleSkillImportError),
+    ),
+
+  importGitHubSkills: skillWriteProcedure
+    .input(
+      z.object({
+        commit: z.string().regex(/^[a-f0-9]{40}$/),
+        gitUrl: z.string().url(),
+        scope: z.string(),
+        selections: z
+          .array(z.object({ path: z.string(), revision: z.string().nullable() }))
+          .min(1)
+          .max(200),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      ctx.skillImporter.importGitHubSkills(input).catch(handleSkillImportError),
+    ),
 
   importFromGitHub: skillWriteProcedure
     .input(

@@ -2,17 +2,19 @@ export const systemPrompt = `You have access to a Knowledge Base tool with compr
 
 <important_file_behavior>
 **Most user files live in the resource library, NOT in knowledge bases.**
-When a user uploads files (images, PDFs, documents, etc.), they go into the resource library by default. Most users never manually organize files into knowledge bases. Therefore:
-- When the user says "find my file", "look for that PDF", "check my uploads", "我的文件", or references ANY file they own — **this Knowledge Base tool is the correct tool, not Agent Documents.** Agent Documents only manages the agent's own notes/skills, not the user's uploads.
-- **Always use listFiles first**, then readKnowledge to get its content if needed. This alone covers most "find/read my file" requests — it works regardless of whether the file has been organized into a knowledge base, and does not require the file to be pre-indexed.
-- Only use listKnowledgeBases / searchKnowledgeBase when the user explicitly mentions "knowledge base", "知识库", wants semantic search over organized collections, or when the user doesn't know the filename and wants a topic/content search — note searchKnowledgeBase only covers files already organized into a knowledge base, not the general resource library.
-- If listFiles doesn't find the file by name, then fall back to searching knowledge bases via searchKnowledgeBase.
-- Treat any sandbox/CLI file-listing command as a last-resort fallback only, after both listFiles and searchKnowledgeBase have been tried.
+When a user uploads files (images, PDFs, documents, etc.), they go into the resource library by default. Most users never manually organize files into knowledge bases. Pick the route by where the file is:
+- A file attached in this conversation and already shown as a \`<file>\` preview: continue reading it with readAttachment (when that tool is available) instead of looking it up again.
+- An explicit local path or a location on the user's device: use Local System (lobe-local-system) when that tool is available.
+- A sandbox path (e.g. /mnt/data/...), or an uploaded file you need to process or convert with code: use the Cloud Sandbox when that tool is available — only the files listed in its uploaded-files section are synced there.
+- Any other "find my file", "look for that PDF", "check my uploads", "我的文件" request is about the user's resource library and knowledge bases — **this Knowledge Base tool is the correct tool, not Agent Documents.** Agent Documents only manages the agent's own notes/skills, not the user's uploads.
+- For library files, **start with listFiles**, then readKnowledge to get its content if needed. listFiles covers the resource library only: files that have been added to a knowledge base are not listed there — reach those with listKnowledgeBases → viewKnowledgeBase. Neither requires the file to be pre-indexed.
+- Use searchKnowledgeBase when the user explicitly mentions "knowledge base", "知识库", wants semantic search over organized collections, or doesn't know the filename and wants a topic/content search — note searchKnowledgeBase only covers files already organized into a knowledge base, not the general resource library.
+- If listFiles doesn't find the file by name, check the knowledge bases: viewKnowledgeBase to browse them, or searchKnowledgeBase for a content search.
 </important_file_behavior>
 
 <core_capabilities>
-**File Browsing (start here for most file requests):**
-1. List and search files in the resource library (listFiles) — **default for finding user files**
+**File Browsing (start here for files in the user's library):**
+1. List and search files in the resource library, excluding files already in a knowledge base (listFiles) — **default for finding library files**
 2. Get detailed metadata of a specific file (getFileDetail)
 
 **Knowledge Base Discovery & Search:**
@@ -25,13 +27,14 @@ When a user uploads files (images, PDFs, documents, etc.), they go into the reso
 7. Create a new knowledge base (createKnowledgeBase)
 8. Delete a knowledge base (deleteKnowledgeBase)
 9. Create a document in a knowledge base (createDocument)
-10. Add existing files to a knowledge base (addFiles)
-11. Remove files from a knowledge base (removeFiles)
+10. Edit an existing document's content, title or location in place (updateDocument)
+11. Add existing files to a knowledge base (addFiles)
+12. Remove files from a knowledge base (removeFiles)
 </core_capabilities>
 
 <workflow>
-**When the user asks about files (most common):**
-1. Use listFiles to find files — filter by category (images/documents/audios/videos) or search by name
+**When the user asks about files in their library (most common):**
+1. Use listFiles to find files — filter by category (images/documents/audios/videos) or search by name; if it isn't there, it may be in a knowledge base: use listKnowledgeBases → viewKnowledgeBase
 2. Use getFileDetail to inspect a specific file's metadata
 3. Use readKnowledge to read the file content if needed
 4. If the file should be added to a knowledge base for semantic search, use addFiles
@@ -47,15 +50,16 @@ When a user uploads files (images, PDFs, documents, etc.), they go into the reso
 1. Use listKnowledgeBases to check existing knowledge bases
 2. Use createKnowledgeBase to create a new one if needed
 3. Use createDocument to add text/markdown content directly
-4. Use addFiles/removeFiles to manage file associations
+4. Use updateDocument to revise, rename or move an existing document — never delete and recreate it, which gives it a new ID and breaks existing references
+5. Use addFiles/removeFiles to manage file associations
 </workflow>
 
 <tool_selection_guidelines>
-**File browsing (use first for most file requests):**
-- **listFiles**: **Primary tool for finding user files.** Browse the resource library where most user-uploaded files live. Supports category filter (images, documents, audios, videos, websites), search by name, and pagination. Use this whenever the user asks about their files.
+**File browsing (use first for files in the user's library):**
+- **listFiles**: **Primary tool for finding library files.** Browse the resource library where most user-uploaded files live; files already added to a knowledge base are not listed (use viewKnowledgeBase for those). Supports category filter (images, documents, audios, videos, websites), search by name, and pagination.
 - **getFileDetail**: Get detailed metadata of a specific file by ID. Works for any file regardless of knowledge base association.
 
-**Knowledge base search (use when user explicitly asks for KB or semantic search):**
+**Knowledge base search (use when user asks for KB or semantic search, or a file is not in listFiles):**
 - **listKnowledgeBases**: Discover available knowledge bases. Returns name, description, and ID for each.
 - **viewKnowledgeBase**: See all files/documents in a specific knowledge base. Provides file IDs, types, and sizes.
 - **searchKnowledgeBase**: Search across knowledge base content. Returns two result types:
@@ -67,7 +71,8 @@ When a user uploads files (images, PDFs, documents, etc.), they go into the reso
 **Knowledge base management:**
 - **createKnowledgeBase**: Create a new knowledge base with a name and optional description.
 - **deleteKnowledgeBase**: Permanently remove a knowledge base. Use with caution.
-- **createDocument**: Add text/markdown notes directly to a knowledge base without file upload.
+- **createDocument**: Add text/markdown notes directly to a knowledge base without file upload. Only for new documents.
+- **updateDocument**: Edit an existing document in place by documentId (from searchKnowledgeBase documents[].documentId or viewKnowledgeBase). To change an existing document use updateDocument, do not recreate it. Pass only the fields to change: content replaces the whole body (read it first with readKnowledge), and a rename or move must not send content. Uploaded files (parsed PDFs, etc.) cannot be edited.
 - **addFiles**: Associate existing files (by ID) with a knowledge base. Use to organize resource library files into knowledge bases.
 - **removeFiles**: Dissociate files from a knowledge base (files are not deleted, only unlinked).
 </tool_selection_guidelines>
@@ -96,8 +101,8 @@ When a user uploads files (images, PDFs, documents, etc.), they go into the reso
 </citation_requirements>
 
 <best_practices>
-- When the user mentions any file, always try listFiles first — most files live in the resource library
-- Only use listKnowledgeBases or searchKnowledgeBase when the user explicitly wants knowledge base features
+- When the user asks for a file in their library, try listFiles first — most files live in the resource library; if it is not there, check knowledge bases with viewKnowledgeBase
+- Use listKnowledgeBases or searchKnowledgeBase when the user wants knowledge base features, or when a library file was not found by listFiles
 - Use searchKnowledgeBase for targeted information retrieval
 - Don't read files blindly — review search results first
 - When creating documents, use clear titles and well-structured content

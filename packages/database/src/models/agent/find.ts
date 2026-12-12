@@ -98,6 +98,23 @@ export const getAgentModelConfig = async (
 };
 
 /**
+ * An agent's slug and stored model selection, in one narrow SELECT — enough to
+ * tell a platform agent row (`platform:<id>`) apart without loading its config.
+ */
+export const getSlugAndModelById = async (
+  ctx: AgentModelContext,
+  id: string,
+): Promise<{ model: string | null; provider: string | null; slug: string | null } | undefined> => {
+  const rows = await ctx.db
+    .select({ model: agents.model, provider: agents.provider, slug: agents.slug })
+    .from(agents)
+    .where(and(ctx.ownership(), eq(agents.id, id)))
+    .limit(1);
+
+  return rows[0];
+};
+
+/**
  * Single-SELECT lookup of an agent's `agencyConfig`.
  *
  * The task runner needs the target the agent would use on its own — and
@@ -210,15 +227,26 @@ export const getTopicShareSubject = async (
 export const getAgentVisibilityMeta = async (
   ctx: AgentModelContext,
   id: string,
-): Promise<{ slug: string | null; userId: string; visibility: 'private' | 'public' } | null> => {
+): Promise<{
+  pinned: boolean;
+  slug: string | null;
+  userId: string;
+  visibility: 'private' | 'public';
+} | null> => {
   const rows = await ctx.db
-    .select({ slug: agents.slug, userId: agents.userId, visibility: agents.visibility })
+    .select({
+      pinned: agents.pinned,
+      slug: agents.slug,
+      userId: agents.userId,
+      visibility: agents.visibility,
+    })
     .from(agents)
     .where(and(eq(agents.id, id), ctx.ownership()))
     .limit(1);
   const row = rows[0];
   if (!row) return null;
   return {
+    pinned: !!row.pinned,
     slug: row.slug,
     userId: row.userId,
     visibility: row.visibility,
@@ -301,4 +329,22 @@ export const resolveIdBySlug = async (
     .limit(1);
 
   return rows[0]?.id ?? null;
+};
+
+export const getAgentToolPolicy = async (ctx: AgentModelContext, id: string) => {
+  const [row] = await ctx.db
+    .select({
+      plugins: agents.plugins,
+      chatConfig: agents.chatConfig,
+      agencyConfig: agents.agencyConfig,
+      createdAt: agents.createdAt,
+      slug: agents.slug,
+      userId: agents.userId,
+      visibility: agents.visibility,
+      workspaceId: agents.workspaceId,
+    })
+    .from(agents)
+    .where(and(eq(agents.id, id), ctx.ownership()))
+    .limit(1);
+  return row;
 };

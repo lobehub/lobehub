@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   enableBusinessFeatures: true,
   list: vi.fn(),
   listeners: new Set<() => void>(),
+  mutate: vi.fn(),
+  realtimeHandler: undefined as (() => void) | undefined,
+  realtimeStatus: 'off' as 'connecting' | 'live' | 'off',
+  refreshInterval: undefined as unknown,
   rows: [] as MentionNotificationRow[],
   showNotification: vi.fn(),
   swrKey: undefined as unknown,
@@ -22,8 +26,9 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
 }));
 vi.mock('@/libs/swr', () => ({
   // Reactive like real SWR: a new poll result re-renders the subscriber.
-  useClientPollingSWR: (key: unknown) => {
+  useClientPollingSWR: (key: unknown, _fetcher: unknown, config: { refreshInterval?: number }) => {
     mocks.swrKey = key;
+    mocks.refreshInterval = config?.refreshInterval;
     const rows = useSyncExternalStore(
       (listener) => {
         mocks.listeners.add(listener);
@@ -31,9 +36,19 @@ vi.mock('@/libs/swr', () => ({
       },
       () => mocks.rows,
     );
-    return { data: key ? rows : undefined };
+    return { data: key ? rows : undefined, mutate: mocks.mutate };
   },
 }));
+vi.mock('@/libs/realtime', async () => {
+  const { liveRefreshInterval } = await import('@/libs/realtime/policy');
+  return {
+    liveRefreshInterval,
+    useRealtimeStatus: () => mocks.realtimeStatus,
+    useRealtimeTopic: (topic: unknown, handler: () => void) => {
+      mocks.realtimeHandler = topic ? handler : undefined;
+    },
+  };
+});
 vi.mock('@/services/electron/desktopNotification', () => ({
   desktopNotificationService: { showNotification: mocks.showNotification },
 }));
@@ -47,7 +62,9 @@ vi.mock('@/store/user', () => ({
 }));
 vi.mock('@/store/user/selectors', () => ({ authSelectors: { isLogin: () => true } }));
 
-const { useWorkspaceMentionNotifier } = await import('./useWorkspaceMentionNotifier');
+const { MENTION_POLL_INTERVAL, useWorkspaceMentionNotifier } =
+  await import('./useWorkspaceMentionNotifier');
+const { REALTIME_SAFETY_REFRESH_MS } = await import('@/libs/realtime/policy');
 
 const poll = (rows: MentionNotificationRow[]) =>
   act(() => {
@@ -67,6 +84,9 @@ const row = (id: string): MentionNotificationRow => ({
 describe('useWorkspaceMentionNotifier', () => {
   beforeEach(() => {
     mocks.enableBusinessFeatures = true;
+    mocks.realtimeStatus = 'off';
+    mocks.realtimeHandler = undefined;
+    mocks.mutate.mockClear();
     mocks.listeners.clear();
     mocks.rows = [];
     mocks.showNotification.mockReset().mockResolvedValue({ success: true });
@@ -107,5 +127,27 @@ describe('useWorkspaceMentionNotifier', () => {
     renderHook(() => useWorkspaceMentionNotifier());
 
     expect(mocks.swrKey).toBeNull();
+  });
+
+  it('polls every 30s without push', () => {
+    renderHook(() => useWorkspaceMentionNotifier());
+    expect(mocks.refreshInterval).toBe(MENTION_POLL_INTERVAL);
+  });
+
+  // Regression: a mention reached the desktop banner only on the next 30s poll even when the
+  // inbox change was pushed.
+  it('re-reads on an inbox notice and relaxes the poll while push is live', () => {
+    mocks.realtimeStatus = 'live';
+    renderHook(() => useWorkspaceMentionNotifier());
+
+    expect(mocks.refreshInterval).toBe(REALTIME_SAFETY_REFRESH_MS);
+    mocks.realtimeHandler?.();
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not listen outside a workspace', () => {
+    mocks.workspaceId = null;
+    renderHook(() => useWorkspaceMentionNotifier());
+    expect(mocks.realtimeHandler).toBeUndefined();
   });
 });

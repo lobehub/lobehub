@@ -1,11 +1,14 @@
-import { Button, createModal, Empty, Flexbox, SearchBar, Text, toast } from '@lobehub/ui';
+import { Button, createModal, Empty, Flexbox, SearchBar, Text } from '@lobehub/ui';
 import { t } from 'i18next';
 import { BookOpenIcon, CheckIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import KnowledgeIcon from '@/components/KnowledgeIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { useProjectStore } from '@/store/project';
 import { KnowledgeType } from '@/types/knowledgeBase';
@@ -25,6 +28,7 @@ function AddKnowledgeBaseContent({ existingIds, projectId, visibility }: AddKnow
   const [search, setSearch] = useState('');
   const [added, setAdded] = useState<string[]>(existingIds);
   const [pendingId, setPendingId] = useState<string>();
+  const [addError, setAddError] = useState<InlineErrorState | null>(null);
   const addProjectKnowledgeBases = useProjectStore((s) => s.addProjectKnowledgeBases);
   const useFetchKnowledgeBaseList = useKnowledgeBaseStore((s) => s.useFetchKnowledgeBaseList);
   const { error, isHydrated, isValidating, revalidate } = useFetchKnowledgeBaseList(visibility);
@@ -40,12 +44,13 @@ function AddKnowledgeBaseContent({ existingIds, projectId, visibility }: AddKnow
 
   const add = async (knowledgeBaseId: string) => {
     setPendingId(knowledgeBaseId);
+    setAddError(null);
     try {
       await addProjectKnowledgeBases(projectId, [knowledgeBaseId]);
       setAdded((ids) => [...ids, knowledgeBaseId]);
     } catch (error) {
       console.error('Failed to add project knowledge base', error);
-      toast.error(t('knowledgeBases.addFailed'));
+      setAddError(toInlineError(t('knowledgeBases.addFailedRetry'), error));
     } finally {
       setPendingId(undefined);
     }
@@ -61,6 +66,7 @@ function AddKnowledgeBaseContent({ existingIds, projectId, visibility }: AddKnow
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
+      {addError && <InlineErrorText detail={addError.detail}>{addError.summary}</InlineErrorText>}
       {error && !list ? (
         <AsyncError error={error} onRetry={() => revalidate()} />
       ) : loading ? (
@@ -76,7 +82,11 @@ function AddKnowledgeBaseContent({ existingIds, projectId, visibility }: AddKnow
             const isAdded = added.includes(item.id);
             return (
               <Flexbox horizontal align="center" gap={12} key={item.id} paddingBlock={8}>
-                <KnowledgeIcon name={item.name} size={28} type={KnowledgeType.KnowledgeBase} />
+                <KnowledgeIcon
+                  name={item.name}
+                  size={ICON_DISPLAY_SIZE.xs}
+                  type={KnowledgeType.KnowledgeBase}
+                />
                 <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
                   <Text ellipsis weight={500}>
                     {item.name}

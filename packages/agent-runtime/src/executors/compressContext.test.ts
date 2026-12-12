@@ -131,6 +131,86 @@ describe('compressContext executor', () => {
     };
   });
 
+  it('does not compress hidden siblings or reuse summaries outside the active input', async () => {
+    const visible = [
+      { id: 'visible-user', role: 'user', content: 'visible' },
+      { id: 'visible-answer', role: 'assistant', content: 'answer' },
+      { id: 'active-user', role: 'user', content: 'continue' },
+    ];
+    messagesQuery.mockResolvedValue([
+      { id: 'other-summary', role: 'compressedGroup', content: 'HIDDEN SUMMARY' },
+      ...visible,
+      { id: 'hidden-sibling', role: 'assistant', content: 'HIDDEN SIBLING' },
+    ]);
+    compressionCreateGroup.mockResolvedValue({
+      messageGroupId: 'group-123',
+      messagesToSummarize: visible.slice(0, 2),
+    });
+    const state = createState({ messages: visible });
+    const result = await compressContext(host)(createInstruction(state.messages), state);
+    expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual([
+      'visible-user',
+      'visible-answer',
+    ]);
+    expect(compressionBuildPrompt.mock.calls[0][0].existingSummary).toBeUndefined();
+    expect(compressionFinalizeGroup.mock.calls[0][0].sourceGroupIds).toEqual([]);
+    expect(result.nextContext?.payload).toMatchObject({ parentMessageId: 'visible-answer' });
+  });
+
+  it('leaves inherited parent-thread history intact while compacting a child thread', async () => {
+    const history = [
+      { id: 'ancestor', role: 'user', content: 'main conversation', threadId: null },
+      { id: 'child-answer', role: 'assistant', content: 'thread reply', threadId: 'child' },
+      { id: 'active-user', role: 'user', content: 'continue', threadId: 'child' },
+    ];
+    messagesQuery.mockResolvedValue(history);
+    const state = createState({
+      origin: { agentId: 'agent-123', topicId: 'topic-123', threadId: 'child' },
+      messages: history,
+    });
+    await compressContext(host)(createInstruction(state.messages), state);
+    expect(compressionCreateGroup).toHaveBeenCalledWith(
+      expect.objectContaining({ messageIds: ['child-answer'], threadId: 'child' }),
+    );
+  });
+
+  it('does not dispatch a summary request after cancellation during prompt preparation', async () => {
+    const controller = new AbortController();
+    const history = [{ id: 'history', role: 'user', content: 'keep me' }];
+    messagesQuery.mockResolvedValue(history);
+    compressionCreateGroup.mockResolvedValue({
+      messageGroupId: 'group-123',
+      messagesToSummarize: history,
+      signal: controller.signal,
+    });
+    compressionBuildPrompt.mockImplementation(async () => {
+      controller.abort();
+      return { messages: [] };
+    });
+    const state = createState({ messages: history });
+    await compressContext(host)(createInstruction(state.messages), state);
+    expect(llmStream).not.toHaveBeenCalled();
+    expect(compressionRollbackGroup).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back whitespace-only summaries without replacing the live history', async () => {
+    const history = [{ id: 'history', role: 'user', content: 'keep me' }];
+    messagesQuery.mockResolvedValue(history);
+    compressionCreateGroup.mockResolvedValue({
+      messageGroupId: 'group-123',
+      messagesToSummarize: history,
+    });
+    llmStream.mockResolvedValue({ content: '  \n ' });
+    const state = createState({ messages: history });
+    const result = await compressContext(host)(createInstruction(state.messages), state);
+    expect(result.newState.messages).toEqual(history);
+    expect(result.events).toEqual([expect.objectContaining({ type: 'compression_error' })]);
+    expect(compressionFinalizeGroup).not.toHaveBeenCalled();
+    expect(compressionRollbackGroup).toHaveBeenCalledWith(
+      expect.objectContaining({ messageGroupId: 'group-123' }),
+    );
+  });
+
   it('compresses db messages and preserves a trailing user follow-up outside the group', async () => {
     const preservedMessage = {
       content: 'continue with this exact instruction',
@@ -164,9 +244,18 @@ describe('compressContext executor', () => {
     });
 
     const state = createState({
+      discoveredAgentFiles: {
+        deviceId: 'device-a',
+        dirs: ['/repo/web'],
+        instructionPaths: ['/repo/web/AGENTS.md'],
+        skills: [],
+      },
       messages: [{ content: 'history', id: 'msg-history', role: 'user' }, preservedMessage],
     });
     const result = await compressContext(host)(createInstruction(state.messages), state);
+    // The summary may have replaced the tool result carrying them, so they
+    // are shown again on the next visit.
+    expect(result.newState.discoveredAgentFiles).toBeUndefined();
 
     expect(messagesQuery).toHaveBeenCalledWith(
       {
@@ -179,13 +268,15 @@ describe('compressContext executor', () => {
     );
     expect(compressionCreateGroup).toHaveBeenCalledWith(
       expect.objectContaining({
-        messageIds: ['msg-history', 'assistant-existing'],
+        messageIds: ['msg-history'],
         topicId: 'topic-123',
         workspaceId: 'workspace-123',
       }),
     );
     expect(compressionBuildPrompt).toHaveBeenCalledWith({
       existingSummary: undefined,
+      // The trailing user follow-up is re-injected after the summary.
+      hasKeptRecentHistory: true,
       messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
     });
     expect(llmStream).toHaveBeenCalledWith(
@@ -218,10 +309,14 @@ describe('compressContext executor', () => {
       preservedMessage,
     ]);
     expect((result.nextContext?.payload as any).compressedMessages).toBeUndefined();
-    expect((result.nextContext?.payload as any).parentMessageId).toBe('assistant-existing');
+    expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
     expect(result.events).toContainEqual({
       groupId: 'group-123',
-      parentMessageId: 'assistant-existing',
+      model: 'gpt-4',
+      parentMessageId: undefined,
+      provider: 'openai',
+      strategy: 'cold_main_model',
+      usage: { totalInputTokens: 10, totalOutputTokens: 5, totalTokens: 15 },
       type: 'compression_complete',
     });
     expect(result.newState.usage.llm.tokens).toEqual({ input: 10, output: 5, total: 15 });
@@ -328,12 +423,14 @@ describe('compressContext executor', () => {
       id: 'source-group-1',
       lastMessageId: 'assistant-in-source-1',
       role: 'compressedGroup',
+      threadId: 'thread-123',
     };
     const sourceGroup2 = {
       content: 'Second prior summary',
       id: 'source-group-2',
       lastMessageId: 'assistant-in-source-2',
       role: 'compressedGroup',
+      threadId: 'thread-123',
     };
     messagesQuery.mockResolvedValue([
       sourceGroup1,
@@ -342,6 +439,7 @@ describe('compressContext executor', () => {
       { content: 'recent answer', id: 'assistant-recent', role: 'assistant' },
     ]);
     compressionCreateGroup.mockResolvedValue({
+      existingSummary: 'First prior summary\n\nSecond prior summary',
       messageGroupId: 'group-123',
       messages: [
         sourceGroup1,
@@ -367,6 +465,7 @@ describe('compressContext executor', () => {
 
     expect(compressionBuildPrompt).toHaveBeenCalledWith({
       existingSummary: 'First prior summary\n\nSecond prior summary',
+      hasKeptRecentHistory: true,
       messages: [{ content: 'recent question', id: 'msg-recent', role: 'user' }],
     });
     expect(compressionFinalizeGroup).toHaveBeenCalledWith(
@@ -382,15 +481,107 @@ describe('compressContext executor', () => {
     expect((result.nextContext?.payload as any).parentMessageId).toBe('assistant-recent');
   });
 
+  it('leaves the main-conversation rows a thread shows out of its compaction', async () => {
+    // createState() runs in thread-123; the page starts with the main-conversation turn
+    // and summary the thread branched from.
+    const mainGroup = {
+      content: 'main summary',
+      id: 'main-group',
+      role: 'compressedGroup',
+      threadId: null,
+    };
+    const threadGroup = {
+      content: 'thread summary',
+      id: 'thread-group',
+      role: 'compressedGroup',
+      threadId: 'thread-123',
+    };
+    // An earlier thread compaction that also folded main-conversation rows: the
+    // server will not merge it, so its summary must stay out of the new one.
+    const mixedGroup = { content: 'mixed summary', id: 'mixed-group', role: 'compressedGroup' };
+    messagesQuery.mockResolvedValue([
+      mainGroup,
+      mixedGroup,
+      { content: 'parent question', id: 'main-user', role: 'user', threadId: null },
+      { content: 'parent answer', id: 'main-assistant', role: 'assistant', threadId: null },
+      threadGroup,
+      { content: 'thread question', id: 'thread-user', role: 'user', threadId: 'thread-123' },
+      {
+        content: 'thread answer',
+        id: 'thread-assistant',
+        role: 'assistant',
+        threadId: 'thread-123',
+      },
+    ]);
+    compressionCreateGroup.mockResolvedValue({
+      messageGroupId: 'group-123',
+      messagesToSummarize: [],
+      existingSummary: 'thread summary',
+    });
+    const state = createState({
+      messages: [
+        threadGroup,
+        { content: 'thread question', id: 'thread-user', role: 'user' },
+        { content: 'thread answer', id: 'thread-assistant', role: 'assistant' },
+        { content: 'continue', id: 'active-follow-up', role: 'user' },
+      ],
+    });
+
+    await compressContext(host)(createInstruction(state.messages), state);
+
+    expect(compressionCreateGroup).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageIds: ['thread-user', 'thread-assistant'],
+        threadId: 'thread-123',
+      }),
+    );
+    expect(compressionBuildPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({ existingSummary: 'thread summary' }),
+    );
+    expect(compressionFinalizeGroup).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceGroupIds: ['thread-group'] }),
+    );
+  });
+
+  it('does not fall back to a page summary it cannot supersede', async () => {
+    // The only summary on the page mixes main-conversation and thread rows; the agent's
+    // payload summary is built from every summary on the page, so it carries it too.
+    const mixedGroup = { content: 'mixed summary', id: 'mixed-group', role: 'compressedGroup' };
+    messagesQuery.mockResolvedValue([
+      mixedGroup,
+      { content: 'thread question', id: 'thread-user', role: 'user', threadId: 'thread-123' },
+    ]);
+    const state = createState({
+      messages: [
+        mixedGroup,
+        { content: 'thread question', id: 'thread-user', role: 'user' },
+        { content: 'continue', id: 'active-follow-up', role: 'user' },
+      ],
+    });
+    const instruction = createInstruction(state.messages);
+    instruction.payload.existingSummary = 'mixed summary';
+
+    await compressContext(host)(instruction, state);
+
+    expect(compressionBuildPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({ existingSummary: undefined }),
+    );
+    expect(compressionFinalizeGroup).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceGroupIds: [] }),
+    );
+  });
+
   it('can recompress summaries when there are no new persisted messages', async () => {
     const sourceGroup = {
       content: 'Prior summary',
       id: 'source-group',
       lastMessageId: 'assistant-in-source',
       role: 'compressedGroup',
+      threadId: 'thread-123',
     };
     messagesQuery.mockResolvedValue([sourceGroup]);
     compressionCreateGroup.mockResolvedValue({
+      existingSummary: 'Prior summary',
       messageGroupId: 'group-123',
       messages: [sourceGroup, { content: '...', id: 'group-123', role: 'compressedGroup' }],
       messagesToSummarize: [],
@@ -405,6 +596,10 @@ describe('compressContext executor', () => {
 
     expect(compressionCreateGroup).toHaveBeenCalledWith(
       expect.objectContaining({ messageIds: [] }),
+    );
+    // Nothing stays verbatim after the new summary, so it must not point at a tail.
+    expect(compressionBuildPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({ hasKeptRecentHistory: false }),
     );
     expect(compressionFinalizeGroup).toHaveBeenCalledWith(
       expect.objectContaining({ sourceGroupIds: ['source-group'] }),
@@ -426,7 +621,7 @@ describe('compressContext executor', () => {
 
     expect(compressionCreateGroup).not.toHaveBeenCalled();
     expect(result.nextContext?.payload as any).toMatchObject({
-      parentMessageId: 'assistant-existing',
+      parentMessageId: undefined,
       skipped: true,
     });
   });
@@ -456,6 +651,7 @@ describe('compressContext executor', () => {
       content: 'Existing summary',
       id: 'source-group',
       role: 'compressedGroup',
+      threadId: 'thread-123',
     };
     messagesQuery.mockResolvedValue([
       sourceGroup,
@@ -506,5 +702,134 @@ describe('compressContext executor', () => {
     );
     expect(compressionFinalizeGroup).not.toHaveBeenCalled();
     expect((result.nextContext?.payload as any).skipped).toBe(true);
+  });
+
+  describe('kept recent tail (keepRecentTokens)', () => {
+    /** Assistant step with an exact token count from its recorded output usage. */
+    const step = (id: string, tokens: number, callId?: string) => ({
+      content: '',
+      id,
+      metadata: { usage: { totalOutputTokens: tokens } },
+      role: 'assistant',
+      ...(callId && {
+        tools: [{ apiName: 'readFile', arguments: '{}', id: callId, identifier: 'fs' }],
+      }),
+    });
+    const result = (id: string, callId: string, parentId: string) => ({
+      content: 'src/app.ts:42',
+      id,
+      parentId,
+      role: 'tool',
+      tool_call_id: callId,
+    });
+    const summary = { content: 'summary', id: 'group-123', role: 'compressedGroup' };
+
+    const withKeepRecent = (messages: any[], keepRecentTokens: number) => ({
+      ...createInstruction(messages),
+      payload: { ...createInstruction(messages).payload, keepRecentTokens },
+    });
+
+    it('summarizes only the history before the cut and keeps the recent steps verbatim', async () => {
+      const history = [
+        { content: 'start', id: 'u1', role: 'user' },
+        step('a1', 8000, 'c1'),
+        result('t1', 'c1', 'a1'),
+        step('a2', 8000, 'c2'),
+        result('t2', 'c2', 'a2'),
+        step('a3', 4000, 'c3'),
+        result('t3', 'c3', 'a3'),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      // The DB read returns the new group after the kept rows (e.g. a timestamp tie).
+      compressionFinalizeGroup.mockResolvedValue({
+        messages: [history[0], ...history.slice(3), summary],
+      });
+      const state = createState({ messages: history });
+
+      const output = await compressContext(host)(withKeepRecent(history, 15_000), state);
+
+      // a2..t3 (~12k) fit in 15k; a1 would exceed it. The latest user stays out.
+      expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 't1']);
+      expect(compressionBuildPrompt).toHaveBeenCalledWith(
+        expect.objectContaining({ hasKeptRecentHistory: true }),
+      );
+      expect(output.newState.messages.map((message: any) => message.id)).toEqual([
+        'u1',
+        'group-123',
+        'a2',
+        't2',
+        'a3',
+        't3',
+      ]);
+      expect(output.nextContext?.payload).toMatchObject({ parentMessageId: 'a3' });
+      expect(lifecycleDispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: expect.objectContaining({ keptRecentMessages: 4 }),
+          type: 'afterCompact',
+        }),
+      );
+    });
+
+    it('never splits a tool call from its result at the cut', async () => {
+      const history = [
+        { content: 'start', id: 'u1', role: 'user' },
+        step('a1', 9000, 'c1'),
+        result('t1', 'c1', 'a1'),
+        step('a2', 1000),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      const state = createState({ messages: history });
+
+      // t1 alone would fit, but only a whole step can be kept.
+      await compressContext(host)(withKeepRecent(history, 2000), state);
+
+      expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 't1']);
+    });
+
+    it('keeps the latest user turn when the tail reaches back past it', async () => {
+      const history = [
+        { content: 'old question', id: 'u0', role: 'user' },
+        step('a0', 30_000),
+        { content: 'current task', id: 'u1', role: 'user' },
+        step('a1', 4000, 'c1'),
+        result('t1', 'c1', 'a1'),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      const state = createState({ messages: history });
+
+      await compressContext(host)(withKeepRecent(history, 20_000), state);
+
+      expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['u0', 'a0']);
+    });
+
+    it('skips without creating a group when the whole history fits in the tail', async () => {
+      const history = [
+        { content: 'start', id: 'u1', role: 'user' },
+        step('a1', 2000, 'c1'),
+        result('t1', 'c1', 'a1'),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      const state = createState({ messages: history });
+
+      const output = await compressContext(host)(withKeepRecent(history, 20_000), state);
+
+      expect(compressionCreateGroup).not.toHaveBeenCalled();
+      expect(output.nextContext?.payload).toMatchObject({ skipped: true });
+      expect(output.newState.messages).toEqual(history);
+    });
+
+    it('compresses everything but the latest user when the newest step exceeds the budget', async () => {
+      const history = [
+        { content: 'start', id: 'u1', role: 'user' },
+        step('a1', 1000),
+        step('a2', 50_000),
+      ];
+      messagesQuery.mockResolvedValue(history);
+      const state = createState({ messages: history });
+
+      await compressContext(host)(withKeepRecent(history, 20_000), state);
+
+      expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 'a2']);
+    });
   });
 });

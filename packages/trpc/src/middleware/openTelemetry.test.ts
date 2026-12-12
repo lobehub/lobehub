@@ -1,3 +1,4 @@
+import type * as OtelTrpcModule from '@lobechat/observability-otel/trpc';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as TraceparentModule from '@/libs/observability/traceparent';
@@ -13,7 +14,17 @@ const spanContext = {
 
 const mocks = vi.hoisted(() => ({
   capturedMiddleware: undefined as any,
+  recordRequestSize: vi.fn(),
 }));
+
+vi.mock('@lobechat/observability-otel/trpc', async (importOriginal) => {
+  const actual = await importOriginal<typeof OtelTrpcModule>();
+
+  return {
+    ...actual,
+    serverRequestSizeHistogram: { record: mocks.recordRequestSize },
+  };
+});
 
 vi.mock('@lobechat/observability-otel/api', () => {
   const tracer = {
@@ -89,5 +100,50 @@ describe('openTelemetry middleware', () => {
       '00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01',
     );
     expect(injectSpanTraceHeaders).toHaveBeenCalled();
+  });
+
+  it('records the byte length of the serialized raw input as the request size', async () => {
+    const input = { text: '你好', id: 1 };
+
+    await openTelemetry({
+      ctx: {} as any,
+      getRawInput: async () => input,
+      next: vi.fn().mockResolvedValue({ ok: true, data: null }),
+      path: 'foo.bar',
+      type: 'mutation',
+    } as any);
+
+    expect(mocks.recordRequestSize).toHaveBeenCalledTimes(1);
+    expect(mocks.recordRequestSize).toHaveBeenCalledWith(
+      new TextEncoder().encode(JSON.stringify(input)).length,
+      expect.any(Object),
+    );
+  });
+
+  it('does not reject or leak an unhandled rejection when reading the raw input fails', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+
+    try {
+      const aborted = Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
+      const nextResult = { ok: true, data: null };
+
+      const result = await openTelemetry({
+        ctx: {} as any,
+        getRawInput: () => Promise.reject(aborted),
+        next: vi.fn().mockResolvedValue(nextResult),
+        path: 'aiChat.outputJSON',
+        type: 'mutation',
+      } as any);
+
+      // give Node a chance to emit `unhandledRejection`
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(result).toBe(nextResult);
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(mocks.recordRequestSize).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 });

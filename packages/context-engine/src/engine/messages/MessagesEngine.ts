@@ -1,8 +1,10 @@
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import debug from 'debug';
 
 import type { OpenAIChatMessage } from '@/types/index';
 
 import { ContextEngine } from '../../pipeline';
+import { isModelPromptFeatureEnabled } from '../../policies/modelPromptPolicy';
 import {
   ActivationResultTrimProcessor,
   AgentCouncilFlattenProcessor,
@@ -21,21 +23,25 @@ import {
   PlaceholderMessageFilterProcessor,
   PlaceholderVariablesProcessor,
   ReactionFeedbackProcessor,
+  RevokedDocumentResultFilter,
   StaleToolResultTrimProcessor,
   SubAgentResultMessageProcessor,
   SupervisorRoleRestoreProcessor,
   TaskCallbackMessageProcessor,
   TaskMessageProcessor,
   TasksFlattenProcessor,
+  ToolActivationAnchorProcessor,
   ToolCallProcessor,
   ToolMessageReorder,
   VerifyMessageProcessor,
 } from '../../processors';
 import {
+  A2UI_TOOL_ID,
   ActiveTopicDocumentContextInjector,
   AgentAccountContextInjector,
   AgentBuilderContextInjector,
   AgentDocumentBeforeSystemInjector,
+  AgentDocumentChangesInjector,
   AgentDocumentContextInjector,
   AgentDocumentMessageInjector,
   AgentDocumentSystemAppendInjector,
@@ -54,22 +60,23 @@ import {
   GroupAgentBuilderContextInjector,
   GroupContextInjector,
   HistorySummaryProvider,
+  InlineVisualsProvider,
   KnowledgeInjector,
   LocalSystemToolSnapshotInjector,
   ModelInfoProvider,
-  OnboardingActionHintInjector,
-  OnboardingContextInjector,
-  OnboardingSyntheticStateInjector,
   PlanInjector,
   ProjectContextInjector,
   ProjectInstructionsInjector,
   RuntimeAdditionalContextProvider,
+  SandboxChangesInjector,
   selectActivatedSkills,
   SelectedSkillInjector,
   selectToolPromptManifests,
   SKILL_STORE_TOOL_ID,
+  SkillChangesInjector,
   SkillContextProvider,
   SkillImportRouteInjector,
+  SourceDeviceInjector,
   SystemDateProvider,
   SystemRoleInjector,
   TaskManagerContextInjector,
@@ -82,7 +89,12 @@ import {
 } from '../../providers';
 import { SelectedToolInjector } from '../../providers/SelectedToolInjector';
 import type { ContextProcessor } from '../../types';
+import { parseReferDocumentTags } from '../documentReference';
 import { ToolNameResolver } from '../tools';
+import { generateToolsFromManifest } from '../tools/utils';
+import { parseReferTopicTags } from '../topicReference';
+import { ContextReplayCoordinator } from './contextReplay';
+import { prepareContextReplay } from './contextReplay/access';
 import type { MessagesEngineParams, MessagesEngineResult } from './types';
 
 const log = debug('context-engine:MessagesEngine');
@@ -90,6 +102,8 @@ const log = debug('context-engine:MessagesEngine');
 /** `AttachmentsIdentifier` from `@lobechat/builtin-tool-attachments`, inlined to avoid a package cycle */
 const ATTACHMENTS_TOOL_ID = 'lobe-attachments';
 const AGENT_DOCUMENTS_TOOL_ID = 'lobe-agent-documents';
+/** `SkillsIdentifier` from `@lobechat/builtin-tool-skills`, inlined for the same reason */
+const SKILLS_TOOL_ID = 'builtin-skills';
 
 /**
  * MessagesEngine - High-level message processing engine
@@ -128,6 +142,7 @@ export class MessagesEngine {
    * Process messages and return OpenAI-compatible format
    */
   async process(): Promise<MessagesEngineResult> {
+    this.params = await prepareContextReplay(this.params);
     const pipeline = this.buildPipeline();
     const result = await pipeline.process({ messages: this.params.messages });
 
@@ -151,7 +166,22 @@ export class MessagesEngine {
    * Build the processing pipeline based on configuration
    */
   private buildPipeline(): ContextEngine {
-    const processors = this.buildProcessors();
+    let processors = this.buildProcessors();
+    if (this.params.contextReplay) {
+      const replay = new ContextReplayCoordinator(
+        this.params.contextReplay,
+        this.params.contextReplay.sessionKey ??
+          `${this.params.provider}:${this.params.model}:${this.params.contextReplay.actorId ?? this.params.agentGroup?.currentAgentId ?? 'default'}:${this.params.agentGroup?.currentAgentRole ?? 'agent'}`,
+        this.params.variableGenerators,
+        (this.params.toolsConfig?.manifests ?? []).flatMap(generateToolsFromManifest),
+      );
+      processors = processors.map((processor) => replay.wrap(processor));
+      processors.splice(
+        processors.findIndex((processor) => processor.name === 'MessageContentProcessor'),
+        0,
+        replay.materialize,
+      );
+    }
     log(`Built pipeline with ${processors.length} processors`);
     return new ContextEngine({ pipeline: processors });
   }
@@ -188,23 +218,28 @@ export class MessagesEngine {
       messages,
       agentBuilderContext,
       botPlatformContext,
+      inlineVisuals,
       workspaceContext,
       discordContext,
       connectorOwnershipNote,
       evalContext,
       projectInstructions,
-      onboardingContext,
       agentManagementContext,
       groupAgentBuilderContext,
       additionalContexts,
       agentGroup,
       agentDocuments,
+      agentDocumentChanges,
+      skillChanges,
+      sandboxChanges,
+      revokedDocumentReads,
       planTodo,
       userMemory,
       initialContext,
       stepContext,
       topicReferences,
       documentReferences,
+      enableModelInfo,
       enableSystemDate,
       timezone,
     } = this.params;
@@ -224,6 +259,21 @@ export class MessagesEngine {
     // agent-management context (<current_agent> + <available_agents>).
     // Anything else — system role, knowledge bases, memory, web-browsing tool
     // prompts — remains untouched.
+    const referenceMessages = this.params.contextReplay
+      ? [messages.findLast((message) => message.role === 'user')].filter((message) => !!message)
+      : messages;
+    const documentIds = new Set(
+      parseReferDocumentTags(referenceMessages).map((reference) => reference.documentId),
+    );
+    const topicIds = new Set(
+      parseReferTopicTags(referenceMessages).map((reference) => reference.topicId),
+    );
+    const scopedDocuments = this.params.contextReplay
+      ? documentReferences?.filter((reference) => documentIds.has(reference.documentId))
+      : documentReferences;
+    const scopedTopics = this.params.contextReplay
+      ? topicReferences?.filter((reference) => topicIds.has(reference.topicId))
+      : topicReferences;
     const isAgentMode = enableAgentMode !== false;
     const isAgentManagementEnabled = !!agentManagementContext && isAgentMode;
     const hasAgentDocuments = !!agentDocuments && agentDocuments.length > 0 && isAgentMode;
@@ -238,12 +288,13 @@ export class MessagesEngine {
           : undefined;
     const isTodoEnabled = effectiveTodos !== undefined;
 
-    // System date is redundant when web-browsing or memory tools are enabled,
-    // as they already include current date in their system prompts
     const toolIds = toolsConfig?.tools || [];
-    const hasDateAwareTools =
-      toolIds.includes('lobe-web-browsing') || toolIds.includes('lobe-user-memory');
-    const isSystemDateEnabled = enableSystemDate !== false && !hasDateAwareTools;
+    // Keep SystemDateProvider independent of dynamically activated tools:
+    // toggling it off when web-browsing or user-memory is activated mid-run
+    // mutates the leading system message and invalidates the prompt-cache prefix.
+    const isSystemDateEnabled = enableSystemDate !== false;
+    // An eval attempt renders "today" from its case clock, never the wall clock.
+    const evalClock = evalContext?.sessionDate ? new Date(evalContext.sessionDate) : undefined;
     const currentUserMessage = [...messages]
       .reverse()
       .find((m) => m.role === 'user' && typeof m.content === 'string')?.content as
@@ -261,6 +312,16 @@ export class MessagesEngine {
     // Same gate for referenced agent documents: only point at `readDocument` when it is sent.
     const canReadDocuments =
       toolIds.includes(AGENT_DOCUMENTS_TOOL_ID) && !!canUseFC(model, provider);
+    // Same gate for filesystem skills: only require `activateSkill` when it is sent. A Custom-mode
+    // agent or a goal turn that did not pin Skills still reaches them through readFile, and a run
+    // that deferred the skill APIs has Skills enabled with its sandbox shell only.
+    const skillsManifest = toolsConfig?.manifests?.find(
+      (manifest) => manifest.identifier === SKILLS_TOOL_ID,
+    );
+    const canActivateSkill =
+      toolIds.includes(SKILLS_TOOL_ID) &&
+      (!skillsManifest || skillsManifest.api.some((api) => api.name === 'activateSkill')) &&
+      !!canUseFC(model, provider);
     const injectedActivatedSkills =
       isAgentMode && (skillsConfig?.enabledSkills?.length ?? 0) > 0
         ? selectActivatedSkills(skillsConfig?.enabledSkills)
@@ -275,6 +336,9 @@ export class MessagesEngine {
     const isSkillStoreReachable =
       (toolsConfig?.manifests ?? []).some((m) => m.identifier === SKILL_STORE_TOOL_ID) ||
       (toolDiscoveryConfig?.availableTools ?? []).some((t) => t.identifier === SKILL_STORE_TOOL_ID);
+    const isA2uiReachable =
+      (toolsConfig?.manifests ?? []).some((m) => m.identifier === A2UI_TOOL_ID) ||
+      (toolDiscoveryConfig?.availableTools ?? []).some((t) => t.identifier === A2UI_TOOL_ID);
 
     // Shared config for all agent document injectors
     const agentDocConfig = {
@@ -342,10 +406,11 @@ export class MessagesEngine {
         enabled: !!botPlatformContext,
       }),
       // System date
-      new SystemDateProvider({ enabled: isSystemDateEnabled, timezone }),
+      new SystemDateProvider({ enabled: isSystemDateEnabled, now: evalClock, timezone }),
       // Model info (name / id / knowledge cutoff)
       new ModelInfoProvider({
         displayName: modelDisplayName,
+        enabled: enableModelInfo !== false,
         knowledgeCutoff: modelKnowledgeCutoff,
         modelId: model,
         nativeMediaCapabilities: {
@@ -361,10 +426,23 @@ export class MessagesEngine {
         context: workspaceContext,
         enabled: !!workspaceContext,
       }),
+      // Charts and headline numbers drawn inline as ```a2ui fences. Only where the card tool is
+      // reachable (the client renders A2UI), never on bot platforms, which show the raw fence,
+      // never when the run's host reads its reply somewhere that cannot draw fences, and only for
+      // models evaluated to write valid cards.
+      new InlineVisualsProvider({
+        enabled:
+          inlineVisuals !== false &&
+          isA2uiReachable &&
+          !botPlatformContext &&
+          isModelPromptFeatureEnabled('inlineVisuals', model),
+      }),
       // Skill context (available skills list + activated skill content).
       // Disabled in chat mode — pairs with the tools-engine gate so the LLM
       // sees neither the manifests nor the discovery prompt.
       new SkillContextProvider({
+        canActivateSkill,
+        canInstallSkill: isSkillStoreReachable,
         enabled:
           isAgentMode && !!(skillsConfig?.enabledSkills && skillsConfig.enabledSkills.length > 0),
         enabledSkills: skillsConfig?.enabledSkills,
@@ -440,11 +518,6 @@ export class MessagesEngine {
         enabled: isGroupAgentBuilderEnabled,
         groupContext: groupAgentBuilderContext,
       }),
-      // Onboarding context (phase guidance + document contents — stable, cacheable)
-      new OnboardingContextInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
-      }),
 
       // =============================================
       // Phase 4: User Message Augmentation
@@ -453,6 +526,28 @@ export class MessagesEngine {
 
       // Agent documents → after-first-user, context-end
       new AgentDocumentMessageInjector(agentDocConfig),
+      // Agent-document change notes → the user message each belongs to (the
+      // index renders a snapshot; these say what changed since). Not gated on
+      // `hasAgentDocuments`: a snapshot taken before the first document has no
+      // rows, and the notes are then the only place new documents appear.
+      new AgentDocumentChangesInjector({
+        changes: agentDocumentChanges,
+        enabled: isAgentMode && !!agentDocumentChanges,
+      }),
+      // Skill-index change notes → the user message each belongs to (the
+      // `<available_skills>` block renders a snapshot; these say what changed
+      // since). Not gated on `skillsConfig.enabledSkills`: a snapshot taken
+      // before the first skill has no rows, and the notes are then the only
+      // place newly installed or enabled skills appear.
+      new SkillChangesInjector({
+        canActivateSkill,
+        changes: skillChanges,
+        enabled: isAgentMode && !!skillChanges,
+      }),
+      // Cloud-sandbox change notes → the user message each belongs to (the
+      // sandbox workspace / uploaded-files blocks render a snapshot; these say
+      // what changed since).
+      new SandboxChangesInjector({ changes: sandboxChanges, enabled: !!sandboxChanges }),
       // Active topic document → last user message, for continuing document work outside page scope
       new ActiveTopicDocumentContextInjector({
         activeTopicDocument: initialContext?.activeTopicDocument,
@@ -466,7 +561,12 @@ export class MessagesEngine {
       // Selected tools (ephemeral user-selected @tool for this request)
       new SelectedToolInjector({ enabled: hasSelectedTools, selectedTools }),
       // Generic user-attached selections from chat/code/text contexts.
-      new ContextSelectionsInjector({ enabled: true }),
+      new ContextSelectionsInjector({
+        enabled: true,
+        mcpAppsEnabled: this.params.enableMcpAppContext,
+      }),
+      // The machine each user message was sent from (`metadata.sourceDevice`)
+      new SourceDeviceInjector({ enabled: true }),
       // Local-system file snapshots (replay send-time @file reads as real tool results)
       new LocalSystemToolSnapshotInjector({ enabled: true }),
       // Project context (members, linked knowledge, open tasks) for a run inside a project
@@ -482,12 +582,12 @@ export class MessagesEngine {
       // Topic Reference context (referenced topic summaries to last user message)
       new TopicReferenceContextInjector({
         enabled: !!(topicReferences && topicReferences.length > 0),
-        topicReferences,
+        topicReferences: scopedTopics,
       }),
       // Document Reference context (dragged/referenced agent documents to last user message)
       new DocumentReferenceContextInjector({
         canReadDocuments,
-        documentReferences,
+        documentReferences: scopedDocuments,
         enabled: !!(documentReferences && documentReferences.length > 0),
       }),
 
@@ -502,16 +602,6 @@ export class MessagesEngine {
       new GoalContextSyntheticInjector({
         enabled: !!initialContext?.goalOverview,
         overview: initialContext?.goalOverview,
-      }),
-      // Onboarding synthetic state (fake getOnboardingState tool call pair to drive action loop)
-      new OnboardingSyntheticStateInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
-      }),
-      // Onboarding action hints (phase-specific tool call reminders)
-      new OnboardingActionHintInjector({
-        enabled: !!onboardingContext?.phaseGuidance,
-        onboardingContext,
       }),
       // Todo list (standalone virtual tail message)
       new TodoInjector({
@@ -551,6 +641,13 @@ export class MessagesEngine {
       // Task-callback cards: surface a finished task's handoff as a user turn
       // so the creator agent reads it and continues
       new TaskCallbackMessageProcessor(),
+      // Revoked document reads — withholds historical readKnowledge /
+      // readDocument bodies of documents deleted or disabled since they were
+      // read, so a removed standing rule stops steering the agent. MUST run
+      // AFTER the flatten steps (nested tool results become `role: 'tool'`
+      // rows there) and BEFORE the group role transforms below, which fold
+      // other members' results into user text and drop `plugin`.
+      new RevokedDocumentResultFilter({ revokedDocumentReads }),
       // Supervisor role restore
       new SupervisorRoleRestoreProcessor(),
       // Compressed group role transform
@@ -637,7 +734,11 @@ export class MessagesEngine {
       }),
       // Tool call processing
       new ToolCallProcessor({
-        genToolCallingName: this.toolNameResolver.generate.bind(this.toolNameResolver),
+        // A call persisted under a renamed tool's legacy id (`lobe-skills`) is
+        // named after the tool's current id, so the history matches the tools
+        // this request declares and the model does not copy the old name.
+        genToolCallingName: (identifier, apiName, type) =>
+          this.toolNameResolver.generate(normalizeBuiltinToolIdentifier(identifier), apiName, type),
         isCanUseFC: capabilities?.isCanUseFC || (() => true),
         model,
         provider,
@@ -656,6 +757,15 @@ export class MessagesEngine {
       new ToolMessageReorder(),
       // Force finish summary (when maxSteps exceeded)
       new ForceFinishSummaryInjector({ enabled: !!forceFinish }),
+      // Only paired activation results still present in the outgoing conversation can own tools.
+      ...(toolsConfig?.anchorActivatedTools
+        ? [
+            new ToolActivationAnchorProcessor({
+              manifests: injectedToolManifests,
+              variableGenerators,
+            }),
+          ]
+        : []),
       // Message cleanup (final step)
       new MessageCleanupProcessor(),
     ];

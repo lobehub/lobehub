@@ -142,7 +142,14 @@ export class ActionImpl {
     });
     this.#readings = createReplicaSlice(quotaReadingsResource, {
       actionPrefix: 'quotaReadings',
-      effects: confirmOn('readings'),
+      // Track failures per account: an entry that never loads must not read as "still loading".
+      effects: {
+        onApplied: (_data, accountId, context) => {
+          this.#markApplied('readings', context);
+          this.#setReadingsFailed(accountId, false);
+        },
+        onError: (_error, accountId) => this.#setReadingsFailed(accountId, true),
+      },
       fetcher: (accountId) => agentQuotaService.getLatestReadings(accountId),
       get,
       merge: sameValue,
@@ -215,8 +222,19 @@ export class ActionImpl {
     return this.#deviceAccount.useSync(key, this.#syncOptions('deviceAccount', key));
   };
 
-  useFetchQuotaReadings = (accountId?: string | null): ReplicaSyncResult =>
-    this.#readings.useSync(accountId || null, this.#syncOptions('readings', accountId));
+  /**
+   * Sync one account's newest readings. A view that stays open while others
+   * spend the account (the team capacity calendar) passes a `refreshInterval`
+   * so it keeps up; SWR pauses the polling while the tab is hidden.
+   */
+  useFetchQuotaReadings = (
+    accountId?: string | null,
+    schedule?: { refreshInterval?: number },
+  ): ReplicaSyncResult =>
+    this.#readings.useSync(accountId || null, {
+      ...this.#syncOptions('readings', accountId),
+      ...schedule,
+    });
 
   useFetchQuotaHistory = (accountId?: string | null): ReplicaSyncResult =>
     this.#history.useSync(accountId || null, this.#syncOptions('history', accountId));
@@ -387,6 +405,25 @@ export class ActionImpl {
     await this.#refresh(this.#accounts, QUOTA_ACCOUNTS_KEY);
   };
 
+  /**
+   * Publish a workspace account to the team or keep it to the members signed in
+   * to it. Only its creator may; the server rejects anyone else.
+   */
+  setQuotaAccountVisibility = async (
+    accountId: string,
+    visibility: 'private' | 'public',
+  ): Promise<void> => {
+    await this.#accounts.optimistic(
+      QUOTA_ACCOUNTS_KEY,
+      (accounts) =>
+        accounts.map((account) =>
+          account.id === accountId ? { ...account, visibility } : account,
+        ),
+      () => agentQuotaService.updateAccount(accountId, { visibility }),
+    );
+    await this.#refresh(this.#accounts, QUOTA_ACCOUNTS_KEY);
+  };
+
   // ---- local Claude Code logins (desktop) ----
 
   /**
@@ -473,6 +510,17 @@ export class ActionImpl {
 
   // ---- internals ----
 
+  #setReadingsFailed = (accountId: string, failed: boolean) => {
+    const current = this.#get().quotaReadingsFailed;
+    if (!!current[accountId] === failed) return;
+    const { [accountId]: _cleared, ...rest } = current;
+    this.#set(
+      { quotaReadingsFailed: failed ? { ...rest, [accountId]: true } : rest },
+      false,
+      'quotaReadingsFailed',
+    );
+  };
+
   #syncClaudeLocalAccounts = async (): Promise<ClaudeCodeLocalAccount[]> => {
     const accounts = await heterogeneousAgentService.listClaudeCodeAccounts();
     const ingested = await Promise.all(
@@ -519,7 +567,10 @@ export class ActionImpl {
       })
       .catch(() => null);
     const identity = live?.identity ?? account.identity;
-    const readings = live?.status === 'ok' ? (live.readings ?? []) : [];
+    // An explicit `identity: null` means the sampler could not tie the reading
+    // to this login (e.g. a setup token shared by every profile), so the
+    // readings may belong to another account: register the login without them.
+    const readings = live?.status === 'ok' && live.identity !== null ? (live.readings ?? []) : [];
 
     const known = (await this.readQuotaAccounts().catch(() => [])).find(
       (row) => row.externalAccountId === identity.externalAccountId,
@@ -534,7 +585,10 @@ export class ActionImpl {
       if (newest(readings) <= newest(persisted)) return false;
     }
 
-    await agentQuotaService.ingestClaudeSnapshot({ identity, readings });
+    // Attribute the login to this machine, so the pool counts it as a device
+    // holding the account (without it only the account row is created).
+    const deviceId = (await getElectronStoreState().resolveGatewayDeviceId()) ?? undefined;
+    await agentQuotaService.ingestClaudeSnapshot({ deviceId, identity, readings });
     if (known) await this.readQuotaReadings(known.id, { fresh: true }).catch(() => []);
     return true;
   };

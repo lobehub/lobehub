@@ -1,5 +1,9 @@
 import { RequestTrigger } from '@lobechat/types';
 
+import {
+  createOwnerChannelReportHook,
+  OWNER_CHANNEL_INSTRUCTION,
+} from '@/business/server/channel/ownerReport';
 import type { AgentAccountView } from '@/database/models/agentAccount';
 import type { AgentInboxEntry } from '@/database/models/agentInbox';
 import { AgentInboxModel } from '@/database/models/agentInbox';
@@ -9,11 +13,7 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 
 import type { AgentInboundWakeInput, AgentInboundWaker } from './inbound';
-import {
-  createOwnerChannelReportHook,
-  INBOX_RUN_INTERVENTION,
-  OWNER_CHANNEL_INSTRUCTION,
-} from './ownerChannel';
+import { INBOX_RUN_INTERVENTION, INBOX_RUN_PLUGIN_IDS } from './inboxRun';
 import { buildInboxTopicTitle, fenceUntrustedInbox, toUntrustedInboxEntry } from './untrusted';
 
 /** Body budget for the wake prompt; the full text stays readable through the tool. */
@@ -31,7 +31,9 @@ export const buildInboundPrompt = (account: AgentAccountView, message: AgentInbo
     fenceUntrustedInbox([
       toUntrustedInboxEntry(message, { maxBodyChars: WAKE_BODY_PREVIEW_CHARS }),
     ]),
-  ].join('\n\n');
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
 /**
  * Production waker: starts a normal agent run on the account's owner, stamped
@@ -63,7 +65,8 @@ export const createAgentInboundWaker = (db: LobeChatDatabase): AgentInboundWaker
       service.execAgent({
         agentId: account.agentId,
         appContext: { scope: 'agent', topicId },
-        hooks: [createOwnerChannelReportHook(db, account.id)],
+        exclusivePluginIds: INBOX_RUN_PLUGIN_IDS,
+        hooks: [createOwnerChannelReportHook(db, account.id)].filter((hook) => !!hook),
         prompt: buildInboundPrompt(account, message),
         title: buildInboxTopicTitle([message]),
         trigger: RequestTrigger.Inbox,
