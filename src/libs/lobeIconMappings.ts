@@ -1,19 +1,13 @@
-import { ElevenLabs, modelMappings, providerMappings } from '@lobehub/icons';
+import { LobeBase, providerMappings } from '@lobehub/icons';
 
 /**
- * Brands @lobehub/icons ships artwork for but does not map to an id yet (checked against
- * 6.14.0). `ProviderIcon`, `ProviderCombine` and `ModelIcon` all look ids up in these
- * shared tables, so appending here covers every surface. Each entry names an id it must
- * resolve and is skipped once the package maps that id itself.
+ * Brands @lobehub/icons ships artwork for but does not map to a provider id yet
+ * (checked against 6.21.0). `ProviderIcon` and `ProviderCombine` look ids up in
+ * this shared table, so appending here covers every surface. Each entry names
+ * the id it must resolve and is skipped once the package maps that id itself;
+ * drop the entry after the installed release does.
  */
-const LOCAL_PROVIDER_MAPPINGS = [
-  { Icon: ElevenLabs, keywords: ['elevenlabs'], probe: 'elevenlabs' },
-];
-
-/** `ModelIcon` tests each keyword as a case-insensitive regex against the model id. */
-const LOCAL_MODEL_MAPPINGS = [
-  { Icon: ElevenLabs, keywords: ['^eleven_'], probe: 'eleven_multilingual_v2' },
-];
+const LOCAL_PROVIDER_MAPPINGS = [{ Icon: LobeBase, keywords: ['lobebase'], probe: 'lobebase' }];
 
 let registered = false;
 
@@ -26,12 +20,5 @@ export const registerLocalIconMappings = () => {
       item.keywords.some((keyword) => keyword.toLowerCase() === probe),
     );
     if (!mapped) providerMappings.push(mapping);
-  }
-
-  for (const { probe, ...mapping } of LOCAL_MODEL_MAPPINGS) {
-    const mapped = modelMappings.some((item) =>
-      item.keywords.some((keyword) => new RegExp(keyword, 'i').test(probe)),
-    );
-    if (!mapped) modelMappings.push(mapping);
   }
 };

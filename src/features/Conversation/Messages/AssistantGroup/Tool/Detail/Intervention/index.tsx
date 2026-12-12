@@ -15,12 +15,10 @@ import { dataSelectors, useConversationStore } from '../../../../../store';
 import Arguments from '../Arguments';
 import ApprovalActions from './ApprovalActions';
 import {
-  isAgentMarketplaceCall,
   isApprovalBackedInteraction,
   isCustomInteractionIdentifier,
   isHeteroInteractionIdentifier,
   prepareCustomInteractionSubmit,
-  recordCustomInteractionResolution,
   toApprovalDecision,
 } from './customInteractionHandlers';
 import Fallback from './Fallback';
@@ -36,11 +34,22 @@ interface InterventionProps {
   id: string;
   identifier: string;
   requestArgs: string;
+  /** See `BuiltinInterventionProps.showsConversation`. */
+  showsConversation?: boolean;
   toolCallId: string;
 }
 
 const Intervention = memo<InterventionProps>(
-  ({ requestArgs, id, identifier, apiName, toolCallId, assistantGroupId, actionsPortalTarget }) => {
+  ({
+    requestArgs,
+    id,
+    identifier,
+    apiName,
+    toolCallId,
+    assistantGroupId,
+    actionsPortalTarget,
+    showsConversation,
+  }) => {
     const approvalMode = useUserStore(toolInterventionSelectors.approvalMode);
     const { canUseResource } = useConversationResourceAccess();
     const [isEditing, setIsEditing] = useState(false);
@@ -132,7 +141,6 @@ const Intervention = memo<InterventionProps>(
 
     const isCustomInteraction = isCustomInteractionIdentifier(identifier, apiName);
 
-    const topicId = message?.topicId;
     const interventionResolving = message?.pluginIntervention?.resolving === true;
     const submitToolInteraction = useConversationStore((s) => s.submitToolInteraction);
     const skipToolInteraction = useConversationStore((s) => s.skipToolInteraction);
@@ -169,71 +177,20 @@ const Intervention = memo<InterventionProps>(
         }
         switch (action.type) {
           case 'submit': {
-            if (usesDurableServerClaim && isAgentMarketplaceCall(identifier, apiName)) {
-              const selectedTemplateIds = action.payload.selectedTemplateIds;
-              if (
-                Array.isArray(selectedTemplateIds) &&
-                selectedTemplateIds.length > 0 &&
-                selectedTemplateIds.every((templateId) => typeof templateId === 'string')
-              ) {
-                await submitToolInteraction(id, action.payload, {
-                  agentInterventionAction: {
-                    result: { kind: 'agent_marketplace', selectedTemplateIds },
-                    type: 'submit_custom',
-                  },
-                  prepareLegacyFallback: async () => {
-                    const prepared = await prepareCustomInteractionSubmit(
-                      identifier,
-                      action.payload,
-                      { apiName, requestArgs: parsedArgs, topicId },
-                    );
-                    return { response: prepared.payload, ...prepared.options };
-                  },
-                });
-                break;
-              }
-            }
             const { payload, options } = await prepareCustomInteractionSubmit(
               identifier,
               action.payload,
-              {
-                apiName,
-                requestArgs: parsedArgs,
-                topicId,
-              },
+              apiName,
             );
             await submitToolInteraction(id, payload, options);
             break;
           }
           case 'skip': {
-            const recordSkipped = () =>
-              recordCustomInteractionResolution(
-                identifier,
-                'skipped',
-                action.payload,
-                { apiName, requestArgs: parsedArgs, topicId },
-                action.reason,
-              );
-            if (!usesDurableServerClaim) await recordSkipped();
-            await skipToolInteraction(
-              id,
-              action.reason,
-              usesDurableServerClaim ? { onLegacyFallback: recordSkipped } : undefined,
-            );
+            await skipToolInteraction(id, action.reason);
             break;
           }
           case 'cancel': {
-            const recordCancelled = () =>
-              recordCustomInteractionResolution(identifier, 'cancelled', action.payload, {
-                apiName,
-                requestArgs: parsedArgs,
-                topicId,
-              });
-            if (!usesDurableServerClaim) await recordCancelled();
-            await cancelToolInteraction(
-              id,
-              usesDurableServerClaim ? { onLegacyFallback: recordCancelled } : undefined,
-            );
+            await cancelToolInteraction(id);
             break;
           }
         }
@@ -247,13 +204,10 @@ const Intervention = memo<InterventionProps>(
         id,
         identifier,
         interventionResolving,
-        parsedArgs,
         rejectAndContinueToolCall,
         skipToolInteraction,
         submitHeteroIntervention,
         submitToolInteraction,
-        topicId,
-        usesDurableServerClaim,
       ],
     );
 
@@ -287,7 +241,9 @@ const Intervention = memo<InterventionProps>(
     if (BuiltinToolInterventionRender) {
       if (isEditing)
         return (
-          <Suspense fallback={<Arguments arguments={requestArgs} />}>
+          <Suspense
+            fallback={<Arguments arguments={requestArgs} identifier={identifier} messageId={id} />}
+          >
             <KeyValueEditor
               initialValue={parsedArgs}
               onCancel={handleCancel}
@@ -308,6 +264,7 @@ const Intervention = memo<InterventionProps>(
               interactionMode="custom"
               messageId={id}
               registerBeforeApprove={registerBeforeApprove}
+              showsConversation={showsConversation}
               onArgsChange={handleArgsChange}
               onInteractionAction={handleInteractionAction}
             />

@@ -358,6 +358,13 @@ export interface ProjectFileIndexResult {
   entries: ProjectFileIndexEntry[];
   indexedAt: string;
   root: string;
+  /**
+   * Why a temporary cloud sandbox has no tree to show, instead of an empty
+   * one: `expired` — it was recycled, and the files the agent wrote went with
+   * it; `notStarted` — nothing has run in it yet. Absent for every other host,
+   * and for a sandbox that answered.
+   */
+  sandboxState?: 'expired' | 'notStarted';
   source: 'git' | 'glob' | 'sandbox';
   /**
    * The host stopped short of the whole tree. Set only by hosts that cap a
@@ -767,17 +774,12 @@ export interface ResolveSkillResourcePathResult {
 }
 
 export type ProjectSkillScope = 'device' | 'project';
-export type ProjectSkillSource = '.agents/skills' | '.claude/skills';
+export type ProjectSkillSource = '.agents/skills' | '.claude/skills' | '.codex/skills';
 
 export interface ProjectSkillItem {
   description?: string;
-  /** Total number of regular files under `skillDir` (recursive, including `SKILL.md`). */
-  fileCount: number;
-  /**
-   * Relative paths (within `skillDir`) of all regular files under the skill,
-   * sorted lexicographically and capped to a safe maximum. Includes `SKILL.md`.
-   */
-  files: string[];
+  /** SKILL.md declares that the model must not invoke this skill automatically. */
+  disableModelInvocation?: boolean;
   name: string;
   /** Absolute path to the SKILL.md file. */
   path: string;
@@ -804,8 +806,8 @@ export interface ListProjectSkillsResult {
 }
 
 export interface InitWorkspaceParams {
-  /** Working directory used to resolve the project root. */
-  scope: string;
+  /** Working directory; omitted to discover only device-level skills. */
+  scope?: string;
 }
 
 /**
@@ -817,7 +819,7 @@ export interface InitWorkspaceParams {
  */
 export interface WorkspaceInstructionsItem {
   content: string;
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 /**
@@ -828,6 +830,7 @@ export interface WorkspaceInstructionsItem {
  */
 export interface InitWorkspaceResult {
   instructions: WorkspaceInstructionsItem[];
-  root: string;
+  /** Absent for a device-only scan; no working directory is selected implicitly. */
+  root?: string;
   skills: ProjectSkillItem[];
 }

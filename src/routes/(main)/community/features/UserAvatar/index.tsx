@@ -101,7 +101,7 @@ const UserAvatar = memo<UserAvatarProps>(({ avatarOverride }) => {
       <Button
         icon={UserCircleIcon}
         loading={loading}
-        type="text"
+        variant="ghost"
         style={{
           height: 30,
         }}

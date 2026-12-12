@@ -5,6 +5,7 @@ import { cssVar, Flexbox } from '@lobehub/ui';
 import type { FC, MouseEvent, ReactNode, UIEvent } from 'react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import type { ComposerTarget } from '@/features/Conversation/types';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
@@ -13,6 +14,7 @@ import WideScreenContainer from '@/features/WideScreenContainer';
 import { useRegisterFilesHotkeys } from '@/hooks/useHotkeys';
 import { usePermission } from '@/hooks/usePermission';
 import { pageActions } from '@/store/page';
+import { isMobileSurface } from '@/utils/mobileSurface';
 import { StyleSheet } from '@/utils/styles';
 
 import { focusEditorAtBlankPoint } from './blankAreaClick';
@@ -33,6 +35,7 @@ import LockStatusBanner from './LockStatusBanner';
 import { PageAgentProvider } from './PageAgentProvider';
 import { PageEditorProvider } from './PageEditorProvider';
 import RightPanel from './RightPanel';
+import { usePageAgentPanelControl } from './RightPanel/OverrideContext';
 import { usePageEditorStore } from './store';
 import TableOfContents from './TableOfContents';
 import TitleSection from './TitleSection';
@@ -92,6 +95,11 @@ const styles = StyleSheet.create({
     paddingInline: DEFAULT_BLOCK_ANCHOR_PADDING,
     position: 'relative',
   },
+  // Touch has no hover, so no block handle or line comment marker needs the
+  // side gutters; on a phone they would take a third of the width.
+  editorContentMobile: {
+    position: 'relative',
+  },
 });
 
 interface PageEditorProps {
@@ -145,6 +153,7 @@ interface PageEditorCanvasProps {
 const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   const { askCopilotTarget, header, fullWidthHeader, rightPanel } = props;
   const showRightPanel = rightPanel !== false;
+  const mobile = isMobileSurface();
   const editable = usePageEditable();
   const editor = usePageEditorStore((s) => s.editor);
   const documentId = usePageEditorStore((s) => s.documentId);
@@ -398,7 +407,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
             <Flexbox
               flex={1}
               ref={editorContentRef}
-              style={styles.editorContent}
+              style={mobile ? styles.editorContentMobile : styles.editorContent}
               {...{ [GUTTER_COLUMN_ATTRIBUTE]: true }}
             >
               <TitleSection />
@@ -413,7 +422,7 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
               <CharLimitBanner sticky documentId={documentId} />
               <CollabBlockedBanner />
               <EditorCanvas askCopilotTarget={askCopilotTarget} />
-              <BlockCommentMarker hostRef={editorContentRef} />
+              {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}
               {documentId && <DocumentLikes documentId={documentId} key={documentId} />}
               <DocumentComments />
             </Flexbox>
@@ -490,6 +499,9 @@ export const PageEditor: FC<PageEditorProps> = ({
   syncPageAgentActiveState,
 }) => {
   const { allowed: canEdit } = usePermission('edit_own_content');
+  // Resolved like the editor's own panel (a modal overrides the global
+  // preference), so the loading skeleton reserves exactly the panel that opens.
+  const { expand: panelExpand } = usePageAgentPanelControl();
   const collabEnabled = usePageCollabEnabled();
   // Known once the document loads; a SKILL.md then leaves the room path.
   const collabEligible = usePageCollabEligible(pageId);
@@ -497,7 +509,11 @@ export const PageEditor: FC<PageEditorProps> = ({
   const handleCollabReset = useCallback(() => setCollabEpoch((epoch) => epoch + 1), []);
 
   return (
-    <PageAgentProvider pageId={pageId} syncActiveAgent={syncPageAgentActiveState}>
+    <PageAgentProvider
+      fallback={<PageEditorSkeleton panelOpen={rightPanel !== false && panelExpand} />}
+      pageId={pageId}
+      syncActiveAgent={syncPageAgentActiveState}
+    >
       {/* A collaboration binding lives for the editor kernel's lifetime, so each room gets a
           fresh kernel, and a document that leaves the room path drops the binding. */}
       <EditorProvider

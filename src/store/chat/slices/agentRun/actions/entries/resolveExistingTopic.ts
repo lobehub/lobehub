@@ -1,5 +1,7 @@
 import type { ChatTopic } from '@/types/topic';
 
+import { ensureOwnedWorktreeForRun } from './ownedWorktreeRestore';
+
 /**
  * Resolve the topic row a run should read its metadata from.
  *
@@ -12,21 +14,34 @@ import type { ChatTopic } from '@/types/topic';
  * CLI session with no history — no error anywhere.
  *
  * Store row wins when present (it may carry fresher optimistic edits). On a
- * miss for a hetero run, fall back to the server row. Fetch failures degrade
+ * miss, fall back to the server row for the committed mode. Fetch failures degrade
  * to the old behavior rather than blocking the turn.
  */
 export const resolveExistingTopicForRun = async (params: {
+  /**
+   * Bring back the worktree the app created for a restored topic before the
+   * turn runs in it (see `ensureOwnedWorktreeForRun`); injectable for tests.
+   */
+  ensureWorktree?: (topic: ChatTopic | undefined) => Promise<ChatTopic | undefined>;
   fetchTopicDetail: (id: string) => Promise<ChatTopic | null>;
-  /** Only hetero runs consume topic-bound cwd/session metadata — skip the round-trip otherwise. */
+  /** Only hetero runs restore a topic-owned worktree. All runs consume the mode. */
   isHetero: boolean;
   storeTopic: ChatTopic | undefined;
   topicId: string | null | undefined;
 }): Promise<ChatTopic | undefined> => {
-  const { fetchTopicDetail, isHetero, storeTopic, topicId } = params;
-  if (storeTopic) return storeTopic;
-  if (!topicId || !isHetero) return undefined;
+  const {
+    ensureWorktree = ensureOwnedWorktreeForRun,
+    fetchTopicDetail,
+    isHetero,
+    storeTopic,
+    topicId,
+  } = params;
+  const resolve = (topic: ChatTopic | undefined) =>
+    isHetero ? ensureWorktree(topic) : Promise.resolve(topic);
+  if (storeTopic) return resolve(storeTopic);
+  if (!topicId) return undefined;
   try {
-    return (await fetchTopicDetail(topicId)) ?? undefined;
+    return await resolve((await fetchTopicDetail(topicId)) ?? undefined);
   } catch (error) {
     console.error('[resolveExistingTopicForRun] Failed to fetch topic detail:', error);
     return undefined;

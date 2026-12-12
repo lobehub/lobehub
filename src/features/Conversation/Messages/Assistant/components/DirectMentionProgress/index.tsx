@@ -98,9 +98,8 @@ const DirectMentionProgress = memo<DirectMentionProgressProps>(
         <Flexbox horizontal>
           <Button
             icon={SquareArrowOutUpRightIcon}
-            outdent={'start'}
             size={'small'}
-            type={'text'}
+            variant={'text'}
             onClick={() => openThreadInPortal(threadId, messageId)}
           >
             {t('directMention.progress.viewFullRecord')}

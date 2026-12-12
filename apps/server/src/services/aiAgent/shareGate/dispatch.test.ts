@@ -4,14 +4,21 @@ import {
   AgentDocumentsIdentifier,
 } from '@lobechat/builtin-tool-agent-documents';
 import { AgentManagementIdentifier } from '@lobechat/builtin-tool-agent-management';
+import { BrowserIdentifier } from '@lobechat/builtin-tool-browser';
 import { CalculatorIdentifier } from '@lobechat/builtin-tool-calculator';
 import {
   KnowledgeBaseApiName,
   KnowledgeBaseIdentifier,
 } from '@lobechat/builtin-tool-knowledge-base';
 import { LobeAgentApiName, LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
+import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { MemoryApiName, MemoryIdentifier } from '@lobechat/builtin-tool-memory';
-import { SkillsApiName, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { RemoteDeviceIdentifier } from '@lobechat/builtin-tool-remote-device';
+import {
+  LegacySkillsIdentifier,
+  SkillsApiName,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
 import {
   AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS,
   AGENT_SHARE_NO_DATA_GRANT_BUILTIN_IDENTIFIERS,
@@ -72,7 +79,7 @@ describe('AGENT_SHARE_NO_DATA_GRANT_BUILTIN_IDENTIFIERS', () => {
   const maximalPermissions = {
     allowReadMemory: true,
     knowledgeBaseIds: ['kb1'],
-    // `lobe-skills` has its own opt-in — the skill list, not `toolGrants` — so
+    // `builtin-skills` has its own opt-in — the skill list, not `toolGrants` — so
     // "maximal" has to name a skill or the tool reads as unconditionally
     // blocked and lands in this set by accident.
     skillGrants: ['pdf-report'],
@@ -185,6 +192,30 @@ describe('isShareBlockedDataToolCall', () => {
 describe('isShareBlockedBuiltinDispatch', () => {
   it('blocks an allowlisted builtin the owner did not enable', () => {
     expect(isShareBlockedBuiltinDispatch({}, CalculatorIdentifier, 'evalExpression')).toBe(true);
+  });
+
+  it('decides device builtins by the share device grant alone, not toolGrants', () => {
+    for (const identifier of [BrowserIdentifier, LocalSystemIdentifier]) {
+      expect(
+        isShareBlockedBuiltinDispatch({ toolGrants: [{ identifier }] }, identifier, 'anyApi'),
+      ).toBe(true);
+      expect(isShareBlockedBuiltinDispatch({ canUseDevice: true }, identifier, 'anyApi')).toBe(
+        false,
+      );
+      expect(isShareBlockedDataToolCall({ canUseDevice: true }, identifier, 'anyApi')).toBe(false);
+      expect(isShareBlockedDataToolCall({}, identifier, 'anyApi')).toBe(true);
+    }
+  });
+
+  // The visitor runs on the device the Agent's execution environment routes
+  // to; the picker would let the visitor's model switch to the creator's
+  // other machines.
+  it('blocks the remote-device picker even under the share device grant', () => {
+    for (const apiName of ['listOnlineDevices', 'activateDevice']) {
+      expect(
+        isShareBlockedBuiltinDispatch({ canUseDevice: true }, RemoteDeviceIdentifier, apiName),
+      ).toBe(true);
+    }
   });
 
   it('passes an enabled builtin with no intervention semantics', () => {
@@ -301,6 +332,60 @@ describe('isShareBlockedBuiltinDispatch', () => {
     ]) {
       expect(isShareBlockedBuiltinDispatch(enabled, SkillsIdentifier, apiName)).toBe(true);
     }
+  });
+
+  it('denies a visitor createSkill / updateSkill even when skills are granted', () => {
+    // Skill authoring would publish new versions of the shared agent's skills
+    // under the creator's account. No share grant opens it: not the skill
+    // list, not a toolset-level or per-API tool grant naming the skills tool.
+    const permissionsList = [
+      { skillGrants: ['pdf-report'] },
+      { skillGrants: ['pdf-report'], toolGrants: [{ identifier: SkillsIdentifier }] },
+      {
+        skillGrants: ['pdf-report'],
+        toolGrants: [
+          {
+            apis: [SkillsApiName.createSkill, SkillsApiName.updateSkill],
+            identifier: SkillsIdentifier,
+          },
+        ],
+      },
+    ];
+
+    for (const permissions of permissionsList) {
+      for (const identifier of [SkillsIdentifier, LegacySkillsIdentifier]) {
+        for (const apiName of [
+          SkillsApiName.createSkill,
+          SkillsApiName.updateSkill,
+          SkillsApiName.getSkill,
+          SkillsApiName.listSkills,
+        ]) {
+          expect(
+            isShareBlockedBuiltinDispatch(permissions, identifier, apiName, {
+              body: 'x',
+              description: 'x',
+              name: 'pdf-report',
+            }),
+            `${identifier}:${apiName}`,
+          ).toBe(true);
+          expect(isShareBlockedDataToolCall(permissions, identifier, apiName)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('gates calls persisted under the legacy skills identifier like the current one', () => {
+    const enabled = { skillGrants: ['pdf-report'] };
+
+    expect(
+      isShareBlockedBuiltinDispatch(enabled, LegacySkillsIdentifier, SkillsApiName.activateSkill),
+    ).toBe(false);
+    for (const apiName of [SkillsApiName.runCommand, SkillsApiName.execScript]) {
+      expect(isShareBlockedBuiltinDispatch(enabled, LegacySkillsIdentifier, apiName)).toBe(true);
+    }
+    expect(
+      isShareBlockedBuiltinDispatch({}, LegacySkillsIdentifier, SkillsApiName.activateSkill),
+    ).toBe(true);
   });
 
   it('blocks every Skills API when the owner revoked or never granted a skill', () => {

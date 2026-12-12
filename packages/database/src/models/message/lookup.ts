@@ -1,12 +1,32 @@
 import { TOPIC_MESSAGE_SEARCH_LIMIT } from '@lobechat/const';
-import type { DBMessageItem, IThreadType, TopicMessageSearchMatch } from '@lobechat/types';
+import type {
+  DBMessageItem,
+  IThreadType,
+  ModelReasoning,
+  TopicMessageSearchMatch,
+} from '@lobechat/types';
 import { ThreadType } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
-import { and, asc, desc, eq, inArray, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  not,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import {
   agentsToSessions,
   embeddings,
+  messagePlugins,
   messageQueries,
   messages,
   threads,
@@ -21,6 +41,7 @@ import { buildWorkspaceWhere } from '../../utils/workspace';
 import { nonNull } from '../utils/rows';
 import { MessageScope } from './scope';
 import { buildMessageSearchSnippet } from './searchSnippet';
+import { type MessageTopicAccess, messageTopicAccessColumns } from './topicAccess';
 
 export class MessageLookupQueries extends MessageScope {
   /**
@@ -86,6 +107,29 @@ export class MessageLookupQueries extends MessageScope {
   };
 
   /**
+   * Fetch stored `reasoning` objects for specific message ids, without joining
+   * plugins/files/chunks. Used to lazy-load omitted reasoning on expand or
+   * hydrate exports (`message.getReasonings`).
+   */
+  findReasoningByIds = async (ids: string[]): Promise<Record<string, ModelReasoning>> => {
+    if (ids.length === 0) return {};
+
+    const rows = await this.db
+      .select({
+        id: messages.id,
+        reasoning: messages.reasoning,
+      })
+      .from(messages)
+      .where(and(inArray(messages.id, ids), this.ownership(), isNotNull(messages.reasoning)));
+
+    const result: Record<string, ModelReasoning> = {};
+    for (const row of rows) {
+      if (row.reasoning) result[row.id] = row.reasoning as ModelReasoning;
+    }
+    return result;
+  };
+
+  /**
    * Ids among `ids` that resolve to an agent-share VISITOR message under this
    * owner — the inverse of the `notShareVisitorMessage()` predicate every
    * creator-facing read applies.
@@ -112,7 +156,11 @@ export class MessageLookupQueries extends MessageScope {
 
   findByClientId = async (clientId: string) => {
     return this.db.query.messages.findFirst({
-      where: and(eq(messages.clientId, clientId), this.ownership()),
+      where: and(
+        eq(messages.clientId, clientId),
+        eq(messages.userId, this.userId),
+        this.ownership(),
+      ),
     });
   };
 
@@ -235,6 +283,66 @@ export class MessageLookupQueries extends MessageScope {
       ),
       orderBy: [desc(messages.createdAt)],
     });
+  };
+
+  /**
+   * The states one run's calls of a builtin tool API left, oldest first. A Channel reply reads
+   * the cards its run drew this way (`lobe-a2ui` / `renderUI`), so they publish with its text.
+   */
+  listToolStatesByOperationId = async ({
+    apiName,
+    identifier,
+    operationId,
+    topicId,
+  }: {
+    apiName: string;
+    identifier: string;
+    operationId: string;
+    topicId: string;
+  }): Promise<unknown[]> => {
+    // The runtime stamps the operation on the assistant step, not on the tool result under it,
+    // so the run is resolved through the step that called the tool.
+    const rows = await this.db
+      .select({ state: messagePlugins.state })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(
+        and(
+          this.ownership(),
+          inArray(
+            messages.topicId,
+            this.db
+              .select({ id: topics.id })
+              .from(topics)
+              .where(
+                and(
+                  eq(topics.id, topicId),
+                  buildWorkspaceWhere(
+                    { userId: this.userId, workspaceId: this.workspaceId },
+                    topics,
+                  ),
+                ),
+              ),
+          ),
+          eq(messages.role, 'tool'),
+          inArray(
+            messages.parentId,
+            this.db
+              .select({ id: messages.id })
+              .from(messages)
+              .where(
+                and(
+                  eq(messages.topicId, topicId),
+                  sql`${messages.metadata}->>'operationId' = ${operationId}`,
+                ),
+              ),
+          ),
+          eq(messagePlugins.identifier, identifier),
+          eq(messagePlugins.apiName, apiName),
+        ),
+      )
+      .orderBy(asc(messages.createdAt));
+    return rows.map((row) => row.state);
   };
 
   /**
@@ -451,8 +559,9 @@ export class MessageLookupQueries extends MessageScope {
       : undefined;
     const candidateIds = candidateResult?.candidates.map(({ id }) => id);
     const result = await this.db
-      .select()
+      .select({ ...getTableColumns(messages), topic: messageTopicAccessColumns })
       .from(messages)
+      .leftJoin(topics, eq(messages.topicId, topics.id))
       .where(
         and(
           this.ownership(),
@@ -465,6 +574,7 @@ export class MessageLookupQueries extends MessageScope {
       )
       .orderBy(desc(messages.createdAt));
 
-    return result as DBMessageItem[];
+    // `topic` is for the caller's view filter only; strip it before returning.
+    return result as (DBMessageItem & { topic: MessageTopicAccess | null })[];
   };
 }

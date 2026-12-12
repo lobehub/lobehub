@@ -1,7 +1,16 @@
+import { WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
+import { RequestTrigger } from '@lobechat/types';
 import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as Mecha from '@/server/modules/Mecha';
+import {
+  WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
+  webhookRouteGrantKey,
+} from '@/server/services/inboundWebhook/routeGrant';
+
 import { AiAgentService } from '../index';
+import { toolSetsFrom } from './helpers/connectorToolSets';
 
 const {
   mockCreateOperation,
@@ -72,6 +81,7 @@ vi.mock('@/database/models/connector', () => ({
     return {
       queryByIdentifiers: vi.fn().mockResolvedValue([]),
       resolveByIdentifiers: vi.fn().mockResolvedValue([]),
+      resolveToolSets: toolSetsFrom(vi.fn().mockResolvedValue([])),
     };
   }),
 }));
@@ -192,6 +202,43 @@ describe('AiAgentService.execAgent - disableTools', () => {
       systemRole: 'You are a helper',
     });
     service = new AiAgentService(mockDb, userId);
+  });
+
+  const routed = {
+    [webhookRouteGrantKey]: {
+      agentId: 'agent-1',
+      routeDigests: ['snapshot'],
+      userId,
+      webhookId: 'hook-1',
+      workspaceId: null,
+    },
+    additionalPluginIds: [WebhookDeliveryIdentifier],
+    agentId: 'agent-1',
+    prompt: 'Route the event',
+    trigger: RequestTrigger.Webhook,
+  };
+
+  it('refuses a routed Chat run before creating an operation', async () => {
+    await expect(service.execAgent({ ...routed, toolModeOverride: 'chat' })).rejects.toThrow(
+      WEBHOOK_ROUTE_TOOL_UNAVAILABLE,
+    );
+    expect(mockCreateOperation).not.toHaveBeenCalled();
+    expect(mockMessageCreate).not.toHaveBeenCalled();
+  });
+
+  it('carries the internal grant and callable builtin through native tool assembly', async () => {
+    const { createServerAgentToolsEngine } =
+      await vi.importActual<typeof Mecha>('@/server/modules/Mecha');
+    mockCreateServerAgentToolsEngine.mockImplementationOnce(createServerAgentToolsEngine);
+    await service.execAgent(routed);
+    const [params] = mockCreateOperation.mock.calls[0];
+    expect(params.webhookRouteGrant).toEqual(routed[webhookRouteGrantKey]);
+    expect(params.toolSet.enabledToolIds).toContain(WebhookDeliveryIdentifier);
+    expect(params.toolSet.tools).toContainEqual(
+      expect.objectContaining({
+        function: expect.objectContaining({ name: 'lobe-webhook-delivery____deliverToRoute' }),
+      }),
+    );
   });
 
   it('should skip all tool discovery when disableTools is true', async () => {

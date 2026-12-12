@@ -1,5 +1,5 @@
 import type { AiModelReasoningConfig } from 'model-bank';
-import { AiModelReasoningConfigSchema } from 'model-bank/aiModel';
+import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
@@ -10,12 +10,31 @@ import type {
 import type { SerializedAgentHook } from '../agentHook';
 import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
+import type { HeteroPermissionMode, HeteroPermissionModeFallback } from '../heteroPermissionMode';
+import { HETERO_PERMISSION_MODES } from '../heteroPermissionMode';
+import type { CodexPlanDecision } from '../heteroPlanMode';
 import type { BotSenderMetadata } from '../message';
 import type { BaseDataModel } from '../meta';
+import type { OwnedWorktree } from '../ownedWorktree';
 import type { OnboardingUnderstandingSession } from '../understanding';
 import type { OnboardingTaskRecommendationSession } from '../user/onboardingTasks';
+import type { TopicPullRequestsMeta } from '../work';
 
 export type ShareVisibility = 'private' | 'link';
+
+/**
+ * Who in a team workspace may view a topic, stored on `topics.visibility`.
+ *
+ * - `null` is a business value, not a missing one: the topic follows its
+ *   agent / group's view access. Every existing row carries it and the column
+ *   has no default, so a topic only leaves that behavior when something sets it.
+ * - `'private'`: only the topic's creator may view it.
+ * - `'public'`: every member of the topic's workspace may view it.
+ *
+ * Only meaningful for workspace topics; personal topics ignore it.
+ */
+export const TOPIC_VISIBILITIES = ['private', 'public'] as const;
+export type TopicVisibility = (typeof TOPIC_VISIBILITIES)[number];
 export type TimeGroupId =
   'today' | 'yesterday' | 'week' | 'month' | `${number}-${string}` | `${number}`;
 
@@ -54,8 +73,31 @@ export interface TopicUserMemoryExtractRunState {
   traceId?: string;
 }
 
+/**
+ * The generic webhook thread a Topic was started for. Deliveries of the same
+ * webhook and thread key continue this Topic; `threadKey` is empty for a
+ * webhook that puts every call in one Topic.
+ */
+export interface ChatTopicWebhookContext {
+  threadKey: string;
+  webhookId: string;
+}
+
 export interface ChatTopicBotContext {
   applicationId: string;
+  /**
+   * Whether the sender, not being the owner, sits in a channel whose members
+   * may all use the owner's devices (`settings.devicePolicy = 'channel'` +
+   * `settings.deviceChannelAllowFrom`). Absent means no channel grant.
+   */
+  isDeviceChannelGranted?: boolean;
+  /**
+   * Whether the conversation is outside the channels the owner limited device
+   * use to (`settings.deviceChannelPolicy = 'allowlist'` +
+   * `settings.deviceChannelAllowFrom`). Denies device access to everyone,
+   * the owner included. Absent means no channel restriction.
+   */
+  isDeviceChannelRestricted?: boolean;
   /**
    * Whether the sender, not being the owner, is on the owner's device list
    * (`settings.devicePolicy = 'allowlist'` + `settings.deviceAllowFrom`).
@@ -95,50 +137,65 @@ export interface ChatTopicBotContext {
   senderExternalUserId: string;
 }
 
-export interface OnboardingFeedbackEntry {
-  comment?: string;
-  rating: 'good' | 'bad';
-  submittedAt: string;
-}
-
-export interface OnboardingAgentMarketplacePickSnapshot {
-  categoryHints: string[];
-  installedAgentIds?: string[];
-  requestId: string;
-  resolvedAt: string;
-  selectedTemplateIds?: string[];
-  skippedAgentIds?: string[];
-  skipReason?: string;
-  status: 'cancelled' | 'skipped' | 'submitted';
-}
-
 export interface OnboardingSessionSnapshot {
-  agentIdentityCompletedAt?: string;
-  agentMarketplacePick?: OnboardingAgentMarketplacePickSnapshot;
-  discoveryCompletedAt?: string;
-  finalAgentNames?: string[];
   finishedAt?: string;
   lastActiveAt: string;
-  phase: 'agent_identity' | 'user_identity' | 'discovery' | 'summary';
+  /**
+   * Written by Cloud's diagnostic onboarding topics, read by nothing. Kept so
+   * Cloud type-checks against both sides of this change; remove once Cloud stops writing it.
+   */
+  phase?: string;
   startedAt: string;
   taskRecommendations?: OnboardingTaskRecommendationSession;
   understanding?: OnboardingUnderstandingSession;
-  userIdentityCompletedAt?: string;
   version: number;
 }
+
+/**
+ * Provenance of a topic opened from another one (its parent topic): the topic
+ * and agent it was opened from.
+ *
+ * A link only — the topic keeps its own agent, working directory and
+ * lifecycle. While `detachedAt` is unset it lists under its parent
+ * (`topic.getTopics({ openedByTopicId })`, `lh topic list --parent-topic-id`);
+ * a detached one keeps the link as its origin.
+ */
+export interface TopicOpenedBy {
+  /** The opener topic's agent, so a reader never has to load the opener. */
+  agentId?: string;
+  /** ISO time the link was written. */
+  at: string;
+  /** ISO time the topic was unlinked from its parent; it no longer lists under it. */
+  detachedAt?: string;
+  topicId: string;
+}
+
+export type ConversationMode = 'agent' | 'chat';
 
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
+    /**
+     * Set when the summary model rejected the request for a reason only the user
+     * can fix (invalid key, no balance, missing model). The watermark still moves,
+     * so the topic is retried only after a new message.
+     */
+    failedAt?: string;
+    failureReason?: string;
     lastMessageId: string;
     lastMessageUpdatedAt: string;
-    summarizedAt: string;
+    /** Absent until a summary has been written for this topic. */
+    summarizedAt?: string;
     version: number;
   };
-
   bot?: ChatTopicBotContext;
   botCreator?: BotSenderMetadata | null;
+
   boundDeviceId?: string;
+  /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
+  codexPlanDecision?: CodexPlanDecision | null;
+  /** Committed with the first user turn; later turns inherit this intent. */
+  conversationMode?: ConversationMode;
   cronJobId?: string;
   /**
    * The conversation's device was chosen explicitly for it (the composer's
@@ -199,6 +256,28 @@ export interface ChatTopicMetadata {
    * agent's effort" by `applyTopicModelToHeterogeneousProvider`.
    */
   heteroEffort?: HeterogeneousReasoningEffort;
+  /**
+   * Claude Code permission mode of this topic:
+   * what its next run starts in, and the mode Claude Code last reported, so a
+   * switch Claude Code made itself (leaving plan mode) sticks.
+   */
+  heteroPermissionMode?: HeteroPermissionMode;
+  /** Why the last run was not in the picked mode; cleared by a run that was. */
+  heteroPermissionModeFallback?: HeteroPermissionModeFallback | null;
+  /**
+   * Operation dispatched to `lh hetero exec` with a mode that asks, whose run
+   * has not reported Claude Code's mode yet. Still set when it ends cleanly:
+   * that `lh` predates permission modes (`outdatedCli`). Server-written only.
+   */
+  heteroPermissionModeReportPending?: string | null;
+  /**
+   * Codex Plan switch of this topic. Absent
+   * until the user first turns it on: such a topic sends no collaboration
+   * mode at all. Once set, every native turn sends `plan` (true) or
+   * `default` (false) explicitly. Codex keeps the mode on the thread, so only
+   * the user turns it off (the switch, or Execute plan).
+   */
+  heteroPlanMode?: boolean;
   /** Latest Task run's dispatched settings; no args, credentials or system context. */
   heteroRuntimeConfig?: {
     /** Per-field configuration and provenance captured before dispatch. */
@@ -278,13 +357,56 @@ export interface ChatTopicMetadata {
    */
   model?: string;
   /**
-   * Free-form feedback collected after agent onboarding completion.
-   * Comment text is stored only here (not analytics) and is length-capped server-side.
+   * Server-owned state of the personal onboarding topic: Understanding and task
+   * recommendations attach here, and `finishedAt` closes them.
    */
-  onboardingFeedback?: OnboardingFeedbackEntry;
   onboardingSession?: OnboardingSessionSnapshot;
+  /**
+   * The topic this one was opened from (its parent topic). Server-owned
+   * (absent from the client-writable metadata schema), written once when the
+   * topic is created with `execAgent({ openedByTopicId })` — e.g.
+   * `lh topic send --new` run inside a conversation. See {@link TopicOpenedBy}.
+   */
+  openedBy?: TopicOpenedBy;
+  /**
+   * Worktrees the app created for this topic, and where their automatic
+   * cleanup stands. Server-owned: claimed whenever metadata is written with
+   * `workingDirectoryConfig.git.autoCreated`, and deliberately absent from
+   * the client-writable metadata schema. See `./ownedWorktree`.
+   */
+  ownedWorktrees?: OwnedWorktree[];
+  /**
+   * A folder on the caller's own personal device this project conversation
+   * moves to when its next turn starts — set by the Project tool's
+   * `switchToPersonalDevice`. Unlike a project folder it is no project runner:
+   * the move only pins this conversation to the device and folder. Server-only;
+   * cleared once applied, and replaced by a later `switchRunner`. `userId` is
+   * the device's owner: the move waits for a turn that member starts, since
+   * the device is reachable only through their personal pool.
+   */
+  pendingPersonalDeviceMove?: { deviceId: string; path: string; userId: string };
+  /**
+   * A project folder this conversation moves to when its next turn starts —
+   * set by the Project tool's `switchRunner`, which runs inside a turn and so
+   * cannot move the conversation under it. Server-only; cleared once applied.
+   */
+  pendingProjectWorkingDirectoryId?: string;
+  /**
+   * A project conversation of a heterogeneous agent with a device of its own
+   * (Claude Code, Codex) whose first run found that device offline, so it runs
+   * in the cloud sandbox — and keeps running there, where its session lives.
+   * Written by the server on that run (`withProjectSandboxFallback`).
+   */
+  projectSandboxFallback?: boolean;
   /** Measured dominant provider by token volume — see {@link ChatTopicMetadata.model}. */
   provider?: string;
+  /**
+   * PR links kept on the topic (found on its own
+   * branch, or linked by hand) and the PRs removed from its lists. Server-owned —
+   * written only by the `work.*TopicPullRequest` endpoints, never by a client
+   * metadata patch.
+   */
+  pullRequests?: TopicPullRequestsMeta;
   /**
    * Topic-pinned reasoning effort / mode for the pinned API model
    * (`ChatTopic.model`). Mirrors the model pin: snapshotted from the user's
@@ -462,6 +584,8 @@ export interface ChatTopicMetadata {
   } | null;
   userMemoryExtractRunState?: TopicUserMemoryExtractRunState;
   userMemoryExtractStatus?: 'pending' | 'completed' | 'failed';
+  /** The generic webhook thread this Topic was started for (see `ChatTopicWebhookContext`). */
+  webhook?: ChatTopicWebhookContext;
   /**
    * Topic-level working directory.
    * On desktop: local filesystem path for the CC session cwd.
@@ -557,6 +681,23 @@ const delayedStartRunSchema = topicScheduledRunBaseSchema.extend({
   userMessageId: z.string(),
 });
 
+export const firstSendWorktreeSchema = z.object({
+  baseBranch: z.string().min(1).max(1024).optional(),
+  deviceId: z.string().min(1).max(256),
+  path: z.string().min(1).max(4096),
+  repoType: z.enum(['git', 'github']),
+  sourcePath: z.string().min(1).max(4096),
+});
+
+const worktreeStartRunSchema = topicScheduledRunBaseSchema.extend({
+  error: z.string().optional(),
+  kind: z.literal('worktree_start'),
+  operationId: z.string(),
+  retryable: z.boolean().optional(),
+  userMessageId: z.string(),
+  waitingForDevice: z.boolean().optional(),
+});
+
 /**
  * A deferred agent run on a topic: *when* to run (`runAt`), a lease so only one
  * replica dispatches it (`claim`), and *what* to run (the `kind` variant).
@@ -571,11 +712,14 @@ const delayedStartRunSchema = topicScheduledRunBaseSchema.extend({
 export const topicScheduledRunSchema = z.discriminatedUnion('kind', [
   resumeAfterRateLimitRunSchema,
   delayedStartRunSchema,
+  worktreeStartRunSchema,
 ]);
 
 export type TopicScheduledRunClaim = z.infer<typeof topicScheduledRunClaimSchema>;
 export type ResumeAfterRateLimitRun = z.infer<typeof resumeAfterRateLimitRunSchema>;
 export type DelayedStartRun = z.infer<typeof delayedStartRunSchema>;
+export type FirstSendWorktree = z.infer<typeof firstSendWorktreeSchema>;
+export type WorktreeStartRun = z.infer<typeof worktreeStartRunSchema>;
 export type TopicScheduledRun = z.infer<typeof topicScheduledRunSchema>;
 
 /**
@@ -644,43 +788,18 @@ export const chatTopicMetadataUpdateSchema = z.object({
   heteroSessionBindingKeyByWorkingDirectory: z.record(z.string(), z.string()).optional(),
   heteroSessionId: z.string().optional(),
   heteroSessionIdByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+  heteroPermissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
+  heteroPermissionModeFallback: z.enum(['outdatedCli', 'root']).nullable().optional(),
+  heteroPlanMode: z.boolean().optional(),
+  codexPlanDecision: z
+    .object({ dismissed: z.boolean(), itemId: z.string().min(1) })
+    .nullable()
+    .optional(),
   heteroSpeed: z.enum(['default', 'normal', 'fast', 'ultrafast']).optional(),
   model: z.string().optional(),
-  onboardingFeedback: z
-    .object({
-      comment: z.string().max(500).optional(),
-      rating: z.enum(['good', 'bad']),
-      submittedAt: z.string(),
-    })
-    .optional(),
-  onboardingSession: z
-    .object({
-      agentIdentityCompletedAt: z.string().optional(),
-      agentMarketplacePick: z
-        .object({
-          categoryHints: z.array(z.string()),
-          installedAgentIds: z.array(z.string()).optional(),
-          requestId: z.string(),
-          resolvedAt: z.string(),
-          selectedTemplateIds: z.array(z.string()).optional(),
-          skipReason: z.string().optional(),
-          skippedAgentIds: z.array(z.string()).optional(),
-          status: z.enum(['cancelled', 'skipped', 'submitted']),
-        })
-        .optional(),
-      discoveryCompletedAt: z.string().optional(),
-      finalAgentNames: z.array(z.string()).optional(),
-      finishedAt: z.string().optional(),
-      lastActiveAt: z.string().optional(),
-      phase: z.enum(['agent_identity', 'user_identity', 'discovery', 'summary']).optional(),
-      startedAt: z.string().optional(),
-      userIdentityCompletedAt: z.string().optional(),
-      version: z.number().optional(),
-    })
-    .optional(),
   provider: z.string().optional(),
   lastSettledOperationId: z.string().optional(),
-  reasoningConfig: AiModelReasoningConfigSchema.optional(),
+  reasoningConfig: AiModelReasoningConfigWriteSchema.optional(),
   repos: z.array(z.string()).optional(),
   // Runtime state and hooks are server-owned; clients may only clear a stale marker.
   runningOperation: z.null().optional(),
@@ -756,7 +875,7 @@ export type ChatTopicStatus = z.infer<typeof chatTopicStatusSchema>;
 
 export interface ChatTopic extends Omit<BaseDataModel, 'meta'> {
   completedAt?: Date | null;
-  /** Server-side mock until real cost aggregation lands. */
+  /** USD cost of the topic, rolled up from its messages and runs; set by detail queries. */
   cost?: number | null;
   description?: string | null;
   favorite?: boolean;
@@ -804,7 +923,7 @@ export interface ChatTopic extends Omit<BaseDataModel, 'meta'> {
   sortUpdatedAt?: number;
   status?: ChatTopicStatus | null;
   title: string;
-  /** Server-side mock until real token aggregation lands. */
+  /** Tokens the topic used, rolled up with `cost`; set by detail queries. */
   tokenUsage?: number | null;
   trigger?: string | null;
   userId?: string;
@@ -922,9 +1041,9 @@ export interface QueryTopicParams {
   triggers?: string[];
   /**
    * When true, the response includes heavier card-detail fields
-   * (`firstUserMessage`, `messageCount`, `description`, `trigger`, plus mock
-   * `cost` / `tokenUsage`). Only the per-agent Topics management page opts
-   * in — sidebar paths stay lean.
+   * (`firstUserMessage`, `messageCount`, `description`, plus mock `cost` /
+   * `tokenUsage`). Only the per-agent Topics management page opts in —
+   * sidebar paths stay lean. `trigger` is returned either way.
    */
   withDetails?: boolean;
 }

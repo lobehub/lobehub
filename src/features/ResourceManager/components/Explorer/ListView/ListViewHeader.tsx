@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useGlobalStore } from '@/store/global';
+import { densityVars } from '@/styles/densityVars';
 import type { FileListItem } from '@/types/files';
 import { SortType } from '@/types/files';
 
@@ -105,11 +106,7 @@ const ListViewHeader = ({
   );
   const renderSortIndicator = (field: 'createdAt' | 'name' | 'size') =>
     sorter === field ? (
-      <Icon
-        color={cssVar.colorPrimary}
-        icon={sortType === SortType.Asc ? ArrowUp : ArrowDown}
-        size={12}
-      />
+      <Icon color={cssVar.colorPrimary} icon={sortType === SortType.Asc ? ArrowUp : ArrowDown} />
     ) : null;
   // The name column doubles as the multi-select summary; that text is not a
   // sort control, so sorting is only wired while the column shows its label.
@@ -128,7 +125,7 @@ const ListViewHeader = ({
           minWidth: getListViewMinWidth(showUploader),
         }}
       >
-        <Center height={40} style={{ paddingInline: 4 }}>
+        <Center height={densityVars.toolbarHeight} style={{ paddingInline: 4 }}>
           <Checkbox
             checked={allSelected}
             disabled={!hasSelectableItems}

@@ -14,9 +14,9 @@ import type { DeviceClientGetter } from './types';
 const log = debug('lobe-server:device-gateway');
 
 /**
- * Scan a bound project directory on the device in a single round-trip:
- * project skills (`.agents/skills` + `.claude/skills`) plus the root
- * `AGENTS.md` / `CLAUDE.md`. Routed through the generic device RPC relay
+ * Discover device skills, optionally including a bound project's skills and
+ * `AGENTS.md` / `CLAUDE.md`, in a single round-trip. With no scope, only the
+ * device's home skill directories are scanned. Routed through the generic device RPC relay
  * (`invokeRpc`) — a server-internal channel the agent never sees, distinct
  * from the LLM-facing tool-call path.
  *
@@ -26,14 +26,15 @@ const log = debug('lobe-server:device-gateway');
 export async function initWorkspace(
   getClient: DeviceClientGetter,
   params: {
+    channel?: string;
     deviceId: string;
-    scope: string;
+    scope?: string;
     timeout?: number;
     userId: string;
     workspaceId?: string;
   },
 ): Promise<WorkspaceInitResult | undefined> {
-  const { userId, deviceId, scope, timeout = 30_000, workspaceId } = params;
+  const { channel, userId, deviceId, scope, timeout = 30_000, workspaceId } = params;
   const client = getClient();
   if (!client) return undefined;
 
@@ -45,7 +46,10 @@ export async function initWorkspace(
     const result = await client.invokeRpc<{
       instructions?: WorkspaceInitResult['instructions'];
       skills?: (ProjectSkillMeta & Record<string, unknown>)[];
-    }>({ deviceId, timeout, userId, workspaceId }, { method: 'initWorkspace', params: { scope } });
+    }>(
+      { channel, deviceId, timeout, userId, workspaceId },
+      { method: 'initWorkspace', params: { scope } },
+    );
 
     if (!result.success || !result.data) {
       log('initWorkspace: failed for deviceId=%s — %s', deviceId, result.error);
@@ -55,8 +59,9 @@ export async function initWorkspace(
     const { instructions, skills } = result.data;
     return {
       instructions: instructions ?? [],
-      skills: (skills ?? []).map(({ description, name, path, scope }) => ({
+      skills: (skills ?? []).map(({ description, disableModelInvocation, name, path, scope }) => ({
         description,
+        ...(disableModelInvocation ? { disableModelInvocation: true } : {}),
         name,
         path,
         scope,

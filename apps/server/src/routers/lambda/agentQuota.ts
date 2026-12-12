@@ -1,4 +1,4 @@
-import type { QuotaDeviceAccount } from '@lobechat/types';
+import type { QuotaAgentAvailability, QuotaDeviceAccount } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -32,6 +32,7 @@ const quotaProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
 });
 
 const providerSchema = z.enum(['claude-code', 'codex', 'kimi-code']);
+
 /** `devices.id` of a device the client names by its gateway id; see `resolveDeviceRowId`. */
 const deviceRowIdOf = (
   ctx: { deviceModel: DeviceModel; workspaceId?: string | null },
@@ -94,18 +95,14 @@ export const agentQuotaRouter = router({
         userId: ctx.userId,
         workspaceId: ctx.workspaceId ?? undefined,
       });
-      if (
-        snapshot?.status !== 'ok' ||
-        !snapshot.identity?.externalAccountId ||
-        !snapshot.readings?.length
-      )
+      if (snapshot?.status !== 'ok' || !snapshot.identity?.externalAccountId)
         return snapshot ?? null;
       const account = await ctx.accountModel.findByExternalId(
         'codex',
         snapshot.identity.externalAccountId,
       );
       const latest = account ? await ctx.quotaService.listLatestReadings(account.id) : [];
-      const readings = snapshot.readings.filter(
+      const readings = (snapshot.readings ?? []).filter(
         (reading) =>
           !latest.some(
             (previous) =>
@@ -114,18 +111,20 @@ export const agentQuotaRouter = router({
               previous.capturedAt >= reading.capturedAt,
           ),
       );
-      if (readings.length) {
-        const device =
-          (ctx.workspaceId
-            ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
-            : undefined) ?? (await ctx.deviceModel.findByDeviceId(input.deviceId));
+      const device =
+        (ctx.workspaceId
+          ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
+          : undefined) ?? (await ctx.deviceModel.findByDeviceId(input.deviceId));
+      // Ingest even when every reading is already stored (a cached sample): the
+      // sample still proves the login is on this device, which the account pool
+      // routes by, and the ingest records it.
+      if (readings.length || device)
         await ctx.quotaService.ingestSnapshot({
           deviceId: device?.id,
           identity: snapshot.identity,
           provider: 'codex',
           readings,
         });
-      }
       return snapshot;
     }),
 
@@ -435,6 +434,30 @@ export const agentQuotaRouter = router({
   resolveAccountLoads: quotaProcedure
     .input(z.object({ accountIds: z.array(z.string()) }))
     .query(async ({ ctx, input }) => ctx.quotaService.resolveAccountLoads(input.accountIds)),
+
+  /**
+   * Whether an agent would find quota on the device it runs on, judged on the
+   * accounts a run there is routed to (its device pick, a legacy pin, or the
+   * pool's candidates). Presence reads this instead of judging the whole pool,
+   * which reads "idle" while a device pin is spent.
+   */
+  resolveAgentAvailability: quotaProcedure
+    .input(
+      z.object({
+        agentId: z.string(),
+        /** Gateway id of the device the agent runs on; omitted for a run without one. */
+        deviceId: z.string().optional(),
+        modelScope: z.string().optional(),
+        provider: providerSchema.optional(),
+      }),
+    )
+    .query(async ({ ctx, input }): Promise<QuotaAgentAvailability> =>
+      ctx.quotaService.resolveAgentAvailability(input.agentId, {
+        deviceId: await deviceRowIdOf(ctx, input.deviceId),
+        modelScope: input.modelScope,
+        provider: input.provider,
+      }),
+    ),
 
   selectAccountForAgent: quotaProcedure
     .input(

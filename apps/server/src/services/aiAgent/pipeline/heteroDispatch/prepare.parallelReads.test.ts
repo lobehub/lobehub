@@ -35,7 +35,9 @@ const mocks = vi.hoisted(() => {
   return {
     gated,
     getFullFileUrl: vi.fn(),
+    getGoalGraph: vi.fn(),
     getResumeSessionId: vi.fn(),
+    getThreadResumeSessionId: vi.fn(),
     reset: () => {
       started.length = 0;
       spans.ended.length = 0;
@@ -44,6 +46,7 @@ const mocks = vi.hoisted(() => {
         openBarrier = resolve;
       });
     },
+    resolveInlineImages: vi.fn(),
     resolveSandboxSessionConfig: vi.fn(),
     signHeteroOperationJWT: vi.fn(),
     span,
@@ -60,7 +63,10 @@ vi.mock('@lobechat/observability-otel/modules/agent-runtime', () => ({
 
 vi.mock('@/server/services/heterogeneousAgent', () => ({
   HeterogeneousAgentService: vi.fn().mockImplementation(function () {
-    return { getHeterogeneousResumeSessionId: mocks.getResumeSessionId };
+    return {
+      getHeterogeneousResumeSessionId: mocks.getResumeSessionId,
+      getThreadResumeSessionId: mocks.getThreadResumeSessionId,
+    };
   }),
 }));
 
@@ -68,6 +74,10 @@ vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return { getFullFileUrl: mocks.getFullFileUrl };
   }),
+}));
+
+vi.mock('@/server/services/file/inlineImages', () => ({
+  resolveInlineImages: mocks.resolveInlineImages,
 }));
 
 vi.mock('@/libs/trpc/utils/internalJwt', () => ({
@@ -81,6 +91,12 @@ vi.mock('@/server/services/sandbox/session', () => ({
 vi.mock('../viewedTaskContext', async (importOriginal) => ({
   ...(await importOriginal<typeof ViewedTaskContextModule>()),
   buildViewedTaskContextPrompt: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('@/database/models/goalGraph', () => ({
+  GoalGraphModel: vi.fn().mockImplementation(function () {
+    return { getGraph: mocks.getGoalGraph };
+  }),
 }));
 
 vi.mock('../projectContext', () => ({
@@ -138,19 +154,22 @@ const input = {
   selfMessageIds: new Set<string>(),
 };
 
+const inSandbox = { runsInSandbox: Promise.resolve(true) };
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.reset();
   mocks.getResumeSessionId.mockImplementation(mocks.gated('resume_session', () => undefined));
   mocks.signHeteroOperationJWT.mockImplementation(mocks.gated('sign_operation_jwt', () => 'jwt'));
   mocks.resolveSandboxSessionConfig.mockResolvedValue(undefined);
+  mocks.resolveInlineImages.mockResolvedValue([]);
 });
 
 describe('prepareHeteroRun — overlapping reads', () => {
   it('starts the resume, JWT, topic, GitHub and history reads together', async () => {
     const { credsGet, deps } = createDeps();
 
-    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1');
+    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
 
     expect(mocks.started.toSorted()).toEqual(
       ['github_token', 'history', 'resume_session', 'sign_operation_jwt', 'topic'].toSorted(),
@@ -181,6 +200,48 @@ describe('prepareHeteroRun — overlapping reads', () => {
     expect(mocks.spans.failed).toEqual([]);
   });
 
+  // A sub-agent resumes its own session, never the topic's.
+  it('resumes a sub-agent run from its isolation thread', async () => {
+    const { deps } = createDeps();
+    mocks.getThreadResumeSessionId.mockImplementation(
+      mocks.gated('resume_session', () => 'cc-thread-sess'),
+    );
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      { ...ctx, appContext: { isolationThread: true, threadId: 'thread-1' } },
+      input,
+      'op-1',
+      inSandbox,
+    );
+
+    expect(mocks.getThreadResumeSessionId).toHaveBeenCalledWith('thread-1', 'topic-1');
+    expect(mocks.getResumeSessionId).not.toHaveBeenCalled();
+    expect(prepared.resumeSessionId).toBe('cc-thread-sess');
+  });
+
+  // A message the user sends in that thread later is an ordinary run: it has
+  // the thread but not the spawn-time `isolationThread` flag. It still writes
+  // its session to the thread, so it has to read it from there too.
+  it('resumes a later message in the sub-agent thread from that thread', async () => {
+    const { deps } = createDeps();
+    mocks.getThreadResumeSessionId.mockImplementation(
+      mocks.gated('resume_session', () => 'cc-thread-sess'),
+    );
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      { ...ctx, appContext: { threadId: 'thread-1' } },
+      input,
+      'op-1',
+      inSandbox,
+    );
+
+    expect(mocks.getThreadResumeSessionId).toHaveBeenCalledWith('thread-1', 'topic-1');
+    expect(mocks.getResumeSessionId).not.toHaveBeenCalled();
+    expect(prepared.resumeSessionId).toBe('cc-thread-sess');
+  });
+
   it('keeps the best-effort reads best-effort when they fail', async () => {
     const { deps, messageModel, topicModel } = createDeps();
     deps.getMarketService.mockRejectedValue(new Error('market down'));
@@ -189,7 +250,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
     mocks.getResumeSessionId.mockResolvedValue(undefined);
     mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
 
-    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1');
+    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
 
     expect(prepared.heteroParams.githubToken).toBeUndefined();
     expect(prepared.conversationHistory).toBeUndefined();
@@ -206,7 +267,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
     topicModel.findById.mockRejectedValue(new Error('topic read failed'));
     mocks.getResumeSessionId.mockResolvedValue(undefined);
 
-    await expect(prepareHeteroRun(deps, ctx, input, 'op-1')).rejects.toThrow(
+    await expect(prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox)).rejects.toThrow(
       'Failed to sign operation JWT for hetero agent',
     );
     // The placement may create a drive folder: it waits for the required reads.
@@ -238,7 +299,7 @@ describe('prepareHeteroRun — overlapping reads', () => {
       },
     ]);
 
-    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1');
+    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
 
     expect(mocks.getFullFileUrl).toHaveBeenCalledWith('files/spec.pdf');
     expect(prepared.conversationHistory).toEqual([
@@ -249,5 +310,184 @@ describe('prepareHeteroRun — overlapping reads', () => {
     expect(prepared.unansweredUserTurns).toBeUndefined();
     // A resumed run still gets its fallback context built from that history.
     expect(prepared.heteroParams.resumeFallbackSystemContext).toBeDefined();
+  });
+
+  it('hands images pasted into the prompt to the CLI after the attached ones', async () => {
+    const { deps } = createDeps();
+    const pasted = '![image.png](https://app.lobehub.com/f/file_pasted)\n\nCI 挂了';
+    mocks.resolveInlineImages.mockResolvedValue([
+      { id: 'file_pasted', url: 'https://bucket.example.com/pasted.png?sig=1' },
+    ]);
+    const attached = {
+      ...input,
+      runAttachments: {
+        ...input.runAttachments,
+        imageList: [
+          { alt: 'a.png', id: 'file_attached', url: 'https://bucket.example.com/a.png?sig=2' },
+        ],
+      },
+    };
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      { ...ctx, prompt: pasted },
+      attached,
+      'op-1',
+      inSandbox,
+    );
+
+    expect(mocks.resolveInlineImages).toHaveBeenCalledWith(deps, pasted, ['file_attached']);
+    expect(prepared.heteroParams.imageList).toEqual([
+      { id: 'file_attached', url: 'https://bucket.example.com/a.png?sig=2' },
+      { id: 'file_pasted', url: 'https://bucket.example.com/pasted.png?sig=1' },
+    ]);
+  });
+
+  it('never resolves pasted images or the GitHub credential for a share visitor', async () => {
+    // A share run skips the GitHub read, so the barrier would never open.
+    const { credsGet, deps, messageModel, topicModel } = createDeps();
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      { ...ctx, shareGate: { shareId: 'share-1', visitorUserId: 'visitor-1' } },
+      input,
+      'op-1',
+      inSandbox,
+    );
+
+    expect(mocks.resolveInlineImages).not.toHaveBeenCalled();
+    expect(prepared.heteroParams.imageList).toBeUndefined();
+    expect(deps.getMarketService).not.toHaveBeenCalled();
+    expect(credsGet).not.toHaveBeenCalled();
+    expect(mocks.signHeteroOperationJWT).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capabilities: ['hetero:ingest', 'hetero:finish', 'hetero:intervention:read', 'work:write'],
+      }),
+    );
+  });
+
+  it('dispatches without pasted images when resolving them fails', async () => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('market down'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+    mocks.resolveInlineImages.mockRejectedValue(new Error('db down'));
+
+    const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
+
+    expect(prepared.heteroParams.imageList).toBeUndefined();
+    expect(prepared.heteroParams.jwt).toBe('jwt');
+  });
+
+  it.each([
+    { env: undefined, entrypoint: 'lobehub' },
+    { env: { CLAUDE_CODE_ENTRYPOINT: 'custom' }, entrypoint: 'lobehub' },
+    { env: { CLAUDE_CODE_ENTRYPOINT: '' }, entrypoint: '' },
+  ])('forwards the Claude Code launch source for config $env', async ({ env, entrypoint }) => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('no market'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      ctx,
+      {
+        ...input,
+        heteroType: 'claude-code',
+        heterogeneousProvider: { env, type: 'claude-code' },
+      },
+      'op-1',
+      inSandbox,
+    );
+
+    expect(prepared.heteroParams.claudeCodeEntrypoint).toBe(entrypoint);
+  });
+
+  it('omits claudeCodeEntrypoint for non-claude-code runs', async () => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('no market'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      ctx,
+      {
+        ...input,
+        heteroType: 'codex',
+        heterogeneousProvider: { type: 'codex' },
+      },
+      'op-1',
+      inSandbox,
+    );
+
+    expect(prepared.heteroParams.claudeCodeEntrypoint).toBeUndefined();
+  });
+
+  describe('goal page side chat', () => {
+    const goalCtx = {
+      ...ctx,
+      appContext: { scope: 'main', viewedGoal: { goalId: 'goal-viewed' } },
+    };
+
+    const settleReads = () => {
+      const { deps, messageModel, topicModel } = createDeps();
+      deps.getMarketService.mockRejectedValue(new Error('no market'));
+      messageModel.query.mockResolvedValue([]);
+      topicModel.findById.mockResolvedValue({ metadata: {} });
+      mocks.getResumeSessionId.mockResolvedValue(undefined);
+      mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+      mocks.getGoalGraph.mockResolvedValue({
+        decisions: [],
+        goal: {
+          id: 'goal-viewed',
+          requirement: 'Move the Channel code into Cloud',
+          status: 'running',
+          title: 'Migrate Channel to Cloud',
+        },
+        nodes: [{ kind: 'task', status: 'running', title: 'Move the server half' }],
+      });
+      return deps;
+    };
+
+    // The external agent never reaches `operationPrep`, which injects the
+    // overview for built-in agents: "this goal" must still mean the open one.
+    it('hands the viewed goal overview to the external agent', async () => {
+      const deps = settleReads();
+
+      const prepared = await prepareHeteroRun(deps, goalCtx, input, 'op-1', inSandbox);
+
+      expect(mocks.getGoalGraph).toHaveBeenCalledWith('goal-viewed');
+      expect(prepared.agentSystemContext).toContain('<goal_overview>');
+      expect(prepared.agentSystemContext).toContain('Goal: Migrate Channel to Cloud [running]');
+      expect(prepared.agentSystemContext).toContain('[running] Move the server half');
+      expect(prepared.heteroParams.systemContext).toContain('Migrate Channel to Cloud');
+    });
+
+    it('never reads the owner goal graph for a share visitor', async () => {
+      const deps = settleReads();
+
+      const prepared = await prepareHeteroRun(
+        deps,
+        { ...goalCtx, shareGate: { shareId: 'share-1', visitorUserId: 'visitor-1' } },
+        input,
+        'op-1',
+        inSandbox,
+      );
+
+      expect(mocks.getGoalGraph).not.toHaveBeenCalled();
+      expect(prepared.agentSystemContext ?? '').not.toContain('<goal_overview>');
+    });
   });
 });

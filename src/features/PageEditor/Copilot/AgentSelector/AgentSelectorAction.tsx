@@ -5,6 +5,7 @@ import { memo, Suspense, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { conversationSelectors, useConversationStore } from '@/features/Conversation';
 import { AgentModalProvider } from '@/features/HomeSidebar/Body/Agent/ModalProvider';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
@@ -137,7 +138,7 @@ const AgentSelectorAction = memo<AgentSelectorActionProps>(({ onAgentChange }) =
             avatar={typeof activeAgent?.avatar === 'string' ? activeAgent.avatar : undefined}
             size={22}
           />
-          <ChevronsUpDownIcon className={styles.chevron} size={14} />
+          <ChevronsUpDownIcon className={styles.chevron} size={ICON_SIZE.sm} />
         </Flexbox>
       </Center>
     </Popover>

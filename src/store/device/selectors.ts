@@ -2,9 +2,11 @@ import {
   DEVICE_TERMINAL_METADATA_KEY,
   type DeviceListItem,
   type DeviceMetricSeries,
+  isManagedCloudDevice,
 } from '@lobechat/types';
 
 import { getChannelKind } from '@/features/DeviceManager/channelKind';
+import { resolveSoleOwnDeviceId } from '@/helpers/executionTarget';
 
 import type { DeviceState } from './initialState';
 import {
@@ -29,6 +31,23 @@ const isDeviceListLoaded = (s: DeviceState): boolean =>
  */
 const isDeviceListConfirmed = (s: DeviceState): boolean =>
   s.deviceListReplica.entries[DEVICE_LIST_KEY]?.source === 'server';
+
+/**
+ * The user's only own online device, when exactly one is online — the web
+ * default for an agent with no stored target. Same rule as the server's run
+ * plan (`resolveSoleOwnDeviceId`): personal rows, without managed cloud
+ * devices. A row from the persisted copy has unknown presence (`online` is
+ * `false` until the server confirms it), so it never counts.
+ */
+const soleOwnDeviceId = (s: DeviceState): string | undefined =>
+  resolveSoleOwnDeviceId(
+    deviceList(s).map((device) => ({
+      deviceId: device.deviceId,
+      managed: isManagedCloudDevice(device),
+      online: device.online && !device.onlineUnknown,
+      scope: device.scope,
+    })),
+  );
 
 /**
  * Whether a shell opened from the browser can run on this device.
@@ -94,4 +113,5 @@ export const deviceSelectors = {
   hasTerminalTarget,
   isDeviceListConfirmed,
   isDeviceListLoaded,
+  soleOwnDeviceId,
 };

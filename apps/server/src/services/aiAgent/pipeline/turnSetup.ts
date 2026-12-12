@@ -3,18 +3,13 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import type {
   AgentSenderMetadata,
-  ChatAudioItem,
-  ChatFileItem,
   ChatTopicMetadata,
-  ChatVideoItem,
-  FileAccessScope,
   HeterogeneousProviderConfig,
   HeterogeneousRuntimePinSources,
   HeterogeneousTopicPin,
 } from '@lobechat/types';
 import {
   agentShareFileAccessScope,
-  ChatErrorType,
   ordinaryFileAccessScope,
   resolveHeterogeneousModelOverride,
   resolveHeterogeneousProviderTopicModel,
@@ -27,26 +22,29 @@ import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
 import type { TopicModel } from '@/database/models/topic';
+import { ProjectDirectoryRepository } from '@/database/repositories/projectDirectory';
 import { resolveModelExtendParamsForUser } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextHints';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { shouldSuppressSignal } from '@/server/services/agentSignal/suppressSignal';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
-import { DocumentService } from '@/server/services/document';
-import { FileService } from '@/server/services/file';
-import { resolveAttachmentsByFileIds } from '@/server/services/file/resolveAttachments';
-import { markdownToTxt } from '@/utils/markdownToTxt';
+import { toTitleText } from '@/utils/markdownToTxt';
 
 import type { DeviceAccessReason } from '../deviceAccessPolicy';
 import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
-import { ingestAttachment } from '../ingestAttachment';
 import type { AgentShareGate } from '../shareGate';
 import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
 import type { InternalExecAgentParams } from '../types';
-import { buildNewTopicMetadata } from './newTopicMetadata';
+import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
+import { withProjectSandboxFallback } from './projectOwnDevice';
 import { createUserTurnAnchor } from './resolveUserMessageParentId';
+import { resolveRunAttachments, type RunAttachments } from './runAttachments';
 import { createStageTracer, openStageMark } from './sendTracing';
-import { resolveTurnProjectId, withProjectSandbox } from './topicProject';
+import { assertShareHeteroAllowed } from './shareHeteroGate';
+import { resolveSourceDevice } from './sourceDevice';
+import { pickTopicModelPin } from './topicModelPin';
+import { hasPendingTopicMove, resolveTurnProjectId, withProjectSandbox } from './topicProject';
+import { withUserTurnConversationMode } from './userTurnConversationMode';
 import { buildUserTurnMetadata } from './userTurnMetadata';
 
 const log = debug('lobe-server:ai-agent-service');
@@ -62,22 +60,12 @@ export interface TurnSetupDeps {
   workspaceId?: string;
 }
 
-export interface RunAttachments {
-  audioList?: ChatAudioItem[];
-  fileIds?: string[];
-  fileList?: ChatFileItem[];
-  imageList?: Array<{ alt: string; id: string; url: string }>;
-  videoList?: ChatVideoItem[];
-  warnings: string[];
-}
-
 /**
  * Build the reasoning snapshot for a topic being created — see
  * `ChatTopicMetadata.reasoningConfig` / `heteroEffort` / `heteroSpeed`. Returns
  * undefined when there is nothing to pin (non-reasoning model, hetero agent
- * without effort or speed)
- * so the caller leaves metadata untouched. Never throws: a failed lookup just
- * means the topic follows the user-level config until the user pins one.
+ * without effort or speed), leaving metadata untouched. Never throws: a failed
+ * lookup means the topic follows the user-level config until the user pins one.
  */
 const resolveTopicReasoningSnapshot = async ({
   deps,
@@ -101,12 +89,12 @@ const resolveTopicReasoningSnapshot = async ({
 
   try {
     const aiModelModel = new AiModelModel(deps.db, deps.userId, deps.workspaceId);
-    const { modelHasReasoningExtendParams } = await resolveModelExtendParamsForUser({
+    const { modelHasReasoningControls } = await resolveModelExtendParamsForUser({
       aiModelModel,
       model,
       provider,
     });
-    if (!modelHasReasoningExtendParams) return undefined;
+    if (!modelHasReasoningControls) return undefined;
 
     const reasoningConfig = await aiModelModel.getModelReasoningConfig(model, provider);
     return { reasoningConfig: reasoningConfig ?? {} };
@@ -143,194 +131,6 @@ export const resolveNewTopicSnapshot = async (
   };
 };
 
-/**
- * Resolve a run's attachments into the lists the message + context layers
- * consume. This is the single standard ingestion path shared by BOTH branches
- * of {@link AiAgentService.execAgent} — the heterogeneous-agent branch (which
- * returns early) and the normal agent branch — so neither hand-rolls its own
- * upload.
- *
- * Two sources are merged:
- * - `files`: raw buffers / URLs delivered by bot/IM channels (Slack, Telegram,
- *   …). These have never touched our storage, so they're uploaded to S3 here.
- * - `attachedFileIds`: already-uploaded ids (the SPA gateway path). Resolved to
- *   signed URLs and classified via {@link resolveAttachmentsByFileIds}.
- *
- * Per-file ingestion failures are collected into `warnings` and never thrown,
- * so a single bad attachment can't block the run (the text prompt still works).
- */
-const resolveRunAttachments = async (
-  deps: TurnSetupDeps,
-  {
-    attachedFileIds,
-    fileAccessScope,
-    files,
-    throwIfAborted,
-  }: {
-    attachedFileIds?: string[];
-    fileAccessScope: FileAccessScope;
-    files?: InternalExecAgentParams['files'];
-    throwIfAborted: (stage: string) => Promise<void>;
-  },
-): Promise<RunAttachments> => {
-  const warnings: string[] = [];
-  let fileIds: string[] | undefined;
-  let imageList: Array<{ alt: string; id: string; url: string }> | undefined;
-  let videoList: ChatVideoItem[] | undefined;
-  let audioList: ChatAudioItem[] | undefined;
-  let fileList: ChatFileItem[] | undefined;
-
-  // Upload raw bot/IM files to S3 and classify them (image / video / audio / document).
-  if (files && files.length > 0) {
-    fileIds = [];
-    imageList = [];
-    videoList = [];
-    audioList = [];
-    fileList = [];
-    const fileService = new FileService(deps.db, deps.userId, deps.workspaceId);
-    const documentService = new DocumentService(deps.db, deps.userId, deps.workspaceId);
-
-    for (const file of files) {
-      await throwIfAborted('file upload');
-
-      try {
-        const result = await ingestAttachment(file, fileService, deps.userId, deps.workspaceId);
-        fileIds.push(result.fileId);
-
-        if (result.isImage) {
-          imageList.push({
-            alt: file.name || 'image',
-            id: result.fileId,
-            url: result.resolvedUrl,
-          });
-          continue;
-        }
-
-        if (result.isVideo) {
-          videoList.push({
-            alt: file.name || 'video',
-            id: result.fileId,
-            url: result.resolvedUrl,
-          });
-          continue;
-        }
-
-        if (result.isAudio) {
-          audioList.push({
-            alt: file.name || 'audio',
-            id: result.fileId,
-            url: result.resolvedUrl,
-          });
-          continue;
-        }
-
-        // Non-image / non-video / non-audio: parse file content into the documents table so
-        // the MessageContentProcessor can inject it via filesPrompts(). Mirrors
-        // what the web upload path does, ensuring bot-uploaded PDFs / text /
-        // JSON / .skill files are actually visible to the LLM (instead of
-        // being silently uploaded but never read).
-        let content: string | undefined;
-        try {
-          const document = await documentService.parseFile(result.fileId);
-          content = document.content ?? undefined;
-        } catch (parseError) {
-          log(
-            'execAgent: parseFile failed for %s (fileId=%s): %O',
-            file.name,
-            result.fileId,
-            parseError,
-          );
-          warnings.push(
-            `File "${file.name || 'unknown'}" was uploaded but its contents could not be extracted.`,
-          );
-        }
-
-        fileList.push({
-          content,
-          fileType: file.mimeType ?? 'application/octet-stream',
-          id: result.fileId,
-          name: file.name ?? 'file',
-          size: file.size ?? 0,
-          url: result.resolvedUrl || '',
-        });
-      } catch (error) {
-        log('execAgent: failed to ingest file %s: %O', file.name || file.url, error);
-        // A quota rejection is actionable, so name it rather than leaving the
-        // sender to guess why every attachment silently vanished.
-        warnings.push(
-          (error as { code?: string })?.code === 'FORBIDDEN'
-            ? `File "${file.name || 'unknown'}" was skipped: storage limit reached.`
-            : `File "${file.name || 'unknown'}" could not be uploaded and was skipped.`,
-        );
-      }
-    }
-
-    if (fileIds.length > 0) {
-      log(
-        'execAgent: uploaded %d files to S3 (%d images, %d videos, %d audios, %d documents)',
-        fileIds.length,
-        imageList.length,
-        videoList.length,
-        audioList.length,
-        fileList.length,
-      );
-    }
-    if (imageList.length === 0) imageList = undefined;
-    if (videoList.length === 0) videoList = undefined;
-    if (audioList.length === 0) audioList = undefined;
-    if (fileList.length === 0) fileList = undefined;
-  }
-
-  // Attach already-uploaded files referenced by fileIds (e.g. SPA Gateway mode).
-  // These files are already in the `files` table; resolve URLs + classify, and
-  // merge into the imageList/videoList/fileList passed to the LLM and stored
-  // as message relations via messagesFiles.
-  if (attachedFileIds && attachedFileIds.length > 0) {
-    await throwIfAborted('file resolution');
-
-    try {
-      const resolved = await resolveAttachmentsByFileIds({
-        db: deps.db,
-        fileAccessScope,
-        fileIds: attachedFileIds,
-        userId: deps.userId,
-        workspaceId: deps.workspaceId,
-      });
-
-      warnings.push(...resolved.warnings);
-
-      if (resolved.orderedFileIds.length > 0) {
-        fileIds = [...(fileIds ?? []), ...resolved.orderedFileIds];
-
-        if (resolved.imageList.length > 0) {
-          imageList = [...(imageList ?? []), ...resolved.imageList];
-        }
-        if (resolved.videoList.length > 0) {
-          videoList = [...(videoList ?? []), ...resolved.videoList];
-        }
-        if (resolved.audioList.length > 0) {
-          audioList = [...(audioList ?? []), ...resolved.audioList];
-        }
-        if (resolved.fileList.length > 0) {
-          fileList = [...(fileList ?? []), ...resolved.fileList];
-        }
-      }
-    } catch (err) {
-      // Non-fatal: a resolver hiccup (S3 / DB blip) must not block the run —
-      // the text prompt still works. Persist the file→message relation anyway
-      // so the attachment isn't lost; only its preview / parsed content is.
-      log('execAgent: attachment resolution failed, continuing without previews: %O', err);
-      fileIds = Array.from(new Set([...(fileIds ?? []), ...attachedFileIds]));
-    }
-  }
-
-  // Normalize an empty (all-failed) upload to undefined so callers don't attach
-  // an empty messagesFiles relation.
-  if (fileIds && fileIds.length === 0) fileIds = undefined;
-
-  return { audioList, fileIds, fileList, imageList, videoList, warnings };
-};
-
 export interface TurnSetupInput {
   agentConfig: AgentConfigWithId;
   /**
@@ -355,22 +155,34 @@ export interface TurnSetupInput {
   cronJobId?: string;
   externalOrigin?: InternalExecAgentParams['externalOrigin'];
   files?: InternalExecAgentParams['files'];
+  /** Whether the turn @-mentions agents in a non-group conversation. */
+  hasMentionedAgents?: boolean;
   modelOverride?: string;
+  /** See `ExecAgentParams.openedByTopicId`. */
+  openedByTopicId?: string;
   operationTaskId?: string;
   parentMessageId?: string;
+  persistedUserMessageId?: string;
   prompt: string;
   providerOverride?: string;
   requestedDeviceId?: string;
   /** See `InternalExecAgentParams.requireDevice`. */
   requireDevice?: boolean;
+  reservedOperationId?: string;
   resolvedAgentId: string;
   /** Raw resume flag — a resume run must land on an existing topic. */
   resume?: boolean;
+  /** The reused topic, when the caller already read it (see `resolveRunStartingModel`). */
+  reusedTopic?: Awaited<ReturnType<TopicModel['findById']>>;
   runFromHistory: boolean;
   /** Skills the user selected for this turn; see `ExecAgentParams.selectedSkillIds`. */
   selectedSkillIds?: string[];
+  /** Tools the user selected for this turn; see `ExecAgentParams.selectedToolIds`. */
+  selectedToolIds?: string[];
   /** Shared-agent visitor gate — set only by the shareChat router. */
   shareGate?: AgentShareGate;
+  /** See `ExecAgentParams.sourceDeviceId`. */
+  sourceDeviceId?: string;
   /** The prompt was queued behind a running turn; see `ExecAgentParams.steer`. */
   steer?: boolean;
   throwIfExecutionAborted: (stage: string) => Promise<void>;
@@ -378,6 +190,7 @@ export interface TurnSetupInput {
   trigger?: string;
   /** The composer-authored part of the user message; see `ExecAgentParams.userMessage`. */
   userMessage?: InternalExecAgentParams['userMessage'];
+  webhookThread?: InternalExecAgentParams['webhookThread'];
 }
 
 export interface TurnSetupResult {
@@ -464,19 +277,27 @@ export const setupTurn = async (
     createdThreadId,
     externalOrigin,
     cronJobId,
+    webhookThread,
+    openedByTopicId,
     files,
+    hasMentionedAgents,
     modelOverride,
     operationTaskId,
     parentMessageId,
+    persistedUserMessageId,
     prompt,
     providerOverride,
     requestedDeviceId,
     requireDevice,
+    reservedOperationId,
     resolvedAgentId,
     resume,
+    reusedTopic,
     runFromHistory,
     selectedSkillIds,
+    selectedToolIds,
     shareGate,
+    sourceDeviceId,
     steer,
     throwIfExecutionAborted,
     title,
@@ -545,18 +366,30 @@ export const setupTurn = async (
     : providerOverride;
   let topicEditingGroupId: string | undefined;
 
-  // Share-visitor fail-closed gate — reject a heterogeneous (Claude Code /
-  // Codex / …) agent BEFORE any topic/message row is written. Heterogeneous
-  // agents are not available for shared visitor runs. Checked here (using the
-  // agent-level config, before any topic-pinned model override) rather than
-  // at the later hetero-detection site (`isHeteroAgent`) so it runs ahead of
-  // ALL row creation, not just the message rows.
-  if (shareGate && (heterogeneousProvider?.type || isHeterogeneousAgentModelId(model))) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message: ChatErrorType.ShareHeterogeneousAgentUnsupported,
+  // Share visitors run a local CLI Agent only on the granted device. Checked
+  // against the agent-level config before any row is written, and re-asserted
+  // once a reused topic's pinned model and device are applied.
+  const assertShareHetero = async (runModel: string) => {
+    const shareDeviceId = await assertShareHeteroAllowed({
+      agencyConfig: agentConfig.agencyConfig,
+      db: deps.db,
+      heterogeneousType: heterogeneousProvider?.type,
+      model: runModel,
+      ownerUserId: deps.userId,
+      requestedDeviceId: resolvedRequestedDeviceId,
+      shareGate,
+      trigger,
+      workspaceId: deps.workspaceId,
     });
-  }
+    // Route the dispatch to the device the gate selected (an `auto` Agent's
+    // single online device), which the dispatch would not find on its own.
+    // Only the dispatch gets it: pinning the topic to an automatic pick would
+    // keep a later turn on that device after it goes offline and another one
+    // is online.
+    if (shareDeviceId && !resolvedRequestedDeviceId && !isFixedExecutionTargetSelection)
+      resolvedRequestedDeviceId = shareDeviceId;
+  };
+  await assertShareHetero(model);
 
   const assertProjectDirectoryAccess = () => {
     if (shareGate || (botContext && !resolveDeviceAccessPolicy({ botContext }).canUseDevice))
@@ -617,15 +450,18 @@ export const setupTurn = async (
         await routeToProjectDirectory(projectDirectory);
       }
 
+      const openedBy = await resolveTopicOpenedBy(deps.topicModel, openedByTopicId);
       const metadata = buildNewTopicMetadata({
         appContext,
         botContext,
         cronJobId,
         deviceBindingPinned: Boolean(effectiveRequestedDeviceId),
         editingAgentId,
+        openedBy,
         projectDirectory,
         taskId: operationTaskId,
         topicBoundDeviceId,
+        webhookThread,
       });
       turnProjectId = await resolveTurnProjectId(deps, {
         directoryProjectId: projectDirectory?.projectId,
@@ -634,7 +470,7 @@ export const setupTurn = async (
         taskId: operationTaskId,
       });
 
-      const fallbackTitleSource = markdownToTxt(prompt);
+      const fallbackTitleSource = toTitleText(prompt);
       const snapshot = await resolveNewTopicSnapshot(deps, agentConfig);
       const metadataWithSnapshot = await withProjectSandbox(deps, {
         agentId: resolvedAgentId,
@@ -665,7 +501,7 @@ export const setupTurn = async (
         // `TopicModel`'s creator-facing reads (`query`, `count`, `queryTopics`,
         // `queryRecent`, `rank`) filter out via `notShareVisitorTopic()`, and
         // what lets shareChat scope reads per visitor (`queryBySender` /
-        // `countBySender`).
+        // `countMessagesBySender`).
         senderId: shareGate?.visitorUserId,
         title:
           title !== undefined
@@ -673,10 +509,9 @@ export const setupTurn = async (
             : fallbackTitleSource.slice(0, 50) + (fallbackTitleSource.length > 50 ? '...' : ''),
         trigger,
       };
-      // Share-visitor runs must reserve the `maxTopicsPerVisitor` slot and
-      // insert the topic in ONE locked transaction — see
-      // `reserveShareVisitorTopic`'s JSDoc for the race this closes. Non-share
-      // runs (no per-visitor cap to enforce) keep the plain unlocked insert.
+      // Share-visitor runs insert the topic only under the share's row lock, so
+      // a share paused mid-request writes nothing — see
+      // `reserveShareVisitorTopic`'s JSDoc. Non-share runs keep the plain insert.
       const newTopic = shareGate
         ? await reserveShareVisitorTopic(
             {
@@ -707,7 +542,31 @@ export const setupTurn = async (
       // Explicit per-run values (such as callSubAgent) override their own field.
       // The pinned model lives in the top-level `topics.model`/`provider` columns
       // (config source of truth), NOT in metadata.
-      const existingTopic = await deps.topicModel.findById(topicId);
+      let existingTopic =
+        reusedTopic?.id === topicId ? reusedTopic : await deps.topicModel.findById(topicId);
+      // switchRunner / switchToPersonalDevice (Project tool) cannot move a topic
+      // in the turn that called them, so they record the target; it moves here,
+      // at the start of the next turn a user message opens (not a resume of
+      // the same turn), before anything below reads where the topic runs.
+      if (!resume && !shareGate && hasPendingTopicMove(existingTopic?.metadata)) {
+        const moved = await new ProjectDirectoryRepository(
+          deps.db,
+          deps.userId,
+          deps.workspaceId,
+        ).applyPendingTopicMove(topicId);
+        if (moved) existingTopic = { ...existingTopic, ...moved };
+      }
+      const pendingRun = existingTopic?.metadata?.scheduledRun;
+      if (
+        existingTopic?.status === 'scheduled' &&
+        pendingRun?.kind === 'worktree_start' &&
+        pendingRun.operationId !== reservedOperationId
+      ) {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'This conversation is preparing its worktree.',
+        });
+      }
       topicEditingGroupId = existingTopic?.metadata?.editingGroupId ?? undefined;
       turnProjectId = await resolveTurnProjectId(deps, {
         shareGate,
@@ -736,19 +595,17 @@ export const setupTurn = async (
       // conversation as if it were their own. A share visitor's own run is
       // authorized separately via `shareGate` — already re-validated upstream by
       // `findVisitorTopicOrThrow` in `shareChat.ts` — and must keep working.
-      if (!shareGate && existingTopic?.senderId) {
+      // A server entry point that opted its models in to visitor topics (a
+      // Channel run of a connected personal Agent) is authorized the same way:
+      // the tRPC `execAgent` route never opts in.
+      if (!shareGate && !deps.topicModel.includesShareVisitors && existingTopic?.senderId) {
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' });
       }
 
-      /** A group topic pins its owning agent; member runs keep their own model and effort. */
-      const canUseTopicPin = !existingTopic?.groupId || existingTopic.agentId === resolvedAgentId;
-      // The model pin belongs to the topic's own agent. A `callAgent` child runs
-      // in an isolation thread on the CALLER's topic; inheriting that pin would
-      // run the callee on the caller's model (#19542). Legacy topics without an
-      // owner keep the pin.
-      const canUseTopicModelPin =
-        canUseTopicPin && (!existingTopic?.agentId || existingTopic.agentId === resolvedAgentId);
-      const pinnedModel = canUseTopicModelPin ? existingTopic?.model : undefined;
+      const { canUseTopicModelPin, canUseTopicPin, pinnedModel } = pickTopicModelPin(
+        existingTopic,
+        resolvedAgentId,
+      );
       if (pinnedModel) {
         model = nativeModelOverride || pinnedModel;
         provider = nativeProviderOverride || existingTopic?.provider || provider;
@@ -793,13 +650,17 @@ export const setupTurn = async (
       // grab whichever machine is online now.
       const topicDeviceBindingPinned =
         canUseTopicPin && existingTopic?.metadata?.deviceBindingPinned === true;
+      // Only an explicit `auto` re-picks a device every turn. An unset target is
+      // a concrete platform default (`local` / `none`), so its conversation
+      // stays on the machine it ran on, like any other target.
+      const autoTargetSelected = agentConfig.agencyConfig?.executionTarget === 'auto';
       // A project-directory topic already routed to its directory's device above.
       if (
         !requestedDeviceId &&
         !existingTopic?.projectWorkingDirectoryId &&
         topicPinnedDeviceId &&
         !isFixedExecutionTargetSelection &&
-        (agentConfig.agencyConfig?.executionTarget !== 'auto' || topicDeviceBindingPinned)
+        (!autoTargetSelected || topicDeviceBindingPinned)
       ) {
         resolvedRequestedDeviceId = topicPinnedDeviceId;
         effectiveRequestedDeviceId = topicPinnedDeviceId;
@@ -807,14 +668,9 @@ export const setupTurn = async (
         log('execAgent: routing topic %s to its bound device %s', topicId, topicPinnedDeviceId);
       }
 
-      // Re-assert the share restriction after topic overrides are applied.
-      // Heterogeneous agents are not available for shared visitor runs.
-      if (shareGate && isHeterogeneousAgentModelId(model)) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: ChatErrorType.ShareHeterogeneousAgentUnsupported,
-        });
-      }
+      // Re-assert the share restriction after topic overrides are applied: a
+      // topic pin can switch the run to another heterogeneous runtime or device.
+      await assertShareHetero(model);
 
       // A builder conversation edits exactly one agent, stamped on the topic when
       // it was created. Continuations rebuilt from the durable operation (approval
@@ -832,6 +688,9 @@ export const setupTurn = async (
   } finally {
     topicStage.end();
   }
+  // Its own device is offline for this project conversation: it runs in the sandbox.
+  const turn = { boundDeviceId: topicBoundDeviceId, projectId: turnProjectId, topicId };
+  agentConfig.agencyConfig = await withProjectSandboxFallback(deps, input, agentConfig, turn);
 
   if (heterogeneousProvider) {
     // A new topic has no pins, yet a native Task model still replaces the
@@ -864,7 +723,7 @@ export const setupTurn = async (
   // chat) and stops the device list from leaking into the LLM context.
   const { canUseDevice, reason: deviceAccessReason } = resolveDeviceAccessPolicy({
     botContext,
-    shareVisitor: !!shareGate,
+    shareVisitor: shareGate ? { canUseDevice: shareGate.canUseDevice } : undefined,
   });
   log(
     'execAgent: device access policy → canUseDevice=%s, reason=%s, hasBotContext=%s',
@@ -881,16 +740,26 @@ export const setupTurn = async (
   const heteroType = (heteroProviderType ?? model) as HeterogeneousAgentType;
 
   // ── Shared turn setup (runs for BOTH hetero and normal agents) ──────────
+  // Only a person's own send carries the device they typed on: a share visitor
+  // acts on someone else's agent, and bot / agent turns have no such device.
+  const sourceDevice =
+    shareGate || botSender || agentSender
+      ? undefined
+      : await resolveSourceDevice(deps, sourceDeviceId);
   const requestTriggerMetadata = buildUserTurnMetadata({
     agentSender,
     appContext,
     botSender,
     composerMetadata: userMessage?.metadata,
     externalOrigin,
+    hasMentionedAgents,
     selectedSkillIds,
+    selectedToolIds,
+    sourceDevice,
     steer,
     trigger,
   });
+  let persistedTurnMetadata = requestTriggerMetadata;
 
   // Attachment ingestion: raw bot/IM `files` → S3, pre-uploaded
   // `attachedFileIds` → signed URLs + classification.
@@ -920,7 +789,7 @@ export const setupTurn = async (
       // Anchor the new user turn on the selected branch's tail (see
       // `createUserTurnAnchor` for why it is never left undefined).
       const anchor = createUserTurnAnchor(deps.messageModel, {
-        allowShareVisitor: !!shareGate,
+        allowShareVisitor: !!shareGate || !!deps.topicModel.includesShareVisitors,
         clientParentId: clientIds?.userMessageParentId,
         groupId: appContext?.groupId ?? undefined,
         sessionId: appContext?.sessionId,
@@ -940,6 +809,12 @@ export const setupTurn = async (
         return anchor.resolveParentId();
       };
       const userMessageParentId = await resolveParentId();
+      persistedTurnMetadata = await withUserTurnConversationMode(requestTriggerMetadata, {
+        ...deps,
+        topicId,
+        threadId: appContext?.threadId,
+        chatConfig: agentConfig.chatConfig,
+      });
       const userMessageParams = {
         agentId: conversationAgentId,
         content: prompt,
@@ -950,18 +825,16 @@ export const setupTurn = async (
         // branch), so a group turn must stamp groupId or the message never
         // shows when the topic is reopened (group topic sidebar + ownership fix).
         groupId: appContext?.groupId ?? undefined,
-        metadata: requestTriggerMetadata,
+        metadata: persistedTurnMetadata,
         parentId: userMessageParentId,
         role: 'user' as const,
         threadId: appContext?.threadId ?? undefined,
         topicId,
       };
-      // Share-visitor runs must reserve the `maxTurnsPerTopic` slot and insert
-      // the user message in ONE locked transaction — see
-      // `reserveShareVisitorTurn`'s JSDoc for the race this closes (same class of
-      // count-then-act bug as the topic cap above). Harmless no-op on a topic
-      // this same call just created (count is 0). Non-share runs (no per-turn
-      // cap) keep the plain unlocked insert.
+      // Share-visitor runs must reserve the `maxMessagesPerVisitor` slot and
+      // insert the user message in ONE locked transaction — see
+      // `reserveShareVisitorTurn`'s JSDoc for the race this closes. Non-share
+      // runs (no per-visitor cap) keep the plain unlocked insert.
       const userMessageRecord = runFromHistory
         ? undefined
         : shareGate
@@ -971,7 +844,7 @@ export const setupTurn = async (
                 db: deps.db,
                 expectedShareId: shareGate.shareId,
                 ownerId: deps.userId,
-                topicId,
+                visitorUserId: shareGate.visitorUserId,
                 workspaceId: deps.workspaceId,
               },
               userMessageParams,
@@ -1126,12 +999,12 @@ export const setupTurn = async (
     projectId: turnProjectId,
     provider,
     requestedDeviceId: resolvedRequestedDeviceId,
-    requestTriggerMetadata,
+    requestTriggerMetadata: persistedTurnMetadata,
     runAttachments,
     selfMessageIds,
     topicBoundDeviceId,
     topicEditingGroupId,
     topicId,
-    userMessageId: userMessageRecord?.id,
+    userMessageId: userMessageRecord?.id ?? persistedUserMessageId,
   };
 };

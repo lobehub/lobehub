@@ -11,23 +11,27 @@ import {
   agentShareSystemPrompt,
 } from '@lobechat/builtin-tool-agent-documents';
 import { AgentManagementIdentifier } from '@lobechat/builtin-tool-agent-management';
+import { AuvIdentifier } from '@lobechat/builtin-tool-auv';
 import { CalculatorIdentifier } from '@lobechat/builtin-tool-calculator';
 import {
   LobeAgentApiName,
   LobeAgentIdentifier,
-  systemPromptWithoutSubAgent,
+  systemPromptForShareVisitor,
 } from '@lobechat/builtin-tool-lobe-agent';
+import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import {
   MemoryApiName,
   MemoryIdentifier,
   memoryReadOnlySystemPrompt,
 } from '@lobechat/builtin-tool-memory';
+import { RemoteDeviceIdentifier } from '@lobechat/builtin-tool-remote-device';
 import {
   agentShareSystemPrompt as skillsAgentShareSystemPrompt,
   SkillsApiName,
   SkillsIdentifier,
   SkillsManifest,
 } from '@lobechat/builtin-tool-skills';
+import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import { generateToolsFromManifest } from '@lobechat/context-engine';
 import { describe, expect, it } from 'vitest';
 
@@ -123,6 +127,36 @@ describe('applyShareGateToToolSet', () => {
     expect(toolSet.tools!.map((tool) => tool.function.name)).toEqual([
       toolName('mcp-remote', 'run', 'mcp'),
     ]);
+  });
+
+  it('keeps device builtins and a granted device-only MCP only under the share device grant', () => {
+    const build = () => {
+      const toolSet = buildToolSet([
+        { apis: [{ name: 'runCommand' }], identifier: LocalSystemIdentifier },
+        { apis: [{ name: 'activateDevice' }], identifier: RemoteDeviceIdentifier },
+        { apis: [{ name: 'read_file' }], identifier: 'mcp-fs', type: 'mcp' },
+        { apis: [{ name: 'query' }], identifier: 'mcp-lan', type: 'mcp' },
+      ]);
+      (toolSet.manifestMap['mcp-fs'] as any).mcpParams = { name: 'mcp-fs', type: 'stdio' };
+      (toolSet.manifestMap['mcp-lan'] as any).mcpParams = {
+        name: 'mcp-lan',
+        type: 'http',
+        url: 'http://192.168.1.20:8000/mcp',
+      };
+      return toolSet;
+    };
+    // The device builtin needs no tool grant; device-only MCPs still do; the
+    // remote-device picker never reaches a visitor.
+    const config = { toolGrants: [{ identifier: 'mcp-fs' }] };
+
+    const denied = build();
+    applyShareGateToToolSet(denied, buildGate(config));
+    expect(denied.enabledToolIds).toEqual([]);
+
+    const granted = build();
+    applyShareGateToToolSet(granted, { ...buildGate(config), canUseDevice: true });
+    expect(granted.enabledToolIds).toEqual([LocalSystemIdentifier, 'mcp-fs']);
+    expect(Object.keys(granted.manifestMap)).toEqual([LocalSystemIdentifier, 'mcp-fs']);
   });
 
   it('collapses the whole set when no tools are enabled', () => {
@@ -223,10 +257,45 @@ describe('applyShareGateToToolSet', () => {
 
     const manifest = toolSet.manifestMap[LobeAgentIdentifier];
     expect(manifest.api.map((api) => api.name)).toEqual([LobeAgentApiName.analyzeMedia]);
-    expect(manifest.systemRole).toBe(systemPromptWithoutSubAgent);
+    expect(manifest.systemRole).toBe(systemPromptForShareVisitor);
+    // Visitors are never granted lobe-task, so the prompt must not point at it.
+    expect(manifest.systemRole).not.toContain('lobe-task');
     expect(toolSet.tools!.map((tool: any) => tool.function.name)).toEqual([
       toolName(LobeAgentIdentifier, LobeAgentApiName.analyzeMedia),
     ]);
+  });
+
+  it('keeps only the visitor Channel APIs, including ones the shared name list does not know', () => {
+    const toolSet = buildToolSet([
+      {
+        apis: [
+          { name: ChannelApiName.readMessages },
+          { name: ChannelApiName.readMessage },
+          { name: ChannelApiName.listChannels },
+          { name: ChannelApiName.postMessage },
+          { name: ChannelApiName.sendMessage },
+          // Served by a deployment's own Channel tool, absent from `ChannelApiName`.
+          { name: 'archiveThread' },
+          { name: 'requestCredential' },
+        ],
+        identifier: ChannelIdentifier,
+      },
+    ]);
+
+    applyShareGateToToolSet(toolSet, buildGate());
+
+    const visitorApis = [
+      ChannelApiName.listChannels,
+      ChannelApiName.postMessage,
+      ChannelApiName.readMessage,
+      ChannelApiName.readMessages,
+    ];
+    expect(toolSet.manifestMap[ChannelIdentifier].api.map((api) => api.name).sort()).toEqual(
+      visitorApis,
+    );
+    expect(toolSet.tools!.map((tool: any) => tool.function.name).sort()).toEqual(
+      visitorApis.map((apiName) => toolName(ChannelIdentifier, apiName)).sort(),
+    );
   });
 
   it('drops a memory tool without allowReadMemory and strips its writes with it', () => {
@@ -320,7 +389,7 @@ describe('applyShareGateToToolSet', () => {
     expect(Object.keys(listDocumentsTool!.function.parameters.properties)).toEqual([]);
   });
 
-  // `lobe-skills` is an always-on builtin, so it reaches the tool set without
+  // `builtin-skills` is an always-on builtin, so it reaches the tool set without
   // ever appearing in the owner's `toolGrants`. Its opt-in is the SKILL list:
   // the gate derives a synthetic tool grant from `skillGrants`, then narrows it
   // to the two read APIs. Regression for the bug where the tool was simply
@@ -337,7 +406,7 @@ describe('applyShareGateToToolSet', () => {
     return toolSet;
   };
 
-  it('keeps lobe-skills with only its read APIs once the owner grants any skill', () => {
+  it('keeps builtin-skills with only its read APIs once the owner grants any skill', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate({ skillGrants: ['pdf-report'] }));
@@ -359,7 +428,7 @@ describe('applyShareGateToToolSet', () => {
     );
   });
 
-  it('drops lobe-skills entirely when the owner revoked every skill', () => {
+  it('drops builtin-skills entirely when the owner revoked every skill', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate({ skillGrants: [] }));
@@ -369,7 +438,7 @@ describe('applyShareGateToToolSet', () => {
     expect(toolSet.tools).toEqual([]);
   });
 
-  it('drops lobe-skills on a share that grants nothing at all', () => {
+  it('drops builtin-skills on a share that grants nothing at all', () => {
     const toolSet = buildSkillsToolSet();
 
     applyShareGateToToolSet(toolSet, buildGate());
@@ -378,7 +447,7 @@ describe('applyShareGateToToolSet', () => {
     expect(toolSet.enabledToolIds).toEqual([]);
   });
 
-  it('does not let an ordinary tool grant turn lobe-skills on', () => {
+  it('does not let an ordinary tool grant turn builtin-skills on', () => {
     // The skill list is the only opt-in. Granting some unrelated tool says
     // nothing about skills, so the Skills tool stays out of the visitor's set.
     const toolSet = buildSkillsToolSet();
@@ -701,7 +770,7 @@ describe('applyShareGateToToolSet — lobe-activator', () => {
     // Both are denied to visitors, so the prompt must not send the model there.
     expect(systemRole).not.toContain('lobe-skill-store');
     expect(systemRole).not.toContain('lobe-creds');
-    // A tool-only share has no `lobe-skills`, so no `activateSkill` either.
+    // A tool-only share has no `builtin-skills`, so no `activateSkill` either.
     expect(systemRole).not.toContain('activateSkill');
   });
 
@@ -775,6 +844,20 @@ describe('applyShareGateToToolSet — lobe-activator', () => {
 
     expect(toolSet.manifestMap[LobeActivatorIdentifier]).toBeUndefined();
     expect(toolSet.manifestMap[AgentManagementIdentifier]).toBeUndefined();
+  });
+
+  it('keeps the activator for a device-only grant so Computer Use can be turned on', () => {
+    // Computer Use is discoverable, not enabled: the visitor model reaches it
+    // only through the activator, even when the share picks no other tool.
+    const toolSet = buildActivatorToolSet();
+    toolSet.manifestMap[AuvIdentifier] = { api: [], identifier: AuvIdentifier } as any;
+
+    applyShareGateToToolSet(toolSet, { ...buildGate(), canUseDevice: true });
+
+    expect(toolSet.enabledToolIds).toEqual([LobeActivatorIdentifier]);
+    expect(Object.keys(toolSet.manifestMap).sort()).toEqual(
+      [AuvIdentifier, LobeActivatorIdentifier].sort(),
+    );
   });
 
   it('drops the activator on a share that grants no tool', () => {

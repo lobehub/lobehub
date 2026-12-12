@@ -5,13 +5,15 @@ import { Info, Shield, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityTokens } from '@/styles/density.stylex';
+
 import { useVerifyResults, useVerifyState } from '../hooks';
 import { countResults, type DockPhase, phaseFromStatus } from '../utils';
 
 const styles = stylex.create({
   body: {
-    paddingBlock: '12px',
-    paddingInline: '16px',
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     fontSize: '13px',
     lineHeight: 1.7,
     color: cssVar.colorTextSecondary,
@@ -31,7 +33,7 @@ const styles = stylex.create({
     gap: '8px',
     alignItems: 'center',
     paddingBlock: '10px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderBlockStartWidth: '1px',
     borderBlockStartStyle: 'solid',
     borderBlockStartColor: cssVar.colorBorderSecondary,
@@ -43,7 +45,7 @@ const styles = stylex.create({
     gap: '14px',
     alignItems: 'flex-start',
     paddingBlock: '14px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
     borderBlockEndWidth: '1px',
     borderBlockEndStyle: 'solid',
     borderBlockEndColor: cssVar.colorBorderSecondary,
@@ -142,11 +144,10 @@ const RunResult = memo<RunResultProps>(({ operationId, round = 1, embedded }) =>
   const header = (
     <div {...stylex.props(styles.head)}>
       <Flexbox>
-        <Flexbox horizontal align="center" gap={7}>
+        <Flexbox horizontal align="center" gap={7} style={{ fontSize: 15 }}>
           <Icon
             color={meta.badge.color === 'default' ? undefined : badgeColorMap[meta.badge.color]}
             icon={meta.badge.icon}
-            size={16}
           />
           <span {...stylex.props(styles.title)}>{t('result.title', { round })}</span>
           <span
@@ -191,7 +192,7 @@ const RunResult = memo<RunResultProps>(({ operationId, round = 1, embedded }) =>
         </Flexbox>
       </div>
       <div {...stylex.props(styles.foot)}>
-        <Icon icon={Info} size={14} />
+        <Icon icon={Info} />
         <span>{t('result.foot')}</span>
       </div>
     </div>

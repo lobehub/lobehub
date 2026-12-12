@@ -17,8 +17,10 @@ import type { FC } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { matchLocale } from '@/locales/resources';
+import { densityVars } from '@/styles/densityVars';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
-import { getModelDescriptionI18nKey } from '@/utils/modelDescriptionI18n';
+import { getModelDescriptionI18nKey, resolveModelDescription } from '@/utils/modelDescriptionI18n';
 
 import type { FormattedUnitPrice } from '../hooks/useModelDetailPanel';
 import { UNIT_ICON_MAP, useModelDetailPanel } from '../hooks/useModelDetailPanel';
@@ -35,7 +37,7 @@ export type { PricingMode } from '../types';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   actionText: css`
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 500;
     color: ${cssVar.colorText};
   `,
@@ -53,7 +55,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   radarClickable: css`
     cursor: pointer;
-    border-radius: 8px;
+    border-radius: ${densityVars.radius};
     transition: background 0.2s ${cssVar.motionEaseInOut};
 
     &:hover {
@@ -89,7 +91,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     font-variant-numeric: tabular-nums;
   `,
   titleText: css`
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 400;
     color: ${cssVar.colorTextSecondary};
   `,
@@ -139,7 +141,7 @@ interface ModelDetailPanelProps {
 
 const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
   ({ model: modelId, provider, enabledList: enabledListProp, pricingMode }) => {
-    const { t } = useTranslation(['components', 'models']);
+    const { i18n, t } = useTranslation(['components', 'models']);
     const {
       approximatePriceLabel,
       contextWindowLabel,
@@ -191,16 +193,25 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
     // Model ids can contain `:` (e.g. `gemini-3-pro-image-preview:image`). i18next
     // defaults nsSeparator to `:`, so without disabling it the lookup splits into the
     // wrong namespace and never hits `models.lobehub.<id>.description`.
-    const description = model.description
-      ? String(
-          t(getModelDescriptionI18nKey(model.id, provider) as any, {
+    const descriptionKey = getModelDescriptionI18nKey(model.id, provider);
+    const description = resolveModelDescription({
+      hasLanguageKey: !!i18n.getResource(i18n.language, 'models', descriptionKey, {
+        keySeparator: false,
+      }),
+      // `auto` language passes the raw browser tag (e.g. `zh-Hans-CN`) to i18next, while config
+      // translations are keyed by app locale (`zh-CN`).
+      language: matchLocale(i18n.language),
+      model,
+      translate: () =>
+        String(
+          t(descriptionKey as any, {
             defaultValue: model.description,
             keySeparator: false,
             ns: 'models',
             nsSeparator: false,
           }),
-        ).trim()
-      : undefined;
+        ),
+    });
 
     return (
       <Flexbox className={styles.container}>

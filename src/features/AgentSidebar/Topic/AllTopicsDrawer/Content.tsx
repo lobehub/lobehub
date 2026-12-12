@@ -176,6 +176,7 @@ const Content = memo<ContentProps>(({ open, searchKeyword }) => {
             runStartedAt={topic.runStartedAt}
             status={topic.status}
             title={topic.title}
+            trigger={topic.trigger}
             userId={topic.userId}
           />
         </Flexbox>

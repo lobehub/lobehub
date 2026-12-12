@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const resetGatewayMuxRegistry = vi.hoisted(() => vi.fn());
 const storeResets = vi.hoisted(() => [] as Array<() => void>);
 const expertiseReset = vi.hoisted(() => vi.fn());
+const mcpAppReset = vi.hoisted(() => vi.fn());
 const pageReset = vi.hoisted(() => vi.fn());
 const resourcePermissionReset = vi.hoisted(() => vi.fn());
 const sandboxReset = vi.hoisted(() => vi.fn());
 const statsReset = vi.hoisted(() => vi.fn());
 const workReset = vi.hoisted(() => vi.fn());
+const channelReset = vi.hoisted(() => vi.fn());
 const fakeStore = vi.hoisted(() => () => ({
   getState: () => {
     const reset = vi.fn();
@@ -20,6 +22,7 @@ vi.mock('react-dom', () => ({ unstable_batchedUpdates: (fn: () => void) => fn() 
 vi.mock('@/store/chat/slices/agentRun/actions/transports/gateway/muxRegistry', () => ({
   resetGatewayMuxRegistry,
 }));
+vi.mock('@/business/client/channel/storeHooks', () => ({ resetChannelUserData: channelReset }));
 vi.mock('@/store/agent', () => ({ useAgentStore: fakeStore() }));
 vi.mock('@/store/agentGroup', () => ({ useAgentGroupStore: fakeStore() }));
 vi.mock('@/store/agentQuota', () => ({ useAgentQuotaStore: fakeStore() }));
@@ -32,6 +35,7 @@ vi.mock('@/store/file', () => ({ useFileStore: fakeStore() }));
 vi.mock('@/store/home', () => ({ useHomeStore: fakeStore() }));
 vi.mock('@/store/image', () => ({ useImageStore: fakeStore() }));
 vi.mock('@/store/library', () => ({ useKnowledgeBaseStore: fakeStore() }));
+vi.mock('@/store/mcpApp/action', () => ({ mcpAppActions: { reset: mcpAppReset } }));
 vi.mock('@/store/mention', () => ({ useMentionStore: fakeStore() }));
 vi.mock('@/store/notebook', () => ({ useNotebookStore: fakeStore() }));
 vi.mock('@/store/page', () => ({ pageActions: { reset: pageReset } }));
@@ -48,20 +52,24 @@ vi.mock('@/store/userMemory', () => ({ useUserMemoryStore: fakeStore() }));
 vi.mock('@/store/video', () => ({ useVideoStore: fakeStore() }));
 vi.mock('@/store/work', () => ({ workActions: { reset: workReset } }));
 
+// Loading the real store graph takes seconds: pay it at collection, not inside the test timeout.
+const { stores } = await import('./userDataStores');
+
 describe('stores.reset', () => {
   beforeEach(() => {
     resetGatewayMuxRegistry.mockClear();
     storeResets.length = 0;
     expertiseReset.mockClear();
+    mcpAppReset.mockClear();
     pageReset.mockClear();
     resourcePermissionReset.mockClear();
     sandboxReset.mockClear();
     statsReset.mockClear();
     workReset.mockClear();
+    channelReset.mockClear();
   });
 
-  it('tears down the gateway mux registry before wiping the user-data stores', async () => {
-    const { stores } = await import('./userDataStores');
+  it('tears down the gateway mux registry before wiping the user-data stores', () => {
     const order: string[] = [];
     resetGatewayMuxRegistry.mockImplementation(() => order.push('mux'));
 
@@ -69,6 +77,8 @@ describe('stores.reset', () => {
 
     expect(resetGatewayMuxRegistry).toHaveBeenCalledTimes(1);
     expect(storeResets).toHaveLength(19);
+    // MCP App views, panels and pending model context belong to the old user
+    expect(mcpAppReset).toHaveBeenCalledTimes(1);
     expect(pageReset).toHaveBeenCalledTimes(1);
     // The rule sheet and agent portraits must not leak into the next identity.
     expect(expertiseReset).toHaveBeenCalledTimes(1);
@@ -79,6 +89,8 @@ describe('stores.reset', () => {
     // Another identity must not paint the previous one's usage numbers.
     expect(statsReset).toHaveBeenCalledTimes(1);
     expect(workReset).toHaveBeenCalledTimes(1);
+    // Channel lists and drafts belong to the old identity too.
+    expect(channelReset).toHaveBeenCalledTimes(1);
     for (const reset of storeResets) expect(reset).toHaveBeenCalledTimes(1);
     expect(order[0]).toBe('mux');
   });

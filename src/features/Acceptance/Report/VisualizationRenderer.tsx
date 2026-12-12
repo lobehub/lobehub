@@ -73,6 +73,7 @@ const styles = stylex.create({
   },
   body: { minWidth: '0', padding: '14px' },
   card: {
+    containerType: 'inline-size',
     overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -123,7 +124,7 @@ const styles = stylex.create({
     display: 'grid',
     gridTemplateColumns: {
       'default': 'minmax(120px, 1fr) minmax(240px, 2.4fr) auto',
-      '@media (width <= 640px)': '1fr auto',
+      '@container (width <= 520px)': '1fr auto',
     },
     gap: '16px',
     alignItems: 'center',
@@ -180,8 +181,8 @@ const styles = stylex.create({
     display: 'flex',
     flexDirection: 'column',
     gap: '9px',
-    gridColumn: { 'default': null, '@media (width <= 640px)': '1 / -1' },
-    gridRow: { 'default': null, '@media (width <= 640px)': 2 },
+    gridColumn: { 'default': null, '@container (width <= 520px)': '1 / -1' },
+    gridRow: { 'default': null, '@container (width <= 520px)': 2 },
   },
   valueText: {
     display: 'flex',
@@ -234,7 +235,7 @@ const ViewCard = memo<{
         className={stylex.props(styles.header).className}
         gap={8}
       >
-        <Icon icon={ChartNoAxesCombined} size={15} />
+        <Icon icon={ChartNoAxesCombined} />
         <Text strong>{title ?? t('report.visualization.title')}</Text>
       </Flexbox>
       {children}
@@ -325,7 +326,7 @@ const MetricComparisonRenderer = memo<{
             <Flexbox align={'flex-end'} gap={2}>
               {improvement !== null && (
                 <span {...stylex.props(styles.delta, !improved && styles.deltaWorse)}>
-                  <Icon icon={DeltaIcon} size={13} />
+                  <Icon icon={DeltaIcon} />
                   {Math.abs(improvement).toFixed(1)}%
                 </span>
               )}
@@ -705,7 +706,7 @@ export const VisualizationDeltaBadge = memo<{
   const DeltaIcon = delta.after <= delta.before ? ArrowDownRight : ArrowUpRight;
   return (
     <span {...stylex.props(styles.badge, !improved && styles.badgeWorse)}>
-      <Icon icon={DeltaIcon} size={11} />
+      <Icon icon={DeltaIcon} />
       {Math.abs(delta.improvement).toFixed(1)}%
     </span>
   );

@@ -3,6 +3,7 @@
 import { memo, useLayoutEffect } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 
+import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import ResourceManager from '@/features/ResourceManager';
 import { useInitFileCheck } from '@/features/ResourceManager/hooks/useInitFileCheck';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
@@ -58,11 +59,20 @@ const ResourceHomePage = memo(() => {
 
   // Sync the open item from the URL: `/resource/{file,page}/:id` paths, or
   // the drive explorer's own `?file=` preview.
-  useInitFileCheck(view.kind === 'file' || view.kind === 'page' ? view.id : null);
+  const { isOpeningItem } = useInitFileCheck(
+    view.kind === 'file' || view.kind === 'page' ? view.id : null,
+    view.kind === 'page',
+  );
 
   if (view.kind === 'works') return <WorkGallery galleryKey={view.galleryKey} />;
 
-  return <ResourceManager content={view.kind === 'drive' ? undefined : <HomeDashboard />} />;
+  return (
+    <ResourceManager
+      content={
+        view.kind === 'drive' ? undefined : isOpeningItem ? <RouteLoading /> : <HomeDashboard />
+      }
+    />
+  );
 });
 
 ResourceHomePage.displayName = 'ResourceHomePage';

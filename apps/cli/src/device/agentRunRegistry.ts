@@ -9,6 +9,38 @@ interface AgentRun {
 
 const runs = new Map<string, AgentRun>();
 
+/**
+ * Operations the server asked this device to stop. Their wrapper exits on a
+ * signal by design and the server settles them; any other signal exit leaves
+ * the run unsettled (see {@link onUnsettledAgentRunExit}).
+ */
+const stopRequested = new Set<string>();
+const STOP_REQUEST_RETENTION_MS = 300_000;
+let unsettledExitHandler: (() => void) | undefined;
+
+export function markAgentRunStopRequested(operationId: string) {
+  stopRequested.add(operationId);
+  setTimeout(() => stopRequested.delete(operationId), STOP_REQUEST_RETENTION_MS).unref();
+}
+
+export function isAgentRunStopRequested(operationId: string) {
+  return stopRequested.has(operationId);
+}
+
+/** Called when a wrapper ends without settling its run, so the daemon can stop it on the server. */
+export function onUnsettledAgentRunExit(handler: (() => void) | undefined) {
+  unsettledExitHandler = handler;
+}
+
+/** Whether this daemon can settle an unsettled run on the server (a managed device cannot). */
+export function canSettleUnsettledAgentRunExit() {
+  return unsettledExitHandler !== undefined;
+}
+
+export function notifyUnsettledAgentRunExit() {
+  unsettledExitHandler?.();
+}
+
 /** Gateway-dispatched wrappers must be reachable by the same operation's stop request. */
 export function registerAgentRun(operationId: string, child: ChildProcess) {
   const run: AgentRun = {

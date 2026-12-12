@@ -20,8 +20,9 @@ const createPersistenceHandler = (
     messageModel: {
       findById: vi.fn(async () => null),
       getLatestSpineMessageId: vi.fn(async () => null),
-      listMessagePluginsByTopic: vi.fn(async () => []),
+      listToolCallIndexByTopic: vi.fn(async () => []),
       update: vi.fn(async () => ({ success: true })),
+      updateStreamedContent: vi.fn(async () => ({ applied: true })),
     } as any,
     threadModel: {} as any,
     topicModel: { findById, updateMetadata } as any,

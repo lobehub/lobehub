@@ -14,6 +14,7 @@ import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TASK_STATUS_VISUALS } from '@/components/ExecutionStatus';
+import { ICON_SIZE } from '@/const/iconSize';
 import { formatSpan, formatUsd } from '@/features/AgentGoals/goalPresentation';
 import AssigneeProfileAvatar from '@/features/AgentGoals/ProcessControl/AssigneeProfileAvatar';
 import {
@@ -198,9 +199,13 @@ const TaskStatusGlyph = memo<{ view: GoalNodeView }>(({ view }) => {
     <Tooltip title={t(taskRowStateLabelKey(view, state))}>
       <span style={{ display: 'inline-flex', flex: 'none' }}>
         {state === 'running' ? (
-          <RunningGlyph size={16} />
+          <RunningGlyph size={ICON_SIZE.md} />
         ) : (
-          <Icon color={STATE_VISUAL[state].color} icon={STATE_VISUAL[state].icon} size={16} />
+          <Icon
+            color={STATE_VISUAL[state].color}
+            icon={STATE_VISUAL[state].icon}
+            size={ICON_SIZE.md}
+          />
         )}
       </span>
     </Tooltip>

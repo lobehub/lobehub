@@ -1,3 +1,4 @@
+import { signWebhookResponse } from './crypto';
 import type {
   QQAccessTokenResponse,
   QQGatewayUrlResponse,
@@ -19,6 +20,15 @@ export class QQApiClient {
   constructor(appId: string, clientSecret: string) {
     this.appId = appId;
     this.clientSecret = clientSecret;
+  }
+
+  webhookHeaders(body: string) {
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    return {
+      'Content-Type': 'application/json',
+      'X-Signature-Ed25519': signWebhookResponse(timestamp, body, this.clientSecret),
+      'X-Signature-Timestamp': timestamp,
+    };
   }
 
   async getAccessToken(): Promise<string> {

@@ -5,6 +5,7 @@ import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import { homeType } from '@/features/Home/components/homeType';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
@@ -51,6 +52,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 11px;
     padding-inline: 14px;
     border: 0;
+
+    html[data-density='compact'] & {
+      padding-block: 8px;
+    }
 
     text-align: start;
 
@@ -144,7 +149,7 @@ const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running })
       <Flexbox horizontal align={'center'}>
         <Button
           className={cx(styles.head, bare && styles.bareHead)}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setOpen((v) => !v)}
         >
           <Flexbox horizontal align={'center'} gap={10} style={{ width: '100%' }}>
@@ -156,7 +161,7 @@ const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running })
             <Icon
               color={cssVar.colorTextQuaternary}
               icon={open ? ChevronDownIcon : ChevronRightIcon}
-              size={14}
+              size={ICON_SIZE.sm}
             />
           </Flexbox>
         </Button>
@@ -166,7 +171,7 @@ const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running })
       {open && (
         <Flexbox className={cx(styles.body, bare && styles.bareBody)}>
           {running.map((topic) => (
-            <TopicRow key={topic.id} leading={<RunningGlyph size={14} />} topic={topic} />
+            <TopicRow key={topic.id} leading={<RunningGlyph size={ICON_SIZE.xs} />} topic={topic} />
           ))}
         </Flexbox>
       )}

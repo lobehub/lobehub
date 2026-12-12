@@ -1,4 +1,9 @@
-import { TRASH_EMPTY_BATCH_SIZE, TRASH_PURGE_BATCH_SIZE } from '@lobechat/const';
+import {
+  TRASH_EMPTY_BATCH_SIZE,
+  TRASH_PURGE_BATCH_SIZE,
+  TRASH_PURGE_TIME_BUDGET_MS,
+  TRASH_RETENTION_MS,
+} from '@lobechat/const';
 import type {
   TrashCountByType,
   TrashItem,
@@ -9,14 +14,21 @@ import type {
 } from '@lobechat/types';
 import debug from 'debug';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { TopicModel } from '@/database/models/topic';
 import { TrashModel } from '@/database/models/trash';
 import type { TrashItemRow } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 import type { SoftDeleteOptions } from '@/database/utils/softDelete';
+import { AgentDocumentVfsService } from '@/server/services/agentDocumentVfs';
+import { AgentDocumentVfsError } from '@/server/services/agentDocumentVfs/errors';
 import { FileService } from '@/server/services/file';
+import { removeByAgent, removeByTopics } from '@/server/services/inboundWebhook/lifecycle';
+import { scheduleWorktreeCleanup } from '@/server/services/worktreeCleanup';
 
 import {
+  handledTrashTypes,
+  hasTrashHandler,
   resolveTrashHandler,
   softDeleteAgent,
   softDeleteMessages,
@@ -140,12 +152,20 @@ export class TrashService {
     run: (ctx: TrashHandlerContext) => Promise<TrashCascade[] | TrashCascade | null>,
     deletedAt: Date,
   ): Promise<TrashItemRow[]> {
-    return this.db.transaction(async (tx) => {
+    const removedTopics: string[] = [];
+    const removedAgents: string[] = [];
+    const result = await this.db.transaction(async (tx) => {
       const db = tx as unknown as LobeChatDatabase;
       const produced = await run(this.ctx(db));
       const cascades = (Array.isArray(produced) ? produced : produced ? [produced] : []).filter(
         Boolean,
       );
+      for (const cascade of cascades) {
+        for (const entry of [cascade.root, ...cascade.children]) {
+          if (entry.resourceType === 'topic') removedTopics.push(entry.resourceId);
+          if (entry.resourceType === 'agent') removedAgents.push(entry.resourceId);
+        }
+      }
       // One chunked bulk write for the whole batch: a "clear all topics" over
       // hundreds of rows must not hold the transaction open for one registry
       // round trip per topic.
@@ -160,6 +180,27 @@ export class TrashService {
       );
       return roots;
     });
+    // Do remote teardown after commit, for the actual rows stamped (including cascades).
+    // A rollback never removes live subscriptions; a missing remote cannot undo the trash operation.
+    // The worktrees the app created for these topics go with them; the branch
+    // stays, so a restore can check it out again.
+    scheduleWorktreeCleanup({
+      db: this.db,
+      topicIds: removedTopics,
+      trigger: 'trashed',
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    if (removedTopics.length || removedAgents.length) {
+      try {
+        const scope = { userId: this.userId, workspaceId: this.workspaceId };
+        for (const agentId of removedAgents) await removeByAgent(this.db, scope, agentId);
+        await removeByTopics(this.db, scope, removedTopics);
+      } catch (error) {
+        console.error('[trash] Inbound webhook cleanup failed', error);
+      }
+    }
+    return result;
   }
 
   // ─────────────────────────── trash (soft delete) ───────────────────────────
@@ -240,10 +281,11 @@ export class TrashService {
 
   // ─────────────────────────── list ───────────────────────────
 
-  list = (params?: TrashListParams): Promise<TrashListResult> => this.trashModel.list(params);
+  list = (params?: TrashListParams): Promise<TrashListResult> =>
+    this.trashModel.list({ ...params, resourceTypes: handledTrashTypes() });
 
   countByType = (filter?: Omit<TrashRootFilter, 'resourceType'>): Promise<TrashCountByType> =>
-    this.trashModel.countByType(filter);
+    this.trashModel.countByType({ ...filter, resourceTypes: handledTrashTypes() });
 
   /** Registry ids among `ids` on the private side of the workspace bin. */
   findPrivateIds = (ids: string[]): Promise<Set<string>> => this.trashModel.findPrivateIds(ids);
@@ -278,6 +320,11 @@ export class TrashService {
         if (root.rootId) {
           // Children are restored through their root, never on their own.
           outcome.failed.push({ code: 'parentTrashed', id: root.id });
+          continue;
+        }
+        if (!hasTrashHandler(root.resourceType)) {
+          // A kind this server cannot bring back; keep the row for a server that can.
+          outcome.failed.push({ code: 'notFound', id: root.id });
           continue;
         }
         try {
@@ -324,9 +371,33 @@ export class TrashService {
    * bin; it does not stop the others.
    */
   purge = async (itemIds: string[]): Promise<TrashPurgeOutcome> => {
+    const { blocked, purged } = await this.purgeByIds(itemIds);
+    return { blocked, purged };
+  };
+
+  /**
+   * {@link purge}, starting no further root once `deadline` (epoch ms) has
+   * passed and this call has purged at least one. A call that stops early has
+   * therefore always made progress, and a blocked root, however long it took,
+   * cannot end the call before the roots behind it are tried: the client stops
+   * on `hasMore: false`, and the blocked root comes first again next time.
+   * `stopped` says roots were left unattempted.
+   */
+  private purgeByIds = async (
+    itemIds: string[],
+    deadline?: number,
+  ): Promise<TrashPurgeOutcome & { stopped: boolean }> => {
     const roots = (await this.trashModel.findByIds(itemIds)).filter((row) => !row.rootId);
-    const outcome: TrashPurgeOutcome = { blocked: [], purged: 0 };
+    const outcome = { blocked: [] as string[], purged: 0, stopped: false };
     for (const root of roots) {
+      if (deadline !== undefined && outcome.purged > 0 && Date.now() >= deadline) {
+        outcome.stopped = true;
+        break;
+      }
+      if (!hasTrashHandler(root.resourceType)) {
+        outcome.blocked.push(root.id);
+        continue;
+      }
       try {
         await this.purgeRoot(root);
         outcome.purged += 1;
@@ -356,17 +427,22 @@ export class TrashService {
      */
     filter?: TrashRootFilter,
   ): Promise<{ blocked: number; hasMore: boolean; purged: number }> => {
+    const deadline = Date.now() + TRASH_PURGE_TIME_BUDGET_MS;
     const ids = await this.trashModel.listAllRootIds({
       ...filter,
       limit: TRASH_EMPTY_BATCH_SIZE + 1,
+      resourceTypes: handledTrashTypes(),
     });
-    const { blocked, purged } = await this.purge(ids.slice(0, TRASH_EMPTY_BATCH_SIZE));
+    const { blocked, purged, stopped } = await this.purgeByIds(
+      ids.slice(0, TRASH_EMPTY_BATCH_SIZE),
+      deadline,
+    );
     // `purged === 0` with rows left means nothing in reach could be purged;
     // stop instead of letting the client spin. Blocked roots stay listed, so a
     // later batch sees them again and only counts what it actually removed.
     return {
       blocked: blocked.length,
-      hasMore: ids.length > TRASH_EMPTY_BATCH_SIZE && purged > 0,
+      hasMore: (stopped || ids.length > TRASH_EMPTY_BATCH_SIZE) && purged > 0,
       purged,
     };
   };
@@ -402,18 +478,30 @@ export class TrashService {
    * QStash schedule (see `router-hono/workflows/trash`). Each root is purged
    * under its owner's scope; one failure is logged and skipped so a single
    * poisoned row cannot stall the sweep.
+   *
+   * Agent documents keep their own bin outside this registry (a stamped
+   * `agent_documents` row, restored or erased through the VFS `trash`
+   * commands). The same retention applies to them, through the same erase the
+   * VFS `trash rm` runs, so their hidden uploads stop counting toward storage.
    */
   static sweepExpired = async (
     db: LobeChatDatabase,
     options?: { limit?: number; now?: Date },
   ): Promise<TrashSweepOutcome> => {
+    const deadline = Date.now() + TRASH_PURGE_TIME_BUDGET_MS;
     const outcome: TrashSweepOutcome = { failed: 0, pruned: 0, purged: 0 };
+    const limit = options?.limit ?? TRASH_PURGE_BATCH_SIZE;
     const roots = await TrashModel.listExpiredRoots(db, {
-      limit: options?.limit ?? TRASH_PURGE_BATCH_SIZE,
+      limit,
       now: options?.now,
+      resourceTypes: handledTrashTypes(),
     });
 
     for (const root of roots) {
+      // Once this tick has purged one, the rest stays expired and comes first
+      // on the next tick. Failed roots don't count: a slow one at the head
+      // would otherwise end every tick before the roots behind it.
+      if (outcome.purged > 0 && Date.now() >= deadline) break;
       const service = new TrashService(db, root.userId, root.workspaceId ?? undefined);
       try {
         await service.purgeRoot(root);
@@ -421,6 +509,33 @@ export class TrashService {
       } catch (error) {
         outcome.failed += 1;
         log('purge failed for %s:%s — %O', root.resourceType, root.resourceId, error);
+      }
+    }
+
+    const now = options?.now ?? new Date();
+    const expiredDocuments = await AgentDocumentModel.listExpiredTrash(db, {
+      deletedBefore: new Date(now.getTime() - TRASH_RETENTION_MS),
+      limit,
+    });
+    // Same budget, but at least one document per tick: a backlog of expired
+    // roots above that spends it every tick must not keep these waiting forever.
+    let documentsErased = 0;
+    for (const document of expiredDocuments) {
+      if (documentsErased > 0 && Date.now() >= deadline) break;
+      const vfs = new AgentDocumentVfsService(
+        db,
+        document.userId,
+        document.workspaceId ?? undefined,
+      );
+      try {
+        await vfs.deletePermanently(document.id, { agentId: document.agentId });
+        documentsErased += 1;
+        outcome.purged += 1;
+      } catch (error) {
+        // Already erased with a trashed folder earlier in this batch, or restored meanwhile.
+        if (error instanceof AgentDocumentVfsError && error.code === 'NOT_FOUND') continue;
+        outcome.failed += 1;
+        log('purge failed for agent document %s — %O', document.id, error);
       }
     }
 

@@ -302,8 +302,11 @@ describe('userRouter', () => {
       await expect(iterator.next()).resolves.toMatchObject({ done: true });
     });
 
-    /** @example An initialized session without a connected provider is still collecting sources. */
-    it('keeps an empty pending session in the collecting-sources phase', async () => {
+    /**
+     * @example An initialized session without a connected provider reports collecting-sources once
+     * and ends, because no workflow can publish progress until the client revises its sources.
+     */
+    it('ends the stream for an empty pending session after its collecting-sources event', async () => {
       mockUnderstandingService.get.mockResolvedValueOnce({
         id: 'session-1',
         sources: {},
@@ -331,7 +334,7 @@ describe('userRouter', () => {
           understanding: 'pending',
         },
       });
-      await iterator.return?.();
+      await expect(iterator.next()).resolves.toMatchObject({ done: true });
     });
 
     /** @example A completed source waits for the downstream writer instead of ending the stream. */
@@ -410,6 +413,46 @@ describe('userRouter', () => {
         expect(first.value[1]).toMatchObject({ phase: expectedPhase });
         await iterator.return?.();
       }
+    });
+
+    /** @example Partial Understanding does not end the progress stream while recommendations are still pending or running. */
+    it('keeps the progress stream in recommending-tasks when Understanding is partial and recommendations are pending', async () => {
+      mockUnderstandingService.get.mockResolvedValueOnce({
+        id: 'session-1',
+        sources: {
+          github: completedUnderstandingSource(),
+          gmail: {
+            errors: [],
+            failedCount: 1,
+            revision: 1,
+            status: 'failed' as const,
+            succeededCount: 0,
+          },
+        },
+        status: 'partial',
+        writing: {
+          detailed: { status: 'completed' as const, updatedAt: '2026-08-09T00:00:00.000Z' },
+          status: 'completed' as const,
+          updatedAt: '2026-08-09T00:00:00.000Z',
+        },
+      });
+      mockTaskRecommendationService.get.mockResolvedValueOnce({ status: 'pending' });
+
+      const stream = await userRouter
+        .createCaller(scopedCtx)
+        .watchOnboardingGenerationProgress({ topicId: 'topic-1' });
+      const iterator = stream[Symbol.asyncIterator]();
+      const first = await iterator.next();
+
+      expect(first.done).toBe(false);
+      if (first.done || !isTrackedEnvelope(first.value)) {
+        throw new Error('Expected a tracked active progress event');
+      }
+      expect(first.value[1]).toMatchObject({
+        phase: 'recommending-tasks',
+        steps: { taskRecommendations: 'pending' },
+      });
+      await iterator.return?.();
     });
 
     /** @example A reconnect cursor suppresses a duplicate terminal progress event. */

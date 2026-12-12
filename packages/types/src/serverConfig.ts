@@ -18,12 +18,12 @@ import type {
  * existing `as Record<string, unknown>` conversions keep compiling.
  */
 export type IFeatureFlagsState = {
-  enableAgentOnboarding: boolean | undefined;
   /**
    * Agent Share capability: may this user publish an Agent as a shared link AND
    * open/chat on an already-live shared agent. One allowlist gates both sides.
    */
   enableAgentShare: boolean | undefined;
+  enableArtboard: boolean | undefined;
   enableAuthCaptcha: boolean | undefined;
   /**
    * Multi-agent Channels (`channel`). Off by default: the sidebar section and Channel pages are
@@ -38,12 +38,6 @@ export type IFeatureFlagsState = {
    */
   enableDashboard: boolean | undefined;
   enableDevDock: boolean | undefined;
-  /**
-   * Rail layout trial (`im_layout`): icon rail, IM-style Messages list,
-   * Contacts, Tasks scope list and the agent profile side panel. Off keeps the
-   * current sidebar layout.
-   */
-  enableImLayout: boolean | undefined;
   /**
    * @deprecated The new subscription tiers are always on. Kept as a constant
    * `true` because released desktop clients still read it and fall back to the
@@ -88,20 +82,29 @@ export type IFeatureFlagsState = {
    * that declare a `ui://` view render as plain results.
    */
   enableMcpApps: boolean | undefined;
+  /** Inbound webhooks wake Agents (`webhook`): MCP Events, generic webhooks, Automations. Off by default. */
+  enableWebhook: boolean | undefined;
   /**
    * Agent documents move into a dedicated knowledge base at runtime
    * (`agent_knowledge_space`). Off by default.
    */
   enableAgentKnowledgeSpace: boolean | undefined;
+  /**
+   * Store the fixed parts of the persisted agent state blob by content hash
+   * (`agent_runtime_state_parts`). Server only; `AGENT_RUNTIME_STATE_PARTS`
+   * (`0` / `1`) overrides it.
+   */
+  enableAgentStateParts: boolean | undefined;
   enableOnboardingV2: boolean | undefined;
   enableRAGEval: boolean | undefined;
   enableSTT: boolean | undefined;
   /**
-   * Keep the immutable `operationToolSet` out of the per-step agent state blob
-   * and in its own Redis key (`agent_runtime_strip_operation_toolset`). Server
-   * only; `AGENT_RUNTIME_STRIP_OPERATION_TOOLSET` (`0` / `1`) overrides it.
+   * Leave copies of the operation tool set (and the deprecated top-level
+   * `expertise` mirror) out of the persisted agent state blob and restore them
+   * on load (`agent_runtime_slim_state`). Server only;
+   * `AGENT_RUNTIME_SLIM_STATE` (`0` / `1`) overrides it.
    */
-  enableStripOperationToolset: boolean | undefined;
+  enableSlimAgentState: boolean | undefined;
   /** Hover previews of a topic's final answer (`topic_preview`). */
   enableTopicPreview: boolean | undefined;
   /**

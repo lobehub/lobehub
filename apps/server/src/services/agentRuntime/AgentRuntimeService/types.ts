@@ -74,6 +74,7 @@ import type {
   usesGatewayMessagePatch,
 } from './messages';
 import type {
+  acceptsArtboardWorks,
   acceptsFileWorks,
   acceptsMemberRuntimeEnd,
   controlCompletedToolResult,
@@ -104,8 +105,10 @@ import type {
 } from './stepPolicy';
 import type {
   completeSubAgentBridge,
+  handleSubAgentTimeout,
   isCallSubAgentToolMessage,
   publishSubAgentProgress,
+  scheduleSubAgentTimeout,
 } from './subAgentBridge';
 
 export interface InterventionLifecycleCheckpoint {
@@ -210,6 +213,8 @@ export interface AgentRuntimeDelegate {
   verifyShareRunStillAuthorized?: (params: {
     agentId: string;
     shareId: string;
+    /** The visitor the run serves: a `card` share admits only its grantees. */
+    visitorUserId?: string;
   }) => Promise<boolean>;
 }
 
@@ -293,6 +298,7 @@ type Bound<F> = F extends (svc: any, ...args: infer A) => infer R ? (...args: A)
  * module picks the members it uses), so the members stay private on the class.
  */
 export interface AgentRuntimeServiceContext {
+  acceptsArtboardWorks: Bound<typeof acceptsArtboardWorks>;
   acceptsFileWorks: Bound<typeof acceptsFileWorks>;
   acceptsMemberRuntimeEnd: Bound<typeof acceptsMemberRuntimeEnd>;
   readonly agentFactory: ((config: GeneralAgentConfig) => Agent) | undefined;
@@ -324,6 +330,7 @@ export interface AgentRuntimeServiceContext {
   getOperationStatus: Bound<typeof getOperationStatus>;
   getPendingInterventions: Bound<typeof getPendingInterventions>;
   handleGroupMemberTimeout: Bound<typeof handleGroupMemberTimeout>;
+  handleSubAgentTimeout: Bound<typeof handleSubAgentTimeout>;
   readonly humanIntervention: HumanInterventionHandler;
   injectQueuedFollowUp: Bound<typeof injectQueuedFollowUp>;
   interruptOperation: Bound<typeof interruptOperation>;
@@ -357,6 +364,7 @@ export interface AgentRuntimeServiceContext {
   revertClientWaitResumeWithRetry: Bound<typeof revertClientWaitResumeWithRetry>;
   scheduleContinuation: Bound<typeof scheduleContinuation>;
   scheduleGroupMemberTimeout: Bound<typeof scheduleGroupMemberTimeout>;
+  scheduleSubAgentTimeout: Bound<typeof scheduleSubAgentTimeout>;
   readonly serverDB: LobeChatDatabase;
   setQueuedMessages: Bound<typeof setQueuedMessages>;
   setupLocalExecutionCallback: Bound<typeof setupLocalExecutionCallback>;

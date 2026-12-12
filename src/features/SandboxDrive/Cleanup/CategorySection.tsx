@@ -7,6 +7,7 @@ import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityTokens } from '@/styles/density.stylex';
 import { formatSize } from '@/utils/format';
 
 import { isDeletableItem, type StorageAnalysisItem, type StorageCategory } from './analysis';
@@ -33,7 +34,7 @@ const styles = stylex.create({
     borderTopColor: cssVar.colorBorderSecondary,
     borderTopStyle: 'solid',
     borderTopWidth: 1,
-    paddingBlock: 12,
+    paddingBlock: densityTokens['--lobe-density-content-gap'],
   },
   size: {
     flex: 'none',
@@ -87,7 +88,7 @@ const CategorySection = memo<CategorySectionProps>(
             <span style={{ flex: 'none', width: 16 }} />
           )}
           <span {...stylex.props(styles.swatch, styles.swatchColor(CATEGORY_COLORS[category]))} />
-          <Icon icon={CATEGORY_ICONS[category]} size={16} />
+          <Icon icon={CATEGORY_ICONS[category]} />
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8}>
               <Text weight={500}>{t(`drive.cleanup.category.${category}`)}</Text>

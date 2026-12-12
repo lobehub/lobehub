@@ -48,7 +48,12 @@ export const RecommendationCard = memo<RecommendationCardProps>(
 
     if (compact)
       return (
-        <Button className={styles.compactRow} loading={loading} type={'text'} onClick={handleClick}>
+        <Button
+          className={styles.compactRow}
+          loading={loading}
+          variant={'ghost'}
+          onClick={handleClick}
+        >
           <Flexbox horizontal align={'flex-start'} gap={10} style={{ width: '100%' }}>
             <Flexbox flex={'none'} paddingBlock={2}>
               {renderIcon(RECOMMENDATION_ICON_SIZE.compact)}

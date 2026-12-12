@@ -27,13 +27,12 @@ interface RenderRow {
 }
 
 const ManifestRow = ({ icon, text, warning }: Omit<RenderRow, 'id'>) => (
-  <Flexbox horizontal align="flex-start" gap={8}>
+  <Flexbox horizontal align="flex-start" gap={8} style={{ fontSize: 12 }}>
     <Icon
       color={warning ? cssVar.colorWarning : cssVar.colorTextTertiary}
       icon={icon}
-      size={14}
-      // Optically centres a 14px glyph on the 12px/19px text line.
-      style={{ flex: 'none', marginBlockStart: 2 }}
+      // Optically centres the 12px glyph on the 12px/19px text line.
+      style={{ flex: 'none', marginBlockStart: 3.5 }}
     />
     <Text fontSize={12} type={warning ? 'warning' : 'secondary'}>
       {text}

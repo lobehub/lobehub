@@ -8,6 +8,7 @@ import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityTokens } from '@/styles/density.stylex';
 import { type OAuthAppItem, type UpdateOAuthAppParams } from '@/types/oauthApp';
 
 import {
@@ -20,17 +21,21 @@ import SectionCard from './SectionCard';
 
 const styles = stylex.create({
   empty: {
-    padding: '16px',
+    padding: densityTokens['--lobe-density-card-padding'],
     borderWidth: '1px',
     borderStyle: 'dashed',
     borderColor: cssVar.colorBorder,
     borderRadius: cssVar.borderRadius,
   },
   fieldError: { fontSize: '12px', color: cssVar.colorError },
-  listError: { fontSize: '14px', lineHeight: 1.5, color: cssVar.colorError },
+  listError: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+    lineHeight: 1.5,
+    color: cssVar.colorError,
+  },
   uri: {
     paddingBlock: '8px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
     borderRadius: cssVar.borderRadius,
     fontFamily: cssVar.fontFamilyCode,
     fontSize: '13px',
@@ -87,7 +92,7 @@ const RedirectUrisCard: FC<RedirectUrisCardProps> = ({ canEdit, detail, onSubmit
         saved.length > 0 && (
           <Button
             disabled={!canEdit}
-            icon={<PencilIcon size={14} />}
+            icon={<PencilIcon size="1em" />}
             size={'small'}
             onClick={startEditing}
           >
@@ -155,7 +160,7 @@ const RedirectUrisCard: FC<RedirectUrisCardProps> = ({ canEdit, detail, onSubmit
                   <Button
                     block
                     disabled={fields.length >= MAX_OAUTH_REDIRECT_URIS}
-                    icon={<PlusIcon size={14} />}
+                    icon={<PlusIcon size="1em" />}
                     onClick={() => add('')}
                   >
                     {t('oauthApp.redirectUris.add')}
@@ -171,7 +176,7 @@ const RedirectUrisCard: FC<RedirectUrisCardProps> = ({ canEdit, detail, onSubmit
 
             <Flexbox horizontal gap={8} justify={'flex-end'}>
               <Button onClick={() => setEditing(false)}>{t('oauthApp.detail.cancel')}</Button>
-              <Button htmlType={'submit'} loading={saving} type={'primary'}>
+              <Button htmlType={'submit'} loading={saving} variant={'primary'}>
                 {t('oauthApp.detail.save')}
               </Button>
             </Flexbox>
@@ -196,7 +201,7 @@ const RedirectUrisCard: FC<RedirectUrisCardProps> = ({ canEdit, detail, onSubmit
           <Text type={'secondary'}>{t('oauthApp.redirectUris.empty')}</Text>
           <Button
             disabled={!canEdit}
-            icon={<PlusIcon size={14} />}
+            icon={<PlusIcon size="1em" />}
             style={{ flex: 'none' }}
             onClick={startEditing}
           >
