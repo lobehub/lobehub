@@ -1,7 +1,10 @@
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SteerQueueUnavailableError } from '@/server/services/redis/steerQueue';
+
 import {
+  drainOwnFollowUps,
   mergeQueuedFollowUps,
   type QueuedFollowUp,
   queuedUserMessageId,
@@ -161,6 +164,44 @@ describe('takeSameSenderFollowUps', () => {
       taken: entries,
     });
     expect(takeSameSenderFollowUps([])).toEqual({ rest: [], taken: [] });
+  });
+});
+
+describe('drainOwnFollowUps', () => {
+  const scope = { threadId: null, topicId: 'tpc-1', userId: 'user-1' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    boundOperations.mockResolvedValue({ operationIds: ['op-1'], total: 1 });
+  });
+
+  it('reads a failed drain back once with the same id', async () => {
+    drain
+      .mockRejectedValueOnce(new Error('Command timed out'))
+      .mockResolvedValueOnce([followUp('a', 1, {})]);
+
+    const drained = await drainOwnFollowUps(ctx, scope, 'op-1');
+
+    expect(drained.entries.map((entry) => entry.id)).toEqual(['a']);
+    expect(drain.mock.calls[0][3]).toBe(drain.mock.calls[1][3]);
+  });
+
+  it('reports the sent drain failing, not a clean outage, when the read-back finds no Redis', async () => {
+    const timedOut = new Error('Command timed out');
+    drain
+      .mockRejectedValueOnce(timedOut)
+      .mockRejectedValueOnce(new SteerQueueUnavailableError('drain queued follow-ups'));
+
+    await expect(drainOwnFollowUps(ctx, scope, 'op-1')).rejects.toBe(timedOut);
+  });
+
+  it('reports a clean outage when no command was sent', async () => {
+    boundOperations.mockRejectedValue(new SteerQueueUnavailableError('read queued follow-ups'));
+
+    await expect(drainOwnFollowUps(ctx, scope, 'op-1')).rejects.toBeInstanceOf(
+      SteerQueueUnavailableError,
+    );
+    expect(drain).not.toHaveBeenCalled();
   });
 });
 
