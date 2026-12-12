@@ -4,7 +4,6 @@ import { AGENT_PROFILE_URL, DEFAULT_INBOX_AVATAR, INBOX_SESSION_ID } from '@lobe
 import {
   Accordion,
   ActionIcon,
-  Avatar,
   createStaticStyles,
   cssVar,
   Flexbox,
@@ -21,6 +20,9 @@ import { type FC, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import AgentAvatar from '@/components/AgentAvatar';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { agentService } from '@/services/agent';
@@ -104,6 +106,8 @@ const RunCreateContent: FC<RunCreateContentProps> = ({
   const startRun = useEvalStore((s) => s.startRun);
   const datasetList = useEvalStore(datasetSelectors.datasetList(benchmarkId));
   const isDatasetMode = !!datasetId && !!datasetName;
+  /** Create failure shown below the form; the modal stays open with the user's input. */
+  const [error, setError] = useState<InlineErrorState | null>(null);
   const form = useForm<RunCreateFormValues>({
     initialValues: {
       datasetId: datasetId && !isDatasetMode ? datasetId : undefined,
@@ -111,6 +115,7 @@ const RunCreateContent: FC<RunCreateContentProps> = ({
       maxSteps: DEFAULT_MAX_STEPS,
       timeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
     },
+    onValuesChange: () => setError(null),
   });
   const kValue = useWatch(form, 'k') ?? 1;
 
@@ -143,9 +148,12 @@ const RunCreateContent: FC<RunCreateContentProps> = ({
       allAgents.map((agent) => ({
         label: (
           <span style={{ alignItems: 'center', display: 'inline-flex', gap: 8 }}>
-            <Avatar
+            <AgentAvatar
+              agentId={agent.id}
               avatar={agent.avatar || undefined}
               background={agent.backgroundColor || undefined}
+              name={agent.title || undefined}
+              shape={'circle'}
               size={20}
               title={agent.title || ''}
             />
@@ -176,17 +184,14 @@ const RunCreateContent: FC<RunCreateContentProps> = ({
       const { valid } = await form.validate();
       if (!valid) return;
       const values = form.getValues();
+      setError(null);
       onLoadingChange?.(true);
       try {
         const maxSteps = values.maxSteps ?? DEFAULT_MAX_STEPS;
         const timeoutMinutes = values.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
         const k = values.k ?? 1;
         const run = await createRun({
-          config: {
-            k,
-            maxSteps,
-            timeout: timeoutMinutes * 60_000,
-          },
+          config: { k, maxSteps, timeout: timeoutMinutes * 60_000 },
           datasetId: (isDatasetMode ? datasetId : values.datasetId)!,
           experimentId,
           name: values.name,
@@ -205,11 +210,10 @@ const RunCreateContent: FC<RunCreateContentProps> = ({
           navigate(`/eval/bench/${benchmarkId}/runs/${run.id}`);
         }
         close();
-      } catch (error) {
-        // createRun failure: toast and keep the modal open for retry (ux Act).
-        toast.error(
-          error instanceof Error && error.message ? error.message : t('run.create.error'),
-        );
+      } catch (cause) {
+        // createRun failure: keep the modal open and show the reason inline for retry.
+        console.error('Failed to create eval run:', cause);
+        setError(toInlineError(t('run.create.failedRetry'), cause));
       } finally {
         onLoadingChange?.(false);
       }
@@ -373,6 +377,7 @@ const RunCreateContent: FC<RunCreateContentProps> = ({
           },
         ]}
       />
+      {error && <InlineErrorText detail={error.detail}>{error.summary}</InlineErrorText>}
     </Form>
   );
 };

@@ -1,10 +1,14 @@
 'use client';
 
-import { Center, cx, Divider, Flexbox } from '@lobehub/ui';
+import { BRANDING_NAME } from '@lobechat/business-const';
+import { cx, Divider, Flexbox } from '@lobehub/ui';
 import { type FC, type PropsWithChildren } from 'react';
+import { useLocation } from 'react-router';
 
 import { ProductLogo } from '@/components/Branding';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { useIsDark } from '@/hooks/useIsDark';
+import { findAppSignInForAuthPage } from '@/utils/oidcAppSignIn';
 
 import AuthFooterLinks from './AuthFooterLinks';
 import AuthLangButton from './AuthLangButton';
@@ -13,6 +17,11 @@ import { styles } from './style';
 
 const AuthContainer: FC<PropsWithChildren> = ({ children }) => {
   const isDarkMode = useIsDark();
+  const { pathname, search } = useLocation();
+  // Pages of an app's own sign-in flow carry the app's icon; its home is not LobeHub's, so
+  // the icon links nowhere.
+  const app = findAppSignInForAuthPage(pathname, search);
+
   return (
     <Flexbox className={styles.outerContainer} height={'100%'} padding={8} width={'100%'}>
       <Flexbox
@@ -21,13 +30,30 @@ const AuthContainer: FC<PropsWithChildren> = ({ children }) => {
         width={'100%'}
       >
         <Flexbox horizontal align={'center'} padding={16} width={'100%'}>
-          <a aria-label={'LobeHub'} href={'/'} style={{ display: 'inline-flex' }}>
-            <ProductLogo size={40} />
-          </a>
+          {app?.logoUrl ? (
+            <img
+              alt={app.appName}
+              height={ICON_DISPLAY_SIZE.md}
+              src={app.logoUrl}
+              width={ICON_DISPLAY_SIZE.md}
+            />
+          ) : (
+            <a aria-label={BRANDING_NAME} href={'/'} style={{ display: 'inline-flex' }}>
+              <ProductLogo size={ICON_DISPLAY_SIZE.md} />
+            </a>
+          )}
         </Flexbox>
-        <Center height={'100%'} padding={16} width={'100%'}>
-          {children}
-        </Center>
+        {/*
+         * The card clips its overflow to keep the rounded frame, so the content area must scroll
+         * on its own: on a short screen (an OAuth consent with many scopes on a phone) a centered
+         * box would push the action buttons past the frame where nothing can reach them.
+         * Auto margins center short pages and let tall ones scroll from the top.
+         */}
+        <Flexbox flex={1} padding={16} style={{ minHeight: 0, overflowY: 'auto' }} width={'100%'}>
+          <Flexbox align={'center'} style={{ marginBlock: 'auto' }} width={'100%'}>
+            {children}
+          </Flexbox>
+        </Flexbox>
         <Flexbox horizontal align={'center'} justify={'space-between'} padding={16} width={'100%'}>
           <Flexbox horizontal align={'center'}>
             <AuthLangButton />

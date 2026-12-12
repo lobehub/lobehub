@@ -124,6 +124,7 @@ export const profileRouter = router({
       avatar: state.avatar,
       canEnablePWAGuide: hasMoreThan4Messages,
       canEnableTrace: hasMoreThan4Messages,
+      createdAt: state.createdAt?.getTime(),
       email: state.email,
       firstName: state.firstName,
       fullName: state.fullName,

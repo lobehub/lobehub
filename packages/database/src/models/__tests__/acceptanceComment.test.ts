@@ -66,6 +66,30 @@ afterEach(async () => {
 
 const rect = { height: 0.2, width: 0.3, x: 0.1, y: 0.1 };
 
+const ownerReplyInput = (root: {
+  id: string;
+}): Parameters<AcceptanceCommentModel['create']>[0] => ({
+  acceptanceId,
+  authorUserId: owner,
+  clientId: 'reply',
+  content: 'reply',
+  parentCommentId: root.id,
+});
+
+const reviewerRootInput = (): Parameters<AcceptanceCommentModel['create']>[0] => ({
+  acceptanceId,
+  authorUserId: reviewer,
+  clientId: 'root',
+  content: 'root',
+});
+
+const ownerRootInput = (): Parameters<AcceptanceCommentModel['create']>[0] => ({
+  acceptanceId,
+  authorUserId: owner,
+  clientId: 'root',
+  content: 'root',
+});
+
 describe('AcceptanceCommentModel', () => {
   describe('create', () => {
     it('stores independent video times in metadata and preserves retry identity and other facts', async () => {
@@ -149,19 +173,8 @@ describe('AcceptanceCommentModel', () => {
     });
 
     it('flattens a reply to a reply onto the thread root', async () => {
-      const { comment: root } = await model.create({
-        acceptanceId,
-        authorUserId: reviewer,
-        clientId: 'root',
-        content: 'root',
-      });
-      const { comment: reply } = await model.create({
-        acceptanceId,
-        authorUserId: owner,
-        clientId: 'reply',
-        content: 'reply',
-        parentCommentId: root.id,
-      });
+      const { comment: root } = await model.create(reviewerRootInput());
+      const { comment: reply } = await model.create(ownerReplyInput(root));
       const { comment: nested } = await model.create({
         acceptanceId,
         authorUserId: reviewer,
@@ -246,6 +259,50 @@ describe('AcceptanceCommentModel', () => {
       expect(second.comment.id).toBe(first.comment.id);
       expect(second.comment.content).toBe('once');
       expect(await model.listByAcceptance(acceptanceId)).toHaveLength(1);
+    });
+  });
+
+  describe('access requests', () => {
+    const request = (clientId: string, status = 'pending') =>
+      model.create({
+        acceptanceId,
+        authorUserId: reviewer,
+        clientId,
+        content: 'let me collaborate',
+        kind: 'access_request',
+        metadata: { accessRequest: { permission: 'collaborate', status: status as any } },
+      });
+
+    const standingRows = () =>
+      serverDB
+        .select()
+        .from(acceptanceComments)
+        .where(eq(acceptanceComments.kind, 'access_request'));
+
+    it('keeps one standing request when two tabs ask at once', async () => {
+      const [first, second] = await Promise.all([request('tab-a'), request('tab-b')]);
+
+      expect(await standingRows()).toHaveLength(1);
+      expect(first.comment.id).toBe(second.comment.id);
+      expect([first.isDuplicate, second.isDuplicate].sort()).toEqual([false, true]);
+    });
+
+    it('hands back a granted request instead of opening another', async () => {
+      const { comment: granted } = await request('earlier', 'granted');
+
+      const again = await request('later');
+
+      expect(again).toMatchObject({ comment: { id: granted.id }, isDuplicate: true });
+      expect(await standingRows()).toHaveLength(1);
+    });
+
+    it('opens a new request once the last one was declined', async () => {
+      await request('earlier', 'declined');
+
+      const again = await request('later');
+
+      expect(again.isDuplicate).toBe(false);
+      expect(await standingRows()).toHaveLength(2);
     });
   });
 
@@ -397,19 +454,8 @@ describe('AcceptanceCommentModel', () => {
     });
 
     it('tombstones a root with replies, then garbage-collects it with the last reply', async () => {
-      const { comment: root } = await model.create({
-        acceptanceId,
-        authorUserId: reviewer,
-        clientId: 'root',
-        content: 'root',
-      });
-      const { comment: reply } = await model.create({
-        acceptanceId,
-        authorUserId: owner,
-        clientId: 'reply',
-        content: 'reply',
-        parentCommentId: root.id,
-      });
+      const { comment: root } = await model.create(reviewerRootInput());
+      const { comment: reply } = await model.create(ownerReplyInput(root));
 
       expect(await model.delete(root.id, { authorUserId: reviewer })).toBe('soft');
       const tombstone = await model.findById(root.id);
@@ -501,12 +547,7 @@ describe('AcceptanceCommentModel', () => {
       });
 
     it('hangs on the exact comment, including a reply, instead of flattening', async () => {
-      const { comment: root } = await model.create({
-        acceptanceId,
-        authorUserId: owner,
-        clientId: 'root',
-        content: 'root',
-      });
+      const { comment: root } = await model.create(ownerRootInput());
       const { comment: reply } = await model.create({
         acceptanceId,
         authorUserId: reviewer,
@@ -521,12 +562,7 @@ describe('AcceptanceCommentModel', () => {
     });
 
     it('is idempotent per (comment, emoji, author) and removable', async () => {
-      const { comment: root } = await model.create({
-        acceptanceId,
-        authorUserId: owner,
-        clientId: 'root',
-        content: 'root',
-      });
+      const { comment: root } = await model.create(ownerRootInput());
 
       await react(root.id, '👍', owner);
       const second = await react(root.id, '👍', owner);
@@ -563,12 +599,7 @@ describe('AcceptanceCommentModel', () => {
     });
 
     it('does not turn a reacted-to comment into a tombstone on delete', async () => {
-      const { comment: root } = await model.create({
-        acceptanceId,
-        authorUserId: owner,
-        clientId: 'root',
-        content: 'root',
-      });
+      const { comment: root } = await model.create(ownerRootInput());
       await react(root.id, '👍', reviewer);
 
       expect(await model.delete(root.id, { authorUserId: owner })).toBe('hard');
@@ -578,19 +609,8 @@ describe('AcceptanceCommentModel', () => {
 
   describe('setResolved', () => {
     it('resolves and reopens a root, never a reply', async () => {
-      const { comment: root } = await model.create({
-        acceptanceId,
-        authorUserId: reviewer,
-        clientId: 'root',
-        content: 'root',
-      });
-      const { comment: reply } = await model.create({
-        acceptanceId,
-        authorUserId: owner,
-        clientId: 'reply',
-        content: 'reply',
-        parentCommentId: root.id,
-      });
+      const { comment: root } = await model.create(reviewerRootInput());
+      const { comment: reply } = await model.create(ownerReplyInput(root));
 
       const resolved = await model.setResolved(root.id, true, owner);
       expect(resolved?.resolvedAt).not.toBeNull();

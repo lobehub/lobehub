@@ -4,7 +4,7 @@ import { getWorkingDirEffectivePath } from '@lobechat/types';
 import { t } from 'i18next';
 import type { AiModelReasoningConfig } from 'model-bank';
 
-import { MAIN_SIDEBAR_EXCLUDE_TRIGGERS } from '@/const/topic';
+import { matchesTopicTriggerFilter, TopicTrigger } from '@/const/topic';
 import {
   type ChatTopic,
   type ChatTopicSummary,
@@ -27,6 +27,7 @@ import { type ChatStoreState } from '../../initialState';
 import { topicMapKey } from '../../utils/topicMapKey';
 import { operationSelectors } from '../operation/selectors';
 import { type TopicData } from './initialState';
+import type { TopicShareEntry } from './projection';
 
 // Helper selector: get current topic data based on session context
 const currentTopicData = (s: ChatStoreState): TopicData | undefined => {
@@ -49,11 +50,13 @@ const currentTopics = (s: ChatStoreState): ChatTopic[] | undefined => currentTop
  * braces — the fetch decides the page and the total, this decides what renders.
  */
 const currentTopicsWithoutSystemTriggers = (s: ChatStoreState): ChatTopic[] | undefined => {
-  const topics = currentTopics(s);
+  const data = currentTopicData(s);
+  const topics = data?.items;
   if (!topics) return undefined;
-  return topics.filter(
-    (topic) => !topic.trigger || !MAIN_SIDEBAR_EXCLUDE_TRIGGERS.includes(topic.trigger),
-  );
+  // The bucket's own trigger filter carries the sidebar's source choice; a
+  // bucket seeded without one falls back to hiding every system trigger.
+  const filter = { excludeTriggers: data.excludeTriggers, includeTriggers: data.includeTriggers };
+  return topics.filter((topic) => matchesTopicTriggerFilter(topic.trigger, filter));
 };
 
 const currentActiveTopic = (s: ChatStoreState): ChatTopic | undefined => {
@@ -64,7 +67,8 @@ const currentActiveTopic = (s: ChatStoreState): ChatTopic | undefined => {
   // the by-id detail cache so consumers keep real data (title, metadata, …).
   return s.activeTopicId ? s.topicDetailMap?.[s.activeTopicId] : undefined;
 };
-const searchTopics = (s: ChatStoreState): ChatTopic[] => s.searchTopics;
+const searchTopics = (s: ChatStoreState): ChatTopic[] =>
+  s.searchTopics.filter((topic) => topic.trigger !== TopicTrigger.Channel);
 
 const displayTopics = (s: ChatStoreState): ChatTopic[] | undefined =>
   currentTopicsWithoutSystemTriggers(s);
@@ -150,6 +154,19 @@ const getTopicModelById =
     if (!topic?.model) return undefined;
 
     return { model: topic.model, provider: topic.provider || '' };
+  };
+
+/**
+ * The model a blank conversation of this agent was opened with instead of the
+ * agent's (see `pendingNewTopicModel`), or undefined.
+ */
+const getPendingNewTopicModel =
+  (agentId: string | undefined) =>
+  (s: ChatStoreState): { model: string; provider: string } | undefined => {
+    const pending = s.pendingNewTopicModel;
+    if (!agentId || pending?.agentId !== agentId) return undefined;
+
+    return { model: pending.model, provider: pending.provider };
   };
 
 /**
@@ -278,6 +295,21 @@ const getTopicWorkingDirectory =
 const currentTopicWorkingDirectory = (s: ChatStoreState): string | undefined =>
   extractTopicWorkingDirectory(currentActiveTopic(s));
 
+/**
+ * Extract the device a topic's local files live on.
+ * `runningOperation.deviceId` wins over the pinned `boundDeviceId`, matching
+ * the server-side `getTopicDeviceId` used for topic listing.
+ */
+const extractTopicDeviceId = (topic: ChatTopic | undefined): string | undefined =>
+  topic?.metadata?.runningOperation?.deviceId ?? topic?.metadata?.boundDeviceId ?? undefined;
+
+/**
+ * Get the device the current topic's local files belong to.
+ * Undefined for a topic that ran on this machine, or never bound one.
+ */
+const currentTopicDeviceId = (s: ChatStoreState): string | undefined =>
+  extractTopicDeviceId(currentActiveTopic(s));
+
 const isCreatingTopic = (s: ChatStoreState) => s.creatingTopic;
 
 /**
@@ -313,6 +345,7 @@ const sidebarActiveTopic = (
   includeCompleted: boolean,
 ): ChatTopic | undefined => {
   const topic = currentActiveTopic(s);
+  if (topic?.trigger === TopicTrigger.Channel) return undefined;
   return !includeCompleted && topic && topic.id === s.justArchivedTopicId ? undefined : topic;
 };
 
@@ -379,11 +412,12 @@ const getGroupFn = (
   sortBy: TopicSortBy,
   loadingTopicIds?: ReadonlySet<string>,
   directories?: ReadonlyArray<TopicDeviceDirectory>,
+  localDeviceIds?: readonly string[],
 ) => {
   const field: 'createdAt' | 'updatedAt' = sortBy === 'createdAt' ? 'createdAt' : 'updatedAt';
   if (groupMode === 'byProject') {
     return (topics: ChatTopic[]) =>
-      groupTopicsByProject(topics, field).map((group) =>
+      groupTopicsByProject(topics, field, { localDeviceIds }).map((group) =>
         group.id === 'no-project'
           ? { ...group, title: t('groupTitle.byProject.noProject', { ns: 'topic' }) }
           : group,
@@ -405,7 +439,8 @@ const getGroupFn = (
   if (groupMode === 'byDevice') {
     // Device names resolve at render time from the directory and device
     // registries, so groups stay title-less here.
-    return (topics: ChatTopic[]) => groupTopicsByDevice(topics, field, directories);
+    return (topics: ChatTopic[]) =>
+      groupTopicsByDevice(topics, field, directories, { localDeviceIds });
   }
   return sortBy === 'updatedAt' ? groupTopicsByUpdatedTime : groupTopicsByTime;
 };
@@ -428,7 +463,7 @@ const buildGroupedTopics = (
         {
           children: favTopics,
           id: 'favorite',
-          title: t('favorite', { ns: 'topic' }),
+          title: t('pinned', { ns: 'topic' }),
         },
         ...groupFn(unfavTopics),
       ]
@@ -441,7 +476,13 @@ export const groupSidebarTopics = (
   sortBy: TopicSortBy,
   loadingTopicIds?: ReadonlySet<string>,
   directories?: ReadonlyArray<TopicDeviceDirectory>,
-) => buildGroupedTopics(topics, getGroupFn(groupMode, sortBy, loadingTopicIds, directories));
+  /** This machine's device identities (`useLocalMachineDeviceIds`), merged in byProject. */
+  localDeviceIds?: readonly string[],
+) =>
+  buildGroupedTopics(
+    topics,
+    getGroupFn(groupMode, sortBy, loadingTopicIds, directories, localDeviceIds),
+  );
 
 const groupedTopicsSelector =
   (groupFn: typeof groupTopicsByTime = groupTopicsByTime) =>
@@ -457,6 +498,9 @@ const groupedTopicsForSidebar =
     sortBy: TopicSortBy = 'updatedAt',
     groupMode: TopicGroupMode = 'byTime',
     includeCompleted = true,
+    localDeviceIds?: readonly string[],
+    /** Project directories, so byDevice can place a topic by its directory's device. */
+    directories?: ReadonlyArray<TopicDeviceDirectory>,
   ) =>
   (s: ChatStoreState): GroupedTopic[] => {
     const limitedTopics = displayTopicsForSidebar(pageSize, sortBy, includeCompleted)(s);
@@ -467,7 +511,14 @@ const groupedTopicsForSidebar =
     // buckets straight from `topic.status`.
     const loadingTopicIds =
       groupMode === 'byStatus' ? operationSelectors.visiblyRunningTopicIds(s) : undefined;
-    return groupSidebarTopics(limitedTopics, groupMode, sortBy, loadingTopicIds);
+    return groupSidebarTopics(
+      limitedTopics,
+      groupMode,
+      sortBy,
+      loadingTopicIds,
+      directories,
+      localDeviceIds,
+    );
   };
 
 const hasMoreTopics = (s: ChatStoreState): boolean => {
@@ -500,7 +551,7 @@ const agentTopicsViewData = (s: ChatStoreState): TopicData | undefined => {
 };
 
 const agentTopicsViewTopics = (s: ChatStoreState): ChatTopic[] =>
-  agentTopicsViewData(s)?.items ?? [];
+  agentTopicsViewData(s)?.items.filter((topic) => topic.trigger !== TopicTrigger.Channel) ?? [];
 
 const agentTopicsViewHasMore = (s: ChatStoreState): boolean =>
   agentTopicsViewData(s)?.hasMore ?? false;
@@ -510,6 +561,12 @@ const agentTopicsViewIsLoadingMore = (s: ChatStoreState): boolean =>
 
 const agentTopicsViewLoadMoreError = (s: ChatStoreState): unknown =>
   agentTopicsViewData(s)?.loadMoreError;
+
+/** The topic's share entry (`share: null` = no record), or `undefined` before its first paint. */
+const getTopicShare =
+  (topicId?: string | null) =>
+  (s: ChatStoreState): TopicShareEntry | undefined =>
+    topicId ? s.topicShareMap[topicId] : undefined;
 
 export const topicSelectors = {
   activeTopicHeteroPin,
@@ -522,6 +579,7 @@ export const topicSelectors = {
   currentActiveTopicSummary,
   currentTopicCount,
   currentTopicData,
+  currentTopicDeviceId,
   currentTopicLength,
   currentTopicMetadata,
   currentTopicWorkingDirectory,
@@ -530,12 +588,14 @@ export const topicSelectors = {
   currentUnFavTopics,
   displayTopics,
   displayTopicsForSidebar,
+  getPendingNewTopicModel,
   getTopicById,
   getTopicContainerKeyById,
   getTopicHeteroPinById,
   getTopicModelById,
   getTopicReasoningConfigForModel,
   getTopicReasoningPinById,
+  getTopicShare,
   getTopicWorkingDirectory,
   getTopicsByAgentId,
   groupedTopicsForSidebar,

@@ -3,12 +3,8 @@
 import { agentDisplayName, type SidebarAgentItem } from '@lobechat/types';
 import {
   ActionIcon,
-  Avatar,
   Button,
   Checkbox,
-  createStaticStyles,
-  cssVar,
-  cx,
   Flexbox,
   List,
   ModalFooter,
@@ -17,44 +13,55 @@ import {
   Text,
   Tooltip,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { media } from '@lobehub/ui/stylex/media.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useHover } from 'ahooks';
 import { X } from 'lucide-react';
 import { type ChangeEvent } from 'react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
 import ImperativeModal from '@/components/ImperativeModal';
-import { DEFAULT_AVATAR } from '@/const/meta';
+import { isBuiltinAgentSlug } from '@/features/AddAgentMemberModal/selectAddableAgents';
 import AgentSelectionEmpty from '@/features/AgentSelectionEmpty';
 import ModelSelect from '@/features/ModelSelect';
-import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { useSelectableChatModels } from '@/hooks/useSelectableChatModels';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
+import { useInterfaceDensity } from '@/styles/density';
+import { densityVars } from '@/styles/densityVars';
+import { sx } from '@/styles/sx';
 
 const AvailableAgentItem = memo<{
   agent: SidebarAgentItem;
-  cx: any;
   isSelected: boolean;
   onToggle: (_agentId: string) => void;
-  styles: any;
   t: any;
-}>(({ agent, isSelected, onToggle, styles, cx, t }) => {
+}>(({ agent, isSelected, onToggle, t }) => {
   const ref = useRef<HTMLDivElement>(null);
   const isHovering = useHover(ref);
 
   const _agentId = agent.id;
   const title = agentDisplayName(agent, t('defaultSession', { ns: 'common' }));
   const description = agent.description || '';
-  const avatar = typeof agent.avatar === 'string' ? agent.avatar : DEFAULT_AVATAR;
+  const avatar = typeof agent.avatar === 'string' ? agent.avatar : undefined;
   const avatarBackground = agent.backgroundColor || undefined;
+
+  const compact = useInterfaceDensity() === 'compact';
 
   if (!_agentId) return null;
 
   return (
-    <div className={cx(styles.listItem)} ref={ref} onClick={() => onToggle(_agentId)}>
-      <Flexbox horizontal align="center" gap={12} width="100%">
+    <div
+      {...stylex.props(styles.listItem, compact && styles.listItemCompact)}
+      ref={ref}
+      onClick={() => onToggle(_agentId)}
+    >
+      <Flexbox horizontal align="center" gap={compact ? 8 : 12} width="100%">
         <Checkbox
           checked={isSelected}
           onChange={() => {
@@ -65,14 +72,22 @@ const AvailableAgentItem = memo<{
           }}
         />
         <Flexbox style={{ flexShrink: 0 }}>
-          <Avatar animation={isHovering} avatar={avatar} background={avatarBackground} size={40} />
+          <AgentAvatar
+            agentId={_agentId}
+            animation={isHovering}
+            avatar={avatar}
+            background={avatarBackground}
+            name={title}
+            shape={'circle'}
+            size={compact ? 28 : 40}
+          />
         </Flexbox>
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
-          <Text className={styles.title} weight={500}>
+          <Text fontSize={compact ? 13 : undefined} weight={500}>
             {title}
           </Text>
           {description && (
-            <Text ellipsis className={styles.description}>
+            <Text ellipsis className={stylex.props(styles.description).className}>
               {description}
             </Text>
           )}
@@ -82,92 +97,73 @@ const AvailableAgentItem = memo<{
   );
 });
 
-const styles = createStaticStyles(({ css, cssVar, responsive }) => ({
-  container: css`
-    display: flex;
-    flex-direction: row;
-
-    height: 500px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-
-    ${responsive.sm} {
-      flex-direction: column;
-      height: min(500px, calc(100dvh - 160px));
-    }
-  `,
-  description: css`
-    font-size: 11px;
-    line-height: 1.2;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  hostCard: css`
-    margin-block-end: ${cssVar.paddingSM};
-    padding: ${cssVar.padding};
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadiusLG};
-
-    background: ${cssVar.colorFillTertiary};
-
-    ${responsive.sm} {
-      flex-direction: column;
-      align-items: stretch;
-    }
-  `,
-  hostModelSelect: css`
-    ${responsive.sm} {
-      flex: 1;
-      min-width: 0;
-    }
-  `,
-  leftColumn: css`
-    user-select: none;
-
-    overflow-y: auto;
-    flex: 1;
-
-    padding-block: ${cssVar.paddingSM} 0;
-    padding-inline: ${cssVar.paddingSM};
-    border-inline-end: 1px solid ${cssVar.colorBorderSecondary};
-
-    ${responsive.sm} {
-      min-height: 0;
-      border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-      border-inline-end: 0;
-    }
-  `,
-  listItem: css`
-    cursor: pointer;
-
-    position: relative;
-
-    margin-block: 2px;
-    padding: ${cssVar.paddingSM} !important;
-    border-radius: ${cssVar.borderRadius};
-
-    transition: all 0.2s ease;
-
-    &:hover {
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  modelSelectDisabled: css`
-    pointer-events: none;
-  `,
-  rightColumn: css`
-    overflow-y: auto;
-    flex: 1;
-    padding: ${cssVar.paddingSM};
-
-    ${responsive.sm} {
-      min-height: 0;
-    }
-  `,
-  selectedItem: css`
-    opacity: 0.6;
-    background: ${cssVar.colorFillQuaternary};
-  `,
-}));
+const styles = stylex.create({
+  container: {
+    display: 'flex',
+    flexDirection: { default: 'row', [media.sm]: 'column' },
+    height: { default: '500px', [media.sm]: 'min(500px, calc(100dvh - 160px))' },
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+  },
+  description: {
+    fontSize: '11px',
+    lineHeight: 1.3,
+    color: cssVar.colorTextSecondary,
+  },
+  hostCard: {
+    marginBlockEnd: cssVar.paddingSM,
+    padding: cssVar.padding,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadiusLG,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+    flexDirection: { default: null, [media.sm]: 'column' },
+    alignItems: { default: null, [media.sm]: 'stretch' },
+  },
+  hostModelSelect: {
+    flex: { default: null, [media.sm]: '1' },
+    minWidth: { default: null, [media.sm]: 0 },
+  },
+  leftColumn: {
+    userSelect: 'none',
+    overflowY: 'auto',
+    flex: '1',
+    paddingBlockStart: cssVar.paddingSM,
+    paddingBlockEnd: 0,
+    paddingInline: cssVar.paddingSM,
+    minHeight: { default: null, [media.sm]: 0 },
+    borderBlockEndWidth: { default: null, [media.sm]: '1px' },
+    borderBlockEndStyle: { default: null, [media.sm]: 'solid' },
+    borderBlockEndColor: { default: null, [media.sm]: cssVar.colorBorderSecondary },
+    borderInlineEndWidth: { default: '1px', [media.sm]: 0 },
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: cssVar.colorBorderSecondary,
+  },
+  listItem: {
+    cursor: 'pointer',
+    position: 'relative',
+    marginBlock: '2px',
+    padding: cssVar.paddingSM,
+    borderRadius: cssVar.borderRadius,
+    transition: 'all 0.2s ease',
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  listItemCompact: {
+    padding: '6px',
+  },
+  modelSelectDisabled: { pointerEvents: 'none' },
+  rightColumn: {
+    overflowY: 'auto',
+    flex: '1',
+    padding: cssVar.paddingSM,
+    minHeight: { default: null, [media.sm]: 0 },
+  },
+});
 
 export type MemberSelectionMode = 'create' | 'add';
 
@@ -214,7 +210,8 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
     preSelectedAgents = [],
   }) => {
     const { t } = useTranslation(['chat', 'common']);
-    const enabledModels = useEnabledChatModels();
+    const compact = useInterfaceDensity() === 'compact';
+    const enabledModels = useSelectableChatModels();
     const [selectedAgents, setSelectedAgents] = useState<string[]>(preSelectedAgents);
     const [searchTerm, setSearchTerm] = useState('');
 
@@ -250,8 +247,11 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
     const isLogin = useUserStore(authSelectors.isLogin);
     const useFetchAgentList = useHomeStore((s) => s.useFetchAgentList);
     useFetchAgentList(open && isLogin);
+    // Builtins (Lobe AI) are listed in the sidebar but can never join a group.
     const agents = useHomeStore((s) =>
-      homeAgentListSelectors.allAgents(s).filter((item) => item.type === 'agent'),
+      homeAgentListSelectors
+        .allAgents(s)
+        .filter((item) => item.type === 'agent' && !isBuiltinAgentSlug(item.slug)),
     );
 
     const handleAgentToggle = (agentId: string) => {
@@ -310,7 +310,7 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
           if (!agent) return null;
 
           const title = agentDisplayName(agent, t('defaultSession', { ns: 'common' }));
-          const avatar = typeof agent.avatar === 'string' ? agent.avatar : DEFAULT_AVATAR;
+          const avatar = typeof agent.avatar === 'string' ? agent.avatar : undefined;
           const avatarBackground = agent.backgroundColor || undefined;
           const description = agent.description || '';
 
@@ -324,7 +324,14 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
               />
             ),
             avatar: (
-              <Avatar avatar={avatar} background={avatarBackground} shape="circle" size={40} />
+              <AgentAvatar
+                agentId={agentId}
+                avatar={avatar}
+                background={avatarBackground}
+                name={title}
+                shape="circle"
+                size={compact ? 28 : 40}
+              />
             ),
             description,
             key: agentId,
@@ -333,7 +340,7 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
           };
         })
         .filter((item): item is NonNullable<typeof item> => item !== null);
-    }, [selectedAgents, agents, t, handleRemoveAgent]);
+    }, [selectedAgents, agents, t, handleRemoveAgent, compact]);
 
     const handleReset = () => {
       setSelectedAgents(preSelectedAgents);
@@ -402,7 +409,7 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
             <Button
               disabled={isConfirmDisabled}
               loading={isAdding}
-              type="primary"
+              variant="primary"
               onClick={handleConfirm}
             >
               {confirmButtonText} ({totalMemberCount})
@@ -411,9 +418,9 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
         }
         onCancel={handleCancel}
       >
-        <Flexbox horizontal className={styles.container}>
+        <Flexbox horizontal className={stylex.props(styles.container).className}>
           {/* Left Column - Available Agents */}
-          <Flexbox className={styles.leftColumn} flex={1} gap={12}>
+          <Flexbox className={stylex.props(styles.leftColumn).className} flex={1} gap={12}>
             <SearchBar
               allowClear
               placeholder={t('memberSelection.searchAgents')}
@@ -436,10 +443,8 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
                   return (
                     <AvailableAgentItem
                       agent={agent}
-                      cx={cx}
                       isSelected={selectedAgents.includes(agentId)}
                       key={agentId}
-                      styles={styles}
                       t={t}
                       onToggle={handleAgentToggle}
                     />
@@ -450,14 +455,19 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
           </Flexbox>
 
           {/* Right Column - Host and Selected Agents */}
-          <Flexbox className={styles.rightColumn} flex={1}>
+          <Flexbox className={stylex.props(styles.rightColumn).className} flex={1}>
             <Flexbox gap={16}>
               {/* Host Card - Only show in create mode or when host is disabled in add mode */}
               {!isHostCurrentlyEnabled && (
-                <Flexbox horizontal align="center" className={styles.hostCard} gap={12}>
+                <Flexbox
+                  horizontal
+                  align="center"
+                  className={stylex.props(styles.hostCard).className}
+                  gap={12}
+                >
                   <Flexbox flex={1} gap={2}>
                     <Text
-                      style={{ fontSize: 14, fontWeight: 500 }}
+                      style={{ fontSize: densityVars.fontSize, fontWeight: 500 }}
                       type={isHostRemoved ? 'secondary' : undefined}
                     >
                       {t('groupWizard.host.title')}
@@ -471,11 +481,9 @@ const MemberSelectionModal = memo<MemberSelectionModalProps>(
                   </Flexbox>
                   <Flexbox horizontal align="center" gap={12}>
                     <div
-                      style={{ opacity: isHostRemoved ? 0.6 : 1 }}
-                      className={cx(
-                        styles.hostModelSelect,
-                        isHostRemoved && styles.modelSelectDisabled,
-                      )}
+                      {...sx(styles.hostModelSelect, isHostRemoved && styles.modelSelectDisabled, {
+                        opacity: isHostRemoved ? 0.6 : 1,
+                      })}
                     >
                       <ModelSelect
                         requiredAbilities={['functionCall']}

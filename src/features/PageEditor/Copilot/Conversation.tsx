@@ -16,12 +16,13 @@ import {
   conversationSelectors,
   useConversationStore,
 } from '@/features/Conversation';
+import { useEffectiveConversationModelConfig } from '@/features/Conversation/store/utils/effectiveModel';
 import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import { usePageLockedByOther } from '../usePageLockedByOther';
 import AgentSelectorAction from './AgentSelector/AgentSelectorAction';
 import CopilotModelSelect from './CopilotModelSelect';
+import PageAgentUnavailableAlert from './PageAgentUnavailableAlert';
 import CopilotToolbar from './Toolbar';
 import Welcome from './Welcome';
 
@@ -38,11 +39,17 @@ const Conversation = memo(() => {
 
   useFetchAgentConfig(true, currentAgentId);
 
-  const model = useAgentStore((s) => agentByIdSelectors.getAgentModelById(currentAgentId)(s));
-  const provider = useAgentStore((s) =>
-    agentByIdSelectors.getAgentModelProviderById(currentAgentId)(s),
+  // Files are gated on the model the conversation runs on, as the selector shows it.
+  const { model, provider } = useEffectiveConversationModelConfig(
+    useConversationStore((s) => s.context),
   );
-  const { handleUploadFiles } = useUploadFiles({ agentId: currentAgentId, model, provider });
+  const composerKey = useConversationStore(conversationSelectors.composerKey);
+  const { handleUploadFiles } = useUploadFiles({
+    agentId: currentAgentId,
+    contextKey: composerKey,
+    model,
+    provider,
+  });
 
   const handleAgentChange = useCallback(
     (id: string) => {
@@ -80,6 +87,7 @@ const Conversation = memo(() => {
         <Flexbox flex={1} style={{ overflow: 'hidden' }}>
           <ChatList welcome={<Welcome />} />
         </Flexbox>
+        <PageAgentUnavailableAlert />
         <ChatInput
           actionBarStyle={COMPACT_ACTION_BAR_STYLE}
           allowExpand={false}

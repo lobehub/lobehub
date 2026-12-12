@@ -4,7 +4,7 @@ import type {
   TaskTemplateConnectorSource,
 } from '@lobechat/const';
 
-import type { LocalStorageQueryProjectionStorage } from '@/libs/queryProjectionStorage';
+import type { AppLocalStorage } from '@/libs/replica';
 import { cacheScope, defineReplica, replicaKeys } from '@/libs/replica';
 
 import { TASK_TEMPLATE_DAILY_RECOMMEND_REPLICA } from './const';
@@ -82,9 +82,6 @@ const DAILY_RECOMMEND_VERSION = 2;
  * seed + count + locale. localStorage so the home cards paint on the first
  * frame of a reload; every refresh mints a seed, so old rows are evicted past
  * the cap.
- *
- * The name deliberately matches no `CACHE_TIERS` pattern (`taskTemplate:`), so
- * the replica's SWR sync key is never persisted a second time by the SWR tier.
  */
 export const dailyRecommendResource = defineReplica<DailyRecommendParams, TaskTemplate[]>({
   key: dailyRecommendKey,
@@ -113,8 +110,7 @@ export const peekDailyRecommendations = (
   scope: string,
 ): unknown[] | undefined => {
   if (!cacheScope.canHydrate?.()) return undefined;
-  const storage = dailyRecommendResource.storage as
-    LocalStorageQueryProjectionStorage<TaskTemplate[]> | undefined;
+  const storage = dailyRecommendResource.storage as AppLocalStorage<TaskTemplate[]> | undefined;
   const data = storage?.getSync?.({
     queryKey: dailyRecommendResource.storageKey(params),
     scope,

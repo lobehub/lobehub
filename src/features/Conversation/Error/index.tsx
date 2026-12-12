@@ -15,6 +15,7 @@ import { type AlertProps, Block, Highlighter, Skeleton, toast } from '@lobehub/u
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { readAccountPoolUnavailable } from '@/business/client/accountPool/AccountPoolUnavailableCard';
 import useBusinessErrorAlertConfig from '@/business/client/hooks/useBusinessErrorAlertConfig';
 import useBusinessErrorContent from '@/business/client/hooks/useBusinessErrorContent';
 import useRenderBusinessChatErrorMessageExtra from '@/business/client/hooks/useRenderBusinessChatErrorMessageExtra';
@@ -27,7 +28,10 @@ import {
   useConversationStore,
 } from '@/features/Conversation/store';
 import HeterogeneousAgentStatusGuide from '@/features/Electron/HeterogeneousAgent/StatusGuide';
-import type { HeterogeneousAgentScheduleState } from '@/features/Electron/HeterogeneousAgent/StatusGuide/types';
+import type {
+  HeterogeneousAgentScheduleState,
+  HeterogeneousAgentStatusGuideProps,
+} from '@/features/Electron/HeterogeneousAgent/StatusGuide/types';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { useProviderName } from '@/hooks/useProviderName';
@@ -43,10 +47,19 @@ import { readClientLlmWait } from './clientLlmWait';
 import { type DedicatedErrorCardType, isDedicatedErrorCardType } from './dedicatedErrorCards';
 import { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
 import { useHeterogeneousAutoRetry } from './useHeterogeneousAutoRetry';
+import WorkingDirectoryStatusGuide from './WorkingDirectoryStatusGuide';
 
 // Re-export so existing barrel consumers (ContentBlock, message action bar) can
 // keep importing the guard from '@/features/Conversation/Error'.
 export { isHeterogeneousAgentStatusGuideError } from './heterogeneous';
+
+const providerCredentialErrorTypes = new Set<unknown>([
+  AgentRuntimeErrorType.InvalidProviderAPIKey,
+  AgentRuntimeErrorType.InvalidBedrockCredentials,
+  AgentRuntimeErrorType.InvalidVertexCredentials,
+  AgentRuntimeErrorType.InvalidGithubToken,
+  AgentRuntimeErrorType.InvalidGithubCopilotToken,
+]);
 
 interface ErrorMessageData {
   error?: ChatMessageError | null;
@@ -145,6 +158,17 @@ const QuotaLimitError = dynamic(() => import('./QuotaLimitError'), { loading, ss
 
 const TraceIdError = dynamic(() => import('./TraceIdError'), { loading, ssr: false });
 
+const DeviceRejectedCard = dynamic(() => import('./DeviceRejectedCard'), {
+  loading,
+  ssr: false,
+});
+const AccountPoolUnavailableCard = dynamic(
+  () => import('@/business/client/accountPool/AccountPoolUnavailableCard'),
+  {
+    loading,
+    ssr: false,
+  },
+);
 const ClientLlmWaitingCard = dynamic(() => import('./ClientLlmWaitingCard'), {
   loading,
   ssr: false,
@@ -229,6 +253,7 @@ const getErrorAlertConfig = (
     case AgentRuntimeErrorType.ModelNotFound:
     case AgentRuntimeErrorType.QuotaLimitReached:
     case AgentRuntimeErrorType.ExceededContextWindow:
+    case AgentRuntimeErrorType.RequestBodyTooLarge:
     case AgentRuntimeErrorType.LocationNotSupportError: {
       return {
         type: 'secondary',
@@ -327,6 +352,10 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     const conversationAgentId = useConversationStore(contextSelectors.agentId);
     const conversationTopicId = useConversationStore(contextSelectors.topicId);
     const isSharedTopic = useConversationStore((s) => !!s.context?.topicShareId);
+    // A static transcript (a render gallery, a preview, a conversation read
+    // through a grant) is held, never synced: nothing behind it could take the
+    // delete-and-regenerate, so it must not offer one.
+    const isStaticTranscript = useConversationStore((s) => s.transcriptSource === 'static');
     const sessionErrorBody = error?.body;
     const rawErrorMessage = getRawErrorMessage(error);
     const errorDetails = getErrorDetails(error);
@@ -355,7 +384,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     // to retrying this message on our own, but only advertise it when that can
     // actually run: a block that isn't a top-level displayMessage, or one with no
     // parent user turn, would delete itself and regenerate nothing.
-    const canRetry = canCreate && (!!onRegenerate || !!ownParentId);
+    const canRetry = !isStaticTranscript && canCreate && (!!onRegenerate || !!ownParentId);
 
     const handleRetryAgentMessage = useCallback(() => {
       if (!canRetry) return;
@@ -455,9 +484,6 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
               console.error('[ErrorMessageExtra] Failed to cancel scheduled continuation:', error);
               toast.error(t('heteroRateLimit.cancelFailed'));
             }),
-          // Same fallback as the retry button: `onRegenerate` is absent on the
-          // standalone surfaces, where a bare `onRegenerate?.()` was a no-op.
-          onRunNow: handleManualRetry,
           onSchedule: () =>
             void scheduleHeteroContinuation({
               failedAssistantMessageId: data.id,
@@ -471,36 +497,60 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       : undefined;
 
     if (isHeterogeneousAgentStatusGuideError(sessionErrorBody)) {
-      return (
-        <HeterogeneousAgentStatusGuide
-          agentType={sessionErrorBody.agentType}
-          autoRetry={autoRetry}
-          error={sessionErrorBody}
-          schedule={schedule}
-          onDismiss={() => void updateMessageError(data.id, null)}
-          onRetry={() => void handleHeterogeneousRetry()}
-          onOpenSystemTools={() =>
-            navigate(
-              isDesktop
-                ? '/settings/system-tools'
-                : activeAgentId
-                  ? `/agent/${activeAgentId}/profile`
-                  : '/settings/credential',
-            )
-          }
-          onTransfer={
-            isRateLimitError && conversationAgentId && conversationTopicId
-              ? () =>
-                  createTopicForwardModal({
-                    cancelSourceContinuation: true,
-                    sourceAgentId: conversationAgentId,
-                    topicId: conversationTopicId,
-                    topicTitle: conversationTopic?.title || '',
-                  })
-              : undefined
-          }
-        />
-      );
+      const guideProps: HeterogeneousAgentStatusGuideProps = {
+        agentType: sessionErrorBody.agentType,
+        autoRetry,
+        error: sessionErrorBody,
+        // A quota card owns its local collapse action. Clearing its error would
+        // also remove recovery controls while a scheduled continuation survives.
+        onDismiss:
+          sessionErrorBody.code === HeterogeneousAgentSessionErrorCode.RateLimit
+            ? undefined
+            : () => void updateMessageError(data.id, null),
+        onHandoff:
+          // Waiting is an explicit choice. Cancelling it restores this entry
+          // from the topic state; opening or closing the picker consumes nothing.
+          isRateLimitError &&
+          !conversationTopicScheduled &&
+          conversationAgentId &&
+          conversationTopicId
+            ? () =>
+                createTopicForwardModal({
+                  cancelSourceContinuation: true,
+                  sourceAgentId: conversationAgentId,
+                  topicId: conversationTopicId,
+                  topicTitle: conversationTopic?.title || '',
+                })
+            : undefined,
+        onOpenSystemTools: () =>
+          navigate(
+            isDesktop
+              ? '/settings/system-tools'
+              : activeAgentId
+                ? `/agent/${activeAgentId}/profile`
+                : '/settings/credential',
+          ),
+        onRetry: () => void handleHeterogeneousRetry(),
+        schedule,
+      };
+
+      // A deleted worktree is recoverable from the card itself (back to the
+      // source repo), which a retry-only card can't offer.
+      if (
+        canRetry &&
+        sessionErrorBody.code === HeterogeneousAgentSessionErrorCode.WorkingDirectoryNotFound &&
+        conversationAgentId &&
+        conversationTopicId
+      )
+        return (
+          <WorkingDirectoryStatusGuide
+            {...guideProps}
+            agentId={conversationAgentId}
+            topicId={conversationTopicId}
+          />
+        );
+
+      return <HeterogeneousAgentStatusGuide {...guideProps} />;
     }
 
     // A run parked in `waiting_for_client` is still alive: show what it waits
@@ -515,6 +565,32 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         />
       );
     }
+
+    // A pool-bound agent whose pool had no account and device for the run: a
+    // card of its own with the reason and the way to the pool. It names no
+    // provider, so no business card claims it.
+    const accountPoolUnavailable = readAccountPoolUnavailable(error);
+    if (accountPoolUnavailable)
+      return (
+        <AccountPoolUnavailableCard
+          data={accountPoolUnavailable}
+          onRetry={canRetry ? handleManualRetry : undefined}
+        />
+      );
+
+    // A run the device refused: the device's reason is the headline.
+    if (error?.type === ChatErrorType.DeviceRejected)
+      return (
+        <DeviceRejectedCard
+          reason={
+            // A rejection without a reason carries the bare code, which is no reason.
+            typeof error.message === 'string' && error.message !== 'DEVICE_REJECTED'
+              ? error.message
+              : undefined
+          }
+          onRetry={canRetry ? handleManualRetry : undefined}
+        />
+      );
 
     if (enableBusinessFeatures && businessChatErrorMessageExtra)
       return businessChatErrorMessageExtra;
@@ -566,7 +642,24 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         }
 
         case AgentRuntimeErrorType.ExceededContextWindow: {
-          return <ExceededContextWindowError id={data.id} />;
+          return (
+            <ExceededContextWindowError
+              canCompact={canCreate}
+              id={data.id}
+              parentId={retryScopeId}
+            />
+          );
+        }
+
+        case AgentRuntimeErrorType.RequestBodyTooLarge: {
+          return (
+            <ExceededContextWindowError
+              canCompact={canCreate}
+              id={data.id}
+              parentId={retryScopeId}
+              reason={'requestBodyTooLarge'}
+            />
+          );
         }
 
         case AgentRuntimeErrorType.NoOpenAIAPIKey: {
@@ -585,8 +678,8 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       : undefined;
     if (dedicatedCard) return dedicatedCard;
 
-    if (error?.type?.toString().includes('Invalid')) {
-      return <ChatInvalidAPIKey id={data.id} provider={data.error?.body?.provider} />;
+    if (providerCredentialErrorTypes.has(error?.type)) {
+      return <ChatInvalidAPIKey id={data.id} provider={error?.body?.provider} />;
     }
 
     // Show a report action for unknown or fallback-bucket traceable errors.

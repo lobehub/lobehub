@@ -7,9 +7,15 @@ import { deriveAgentDocumentFields } from '@/database/models/agentDocuments';
 import { router } from '@/libs/trpc/lambda';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { getUnifiedSkillNamespaceRootPath } from '@/server/services/agentDocumentVfs/mounts/skills/path';
+import { SkillSourceDocumentRemovalError } from '@/server/services/skillManagement';
+import { SkillRegistryError } from '@/server/services/skillRegistry';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
-import { agentDocumentProcedureWrite, handleAgentDocumentVfsError } from './procedures';
+import {
+  agentDocumentProcedure,
+  agentDocumentProcedureWrite,
+  handleAgentDocumentVfsError,
+} from './procedures';
 
 const mountedSkillNamespaceSchema = z.literal('agent');
 
@@ -45,8 +51,30 @@ const stripLeadingFrontmatter = (content: string): string => {
   }
 };
 
+const REGISTRY_ERROR_TO_TRPC_CODE = {
+  AGENT_NOT_FOUND: 'NOT_FOUND',
+  FORBIDDEN: 'FORBIDDEN',
+  INVALID: 'BAD_REQUEST',
+  NAME_TAKEN: 'CONFLICT',
+  NOT_FOUND: 'NOT_FOUND',
+  STALE: 'CONFLICT',
+} as const satisfies Record<SkillRegistryError['code'], TRPCError['code']>;
+
 const convertSkillErrorToTRPC = (error: unknown): never => {
   if (error instanceof TRPCError) throw error;
+
+  // The skill exists but the document is still in the tree: say so instead of a generic failure.
+  if (error instanceof SkillSourceDocumentRemovalError) {
+    throw new TRPCError({ cause: error, code: 'INTERNAL_SERVER_ERROR', message: error.message });
+  }
+
+  if (error instanceof SkillRegistryError) {
+    throw new TRPCError({
+      cause: error,
+      code: REGISTRY_ERROR_TO_TRPC_CODE[error.code],
+      message: error.message,
+    });
+  }
 
   if (error instanceof Error) {
     if (/already exists/i.test(error.message)) {
@@ -65,10 +93,10 @@ const convertSkillErrorToTRPC = (error: unknown): never => {
  *
  * Shared by `convertDocumentToSkill` and `generateSkillMeta`. Rejects missing
  * documents, and — same as the convert path — folders, web sources, and
- * managed skill bundle/index rows. `createSkill` reparents the source row under
- * a new bundle, so converting an existing skill index would strip its original
- * bundle of its SKILL.md and corrupt it. The UI hides the action for these, but
- * a stale/scripted client could still call through, so enforce it server-side.
+ * managed skill bundle/index rows: an existing skill is not a document to
+ * convert, and converting one would only duplicate it. The UI hides the action
+ * for these, but a stale/scripted client could still call through, so enforce
+ * it server-side.
  */
 const resolveConvertibleDocumentBody = async (
   service: AgentDocumentsService,
@@ -102,6 +130,25 @@ const resolveConvertibleDocumentBody = async (
 };
 
 export const skillsRouter = router({
+  /**
+   * Reads one managed skill with its `SKILL.md`, for read-only viewers such as
+   * the skill card on a self-review brief.
+   *
+   * `agentDocumentId` is either the skill bundle row or its `SKILL.md` index row;
+   * both resolve to the same skill. Returns `null` when the skill no longer
+   * exists for this agent, so a viewer can show it as gone instead of erroring.
+   */
+  getSkill: agentDocumentProcedure
+    .input(z.object({ agentDocumentId: z.string(), agentId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const skill = await ctx.skillManagementService.getSkill({
+        agentDocumentId: input.agentDocumentId,
+        agentId: input.agentId,
+        includeContent: true,
+      });
+
+      return skill ?? null;
+    }),
   createSkillByPath: agentDocumentProcedureWrite
     .input(createMountedSkillSchema)
     .mutation(async ({ ctx, input }) => {
@@ -121,12 +168,11 @@ export const skillsRouter = router({
       }
     }),
   /**
-   * Converts an existing agent document into a managed skill (direct migration).
+   * Converts an existing agent document into one of the agent's skills.
    *
-   * The source document row is reused as the skill's `SKILL.md` index (its
-   * `documents.id` / `agent_documents.id` are preserved), and a new
-   * `skills/bundle` parent is created to hold it. After this call the original
-   * document no longer appears at its previous location in the tree.
+   * The skill is created in the skill registry from the document's body, and
+   * the document leaves the tree: it is marked converted
+   * (`metadata.agentSignal.convertedToSkillId`) and moved to the recycle bin.
    */
   convertDocumentToSkill: agentDocumentProcedureWrite
     .input(
@@ -151,6 +197,7 @@ export const skillsRouter = router({
           bodyMarkdown,
           description: input.description,
           name: input.name,
+          origin: { agentId: input.agentId, kind: 'editor' },
           sourceAgentDocumentId: input.sourceAgentDocumentId,
           title: input.title,
         });

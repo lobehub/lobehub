@@ -1,14 +1,15 @@
 import { agentDisplayName } from '@lobechat/types';
-import { Avatar, Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Text } from '@lobehub/ui';
+import { Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Text } from '@lobehub/ui';
 import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
 import { homeType } from '@/features/Home/components/homeType';
 import RunningGlyph from '@/features/Home/components/RunningGlyph';
 
-import AuthorChip from './AuthorChip';
 import TopicRow from './TopicRow';
 import { type InboxTopic } from './useHomeInboxTopics';
 
@@ -52,6 +53,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-inline: 14px;
     border: 0;
 
+    html[data-density='compact'] & {
+      padding-block: 8px;
+    }
+
     text-align: start;
 
     transition: background ${cssVar.motionDurationFast};
@@ -85,7 +90,8 @@ const StackedAgentAvatar = memo<{ agentId: string }>(({ agentId }) => {
   if (!agent) return null;
 
   return (
-    <Avatar
+    <AgentAvatar
+      agentId={agentId}
       avatar={agent.avatar}
       background={agent.backgroundColor}
       className={styles.stackedAvatar}
@@ -125,8 +131,6 @@ interface RunningTasksCardProps {
   /** Rendered inside a rail card, which already draws the shell. */
   bare?: boolean;
   running: InboxTopic[];
-  /** Team view: tag each expanded row with whose run it is. */
-  showAuthor?: boolean;
 }
 
 /**
@@ -134,7 +138,7 @@ interface RunningTasksCardProps {
  * single line by default and only opens on demand. Nothing here is actionable;
  * it exists so the user knows work is in flight.
  */
-const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running, showAuthor }) => {
+const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running }) => {
   const { t } = useTranslation('home');
   const [open, setOpen] = useState(false);
 
@@ -145,7 +149,7 @@ const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running, s
       <Flexbox horizontal align={'center'}>
         <Button
           className={cx(styles.head, bare && styles.bareHead)}
-          type={'text'}
+          variant={'ghost'}
           onClick={() => setOpen((v) => !v)}
         >
           <Flexbox horizontal align={'center'} gap={10} style={{ width: '100%' }}>
@@ -157,7 +161,7 @@ const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running, s
             <Icon
               color={cssVar.colorTextQuaternary}
               icon={open ? ChevronDownIcon : ChevronRightIcon}
-              size={14}
+              size={ICON_SIZE.sm}
             />
           </Flexbox>
         </Button>
@@ -167,16 +171,7 @@ const RunningTasksCard = memo<RunningTasksCardProps>(({ action, bare, running, s
       {open && (
         <Flexbox className={cx(styles.body, bare && styles.bareBody)}>
           {running.map((topic) => (
-            <TopicRow
-              key={topic.id}
-              leading={<RunningGlyph size={14} />}
-              topic={topic}
-              trailing={
-                showAuthor ? (
-                  <AuthorChip trigger={topic.trigger} userId={topic.userId} />
-                ) : undefined
-              }
-            />
+            <TopicRow key={topic.id} leading={<RunningGlyph size={ICON_SIZE.xs} />} topic={topic} />
           ))}
         </Flexbox>
       )}

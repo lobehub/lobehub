@@ -1,9 +1,9 @@
-import type { AgentInterventionSourceAction } from '@/services/aiAgent';
 import { useChatStore } from '@/store/chat';
 import { type StoreSetter } from '@/store/types';
+import { useUserStore } from '@/store/user';
 
 import { type Store as ConversationStore } from '../../action';
-import { getInterventionBatch } from '../data/pendingInterventions';
+import { getInterventionBatch, type PendingIntervention } from '../data/pendingInterventions';
 import { dataSelectors } from '../data/selectors';
 
 /**
@@ -49,8 +49,13 @@ export class ToolActionImpl {
       editedArguments && toolCallId
         ? {
             ...options,
+            // The card already shows the approval; the server's rows would bring
+            // it back as `pending` until the resume claims it, and a second
+            // approval on that card fails the claim and ends the resumed run.
             onLegacyEditFallback: () =>
-              this.#get().updatePluginArguments(toolCallId, editedArguments, true),
+              this.#get().updatePluginArguments(toolCallId, editedArguments, true, {
+                refresh: false,
+              }),
           }
         : options;
     if (chatOptions) {
@@ -63,6 +68,58 @@ export class ToolActionImpl {
     if (hooks.onToolCallComplete) {
       hooks.onToolCallComplete(toolMessageId, undefined);
     }
+  };
+
+  /**
+   * "Approve, and don't ask again for similar actions" from one card, once its
+   * remember step has taken effect.
+   *
+   * The other calls of the same tool in this card's parallel batch were
+   * audited when the model emitted them, before the remember existed, so they
+   * would still ask. Those `isCovered` now clears are approved together with
+   * this card in one batch approval: the run continues once, and the user is
+   * not asked again for what they just said not to ask about. A card with
+   * staged argument edits approves alone, as the batch approval carries none.
+   */
+  approveToolCallAndCovered = async (
+    toolMessageId: string,
+    assistantGroupId: string,
+    {
+      editedArguments,
+      isCovered,
+      rememberToolKey,
+    }: {
+      editedArguments?: Record<string, unknown>;
+      isCovered: (sibling: PendingIntervention) => Promise<boolean>;
+      rememberToolKey?: string;
+    },
+  ): Promise<void> => {
+    const pending = dataSelectors.pendingInterventions(this.#get());
+    const active = pending.find((item) => item.toolMessageId === toolMessageId);
+    const siblings = editedArguments
+      ? []
+      : getInterventionBatch(pending, active).filter(
+          (item) =>
+            item.toolMessageId !== toolMessageId &&
+            item.identifier === active?.identifier &&
+            item.apiName === active?.apiName,
+        );
+    const covered: string[] = [];
+    for (const sibling of siblings) {
+      if (await isCovered(sibling)) covered.push(sibling.toolMessageId);
+    }
+
+    if (covered.length === 0) {
+      await this.approveToolCall(toolMessageId, assistantGroupId, {
+        editedArguments,
+        ...(rememberToolKey ? { rememberToolKey } : {}),
+      });
+      return;
+    }
+
+    // The batch approval approves once; the allow-list entry is written here.
+    if (rememberToolKey) await useUserStore.getState().addToolToAllowList(rememberToolKey);
+    await this.approveAllToolCalls([toolMessageId, ...covered]);
   };
 
   /**
@@ -131,13 +188,10 @@ export class ToolActionImpl {
     }
   };
 
-  cancelToolInteraction = async (
-    toolMessageId: string,
-    options?: { onLegacyFallback?: () => Promise<void> },
-  ): Promise<void> => {
+  cancelToolInteraction = async (toolMessageId: string): Promise<void> => {
     const { context } = this.#get();
     const chatStore = useChatStore.getState();
-    await chatStore.cancelToolInteraction(toolMessageId, context, options);
+    await chatStore.cancelToolInteraction(toolMessageId, context);
   };
 
   rejectAndContinueToolCall = async (toolMessageId: string, reason?: string): Promise<void> => {
@@ -190,31 +244,17 @@ export class ToolActionImpl {
     await chatStore.rejectToolCalling(toolMessageId, reason, context);
   };
 
-  skipToolInteraction = async (
-    toolMessageId: string,
-    reason?: string,
-    options?: { onLegacyFallback?: () => Promise<void> },
-  ): Promise<void> => {
+  skipToolInteraction = async (toolMessageId: string, reason?: string): Promise<void> => {
     const { context } = this.#get();
     const chatStore = useChatStore.getState();
-    await chatStore.skipToolInteraction(toolMessageId, reason, context, options);
+    await chatStore.skipToolInteraction(toolMessageId, reason, context);
   };
 
   submitToolInteraction = async (
     toolMessageId: string,
     response: Record<string, unknown>,
     options?: {
-      agentInterventionAction?: Extract<
-        AgentInterventionSourceAction,
-        { type: 'submit_answers' | 'submit_custom' }
-      >;
       createUserMessage?: boolean;
-      prepareLegacyFallback?: () => Promise<{
-        createUserMessage?: boolean;
-        pluginState?: Record<string, unknown>;
-        response: Record<string, unknown>;
-        toolResultContent?: string;
-      }>;
       pluginState?: Record<string, unknown>;
       toolResultContent?: string;
     },

@@ -1,7 +1,11 @@
+import type { ExecAgentResult, ExecSubAgentParams } from '@lobechat/types';
 import { ThreadStatus, ThreadType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
+
 import { AiAgentService } from '../index';
+import { DEFAULT_SUB_AGENT_MAX_STEPS } from '../subAgentStepBudget';
 
 // Mock trusted client to avoid server-side env access
 vi.mock('@/libs/trusted-client', () => ({
@@ -12,6 +16,7 @@ vi.mock('@/libs/trusted-client', () => ({
 
 // Mock ThreadModel
 const mockThreadModel = {
+  attachRunOperation: vi.fn(),
   claimForRun: vi.fn(),
   create: vi.fn(),
   findById: vi.fn(),
@@ -20,6 +25,11 @@ const mockThreadModel = {
 
 const mockOperationFindById = vi.fn();
 const mockFindMessagePlugin = vi.fn();
+const mockQueueSubAgentSteer = vi.fn();
+
+vi.mock('../steerQueue/subAgent', () => ({
+  queueSubAgentSteer: (...args: unknown[]) => mockQueueSubAgentSteer(...args),
+}));
 
 vi.mock('@/database/models/thread', () => ({
   ThreadModel: vi.fn().mockImplementation(function () {
@@ -92,6 +102,8 @@ vi.mock('@/server/services/agent', () => ({
   }),
 }));
 
+const mockScheduleSubAgentTimeout = vi.fn();
+
 // Mock AgentRuntimeService
 vi.mock('@/server/services/agentRuntime', () => ({
   AgentRuntimeService: vi.fn().mockImplementation(function () {
@@ -102,6 +114,7 @@ vi.mock('@/server/services/agentRuntime', () => ({
         operationId: 'op-123',
         success: true,
       }),
+      scheduleSubAgentTimeout: mockScheduleSubAgentTimeout,
     };
   }),
 }));
@@ -139,6 +152,44 @@ vi.mock('@/server/modules/AgentRuntime/factory', async (importOriginal) => ({
   createStreamEventManager: () => mockStreamManager,
 }));
 
+const createSuccessfulExecAgentResult = (): ExecAgentResult => ({
+  agentId: 'agent-1',
+  assistantMessageId: 'assistant-msg-1',
+  autoStarted: true,
+  createdAt: new Date().toISOString(),
+  message: 'Agent operation created successfully',
+  messageId: 'queue-msg-1',
+  operationId: 'op-123',
+  status: 'created',
+  success: true,
+  timestamp: new Date().toISOString(),
+  topicId: 'topic-1',
+  userMessageId: 'user-msg-1',
+});
+
+const createFailedExecAgentResult = (error: string): ExecAgentResult => ({
+  agentId: 'agent-1',
+  assistantMessageId: 'assistant-msg-1',
+  autoStarted: false,
+  createdAt: new Date().toISOString(),
+  error,
+  message: 'Agent operation failed to start',
+  operationId: 'op-123',
+  status: 'error',
+  success: false,
+  timestamp: new Date().toISOString(),
+  topicId: 'topic-1',
+  userMessageId: 'user-msg-1',
+});
+
+const createSubAgentParams = (): ExecSubAgentParams => ({
+  agentId: 'agent-1',
+  groupId: 'group-1',
+  instruction: 'Test instruction',
+  parentMessageId: 'parent-msg-1',
+  topicId: 'topic-1',
+});
+
 describe('AiAgentService.execSubAgent', () => {
   let service: AiAgentService;
   const mockDb = {} as any;
@@ -166,28 +217,9 @@ describe('AiAgentService.execSubAgent', () => {
   describe('successful isolated execution', () => {
     it('should create Thread with correct parameters', async () => {
       // Mock execAgent to return success
-      vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: true,
-        createdAt: new Date().toISOString(),
-        message: 'Agent operation created successfully',
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        status: 'created',
-        success: true,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+      vi.spyOn(service, 'execAgent').mockResolvedValue(createSuccessfulExecAgentResult());
 
-      await service.execSubAgent({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
-        topicId: 'topic-1',
-      });
+      await service.execSubAgent(createSubAgentParams());
 
       expect(mockThreadModel.create).toHaveBeenCalledWith({
         agentId: 'agent-1',
@@ -199,28 +231,9 @@ describe('AiAgentService.execSubAgent', () => {
     });
 
     it('should update Thread status to processing with startedAt', async () => {
-      vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: true,
-        createdAt: new Date().toISOString(),
-        message: 'Agent operation created successfully',
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        status: 'created',
-        success: true,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+      vi.spyOn(service, 'execAgent').mockResolvedValue(createSuccessfulExecAgentResult());
 
-      await service.execSubAgent({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
-        topicId: 'topic-1',
-      });
+      await service.execSubAgent(createSubAgentParams());
 
       expect(mockThreadModel.update).toHaveBeenCalledWith('thread-123', {
         metadata: { startedAt: expect.any(String) },
@@ -229,28 +242,11 @@ describe('AiAgentService.execSubAgent', () => {
     });
 
     it('should call execAgent with threadId in appContext and stepCallbacks', async () => {
-      const execAgentSpy = vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: true,
-        createdAt: new Date().toISOString(),
-        message: 'Agent operation created successfully',
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        status: 'created',
-        success: true,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue(createSuccessfulExecAgentResult());
 
-      await service.execSubAgent({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
-        topicId: 'topic-1',
-      });
+      await service.execSubAgent(createSubAgentParams());
 
       expect(execAgentSpy).toHaveBeenCalledWith({
         agentId: 'agent-1',
@@ -267,6 +263,7 @@ describe('AiAgentService.execSubAgent', () => {
           expect.objectContaining({ id: 'thread-metadata-update', type: 'afterStep' }),
           expect.objectContaining({ id: 'thread-completion', type: 'onComplete' }),
         ]),
+        maxSteps: DEFAULT_SUB_AGENT_MAX_STEPS,
         prompt: 'Test instruction',
         userInterventionConfig: {
           approvalMode: 'headless',
@@ -275,20 +272,9 @@ describe('AiAgentService.execSubAgent', () => {
     });
 
     it('should run deferred lobe-agent children through execVirtualSubAgent', async () => {
-      const execAgentSpy = vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: true,
-        createdAt: new Date().toISOString(),
-        message: 'Agent operation created successfully',
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        status: 'created',
-        success: true,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue(createSuccessfulExecAgentResult());
 
       await service.execVirtualSubAgent({
         agentId: 'agent-1',
@@ -336,59 +322,72 @@ describe('AiAgentService.execSubAgent', () => {
       );
     });
 
-    it('should store operationId and startedAt in Thread metadata', async () => {
-      vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: true,
-        createdAt: new Date().toISOString(),
-        message: 'Agent operation created successfully',
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        status: 'created',
-        success: true,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+    it('keeps a callSubAgent child inside its eval attempt', async () => {
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue({ operationId: 'op-child', success: true } as any);
+      const context = { sessionDate: '2026-07-24', timezone: 'America/New_York' };
+      const runtime = {
+        caseId: 'case-7',
+        memory: { fixtureHash: 'hash', scopeId: 'scope-1' },
+        toolForwarding: { twitter: { endpoint: 'http://mock/twitter' } },
+      };
 
-      await service.execSubAgent({
+      await service.execVirtualSubAgent({
         agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
+        eval: { context, maxSteps: 20, runtime },
+        instruction: 'collect the posts',
+        parentMessageId: 'tool-msg-1',
+        parentOperationId: 'parent-op-1',
         topicId: 'topic-1',
-      });
+      } as any);
+
+      expect(execAgentSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          appContext: expect.objectContaining({ suppressSignal: true }),
+          evalContext: context,
+          evalRuntime: runtime,
+          maxSteps: 20,
+        }),
+      );
+    });
+
+    // lobehub#17284: an unbounded child ran thousands of steps while its parent
+    // waited, so a sub-agent always carries a step budget.
+    it('caps a sub-agent run at the default step budget', async () => {
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue({ operationId: 'op-child', success: true } as any);
+
+      await service.execVirtualSubAgent({
+        agentId: 'agent-1',
+        instruction: 'research the topic',
+        parentMessageId: 'tool-msg-1',
+        parentOperationId: 'parent-op-1',
+        topicId: 'topic-1',
+      } as any);
+
+      expect(execAgentSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ maxSteps: DEFAULT_SUB_AGENT_MAX_STEPS }),
+      );
+    });
+
+    it('should store operationId and startedAt in Thread metadata', async () => {
+      vi.spyOn(service, 'execAgent').mockResolvedValue(createSuccessfulExecAgentResult());
+
+      await service.execSubAgent(createSubAgentParams());
 
       // Second update call should be storing operationId and startedAt in metadata
-      expect(mockThreadModel.update).toHaveBeenCalledWith('thread-123', {
-        metadata: { operationId: 'op-123', startedAt: expect.any(String) },
+      expect(mockThreadModel.attachRunOperation).toHaveBeenCalledWith('thread-123', {
+        operationId: 'op-123',
+        startedAt: expect.any(String),
       });
     });
 
     it('should return correct result on success', async () => {
-      vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: true,
-        createdAt: new Date().toISOString(),
-        message: 'Agent operation created successfully',
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        status: 'created',
-        success: true,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+      vi.spyOn(service, 'execAgent').mockResolvedValue(createSuccessfulExecAgentResult());
 
-      const result = await service.execSubAgent({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
-        topicId: 'topic-1',
-      });
+      const result = await service.execSubAgent(createSubAgentParams());
 
       expect(result).toEqual({
         assistantMessageId: 'assistant-msg-1',
@@ -402,28 +401,11 @@ describe('AiAgentService.execSubAgent', () => {
 
   describe('execAgent failure handling', () => {
     it('should update Thread status to failed when execAgent fails', async () => {
-      vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: false,
-        createdAt: new Date().toISOString(),
-        error: 'Agent execution failed',
-        message: 'Agent operation failed to start',
-        operationId: 'op-123',
-        status: 'error',
-        success: false,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+      vi.spyOn(service, 'execAgent').mockResolvedValue(
+        createFailedExecAgentResult('Agent execution failed'),
+      );
 
-      await service.execSubAgent({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
-        topicId: 'topic-1',
-      });
+      await service.execSubAgent(createSubAgentParams());
 
       // Should update Thread status to failed with metadata
       expect(mockThreadModel.update).toHaveBeenCalledWith('thread-123', {
@@ -439,28 +421,11 @@ describe('AiAgentService.execSubAgent', () => {
     });
 
     it('should store error info with duration in Thread metadata when execAgent fails', async () => {
-      vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: false,
-        createdAt: new Date().toISOString(),
-        error: 'QStash service unavailable',
-        message: 'Agent operation failed to start',
-        operationId: 'op-123',
-        status: 'error',
-        success: false,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+      vi.spyOn(service, 'execAgent').mockResolvedValue(
+        createFailedExecAgentResult('QStash service unavailable'),
+      );
 
-      await service.execSubAgent({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
-        topicId: 'topic-1',
-      });
+      await service.execSubAgent(createSubAgentParams());
 
       // Last update call should contain error info, completedAt, startedAt, and duration
       const lastUpdateCall = mockThreadModel.update.mock.calls.find(
@@ -477,28 +442,11 @@ describe('AiAgentService.execSubAgent', () => {
     });
 
     it('should return result with error info when execAgent fails', async () => {
-      vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: false,
-        createdAt: new Date().toISOString(),
-        error: 'Agent execution failed',
-        message: 'Agent operation failed to start',
-        operationId: 'op-123',
-        status: 'error',
-        success: false,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+      vi.spyOn(service, 'execAgent').mockResolvedValue(
+        createFailedExecAgentResult('Agent execution failed'),
+      );
 
-      const result = await service.execSubAgent({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
-        topicId: 'topic-1',
-      });
+      const result = await service.execSubAgent(createSubAgentParams());
 
       expect(result).toEqual({
         assistantMessageId: 'assistant-msg-1',
@@ -514,65 +462,27 @@ describe('AiAgentService.execSubAgent', () => {
     it('should throw error when Thread creation fails', async () => {
       mockThreadModel.create.mockResolvedValue(null);
 
-      await expect(
-        service.execSubAgent({
-          agentId: 'agent-1',
-          groupId: 'group-1',
-          instruction: 'Test instruction',
-          parentMessageId: 'parent-msg-1',
-          topicId: 'topic-1',
-        }),
-      ).rejects.toThrow('Failed to create thread for agent execution');
+      await expect(service.execSubAgent(createSubAgentParams())).rejects.toThrow(
+        'Failed to create thread for agent execution',
+      );
     });
 
     it('should throw error when Thread creation throws', async () => {
       mockThreadModel.create.mockRejectedValue(new Error('Database connection failed'));
 
-      await expect(
-        service.execSubAgent({
-          agentId: 'agent-1',
-          groupId: 'group-1',
-          instruction: 'Test instruction',
-          parentMessageId: 'parent-msg-1',
-          topicId: 'topic-1',
-        }),
-      ).rejects.toThrow('Database connection failed');
+      await expect(service.execSubAgent(createSubAgentParams())).rejects.toThrow(
+        'Database connection failed',
+      );
     });
   });
 
-  describe('source message summary update', () => {
-    it('should pass sourceMessageId (parentMessageId) to callbacks for summary update', async () => {
-      const execAgentSpy = vi.spyOn(service, 'execAgent').mockResolvedValue({
-        agentId: 'agent-1',
-        assistantMessageId: 'assistant-msg-1',
-        autoStarted: true,
-        createdAt: new Date().toISOString(),
-        message: 'Agent operation created successfully',
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        status: 'created',
-        success: true,
-        timestamp: new Date().toISOString(),
-        topicId: 'topic-1',
-        userMessageId: 'user-msg-1',
-      });
+  describe('thread completion hook registration', () => {
+    it('registers a callable onComplete hook for the child thread', async () => {
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue(createSuccessfulExecAgentResult());
 
-      await service.execSubAgent({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        instruction: 'Test instruction',
-        parentMessageId: 'parent-msg-1',
-        topicId: 'topic-1',
-      });
-
-      // Verify that hooks were passed with onComplete
-      expect(execAgentSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          hooks: expect.arrayContaining([
-            expect.objectContaining({ id: 'thread-completion', type: 'onComplete' }),
-          ]),
-        }),
-      );
+      await service.execSubAgent(createSubAgentParams());
 
       // Get the onComplete hook handler
       const callArgs = execAgentSpy.mock.calls[0][0];
@@ -637,7 +547,7 @@ describe('AiAgentService.execSubAgent', () => {
       expect(mockThreadModel.claimForRun).toHaveBeenCalledWith(
         'thread-old',
         { operationId: 'op-old', status: ThreadStatus.Failed },
-        { startedAt: expect.any(String) },
+        { runUsageBaseline: {}, startedAt: expect.any(String) },
       );
       expect(execAgentSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -689,16 +599,179 @@ describe('AiAgentService.execSubAgent', () => {
       });
     });
 
+    describe('while its previous run is still going', () => {
+      beforeEach(() => {
+        mockThreadModel.findById.mockResolvedValue({
+          agentId: 'agent-1',
+          id: 'thread-old',
+          metadata: { operationId: 'op-old' },
+          sourceMessageId: 'tool-msg-1',
+          status: ThreadStatus.Processing,
+          topicId: 'topic-1',
+          type: ThreadType.Isolation,
+        });
+        mockOperationFindById.mockImplementation(async (id: string) =>
+          id === 'op-old' ? { status: 'running' } : { trigger: 'cli' },
+        );
+        mockQueueSubAgentSteer.mockResolvedValue({ queued: true });
+      });
+
+      it('queues the instruction for the running sub-agent instead of refusing it', async () => {
+        const execAgentSpy = vi.spyOn(service, 'execAgent');
+
+        const result = await service.execVirtualSubAgent(followUp);
+
+        expect(mockQueueSubAgentSteer).toHaveBeenCalledWith(
+          { db: mockDb, userId, workspaceId: undefined },
+          {
+            agentId: 'agent-1',
+            groupId: undefined,
+            instruction: 'Hand over what you found so far',
+            operationId: 'op-old',
+            threadId: 'thread-old',
+            topicId: 'topic-1',
+          },
+        );
+        // No second run on the thread: the running one takes the instruction.
+        expect(mockThreadModel.claimForRun).not.toHaveBeenCalled();
+        expect(execAgentSpy).not.toHaveBeenCalled();
+        expect(result).toEqual({
+          assistantMessageId: '',
+          operationId: 'op-old',
+          steered: true,
+          success: true,
+          threadId: 'thread-old',
+        });
+      });
+
+      it('refuses an instruction for a sub-agent another member’s turn is running', async () => {
+        mockOperationFindById.mockImplementation(async (id: string) =>
+          id === 'op-old' ? { status: 'running', userId: 'another-member' } : { trigger: 'cli' },
+        );
+        const execAgentSpy = vi.spyOn(service, 'execAgent');
+
+        const result = await service.execVirtualSubAgent(followUp);
+
+        // It reads its queue as that member, so a steer from this turn would never arrive.
+        expect(mockQueueSubAgentSteer).not.toHaveBeenCalled();
+        expect(mockThreadModel.claimForRun).not.toHaveBeenCalled();
+        expect(execAgentSpy).not.toHaveBeenCalled();
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('is running for another member');
+      });
+
+      it('steers a sub-agent its own member’s earlier turn is running', async () => {
+        mockOperationFindById.mockImplementation(async (id: string) =>
+          id === 'op-old' ? { status: 'running', userId } : { trigger: 'cli' },
+        );
+
+        const result = await service.execVirtualSubAgent(followUp);
+
+        expect(mockQueueSubAgentSteer).toHaveBeenCalled();
+        expect(result).toMatchObject({ steered: true, success: true });
+      });
+
+      it('starts a new run when the sub-agent finished while the instruction was queued', async () => {
+        mockQueueSubAgentSteer.mockResolvedValue({ queued: false, reason: 'ended' });
+        let reads = 0;
+        mockOperationFindById.mockImplementation(async (id: string) => {
+          if (id !== 'op-old') return { trigger: 'cli' };
+          reads += 1;
+          return { status: reads === 1 ? 'running' : 'done' };
+        });
+        const execAgentSpy = vi.spyOn(service, 'execAgent').mockResolvedValue(execAgentResult);
+
+        const result = await service.execVirtualSubAgent(followUp);
+
+        expect(mockThreadModel.claimForRun).toHaveBeenCalled();
+        expect(execAgentSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ prompt: 'Hand over what you found so far' }),
+        );
+        expect(result).toMatchObject({ operationId: 'op-new', success: true });
+        expect(result.steered).toBeUndefined();
+      });
+
+      it('steers the run that won the thread when another follow-up claimed it first', async () => {
+        mockThreadModel.findById.mockResolvedValueOnce({
+          agentId: 'agent-1',
+          id: 'thread-old',
+          metadata: { operationId: 'op-done' },
+          sourceMessageId: 'tool-msg-1',
+          status: ThreadStatus.Completed,
+          topicId: 'topic-1',
+          type: ThreadType.Isolation,
+        });
+        mockOperationFindById.mockImplementation(async (id: string) =>
+          id === 'op-done' ? { status: 'done' } : { status: 'running' },
+        );
+        mockThreadModel.claimForRun.mockResolvedValue(false);
+
+        const result = await service.execVirtualSubAgent(followUp);
+
+        expect(mockQueueSubAgentSteer).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ operationId: 'op-old' }),
+        );
+        expect(result).toMatchObject({ steered: true, success: true });
+      });
+
+      it('closes the call-agent hook pair for a steer', async () => {
+        const dispatch = vi.spyOn(hookDispatcher, 'dispatch').mockResolvedValue(undefined as any);
+
+        await service.execVirtualSubAgent(followUp);
+
+        const events = dispatch.mock.calls.map(([, event]) => event);
+        expect(events).toEqual(['beforeCallAgent', 'afterCallAgent']);
+        expect(dispatch).toHaveBeenLastCalledWith(
+          'parent-op-2',
+          'afterCallAgent',
+          expect.objectContaining({
+            subOperationId: 'op-old',
+            success: true,
+            threadId: 'thread-old',
+          }),
+        );
+        dispatch.mockRestore();
+      });
+
+      it('tells the parent not to resend when the steer may already be queued', async () => {
+        mockQueueSubAgentSteer.mockResolvedValue({ queued: false, reason: 'unknown' });
+
+        const result = await service.execVirtualSubAgent(followUp);
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('Do not send it again yet');
+      });
+
+      it('explains a full queue to the parent', async () => {
+        mockQueueSubAgentSteer.mockResolvedValue({ queued: false, reason: 'full' });
+
+        const result = await service.execVirtualSubAgent(followUp);
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('too many instructions waiting');
+      });
+    });
+
     it.each([
       [
-        'its previous run is still going',
-        () => mockOperationFindById.mockResolvedValue({ status: 'running' }),
-        'still running',
+        'another follow-up keeps winning the thread',
+        () => mockThreadModel.claimForRun.mockResolvedValue(false),
+        'busy with another instruction',
       ],
       [
-        'another follow-up claimed it first',
-        () => mockThreadModel.claimForRun.mockResolvedValue(false),
-        'still running',
+        'its run has not recorded an operation yet',
+        () =>
+          mockThreadModel.findById.mockResolvedValue({
+            agentId: 'agent-1',
+            id: 'thread-old',
+            metadata: {},
+            sourceMessageId: 'tool-msg-1',
+            status: ThreadStatus.Processing,
+            topicId: 'topic-1',
+            type: ThreadType.Isolation,
+          }),
+        'still starting',
       ],
       [
         'it belongs to another topic',
@@ -770,9 +843,10 @@ describe('AiAgentService.execSubAgent', () => {
         expect.anything(),
         expect.objectContaining(carried),
       );
-      expect(mockThreadModel.update).toHaveBeenCalledWith('thread-old', {
-        metadata: expect.objectContaining({ ...carried, operationId: 'op-new' }),
-      });
+      expect(mockThreadModel.attachRunOperation).toHaveBeenCalledWith(
+        'thread-old',
+        expect.objectContaining({ ...carried, operationId: 'op-new' }),
+      );
 
       const completion = execAgentSpy.mock.calls[0][0].hooks?.find(
         (h) => h.id === 'thread-completion',
@@ -829,6 +903,35 @@ describe('AiAgentService.execSubAgent', () => {
     beforeEach(() => {
       mockStreamManager.openLlmRelayChannel.mockResolvedValue(undefined);
       mockStreamManager.closeLlmRelayChannel.mockResolvedValue(undefined);
+    });
+
+    it('does not link the child to a parent operation the server has no run for', async () => {
+      // The gateway only authorizes a child whose recorded parent is a live
+      // server run, so linking the tab's local id makes the child UNAUTHORIZED.
+      mockOperationFindById.mockResolvedValue(null);
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue({ operationId: 'op-child', success: true } as any);
+
+      await service.execSubAgent(params);
+
+      expect(mockOperationFindById).toHaveBeenCalledWith('client-local-op');
+      expect(execAgentSpy.mock.calls[0][0].parentOperationId).toBeUndefined();
+      // Only the chat UI dispatches a sub-agent from a tab-local operation.
+      expect(execAgentSpy.mock.calls[0][0].trigger).toBe('chat');
+    });
+
+    it('returns the child operation id and gateway ticket to the tab', async () => {
+      vi.spyOn(service, 'execAgent').mockResolvedValue({
+        assistantMessageId: 'msg-child',
+        operationId: 'op-child',
+        success: true,
+        token: 'child-ticket',
+      } as any);
+
+      const result = await service.execSubAgent(params);
+
+      expect(result).toMatchObject({ operationId: 'op-child', token: 'child-ticket' });
     });
 
     it('relays the child on the channel the tab stands by on', async () => {
@@ -912,6 +1015,88 @@ describe('AiAgentService.execSubAgent', () => {
         success: false,
       });
       expect(mockStreamManager.closeLlmRelayChannel).not.toHaveBeenCalled();
+    });
+  });
+
+  // Only isolated group members used to arm a deadline, so a callSubAgent child
+  // ignored its `timeout` and ran for hours while the user waited.
+  describe('callSubAgent timeout', () => {
+    const virtualParams = {
+      agentId: 'agent-1',
+      instruction: 'Research the topic',
+      parentMessageId: 'tool-msg-1',
+      parentOperationId: 'parent-op-1',
+      topicId: 'topic-1',
+    };
+
+    it('arms the deadline of a started child with its timeout', async () => {
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue(createSuccessfulExecAgentResult());
+
+      await service.execVirtualSubAgent({ ...virtualParams, timeout: 60_000 });
+
+      // The child itself wraps up with a summary at the deadline.
+      expect(execAgentSpy).toHaveBeenCalledWith(expect.objectContaining({ timeLimitMs: 60_000 }));
+
+      expect(mockScheduleSubAgentTimeout).toHaveBeenCalledWith({
+        operationId: 'op-123',
+        parentOperationId: 'parent-op-1',
+        threadId: 'thread-123',
+        timeoutMs: 60_000,
+        toolMessageId: 'tool-msg-1',
+      });
+    });
+
+    it('arms the deadline of a background child too', async () => {
+      vi.spyOn(service, 'execAgent').mockResolvedValue(createSuccessfulExecAgentResult());
+
+      await service.execVirtualSubAgent({ ...virtualParams, background: true, timeout: 60_000 });
+
+      expect(mockScheduleSubAgentTimeout).toHaveBeenCalledWith(
+        expect.objectContaining({ operationId: 'op-123', timeoutMs: 60_000 }),
+      );
+    });
+
+    it('arms nothing without a timeout or when the child did not start', async () => {
+      const execAgentSpy = vi
+        .spyOn(service, 'execAgent')
+        .mockResolvedValue(createSuccessfulExecAgentResult());
+      await service.execVirtualSubAgent(virtualParams);
+
+      execAgentSpy.mockResolvedValue(createFailedExecAgentResult('no budget'));
+      await service.execVirtualSubAgent({ ...virtualParams, timeout: 60_000 });
+
+      expect(mockScheduleSubAgentTimeout).not.toHaveBeenCalled();
+    });
+
+    it('keeps the running child deadline when the instruction only steers it', async () => {
+      mockThreadModel.findById.mockResolvedValue({
+        agentId: 'agent-1',
+        id: 'thread-old',
+        metadata: { operationId: 'op-old' },
+        sourceMessageId: 'tool-msg-0',
+        status: ThreadStatus.Processing,
+        topicId: 'topic-1',
+        type: ThreadType.Isolation,
+      });
+      mockFindMessagePlugin.mockResolvedValue({
+        apiName: 'callSubAgent',
+        identifier: 'lobe-agent',
+      });
+      mockOperationFindById.mockImplementation(async (id: string) =>
+        id === 'op-old' ? { status: 'running' } : { trigger: 'cli' },
+      );
+      mockQueueSubAgentSteer.mockResolvedValue({ queued: true });
+
+      const result = await service.execVirtualSubAgent({
+        ...virtualParams,
+        threadId: 'thread-old',
+        timeout: 60_000,
+      });
+
+      expect(result).toMatchObject({ steered: true });
+      expect(mockScheduleSubAgentTimeout).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,6 +1,4 @@
 import { isDesktop } from '@lobechat/const';
-import type { ReplicaOptimisticToken } from '@lobechat/replica';
-import type { ReplicaSlice, ReplicaSyncSchedule } from '@lobechat/replica/zustand';
 import type {
   DeviceGitAheadBehind,
   DeviceGitBranchListItem,
@@ -12,14 +10,15 @@ import type {
   DeviceGitWorkingTreeStatus,
   DeviceGitWorktreeListItem,
 } from '@lobechat/types';
+import type { ReplicaOptimisticToken } from 'local-replica';
+import type { ReplicaSlice, ReplicaSyncSchedule } from 'local-replica/zustand';
 import { useCallback, useMemo, useRef } from 'react';
 
 import { mutate } from '@/libs/swr';
 import { deviceKeys, localFileKeys } from '@/libs/swr/keys';
-import type { GitBranchSummary, GitLinkedPRSummary } from '@/services/git';
+import type { GitBranchSummary } from '@/services/git';
 
 import {
-  gitLinkedPRKey,
   gitPullRequestKey,
   gitPullRequestMergeContextKey,
   type GitPullRequestMergeContextParams,
@@ -29,7 +28,7 @@ import {
   type ReviewMode,
   type ReviewPatchesData,
 } from './gitReview/projection';
-import { type GitReviewStore, useGitReviewStore, warmPullRequestReplicas } from './gitReview/store';
+import { type GitReviewStore, useGitReviewStore } from './gitReview/store';
 import {
   type GitDiffStats,
   gitStatusKey,
@@ -142,6 +141,8 @@ const useGitReviewReplica = <TParams, TStored>(
   toKey: (params: TParams) => string,
   params: TParams | null,
   schedule: GitReplicaSyncOptions<TStored>,
+  /** Params to sync; `null` pauses syncing while `params` still reads the stored row. */
+  syncParams: TParams | null = params,
 ) => {
   const key = params ? toKey(params) : undefined;
   const stored = useGitReviewStore((s) => (key ? selectMap(s)[key] : undefined));
@@ -151,12 +152,12 @@ const useGitReviewReplica = <TParams, TStored>(
   // unreachable device, missing `gh`) is not retried, like the SWR hooks these replaced.
   const { error, isHydrated, isValidating, revalidate } = pick(
     useGitReviewStore.getState().slices,
-  ).useSync(params, { ...schedule, shouldRetryOnError: false });
+  ).useSync(syncParams, { ...schedule, shouldRetryOnError: false });
 
   return {
     error,
     isConfirmed,
-    isLoading: !!params && stored === undefined && !error && (!isHydrated || isValidating),
+    isLoading: !!syncParams && stored === undefined && !error && (!isHydrated || isValidating),
     isValidating,
     mutate: revalidate,
     stored,
@@ -195,7 +196,7 @@ export const useReviewPatches = (
   deviceId?: string,
   active = true,
 ): GitReplicaReadResult<ReviewPatchesData> => {
-  const enabled = active && isEnabled(deviceId, dirPath);
+  const enabled = isEnabled(deviceId, dirPath);
   const params = useMemo(
     () => (enabled ? { baseRef, deviceId, mode, path: dirPath! } : null),
     [enabled, baseRef, deviceId, mode, dirPath],
@@ -213,6 +214,9 @@ export const useReviewPatches = (
       revalidateOnFocus: true,
       revalidateOnReconnect: true,
     },
+    // Inactive callers (a collapsed Review panel) keep the last diff instead of
+    // dropping to undefined, so reopening does not re-render every file from empty.
+    active ? params : null,
   );
   return { ...rest, data: stored };
 };
@@ -257,10 +261,14 @@ const useGitStatusRead = <T>(
   path: string | undefined,
   schedule: ReplicaSyncSchedule,
   enabled = true,
+  branch?: string,
 ): GitStatusReadResult<T> => {
   const params = useMemo(
-    () => (enabled && isEnabled(deviceId, path) ? { deviceId, path } : null),
-    [enabled, deviceId, path],
+    () =>
+      enabled && isEnabled(deviceId, path)
+        ? { deviceId, path, ...(branch ? { branch } : {}) }
+        : null,
+    [enabled, deviceId, path, branch],
   );
   const key = params ? gitStatusKey(params) : undefined;
   const stored = useGitStatusStore((s) => (key ? selectMap(s)[key] : undefined));
@@ -379,50 +387,6 @@ export const useFetchGitBranch = (deviceId: string | undefined, path?: string) =
   );
 
 /**
- * PR linked to the current branch. The lookup spawns `gh pr list` (8s timeout),
- * so keep a long 60s dedupe + 60s focus throttle — unlike the cheap branch read,
- * this must NOT re-run on every remount or directory revisit. Keyed by branch,
- * so a checkout naturally re-keys into a fresh lookup; disabled for non-github
- * repos and detached HEAD (no branch ref to query). Includes merged/closed PRs
- * so the lifecycle badge can refresh after GitHub changes outside the app.
- */
-export const useFetchGitLinkedPR = (
-  deviceId: string | undefined,
-  path: string | undefined,
-  branch: string | undefined,
-  isGithub = false,
-) => {
-  const enabled = isGithub && !!branch && isEnabled(deviceId, path);
-  const params = useMemo(
-    () => (enabled ? { branch: branch!, deviceId, path: path! } : null),
-    [enabled, branch, deviceId, path],
-  );
-  // The PR tab mounts the moment the linked PR is known; start reading its
-  // persisted detail / activity then, so the tab body paints from storage on
-  // its first frame instead of a skeleton while its own hydration reads them.
-  const warm = useCallback(
-    (read: GitReviewRead<GitLinkedPRSummary>) => {
-      const number = read.value?.pullRequest?.number;
-      if (number !== undefined && path) warmPullRequestReplicas({ deviceId, number, path });
-    },
-    [deviceId, path],
-  );
-  return useGitReviewRead(
-    (slices) => slices.linkedPR,
-    (s) => s.gitLinkedPRMap,
-    (s) => s.gitLinkedPRReplica.entries,
-    gitLinkedPRKey,
-    params,
-    {
-      dedupingInterval: 60 * 1000,
-      focusThrottleInterval: 60 * 1000,
-      onHydrated: warm,
-      onSuccess: warm,
-    },
-  );
-};
-
-/**
  * Compact uncommitted-diff counts for the composer's `+N −M` chip. There is no
  * read of its own: the review-patch hook writes the counts here once they load,
  * so a reload paints the previous session's chip before the diff is fetched.
@@ -452,10 +416,17 @@ export const useFetchGitWorkingTreeStatus = (deviceId: string | undefined, path?
   );
 
 /**
- * Ahead/behind commit counts. Each load piggybacks a best-effort `git fetch`
- * inside the read, so focus revalidation (5s throttle) surfaces remote updates.
+ * Ahead/behind commit counts — of HEAD, or of `branch` when given (the branch
+ * picked for a new topic, wherever HEAD is). Each load piggybacks a best-effort
+ * `git fetch` inside the read, so focus revalidation (5s throttle) surfaces
+ * remote updates. A named-branch read from a device too old to honour the
+ * branch errors with `DeviceGitOutdatedError` instead of counting HEAD.
  */
-export const useFetchGitAheadBehind = (deviceId: string | undefined, path?: string) =>
+export const useFetchGitAheadBehind = (
+  deviceId: string | undefined,
+  path?: string,
+  branch?: string,
+) =>
   useGitStatusRead<DeviceGitAheadBehind>(
     useGitStatusStore.getState().slices.aheadBehind,
     selectAheadBehindMap,
@@ -463,6 +434,8 @@ export const useFetchGitAheadBehind = (deviceId: string | undefined, path?: stri
     deviceId,
     path,
     { focusThrottleInterval: 5 * 1000, revalidateOnFocus: true },
+    true,
+    branch,
   );
 
 /**

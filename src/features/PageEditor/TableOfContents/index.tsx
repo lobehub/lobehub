@@ -2,9 +2,14 @@
 
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import type { RefObject } from 'react';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { useDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import type { TocHeading } from './headings';
 import { collectHeadings, findActiveIndex, findBodyRoot, isSameOutline } from './headings';
@@ -13,6 +18,12 @@ import { collectHeadings, findActiveIndex, findBodyRoot, isSameOutline } from '.
 const ACTIVE_THRESHOLD = 96;
 const SCROLL_MARGIN = 24;
 const MIN_HEADINGS = 2;
+// Kept tight to the pane edge: the strip the rail takes is width wide tables lose.
+const RAIL_INSET = 4;
+const RAIL_PADDING_INLINE = 4;
+// The panel grows out of the rail and folds back into it.
+const PANEL_COLLAPSED_SCALE = 0.9;
+const PANEL_SPRING = { damping: 30, stiffness: 320, type: 'spring' } as const;
 
 const prefersReducedMotion = () =>
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -20,11 +31,12 @@ const prefersReducedMotion = () =>
 const styles = stylex.create({
   container: {
     alignItems: 'flex-end',
+    // PageEditor drops the table gutter at the same breakpoint.
     display: { 'default': 'flex', '@media (max-width: 1024px)': 'none' },
     flexDirection: 'column',
     // Vertically centered on the right edge, like Notion's outline rail.
     insetBlockStart: '50%',
-    insetInlineEnd: 12,
+    insetInlineEnd: RAIL_INSET,
     position: 'absolute',
     transform: 'translateY(-50%)',
     zIndex: 10,
@@ -37,7 +49,7 @@ const styles = stylex.create({
     fontSize: 13,
     lineHeight: 1.4,
     overflow: 'hidden',
-    paddingBlock: 4,
+    paddingBlock: densityTokens['--lobe-density-space2xs'],
     paddingInlineEnd: 8,
     textOverflow: 'ellipsis',
     transition: 'background-color 0.15s',
@@ -66,7 +78,7 @@ const styles = stylex.create({
     flexDirection: 'column',
     gap: 10,
     paddingBlock: 8,
-    paddingInline: 8,
+    paddingInline: RAIL_PADDING_INLINE,
   },
   panel: {
     backgroundColor: cssVar.colorBgElevated,
@@ -79,16 +91,22 @@ const styles = stylex.create({
     insetInlineEnd: 0,
     maxHeight: 'min(480px, 60vh)',
     overflowY: 'auto',
-    padding: 6,
+    padding: densityTokens['--lobe-density-space-xs'],
     position: 'absolute',
-    transform: 'translateY(-50%)',
+    // The rail's center, so scaling reads as the panel unfolding from it. The
+    // vertical centering is a motion `y`, which composes with the scale.
+    transformOrigin: { 'default': 'right center', ':dir(rtl)': 'left center' },
     width: 240,
+  },
+  panelCompact: {
+    borderRadius: 8,
+    width: 220,
   },
   title: {
     color: cssVar.colorTextTertiary,
     fontSize: 12,
-    paddingBlockStart: '4px',
-    paddingBlockEnd: '6px',
+    paddingBlockStart: densityTokens['--lobe-density-space2xs'],
+    paddingBlockEnd: densityTokens['--lobe-density-space-xs'],
     paddingInline: 8,
   },
 });
@@ -96,15 +114,21 @@ const styles = stylex.create({
 const LINE_WIDTH: Record<TocHeading['level'], number> = { 1: 20, 2: 14, 3: 9 };
 const ITEM_INDENT: Record<TocHeading['level'], number> = { 1: 8, 2: 20, 3: 32 };
 
+/** Width of the strip the rail (including its hover area) takes from the pane's inline end. */
+export const TOC_RAIL_GUTTER = RAIL_INSET + RAIL_PADDING_INLINE * 2 + LINE_WIDTH[1];
+
 interface TableOfContentsProps {
   /** Element holding the page body; its first Lexical root is the outline source. */
   contentRef: RefObject<HTMLElement | null>;
+  /** Called when the rail appears or disappears, so the pane can keep content out of its way. */
+  onVisibleChange?: (visible: boolean) => void;
   /** Scrollable pane wrapping the body. */
   scrollRef: RefObject<HTMLElement | null>;
 }
 
-const TableOfContents = memo<TableOfContentsProps>(({ contentRef, scrollRef }) => {
+const TableOfContents = memo<TableOfContentsProps>(({ contentRef, onVisibleChange, scrollRef }) => {
   const { t } = useTranslation('file');
+  const { compact } = useDensity();
   const [headings, setHeadings] = useState<TocHeading[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [expanded, setExpanded] = useState(false);
@@ -227,7 +251,18 @@ const TableOfContents = memo<TableOfContentsProps>(({ contentRef, scrollRef }) =
     [scrollRef],
   );
 
-  if (headings.length < MIN_HEADINGS) return null;
+  const visible = headings.length >= MIN_HEADINGS;
+
+  useEffect(() => {
+    onVisibleChange?.(visible);
+  }, [onVisibleChange, visible]);
+
+  useEffect(() => () => onVisibleChange?.(false), [onVisibleChange]);
+
+  if (!visible) return null;
+
+  // Reduced motion keeps the fade but drops the scale.
+  const collapsedScale = prefersReducedMotion() ? 1 : PANEL_COLLAPSED_SCALE;
 
   return (
     <nav
@@ -258,31 +293,42 @@ const TableOfContents = memo<TableOfContentsProps>(({ contentRef, scrollRef }) =
           />
         ))}
       </div>
-      {expanded && (
-        <div {...stylex.props(styles.panel)}>
-          <div {...stylex.props(styles.title)}>{t('pageEditor.toc.title')}</div>
-          {headings.map((heading, index) => (
-            <div
-              aria-current={index === activeIndex ? 'location' : undefined}
-              key={index}
-              role="link"
-              {...stylex.props(
-                styles.item,
-                styles.itemIndent(ITEM_INDENT[heading.level]),
-                index === activeIndex && styles.itemActive,
-              )}
-              tabIndex={0}
-              title={heading.text}
-              onClick={() => scrollToHeading(heading, index)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') scrollToHeading(heading, index);
-              }}
-            >
-              {heading.text}
-            </div>
-          ))}
-        </div>
-      )}
+      <AnimatePresence>
+        {expanded && (
+          <m.div
+            animate={{ opacity: 1, pointerEvents: 'auto', scale: 1 }}
+            // The spring settles well after the panel is invisible; until it
+            // unmounts it must not catch hovers or clicks meant for the page.
+            exit={{ opacity: 0, pointerEvents: 'none', scale: collapsedScale }}
+            // `y` centers the panel on the rail; no target animates it.
+            initial={{ opacity: 0, scale: collapsedScale, y: '-50%' }}
+            transition={PANEL_SPRING}
+            {...stylex.props(styles.panel, compact && styles.panelCompact)}
+          >
+            <div {...stylex.props(styles.title)}>{t('pageEditor.toc.title')}</div>
+            {headings.map((heading, index) => (
+              <div
+                aria-current={index === activeIndex ? 'location' : undefined}
+                key={index}
+                role="link"
+                {...stylex.props(
+                  styles.item,
+                  styles.itemIndent(ITEM_INDENT[heading.level]),
+                  index === activeIndex && styles.itemActive,
+                )}
+                tabIndex={0}
+                title={heading.text}
+                onClick={() => scrollToHeading(heading, index)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') scrollToHeading(heading, index);
+                }}
+              >
+                {heading.text}
+              </div>
+            ))}
+          </m.div>
+        )}
+      </AnimatePresence>
     </nav>
   );
 });

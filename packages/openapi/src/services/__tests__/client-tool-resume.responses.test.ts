@@ -8,6 +8,7 @@ import {
   resumeParkedClientTools,
 } from '../client-tool-resume.responses';
 
+const { assertAgentUseMock } = vi.hoisted(() => ({ assertAgentUseMock: vi.fn() }));
 const db = vi.hoisted(() => ({
   createMessage: vi.fn(),
   findOperation: vi.fn(),
@@ -16,6 +17,10 @@ const db = vi.hoisted(() => ({
   releaseClaim: vi.fn(),
   tryResume: vi.fn(),
   updateToolMessage: vi.fn(),
+}));
+
+vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', () => ({
+  assertCanUseWorkspaceAgent: assertAgentUseMock,
 }));
 
 vi.mock('@/database/models/topic', () => ({
@@ -73,8 +78,13 @@ const runtime = (state: unknown = parkedState()) => {
   };
 };
 
-const resume = (agentRuntimeService: unknown, outputs = [{ call_id: 'call_1', output: 'sunny' }]) =>
+const resume = (
+  agentRuntimeService: unknown,
+  outputs = [{ call_id: 'call_1', output: 'sunny' }],
+  extra: { beforeResume?: () => Promise<void>; resumeInBackground?: boolean } = {},
+) =>
   resumeParkedClientTools({
+    ...extra,
     agentRuntimeService: agentRuntimeService as any,
     // Only the claim release writes through the db directly.
     db: { update: () => ({ set: () => ({ where: db.releaseClaim }) }) } as any,
@@ -96,6 +106,25 @@ describe('resumeParkedClientTools', () => {
     });
     db.findToolMessageId.mockResolvedValue(null);
     db.tryResume.mockResolvedValue(true);
+    assertAgentUseMock.mockResolvedValue(undefined);
+  });
+
+  // Regression (security review): resuming runs the parked operation's agent,
+  // which can differ from the request's declared model — refusing `use` on it
+  // must stop the claim before any tool result is written.
+  it('refuses to resume a run whose agent the caller may not use', async () => {
+    assertAgentUseMock.mockRejectedValue(
+      Object.assign(new Error('no use'), { code: 'FORBIDDEN', name: 'TRPCError' }),
+    );
+
+    await expect(resume(runtime())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    expect(assertAgentUseMock).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agt_1', userId: 'user_1' }),
+    );
+    expect(db.tryResume).not.toHaveBeenCalled();
+    expect(db.createMessage).not.toHaveBeenCalled();
+    expect(db.updateToolMessage).not.toHaveBeenCalled();
   });
 
   it('answers the parked call with its output and claims the run', async () => {
@@ -189,6 +218,43 @@ describe('resumeParkedClientTools', () => {
 
     await expect(resume(runtime())).rejects.toThrow('db down');
     expect(db.releaseClaim).toHaveBeenCalledTimes(1);
+  });
+
+  describe('beforeResume', () => {
+    it('runs after the claim and the result rows, before the run can resume', async () => {
+      const service = runtime();
+      service.tryResumeParentFromAsyncTool.mockResolvedValue(true);
+      const beforeResume = vi.fn().mockResolvedValue(undefined);
+
+      await resume(service, undefined, { beforeResume, resumeInBackground: true });
+
+      const at = beforeResume.mock.invocationCallOrder[0];
+      expect(db.tryResume.mock.invocationCallOrder[0]).toBeLessThan(at);
+      expect(db.createMessage.mock.invocationCallOrder[0]).toBeLessThan(at);
+      expect(at).toBeLessThan(service.tryResumeParentFromAsyncTool.mock.invocationCallOrder[0]);
+    });
+
+    it('never runs for a delivery that is rejected or late', async () => {
+      const beforeResume = vi.fn();
+      await expect(resume(runtime(), [], { beforeResume })).rejects.toThrow(ClientToolResumeError);
+      db.tryResume.mockResolvedValue(false);
+      await expect(resume(runtime(), undefined, { beforeResume })).rejects.toThrow(
+        ClientToolResumeError,
+      );
+      expect(beforeResume).not.toHaveBeenCalled();
+    });
+
+    it('hands the park back when it fails', async () => {
+      const service = runtime();
+      await expect(
+        resume(service, undefined, {
+          beforeResume: () => Promise.reject(new Error('store down')),
+          resumeInBackground: true,
+        }),
+      ).rejects.toThrow('store down');
+      expect(db.releaseClaim).toHaveBeenCalledTimes(1);
+      expect(service.tryResumeParentFromAsyncTool).not.toHaveBeenCalled();
+    });
   });
 
   describe('a batch that also waits on server-side tools', () => {

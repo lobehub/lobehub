@@ -127,6 +127,7 @@ describe('AgentRuntimeService', () => {
       operationId: 'test-operation-1',
       status: 'running',
       stepCount: 5,
+      llmCalls: 5,
       messages: [{ content: 'msg1' }, { content: 'msg2' }],
       cost: { total: 0.1 },
       usage: { tokens: 100 },
@@ -197,6 +198,44 @@ describe('AgentRuntimeService', () => {
       const result = await service.getOperationStatus({
         operationId: 'nonexistent-operation',
       });
+
+      expect(result).toBeNull();
+    });
+
+    // Regression (lobehub#23933): runtime state expires after two hours while a
+    // question stays unanswered; `null` kept a client that missed the park waiting.
+    it('reports a parked run from its durable row once runtime state expired', async () => {
+      mockCoordinator.loadAgentState.mockResolvedValue(null);
+      mockCoordinator.getOperationMetadata.mockResolvedValue(null);
+      vi.spyOn((service as any).agentOperationModel, 'findById').mockResolvedValue({
+        createdAt: new Date(Date.now() - 3 * 3600_000),
+        status: 'waiting_for_human',
+        stepCount: 3,
+        totalCost: '0.02',
+        updatedAt: new Date(Date.now() - 2.5 * 3600_000),
+      });
+
+      const result = await service.getOperationStatus({ operationId: 'test-operation-1' });
+
+      expect(result).toMatchObject({
+        currentState: { status: 'waiting_for_human', stepCount: 3 },
+        isActive: true,
+        isCompleted: false,
+        needsHumanInput: true,
+        operationId: 'test-operation-1',
+      });
+    });
+
+    it('still returns null for an expired run whose durable row is not parked', async () => {
+      mockCoordinator.loadAgentState.mockResolvedValue(null);
+      mockCoordinator.getOperationMetadata.mockResolvedValue(null);
+      vi.spyOn((service as any).agentOperationModel, 'findById').mockResolvedValue({
+        createdAt: new Date(),
+        status: 'done',
+        updatedAt: new Date(),
+      });
+
+      const result = await service.getOperationStatus({ operationId: 'test-operation-1' });
 
       expect(result).toBeNull();
     });

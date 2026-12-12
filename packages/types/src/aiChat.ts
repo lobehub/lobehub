@@ -61,6 +61,8 @@ export interface CreateThreadWithMessageParams {
 
 export interface SendMessageServerParams {
   agentId?: string;
+  /** Explicit first-turn intent; required by current local-runtime clients. */
+  conversationMode?: 'agent' | 'chat';
   /**
    * Group ID for group chat scenarios
    * Used to associate the topic with a specific group
@@ -104,6 +106,8 @@ export interface SendMessageServerParams {
     metadata?: ChatTopicMetadata;
     /** Pinned model snapshot for the new topic (top-level `topics.model` column). */
     model?: string;
+    /** Project the topic is born in, conversation-only (a project "+" with no directory). */
+    projectId?: string;
     provider?: string;
     title?: string;
     topicMessageIds?: string[];
@@ -123,6 +127,7 @@ export interface SendMessageServerParams {
     excludeStatuses?: string[];
     excludeTriggers?: string[];
     includeTriggers?: string[];
+    onlyMine?: boolean;
   };
   // if there is activeTopicId, then add topicId to message
   topicId?: string;
@@ -171,6 +176,7 @@ const clientEntityId = (entity: ClientAllocatableEntity) =>
   z.string().regex(entityIdPattern(entity)).optional();
 
 export const AiSendMessageServerSchema = z.object({
+  conversationMode: z.enum(['agent', 'chat']).optional(),
   agentId: z.string().optional(),
   groupId: z.string().optional(),
   newAssistantMessage: z.object({
@@ -187,8 +193,16 @@ export const AiSendMessageServerSchema = z.object({
   newTopic: z
     .object({
       id: clientEntityId('topics'),
-      metadata: z.custom<ChatTopicMetadata>().optional(),
+      metadata: z
+        .custom<ChatTopicMetadata>()
+        .optional()
+        .transform((metadata) => {
+          if (!metadata) return metadata;
+          const { conversationMode: _conversationMode, ...writable } = metadata;
+          return writable;
+        }),
       model: z.string().optional(),
+      projectId: z.string().optional(),
       provider: z.string().optional(),
       title: z.string().optional(),
       topicMessageIds: z.array(z.string()).optional(),
@@ -213,6 +227,7 @@ export const AiSendMessageServerSchema = z.object({
       excludeStatuses: z.array(z.string()).optional(),
       excludeTriggers: z.array(z.string()).optional(),
       includeTriggers: z.array(z.string()).optional(),
+      onlyMine: z.boolean().optional(),
     })
     .optional(),
   topicPageSize: z.number().int().min(1).max(100).optional(),
@@ -221,6 +236,7 @@ export const AiSendMessageServerSchema = z.object({
 
 export interface SendMessageServerResponse {
   assistantMessageId: string;
+  conversationMode: 'agent' | 'chat';
   /**
    * If a new thread was created, this will be the thread ID
    */
@@ -274,6 +290,51 @@ export const StructureOutputSchema = z.object({
    */
   tracing: z.object({ tracingId: z.string().uuid().optional() }).catchall(z.unknown()).optional(),
 });
+
+/** Plain text or structured JSON, as a decision model accepts for `state`, `instructions` and criteria. */
+const DecisionContentSchema = z.union([
+  z.string(),
+  z.array(z.unknown()),
+  z.record(z.string(), z.unknown()),
+]);
+
+/** One typed question for a decision model; mirrors `DecisionQuestion` in `@lobechat/model-runtime`. */
+export const DecisionQuestionSchema = z.discriminatedUnion('type', [
+  z.object({
+    criteria: z.object({ false: DecisionContentSchema, true: DecisionContentSchema }).optional(),
+    instructions: DecisionContentSchema,
+    type: z.literal('boolean'),
+  }),
+  z.object({
+    criteria: z.record(z.string(), DecisionContentSchema.nullable()),
+    instructions: DecisionContentSchema,
+    type: z.literal('choice'),
+  }),
+  z.object({
+    criteria: z.array(DecisionContentSchema).min(1),
+    instructions: DecisionContentSchema,
+    type: z.literal('score'),
+  }),
+]);
+
+export const DecisionOutputSchema = z.object({
+  /** Free-form context forwarded to non-tracing hooks (e.g. billing), as on `outputJSON`. */
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  model: z.string(),
+  provider: z.string(),
+  /** Question name → question. The names come back as the keys of `answers`. */
+  questions: z
+    .record(z.string(), DecisionQuestionSchema)
+    .refine((questions) => Object.keys(questions).length > 0, {
+      message: 'A decision request needs at least one question',
+    }),
+  /** The content every question is evaluated against. */
+  state: DecisionContentSchema,
+  /** Structured tracing config, validated like `StructureOutputSchema.tracing`. */
+  tracing: z.object({ tracingId: z.string().uuid().optional() }).catchall(z.unknown()).optional(),
+});
+
+export type DecisionOutputParams = z.infer<typeof DecisionOutputSchema>;
 
 interface IStructureSchema {
   description?: string;

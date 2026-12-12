@@ -5,6 +5,8 @@ import type { MouseEvent } from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 import TaskStatusIcon from './TaskStatusIcon';
 
 type TaskStatus = 'backlog' | 'canceled' | 'completed' | 'failed' | 'paused' | 'running';
@@ -43,7 +45,7 @@ const flattenSubtasks = (nodes: TaskDetailSubtask[]) => {
     return list;
   }
 
-  const taskMap = new Map(nodes.map((item) => [item.identifier, item]));
+  const taskMap = new Map(nodes.map((item) => [item.id!, item]));
   const depthMemo = new Map<string, number>();
 
   const getDepth = (identifier: string, stack: Set<string>): number => {
@@ -53,7 +55,7 @@ const flattenSubtasks = (nodes: TaskDetailSubtask[]) => {
     if (stack.has(identifier)) return 0;
 
     const node = taskMap.get(identifier);
-    const parentIdentifier = node?.blockedBy;
+    const parentIdentifier = node?.blockedById;
     if (!node || !parentIdentifier || !taskMap.has(parentIdentifier)) {
       depthMemo.set(identifier, 0);
       return 0;
@@ -68,7 +70,7 @@ const flattenSubtasks = (nodes: TaskDetailSubtask[]) => {
   };
 
   return nodes.map((task) => ({
-    depth: getDepth(task.identifier, new Set<string>()),
+    depth: getDepth(task.id!, new Set<string>()),
     task,
   }));
 };
@@ -129,11 +131,11 @@ const TaskSubtaskProgressTag = memo<TaskSubtaskProgressTagProps>(
       const itemStatus = toTaskStatus(subtask.task.status);
 
       return {
-        key: subtask.task.identifier,
+        key: subtask.task.id!,
         label: (
           <Flexbox horizontal align="center" gap={8}>
             {subtask.depth > 0 && <div style={{ flex: 'none', width: subtask.depth * 16 }} />}
-            <TaskStatusIcon size={16} status={itemStatus} />
+            <TaskStatusIcon size={ICON_SIZE.sm} status={itemStatus} />
             <Text ellipsis weight={isActive ? 'bold' : undefined}>
               {subtask.task.name || subtask.task.identifier}
             </Text>

@@ -1,6 +1,12 @@
 import type { TopicQuerySortBy } from '@lobechat/types';
 
-import { MAIN_SIDEBAR_EXCLUDE_TRIGGERS } from '@/const/topic';
+import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import {
+  MAIN_SIDEBAR_EXCLUDE_TRIGGERS,
+  normalizeSidebarTopicSources,
+  type SidebarTopicSource,
+  sidebarTopicTriggerFilter,
+} from '@/const/topic';
 import { resolveAgentTopicGroupMode } from '@/features/AgentSidebar/Topic/utils/topicGroupMode';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
@@ -23,6 +29,8 @@ const EXCLUDE_STATUSES_COMPLETED = ['completed'];
 export interface SidebarTopicListQuery {
   excludeStatuses?: string[];
   excludeTriggers?: string[];
+  includeTriggers?: string[];
+  onlyMine?: boolean;
   sortBy?: TopicQuerySortBy;
 }
 
@@ -33,6 +41,9 @@ export interface SidebarTopicListQuery {
  * the imperative one the route loader uses before the first paint — so the two
  * paths can never ask for different rows.
  *
+ * Topic sources (the sidebar's "Source" filter) only apply to an agent; group
+ * sessions keep hiding the system-owned triggers.
+ *
  * "Group by status" ordering is resolved server-side so the highest-priority
  * topics stay on the first page even when the list is paginated; only the agent
  * sidebar supports it, group sessions keep the default updatedAt ordering.
@@ -40,14 +51,21 @@ export interface SidebarTopicListQuery {
 export const deriveSidebarTopicListQuery = ({
   includeCompleted,
   isGroupSession,
+  onlyMine,
+  sources,
   topicGroupMode,
 }: {
   includeCompleted: boolean;
   isGroupSession: boolean;
+  onlyMine: boolean;
+  sources: readonly SidebarTopicSource[];
   topicGroupMode: TopicGroupMode;
 }): SidebarTopicListQuery => ({
   excludeStatuses: includeCompleted ? undefined : EXCLUDE_STATUSES_COMPLETED,
-  excludeTriggers: MAIN_SIDEBAR_EXCLUDE_TRIGGERS,
+  ...(isGroupSession
+    ? { excludeTriggers: MAIN_SIDEBAR_EXCLUDE_TRIGGERS }
+    : sidebarTopicTriggerFilter(sources)),
+  onlyMine: onlyMine || undefined,
   sortBy: !isGroupSession && topicGroupMode === 'byStatus' ? 'status' : undefined,
 });
 
@@ -68,6 +86,16 @@ export const getTopicGroupModeForAgent = (agentId?: string): TopicGroupMode => {
   });
 };
 
+/** Topic sources one agent's sidebar lists (agent config, else the default). */
+export const getTopicSourcesForAgent = (agentId?: string): SidebarTopicSource[] => {
+  const agentState = useAgentStore.getState();
+  const config = agentId
+    ? agentSelectors.getAgentConfigById(agentId)(agentState)
+    : agentSelectors.currentAgentConfig(agentState);
+
+  return normalizeSidebarTopicSources(config?.chatConfig?.topicSources);
+};
+
 /**
  * The exact params the agent sidebar will ask for, computed without React so a
  * route loader can hydrate the persisted page before the first paint.
@@ -84,16 +112,22 @@ export const getSidebarTopicListParams = (session: {
 
   const agentState = useAgentStore.getState();
   const inboxAgentId = builtinAgentSelectors.inboxAgentId(agentState);
+  const userState = useUserStore.getState();
+  const globalState = useGlobalStore.getState();
 
   return normalizeTopicListParams({
     ...deriveSidebarTopicListQuery({
-      includeCompleted: preferenceSelectors.topicIncludeCompleted(useUserStore.getState()),
+      includeCompleted: preferenceSelectors.topicIncludeCompleted(userState),
       isGroupSession: !!groupId,
+      onlyMine:
+        !!getActiveWorkspaceId() &&
+        systemStatusSelectors.topicOnlyMine(groupId ?? agentId)(globalState),
+      sources: getTopicSourcesForAgent(agentId),
       topicGroupMode: getTopicGroupModeForAgent(agentId),
     }),
     agentId,
     groupId,
     isInbox: !groupId && !!inboxAgentId && inboxAgentId === agentId,
-    pageSize: systemStatusSelectors.topicPageSize(useGlobalStore.getState()),
+    pageSize: systemStatusSelectors.topicPageSize(globalState),
   });
 };

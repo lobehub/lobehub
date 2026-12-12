@@ -4,26 +4,31 @@ import { Button, cssVar, Flexbox, Icon, Input, Text } from '@lobehub/ui';
 import { FolderPlusIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
+import type { DirectorySource } from './directorySource';
 import { useCreateFolder } from './useCreateFolder';
 
 interface NewFolderInputProps {
-  deviceId: string;
   onCancel: () => void;
   onCreated: (path: string) => void;
   parentPath: string;
+  /** Only how a folder is made — what a picker and a file manager have in common. */
+  source: Pick<DirectorySource, 'createFolder' | 'folderErrorKey'>;
 }
 
 /** Inline row that names and creates a folder inside the folder being browsed. */
 export const NewFolderInput = ({
-  deviceId,
   onCancel,
   onCreated,
   parentPath,
+  source,
 }: NewFolderInputProps) => {
   const { t } = useTranslation('device');
   const { t: tCommon } = useTranslation('common');
   const { error, name, pending, setName, submit } = useCreateFolder({
-    deviceId,
+    create: source.createFolder,
+    errorMessageKey: source.folderErrorKey,
     onCreated,
     parentPath,
   });
@@ -38,10 +43,12 @@ export const NewFolderInput = ({
           autoFocus
           aria-label={t('workingDirectory.newFolderPlaceholder')}
           placeholder={t('workingDirectory.newFolderPlaceholder')}
-          prefix={<Icon color={cssVar.colorTextTertiary} icon={FolderPlusIcon} size={16} />}
           readOnly={pending}
           style={{ flex: 1, minWidth: 0 }}
           value={name}
+          prefix={
+            <Icon color={cssVar.colorTextTertiary} icon={FolderPlusIcon} size={ICON_SIZE.md} />
+          }
           onChange={(event) => setName(event.target.value)}
           onPressEnter={() => void submit()}
           onKeyDown={(event) => {

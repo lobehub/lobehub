@@ -128,4 +128,27 @@ describe('toGmailMessagesXml', () => {
     expect(xml).toContain('<gmailMessages count="32">');
     expect(accessedBeyondBound).toBe(false);
   });
+
+  it('normalizes whitespace-only subjects and optional attributes in XML output', () => {
+    const xml = toGmailMessagesXml([
+      {
+        bodyPreview: '   ',
+        date: '   ',
+        id: 'blank-fields',
+        labels: ['   ', 'INBOX'],
+        recipient: '   ',
+        sender: 'sender@example.com',
+        snippet: ' \u0000 ',
+        sourceUrl: '   ',
+        subject: ' \u0000 ',
+      },
+    ]);
+
+    expect(xml).toContain('<subject>(No subject)</subject>');
+    expect(xml).not.toContain('date=""');
+    expect(xml).not.toContain('sourceUrl=""');
+    expect(xml).not.toContain('<bodyPreview>');
+    expect(xml).not.toContain('<snippet>');
+    expect(xml).not.toContain('<recipient>');
+  });
 });

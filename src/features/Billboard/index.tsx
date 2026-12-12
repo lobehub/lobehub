@@ -4,6 +4,7 @@ import { memo, useCallback, useState } from 'react';
 
 import { useAnalytics } from '@/libs/analytics/client';
 import { useGlobalStore } from '@/store/global';
+import { systemStatusSelectors } from '@/store/global/selectors';
 import { useServerConfigStore } from '@/store/serverConfig';
 
 import BillboardCarousel from './Carousel';
@@ -14,6 +15,7 @@ const CARD_ATTR = 'data-billboard-card';
 
 const Billboard = memo(() => {
   const billboard = useServerConfigStore((s) => s.billboard);
+  const showLeftPanel = useGlobalStore(systemStatusSelectors.showLeftPanel);
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
   const dismissedSlugs = useGlobalStore((s) => s.status.readNotificationSlugs ?? []);
   const { analytics } = useAnalytics();
@@ -67,7 +69,8 @@ const Billboard = memo(() => {
     setClosing(false);
   }, [billboard, updateSystemStatus]);
 
-  if (!billboard || !inWindow || isDismissed || billboard.items.length === 0) return null;
+  if (!showLeftPanel || !billboard || !inWindow || isDismissed || billboard.items.length === 0)
+    return null;
 
   return (
     <BillboardCarousel

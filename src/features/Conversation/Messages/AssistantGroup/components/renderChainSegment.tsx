@@ -12,13 +12,49 @@ import {
 import GroupItem from './GroupItem';
 import type { GroupRenderSegment } from './segments';
 import WorkflowCollapse, { type WorkflowExpandLevelDefault } from './WorkflowCollapse';
+import WorkflowExpandedList from './WorkflowExpandedList';
 
 export interface ChainSegmentRenderOptions {
+  /**
+   * Render a multi-tool workflow as its bare step list, without the
+   * `WorkflowCollapse` summary row. Set when the segment is the only workflow
+   * inside a `ProcessFold`: the fold header already summarizes and toggles the
+   * same work, so a nested "N calls" row would only cost the reader another click.
+   */
+  bareWorkflow?: boolean;
   defaultWorkflowExpandLevel?: WorkflowExpandLevelDefault;
   disableEditing?: boolean;
   enableProcessFold?: boolean;
   messageIndex: number;
 }
+
+/**
+ * A segment's key within its whole turn, not within the slice being rendered:
+ * folding moves a segment between slices (fold, lifted, final), and a key tied
+ * to its place in the slice would remount it. Built like the keys
+ * {@link renderChainSegment} gives the segment's own elements, so it does not
+ * depend on how the turn is sliced or on any runtime flag.
+ */
+export const getChainSegmentKey = (view: GroupChainView, segment: GroupRenderSegment): string => {
+  const index = view.segments.indexOf(segment);
+
+  if (segment.kind === 'workflow') {
+    return segment.blocks[0]?.renderKey ?? `${view.id}.workflow.${index}`;
+  }
+
+  return segment.block.renderKey ?? `${view.id}.${segment.block.id}.${index}`;
+};
+
+/**
+ * Whether a workflow segment renders behind its own "N calls" summary row
+ * (`WorkflowCollapse`). Standalone breakouts (e.g. image reads) and single-tool
+ * segments render inline instead, so they never add a summary row.
+ */
+export const isCollapsibleWorkflowSegment = (segment: GroupRenderSegment): boolean =>
+  segment.kind === 'workflow' &&
+  segment.blocks.length > 0 &&
+  !segment.standalone &&
+  !shouldInlineWorkflowSegment(segment.blocks);
 
 export const renderChainSegment = (
   view: GroupChainView,
@@ -26,13 +62,19 @@ export const renderChainSegment = (
   options: ChainSegmentRenderOptions,
 ): ReactNode => {
   const { contentId, id, isGenerating, lastBlockId, segments } = view;
-  const { defaultWorkflowExpandLevel, disableEditing, enableProcessFold, messageIndex } = options;
+  const {
+    bareWorkflow,
+    defaultWorkflowExpandLevel,
+    disableEditing,
+    enableProcessFold,
+    messageIndex,
+  } = options;
   const index = segments.indexOf(segment);
 
   if (segment.kind === 'workflow') {
     if (segment.blocks.length === 0) return null;
 
-    if (segment.standalone || shouldInlineWorkflowSegment(segment.blocks)) {
+    if (!isCollapsibleWorkflowSegment(segment)) {
       return segment.blocks.map((block, blockIndex) => {
         const item = withMarkdownStreamingState(block, lastBlockId);
         if (!isGenerating && isEmptyBlock(item)) return null;
@@ -48,6 +90,17 @@ export const renderChainSegment = (
           />
         );
       });
+    }
+
+    if (bareWorkflow) {
+      return (
+        <WorkflowExpandedList
+          assistantId={id}
+          blocks={segment.blocks.map((block) => withMarkdownStreamingState(block, lastBlockId))}
+          disableEditing={disableEditing}
+          key={segment.blocks[0]?.renderKey ?? `${id}.workflow.${index}`}
+        />
+      );
     }
 
     return (

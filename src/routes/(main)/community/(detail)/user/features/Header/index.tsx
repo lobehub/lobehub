@@ -1,6 +1,7 @@
 'use client';
 
-import { SiGithub, SiX } from '@icons-pack/react-simple-icons';
+import SiGithub from '@icons-pack/react-simple-icons/icons/SiGithub';
+import SiX from '@icons-pack/react-simple-icons/icons/SiX';
 import {
   ActionIcon,
   Avatar,
@@ -15,6 +16,8 @@ import {
 import { Globe } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 import { useUserDetailContext } from '../DetailProvider';
 import FollowButton from '../FollowButton';
@@ -100,7 +103,11 @@ const UserHeader = memo(() => {
                   rel="noopener noreferrer"
                   target="_blank"
                 >
-                  <ActionIcon icon={<SiGithub size={16} />} size={20} variant={'outlined'} />
+                  <ActionIcon
+                    icon={<SiGithub size={ICON_SIZE.md} />}
+                    size={20}
+                    variant={'outlined'}
+                  />
                 </a>
               </Tooltip>
             )}
@@ -111,7 +118,7 @@ const UserHeader = memo(() => {
                   rel="noopener noreferrer"
                   target="_blank"
                 >
-                  <ActionIcon icon={<SiX size={16} />} size={20} variant={'outlined'} />
+                  <ActionIcon icon={<SiX size={ICON_SIZE.md} />} size={20} variant={'outlined'} />
                 </a>
               </Tooltip>
             )}

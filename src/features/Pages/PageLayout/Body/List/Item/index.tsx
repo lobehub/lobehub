@@ -7,8 +7,10 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import { ICON_SIZE } from '@/const/iconSize';
 import { isDesktop } from '@/const/version';
 import NavItem from '@/features/NavPanel/components/NavItem';
+import { docsPagePath } from '@/features/ResourceHome/paths';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useElectronStore } from '@/store/electron';
 import { pageActions, pageSelectors, usePageStore } from '@/store/page';
@@ -96,7 +98,7 @@ const PageListItem = memo<DocumentItemProps>(({ pageId, className }) => {
       clearTimeout(clickTimerRef.current);
       clickTimerRef.current = null;
     }
-    addTab(buildWorkspaceAwarePath(`/page/${pageId}`, activeWorkspaceSlug));
+    addTab(buildWorkspaceAwarePath(docsPagePath(pageId), activeWorkspaceSlug));
     pageActions.selectPage(pageId);
   }, [pageId, activeWorkspaceSlug, addTab]);
 
@@ -107,7 +109,10 @@ const PageListItem = memo<DocumentItemProps>(({ pageId, className }) => {
       return <Avatar avatar={emoji} size={28} />;
     }
     return (
-      <Icon icon={isHtmlPage ? GlobeIcon : FileTextIcon} size={{ size: 18, strokeWidth: 1.5 }} />
+      <Icon
+        icon={isHtmlPage ? GlobeIcon : FileTextIcon}
+        size={{ size: ICON_SIZE.lg, strokeWidth: 1.5 }}
+      />
     );
   }, [emoji, isHtmlPage]);
 
@@ -121,7 +126,7 @@ const PageListItem = memo<DocumentItemProps>(({ pageId, className }) => {
         className={className}
         contextMenuItems={dropdownMenu}
         disabled={editing}
-        href={`/page/${pageId}`}
+        href={docsPagePath(pageId)}
         icon={icon}
         key={pageId}
         title={
@@ -134,7 +139,6 @@ const PageListItem = memo<DocumentItemProps>(({ pageId, className }) => {
                   className={styles.lock}
                   color={cssVar.colorTextDescription}
                   icon={LockIcon}
-                  size={14}
                 />
               </Tooltip>
             </span>

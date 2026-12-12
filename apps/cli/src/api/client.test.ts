@@ -1,3 +1,4 @@
+import type { Operation } from '@trpc/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as RefreshModule from '../auth/refresh';
@@ -20,13 +21,14 @@ vi.mock('../settings', () => ({
   resolveServerUrl: () => 'https://app.lobehub.com',
 }));
 
-const headersOfLastLink = () => {
+const headersOfLastLink = (opts?: { op: Operation }) => {
   const { headers } = mockHttpLink.mock.calls.at(-1)![0] as any;
-  return typeof headers === 'function' ? headers() : headers;
+  return typeof headers === 'function' ? headers(opts) : headers;
 };
 
 describe('api/client workspace scoping', () => {
   const originalJwt = process.env.LOBEHUB_JWT;
+  const originalApiKey = process.env.LOBEHUB_CLI_API_KEY;
   const originalWorkspaceId = process.env.LOBEHUB_WORKSPACE_ID;
 
   beforeEach(() => {
@@ -39,6 +41,9 @@ describe('api/client workspace scoping', () => {
   afterEach(() => {
     if (originalJwt === undefined) delete process.env.LOBEHUB_JWT;
     else process.env.LOBEHUB_JWT = originalJwt;
+
+    if (originalApiKey === undefined) delete process.env.LOBEHUB_CLI_API_KEY;
+    else process.env.LOBEHUB_CLI_API_KEY = originalApiKey;
 
     if (originalWorkspaceId === undefined) delete process.env.LOBEHUB_WORKSPACE_ID;
     else process.env.LOBEHUB_WORKSPACE_ID = originalWorkspaceId;
@@ -53,10 +58,36 @@ describe('api/client workspace scoping', () => {
   it('sends a renewed LOBEHUB_JWT on requests from an existing client', async () => {
     const { getTrpcClient } = await import('./client');
     await getTrpcClient();
-    expect(headersOfLastLink()).toMatchObject({ 'Oidc-Auth': 'env-jwt' });
+    expect(await headersOfLastLink()).toMatchObject({ 'Oidc-Auth': 'env-jwt' });
 
     process.env.LOBEHUB_JWT = 'renewed-jwt';
-    expect(headersOfLastLink()).toMatchObject({ 'Oidc-Auth': 'renewed-jwt' });
+    expect(await headersOfLastLink()).toMatchObject({ 'Oidc-Auth': 'renewed-jwt' });
+  });
+
+  it('refreshes stored-login credentials for journal reads on a cached client', async () => {
+    delete process.env.LOBEHUB_JWT;
+    delete process.env.LOBEHUB_CLI_API_KEY;
+    const { getValidToken } = await import('../auth/refresh');
+    vi.mocked(getValidToken).mockResolvedValue({
+      credentials: { accessToken: 'original-token' },
+      status: 'ok',
+    });
+    const { getTrpcClient } = await import('./client');
+    const client = await getTrpcClient('workspace-1');
+    expect(await headersOfLastLink()).toMatchObject({
+      'Oidc-Auth': 'original-token',
+      'X-Workspace-Id': 'workspace-1',
+    });
+
+    vi.mocked(getValidToken).mockResolvedValue({
+      credentials: { accessToken: 'renewed-token' },
+      status: 'ok',
+    });
+    expect(await getTrpcClient('workspace-1')).toBe(client);
+    expect(await headersOfLastLink()).toMatchObject({
+      'Oidc-Auth': 'renewed-token',
+      'X-Workspace-Id': 'workspace-1',
+    });
   });
 
   it('creates an anonymous Lambda client without resolving credentials or workspace headers', async () => {
@@ -90,14 +121,14 @@ describe('api/client workspace scoping', () => {
     const { getToolsTrpcClient } = await import('./client');
     await getToolsTrpcClient();
 
-    expect(headersOfLastLink()).toMatchObject({ 'X-Workspace-Id': 'workspace-1' });
+    expect(await headersOfLastLink()).toMatchObject({ 'X-Workspace-Id': 'workspace-1' });
   });
 
   it('omits the header for the tools client in personal mode', async () => {
     const { getToolsTrpcClient } = await import('./client');
     await getToolsTrpcClient();
 
-    expect(headersOfLastLink()).not.toHaveProperty('X-Workspace-Id');
+    expect(await headersOfLastLink()).not.toHaveProperty('X-Workspace-Id');
   });
 
   it('caches tools clients per workspace instead of returning the first one forever', async () => {
@@ -111,4 +142,32 @@ describe('api/client workspace scoping', () => {
     expect(scoped).toBe(scopedAgain);
     expect(scoped).not.toBe(personal);
   });
+
+  /**
+   * Regression: a refused operation token was re-sent with this machine's
+   * stored login. On a shared device that login can belong to someone other
+   * than the user whose run it is, so the run's own token is the only
+   * credential its clients send.
+   */
+  it.each(['getTrpcClient', 'getToolsTrpcClient'] as const)(
+    '%s sends only the run token, never the stored login',
+    async (clientFactory) => {
+      process.env.LOBEHUB_JWT = `e30.${Buffer.from(
+        JSON.stringify({ purpose: 'hetero-operation', sub: 'user-1' }),
+      ).toString('base64url')}.s`;
+      process.env.LOBEHUB_WORKSPACE_ID = 'workspace-1';
+      const refresh = await import('../auth/refresh');
+      const clients = await import('./client');
+      await clients[clientFactory]();
+
+      const { links } = (mockCreateTRPCClient.mock.calls.at(-1) as any[])[0];
+      expect(links).toHaveLength(1);
+      expect(
+        await headersOfLastLink({
+          op: { context: { storedLogin: 'same-user-login' } } as unknown as Operation,
+        }),
+      ).toEqual({ 'Oidc-Auth': process.env.LOBEHUB_JWT, 'X-Workspace-Id': 'workspace-1' });
+      expect(refresh.getValidToken).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -158,11 +158,10 @@ export const FeishuUserIdExtras = ({
   return (
     <Button
       disabled={disabled || !appId || !secret}
-      icon={<Download size={14} />}
+      icon={<Download size="1em" />}
       loading={loading}
       size="small"
-      style={{ alignSelf: 'flex-start', marginBlockEnd: 12, marginInlineStart: 32 }}
-      type="default"
+      style={{ alignSelf: 'flex-start', marginBlockEnd: 12 }}
       onClick={handleClick}
     >
       {t('channel.feishu.fetchOwnerId')}

@@ -1,4 +1,5 @@
 import type { AgentRuntime, AgentRuntimeContext } from '@lobechat/agent-runtime';
+import { getLlmCallCount } from '@lobechat/agent-runtime';
 import debug from 'debug';
 
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
@@ -6,10 +7,11 @@ import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorFo
 import { isSuccessLikeCompletionReason } from '../../CompletionLifecycle';
 import { stepChangedCredentials } from '../../credentialFacts';
 import { logToolCallPc } from '../../formalObservation';
-import { buildProjectedMessagePatch } from '../../messagePatch';
 import { buildStepPresentation, formatTokenCount } from '../../stepPresentation';
+import type { DeferredMessagePatch } from '../../types';
 import { INTERVENTION_LIFECYCLE_CHECKPOINT_KEY } from '../constants';
 import type { AgentRuntimeServiceContext, InterventionLifecycleCheckpoint } from '../types';
+import { publishStepMessagePatch, stepMessagesScopeKey } from './messagePatch';
 import type { PreparedStepInput } from './prepare';
 
 const log = debug('lobe-server:agent-runtime-service');
@@ -23,6 +25,7 @@ export type StepRunStepDeps = Pick<
   | 'parkForClientLlm'
   | 'publishSubAgentProgress'
   | 'queryUiMessages'
+  | 'refreshMessagesFromDB'
   | 'shouldContinueExecution'
   | 'streamManager'
 >;
@@ -38,6 +41,7 @@ export type StepPresentation = ReturnType<typeof buildStepPresentation>['present
 export async function runAndReconcileStep(
   deps: StepRunStepDeps,
   {
+    assertOwnership,
     currentContext,
     currentState,
     forcedFinishState,
@@ -45,7 +49,13 @@ export async function runAndReconcileStep(
     resumedClientLlmWait,
     runtime,
     stepIndex,
-  }: PreparedStepInput & { operationId: string; runtime: AgentRuntime; stepIndex: number },
+  }: PreparedStepInput & {
+    /** Throws once this attempt no longer owns the operation; absent when commits are not fenced. */
+    assertOwnership?: () => Promise<void>;
+    operationId: string;
+    runtime: AgentRuntime;
+    stepIndex: number;
+  },
 ): Promise<{ startAt: number; stepResult: StepRunResult }> {
   // Execute step (skipped when force-finishing a parked supervisor op).
   const startAt = Date.now();
@@ -56,6 +66,10 @@ export async function runAndReconcileStep(
   let stepResult = forcedFinishState
     ? { events: [], newState: forcedFinishState, nextContext: undefined }
     : await runtime.step(currentState, currentContext);
+
+  // The LLM call is where a step can outlive its lock. Check before anything
+  // below writes on the step's behalf (the client park saves state).
+  await assertOwnership?.();
 
   // Inner runtime.step() catches model-runtime exceptions and stuffs the
   // raw error into newState.error without re-throwing — so the outer
@@ -74,16 +88,27 @@ export async function runAndReconcileStep(
 
   // Check if the operation was interrupted while the step was executing
   // (e.g., user clicked abort during a long LLM call). Prefer the tiny
-  // sentinel, but fall back to the state once at the step boundary while
-  // old workers that only write `status: 'interrupted'` may still be
-  // running during a rolling deployment.
+  // sentinel, then check the persisted status: some stops (share-run gate,
+  // client LLM wait, intervention) persist `status: 'interrupted'` without
+  // the sentinel. Only the status is read, not the whole state blob.
   const sentinelInterrupted = await deps.coordinator.isInterrupted(operationId);
   const wasInterrupted = sentinelInterrupted
     ? true
-    : (await deps.coordinator.loadAgentState(operationId))?.status === 'interrupted';
+    : (await deps.coordinator.loadAgentStatus(operationId)) === 'interrupted';
   logToolCallPc(operationId, stepIndex, 'post.latest_state_loaded', () => ({
     interrupted: wasInterrupted,
   }));
+
+  // An executor skipped its re-read and left the list to the next step entry
+  // (`messagesStale`). A step that stops here has no next entry, so read now:
+  // the abort path, the terminal save and the completion read this list.
+  if (
+    stepResult.newState.messagesStale &&
+    (wasInterrupted || !deps.shouldContinueExecution(stepResult.newState, stepResult.nextContext))
+  ) {
+    stepResult.newState.messages = await deps.refreshMessagesFromDB(stepResult.newState);
+    delete stepResult.newState.messagesStale;
+  }
   if (wasInterrupted) {
     // Stop can be persisted after a client-tool executor's last local
     // signal check but before this reconciliation read. If that executor
@@ -144,6 +169,8 @@ export async function runAndReconcileStep(
 export async function saveAndPublishStep(
   deps: StepRunStepDeps,
   {
+    assertOwnership,
+    deferMessagePatch,
     gatewayMessagePatchEnabled,
     operationId,
     startAt,
@@ -151,6 +178,13 @@ export async function saveAndPublishStep(
     stepResult,
     stepStartUiMessages,
   }: {
+    /** Throws once this attempt no longer owns the operation; absent when commits are not fenced. */
+    assertOwnership?: () => Promise<void>;
+    /**
+     * The next step may run in this invocation, so a continuing step leaves its
+     * message patch to that step's entry read instead of reading the topic.
+     */
+    deferMessagePatch: boolean;
     gatewayMessagePatchEnabled: boolean;
     operationId: string;
     startAt: number;
@@ -162,6 +196,8 @@ export async function saveAndPublishStep(
   },
 ): Promise<{
   content: StepPresentation['content'];
+  /** This step's patch, left unpublished; set only when `deferMessagePatch` applied. */
+  deferredMessagePatch?: DeferredMessagePatch;
   shouldContinue: boolean;
   stepPresentationData: StepPresentation;
   toolsCalling: StepPresentation['toolsCalling'];
@@ -206,20 +242,37 @@ export async function saveAndPublishStep(
   // patch. Publish before saveStepResult because a terminal save emits
   // agent_runtime_end immediately, and the client must apply the patch
   // before completing the run.
+  //
+  // A step that continues in this invocation skips that read: the next step
+  // reads the topic at its entry anyway, a moment later, and its read becomes
+  // this patch's "after" side. It is the fresher of the two, so anything
+  // written in between reaches the client too.
+  let deferredMessagePatch: DeferredMessagePatch | undefined;
   if (gatewayMessagePatchEnabled && stepStartUiMessages) {
-    const settledUiMessages = await deps.queryUiMessages(stepResult.newState, {
-      skipWorks: shouldContinue,
-    });
-    if (settledUiMessages) {
-      // Projected: this branch runs only for a client that asked for
-      // protocol 2, which renders tool view models and can fetch a stored
-      // payload back. The model-facing lists are read elsewhere, straight
-      // off `MessageModel`, and stay whole.
-      await deps.streamManager.publishStreamEvent(operationId, {
-        data: buildProjectedMessagePatch(stepStartUiMessages, settledUiMessages, stepIndex + 1),
+    if (shouldContinue && deferMessagePatch) {
+      deferredMessagePatch = {
+        before: stepStartUiMessages,
+        scopeKey: stepMessagesScopeKey(stepResult.newState),
+        state: stepResult.newState,
         stepIndex,
-        type: 'message_patch',
+      };
+    } else {
+      // Read like the entry read it is diffed against: without group members
+      // and without the tool payload keys the projection drops.
+      const settledUiMessages = await deps.queryUiMessages(stepResult.newState, {
+        skipCompressedMembers: true,
+        skipWorks: shouldContinue,
+        viewModelPluginState: true,
       });
+      if (settledUiMessages) {
+        await publishStepMessagePatch(deps, {
+          after: settledUiMessages,
+          before: stepStartUiMessages,
+          operationId,
+          state: stepResult.newState,
+          stepIndex,
+        });
+      }
     }
   }
 
@@ -232,7 +285,10 @@ export async function saveAndPublishStep(
     log('[%s][%d] Credentials changed in-run; dropped the snapshot', operationId, stepIndex);
   }
 
-  // Save state, coordinator will handle event sending automatically
+  // Save state, coordinator will handle event sending automatically. This is
+  // the commit: a redelivery of this step is skipped as already done once it
+  // lands, so only the lock owner may write it.
+  await assertOwnership?.();
   await deps.coordinator.saveStepResult(operationId, {
     ...stepResult,
     executionTime: Date.now() - startAt,
@@ -252,6 +308,7 @@ export async function saveAndPublishStep(
       ...(stepResult.newState.host?.includeFinalState === true && {
         finalState: stepResult.newState,
       }),
+      llmCalls: getLlmCallCount(stepResult.newState),
       nextStepScheduled,
       stepIndex,
     },
@@ -283,5 +340,5 @@ export async function saveAndPublishStep(
   const toolsCalling = stepPresentationData.toolsCalling;
   const content = stepPresentationData.content;
 
-  return { content, shouldContinue, stepPresentationData, toolsCalling };
+  return { content, deferredMessagePatch, shouldContinue, stepPresentationData, toolsCalling };
 }

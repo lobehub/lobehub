@@ -7,7 +7,8 @@ import {
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { getTestDB } from '../../core/getTestDB';
+import { deleteTestUsers, getTestDB } from '../../../tests/test-utils';
+import { ProjectRepository } from '../../repositories/project';
 import {
   agents,
   briefs,
@@ -21,7 +22,6 @@ import {
 import { taskTopics } from '../../schemas/task';
 import { works } from '../../schemas/work';
 import type { LobeChatDatabase } from '../../type';
-import { ProjectModel } from '../project';
 import { taskActivityActor, TaskModel } from '../task';
 import { WorkModel } from '../work';
 
@@ -41,22 +41,33 @@ const createTopic = async (id: string, uid = userId) => {
 };
 
 beforeEach(async () => {
-  await serverDB.delete(users);
+  await deleteTestUsers(serverDB);
   await serverDB.insert(users).values([{ id: userId }, { id: userId2 }]);
 });
 
 afterEach(async () => {
-  await serverDB.delete(users);
+  await deleteTestUsers(serverDB);
+});
+
+const testDocumentInput = (): typeof documents.$inferInsert => ({
+  content: '',
+  fileType: 'text/plain',
+  source: 'test',
+  sourceType: 'file',
+  title: 'Test Doc',
+  totalCharCount: 0,
+  totalLineCount: 0,
+  userId,
+});
+
+const originalCommentInput = (task: { id: string }): Parameters<TaskModel['addComment']>[0] => ({
+  authorUserId: userId,
+  content: 'Original',
+  taskId: task.id,
+  userId,
 });
 
 describe('TaskModel', () => {
-  describe('constructor', () => {
-    it('should create model with db and userId', () => {
-      const model = new TaskModel(serverDB, userId);
-      expect(model).toBeInstanceOf(TaskModel);
-    });
-  });
-
   describe('create', () => {
     // LLMs (notably gpt-family models) fill optional tool fields with "". An
     // empty id must mean "unassigned", never reach the FK columns as ''.
@@ -217,12 +228,12 @@ describe('TaskModel', () => {
     });
   });
 
-  describe('findByIdentifier', () => {
+  describe('resolve identifier', () => {
     it('should find task by identifier', async () => {
       const model = new TaskModel(serverDB, userId);
       await model.create({ instruction: 'Test task' });
 
-      const found = await model.findByIdentifier('T-1');
+      const found = await model.resolve('T-1');
       expect(found).toBeDefined();
       expect(found!.identifier).toBe('T-1');
     });
@@ -559,7 +570,7 @@ describe('TaskModel', () => {
 
     it('should filter by projectId', async () => {
       const model = new TaskModel(serverDB, userId);
-      const project = await new ProjectModel(serverDB, userId).create({
+      const project = await new ProjectRepository(serverDB, userId).create({
         identifier: 'TLIST',
         name: 'Scoped project',
       });
@@ -849,7 +860,7 @@ describe('TaskModel', () => {
 
     it('should group only tasks from the requested project', async () => {
       const model = new TaskModel(serverDB, userId);
-      const project = await new ProjectModel(serverDB, userId).create({
+      const project = await new ProjectRepository(serverDB, userId).create({
         identifier: 'TGRP',
         name: 'Scoped project',
       });
@@ -1148,19 +1159,7 @@ describe('TaskModel', () => {
       const task = await model.create({ instruction: 'Test' });
 
       // Create a test document
-      const [doc] = await serverDB
-        .insert(documents)
-        .values({
-          content: '',
-          fileType: 'text/plain',
-          source: 'test',
-          sourceType: 'file',
-          title: 'Test Doc',
-          totalCharCount: 0,
-          totalLineCount: 0,
-          userId,
-        })
-        .returning();
+      const [doc] = await serverDB.insert(documents).values(testDocumentInput()).returning();
 
       await model.pinDocument(task.id, doc.id);
 
@@ -1255,19 +1254,7 @@ describe('TaskModel', () => {
       const model = new TaskModel(serverDB, userId);
       const task = await model.create({ instruction: 'Test' });
 
-      const [doc] = await serverDB
-        .insert(documents)
-        .values({
-          content: '',
-          fileType: 'text/plain',
-          source: 'test',
-          sourceType: 'file',
-          title: 'Test Doc',
-          totalCharCount: 0,
-          totalLineCount: 0,
-          userId,
-        })
-        .returning();
+      const [doc] = await serverDB.insert(documents).values(testDocumentInput()).returning();
 
       await model.pinDocument(task.id, doc.id);
       await model.unpinDocument(task.id, doc.id);
@@ -1280,19 +1267,7 @@ describe('TaskModel', () => {
       const model = new TaskModel(serverDB, userId);
       const task = await model.create({ instruction: 'Test' });
 
-      const [doc] = await serverDB
-        .insert(documents)
-        .values({
-          content: '',
-          fileType: 'text/plain',
-          source: 'test',
-          sourceType: 'file',
-          title: 'Test Doc',
-          totalCharCount: 0,
-          totalLineCount: 0,
-          userId,
-        })
-        .returning();
+      const [doc] = await serverDB.insert(documents).values(testDocumentInput()).returning();
 
       await model.pinDocument(task.id, doc.id);
       await model.pinDocument(task.id, doc.id); // duplicate
@@ -1344,102 +1319,6 @@ describe('TaskModel', () => {
         kind: 'text/markdown',
         title: 'New',
       });
-    });
-  });
-
-  describe('checkpoint', () => {
-    it('should get and update checkpoint config', async () => {
-      const model = new TaskModel(serverDB, userId);
-      const task = await model.create({ instruction: 'Test' });
-
-      // Initially empty
-      const empty = model.getCheckpointConfig(task);
-      expect(empty).toEqual({});
-
-      // Set checkpoint
-      const updated = await model.updateCheckpointConfig(task.id, {
-        onAgentRequest: true,
-        tasks: { afterIds: ['T-2'], beforeIds: ['T-3'] },
-        topic: { after: true },
-      });
-
-      const config = model.getCheckpointConfig(updated!);
-      expect(config.onAgentRequest).toBe(true);
-      expect(config.topic?.after).toBe(true);
-      expect(config.tasks?.beforeIds).toEqual(['T-3']);
-      expect(config.tasks?.afterIds).toEqual(['T-2']);
-    });
-
-    it('should check shouldPauseBeforeStart', async () => {
-      const model = new TaskModel(serverDB, userId);
-      const parent = await model.create({ instruction: 'Parent' });
-
-      await model.updateCheckpointConfig(parent.id, {
-        tasks: { beforeIds: ['T-5'] },
-      });
-
-      const parentUpdated = (await model.findById(parent.id))!;
-      expect(model.shouldPauseBeforeStart(parentUpdated, 'T-5')).toBe(true);
-      expect(model.shouldPauseBeforeStart(parentUpdated, 'T-6')).toBe(false);
-    });
-
-    it('should pause on topic complete by default (no config)', async () => {
-      const model = new TaskModel(serverDB, userId);
-      const task = await model.create({ instruction: 'Test' });
-
-      // No checkpoint configured → should pause (default behavior)
-      expect(model.shouldPauseOnTopicComplete(task)).toBe(true);
-    });
-
-    it('should pause on topic complete when topic.after is true', async () => {
-      const model = new TaskModel(serverDB, userId);
-      const task = await model.create({ instruction: 'Test' });
-
-      await model.updateCheckpointConfig(task.id, {
-        topic: { after: true },
-      });
-
-      const updated = (await model.findById(task.id))!;
-      expect(model.shouldPauseOnTopicComplete(updated)).toBe(true);
-    });
-
-    it('should not pause on topic complete when only onAgentRequest is set', async () => {
-      const model = new TaskModel(serverDB, userId);
-      const task = await model.create({ instruction: 'Test' });
-
-      await model.updateCheckpointConfig(task.id, {
-        onAgentRequest: true,
-      });
-
-      const updated = (await model.findById(task.id))!;
-      // Has explicit config but topic.after is not true → don't auto-pause
-      expect(model.shouldPauseOnTopicComplete(updated)).toBe(false);
-    });
-
-    it('should not pause on topic complete when topic.after is false', async () => {
-      const model = new TaskModel(serverDB, userId);
-      const task = await model.create({ instruction: 'Test' });
-
-      await model.updateCheckpointConfig(task.id, {
-        topic: { after: false },
-      });
-
-      const updated = (await model.findById(task.id))!;
-      expect(model.shouldPauseOnTopicComplete(updated)).toBe(false);
-    });
-
-    it('should check shouldPauseAfterComplete', async () => {
-      const model = new TaskModel(serverDB, userId);
-      const parent = await model.create({ instruction: 'Parent' });
-
-      await model.updateCheckpointConfig(parent.id, {
-        tasks: { afterIds: ['T-2', 'T-3'] },
-      });
-
-      const parentUpdated = (await model.findById(parent.id))!;
-      expect(model.shouldPauseAfterComplete(parentUpdated, 'T-2')).toBe(true);
-      expect(model.shouldPauseAfterComplete(parentUpdated, 'T-3')).toBe(true);
-      expect(model.shouldPauseAfterComplete(parentUpdated, 'T-4')).toBe(false);
     });
   });
 
@@ -2804,12 +2683,7 @@ describe('TaskModel', () => {
     it('should update comment content and editorData', async () => {
       const model = new TaskModel(serverDB, userId);
       const task = await model.create({ instruction: 'Test' });
-      const comment = await model.addComment({
-        authorUserId: userId,
-        content: 'Original',
-        taskId: task.id,
-        userId,
-      });
+      const comment = await model.addComment(originalCommentInput(task));
 
       const updated = await model.updateComment(comment.id, 'Edited', {
         editorData: { foo: 'bar' },
@@ -2821,12 +2695,7 @@ describe('TaskModel', () => {
     it('should update content without editorData', async () => {
       const model = new TaskModel(serverDB, userId);
       const task = await model.create({ instruction: 'Test' });
-      const comment = await model.addComment({
-        authorUserId: userId,
-        content: 'Original',
-        taskId: task.id,
-        userId,
-      });
+      const comment = await model.addComment(originalCommentInput(task));
 
       const updated = await model.updateComment(comment.id, 'Edited only');
       expect(updated!.content).toBe('Edited only');
@@ -2836,12 +2705,7 @@ describe('TaskModel', () => {
       const model1 = new TaskModel(serverDB, userId);
       const model2 = new TaskModel(serverDB, userId2);
       const task = await model1.create({ instruction: 'Test' });
-      const comment = await model1.addComment({
-        authorUserId: userId,
-        content: 'Original',
-        taskId: task.id,
-        userId,
-      });
+      const comment = await model1.addComment(originalCommentInput(task));
 
       const updated = await model2.updateComment(comment.id, 'Hacked');
       expect(updated).toBeUndefined();

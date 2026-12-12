@@ -3,6 +3,7 @@
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkspaceSidePanelProvider } from '@/features/RightPanel/WorkspaceSidePanel';
@@ -68,12 +69,15 @@ vi.mock('@/store/chat/selectors', () => ({
   chatPortalSelectors: { currentViewType: () => undefined, showPortal: () => mocks.showPortal },
 }));
 
-vi.mock('@/store/global', () => ({
-  useGlobalStore: Object.assign(
-    (selector: (s: any) => unknown) => selector({ toggleLeftPanel: vi.fn() }),
-    { getState: () => ({ toggleLeftPanel: vi.fn() }) },
-  ),
-}));
+vi.mock('@/store/global', () => {
+  // The assignee picker reads persisted UI status (folded groups, recents).
+  const state = { status: {}, toggleLeftPanel: vi.fn(), updateSystemStatus: vi.fn() };
+  return {
+    useGlobalStore: Object.assign((selector: (s: any) => unknown) => selector(state), {
+      getState: () => state,
+    }),
+  };
+});
 
 vi.mock('@/store/global/selectors', () => ({
   systemStatusSelectors: { showLeftPanel: () => false },
@@ -111,6 +115,11 @@ vi.mock('./GoalSupervisorToggle', () => ({
 vi.mock('@/features/Portal/router', () => ({
   PortalContent: () => <div data-testid="goal-portal-content" />,
 }));
+vi.mock('@/features/Favorites', () => ({
+  FavoriteButton: () => null,
+  useCurrentFavoritePath: () => '/favorite-path',
+  useFavoriteMenuItem: () => null,
+}));
 vi.mock('@/features/NavHeader', () => ({
   default: ({ left, right }: { left: ReactNode; right: ReactNode }) => (
     <div>
@@ -131,28 +140,21 @@ vi.mock('./GoalChat', () => ({
     agentId,
     initialMessage,
     initialTopicId,
-    onSelectTopic,
   }: {
     agentId: string;
     initialMessage?: string;
     initialTopicId?: string;
-    onSelectTopic?: (topicId: string) => void;
   }) => (
     <div
       data-agent-id={agentId}
       data-initial-message={initialMessage}
       data-initial-topic-id={initialTopicId}
       data-testid="goal-chat"
-    >
-      {onSelectTopic && (
-        <button data-testid="goal-chat-pick-record" onClick={() => onSelectTopic('tpc_manager')}>
-          pick record
-        </button>
-      )}
-    </div>
+    />
   ),
 }));
 vi.mock('./GoalDetailActions', () => ({ default: () => null }));
+vi.mock('./GoalDetailTitle', () => ({ default: () => null }));
 vi.mock('./GoalHeaderMetrics', () => ({ default: () => null }));
 vi.mock('./GoalRequirement', () => ({ default: () => <div data-testid="goal-requirement" /> }));
 vi.mock('./NorthStarMetrics', () => ({ default: () => <div data-testid="goal-north-star" /> }));
@@ -207,10 +209,16 @@ describe('GoalDetailPage', () => {
     mocks.showPortal = false;
   });
 
+  it('links back to the goals list from the agent-less route', () => {
+    render(<GoalDetailPage goalId={'goal_1'} />, { wrapper: MemoryRouter });
+
+    expect(screen.getByRole('link', { name: 'goalList.title' })).toHaveAttribute('href', '/goals');
+  });
+
   // The measured numbers are what executing the requirement has observed, so
   // they read below it as its outcome.
   it('renders the north-star metrics below the requirement', () => {
-    render(<GoalDetailPage goalId={'goal_1'} />);
+    render(<GoalDetailPage goalId={'goal_1'} />, { wrapper: MemoryRouter });
 
     expect(
       screen
@@ -218,6 +226,23 @@ describe('GoalDetailPage', () => {
         .compareDocumentPosition(screen.getByTestId('goal-north-star')) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  // The conversation is the way to talk to the goal's agent, so it is on screen
+  // from the start rather than behind a header entry.
+  it('opens the goal conversation by default', () => {
+    render(<GoalDetailPage agentId={'agt_manager'} goalId={'goal_1'} />);
+
+    expect(screen.getByTestId('goal-right-panel')).toHaveAttribute('data-expand', 'true');
+    expect(screen.getByTestId('goal-supervision')).toHaveTextContent('tpc_manager');
+  });
+
+  it('opens the side conversation by default when the goal has no record', () => {
+    mocks.hasSupervision = false;
+    render(<GoalDetailPage agentId={'agt_manager'} goalId={'goal_1'} />);
+
+    expect(screen.getByTestId('goal-right-panel')).toHaveAttribute('data-expand', 'true');
+    expect(screen.getByTestId('goal-chat')).toHaveAttribute('data-agent-id', 'agt_manager');
   });
 
   // On the agent-less route the task workspace owns the portal host, but the
@@ -228,6 +253,7 @@ describe('GoalDetailPage', () => {
       <WorkspaceSidePanelProvider>
         <GoalDetailPage goalId={'goal_1'} />
       </WorkspaceSidePanelProvider>,
+      { wrapper: MemoryRouter },
     );
 
     expect(screen.getByTestId('goal-supervisor-toggle')).toHaveTextContent(
@@ -244,7 +270,7 @@ describe('GoalDetailPage', () => {
   // agent is the only thing that can say whose conversation this is.
   it('falls back to the goal agent’s conversation without a route agent or a record', () => {
     mocks.hasSupervision = false;
-    render(<GoalDetailPage goalId={'goal_1'} />);
+    render(<GoalDetailPage goalId={'goal_1'} />, { wrapper: MemoryRouter });
 
     expect(screen.getByTestId('goal-supervisor-toggle')).toHaveTextContent('goalChat.title');
     fireEvent.click(screen.getByTestId('goal-supervisor-toggle'));
@@ -285,36 +311,17 @@ describe('GoalDetailPage', () => {
     expect(screen.queryByTestId('goal-follow-up')).not.toBeInTheDocument();
   });
 
-  // The side chat stays one menu item away, for a question that should not land
-  // in the manager's own record.
-  it('hands a managed goal back to its editable conversation from the record', () => {
+  // A goal bound to its supervision record keeps the panel on that topic: the
+  // record offers no way out to a new or another conversation.
+  it('keeps a bound goal’s panel on its supervision record', () => {
     render(<GoalDetailPage agentId={'agt_manager'} goalId={'goal_1'} />);
 
     fireEvent.click(screen.getByTestId('goal-supervisor-toggle'));
-    expect(screen.getByTestId('goal-supervision')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('goal-supervision-open-chat'));
-
-    expect(screen.queryByTestId('goal-supervision')).not.toBeInTheDocument();
-    expect(screen.getByTestId('goal-chat')).toHaveAttribute('data-agent-id', 'agt_manager');
-    expect(screen.getByTestId('goal-right-panel')).toHaveAttribute('data-expand', 'true');
-  });
-
-  // Both panels share one header with a history list: another topic picked from
-  // the record opens as the editable side conversation on that topic, and the
-  // record picked from the side conversation opens as the record again.
-  it('routes a topic picked from history to the panel that owns it', () => {
-    render(<GoalDetailPage agentId={'agt_manager'} goalId={'goal_1'} />);
-
-    fireEvent.click(screen.getByTestId('goal-supervisor-toggle'));
-    fireEvent.click(screen.getByTestId('goal-supervision-pick-topic'));
-
-    expect(screen.queryByTestId('goal-supervision')).not.toBeInTheDocument();
-    expect(screen.getByTestId('goal-chat')).toHaveAttribute('data-initial-topic-id', 'tpc_other');
-
-    fireEvent.click(screen.getByTestId('goal-chat-pick-record'));
 
     expect(screen.getByTestId('goal-supervision')).toHaveTextContent('tpc_manager');
+    expect(screen.queryByTestId('goal-supervision-open-chat')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('goal-supervision-pick-topic')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('goal-chat')).not.toBeInTheDocument();
   });
 
   it('leaves drill-downs to the workspace portal host on the agent-less route', () => {
@@ -323,6 +330,7 @@ describe('GoalDetailPage', () => {
       <WorkspaceSidePanelProvider>
         <GoalDetailPage goalId={'goal_1'} />
       </WorkspaceSidePanelProvider>,
+      { wrapper: MemoryRouter },
     );
 
     expect(screen.queryByTestId('goal-portal-content')).not.toBeInTheDocument();
@@ -343,7 +351,7 @@ describe('GoalDetailPage', () => {
     mocks.graphError = { data: { code: 'NOT_FOUND', httpStatus: 404 } };
     mocks.recovery = { pending: true };
 
-    render(<GoalDetailPage goalId={'goal_1'} />);
+    render(<GoalDetailPage goalId={'goal_1'} />, { wrapper: MemoryRouter });
 
     expect(screen.getByTestId('goal-detail-skeleton')).toBeTruthy();
   });

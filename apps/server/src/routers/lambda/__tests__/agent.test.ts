@@ -15,6 +15,11 @@ import { UserModel } from '@/database/models/user';
 import { WorkspaceUserSettingsModel } from '@/database/models/workspaceUserSettings';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
 import { AgentService } from '@/server/services/agent';
+import type * as AgentReferenceModule from '@/server/services/agent/resolveReference';
+import {
+  InboxNotProvisionedError,
+  resolveAgentReference,
+} from '@/server/services/agent/resolveReference';
 import { EditLockService } from '@/server/services/editLock';
 import { publishResourceEvent } from '@/server/services/resourceEvents';
 import {
@@ -30,6 +35,11 @@ import {
 import { KnowledgeType } from '@/types/knowledgeBase';
 
 import { agentRouter } from '../agent';
+
+vi.mock('@/server/services/agent/resolveReference', async (importOriginal) => ({
+  ...(await importOriginal<typeof AgentReferenceModule>()),
+  resolveAgentReference: vi.fn(),
+}));
 
 vi.mock('@/server/services/resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
 vi.mock('../_helpers/workspaceAgentGuard', () => ({
@@ -81,6 +91,7 @@ vi.mock('@/server/services/agent', () => ({
 }));
 
 vi.mock('@/server/services/workspacePermission', () => ({
+  getWorkspaceScopedPermissionMatches: vi.fn(),
   hasWorkspaceScopedPermission: vi.fn(),
   isWorkspacePrimaryOwner: vi.fn(),
 }));
@@ -140,6 +151,11 @@ describe('agentRouter', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(resolveAgentReference).mockImplementation(async (id) => {
+      if (id === INBOX_SESSION_ID)
+        throw new TRPCError({ cause: new InboxNotProvisionedError(), code: 'NOT_FOUND' });
+      return { agentId: id, sessionId: null };
+    });
     vi.mocked(assertCanPerformResourceAction).mockResolvedValue();
     vi.mocked(isWorkspacePrimaryOwner).mockResolvedValue(false);
     vi.mocked(getResourceMeta).mockResolvedValue({
@@ -174,6 +190,7 @@ describe('agentRouter', () => {
       findBySessionId: vi.fn(),
       getAgentAssignedKnowledge: vi.fn(),
       getAgentVisibility: vi.fn().mockResolvedValue(null),
+      getAgentVisibilityMeta: vi.fn().mockResolvedValue(null),
       publishToWorkspace: vi.fn(),
       resolveIdBySlug: vi.fn().mockResolvedValue(null),
       toggleFile: vi.fn(),
@@ -220,7 +237,10 @@ describe('agentRouter', () => {
     });
 
     agentServiceMock = {
+      addPlatformAgent: vi.fn(),
       createInbox: vi.fn(),
+      duplicateAgent: vi.fn(),
+      listPlatformAgents: vi.fn(),
     };
     vi.mocked(AgentService).mockImplementation(function () {
       return agentServiceMock;
@@ -247,7 +267,7 @@ describe('agentRouter', () => {
       expect(result).toEqual(DEFAULT_AGENT_CONFIG);
     });
 
-    it('should create inbox session if user exists but no inbox session', async () => {
+    it('provisions the builtin inbox when no legacy inbox exists', async () => {
       const mockUser = { id: userId };
       const mockSession = { id: 'inboxSessionId' };
 
@@ -255,24 +275,30 @@ describe('agentRouter', () => {
       sessionModelMock.findByIdOrSlug
         .mockResolvedValueOnce(undefined)
         .mockResolvedValueOnce(mockSession);
-      agentModelMock.findBySessionId.mockResolvedValue(DEFAULT_AGENT_CONFIG);
+      agentServiceMock.getBuiltinAgent = vi.fn().mockResolvedValue(DEFAULT_AGENT_CONFIG);
 
       const caller = agentRouter.createCaller(mockCtx);
       const result = await caller.getAgentConfig({ sessionId: INBOX_SESSION_ID });
 
-      expect(agentServiceMock.createInbox).toHaveBeenCalled();
+      expect(agentServiceMock.getBuiltinAgent).toHaveBeenCalledWith(INBOX_SESSION_ID);
+      expect(agentServiceMock.createInbox).not.toHaveBeenCalled();
       expect(result).toEqual(DEFAULT_AGENT_CONFIG);
     });
 
     it('should find agent by session id if session exists', async () => {
       const mockSession = { id: 'session1' };
       sessionModelMock.findByIdOrSlug.mockResolvedValue(mockSession);
-      agentModelMock.findBySessionId.mockResolvedValue(DEFAULT_AGENT_CONFIG);
+      agentServiceMock.getAgentConfigById = vi.fn().mockResolvedValue(DEFAULT_AGENT_CONFIG);
 
       const caller = agentRouter.createCaller(mockCtx);
       const result = await caller.getAgentConfig({ sessionId: 'session1' });
 
-      expect(agentModelMock.findBySessionId).toHaveBeenCalledWith('session1');
+      expect(resolveAgentReference).toHaveBeenCalledWith(
+        'session1',
+        expect.anything(),
+        userId,
+        undefined,
+      );
       expect(result).toEqual(DEFAULT_AGENT_CONFIG);
     });
   });
@@ -290,6 +316,19 @@ describe('agentRouter', () => {
       visibility: 'public',
       workspaceId: 'ws-1',
     };
+
+    it('returns null from getAgentConfigById for an agent outside the caller scope', async () => {
+      // Another member's private agent is filtered out by the scoped lookup.
+      vi.mocked(resolveAgentReference).mockRejectedValueOnce(
+        new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' }),
+      );
+      agentServiceMock.getAgentConfigById = vi.fn();
+
+      const caller = agentRouter.createCaller({ ...mockCtx, serverDB: {}, workspaceId: 'ws-1' });
+
+      await expect(caller.getAgentConfigById({ agentId: 'agt_private' })).resolves.toBeNull();
+      expect(agentServiceMock.getAgentConfigById).not.toHaveBeenCalled();
+    });
 
     it('redacts getAgentConfigById for a member who can view but not edit', async () => {
       agentServiceMock.getAgentConfigById = vi.fn().mockResolvedValue(fullConfig);
@@ -574,14 +613,15 @@ describe('agentRouter', () => {
 
   describe('duplicateAgent', () => {
     it('allows a Workspace member to duplicate a public Agent without edit access', async () => {
-      agentModelMock.duplicate.mockResolvedValue({ agentId: 'copied-agent' });
+      agentServiceMock.duplicateAgent.mockResolvedValue({ agentId: 'copied-agent' });
 
       const caller = agentRouter.createCaller({ ...mockCtx, workspaceId: 'ws-1' });
       const result = await caller.duplicateAgent({ agentId: 'public-agent' });
 
       expect(result).toEqual({ agentId: 'copied-agent' });
       expect(assertCanEditResource).not.toHaveBeenCalled();
-      expect(agentModelMock.duplicate).toHaveBeenCalledWith('public-agent', undefined);
+      // The service detaches a platform agent's copy; see AgentService.duplicateAgent.
+      expect(agentServiceMock.duplicateAgent).toHaveBeenCalledWith('public-agent', undefined);
       expect(resourcePermissionModelMock.setAccessLevel).toHaveBeenCalledWith(
         'agent',
         'copied-agent',
@@ -591,6 +631,31 @@ describe('agentRouter', () => {
       // Folder placement is shared state, carried by AgentModel.duplicate's
       // `sessionGroupId` copy — no per-member bookkeeping on top.
       expect(workspaceUserSettingsModelMock.updatePreference).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('platform agents', () => {
+    it('lists the platform agents the deployment offers', async () => {
+      agentServiceMock.listPlatformAgents.mockResolvedValue([]);
+
+      expect(await agentRouter.createCaller(mockCtx).listPlatformAgents()).toEqual([]);
+    });
+
+    it('adds a platform agent and returns the existing one on a repeat add', async () => {
+      agentServiceMock.addPlatformAgent
+        .mockResolvedValueOnce({ agentId: 'agt-1', created: true })
+        .mockResolvedValueOnce({ agentId: 'agt-1', created: false });
+
+      const caller = agentRouter.createCaller(mockCtx);
+      expect(await caller.addPlatformAgent({ id: 'advisor' })).toEqual({
+        agentId: 'agt-1',
+        created: true,
+      });
+      expect(await caller.addPlatformAgent({ id: 'advisor' })).toEqual({
+        agentId: 'agt-1',
+        created: false,
+      });
+      expect(agentServiceMock.addPlatformAgent).toHaveBeenCalledWith('advisor');
     });
   });
 
@@ -740,7 +805,7 @@ describe('agentRouter', () => {
       expect(agentModelMock.setVisibility).not.toHaveBeenCalled();
     });
 
-    it('rejects promotion of another member agent even for a workspace owner', async () => {
+    it('rejects promotion when resource permission denies access to another member agent', async () => {
       agentModelMock.getAgentVisibilityMeta.mockResolvedValue({
         slug: null,
         userId: 'other-member',
@@ -751,24 +816,6 @@ describe('agentRouter', () => {
       );
 
       const caller = agentRouter.createCaller(wsCtx());
-      await expect(
-        caller.setAgentVisibility({ id: 'agent-1', visibility: 'public' }),
-      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-      expect(agentModelMock.setVisibility).not.toHaveBeenCalled();
-    });
-
-    it('rejects promotion of another member agent for a plain member', async () => {
-      agentModelMock.getAgentVisibilityMeta.mockResolvedValue({
-        slug: null,
-        userId: 'other-member',
-        visibility: 'private',
-      });
-      vi.mocked(assertCanPerformResourceAction).mockRejectedValueOnce(
-        new TRPCError({ code: 'FORBIDDEN' }),
-      );
-
-      const caller = agentRouter.createCaller(wsCtx());
-
       await expect(
         caller.setAgentVisibility({ id: 'agent-1', visibility: 'public' }),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
@@ -916,6 +963,26 @@ describe('agentRouter', () => {
           );
         },
       );
+
+      it('drops a team pin even when the policy strip rebuilds the patch', async () => {
+        agentServiceMock.updateAgentConfig = vi.fn().mockResolvedValue({ id: 'agent-1' });
+        vi.spyOn(EditLockService.prototype, 'getBlockingHolder').mockResolvedValue(null);
+
+        await agentRouter.createCaller(wsCtx()).updateAgentConfig({
+          agentId: 'agent-1',
+          value: {
+            agencyConfig: { boundDeviceId: 'device-1', modelSelectionPolicy: 'fixed' },
+            pinned: true,
+          },
+        });
+
+        // `pinned` is the owner/admin team pin; only `updateAgentPinned` writes it.
+        expect(agentServiceMock.updateAgentConfig).toHaveBeenCalledWith(
+          'agent-1',
+          { agencyConfig: { boundDeviceId: 'device-1' } },
+          undefined,
+        );
+      });
 
       it('strips fully merged stale policies before a collaborator update', async () => {
         agentServiceMock.updateAgentConfig = vi.fn().mockResolvedValue({ id: 'agent-1' });

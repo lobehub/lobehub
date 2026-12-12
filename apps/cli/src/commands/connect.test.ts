@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -11,14 +11,45 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ApiClientModule from '../api/client';
 import type * as RefreshModule from '../auth/refresh';
 import { resolveToken } from '../auth/resolveToken';
-import { removeStatus, spawnDaemon, stopDaemon, writeStatus } from '../daemon/manager';
+import {
+  removePid,
+  removeStatus,
+  spawnDaemon,
+  stopDaemon,
+  stopDaemonAndWait,
+  writeStatus,
+} from '../daemon/manager';
 import type * as DeviceRegister from '../device/register';
 import type * as SystemInfoModule from '../device/systemInfo';
+import { cliVersion } from '../pkg';
+import type * as ServiceStatusModule from '../service/status';
 import { loadDeviceGatewayUrl, saveDeviceGatewayUrl } from '../settings';
 import { executeToolCall } from '../tools';
 import { cleanupAllProcesses } from '../tools/shell';
 import { log, setVerbose } from '../utils/logger';
 import { registerConnectCommand } from './connect';
+
+const systemService = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../service/status', async (importOriginal) => ({
+  ...(await importOriginal<typeof ServiceStatusModule>()),
+  readConnectServices: async () => ({
+    services: systemService.enabled
+      ? [
+          {
+            active: true,
+            enabled: true,
+            fragmentPath: '/etc/systemd/system/lobehub-connect.service',
+            mainPid: 4567,
+            scope: 'system',
+            serviceName: 'lobehub-connect.service',
+            subState: 'running',
+            user: 'ubuntu',
+          },
+        ]
+      : [],
+    unavailableScopes: [],
+  }),
+}));
 
 // Native runtime probing spawns Codex; connect.nativeRuntimes.test.ts covers it.
 vi.mock('../device/systemInfo', async (importOriginal) => ({
@@ -30,6 +61,16 @@ const registerDeviceMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined)
 const mintWorkspaceConnectTokenMock = vi.hoisted(() => vi.fn());
 const registerWorkspaceDeviceMock = vi.hoisted(() => vi.fn());
 
+// Reporting the Codex login would sample the machine's real Codex install.
+const codexLoginReporter = vi.hoisted(() => ({
+  forget: vi.fn(),
+  report: vi.fn(async () => undefined),
+  stop: vi.fn(),
+}));
+const createCodexLoginReporterMock = vi.hoisted(() => vi.fn(() => codexLoginReporter));
+vi.mock('../device/codexLogins', () => ({
+  createCodexLoginReporter: createCodexLoginReporterMock,
+}));
 vi.mock('../device/register', async (importOriginal) => {
   const actual = await importOriginal<typeof DeviceRegister>();
   return {
@@ -74,8 +115,14 @@ const getGlobalConfig = vi.hoisted(() => vi.fn());
 const createPublicLambdaClientMock = vi.hoisted(() =>
   vi.fn(() => ({ config: { getGlobalConfig: { query: getGlobalConfig } } })),
 );
+// Worktree cleanups that waited for this device, drained on every connect.
+const drainWorktreeCleanups = vi.hoisted(() => vi.fn(async () => ({ scheduled: true })));
+const createLambdaClientMock = vi.hoisted(() =>
+  vi.fn(() => ({ device: { drainWorktreeCleanups: { mutate: drainWorktreeCleanups } } })),
+);
 vi.mock('../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiClientModule>()),
+  createLambdaClient: createLambdaClientMock,
   createPublicLambdaClient: createPublicLambdaClientMock,
 }));
 
@@ -112,6 +159,11 @@ vi.mock('../daemon/manager', () => ({
       return true;
     }
     return false;
+  }),
+  stopDaemonAndWait: vi.fn().mockImplementation(async () => {
+    const wasRunning = mockRunningPid !== null;
+    mockRunningPid = null;
+    return wasRunning;
   }),
   writeStatus: vi.fn(),
 }));
@@ -181,6 +233,7 @@ describe('connect command', () => {
   let signalListeners: Map<NodeJS.Signals, Set<(...args: unknown[]) => void>>;
 
   beforeEach(() => {
+    vi.stubEnv('LOBEHUB_CONNECT_SERVICE', undefined);
     signalListeners = new Map(
       (['SIGINT', 'SIGTERM'] as const).map((signal) => [
         signal,
@@ -204,6 +257,7 @@ describe('connect command', () => {
       }
     }
     exitSpy.mockRestore();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     vi.clearAllMocks();
   });
@@ -214,6 +268,14 @@ describe('connect command', () => {
     registerConnectCommand(program);
     return program;
   }
+
+  it('marks a service child for downstream agent launches', async () => {
+    vi.stubEnv('SSH_CONNECTION', 'test-ssh-session');
+    await createProgram().parseAsync(['node', 'test', 'connect', '--service-child']);
+
+    expect(process.env.LOBEHUB_CONNECT_SERVICE).toBe('1');
+    expect(process.env.SSH_CONNECTION).toBe('test-ssh-session');
+  });
 
   it('should persist deviceId in status for foreground connections', async () => {
     const program = createProgram();
@@ -230,12 +292,29 @@ describe('connect command', () => {
     );
   });
 
+  it('asks the server to run the worktree cleanups waiting on this device on each connect', async () => {
+    drainWorktreeCleanups.mockClear();
+    const program = createProgram();
+    await program.parseAsync(['node', 'test', 'connect']);
+    expect(drainWorktreeCleanups).not.toHaveBeenCalled();
+
+    clientEventHandlers.connected?.();
+    clientEventHandlers.connected?.();
+
+    expect(drainWorktreeCleanups).toHaveBeenCalledTimes(2);
+    expect(drainWorktreeCleanups).toHaveBeenLastCalledWith({ deviceId: 'mock-device-id' });
+  });
+
   it('should persist deviceId in status for daemon child connections', async () => {
     const program = createProgram();
     await program.parseAsync(['node', 'test', 'connect', '--daemon-child']);
 
     expect(writeStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ connectionStatus: 'connecting', deviceId: 'mock-device-id' }),
+      expect.objectContaining({
+        cliVersion,
+        connectionStatus: 'connecting',
+        deviceId: 'mock-device-id',
+      }),
     );
 
     clientEventHandlers.connected?.();
@@ -294,56 +373,15 @@ describe('connect command', () => {
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('LobeHub CLI'));
   });
 
-  it('exits with a retryable code when the workspace token mint fails transiently', async () => {
-    mintWorkspaceConnectTokenMock.mockRejectedValueOnce(new Error('fetch failed'));
-
-    const program = createProgram();
-    await expect(
-      program.parseAsync(['node', 'test', 'connect', '--workspace', 'ws_1']),
-    ).rejects.toThrow('process.exit');
-    expect(exitSpy).toHaveBeenCalledWith(75);
-  });
-
-  it('exits without retry when the server refuses the workspace token mint', async () => {
-    mintWorkspaceConnectTokenMock.mockRejectedValueOnce(
-      Object.assign(new Error('forbidden'), { data: { code: 'FORBIDDEN' } }),
-    );
-
-    const program = createProgram();
-    await expect(
-      program.parseAsync(['node', 'test', 'connect', '--workspace', 'ws_1']),
-    ).rejects.toThrow('process.exit');
-    expect(exitSpy).toHaveBeenCalledWith(1);
-  });
-
-  it.each([
-    { error: new Error('fetch failed'), exitCode: 75, reason: 'fails transiently' },
-    {
-      error: Object.assign(new Error('forbidden'), { data: { code: 'FORBIDDEN' } }),
-      exitCode: 1,
-      reason: 'is refused by the server',
-    },
-  ])('exits with $exitCode when workspace registration $reason', async ({ error, exitCode }) => {
-    mintWorkspaceConnectTokenMock.mockResolvedValueOnce({ token: 'workspace-token' });
-    registerWorkspaceDeviceMock.mockRejectedValueOnce(error);
-    exitSpy.mockImplementation(() => {
-      throw new Error('process.exit');
+  it('refuses managed credential commands on an ordinary CLI connection', async () => {
+    await createProgram().parseAsync(['node', 'test', 'connect']);
+    await clientEventHandlers.rpc_request({
+      method: 'runManagedCredentialCommand',
+      params: { ticket: 'synthetic-ticket' },
+      requestId: 'r1',
     });
-
-    await expect(
-      createProgram().parseAsync([
-        'node',
-        'test',
-        'connect',
-        '--service-child',
-        '--workspace',
-        'ws_1',
-      ]),
-    ).rejects.toThrow('process.exit');
-
-    expect(registerWorkspaceDeviceMock).toHaveBeenCalledOnce();
-    expect(exitSpy).toHaveBeenCalledWith(exitCode);
-    expect(connectCalled).toBe(false);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('This is not a managed device'));
+    expect(JSON.stringify(vi.mocked(log.error).mock.calls)).not.toContain('synthetic-ticket');
   });
 
   describe('device gateway address', () => {
@@ -434,30 +472,6 @@ describe('connect command', () => {
       expect(getGlobalConfig).not.toHaveBeenCalled();
       expect(clientOptions.gatewayUrl).toBe('https://gateway.example.com');
       expect(saveDeviceGatewayUrl).toHaveBeenCalledWith(SELF_HOSTED, 'https://gateway.example.com');
-    });
-
-    it('opens workspace shares on the same gateway as the personal connection', async () => {
-      vi.mocked(resolveToken).mockResolvedValue({ ...OFFICIAL_AUTH, serverUrl: SELF_HOSTED });
-      getGlobalConfig.mockResolvedValue({
-        serverConfig: { deviceGatewayUrl: 'https://gw.example.com' },
-      });
-      await connect();
-      const personal = clientOptions;
-
-      await clientEventHandlers['rpc_request']?.({
-        method: 'enrollWorkspace',
-        params: { token: 'ws-token', workspaceId: 'ws-1' },
-        requestId: 'rpc-1',
-        type: 'rpc_request',
-      });
-
-      expect(clientOptions).not.toBe(personal);
-      expect(clientOptions).toMatchObject({
-        gatewayUrl: 'https://gw.example.com',
-        serverUrl: SELF_HOSTED,
-        token: 'ws-token',
-        workspaceId: 'ws-1',
-      });
     });
 
     it('passes --gateway through to the daemon child, which resolves the same way', async () => {
@@ -663,7 +677,7 @@ describe('connect command', () => {
     expect(setVerbose).toHaveBeenCalledWith(true);
   });
 
-  it('should handle SIGINT', async () => {
+  it('cleans up only its own daemon records on SIGINT', async () => {
     const sigintHandlers: Array<() => Promise<void> | void> = [];
     const origOn = process.on;
     vi.spyOn(process, 'on').mockImplementation((event: any, handler: any) => {
@@ -672,7 +686,7 @@ describe('connect command', () => {
     });
 
     const program = createProgram();
-    await program.parseAsync(['node', 'test', 'connect']);
+    await program.parseAsync(['node', 'test', 'connect', '--daemon-child']);
 
     // Trigger SIGINT handler
     for (const handler of sigintHandlers) {
@@ -685,7 +699,8 @@ describe('connect command', () => {
       vi.mocked(cleanupAllProcesses).mock.invocationCallOrder[0],
     );
     expect(cleanupAllProcesses).toHaveBeenCalled();
-    expect(removeStatus).toHaveBeenCalled();
+    expect(removeStatus).toHaveBeenCalledWith(process.pid);
+    expect(removePid).toHaveBeenCalledWith(process.pid);
   });
 
   it('should handle auth_expired when refresh fails', async () => {
@@ -746,9 +761,12 @@ describe('connect command', () => {
       auvBinary = path.join(auvDir, 'auv');
       await writeFile(auvBinary, `#!/bin/sh\nprintf '{"ok":true}'\n`);
       await chmod(auvBinary, 0o755);
+      // Keep a developer's own `agent-browser` on PATH out of `supportedTools`.
+      vi.stubEnv('PATH', [auvDir, '/usr/bin', '/bin'].join(path.delimiter));
     });
 
     afterEach(async () => {
+      vi.unstubAllEnvs();
       await rm(auvDir, { force: true, recursive: true });
     });
 
@@ -806,6 +824,101 @@ describe('connect command', () => {
       expect(vi.mocked(spawnDaemon).mock.calls[0]?.[0]).toEqual(
         expect.arrayContaining(['--auv', auvBinary]),
       );
+    });
+
+    describe.skipIf(process.platform === 'win32')('browser tool', () => {
+      let binDir: string;
+      let binary: string;
+
+      beforeEach(async () => {
+        binDir = await mkdtemp(path.join(os.tmpdir(), 'lh-connect-browser-'));
+        binary = path.join(binDir, 'agent-browser');
+        // Records its argv, stdin and AGENT_BROWSER_* env, then answers like
+        // `agent-browser --json batch`.
+        await writeFile(
+          binary,
+          `#!/bin/sh\nprintf '%s ' "$@" > "$0.argv"\nenv | grep '^AGENT_BROWSER_' > "$0.env"\ncat > "$0.stdin"\nprintf '[{"command":["open"],"error":null,"result":{"title":"T","url":"https://e.com/"},"success":true}]'\n`,
+        );
+        await chmod(binary, 0o755);
+        vi.stubEnv('PATH', `${binDir}${path.delimiter}/bin${path.delimiter}/usr/bin`);
+      });
+
+      afterEach(async () => {
+        vi.unstubAllEnvs();
+        await rm(binDir, { force: true, recursive: true });
+      });
+
+      const navigateCall = {
+        requestId: 'req-browser',
+        toolCall: {
+          apiName: 'navigate',
+          arguments: JSON.stringify({ __topicId: 'tpc_1', url: 'https://e.com' }),
+          identifier: 'lobe-browser',
+        },
+        type: 'tool_call_request',
+      };
+
+      it('advertises the browser tool from agent-browser on PATH and runs calls with it', async () => {
+        // A user's own agent-browser profile must not reach the model's browser.
+        vi.stubEnv('AGENT_BROWSER_PROFILE', 'Default');
+        await createProgram().parseAsync(['node', 'test', 'connect']);
+
+        await clientEventHandlers['system_info_request']?.({
+          requestId: 'r',
+          type: 'system_info_request',
+        });
+        expect(lastSentSystemInfoResponse.result.systemInfo.supportedTools).toEqual([
+          'lobe-browser',
+        ]);
+
+        await clientEventHandlers['tool_call_request']?.(navigateCall);
+        expect(executeToolCall).not.toHaveBeenCalled();
+        expect(lastSentToolResponse.result).toMatchObject({
+          state: { title: 'T', url: 'https://e.com/' },
+          success: true,
+        });
+        const argv = await readFile(`${binary}.argv`, 'utf8');
+        expect(argv).toMatch(
+          /^--namespace lobehub --config \S+agent-browser\.json --headed false --idle-timeout 10m --session lobehub-topic-tpc_1 --json batch --bail $/,
+        );
+        expect(await readFile(`${binary}.env`, 'utf8')).toBe('');
+        expect(JSON.parse(await readFile(`${binary}.stdin`, 'utf8'))).toEqual([
+          ['open', 'https://e.com'],
+        ]);
+      });
+
+      it('rejects browser calls when no agent-browser is available', async () => {
+        vi.stubEnv('PATH', '/nonexistent');
+        await createProgram().parseAsync(['node', 'test', 'connect']);
+
+        await clientEventHandlers['system_info_request']?.({
+          requestId: 'r',
+          type: 'system_info_request',
+        });
+        expect(lastSentSystemInfoResponse.result.systemInfo).not.toHaveProperty('supportedTools');
+
+        await clientEventHandlers['tool_call_request']?.(navigateCall);
+        expect(executeToolCall).not.toHaveBeenCalled();
+        expect(lastSentToolResponse.result).toMatchObject({
+          error: expect.stringContaining('agent-browser'),
+          success: false,
+        });
+      });
+
+      it('passes an explicit --agent-browser to the daemon child', async () => {
+        await createProgram().parseAsync([
+          'node',
+          'test',
+          'connect',
+          '--daemon',
+          '--agent-browser',
+          path.relative(process.cwd(), binary),
+        ]);
+
+        expect(vi.mocked(spawnDaemon).mock.calls[0]?.[0]).toEqual(
+          expect.arrayContaining(['--agent-browser', binary]),
+        );
+      });
     });
   });
 
@@ -868,11 +981,31 @@ describe('connect command', () => {
   });
 
   describe('connect status', () => {
+    it.each([['status'], ['service', 'status']])(
+      'finds a system-level connector through %j',
+      async (...command) => {
+        vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+        systemService.enabled = true;
+        try {
+          await createProgram().parseAsync(['node', 'test', 'connect', ...command, '--verbose']);
+          const output = vi.mocked(log.info).mock.calls.flat().join('\n');
+          expect(output).toContain('system');
+          expect(output).toContain('4567');
+          expect(output).toContain('ubuntu');
+          expect(output).toContain('sudo systemctl --no-block restart lobehub-connect.service');
+          expect(output).not.toContain('No connect service is installed');
+          expect(output).not.toContain('No daemon is running');
+        } finally {
+          systemService.enabled = false;
+        }
+      },
+    );
+
     it('should show no daemon running', async () => {
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'connect', 'status']);
 
-      expect(log.info).toHaveBeenCalledWith(expect.stringContaining('No daemon'));
+      expect(log.info).toHaveBeenCalledWith(expect.stringContaining('No managed connect'));
     });
 
     it('should show daemon status', async () => {
@@ -888,21 +1021,92 @@ describe('connect command', () => {
       await program.parseAsync(['node', 'test', 'connect', 'status']);
 
       expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Daemon Status'));
-      expect(log.info).toHaveBeenCalledWith(expect.stringContaining('12345'));
       expect(log.info).toHaveBeenCalledWith(expect.stringContaining('connected'));
     });
   });
 
   describe('connect restart', () => {
+    it.each([['--daemon']])('does not create a competing daemon through %j', async (...command) => {
+      systemService.enabled = true;
+      const exitCode = process.exitCode;
+      try {
+        await createProgram().parseAsync(['node', 'test', 'connect', ...command]);
+        expect(spawnDaemon).not.toHaveBeenCalled();
+        expect(log.error).toHaveBeenCalledWith(
+          expect.stringContaining('sudo systemctl --no-block restart lobehub-connect.service'),
+        );
+        expect(process.exitCode).toBe(1);
+      } finally {
+        systemService.enabled = false;
+        process.exitCode = exitCode;
+      }
+    });
     it('should stop and start daemon', async () => {
       mockRunningPid = 12345;
 
       const program = createProgram();
       await program.parseAsync(['node', 'test', 'connect', 'restart']);
 
-      expect(stopDaemon).toHaveBeenCalled();
+      expect(stopDaemonAndWait).toHaveBeenCalled();
       expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Stopped existing'));
       expect(spawnDaemon).toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'connect',
+        'restart',
+        '--device-id',
+        'fixture-self',
+        '--gateway',
+        'wss://gateway.example.test',
+      ],
+      [
+        'connect',
+        '--device-id',
+        'fixture-self',
+        '--gateway',
+        'wss://gateway.example.test',
+        'restart',
+      ],
+    ])('preserves explicit connection options: %j', async (...args) => {
+      mockRunningPid = 12345;
+      await createProgram().parseAsync(['node', 'test', ...args]);
+      expect(spawnDaemon).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          '--device-id',
+          'fixture-self',
+          '--gateway',
+          'wss://gateway.example.test',
+        ]),
+      );
+    });
+
+    it('does not launch a replacement until shutdown has finished', async () => {
+      mockRunningPid = 12345;
+      let finishStop!: (stopped: boolean) => void;
+      vi.mocked(stopDaemonAndWait).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishStop = resolve;
+          }),
+      );
+      const restarting = createProgram().parseAsync(['node', 'test', 'connect', 'restart']);
+      await vi.waitFor(() => expect(finishStop).toBeDefined());
+      expect(spawnDaemon).not.toHaveBeenCalled();
+      mockRunningPid = null;
+      finishStop(true);
+      await restarting;
+      expect(spawnDaemon).toHaveBeenCalledOnce();
+    });
+
+    it('does not launch a replacement when the previous daemon will not stop', async () => {
+      mockRunningPid = 12345;
+      vi.mocked(stopDaemonAndWait).mockRejectedValueOnce(new Error('previous daemon did not exit'));
+      await expect(
+        createProgram().parseAsync(['node', 'test', 'connect', 'restart']),
+      ).rejects.toThrow('did not exit');
+      expect(spawnDaemon).not.toHaveBeenCalled();
     });
 
     it('should start daemon even if none was running', async () => {

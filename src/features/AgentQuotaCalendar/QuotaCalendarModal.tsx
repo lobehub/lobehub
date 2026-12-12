@@ -2,14 +2,18 @@
 
 import type { QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
 import { projectWindows } from '@lobechat/heterogeneous-agents/quota';
-import { createStaticStyles, cssVar, Flexbox, Icon, Tooltip } from '@lobehub/ui';
 import {
   ActionIcon,
   createModal,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
   type ModalInstance,
   Segmented,
   Skeleton,
   Text,
+  Tooltip,
 } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import type { TFunction } from 'i18next';
@@ -17,6 +21,8 @@ import { t as i18nT } from 'i18next';
 import { BanIcon, ChevronLeftIcon, ChevronRightIcon, InfoIcon, RotateCcwIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { densityVars } from '@/styles/densityVars';
 
 import {
   buildBurnSeries,
@@ -62,7 +68,7 @@ const styles = createStaticStyles(({ css }) => ({
   layout: css`
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
     align-items: start;
 
     /* Nothing to pair the calendar with, so let it take the whole width. */
@@ -313,7 +319,7 @@ const styles = createStaticStyles(({ css }) => ({
   windowListRow: css`
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(110px, 1fr) minmax(0, 1fr);
-    gap: 12px;
+    gap: ${densityVars.contentGap};
     align-items: center;
 
     min-height: 30px;
@@ -734,8 +740,14 @@ const WindowHistory = memo<{
               </Tooltip>
             ) : (
               <Tooltip title={t('heteroAgent.claudeQuota.calendar.noLedgerSpendHint')}>
-                <Flexbox horizontal align={'center'} gap={4} justify={'flex-end'}>
-                  <Icon color={cssVar.colorTextTertiary} icon={InfoIcon} size={11} />
+                <Flexbox
+                  horizontal
+                  align={'center'}
+                  gap={4}
+                  justify={'flex-end'}
+                  style={{ fontSize: 11 }}
+                >
+                  <Icon color={cssVar.colorTextTertiary} icon={InfoIcon} />
                   <Text style={{ fontSize: 11 }} type={'secondary'}>
                     {t('heteroAgent.claudeQuota.calendar.noLedgerSpendShort')}
                   </Text>
@@ -1022,11 +1034,11 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ externalAccountId, provider })
                   )}
                   <span className={styles.dayFooter}>
                     <span className={styles.cost}>{primary}</span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                      {rateLimited && <Icon color={cssVar.colorError} icon={BanIcon} size={12} />}
-                      {resetsAt && (
-                        <Icon color={cssVar.colorTextSecondary} icon={RotateCcwIcon} size={11} />
-                      )}
+                    <span
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 12 }}
+                    >
+                      {rateLimited && <Icon color={cssVar.colorError} icon={BanIcon} />}
+                      {resetsAt && <Icon color={cssVar.colorTextSecondary} icon={RotateCcwIcon} />}
                     </span>
                   </span>
                   {secondary && (
@@ -1064,16 +1076,16 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ externalAccountId, provider })
                 {t('heteroAgent.claudeQuota.calendar.legendMore')}
               </Text>
             </Flexbox>
-            <Flexbox horizontal align={'center'} gap={4}>
+            <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 11 }}>
               <span className={styles.legendSwatch} data-rate-limited={'true'} />
-              <Icon color={cssVar.colorError} icon={BanIcon} size={11} />
+              <Icon color={cssVar.colorError} icon={BanIcon} />
               <Text style={{ fontSize: 11 }} type={'secondary'}>
                 {t('heteroAgent.claudeQuota.calendar.rateLimited')}
               </Text>
             </Flexbox>
             {series.type !== 'session' && (
-              <Flexbox horizontal align={'center'} gap={4}>
-                <Icon color={cssVar.colorTextSecondary} icon={RotateCcwIcon} size={11} />
+              <Flexbox horizontal align={'center'} gap={4} style={{ fontSize: 11 }}>
+                <Icon color={cssVar.colorTextSecondary} icon={RotateCcwIcon} />
                 <Text style={{ fontSize: 11 }} type={'secondary'}>
                   {t('heteroAgent.claudeQuota.calendar.legendReset')}
                 </Text>

@@ -1,6 +1,6 @@
 'use client';
 
-import { SiDiscord } from '@icons-pack/react-simple-icons';
+import SiDiscord from '@icons-pack/react-simple-icons/icons/SiDiscord';
 import { SOCIAL_URL } from '@lobechat/business-const';
 import { Button, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { memo } from 'react';
@@ -27,7 +27,7 @@ const AuthErrorPage = memo(() => {
       footer={
         <Flexbox gap={12} justify="center" wrap="wrap">
           <Link to="/signin">
-            <Button block size={'large'} type="primary">
+            <Button block size={'large'} variant="primary">
               {t('actions.retry')}
             </Button>
           </Link>
@@ -37,7 +37,7 @@ const AuthErrorPage = memo(() => {
             </Button>
           </a>
           <a href={SOCIAL_URL.discord} rel="noopener noreferrer" target="_blank">
-            <Button block icon={<Icon fill={cssVar.colorText} icon={SiDiscord} />} type="text">
+            <Button block icon={<Icon fill={cssVar.colorText} icon={SiDiscord} />} variant="ghost">
               {t('actions.discord')}
             </Button>
           </a>

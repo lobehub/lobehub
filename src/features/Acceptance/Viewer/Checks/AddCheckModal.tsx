@@ -1,10 +1,12 @@
 'use client';
 
 import type { AcceptanceChecklistItem } from '@lobechat/types';
-import { cssVar, Flexbox, Icon } from '@lobehub/ui';
 import {
   Button,
   createModal,
+  cssVar,
+  Flexbox,
+  Icon,
   Input,
   type ModalInstance,
   Select,
@@ -94,7 +96,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
             <Text fontSize={12} type={'secondary'}>
               {tv('or', { ns: 'common' })}
             </Text>
-            <Button size={'small'} type={'text'} onClick={() => setMode('rubric')}>
+            <Button size={'small'} variant={'ghost'} onClick={() => setMode('rubric')}>
               {tv('acceptance.checkCreate.rubric')}
             </Button>
           </Flexbox>
@@ -104,7 +106,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
           <Button
             size={'small'}
             style={{ alignSelf: 'flex-start' }}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => setMode('manual')}
           >
             {tv('acceptance.checkCreate.manual')}
@@ -132,7 +134,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
                     <Button
                       key={criterion.id}
                       style={{ height: 'auto', justifyContent: 'flex-start', padding: 10 }}
-                      type={selected ? 'primary' : 'default'}
+                      variant={selected ? 'primary' : 'outline'}
                       onClick={() =>
                         setSelectedIds((previous) => {
                           const next = new Set(previous);
@@ -143,7 +145,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
                       }
                     >
                       <Flexbox horizontal align={'flex-start'} gap={8}>
-                        <Icon icon={selected ? Check : Plus} size={14} />
+                        <Icon icon={selected ? Check : Plus} />
                         <Flexbox align={'flex-start'} gap={2}>
                           <Text>{criterion.title}</Text>
                           {criterion.description && (
@@ -170,8 +172,8 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
           borderRadius: 8,
         }}
       >
-        <Flexbox horizontal align={'center'} gap={6}>
-          <Icon icon={CircleDashed} size={14} />
+        <Flexbox horizontal align={'center'} gap={6} style={{ fontSize: 12 }}>
+          <Icon icon={CircleDashed} />
           <Text fontSize={12} type={'secondary'}>
             {tv('acceptance.checkCreate.previewState')}
           </Text>
@@ -197,7 +199,7 @@ const AddCheckContent = memo<AddCheckContentProps>(({ existingIds, onSubmit }) =
         <Button
           disabled={!canSave || saving}
           loading={saving}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleSave}
         >
           {tv('acceptance.checkCreate.addToScope')}

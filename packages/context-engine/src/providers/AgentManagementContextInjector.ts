@@ -1,5 +1,5 @@
 import { escapeXml } from '@lobechat/prompts';
-import type { RuntimeMentionedAgent } from '@lobechat/types';
+import { agentIdentityLabel, type RuntimeMentionedAgent } from '@lobechat/types';
 import debug from 'debug';
 
 import { BaseFirstUserContentProvider } from '../base/BaseFirstUserContentProvider';
@@ -17,11 +17,20 @@ const log = debug('context-engine:provider:AgentManagementContextInjector');
  * Available model info for Agent Management context
  */
 export interface AvailableModelInfo {
-  /** Model abilities */
+  /**
+   * Effective model abilities for this user.
+   *
+   * `vision` / `video` / `audio` are always rendered as explicit booleans, and a
+   * missing key renders as `false` because the runtime will not deliver that
+   * media natively. A missing `functionCall` / `reasoning` / `files` is omitted
+   * from the output and means unknown, never "unsupported".
+   */
   abilities?: {
+    audio?: boolean;
     files?: boolean;
     functionCall?: boolean;
     reasoning?: boolean;
+    video?: boolean;
     vision?: boolean;
   };
   /** Model description */
@@ -52,7 +61,9 @@ export interface AvailableAgentInfo {
   description?: string;
   /** Agent ID */
   id: string;
-  /** Agent display name */
+  /** Personal name the agent is addressed by; wins over `title` as its label */
+  name?: string;
+  /** The role the agent plays */
   title: string;
 }
 
@@ -97,7 +108,7 @@ export interface AgentManagementContext {
    * Exposed so the model can use Agent Management tools (updateAgent, getAgentDetail,
    * installPlugin, etc.) to manage itself when the user asks to modify the current agent.
    */
-  currentAgent?: { id: string; title?: string };
+  currentAgent?: { id: string; name?: string; title?: string };
   /** Agents @mentioned by the user — supervisor should delegate to these via callAgent */
   mentionedAgents?: RuntimeMentionedAgent[];
 }
@@ -111,6 +122,12 @@ export interface AgentManagementContextInjectorConfig {
   formatContext?: (context: AgentManagementContext) => string;
 }
 
+/** Rendered on every model, `false` included, so absence can't be misread. */
+const EXPLICIT_MEDIA_ABILITIES = ['vision', 'video', 'audio'] as const;
+
+const MODEL_ABILITIES_INSTRUCTION =
+  'In `available_models`, `vision`, `video` and `audio` are always explicit and describe native delivery in this workspace, not the full capability of the model: `false` means this workspace will not send that media to the model natively, and a saved user model config can turn it off even when the catalog says the model supports it. So report `false` as "not delivered in this workspace", and check the model catalog (for example `lh model list <provider> --json`) before saying a model itself cannot handle a media type. Any other ability attribute that is absent (`functionCall`, `reasoning`, `files`) means unknown, not unsupported.';
+
 /**
  * Format Agent Management context as XML for injection
  */
@@ -119,10 +136,11 @@ const defaultFormatContext = (context: AgentManagementContext): string => {
 
   // Add current agent identity so the model can self-manage
   if (context.currentAgent) {
-    const titleAttr = context.currentAgent.title
-      ? ` title="${escapeXml(context.currentAgent.title)}"`
-      : '';
-    parts.push(`<current_agent id="${escapeXml(context.currentAgent.id)}"${titleAttr} />`);
+    // Both fields: `name` is what people call it by, `title` its role. Either may be blank.
+    const { id, name, title } = context.currentAgent;
+    const nameAttr = name?.trim() ? ` name="${escapeXml(name.trim())}"` : '';
+    const titleAttr = title?.trim() ? ` title="${escapeXml(title.trim())}"` : '';
+    parts.push(`<current_agent id="${escapeXml(id)}"${nameAttr}${titleAttr} />`);
   }
 
   // Add available models section
@@ -132,12 +150,12 @@ const defaultFormatContext = (context: AgentManagementContext): string => {
         const modelsXml = provider.models
           .map((model) => {
             const attrs: string[] = [`id="${model.id}"`];
-            if (model.abilities) {
-              if (model.abilities.functionCall) attrs.push('functionCall="true"');
-              if (model.abilities.vision) attrs.push('vision="true"');
-              if (model.abilities.files) attrs.push('files="true"');
-              if (model.abilities.reasoning) attrs.push('reasoning="true"');
+            for (const ability of EXPLICIT_MEDIA_ABILITIES) {
+              attrs.push(`${ability}="${model.abilities?.[ability] === true}"`);
             }
+            if (model.abilities?.functionCall) attrs.push('functionCall="true"');
+            if (model.abilities?.files) attrs.push('files="true"');
+            if (model.abilities?.reasoning) attrs.push('reasoning="true"');
             const desc = model.description ? ` - ${escapeXml(model.description)}` : '';
             return `      <model ${attrs.join(' ')}>${escapeXml(model.name)}${desc}</model>`;
           })
@@ -155,7 +173,9 @@ const defaultFormatContext = (context: AgentManagementContext): string => {
     const agentsXml = context.availableAgents
       .map((agent) => {
         const desc = agent.description ? ` - ${escapeXml(agent.description)}` : '';
-        return `    <agent id="${escapeXml(agent.id)}">${escapeXml(agent.title)}${desc}</agent>`;
+        // "Nasa (Shadow Arvin)": the name a user would ask for, and the role.
+        const label = agentIdentityLabel(agent, agent.title);
+        return `    <agent id="${escapeXml(agent.id)}">${escapeXml(label)}${desc}</agent>`;
       })
       .join('\n');
     const hasMoreNote = context.availableAgentsHasMore
@@ -241,6 +261,9 @@ const defaultFormatContext = (context: AgentManagementContext): string => {
     instructionParts.push(
       'When creating or updating agents using the Agent Management tools, you can select from these available models and plugins. Use the exact IDs from this context when specifying model/provider/plugins parameters.',
     );
+  }
+  if (context.availableProviders && context.availableProviders.length > 0) {
+    instructionParts.push(MODEL_ABILITIES_INSTRUCTION);
   }
   if (hasAgents) {
     instructionParts.push(

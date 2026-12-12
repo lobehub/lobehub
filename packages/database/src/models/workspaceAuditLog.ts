@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, inArray, lt, lte, or } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, lt, lte, or, sql } from 'drizzle-orm';
 
 import { workspaceAuditLogs } from '../schemas/workspace';
 import type { LobeChatDatabase, Transaction } from '../type';
@@ -18,13 +18,18 @@ export type WorkspaceAuditAction =
   | 'workspace.settings_reset'
   | 'member.invited'
   | 'member.removed'
+  | 'member.restored'
+  | 'member.purged'
   | 'member.role_updated'
+  | 'member.profile_updated'
   | 'member.joined'
   | 'member.left'
   | 'member.promoted_to_owner'
   | 'member.demoted_from_owner'
   | 'invitation.revoked'
   | 'invitation.resent'
+  | 'invitation.link_created'
+  | 'invitation.link_revoked'
   | 'budget.default_member_limit_updated'
   | 'budget.member_limit_updated'
   | 'budget.member_override_created'
@@ -36,6 +41,13 @@ export type WorkspaceAuditAction =
   | 'budget.team_created'
   | 'budget.team_updated'
   | 'budget.team_deleted'
+  | 'budget.agent_created'
+  | 'budget.agent_updated'
+  | 'budget.agent_deleted'
+  | 'budget.model_policy_updated'
+  | 'budget.model_policy_removed'
+  | 'device.renamed'
+  | 'device.removed'
   | 'team.created'
   | 'team.updated'
   | 'team.deleted'
@@ -54,6 +66,13 @@ export type WorkspaceAuditAction =
   | 'credential.updated'
   | 'credential.deleted'
   | 'credential.tested'
+  | 'oauth_app.created'
+  | 'oauth_app.updated'
+  | 'oauth_app.enabled'
+  | 'oauth_app.disabled'
+  | 'oauth_app.secret_rotated'
+  | 'oauth_app.deleted'
+  | 'oauth_app.user_revoked'
   | 'api_key.created'
   | 'api_key.updated'
   | 'api_key.renamed'
@@ -134,6 +153,30 @@ export class WorkspaceAuditLogModel {
       })
       .returning();
     return row;
+  };
+
+  /**
+   * How many members joined through each of the given invitations, read from
+   * `member.joined` entries (`metadata.invitationId`). Ids with no joins are
+   * absent from the map.
+   */
+  countJoinsByInvitation = async (workspaceId: string, invitationIds: string[]) => {
+    const result = new Map<string, number>();
+    if (invitationIds.length === 0) return result;
+    const invitationId = sql<string>`${workspaceAuditLogs.metadata}->>'invitationId'`;
+    const rows = await this.db
+      .select({ invitationId, value: count() })
+      .from(workspaceAuditLogs)
+      .where(
+        and(
+          eq(workspaceAuditLogs.workspaceId, workspaceId),
+          eq(workspaceAuditLogs.action, 'member.joined'),
+          inArray(invitationId, invitationIds),
+        ),
+      )
+      .groupBy(invitationId);
+    for (const row of rows) result.set(row.invitationId, row.value);
+    return result;
   };
 
   list = async (params: ListAuditLogParams) => {

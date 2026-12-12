@@ -1,16 +1,18 @@
-import { createStaticStyles, cssVar, Flexbox, type TableColumn, Text, Tooltip } from '@lobehub/ui';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { Flexbox, type TableColumn, Text, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AsyncBoundary from '@/components/AsyncBoundary';
 import InlineTable from '@/components/InlineTable';
 import { ProviderIcon } from '@/components/LobeIcons';
 import SpendType, { type SpendTypeValue } from '@/components/SpendType';
 import TablePagination from '@/components/TablePagination';
 import TotalToken from '@/components/TotalToken';
+import { ICON_SIZE } from '@/const/iconSize';
 import { parseAsInteger, useQueryStates } from '@/hooks/useQueryParam';
-import { useClientDataSWR } from '@/libs/swr';
-import { statsKeys } from '@/libs/swr/keys';
-import { usageService } from '@/services/usage';
+import { statsActions, statsSelectors, useStatsStore } from '@/store/stats';
 import { formatNumber, formatSpendTime } from '@/utils/format';
 
 import { type UsageChartProps } from '../../types';
@@ -35,12 +37,10 @@ interface SortState {
   order: 'ascend' | 'descend';
 }
 
-const styles = createStaticStyles(({ css }) => ({
+const styles = stylex.create({
   // Line the footer up with InlineTable's first/last cells.
-  pagination: css`
-    padding-inline: 24px;
-  `,
-}));
+  pagination: { paddingInline: '24px' },
+});
 
 const UsageTable = memo<UsageChartProps>(({ dateStrings }) => {
   const { t } = useTranslation('auth');
@@ -48,9 +48,11 @@ const UsageTable = memo<UsageChartProps>(({ dateStrings }) => {
   // namespace, so the two tables stay worded alike.
   const { t: tSpend } = useTranslation('spend');
 
-  const { data, isLoading, mutate } = useClientDataSWR(statsKeys.usageLogs(), async () =>
-    usageService.findByMonth(dateStrings),
-  );
+  const { error, revalidate } = statsActions.useFetchUsageLogs(dateStrings);
+  // A restored empty month stays unsettled until the server confirms it, so a
+  // failed refresh surfaces the error instead of an endless loading state.
+  const data = useStatsStore(statsSelectors.settledUsageLogs(dateStrings));
+  const isLoading = !data;
 
   // Page and page size move together — the size picker keeps the first visible
   // row in view, so it recalculates the page as well. One update, one
@@ -63,12 +65,6 @@ const UsageTable = memo<UsageChartProps>(({ dateStrings }) => {
     { clearOnDefault: true },
   );
   const [sort, setSort] = useState<SortState | null>(null);
-
-  useEffect(() => {
-    if (dateStrings) {
-      mutate();
-    }
-  }, [dateStrings]);
 
   const sorted = useMemo(() => {
     const getValue = sort && SORT_VALUES[sort.field];
@@ -114,7 +110,7 @@ const UsageTable = memo<UsageChartProps>(({ dateStrings }) => {
         <Flexbox horizontal align={'center'} gap={16}>
           <ProviderIcon
             provider={record.provider}
-            size={18}
+            size={ICON_SIZE.lg}
             style={{
               border: `2px solid ${cssVar.colorBgContainer}`,
               boxSizing: 'content-box',
@@ -168,7 +164,7 @@ const UsageTable = memo<UsageChartProps>(({ dateStrings }) => {
   ];
 
   return (
-    <>
+    <AsyncBoundary data={data} error={error} errorVariant={'block'} onRetry={() => revalidate()}>
       <InlineTable
         columns={columns}
         dataSource={pageData}
@@ -187,7 +183,7 @@ const UsageTable = memo<UsageChartProps>(({ dateStrings }) => {
       />
       {total > 0 && (
         <TablePagination
-          className={styles.pagination}
+          className={stylex.props(styles.pagination).className}
           current={page}
           pageSize={pageSize}
           pageSizeOptions={PAGE_SIZE_OPTIONS}
@@ -197,7 +193,7 @@ const UsageTable = memo<UsageChartProps>(({ dateStrings }) => {
           }
         />
       )}
-    </>
+    </AsyncBoundary>
   );
 });
 

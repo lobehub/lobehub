@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { applyLookupPricingParamDefaults, validateNoUrlsInConfig } from './utils';
+import {
+  applyLookupPricingParamDefaults,
+  findUnsupportedImageParams,
+  findUnsupportedLookupPricingParam,
+  validateNoUrlsInConfig,
+} from './utils';
 
 const getModelPricingMock = vi.hoisted(() => vi.fn());
 const getModelParametersMock = vi.hoisted(() => vi.fn());
@@ -96,7 +101,11 @@ describe('applyLookupPricingParamDefaults', () => {
     getModelPricingMock.mockRejectedValue(new Error('model config unavailable'));
 
     const params = { prompt: 'a red apple' };
-    const result = await applyLookupPricingParamDefaults(params, 'grok-imagine-image-2.0', 'lobehub');
+    const result = await applyLookupPricingParamDefaults(
+      params,
+      'grok-imagine-image-2.0',
+      'lobehub',
+    );
 
     expect(result).toBe(params);
   });
@@ -106,7 +115,11 @@ describe('applyLookupPricingParamDefaults', () => {
     getModelParametersMock.mockResolvedValue(undefined);
 
     const params = { prompt: 'a red apple' };
-    const result = await applyLookupPricingParamDefaults(params, 'grok-imagine-image-2.0', 'lobehub');
+    const result = await applyLookupPricingParamDefaults(
+      params,
+      'grok-imagine-image-2.0',
+      'lobehub',
+    );
 
     expect(result).toBe(params);
   });
@@ -220,8 +233,7 @@ describe('validateNoUrlsInConfig utility', () => {
 
     it('should throw for presigned URL with query parameters', () => {
       const config = {
-        imageUrl:
-          'https://s3.amazonaws.com/bucket/file.jpg?X-Amz-Signature=abc&X-Amz-Expires=3600',
+        imageUrl: 'https://s3.amazonaws.com/bucket/file.jpg?X-Amz-Signature=abc&X-Amz-Expires=3600',
       };
 
       expect(() => validateNoUrlsInConfig(config)).toThrow(
@@ -255,5 +267,145 @@ describe('validateNoUrlsInConfig utility', () => {
 
       expect(() => validateNoUrlsInConfig(config)).not.toThrow();
     });
+  });
+});
+
+describe('findUnsupportedImageParams', () => {
+  const gptImageSchema = {
+    imageUrls: { default: [] },
+    prompt: { default: '' },
+    quality: { default: 'auto', enum: ['auto', 'high'] },
+    size: { default: 'auto', enum: ['auto', '1024x1024'] },
+  };
+
+  it('reports keys the model does not declare', () => {
+    expect(
+      findUnsupportedImageParams(
+        { height: 2048, prompt: 'a cat', size: '1024x1024', width: 2048 },
+        gptImageSchema,
+      ),
+    ).toEqual(['height', 'width']);
+  });
+
+  it('accepts declared keys and prompt', () => {
+    expect(
+      findUnsupportedImageParams(
+        { prompt: 'a cat', quality: 'high', size: 'auto' },
+        gptImageSchema,
+      ),
+    ).toEqual([]);
+  });
+
+  it('ignores keys without a value', () => {
+    expect(
+      findUnsupportedImageParams(
+        { imageUrl: null, prompt: 'a cat', seed: undefined },
+        gptImageSchema,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('findUnsupportedLookupPricingParam', () => {
+  const singleParamPricing = {
+    units: [
+      {
+        lookup: { prices: { '1K': 0.04, '2K': 0.075 }, pricingParams: ['resolution'] },
+        name: 'imageGeneration',
+        strategy: 'lookup',
+        unit: 'image',
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    getModelPricingMock.mockReset();
+  });
+
+  it('reports a value missing from the price table without normalizing case', async () => {
+    getModelPricingMock.mockResolvedValue(singleParamPricing);
+
+    expect(
+      await findUnsupportedLookupPricingParam(
+        { prompt: 'a cat', resolution: '1k' },
+        'alibaba/qwen-image-3',
+        'fal',
+      ),
+    ).toEqual({ param: 'resolution', supported: ['1K', '2K'], value: '1k' });
+    expect(
+      await findUnsupportedLookupPricingParam({ resolution: '4K' }, 'alibaba/qwen-image-3', 'fal'),
+    ).toMatchObject({ param: 'resolution', value: '4K' });
+  });
+
+  it('accepts priced values', async () => {
+    getModelPricingMock.mockResolvedValue(singleParamPricing);
+
+    expect(
+      await findUnsupportedLookupPricingParam({ resolution: '2K' }, 'alibaba/qwen-image-3', 'fal'),
+    ).toBeUndefined();
+  });
+
+  it('leaves missing params to the default backfill and cost service', async () => {
+    getModelPricingMock.mockResolvedValue(singleParamPricing);
+
+    expect(
+      await findUnsupportedLookupPricingParam({ prompt: 'a cat' }, 'alibaba/qwen-image-3', 'fal'),
+    ).toBeUndefined();
+  });
+
+  it('names the offending param of a multi-param lookup', async () => {
+    getModelPricingMock.mockResolvedValue(lookupPricing);
+
+    expect(
+      await findUnsupportedLookupPricingParam(
+        { quality: 'medium', resolution: '4k' },
+        'grok-imagine-image-2.0',
+        'lobehub',
+      ),
+    ).toEqual({ param: 'resolution', supported: ['1k', '2k'], value: '4k' });
+    expect(
+      await findUnsupportedLookupPricingParam(
+        { quality: 'low', resolution: '2k' },
+        'grok-imagine-image-2.0',
+        'lobehub',
+      ),
+    ).toBeUndefined();
+  });
+
+  it('reports an unpriced combination of individually valid values', async () => {
+    getModelPricingMock.mockResolvedValue({
+      units: [
+        {
+          lookup: {
+            prices: { low_1k: 0.04, medium_2k: 0.08 },
+            pricingParams: ['quality', 'resolution'],
+          },
+          name: 'imageGeneration',
+          strategy: 'lookup',
+          unit: 'image',
+        },
+      ],
+    });
+
+    expect(
+      await findUnsupportedLookupPricingParam({ quality: 'low', resolution: '2k' }, 'm', 'lobehub'),
+    ).toEqual({
+      param: 'quality + resolution',
+      supported: ['low_1k', 'medium_2k'],
+      value: 'low, 2k',
+    });
+  });
+
+  it('ignores non-lookup pricing, missing pricing and pricing errors', async () => {
+    getModelPricingMock.mockResolvedValue({
+      units: [{ name: 'imageGeneration', rate: 0.04, strategy: 'fixed', unit: 'image' }],
+    });
+    expect(await findUnsupportedLookupPricingParam({ resolution: 'x' }, 'm', 'p')).toBeUndefined();
+
+    getModelPricingMock.mockResolvedValue(undefined);
+    expect(await findUnsupportedLookupPricingParam({ resolution: 'x' }, 'm', 'p')).toBeUndefined();
+
+    getModelPricingMock.mockRejectedValue(new Error('boom'));
+    expect(await findUnsupportedLookupPricingParam({ resolution: 'x' }, 'm', 'p')).toBeUndefined();
   });
 });

@@ -3,6 +3,8 @@ import type { ImageGenerationTopic } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { FileService } from '@/server/services/file';
+
 import { getTestDB } from '../../core/getTestDB';
 import { generationBatches, generations, generationTopics, users, workspaces } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
@@ -20,10 +22,19 @@ vi.mock('@/server/services/file', () => ({
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
+// Server-DB test files share one module cache per worker (`isolate: false`), so
+// another file's `@/server/services/file` mock can win over the one above (the
+// generationDeletion tests return raw keys). Stub collaborators on each instance.
+const createModel = (ownerId: string, scopeWorkspaceId?: string) => {
+  const model = new GenerationTopicModel(serverDB, ownerId, scopeWorkspaceId);
+  model['fileService'] = { getFullFileUrl: mockGetFullFileUrl } as unknown as FileService;
+  return model;
+};
+
 const userId = 'generation-topic-test-user';
 const otherUserId = 'other-user';
 const workspaceId = 'generation-topic-workspace';
-const generationTopicModel = new GenerationTopicModel(serverDB, userId);
+const generationTopicModel = createModel(userId);
 
 beforeEach(async () => {
   await serverDB.delete(users);
@@ -74,7 +85,7 @@ describe('GenerationTopicModel', () => {
     });
 
     it('should create workspace topics as private by default', async () => {
-      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
 
       const result = await workspaceModel.create('Workspace Private Topic');
 
@@ -225,7 +236,7 @@ describe('GenerationTopicModel', () => {
         },
       ]);
 
-      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
       const result = await workspaceModel.queryAll('image');
 
       expect(result.map((topic) => topic.id).toSorted()).toEqual([
@@ -403,6 +414,23 @@ describe('GenerationTopicModel', () => {
   });
 
   describe('delete', () => {
+    it('returns undefined if a concurrent delete removes the topic after it was read', async () => {
+      const topic = await generationTopicModel.create('Concurrent delete');
+      const query = serverDB.query.generationTopics.findFirst.bind(serverDB.query.generationTopics);
+      const spy = vi
+        .spyOn(serverDB.query.generationTopics, 'findFirst')
+        .mockImplementationOnce(async (...args) => {
+          const snapshot = await query(...args);
+          await serverDB.delete(generationTopics).where(eq(generationTopics.id, topic.id));
+          return snapshot;
+        });
+      try {
+        await expect(generationTopicModel.delete(topic.id)).resolves.toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it('should delete a generation topic', async () => {
       const { id } = await generationTopicModel.create('Topic to Delete');
 
@@ -412,7 +440,7 @@ describe('GenerationTopicModel', () => {
       const deleteResult = result!;
       expect(deleteResult.deletedTopic.id).toBe(id);
       expect(deleteResult.deletedTopic.title).toBe('Topic to Delete');
-      expect(deleteResult.filesToDelete).toEqual([]);
+      expect(deleteResult.generations).toEqual([]);
 
       // Verify it's deleted from database
       const deletedTopic = await serverDB.query.generationTopics.findFirst({
@@ -461,7 +489,6 @@ describe('GenerationTopicModel', () => {
         coverUrl: 'cover-key',
         userId,
       });
-      expect(deleteResult.filesToDelete).toContain('cover-key');
     });
 
     it('should return undefined when trying to delete non-existent topic', async () => {
@@ -482,7 +509,7 @@ describe('GenerationTopicModel', () => {
       expect(result).toBeUndefined();
     });
 
-    it('should collect coverUrl from video generation assets when deleting topic', async () => {
+    it('should return the video generation assets when deleting a topic', async () => {
       const { id: topicId } = await generationTopicModel.create('Topic with video generations');
 
       // Create a generation batch associated with this topic
@@ -524,14 +551,19 @@ describe('GenerationTopicModel', () => {
       expect(result).toBeDefined();
       const deleteResult = result!;
 
-      // Should collect url, thumbnailUrl, AND coverUrl from the video asset
-      expect(deleteResult.filesToDelete).toContain('video-file.mp4');
-      expect(deleteResult.filesToDelete).toContain('video-thumb.jpg');
-      expect(deleteResult.filesToDelete).toContain('video-cover.jpg');
-      expect(deleteResult.filesToDelete).toHaveLength(3);
+      expect(deleteResult.generations).toEqual([
+        {
+          asset: expect.objectContaining({
+            coverUrl: 'video-cover.jpg',
+            thumbnailUrl: 'video-thumb.jpg',
+            url: 'video-file.mp4',
+          }),
+          fileId: null,
+        },
+      ]);
     });
 
-    it('should collect file URLs from batches and generations when deleting topic with data', async () => {
+    it('should return the generations of every batch when deleting a topic with data', async () => {
       // Create a topic with cover image
       const { id: topicId } = await generationTopicModel.create(
         'Topic with batches and generations',
@@ -584,18 +616,21 @@ describe('GenerationTopicModel', () => {
         },
       ]);
 
-      // Now delete the topic - this should collect all file URLs from cover + generations
+      // Now delete the topic - it takes its batches and generations with it
       const result = await generationTopicModel.delete(topicId);
 
       expect(result).toBeDefined();
       const deleteResult = result!;
       expect(deleteResult.deletedTopic.id).toBe(topicId);
 
-      // Should collect cover URL and thumbnail URLs from generations (lines 111-117)
-      expect(deleteResult.filesToDelete).toContain('topic-cover.jpg');
-      expect(deleteResult.filesToDelete).toContain('thumbnail1.jpg');
-      expect(deleteResult.filesToDelete).toContain('thumbnail2.jpg');
-      expect(deleteResult.filesToDelete).toHaveLength(3);
+      expect(deleteResult.deletedTopic.coverUrl).toBe('topic-cover.jpg');
+      expect(deleteResult.generations).toHaveLength(2);
+      expect(deleteResult.generations).toEqual(
+        expect.arrayContaining([
+          { asset: expect.objectContaining({ thumbnailUrl: 'thumbnail1.jpg' }), fileId: null },
+          { asset: expect.objectContaining({ thumbnailUrl: 'thumbnail2.jpg' }), fileId: null },
+        ]),
+      );
 
       // Verify topic is actually deleted from database
       const deletedTopic = await serverDB.query.generationTopics.findFirst({
@@ -657,7 +692,7 @@ describe('GenerationTopicModel', () => {
 
   describe('setVisibility', () => {
     it('should flip the creator’s own public topic back to private', async () => {
-      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
       const created = await workspaceModel.create('Public Topic', 'image', 'public');
 
       const result = await workspaceModel.setVisibility(created.id, 'private');
@@ -670,7 +705,7 @@ describe('GenerationTopicModel', () => {
     });
 
     it('should be a no-op when the topic already sits at the target visibility', async () => {
-      const workspaceModel = new GenerationTopicModel(serverDB, userId, workspaceId);
+      const workspaceModel = createModel(userId, workspaceId);
       const created = await workspaceModel.create('Already Private', 'image', 'private');
       const before = await serverDB.query.generationTopics.findFirst({
         where: eq(generationTopics.id, created.id),
@@ -689,8 +724,8 @@ describe('GenerationTopicModel', () => {
     });
 
     it('should refuse to flip another member’s topic', async () => {
-      const ownerModel = new GenerationTopicModel(serverDB, userId, workspaceId);
-      const memberModel = new GenerationTopicModel(serverDB, otherUserId, workspaceId);
+      const ownerModel = createModel(userId, workspaceId);
+      const memberModel = createModel(otherUserId, workspaceId);
       const owned = await ownerModel.create('Owner Public', 'image', 'public');
 
       const result = await memberModel.setVisibility(owned.id, 'private');
@@ -702,5 +737,52 @@ describe('GenerationTopicModel', () => {
       expect(row?.visibility).toBe('public');
       expect(row?.userId).toBe(userId);
     });
+  });
+});
+
+describe('GenerationTopicModel guards', () => {
+  it('finds an owned topic by id and hides another user topic', async () => {
+    const mine = await generationTopicModel.create('Mine');
+    const theirs = await createModel(otherUserId).create('Theirs');
+
+    await expect(generationTopicModel.findById(mine.id)).resolves.toMatchObject({
+      id: mine.id,
+      userId,
+    });
+    await expect(generationTopicModel.findById(theirs.id)).resolves.toBeUndefined();
+  });
+
+  it('publishes a private workspace topic', async () => {
+    const workspaceModel = createModel(userId, workspaceId);
+    const topic = await workspaceModel.create('Private', undefined, 'private');
+
+    const updated = await workspaceModel.setVisibility(topic.id, 'public');
+
+    expect(updated?.visibility).toBe('public');
+    const row = await serverDB.query.generationTopics.findFirst({
+      where: eq(generationTopics.id, topic.id),
+    });
+    expect(row?.visibility).toBe('public');
+  });
+
+  it('returns the generations of a topic without a cover', async () => {
+    const topic = await generationTopicModel.create('No cover');
+    await serverDB.insert(generationBatches).values({
+      generationTopicId: topic.id,
+      id: 'guard-batch',
+      model: 'test-model',
+      prompt: 'a cat',
+      provider: 'test-provider',
+      userId,
+    });
+    await serverDB
+      .insert(generations)
+      .values({ asset: { url: 'image.png' }, generationBatchId: 'guard-batch', userId });
+
+    const result = await generationTopicModel.delete(topic.id);
+
+    expect(result?.deletedTopic.id).toBe(topic.id);
+    expect(result?.deletedTopic.coverUrl).toBeNull();
+    expect(result?.generations).toEqual([{ asset: { url: 'image.png' }, fileId: null }]);
   });
 });

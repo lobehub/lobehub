@@ -21,6 +21,8 @@ const expiredCredentials = (refreshToken?: string): StoredCredentials => ({
 
 describe('getValidToken', () => {
   beforeEach(() => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    vi.stubEnv('LOBEHUB_TOPIC_ID', '');
     vi.mocked(loadCredentials).mockClear();
     vi.mocked(saveCredentials).mockClear();
     vi.mocked(resolveServerUrl).mockClear();
@@ -30,6 +32,22 @@ describe('getValidToken', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  /**
+   * Regression: inside an agent run without its own sign-in, `lh` used this machine's stored
+   * login, which on a shared device belongs to someone other than the run's user.
+   */
+  it('never reads the stored login inside an agent run', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_1');
+    vi.mocked(loadCredentials).mockReturnValue({
+      accessToken: 'machine-login',
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    await expect(getValidToken()).resolves.toEqual({ status: 'agent-run' });
+    expect(loadCredentials).not.toHaveBeenCalled();
   });
 
   it('should report no login when no credentials stored', async () => {
@@ -106,6 +124,42 @@ describe('getValidToken', () => {
     expect(result).toMatchObject({
       credentials: { expiresAt: undefined, refreshToken: 'old-refresh-token' },
     });
+  });
+
+  /**
+   * A socket reconnect races the journal catch-up it triggers. Both used to spend the same rotating
+   * refresh token, the loser came back `invalid_grant`, and a passing disconnect was then reported
+   * as a dead login.
+   */
+  it('refreshes once when two callers race on the same rotating token', async () => {
+    vi.mocked(loadCredentials).mockReturnValue(expiredCredentials('stored-refresh-token'));
+
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(fetch).mockImplementation(async () => {
+      await gate;
+      return {
+        json: vi.fn().mockResolvedValue({
+          access_token: 'new-access-token',
+          expires_in: 3600,
+          refresh_token: 'rotated-token',
+          token_type: 'Bearer',
+        }),
+        ok: true,
+      } as any;
+    });
+
+    const first = getValidToken();
+    const second = getValidToken();
+    release();
+
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(a).toMatchObject({ credentials: { refreshToken: 'rotated-token' }, status: 'ok' });
+    expect(b).toBe(a);
   });
 
   /**
@@ -285,7 +339,24 @@ describe('describeTokenLookup', () => {
     expect(report?.fix).toContain('signing in again will not change the answer');
   });
 
-  it('leaves the caller its own wording when there is nothing to diagnose', () => {
-    expect(describeTokenLookup({ status: 'no-login' })).toBeUndefined();
+  describe('no login', () => {
+    beforeEach(() => {
+      vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+      vi.stubEnv('LOBEHUB_TOPIC_ID', '');
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('leaves the caller its own wording when there is nothing to diagnose', () => {
+      expect(describeTokenLookup({ status: 'no-login' })).toBeUndefined();
+    });
+
+    /** The fix must not send the agent after the machine's own credentials. */
+    it('explains a run without its sign-in and rules out the machine credentials', () => {
+      const report = describeTokenLookup({ status: 'agent-run' });
+
+      expect(report?.detail).toContain('passed no LobeHub sign-in');
+      expect(report?.detail).toContain("never this machine's login or API key");
+      expect(report?.fix).toContain("Do not run 'lh login'");
+    });
   });
 });

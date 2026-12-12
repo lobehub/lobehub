@@ -1,4 +1,5 @@
-import { SiApple, SiLinux } from '@icons-pack/react-simple-icons';
+import SiApple from '@icons-pack/react-simple-icons/icons/SiApple';
+import SiLinux from '@icons-pack/react-simple-icons/icons/SiLinux';
 import { Microsoft } from '@lobehub/icons';
 import {
   Accordion,
@@ -30,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 
 import Descriptions from '@/components/Descriptions';
 import InlineTable from '@/components/InlineTable';
+import { ICON_SIZE } from '@/const/iconSize';
 import Title from '@/routes/(main)/community/features/Title';
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
@@ -78,19 +80,19 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
   const getPlatformIcon = (type: string) => {
     switch (type.toLowerCase()) {
       case 'macos': {
-        return <SiApple color={cssVar.colorTextDescription} size={16} />;
+        return <SiApple color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
       case 'windows': {
-        return <Microsoft color={cssVar.colorTextDescription} size={16} />;
+        return <Microsoft color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
       case 'linux_debian': {
-        return <SiLinux color={cssVar.colorTextDescription} size={16} />;
+        return <SiLinux color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
       case 'manual': {
-        return <CodeIcon color={cssVar.colorTextDescription} size={16} />;
+        return <CodeIcon color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
       default: {
-        return <CodeIcon color={cssVar.colorTextDescription} size={16} />;
+        return <CodeIcon color={cssVar.colorTextDescription} size={ICON_SIZE.xs} />;
       }
     }
   };
@@ -130,7 +132,7 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
           title: (
             <Flexbox>
               <Title
-                icon={<InstallationIcon size={20} type={item.installationMethod} />}
+                icon={<InstallationIcon size={ICON_SIZE.lg} type={item.installationMethod} />}
                 id={`deployment-${index}`}
                 tag={
                   <>
@@ -245,7 +247,7 @@ const Deployment = memo<{ mobile?: boolean }>(({ mobile }) => {
                       bordered
                       items={(item.systemDependencies || []).map((dep, i) => {
                         return {
-                          icon: <InstallationIcon size={16} type={dep.name} />,
+                          icon: <InstallationIcon size={ICON_SIZE.sm} type={dep.name} />,
                           key: `system-dependency-${i}`,
                           label: dep.name,
                           value: (

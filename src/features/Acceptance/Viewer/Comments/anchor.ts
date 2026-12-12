@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
 
+import type { AcceptanceTabKey } from '../Header/AcceptanceTabs';
+
 /**
  * A comment is addressable, the way a pull-request comment is: its id lives in
  * the URL fragment, so a link pasted into chat opens the acceptance already
@@ -12,17 +14,31 @@ const PREFIX = 'comment-';
 
 export const commentAnchorId = (commentId: string) => `${PREFIX}${commentId}`;
 
+export const FLOW_HASH = '#flow';
+
 /** The comment a fragment addresses, or undefined for any other fragment. */
 export const commentIdFromHash = (hash: string): string | undefined => {
   const value = hash.replace(/^#/, '');
   return value.startsWith(PREFIX) ? value.slice(PREFIX.length) || undefined : undefined;
 };
 
-/** The link to hand someone else — this page, this comment. */
-export const commentAnchorUrl = (commentId: string) => {
+export const tabFromHash = (hash: string): AcceptanceTabKey | undefined => {
+  if (hash === FLOW_HASH) return 'flow';
+  if (commentIdFromHash(hash)) return 'discussion';
+};
+
+/**
+ * The link to hand someone else — this page, this comment. `appOrigin` comes
+ * from `useAcceptanceOrigin`, not `window.location`: on desktop that is the
+ * `app://renderer` shell, which nobody else can open.
+ */
+export const commentAnchorUrl = (commentId: string, appOrigin: string) => {
   if (typeof window === 'undefined') return '';
-  const { origin, pathname, search } = window.location;
-  return `${origin}${pathname}${search}#${commentAnchorId(commentId)}`;
+  const { pathname, search } = window.location;
+  // A shared link must open for anyone the report is public to, and the
+  // workspace-prefixed route only mounts for members — drop the slug.
+  const publicPath = pathname.replace(/^\/[^/]+(?=\/acceptance\/)/, '');
+  return `${appOrigin}${publicPath}${search}#${commentAnchorId(commentId)}`;
 };
 
 /** How long a linked comment is held in view while the evidence above it loads. */

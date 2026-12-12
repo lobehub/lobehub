@@ -87,7 +87,6 @@ const installTopic = async (input?: { id?: string; ownerId?: string; workspaceId
       model: 'keep-me',
       onboardingSession: {
         lastActiveAt: '2026-07-20T00:00:00.000Z',
-        phase: 'user_identity',
         startedAt: '2026-07-20T00:00:00.000Z',
         version: 7,
       },
@@ -114,6 +113,14 @@ const insertAssistant = async (
     workspaceId: input?.workspaceId,
   });
 };
+
+const writingFailure = () => ({
+  code: 'UNDERSTANDING_WRITING_FAILED',
+  message: 'understanding writing failed',
+  operation: 'writing',
+  provider: 'understanding',
+  retryable: true,
+});
 
 describe('OnboardingUnderstandingRepository', () => {
   let repository: OnboardingUnderstandingRepository;
@@ -200,13 +207,7 @@ describe('OnboardingUnderstandingRepository', () => {
     await completeProvider('github', 3);
 
     const failed = await repository.failWriting({
-      error: {
-        code: 'UNDERSTANDING_WRITING_FAILED',
-        message: 'understanding writing failed',
-        operation: 'writing',
-        provider: 'understanding',
-        retryable: true,
-      },
+      error: writingFailure(),
       feedbackRevision: 0,
       generationRevision: 0,
       sessionId,
@@ -448,13 +449,7 @@ describe('OnboardingUnderstandingRepository', () => {
       published: true,
     });
     const completedWriting = await repository.failWriting({
-      error: {
-        code: 'UNDERSTANDING_WRITING_FAILED',
-        message: 'understanding writing failed',
-        operation: 'writing',
-        provider: 'understanding',
-        retryable: true,
-      },
+      error: writingFailure(),
       feedbackRevision: 0,
       generationRevision: 1,
       sessionId,
@@ -574,13 +569,7 @@ describe('OnboardingUnderstandingRepository', () => {
       topicId,
     });
     const afterStaleFailure = await repository.failWriting({
-      error: {
-        code: 'UNDERSTANDING_WRITING_FAILED',
-        message: 'understanding writing failed',
-        operation: 'writing',
-        provider: 'understanding',
-        retryable: true,
-      },
+      error: writingFailure(),
       feedbackRevision: 0,
       generationRevision: 0,
       sessionId,
@@ -750,13 +739,7 @@ describe('OnboardingUnderstandingRepository', () => {
         }),
       () =>
         repository.failWriting({
-          error: {
-            code: 'UNDERSTANDING_WRITING_FAILED',
-            message: 'understanding writing failed',
-            operation: 'writing',
-            provider: 'understanding',
-            retryable: true,
-          },
+          error: writingFailure(),
           feedbackRevision: 0,
           generationRevision: 1,
           sessionId: 'inaccessible-session',

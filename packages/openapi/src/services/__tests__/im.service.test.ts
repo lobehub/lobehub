@@ -8,21 +8,38 @@ import {
   agents,
   chatGroups,
   chatGroupsAgents,
+  files,
   messages,
+  messagesFiles,
   pushLiveActivities,
   pushTokens,
   topics,
   users,
   workspaces,
 } from '@/database/schemas';
+import type * as WorkspaceAgentGuard from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { ForeignLiveRunError } from '@/server/services/aiAgent/topicStartReservation';
 
-import { ImSendRequestSchema } from '../../types/im.type';
+import {
+  ImReadResultSchema,
+  ImSendRequestSchema,
+  ImSendResultSchema,
+  ImSyncResultSchema,
+  PushTokenRegistrationSchema,
+} from '../../types/im.type';
 import { ImRestService } from '../im.service';
 
 const { execAgentMock, execGroupAgentMock } = vi.hoisted(() => ({
   execAgentMock: vi.fn(),
   execGroupAgentMock: vi.fn(),
 }));
+
+// Real guard by default; a test may stub the check on the agent a send names.
+vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', async (importOriginal) => {
+  const actual = await importOriginal<typeof WorkspaceAgentGuard>();
+  return { ...actual, assertCanUseWorkspaceAgent: vi.fn(actual.assertCanUseWorkspaceAgent) };
+});
 
 vi.mock('@/server/services/aiAgent', () => ({
   AiAgentService: class {
@@ -102,6 +119,7 @@ beforeEach(async () => {
   await db.delete(pushTokens);
   await db.delete(agentOperations);
   await db.delete(messages);
+  await db.delete(files);
   await db.delete(topics);
   await db.delete(chatGroupsAgents);
   await db.delete(chatGroups);
@@ -113,6 +131,55 @@ beforeEach(async () => {
 });
 
 describe('ImRestService.sync — whole-message delivery', () => {
+  it('delivers and counts an attachment-only assistant reply and allows marking it read', async () => {
+    await db.insert(files).values({
+      id: 'file_reply',
+      userId: USER,
+      name: 'reply.png',
+      fileType: 'image/png',
+      size: 123,
+      url: 'https://example.com/reply.png',
+    });
+    await insertMessage('msg_file_reply', 'assistant', '', '2026-10-04T10:00:00Z');
+    await db
+      .insert(messagesFiles)
+      .values({ fileId: 'file_reply', messageId: 'msg_file_reply', userId: USER });
+    const result = await service.sync(TOPIC, {});
+    expect(() => ImSyncResultSchema.parse(result)).not.toThrow();
+    expect(result.messages[0]).toMatchObject({ content: '', files: [{ id: 'file_reply' }] });
+    expect(result.unread).toBe(1);
+    const read = await service.markRead(TOPIC, { messageId: 'msg_file_reply' });
+    expect(ImReadResultSchema.parse(read)).toEqual({ unread: 0 });
+  });
+  it('returns attachment metadata with an attachment-only user message', async () => {
+    await db.insert(files).values({
+      id: 'file_tea',
+      userId: USER,
+      name: 'tea.png',
+      fileType: 'image/png',
+      size: 123,
+      url: 'https://example.com/tea.png',
+    });
+    await insertMessage('msg_photo', 'user', '', '2026-10-04T10:00:00Z');
+    await db
+      .insert(messagesFiles)
+      .values({ fileId: 'file_tea', messageId: 'msg_photo', userId: USER });
+
+    const result = await service.sync(TOPIC, {});
+    expect(result.messages[0]).toMatchObject({
+      content: '',
+      files: [
+        {
+          id: 'file_tea',
+          name: 'tea.png',
+          fileType: 'image/png',
+          size: 123,
+          url: 'https://example.com/tea.png',
+        },
+      ],
+    });
+  });
+
   it('withholds the reply (placeholder included) while the run is in flight, then delivers it whole', async () => {
     await insertMessage('msg_u1', 'user', 'hi', '2026-10-04T10:00:00.000100Z');
     await insertMessage('msg_a1', 'assistant', '...', '2026-10-04T10:00:00.000300Z');
@@ -521,6 +588,7 @@ describe('ImRestService.send', () => {
       }),
     );
     expect(execGroupAgentMock).not.toHaveBeenCalled();
+    expect(() => ImSendResultSchema.parse(result)).not.toThrow();
     expect(result).toMatchObject({
       accepted: true,
       operationId: 'op_1',
@@ -529,10 +597,91 @@ describe('ImRestService.send', () => {
     });
   });
 
+  it('starts the run under the API key that sent the message', async () => {
+    execAgentMock.mockImplementation(async () => {
+      await insertMessage('msg_keyed0001', 'user', 'hello', '2026-10-04T10:00:01Z');
+      return { operationId: 'op_k', success: true, topicId: TOPIC, userMessageId: 'msg_keyed0001' };
+    });
+
+    await new ImRestService(db, USER, undefined, { apiKeyId: 'key_1' }).send({
+      agentId: AGENT,
+      clientMessageId: 'msg_keyed0001',
+      content: 'hello',
+      topicId: TOPIC,
+    });
+
+    expect(execAgentMock).toHaveBeenCalledWith(expect.objectContaining({ apiKeyId: 'key_1' }));
+  });
+
   it('requires an agentId or a groupId', () => {
     expect(ImSendRequestSchema.safeParse({ content: 'hi' }).success).toBe(false);
     expect(ImSendRequestSchema.safeParse({ agentId: AGENT, content: 'hi' }).success).toBe(true);
     expect(ImSendRequestSchema.safeParse({ content: 'hi', groupId: GROUP }).success).toBe(true);
+  });
+
+  it('accepts attachment-only messages but rejects an empty turn', () => {
+    expect(
+      ImSendRequestSchema.safeParse({ agentId: AGENT, content: '', fileIds: ['file_tea'] }).success,
+    ).toBe(true);
+    expect(
+      ImSendRequestSchema.safeParse({ agentId: AGENT, content: '  ', fileIds: [] }).success,
+    ).toBe(false);
+    expect(
+      ImSendRequestSchema.safeParse({ agentId: AGENT, content: '', fileIds: [''] }).success,
+    ).toBe(false);
+  });
+
+  it('rejects missing or inaccessible files before starting an agent', async () => {
+    await db.insert(files).values({
+      id: 'file_other',
+      userId: OTHER,
+      name: 'private.png',
+      fileType: 'image/png',
+      size: 123,
+      url: 'https://example.com/private.png',
+    });
+    for (const fileId of ['file_missing', 'file_other']) {
+      await expect(
+        service.send({ agentId: AGENT, content: 'look', fileIds: [fileId] }),
+      ).rejects.toThrow();
+    }
+    expect(execAgentMock).not.toHaveBeenCalled();
+  });
+
+  it('attaches uploaded files to an agent turn and retains them in an idempotent receipt', async () => {
+    await db.insert(files).values({
+      id: 'file_tea',
+      userId: USER,
+      name: 'tea.png',
+      fileType: 'image/png',
+      size: 123,
+      url: 'https://example.com/tea.png',
+    });
+    execAgentMock.mockImplementation(async (input) => {
+      await insertMessage('msg_file00001', 'user', input.prompt, '2026-10-04T10:00:00Z');
+      await insertMessage('msg_file_reply', 'assistant', '...', '2026-10-04T10:00:01Z');
+      for (const fileId of input.fileIds ?? []) {
+        await db.insert(messagesFiles).values({ fileId, messageId: 'msg_file00001', userId: USER });
+      }
+      return {
+        success: true,
+        operationId: 'op_file',
+        topicId: TOPIC,
+        userMessageId: 'msg_file00001',
+      };
+    });
+    const input = {
+      agentId: AGENT,
+      content: '',
+      fileIds: ['file_tea'],
+      clientMessageId: 'msg_file00001',
+    };
+    const sent = await service.send(input);
+    const retried = await service.send(input);
+    expect(sent.userMessage.files?.map((file) => file.id)).toEqual(['file_tea']);
+    expect(retried.userMessage.files).toEqual(sent.userMessage.files);
+    expect(retried.accepted).toBe(false);
+    expect(execAgentMock).toHaveBeenCalledTimes(1);
   });
 
   it('runs a group send through the group supervisor in a new group topic', async () => {
@@ -613,6 +762,14 @@ describe('ImRestService.send', () => {
     expect(execGroupAgentMock).toHaveBeenCalledWith(
       expect.objectContaining({ agentId: SUPERVISOR, groupId: GROUP, topicId: GROUP_TOPIC }),
     );
+  });
+
+  it("answers a conflict when another member's run drives the conversation", async () => {
+    execAgentMock.mockRejectedValue(new ForeignLiveRunError('topic busy'));
+
+    await expect(
+      service.send({ agentId: AGENT, content: 'keep going', topicId: TOPIC }),
+    ).rejects.toMatchObject({ name: 'ConflictError' });
   });
 
   it('refuses an agentId that is not a member of the group', async () => {
@@ -764,10 +921,76 @@ describe('ImRestService.send', () => {
   });
 });
 
+describe('ImRestService in a workspace conversation the caller may not view', () => {
+  const WS = 'ws_im_guard';
+  const PRIVATE_AGENT = 'agt_im_private';
+  const HIDDEN = 'tpc_im_hidden';
+
+  beforeEach(async () => {
+    await db.insert(workspaces).values({ id: WS, name: 'Team', primaryOwnerId: USER, slug: 'g' });
+    // USER's private agent: the workspace ownership WHERE still matches its
+    // topic for every member, so only the view / use guard keeps OTHER out.
+    await db
+      .insert(agents)
+      .values({ id: PRIVATE_AGENT, userId: USER, visibility: 'private', workspaceId: WS });
+    await db.insert(topics).values({
+      agentId: PRIVATE_AGENT,
+      id: HIDDEN,
+      title: 'private',
+      userId: USER,
+      workspaceId: WS,
+    });
+    await db.insert(messages).values({
+      agentId: PRIVATE_AGENT,
+      content: 'secret plans',
+      createdAt: atUs('2026-10-04T10:00:00.000100Z') as unknown as Date,
+      id: 'msg_im_hidden',
+      role: 'assistant',
+      topicId: HIDDEN,
+      updatedAt: atUs('2026-10-04T10:00:00.000100Z') as unknown as Date,
+      userId: USER,
+      workspaceId: WS,
+    });
+  });
+
+  it('refuses to sync it', async () => {
+    await expect(new ImRestService(db, OTHER, WS).sync(HIDDEN, {})).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('refuses to mark it read, leaving the cursors untouched', async () => {
+    await expect(
+      new ImRestService(db, OTHER, WS).markRead(HIDDEN, { messageId: 'msg_im_hidden' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const [topic] = await db.select().from(topics).where(eq(topics.id, HIDDEN));
+    expect(topic.metadata?.imReadCursors).toBeUndefined();
+  });
+
+  it('refuses to post into it under another agent, without starting a run', async () => {
+    // A member holding `message:create:all` (ordinary members do), naming an
+    // agent it may use; the topic's own agent is the one it may not.
+    const other = new ImRestService(db, OTHER, WS);
+    vi.spyOn(other as any, 'resolveOperationPermission').mockResolvedValueOnce({
+      isPermitted: true,
+    });
+    vi.mocked(assertCanUseWorkspaceAgent).mockResolvedValueOnce(undefined);
+
+    await expect(
+      other.send({ agentId: AGENT, content: 'hi', topicId: HIDDEN }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(execAgentMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('ImRestService push tokens', () => {
   it('registers, rotates and unregisters a device', async () => {
-    await service.registerPushToken('device-1', {
+    const registered = await service.registerPushToken('device-1', {
       expoToken: 'ExponentPushToken[aaa]',
+      platform: 'ios',
+    });
+    expect(PushTokenRegistrationSchema.parse(registered)).toEqual({
+      deviceId: 'device-1',
       platform: 'ios',
     });
     await service.registerPushToken('device-1', {

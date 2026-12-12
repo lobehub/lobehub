@@ -15,8 +15,7 @@ import { createElement, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IndexedDBQueryProjectionStorage } from '@/libs/queryProjectionStorage';
-import { cacheScope } from '@/libs/replica';
+import { AppIndexedDBStorage, cacheScope } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { gitService } from '@/services/git';
 import { initialGitStatusState, useGitStatusStore } from '@/store/device/gitStatus/store';
@@ -57,7 +56,7 @@ const DEVICE = 'device-1';
 const PATH = '/repo';
 /** The persisted row of `deviceId + path`, as the branch-list replica stores it. */
 const ROW_KEY = `${DEVICE}\u0000${PATH}`;
-const storage = new IndexedDBQueryProjectionStorage<{ value?: DeviceGitBranchListItem[] }>({
+const storage = new AppIndexedDBStorage<{ value?: DeviceGitBranchListItem[] }>({
   namespace: 'replica:deviceGitBranchList:v1',
 });
 
@@ -203,7 +202,7 @@ describe('useBranchList', () => {
 
   it('draws no worktree name from a persisted list the device has not confirmed', async () => {
     // A branch made since last session would be missing from this list, and a
-    // name drawn against it could collide (`refs/heads/wt` blocks `wt/…`).
+    // name drawn against it could collide (`refs/heads/lobehub` blocks `lobehub/…`).
     await seed([branch('main', true)]);
     vi.mocked(gitService.listGitBranches).mockImplementation(pending);
 

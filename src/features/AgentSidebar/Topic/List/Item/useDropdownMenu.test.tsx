@@ -2,27 +2,49 @@
  * @vitest-environment happy-dom
  */
 import { renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TopicListScopeContext } from '../../TopicListScope';
 import { buildTopicPrompt } from './buildTopicPrompt';
 import { useTopicItemDropdownMenu } from './useDropdownMenu';
 
-const locationFixture = vi.hoisted(() => ({ pathname: '/project/project-1/conversation/topic-1' }));
+const favoriteMenuItemMock = vi.hoisted(() =>
+  vi.fn((target?: unknown) => (target ? { key: 'toggleFavorite', label: 'favorite.add' } : null)),
+);
+vi.mock('@/features/Favorites', () => ({ useFavoriteMenuItem: favoriteMenuItemMock }));
+
+const locationFixture = vi.hoisted(() => ({ pathname: '/project/project-1/topic/topic-1' }));
 const removeMock = vi.hoisted(() => vi.fn());
 const confirmDeleteMock = vi.hoisted(() => vi.fn());
 vi.mock('@/features/DeleteTopicConfirm', () => ({ confirmRemoveTopic: confirmDeleteMock }));
 vi.mock('@/hooks/useActiveLocation', () => ({ useActiveLocation: () => locationFixture }));
 
-const scopeFixture = vi.hoisted(() => ({ enabled: false }));
+const scopeFixture = vi.hoisted(() => ({
+  enabled: false,
+  providerType: null as string | null,
+}));
 const refreshProjectMock = vi.hoisted(() => vi.fn());
 const navigateMock = vi.hoisted(() => vi.fn());
 const autoRenameMock = vi.hoisted(() => vi.fn());
+const refreshProjectTopicsMock = vi.hoisted(() => vi.fn());
+vi.mock('@/store/projectWorkingDirectory', () => ({
+  useProjectDirectoryStore: {
+    getState: () => ({ refreshProjectTopics: refreshProjectTopicsMock }),
+  },
+}));
 const favoriteMock = vi.hoisted(() => vi.fn());
 const completeMock = vi.hoisted(() => vi.fn());
 const cloneMock = vi.hoisted(() => vi.fn());
 vi.mock('../../useScopedTopics', () => ({
   useScopedTopic: () =>
-    scopeFixture.enabled ? { id: 'topic-1', agentId: 'agent-other' } : undefined,
+    scopeFixture.enabled
+      ? {
+          agentHeterogeneousProviderType: scopeFixture.providerType,
+          agentId: 'agent-other',
+          id: 'topic-1',
+        }
+      : undefined,
   useScopedTopics: () => ({
     scope: scopeFixture.enabled ? { projectId: 'project-1' } : null,
     refresh: refreshProjectMock,
@@ -114,9 +136,10 @@ vi.mock('@/hooks/usePermission', () => ({
   }),
 }));
 
+const agentMapFixture = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock('@/store/agent', () => ({
   useAgentStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ activeAgentId: 'agent-1' }),
+    selector({ activeAgentId: 'agent-1', agentMap: agentMapFixture.value }),
 }));
 
 vi.mock('@/store/chat', () => ({
@@ -150,6 +173,7 @@ const getMenuItem = (
 describe('useTopicItemDropdownMenu', () => {
   beforeEach(() => {
     scopeFixture.enabled = false;
+    scopeFixture.providerType = null;
     vi.clearAllMocks();
     permissionMock.create_content = true;
     permissionMock.edit_own_content = true;
@@ -157,6 +181,7 @@ describe('useTopicItemDropdownMenu', () => {
     workspaceMock.id = null;
     workspaceMock.slug = null;
     labState.enableTopicBugReport = false;
+    agentMapFixture.value = {};
   });
 
   afterEach(() => {
@@ -208,8 +233,8 @@ describe('useTopicItemDropdownMenu', () => {
   });
 
   it.each([
-    ['/team/project/project-1/conversation/topic-1', true],
-    ['/project/project-1/conversation/topic-other', false],
+    ['/team/project/project-1/topic/topic-1', true],
+    ['/project/project-1/topic/topic-other', false],
     ['/project/project-1/settings', false],
   ])(
     'after deleting a Project row at %s, navigates home only for the current Topic',
@@ -229,6 +254,62 @@ describe('useTopicItemDropdownMenu', () => {
       else expect(navigateMock).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['/project/project-1/topic/topic-1', true],
+    ['/project/project-1/topic/topic-other', false],
+  ])(
+    'after archiving a Project row at %s, navigates home only for the current Topic',
+    async (pathname, shouldNavigate) => {
+      scopeFixture.enabled = true;
+      locationFixture.pathname = pathname;
+      const { result } = renderHook(() =>
+        useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic' }),
+      );
+
+      await result.current.toggleCompleted();
+
+      expect(completeMock).toHaveBeenCalledWith('topic-1');
+      expect(refreshProjectMock).toHaveBeenCalledOnce();
+      if (shouldNavigate) expect(navigateMock).toHaveBeenCalledWith('/project/project-1');
+      else expect(navigateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('stays on the Topic the user opened while the archive was in flight', async () => {
+    scopeFixture.enabled = true;
+    locationFixture.pathname = '/project/project-1/topic/topic-1';
+    let finishArchive!: () => void;
+    completeMock.mockReturnValueOnce(new Promise<void>((resolve) => (finishArchive = resolve)));
+    const { rerender, result } = renderHook(() =>
+      useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic' }),
+    );
+
+    const archiving = result.current.toggleCompleted();
+    locationFixture.pathname = '/project/project-1/topic/topic-other';
+    rerender();
+    finishArchive();
+    await archiving;
+
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('does not navigate once the user left the Project while the archive was in flight', async () => {
+    scopeFixture.enabled = true;
+    locationFixture.pathname = '/project/project-1/topic/topic-1';
+    let finishArchive!: () => void;
+    completeMock.mockReturnValueOnce(new Promise<void>((resolve) => (finishArchive = resolve)));
+    const { result, unmount } = renderHook(() =>
+      useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic' }),
+    );
+
+    const archiving = result.current.toggleCompleted();
+    unmount();
+    finishArchive();
+    await archiving;
+
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
 
   it('copies the row Agent link even when another Agent is active', async () => {
     scopeFixture.enabled = true;
@@ -272,14 +353,23 @@ describe('useTopicItemDropdownMenu', () => {
 
   it('auto-renames using messages from the row Agent', async () => {
     scopeFixture.enabled = true;
-    const { result } = renderHook(() =>
-      useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic' }),
+    // Auto-rename shares the inline editor's path, which refreshes every
+    // project projection through the store rather than the scoped SWR hook.
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        TopicListScopeContext.Provider,
+        { value: { projectId: 'project-1' } as never },
+        children,
+      );
+    const { result } = renderHook(
+      () => useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic' }),
+      { wrapper },
     );
     const item = getMenuItem(result.current.dropdownMenu(), 'autoRename');
     if (!item || !('onClick' in item)) throw new Error('Missing auto rename');
     await item.onClick?.({} as never);
     expect(autoRenameMock).toHaveBeenCalledWith('topic-1', 'agent-other');
-    expect(refreshProjectMock).toHaveBeenCalledOnce();
+    expect(refreshProjectTopicsMock).toHaveBeenCalledWith('project-1');
   });
 
   it('duplicates a Project topic without requiring an Agent sidebar cache', async () => {
@@ -293,7 +383,7 @@ describe('useTopicItemDropdownMenu', () => {
     await item.onClick?.({} as never);
     expect(cloneMock).toHaveBeenCalled();
     expect(refreshProjectMock).toHaveBeenCalledOnce();
-    expect(navigateMock).toHaveBeenCalledWith('/project/project-1/conversation/topic-copy');
+    expect(navigateMock).toHaveBeenCalledWith('/project/project-1/topic/topic-copy');
   });
 
   it('keeps project association out of the individual topic menu', () => {
@@ -314,6 +404,7 @@ describe('useTopicItemDropdownMenu', () => {
     expect(items.map((item) => (item && 'key' in item ? item.key : 'divider'))).toEqual([
       'markCompleted',
       'favorite',
+      'toggleFavorite',
       'divider',
       'autoRename',
       'rename',
@@ -377,5 +468,96 @@ describe('useTopicItemDropdownMenu', () => {
     expect(getMenuItem(items, 'copySessionId')).not.toMatchObject({ disabled: true });
     expect(getMenuItem(items, 'copyLink')).not.toMatchObject({ disabled: true });
     expect(getMenuItem(items, 'copyTopicPrompt')).not.toMatchObject({ disabled: true });
+  });
+
+  describe('inline archive', () => {
+    const heterogeneousAgent = {
+      agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+    };
+
+    it('is offered for heterogeneous agent topics and archives on toggle', async () => {
+      agentMapFixture.value = { 'agent-1': heterogeneousAgent };
+      const { result } = renderHook(() =>
+        useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1' }),
+      );
+
+      expect(result.current.canInlineArchive).toBe(true);
+      expect(result.current.isCompleted).toBe(false);
+      await result.current.toggleCompleted();
+
+      expect(completeMock).toHaveBeenCalledWith('topic-1');
+    });
+
+    it('resolves the row Agent rather than the active one', () => {
+      scopeFixture.enabled = true;
+      agentMapFixture.value = { 'agent-other': heterogeneousAgent };
+      const { result } = renderHook(() =>
+        useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1' }),
+      );
+
+      expect(result.current.canInlineArchive).toBe(true);
+    });
+
+    it('is offered for a project row whose agent config was never loaded', () => {
+      scopeFixture.enabled = true;
+      scopeFixture.providerType = 'claude-code';
+      const { result } = renderHook(() =>
+        useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1' }),
+      );
+
+      expect(result.current.canInlineArchive).toBe(true);
+    });
+
+    it('is not offered for regular agents', () => {
+      agentMapFixture.value = { 'agent-1': { agencyConfig: {} } };
+      const { result } = renderHook(() =>
+        useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1' }),
+      );
+
+      expect(result.current.canInlineArchive).toBe(false);
+    });
+
+    it('is not offered to viewers without edit permission', () => {
+      agentMapFixture.value = { 'agent-1': heterogeneousAgent };
+      permissionMock.edit_own_content = false;
+      const { result } = renderHook(() =>
+        useTopicItemDropdownMenu({ id: 'topic-1', title: 'Topic 1' }),
+      );
+
+      expect(result.current.canInlineArchive).toBe(false);
+    });
+  });
+
+  it('offers Favorites beside Pin, linking the row topic under its agent', () => {
+    const { result } = renderHook(() =>
+      useTopicItemDropdownMenu({ fav: true, id: 'topic-1', title: 'Topic 1' }),
+    );
+
+    const keys = result.current
+      .dropdownMenu()
+      .map((item) => (item && 'key' in item ? item.key : 'divider'));
+    expect(keys.slice(keys.indexOf('favorite'), keys.indexOf('favorite') + 2)).toEqual([
+      'favorite',
+      'toggleFavorite',
+    ]);
+    expect(favoriteMenuItemMock).toHaveBeenLastCalledWith(
+      {
+        path: '/agent/agent-1/topic-1',
+        snapshotReady: true,
+        targetId: 'topic-1',
+        title: 'Topic 1',
+        type: 'topic',
+      },
+      { showHotkey: false },
+    );
+  });
+
+  it('holds the favorite add until a placeholder topic title is replaced', () => {
+    renderHook(() => useTopicItemDropdownMenu({ id: 'topic-1', title: '...' }));
+
+    expect(favoriteMenuItemMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ snapshotReady: false }),
+      { showHotkey: false },
+    );
   });
 });

@@ -1,12 +1,15 @@
 'use client';
 
+import { formatUsd } from '@lobechat/utils';
 import { BarChart, ChartTooltipFrame, ChartTooltipRow } from '@lobehub/charts';
-import { Block, Divider, Flexbox, Segmented, Skeleton, Text } from '@lobehub/ui';
+import { Block, cssVar, Divider, Flexbox, Segmented, Skeleton, Text } from '@lobehub/ui';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type AgentUsageBucket } from '@/types/usage/usageRecord';
+import type { AgentUsageBilling, AgentUsageStats } from '@/types/usage/usageRecord';
 import { formatNumber, formatTokenNumber } from '@/utils/format';
+
+const formatSpend = (usd: number) => `$${formatNumber(usd, 2)}`;
 
 enum ShowType {
   Spend = 'spend',
@@ -14,17 +17,32 @@ enum ShowType {
 }
 
 // Uncached input (dark) / cached input / output / cache write (light).
-const COLORS = ['#1668dc', '#1677ff', '#4096ff', '#91caff'];
+const COLORS = [
+  cssVar.colorInfoActive,
+  cssVar.colorInfo,
+  cssVar.colorInfoHover,
+  cssVar.colorInfoBorder,
+];
 
 interface UsageTrendChartProps {
-  buckets?: AgentUsageBucket[];
   isLoading?: boolean;
+  sources?: AgentUsageStats['sources'];
 }
 
-const UsageTrendChart = memo<UsageTrendChartProps>(({ buckets, isLoading }) => {
+const UsageTrendChart = memo<UsageTrendChartProps>(({ isLoading, sources }) => {
   const { t } = useTranslation('spend');
   const [type, setType] = useState<ShowType>(ShowType.Spend);
 
+  const [selectedBilling, setBilling] = useState<AgentUsageBilling>('system');
+
+  const hasBothSources = !!sources?.system && !!sources.subscription;
+  const billing = hasBothSources
+    ? selectedBilling
+    : sources?.subscription
+      ? 'subscription'
+      : 'system';
+  const buckets = sources?.[billing]?.buckets;
+  const formatCost = billing === 'subscription' ? formatUsd : formatSpend;
   const inputKey = t('usageStats.chart.input');
   const cachedInputKey = t('usageStats.chart.cachedInput');
   const outputKey = t('usageStats.chart.output');
@@ -52,14 +70,30 @@ const UsageTrendChart = memo<UsageTrendChartProps>(({ buckets, isLoading }) => {
 
   return (
     <Block gap={16} variant={'borderless'}>
-      <Flexbox horizontal align={'center'} gap={8} justify={'space-between'}>
-        <Text fontSize={16} weight={500}>
-          {t('usageStats.chart.title')}
-        </Text>
+      <Flexbox horizontal align={'center'} gap={8} justify={'space-between'} wrap={'wrap'}>
+        <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
+          <Text fontSize={16} weight={500}>
+            {t('usageStats.chart.title')}
+          </Text>
+          {hasBothSources && (
+            <Segmented<AgentUsageBilling>
+              size={'small'}
+              value={billing}
+              options={[
+                { label: t('usageStats.chart.source.system'), value: 'system' },
+                { label: t('usageStats.chart.source.subscription'), value: 'subscription' },
+              ]}
+              onChange={setBilling}
+            />
+          )}
+        </Flexbox>
         <Segmented
           value={type}
           options={[
-            { label: t('usageStats.chart.spend'), value: ShowType.Spend },
+            {
+              label: t('usageStats.chart.spend'),
+              value: ShowType.Spend,
+            },
             { label: t('usageStats.chart.tokens'), value: ShowType.Token },
           ]}
           onChange={(value) => setType(value as ShowType)}
@@ -96,12 +130,12 @@ const UsageTrendChart = memo<UsageTrendChartProps>(({ buckets, isLoading }) => {
                     <Flexbox gap={4} paddingBlock={8} paddingInline={16}>
                       {visibleItems.map(({ color, name, value }) => (
                         <ChartTooltipRow
-                          color={color ?? '#1668dc'}
+                          color={color ?? COLORS[0]}
                           key={String(name)}
                           name={String(name ?? '')}
                           value={
                             type === ShowType.Spend
-                              ? `$${formatNumber(value as number, 2)}`
+                              ? formatCost(value as number)
                               : formatTokenNumber(value as number)
                           }
                         />
@@ -113,7 +147,7 @@ const UsageTrendChart = memo<UsageTrendChartProps>(({ buckets, isLoading }) => {
             );
           }}
           valueFormatter={(num: number) =>
-            type === ShowType.Spend ? `$${formatNumber(num, 2)}` : formatTokenNumber(num)
+            type === ShowType.Spend ? formatCost(num) : formatTokenNumber(num)
           }
         />
       )}

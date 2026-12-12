@@ -1,8 +1,12 @@
-import type { AgentState } from '@lobechat/agent-runtime';
+import {
+  type AgentState,
+  hasNonPersistedMessage,
+  omitToolWorkRegistration,
+} from '@lobechat/agent-runtime';
 import { parse } from '@lobechat/conversation-flow';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
-import { hasNonPersistedMessage } from '@/server/modules/AgentRuntime/messagePersistence';
+import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -42,6 +46,13 @@ export async function queryUiMessages(
      * rendered works when applying a skipped snapshot (`preserveWorks`).
      */
     skipWorks?: boolean;
+    /** See `QueryMessageParams.skipCompressedMembers`. */
+    skipCompressedMembers?: boolean;
+    /**
+     * See `QueryMessageParams.viewModelPluginState`. Only for reads that end in
+     * a projected message patch; a pushed snapshot must stay whole.
+     */
+    viewModelPluginState?: boolean;
   },
 ): Promise<UIChatMessage[] | undefined> {
   const agentId: string | undefined = agentState?.origin?.agentId;
@@ -70,14 +81,18 @@ export async function queryUiMessages(
   const isShareVisitorRun = !!workAccessScope;
   // `file` Works stay out of the push unless the receiving client declared
   // it renders them: released desktop builds crash on the unknown type.
+  const includeArtboardWorks = agentState?.host?.acceptsArtboardWorks === true;
   const includeFileWorks = isShareVisitorRun || agentState?.host?.acceptsFileWorks === true;
 
   try {
-    return await deps.messageService.queryMessages(
+    const messages = await deps.messageService.queryMessages(
       {
         agentId,
         groupId,
+        ...(includeArtboardWorks && { includeArtboardWorks: true }),
         ...(includeFileWorks && { includeFileWorks: true }),
+        ...(options?.skipCompressedMembers && { skipCompressedMembers: true }),
+        ...(options?.viewModelPluginState && { viewModelPluginState: true }),
         skipWorks: options?.skipWorks,
         threadId,
         topicId,
@@ -91,6 +106,7 @@ export async function queryUiMessages(
       // `GatewayStreamNotifier`.
       { allowShareVisitor: true, ...(workAccessScope && { workAccessScope }) },
     );
+    return messages.map(omitToolWorkRegistration);
   } catch (error) {
     // Stream events must never fail the step. If the DB hiccups, fall back
     // to letting the client refresh as before.
@@ -118,10 +134,14 @@ export function usesGatewayMessagePatch(agentState: AgentState): boolean {
 }
 
 export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState) {
-  let postProcessUrl: ((path: string | null) => Promise<string>) | undefined;
+  let postProcessUrl:
+    ((path: string | null, file: { id?: string | null }) => Promise<string>) | undefined;
   try {
     const fileService = new FileService(deps.serverDB, deps.userId);
-    postProcessUrl = (path: string | null) => fileService.getFullFileUrl(path);
+    // The file access URL (the `/f/:id` proxy in production) depends only on the file id. A
+    // signed storage URL is re-signed once its cache entry lapses, which rewrites the message's
+    // `<files_info>` mid-operation and busts the provider prompt cache from there on.
+    postProcessUrl = (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path });
   } catch {
     postProcessUrl = undefined;
   }
@@ -131,13 +151,16 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
   // reduce tool payloads to render-facing view models (see
   // `@lobechat/tool-view-model`), which would silently strip the results the
   // model is supposed to remember.
-  return deps.messageModel.query(
+  const messages = await deps.messageModel.query(
     {
+      ...RUNTIME_HISTORY_WINDOW,
       agentId: state.origin?.agentId,
       // Group runs must pass groupId, else the query filters `groupId IS NULL`
       // and returns no group messages — the next LLM step then gets an empty
       // context and the provider rejects it ("at least one message is required").
       groupId: state.origin?.groupId,
+      // The model sees a compression group only as its summary.
+      skipCompressedMembers: true,
       threadId: state.origin?.threadId,
       topicId: state.origin?.topicId,
     },
@@ -146,6 +169,7 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
     // of `query()`'s creator-facing agent-share exclusion.
     { allowShareVisitor: true, postProcessUrl },
   );
+  return messages.map(omitToolWorkRegistration);
 }
 
 /**
@@ -242,16 +266,34 @@ export async function queryStepEntryMessages(
   try {
     // Keep full tool payloads and raw attachment paths. Each consumer derives
     // its own view; mid-stream Work summaries are not used by the runtime.
+    //
+    // A protocol-2 run leaves compression-group members out: the model sees a
+    // group only as its summary, and this read never reaches the client whole —
+    // only the message patch diffed against it does, which fills in the members
+    // of a group the step changed (`publishStepMessagePatch`). A protocol-1 run
+    // pushes this read as the `step_start` snapshot, so it keeps them.
+    //
+    // For the same reason a protocol-2 run also leaves out the tool payload
+    // keys the UI projection drops (`viewModelPluginState`): the patch is
+    // diffed after projection, so it comes out identical, and the model and
+    // device discovery read none of them. Command output, document text and
+    // crawled pages were most of this read's bytes on long tool-heavy topics.
+    // A protocol-1 snapshot is rendered unprojected, so it keeps them too.
+    const messagePatch = usesGatewayMessagePatch(state);
     messages = await deps.messageModel.query(
       {
+        ...RUNTIME_HISTORY_WINDOW,
         agentId: state.origin.agentId,
         groupId: state.origin.groupId,
+        skipCompressedMembers: messagePatch,
         skipWorks: true,
         threadId: state.origin.threadId,
         topicId: state.origin.topicId,
+        viewModelPluginState: messagePatch,
       },
       { allowShareVisitor: true },
     );
+    messages = messages.map(omitToolWorkRegistration);
   } catch (error) {
     console.error('[queryStepEntryMessages] Failed to load messages: %O', error);
     return {};
@@ -278,10 +320,13 @@ export async function queryStepEntryMessages(
           console.error('[queryStepEntryMessages] File service unavailable: %O', error);
         }
         const resolved = fileService
-          ? await resolveMessageFileUrls(messages, (file) => fileService!.getFullFileUrl(file.url))
+          ? await resolveMessageFileUrls(messages, (file) => fileService!.getFileAccessUrl(file))
           : messages;
         const { flatList } = parse(resolved, undefined, { threadId: state.origin?.threadId });
-        if (flatList.length > 0) state.messages = flatList as AgentState['messages'];
+        if (flatList.length > 0) {
+          state.messages = flatList as AgentState['messages'];
+          delete state.messagesStale;
+        }
       } catch (error) {
         console.error('[queryStepEntryMessages] Failed to hydrate runtime messages: %O', error);
       }
@@ -293,6 +338,7 @@ export async function queryStepEntryMessages(
 export function resolveAsyncToolResumeParentMessageId(
   messages: AgentState['messages'],
   pendingTools: ChatToolPayload[],
+  pendingMessageIds?: Record<string, string>,
 ): string | undefined {
   const fallbackParentMessageId = messages.at(-1)?.id;
   if (pendingTools.length === 0) return fallbackParentMessageId;
@@ -337,6 +383,7 @@ export function resolveAsyncToolResumeParentMessageId(
 
   for (let index = pendingTools.length - 1; index >= 0; index -= 1) {
     const pendingTool = pendingTools[index];
+    if (pendingMessageIds?.[pendingTool.id]) return pendingMessageIds[pendingTool.id];
     if (pendingTool.result_msg_id) return pendingTool.result_msg_id;
 
     const resultMessageId = toolResultMessageIds.get(pendingTool.id);

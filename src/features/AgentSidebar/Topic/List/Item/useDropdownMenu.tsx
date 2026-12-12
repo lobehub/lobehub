@@ -2,6 +2,7 @@ import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import type { ChatTopicStatus } from '@lobechat/types';
 import { type DropdownItem } from '@lobehub/ui';
 import { copyToClipboard, Icon, toast } from '@lobehub/ui';
+import { useLatest, useUnmountedRef } from 'ahooks';
 import {
   Archive,
   ArchiveRestore,
@@ -15,8 +16,9 @@ import {
   PanelRight,
   PanelTop,
   PencilLine,
+  Pin,
+  PinOff,
   Share,
-  Star,
   Stethoscope,
   Trash,
   Wand2,
@@ -27,12 +29,13 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { useTopicBugReportMenuItem } from '@/business/client/hooks/useTopicBugReportMenuItem';
-import { openRenameModal } from '@/components/RenameModal';
 import { isDesktop } from '@/const/version';
 import { createMoveTopicsModal } from '@/features/AgentTopicManager/MoveTopicsModal';
 import { createTopicForwardModal } from '@/features/Conversation/MessageForward/TopicForwardModal';
 import { confirmRemoveTopic } from '@/features/DeleteTopicConfirm';
-import { getProjectConversationPath } from '@/features/Projects/Layout/navigation';
+import { useFavoriteMenuItem } from '@/features/Favorites';
+import { usePrivateAgentLinkNotice } from '@/features/PrivateAgentLinkNotice';
+import { getProjectTopicPath } from '@/features/Projects/Layout/navigation';
 import { openShareModal } from '@/features/ShareModal';
 import { openTopicDoctorModal } from '@/features/TopicDoctorModal';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -42,6 +45,7 @@ import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { usePermission } from '@/hooks/usePermission';
 import { topicService } from '@/services/topic';
 import { useAgentStore } from '@/store/agent';
+import { agentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { useElectronStore } from '@/store/electron';
 import { useGlobalStore } from '@/store/global';
@@ -51,11 +55,17 @@ import { isForbiddenError } from '@/utils/forbiddenError';
 
 import { useScopedTopic, useScopedTopics } from '../../useScopedTopics';
 import { buildTopicPrompt } from './buildTopicPrompt';
+import { useRenameTopic } from './useRenameTopic';
 
 export interface TopicItemDropdownMenuProps {
   completionLabel?: string;
   fav?: boolean;
   id?: string;
+  /**
+   * Starts renaming in place. Hosts with a row to edit in (the sidebar row) pass
+   * it; other hosts fall back to the rename modal.
+   */
+  onRename?: () => void;
   status?: ChatTopicStatus | null;
   title: string;
 }
@@ -64,6 +74,7 @@ export const useTopicItemDropdownMenu = ({
   completionLabel,
   fav,
   id,
+  onRename,
   status,
   title,
 }: TopicItemDropdownMenuProps) => {
@@ -72,8 +83,13 @@ export const useTopicItemDropdownMenu = ({
   const navigate = useWorkspaceAwareNavigate();
   const activeWorkspaceId = useActiveWorkspaceId();
   const { pathname } = useActiveLocation();
-  const routeTopicId = pathname.match(/\/project\/[^/]+\/conversation\/([^/]+)\/?$/)?.[1];
+  const routeTopicId = pathname.match(/\/project\/[^/]+\/topic\/([^/]+)\/?$/)?.[1];
+  // Read after awaits: the user may open another topic, or leave the project
+  // (unmounting this sidebar), while an archive is in flight.
+  const routeTopicIdRef = useLatest(routeTopicId);
+  const unmountedRef = useUnmountedRef();
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
+  const notifyPrivateAgentLink = usePrivateAgentLinkNotice();
   const { allowed: canCreateTopic } = usePermission('create_content');
   const { allowed: canEditTopic } = usePermission('edit_own_content');
 
@@ -83,30 +99,66 @@ export const useTopicItemDropdownMenu = ({
   const { scope, refresh } = useScopedTopics();
   const fallbackAgentId = useAgentStore((s) => s.activeAgentId);
   const activeAgentId = scopedTopic?.agentId ?? fallbackAgentId;
+  // Project rows carry their agent's provider type, since a cold project visit
+  // never loads each row agent's config into the store.
+  const isHeterogeneous = useAgentStore(
+    (s) =>
+      !!scopedTopic?.agentHeterogeneousProviderType ||
+      (!!activeAgentId &&
+        !!agentSelectors.getAgentConfigById(activeAgentId)(s)?.agencyConfig?.heterogeneousProvider),
+  );
   const addTab = useElectronStore((s) => s.addTab);
   const appOrigin = useAppOrigin();
   const enableTopicBugReport = useUserStore(labPreferSelectors.enableTopicBugReport);
   const bugReportItem = useTopicBugReportMenuItem({ agentId: activeAgentId, topicId: id });
+  // Pin (`fav`) orders the topic list; a favorite adds the topic to the home
+  // sidebar's Favorites section. A topic still titled `...` is being named, so
+  // it waits for its real title before it can be added.
+  const favoriteMenuItem = useFavoriteMenuItem(
+    id && activeAgentId
+      ? {
+          path: AGENT_CHAT_TOPIC_URL(activeAgentId, id),
+          snapshotReady: !!title && title !== '...',
+          targetId: id,
+          title,
+          type: 'topic',
+        }
+      : undefined,
+    { showHotkey: false },
+  );
 
-  const [
-    autoRenameTopicTitle,
-    duplicateTopic,
-    removeTopic,
-    favoriteTopic,
-    markTopicCompleted,
-    unmarkTopicCompleted,
-    updateTopicTitle,
-  ] = useChatStore((s) => [
-    s.autoRenameTopicTitle,
-    s.duplicateTopic,
-    s.removeTopic,
-    s.favoriteTopic,
-    s.markTopicCompleted,
-    s.unmarkTopicCompleted,
-    s.updateTopicTitle,
-  ]);
+  const [duplicateTopic, removeTopic, favoriteTopic, markTopicCompleted, unmarkTopicCompleted] =
+    useChatStore((s) => [
+      s.duplicateTopic,
+      s.removeTopic,
+      s.favoriteTopic,
+      s.markTopicCompleted,
+      s.unmarkTopicCompleted,
+    ]);
+  const { autoRename, openRename } = useRenameTopic(id, title, activeAgentId);
 
   const isCompleted = status === 'completed';
+  const toggleCompleted = useCallback(async () => {
+    if (!id) return;
+    if (isCompleted) await unmarkTopicCompleted(id);
+    else await markTopicCompleted(id);
+    if (scope) {
+      if (!isCompleted && !unmountedRef.current && routeTopicIdRef.current === id)
+        navigate(`/project/${scope.projectId}`);
+      await refresh();
+    }
+  }, [
+    id,
+    isCompleted,
+    markTopicCompleted,
+    unmarkTopicCompleted,
+    scope,
+    routeTopicIdRef,
+    unmountedRef,
+    navigate,
+    refresh,
+  ]);
+
   const handleOpenShareModal = useCallback(() => {
     if (!id) return;
 
@@ -124,24 +176,21 @@ export const useTopicItemDropdownMenu = ({
         label:
           completionLabel ??
           (isCompleted ? t('actions.unmarkCompleted') : t('actions.markCompleted')),
-        onClick: async () => {
-          if (isCompleted) await unmarkTopicCompleted(id);
-          else await markTopicCompleted(id);
-          if (scope) await refresh();
-        },
+        onClick: toggleCompleted,
         sfSymbol: isCompleted ? 'tray.and.arrow.up' : 'archivebox',
       },
       {
         disabled: !canEditTopic,
-        icon: <Icon icon={Star} />,
+        icon: <Icon icon={fav ? PinOff : Pin} />,
         key: 'favorite',
-        label: fav ? t('actions.unfavorite') : t('actions.favorite'),
+        label: fav ? t('actions.unpin') : t('actions.pin'),
         onClick: async () => {
           await favoriteTopic(id, !fav);
           if (scope) await refresh();
         },
-        sfSymbol: fav ? 'star.slash' : 'star',
+        sfSymbol: fav ? 'pin.slash' : 'pin',
       },
+      ...(favoriteMenuItem ? [favoriteMenuItem] : []),
       {
         type: 'divider' as const,
       },
@@ -150,10 +199,7 @@ export const useTopicItemDropdownMenu = ({
         icon: <Icon icon={Wand2} />,
         key: 'autoRename',
         label: t('actions.autoRename'),
-        onClick: async () => {
-          await autoRenameTopicTitle(id, scopedTopic?.agentId ?? undefined);
-          if (scope) await refresh();
-        },
+        onClick: autoRename,
         sfSymbol: 'wand.and.stars',
       },
       {
@@ -161,25 +207,7 @@ export const useTopicItemDropdownMenu = ({
         icon: <Icon icon={PencilLine} />,
         key: 'rename',
         label: t('rename', { ns: 'common' }),
-        onClick: () => {
-          openRenameModal({
-            defaultValue: title,
-            description: t('renameModal.description', { ns: 'topic' }),
-            onSave: async (newTitle) => {
-              try {
-                await updateTopicTitle(id, newTitle);
-                if (scope) await refresh();
-              } catch (error) {
-                toast.error(
-                  isForbiddenError(error)
-                    ? t('manageOnlyCreator', { ns: 'common' })
-                    : t('operationFailed', { ns: 'common' }),
-                );
-              }
-            },
-            title: t('renameModal.title', { ns: 'topic' }),
-          });
-        },
+        onClick: onRename ?? openRename,
         sfSymbol: 'pencil',
       },
       {
@@ -246,7 +274,9 @@ export const useTopicItemDropdownMenu = ({
             activeWorkspaceSlug,
           )}`;
           await copyToClipboard(url);
-          toast.success(t('actions.copyLinkSuccess'));
+          // A private agent's topic link opens for nobody else in the workspace.
+          if (!(await notifyPrivateAgentLink(activeAgentId)))
+            toast.success(t('actions.copyLinkSuccess'));
         },
       },
       {
@@ -275,7 +305,7 @@ export const useTopicItemDropdownMenu = ({
               t('duplicateTitle', { ns: 'chat', title }),
             );
             await refresh();
-            navigate(getProjectConversationPath(scope.projectId, newId));
+            navigate(getProjectTopicPath(scope.projectId, newId));
             toast.success(t('duplicateSuccess', { ns: 'topic' }));
           } finally {
             loadingToast.close();
@@ -358,7 +388,6 @@ export const useTopicItemDropdownMenu = ({
   }, [
     routeTopicId,
     scope,
-    scopedTopic,
     refresh,
     id,
     fav,
@@ -373,19 +402,25 @@ export const useTopicItemDropdownMenu = ({
     appOrigin,
     bugReportItem,
     enableTopicBugReport,
-    autoRenameTopicTitle,
+    autoRename,
     duplicateTopic,
+    favoriteMenuItem,
     favoriteTopic,
-    markTopicCompleted,
-    unmarkTopicCompleted,
+    toggleCompleted,
     removeTopic,
-    updateTopicTitle,
+    onRename,
+    openRename,
     openTopicInNewWindow,
     openTopicInPortal,
     addTab,
     navigate,
+    notifyPrivateAgentLink,
     t,
     handleOpenShareModal,
   ]);
-  return { dropdownMenu };
+  // Heterogeneous agents (Claude Code / Codex) run task-like topics that get
+  // archived once done, so their sidebar rows surface archive as a one-click action.
+  const canInlineArchive = !!id && canEditTopic && isHeterogeneous;
+
+  return { canInlineArchive, dropdownMenu, isCompleted, toggleCompleted };
 };

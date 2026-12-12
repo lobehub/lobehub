@@ -1,10 +1,19 @@
 'use client';
 
-import { type DropdownItem, DropdownMenu, Flexbox } from '@lobehub/ui';
-import { Button, createStaticStyles, ModalFooter, useModalContext } from '@lobehub/ui';
+import {
+  Button,
+  createStaticStyles,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  ModalFooter,
+  useModalContext,
+} from '@lobehub/ui';
 import { ChevronDown } from 'lucide-react';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { ICON_SIZE } from '@/const/iconSize';
 
 const styles = createStaticStyles(({ css }) => ({
   // Joined split-button: main action + dropdown chevron, sharing a border like
@@ -51,11 +60,11 @@ const RunCreateFooter: FC<FooterProps> = ({ loading, onCreateAndStart, onCreateO
         {t('common.cancel')}
       </Button>
       <Flexbox horizontal className={styles.splitButton}>
-        <Button loading={loading} type="primary" onClick={onCreateOnly}>
+        <Button loading={loading} variant="primary" onClick={onCreateOnly}>
           {t('run.create.createOnly')}
         </Button>
         <DropdownMenu items={menuItems}>
-          <Button icon={<ChevronDown size={14} />} loading={loading} type="primary" />
+          <Button icon={<ChevronDown size={ICON_SIZE.sm} />} loading={loading} variant="primary" />
         </DropdownMenu>
       </Flexbox>
     </ModalFooter>

@@ -1,10 +1,11 @@
 import { DEFAULT_VERIFY_PLAN_PROVIDER } from '@lobechat/business-const';
+import type { AcceptanceVisibility } from '@lobechat/const/verify';
 import type {
   AcceptanceChecklistItem,
   AcceptanceCheckReviewAction,
   AcceptanceRejectIntent,
   AcceptanceReviewAnnotation,
-  AcceptanceSubjectType,
+  CreatableAcceptanceSubjectType,
   ReviewAdjudication,
   ReviewProposalEdit,
   VerifierType,
@@ -26,9 +27,18 @@ import type {
   VerifyRunItem,
 } from '@/database/schemas/verify';
 import { lambdaClient, withLlmRelay } from '@/libs/trpc/client';
-import { oneShotRelay } from '@/services/llmRelay';
+import type { oneShotRelay as oneShotRelayInstance } from '@/services/llmRelay';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
+
+// The relay pulls the model-bank catalog, the AI-infra store and the model
+// runtime. Only plan/criteria generation needs it, so keep it out of every
+// page that merely reads or reviews an acceptance.
+type OneShotRelay = typeof oneShotRelayInstance;
+const oneShotRelay: Pick<OneShotRelay, 'run'> = {
+  run: (async (...args: Parameters<OneShotRelay['run']>) =>
+    (await import('@/services/llmRelay')).oneShotRelay.run(...args)) as OneShotRelay['run'],
+};
 
 /** The `goal` system agent's provider: goal criteria / plans run on it server-side. */
 const goalModelProvider = () => systemAgentSelectors.goal(useUserStore.getState()).provider;
@@ -132,6 +142,13 @@ export interface VerifyStateResponse {
 export type VerifyEvidenceWithUrl = VerifyEvidence & {
   fileName: string | null;
   fileUrl: string | null;
+  /** `terminal` evidence only: signed URLs for the stdout / stderr / output / recording files. */
+  terminalArtifacts?: Partial<
+    Record<
+      'cast' | 'output' | 'stderr' | 'stdout',
+      { fileUrl: string | null; sha256: string; size: number }
+    >
+  >;
 };
 
 /** One check result plus the evidence artifacts attached to it. */
@@ -180,23 +197,23 @@ export class VerifyService {
   getAcceptanceBundle = (id: string): Promise<AcceptanceBundle> =>
     lambdaClient.acceptance.getBundle.query({ id });
 
-  setAcceptanceVisibility = (id: string, visibility: 'private' | 'public') =>
+  setAcceptanceVisibility = (id: string, visibility: AcceptanceVisibility) =>
     lambdaClient.acceptance.setVisibility.mutate({ id, visibility });
 
   /** The acceptance aggregate for a subject (topic/task/document), or null. */
-  getAcceptanceBySubject = (subjectType: AcceptanceSubjectType, subjectId: string) =>
+  getAcceptanceBySubject = (subjectType: CreatableAcceptanceSubjectType, subjectId: string) =>
     lambdaClient.acceptance.getBySubject.query({ subjectId, subjectType });
 
   /** Persist a subject's standing acceptance checklist (topic tray). */
   saveAcceptanceChecklist = (
-    subjectType: AcceptanceSubjectType,
+    subjectType: CreatableAcceptanceSubjectType,
     subjectId: string,
     checklist: AcceptanceChecklistItem[],
   ) => lambdaClient.acceptance.saveChecklist.mutate({ checklist, subjectId, subjectType });
 
   /** Set/update a subject's acceptance goal (the one-sentence outcome). */
   saveAcceptanceGoal = (
-    subjectType: AcceptanceSubjectType,
+    subjectType: CreatableAcceptanceSubjectType,
     subjectId: string,
     requirement: string,
   ) => lambdaClient.acceptance.saveGoal.mutate({ requirement, subjectId, subjectType });
@@ -237,7 +254,7 @@ export class VerifyService {
    * per-row state must ask about its own subjects instead.
    */
   listAcceptanceStatuses = (
-    subjectType: AcceptanceSubjectType,
+    subjectType: CreatableAcceptanceSubjectType,
     subjectIds: string[],
   ): Promise<Array<{ status: string; subjectId: string }>> =>
     lambdaClient.acceptance.listStatusesBySubjects.query({ subjectIds, subjectType });
@@ -325,6 +342,9 @@ export class VerifyService {
 
   /** Stamp the aggregate `repairing` after the send-back dispatch. */
   markAcceptanceRepairing = (id: string) => lambdaClient.acceptance.markRepairing.mutate({ id });
+
+  requestAcceptanceRepair = (id: string, comment?: string) =>
+    lambdaClient.acceptance.requestRepair.mutate({ id, comment });
 
   /** Rename the acceptance's sidebar entry (a metadata title override). */
   renameAcceptance = (id: string, title: string) =>

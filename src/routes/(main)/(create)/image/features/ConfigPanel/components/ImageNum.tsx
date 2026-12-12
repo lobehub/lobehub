@@ -1,10 +1,10 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { ActionIcon, InputNumber, Tabs, type TabsItem } from '@lobehub/ui';
+import { ActionIcon, Flexbox, InputNumber, Tabs, type TabsItem } from '@lobehub/ui';
 import { Check, Plus, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { useImageStore } from '@/store/image';
 import { imageGenerationConfigSelectors } from '@/store/image/selectors';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
@@ -47,7 +47,7 @@ const ImageNum = memo<ImageNumSelectorProps>(
       } else {
         items.push({
           key: CUSTOM_VALUE,
-          label: <Plus size={16} style={{ verticalAlign: 'middle' }} />,
+          label: <Plus size={ICON_SIZE.md} style={{ verticalAlign: 'middle' }} />,
         });
       }
 

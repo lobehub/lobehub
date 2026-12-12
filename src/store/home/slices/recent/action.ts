@@ -18,25 +18,64 @@ import { setNamespace } from '@/utils/storeDebug';
 
 import { type RecentEntityRef, toRecentEntityRef } from './initialState';
 import {
-  type RecentFileCard,
-  recentFileListResource,
+  DOCS_HOME_LIMIT,
+  docsHomeListResource,
+  type DocsHomeRow,
+  type DocsHomeTab,
+  type RecentListParams,
   recentListResource,
-  type RecentPageCard,
-  recentPageListResource,
-  type ResourceRecentParams,
-  toPersistedRecentFiles,
-  toRecentFileCard,
-  toRecentPageCard,
+  toDocsHomeRow,
 } from './projection';
 
 const n = setNamespace('recent');
 
 /** Rows in the "all recents" drawer. */
 export const ALL_RECENTS_LIMIT = 50;
-/** Cards in the resource home "Recent files" grid. */
-export const RESOURCE_RECENT_FILES_LIMIT = 8;
-/** Cards in the resource home "Recent pages" grid. */
-export const RESOURCE_RECENT_PAGES_LIMIT = 6;
+
+/** Topics the Home chat-mode recents block fetches (the customize slider's max). */
+export const HOME_TOPIC_RECENT_LIMIT = 15;
+
+/** Rows the desktop tray menu fetches. */
+export const TRAY_RECENT_LIMIT = 10;
+
+/** The Home chat-mode recents block: the viewer's own topics, with previews. */
+export const HOME_TOPIC_RECENTS_PARAMS = {
+  limit: HOME_TOPIC_RECENT_LIMIT,
+  types: 'topic',
+  view: 'mine',
+} as const satisfies RecentListParams;
+
+/** The tray menu: the viewer's own recents of every type. */
+export const TRAY_RECENTS_PARAMS = {
+  limit: TRAY_RECENT_LIMIT,
+  types: 'all',
+  view: 'mine',
+} as const satisfies RecentListParams;
+
+/**
+ * Several surfaces mount the same query (Home, the tray hook, the sidebar), so
+ * identical mount requests within this window collapse into one. Manual,
+ * post-write and active-topic refreshes still go through `revalidate`.
+ */
+const RECENT_SYNC_DEDUPE_MS = 10_000;
+
+const fetchRecentList = ({ limit, types = 'sidebar', view }: RecentListParams) => {
+  const mineOnly = view === undefined ? undefined : view === 'mine';
+  const sharedOnly = view === undefined ? undefined : view === 'team';
+  switch (types) {
+    case 'all': {
+      return recentService.getAll(limit, undefined, false, mineOnly, sharedOnly);
+    }
+    case 'topic': {
+      return recentService.getAll(limit, ['topic'], true, mineOnly, sharedOnly);
+    }
+    default: {
+      return view
+        ? recentService.getAll(limit, RECENT_SIDEBAR_TYPES, undefined, mineOnly, sharedOnly)
+        : recentService.getAll(limit, RECENT_SIDEBAR_TYPES);
+    }
+  }
+};
 
 interface RenameRecentParams {
   id: string;
@@ -76,10 +115,9 @@ export class RecentActionImpl {
   readonly #set: Setter;
   /** Server writes per entity run in order; the newest optimistic title stays on top. */
   readonly #renameQueues = new Map<RecentEntityRef, Promise<unknown>>();
+  readonly #docsHome;
   readonly #recentList;
   readonly #recents;
-  readonly #resourceRecentFiles;
-  readonly #resourceRecentPages;
 
   constructor(set: Setter, get: () => HomeStore, _api?: unknown) {
     void _api;
@@ -87,35 +125,21 @@ export class RecentActionImpl {
     this.#recentList = createReplicaSlice(recentListResource, {
       actionPrefix: n('recentList'),
       entity: recentEntity,
-      fetcher: ({ limit }) => recentService.getAll(limit, RECENT_SIDEBAR_TYPES),
+      fetcher: fetchRecentList,
       get,
       set,
       stateKey: 'recentListReplica',
       view: recordLens<HomeStore, RecentItem[]>('recentListMap'),
     });
     this.#recents = linkReplicaEntity<RecentItem>([this.#recentList]);
-    this.#resourceRecentFiles = createReplicaSlice(recentFileListResource, {
-      actionPrefix: n('resourceRecentFiles'),
-      fetcher: async ({ visibility }) =>
-        (await fileService.getRecentFiles(RESOURCE_RECENT_FILES_LIMIT, visibility)).map(
-          toRecentFileCard,
-        ),
+    this.#docsHome = createReplicaSlice(docsHomeListResource, {
+      actionPrefix: n('docsHome'),
+      fetcher: async ({ tab }) =>
+        (await fileService.getDocsHomeItems(tab, DOCS_HOME_LIMIT)).map(toDocsHomeRow),
       get,
       set,
-      stateKey: 'resourceRecentFilesReplica',
-      toPersisted: toPersistedRecentFiles,
-      view: recordLens<HomeStore, RecentFileCard[]>('resourceRecentFilesMap'),
-    });
-    this.#resourceRecentPages = createReplicaSlice(recentPageListResource, {
-      actionPrefix: n('resourceRecentPages'),
-      fetcher: async ({ visibility }) =>
-        (await fileService.getRecentPages(RESOURCE_RECENT_PAGES_LIMIT, visibility)).map(
-          toRecentPageCard,
-        ),
-      get,
-      set,
-      stateKey: 'resourceRecentPagesReplica',
-      view: recordLens<HomeStore, RecentPageCard[]>('resourceRecentPagesMap'),
+      stateKey: 'docsHomeReplica',
+      view: recordLens<HomeStore, DocsHomeRow[]>('docsHomeMap'),
     });
   }
 
@@ -174,13 +198,32 @@ export class RecentActionImpl {
   useFetchAllRecents = (open: boolean): ReplicaSyncResult =>
     this.#recentList.useSync({ limit: ALL_RECENTS_LIMIT }, { enabled: open });
 
-  /** Resource home "Recent files". Read them with `homeRecentSelectors.resourceFiles`. */
-  useFetchResourceRecentFiles = (params: ResourceRecentParams): ReplicaSyncResult =>
-    this.#resourceRecentFiles.useSync(params);
+  /**
+   * Home chat-mode recent topics (the viewer's own, server-narrowed). Read them
+   * with `homeRecentSelectors.query(createRecentQueryKey(...HOME_TOPIC_RECENTS_PARAMS))`.
+   */
+  useFetchHomeTopicRecents = (enabled: boolean): ReplicaSyncResult =>
+    this.#recentList.useSync(HOME_TOPIC_RECENTS_PARAMS, {
+      dedupingInterval: RECENT_SYNC_DEDUPE_MS,
+      enabled,
+      revalidateOnFocus: false,
+    });
 
-  /** Resource home "Recent pages". Read them with `homeRecentSelectors.resourcePages`. */
-  useFetchResourceRecentPages = (params: ResourceRecentParams): ReplicaSyncResult =>
-    this.#resourceRecentPages.useSync(params);
+  /** Desktop tray recents; `revalidate` refetches them when active topics change. */
+  useFetchTrayRecents = (enabled: boolean): ReplicaSyncResult =>
+    this.#recentList.useSync(TRAY_RECENTS_PARAMS, {
+      dedupingInterval: RECENT_SYNC_DEDUPE_MS,
+      enabled,
+    });
+
+  /** Refetch every loaded Docs home tab, e.g. after a page or file was added. */
+  refreshDocsHome = async (): Promise<void> => {
+    await this.#docsHome.revalidate();
+  };
+
+  /** The Docs home list for one tab. Read it with `homeRecentSelectors.docsHome`. */
+  useFetchDocsHome = (tab: DocsHomeTab, enabled: boolean = true): ReplicaSyncResult =>
+    this.#docsHome.useSync({ tab }, { enabled });
 
   /**
    * Sidebar recents. Asks for `limit + 1` rows to know whether "view all" is

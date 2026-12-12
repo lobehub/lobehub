@@ -16,7 +16,6 @@ import {
   type ResolveAgentInterventionResult,
   rollbackAgentInterventionResolution,
 } from '@/business/server/agent-run/agentInterventionReview';
-import { executeAgentMarketplaceIntervention } from '@/business/server/agent-run/executeCustomIntervention';
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { UserModel } from '@/database/models/user';
@@ -24,6 +23,8 @@ import type { LobeChatDatabase } from '@/database/type';
 import { createStreamEventManager } from '@/server/modules/AgentRuntime/factory';
 import type { AiAgentService } from '@/server/services/aiAgent';
 import type { AgentShareGate } from '@/server/services/aiAgent/shareGate';
+
+import { mergeContinuationUserInterventionConfig } from './continuationInterventionConfig';
 
 const log = debug('lobe-server:ai-agent-router');
 
@@ -58,13 +59,6 @@ const publishedStatusForRuntimeAction = (
   runtimeAction: AgentInterventionRuntimeAction,
 ): AgentInterventionReviewStatus => {
   switch (runtimeAction.type) {
-    case 'execute_custom_interaction': {
-      return runtimeAction.input.action.type === 'cancelled'
-        ? 'cancelled'
-        : runtimeAction.input.action.type === 'skipped'
-          ? 'skipped'
-          : 'resolved';
-    }
     case 'heterogeneous_response': {
       return 'resolving';
     }
@@ -102,19 +96,11 @@ const continuationRuntimeAction = (
   runtimeAction: AgentInterventionRuntimeAction,
 ): Extract<
   AgentInterventionRuntimeAction,
-  { type: 'execute_custom_interaction' | 'resume_approval' | 'resume_tool_result' }
-> | null => {
-  if (runtimeAction.type === 'resume_approval' || runtimeAction.type === 'resume_tool_result') {
-    return runtimeAction;
-  }
-  if (
-    runtimeAction.type === 'execute_custom_interaction' &&
-    runtimeAction.input.action.type !== 'cancelled'
-  ) {
-    return runtimeAction;
-  }
-  return null;
-};
+  { type: 'resume_approval' | 'resume_tool_result' }
+> | null =>
+  runtimeAction.type === 'resume_approval' || runtimeAction.type === 'resume_tool_result'
+    ? runtimeAction
+    : null;
 
 /**
  * Probe a retry against both the source-message claim and the deterministic
@@ -130,20 +116,6 @@ const probeRuntimeActionDispatch = async (
   const expected: Array<{ messageId: string; skipped?: true; status: string }> = [];
 
   switch (runtimeAction.type) {
-    case 'execute_custom_interaction': {
-      if (runtimeAction.input.action.type === 'cancelled') {
-        expected.push(
-          ...runtimeAction.toolMessageIds.map((messageId) => ({ messageId, status: 'aborted' })),
-        );
-      } else {
-        expected.push({
-          messageId: runtimeAction.parentMessageId,
-          ...(runtimeAction.input.action.type === 'skipped' && { skipped: true as const }),
-          status: runtimeAction.input.action.type === 'skipped' ? 'rejected' : 'approved',
-        });
-      }
-      break;
-    }
     case 'heterogeneous_response': {
       // The producer de-duplicates the stable resolutionRequestId. There is no
       // runtime message claim that can prove whether XADD happened before a
@@ -201,23 +173,17 @@ const probeRuntimeActionDispatch = async (
   });
   if (!sourceClaimMatches) return { state: 'conflict' };
 
-  // Stop and current custom-cancel semantics settle the parked operation
-  // itself. The message claim is only complete when that exact operation is
-  // durably interrupted; a crash between the two is retryable preparation.
-  if (
-    runtimeAction.type === 'stop' ||
-    (runtimeAction.type === 'execute_custom_interaction' &&
-      runtimeAction.input.action.type === 'cancelled')
-  ) {
+  // Stop settles the parked operation itself. The message claim is only
+  // complete when that exact operation is durably interrupted; a crash between
+  // the two is retryable preparation.
+  if (runtimeAction.type === 'stop') {
     const operationModel = new AgentOperationModel(
       ctx.serverDB,
       resolution.ownerUserId,
       resolution.workspaceId ?? ctx.workspaceId ?? undefined,
     );
     const operation = await operationModel.findById(runtimeAction.operationId);
-    const topicId =
-      runtimeAction.type === 'stop' ? runtimeAction.topicId : runtimeAction.appContext.topicId;
-    if (!operation || operation.topicId !== topicId) return { state: 'conflict' };
+    if (!operation || operation.topicId !== runtimeAction.topicId) return { state: 'conflict' };
     if (operation.status === 'interrupted') return { state: 'dispatched' };
     return operation.status === 'waiting_for_human'
       ? { retry: 'stop', state: 'prepared' }
@@ -367,12 +333,6 @@ const retireRuntimeActionSourceOperation = async (
   ctx: AgentInterventionDispatchContext,
 ): Promise<void> => {
   switch (runtimeAction.type) {
-    case 'execute_custom_interaction': {
-      if (runtimeAction.input.action.type !== 'cancelled') {
-        await ctx.aiAgentService.retirePendingApprovalOperation(runtimeAction.operationId);
-      }
-      return;
-    }
     case 'resume_approval':
     case 'resume_tool_result': {
       await ctx.aiAgentService.retirePendingApprovalOperation(runtimeAction.operationId);
@@ -421,9 +381,9 @@ const repairRuntimeActionContinuationAnchor = async (
  * foreground approval preference: only a run that could wait for a human can
  * park on an intervention, so the answered run was never headless.
  *
- * The owner's persisted allow list is merged in either way: an "Approve, and
- * don't ask again" answer writes the tool key there before this dispatch, and
- * the snapshot in the parked run predates it.
+ * The owner's answers on the approval card itself ("don't ask again", "switch
+ * to auto approve") are persisted before this dispatch and the parked run's
+ * snapshot predates them — see `mergeContinuationUserInterventionConfig`.
  *
  * A share visitor's continuation uses neither owner fallback: the parked run
  * carries the VISITOR's approval mode, a visitor can never "remember" into
@@ -445,24 +405,13 @@ const resolveContinuationUserInterventionConfig = async (
       return undefined;
     }),
   ]);
-  const intervention = (settings?.tool as UserToolConfig | undefined)?.humanIntervention;
-  const persistedAllowList = intervention?.allowList ?? [];
-
   const inherited = sourceState ? selectUserInterventionConfig(sourceState) : undefined;
   if (ctx.shareGate) return inherited ?? { approvalMode: 'manual' };
-  if (inherited) {
-    const inheritedAllowList = inherited.allowList ?? [];
-    const remembered = persistedAllowList.filter((key) => !inheritedAllowList.includes(key));
-    if (remembered.length === 0) return inherited;
-    return { ...inherited, allowList: [...inheritedAllowList, ...remembered] };
-  }
 
-  const approvalMode =
-    intervention?.approvalMode === 'headless'
-      ? 'auto-run'
-      : (intervention?.approvalMode ?? 'manual');
-
-  return { allowList: persistedAllowList, approvalMode };
+  return mergeContinuationUserInterventionConfig({
+    inherited,
+    persisted: (settings?.tool as UserToolConfig | undefined)?.humanIntervention,
+  });
 };
 
 /**
@@ -480,11 +429,14 @@ export const dispatchClaimedAgentIntervention = async (
    * inherits the parked operation's declaration. `acceptsFileWorks` follows
    * the same rule.
    */
-  options: { acceptsFileWorks?: boolean; acceptsMemberRuntimeEnd?: boolean } = {},
+  options: {
+    acceptsArtboardWorks?: boolean;
+    acceptsFileWorks?: boolean;
+    acceptsMemberRuntimeEnd?: boolean;
+  } = {},
 ): Promise<{ execution?: ExecAgentResult; status: AgentInterventionReviewStatus }> => {
   const { runtimeAction } = resolution;
   let execution: ExecAgentResult | undefined;
-  let durableCustomSideEffect = false;
   const publishedStatus = publishedStatusForRuntimeAction(runtimeAction);
   const dispatchProbe = await probeRuntimeActionDispatch(resolution, ctx);
   const deterministicContinuationOperationId = continuationRuntimeAction(runtimeAction)
@@ -539,56 +491,6 @@ export const dispatchClaimedAgentIntervention = async (
         : undefined;
 
       switch (runtimeAction.type) {
-        case 'execute_custom_interaction': {
-          const customAction = runtimeAction.input.action;
-          const customResult = await executeAgentMarketplaceIntervention({
-            action: customAction,
-            actorUserId: ctx.userId,
-            categoryHints: runtimeAction.input.categoryHints,
-            requestId: runtimeAction.input.requestId,
-            resolutionRequestId: resolution.resolutionRequestId,
-            topicId: runtimeAction.appContext.topicId,
-            userId: resolution.ownerUserId,
-            workspaceId: resolution.workspaceId ?? ctx.workspaceId ?? undefined,
-          });
-          durableCustomSideEffect = true;
-          if (customAction.type === 'cancelled') {
-            await ctx.aiAgentService.stopPendingApproval({
-              approvalResolutionRequestId: resolution.resolutionRequestId,
-              batchId: runtimeAction.batchId,
-              operationId: runtimeAction.operationId,
-              toolMessageIds: runtimeAction.toolMessageIds,
-              topicId: runtimeAction.appContext.topicId,
-            });
-          } else {
-            const skipped = customAction.type === 'skipped';
-            execution = await ctx.aiAgentService.execAgent({
-              agentId: runtimeAction.agentId,
-              acceptsFileWorks: options.acceptsFileWorks,
-              acceptsMemberRuntimeEnd: options.acceptsMemberRuntimeEnd,
-              approvalResolutionRequestId: resolution.resolutionRequestId,
-              approvalSourceOperationId: runtimeAction.operationId,
-              appContext: runtimeAction.appContext,
-              parentMessageId: runtimeAction.parentMessageId,
-              prompt: '',
-              replacesOperationId: runtimeAction.operationId,
-              resume: true,
-              taskId: runtimeAction.appContext.taskId ?? undefined,
-              resumeToolResult: {
-                content: customResult.content,
-                outcome: skipped ? 'skipped' : 'submitted',
-                parentMessageId: runtimeAction.parentMessageId,
-                pluginState: customResult.pluginState,
-                toolCallId: runtimeAction.toolCallId,
-              },
-              shareGate: ctx.shareGate,
-              topicStartReservationId: deterministicContinuationOperationId,
-              trigger: continuationTrigger,
-              userInterventionConfig,
-            });
-          }
-          break;
-        }
         case 'heterogeneous_response': {
           await createStreamEventManager().publishStreamEvent(runtimeAction.operationId, {
             data: runtimeAction.response,
@@ -601,6 +503,7 @@ export const dispatchClaimedAgentIntervention = async (
           const [singleDecision] = runtimeAction.decisions;
           execution = await ctx.aiAgentService.execAgent({
             agentId: runtimeAction.agentId,
+            acceptsArtboardWorks: options.acceptsArtboardWorks,
             acceptsFileWorks: options.acceptsFileWorks,
             acceptsMemberRuntimeEnd: options.acceptsMemberRuntimeEnd,
             approvalResolutionRequestId: resolution.resolutionRequestId,
@@ -624,6 +527,7 @@ export const dispatchClaimedAgentIntervention = async (
         case 'resume_tool_result': {
           execution = await ctx.aiAgentService.execAgent({
             agentId: runtimeAction.agentId,
+            acceptsArtboardWorks: options.acceptsArtboardWorks,
             acceptsFileWorks: options.acceptsFileWorks,
             acceptsMemberRuntimeEnd: options.acceptsMemberRuntimeEnd,
             approvalResolutionRequestId: resolution.resolutionRequestId,
@@ -681,7 +585,7 @@ export const dispatchClaimedAgentIntervention = async (
       // the tool/result side effect is authoritatively visible.
       await repairRuntimeActionContinuationAnchor(resolution, ctx);
       await retireRuntimeActionSourceOperation(runtimeAction, ctx);
-    } else if (retryProbe.state === 'unclaimed' && !durableCustomSideEffect) {
+    } else if (retryProbe.state === 'unclaimed') {
       await rollbackAgentInterventionResolution({
         actorUserId: ctx.userId,
         claimId: resolution.claimId,

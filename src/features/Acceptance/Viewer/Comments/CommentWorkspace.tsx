@@ -7,6 +7,8 @@ import { SquareDashedMousePointer, Trash2 } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 /** The point where the side panel folds under the stage, matching the modal shell. */
 
 const styles = stylex.create({
@@ -121,7 +123,7 @@ const styles = stylex.create({
     width: 18,
     height: 18,
     borderRadius: '50%',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: 600,
     lineHeight: '18px',
     color: cssVar.colorTextLightSolid,
@@ -206,7 +208,7 @@ export const DraftEmpty = ({ body }: { body: string }) => {
   return (
     <Center {...stylex.props(styles.empty)}>
       <Center {...stylex.props(styles.emptyIcon)}>
-        <Icon icon={SquareDashedMousePointer} size={20} />
+        <Icon icon={SquareDashedMousePointer} size={ICON_SIZE.xl} />
       </Center>
       <Text strong>{t('acceptance.comments.draftEmptyTitle')}</Text>
       <Text fontSize={12} type={'secondary'}>
@@ -245,7 +247,7 @@ export const DraftNote = ({
 }: DraftNoteProps) => {
   const { t } = useTranslation('verify');
   return (
-    <div {...stylex.props([styles.note, active && styles.noteActive])}>
+    <div {...stylex.props(styles.note, active && styles.noteActive)}>
       <Flexbox horizontal align={'center'} gap={8}>
         <span {...stylex.props(styles.badge)}>{index}</span>
         <Flexbox horizontal align={'center'} flex={1} gap={8} style={{ minWidth: 0 }}>
@@ -306,7 +308,7 @@ export const DraftFooter = ({
     <>
       <div
         aria-live={'polite'}
-        {...stylex.props([styles.status, error && styles.statusError])}
+        {...stylex.props(styles.status, error && styles.statusError)}
         role={error ? 'alert' : undefined}
       >
         {status}
@@ -318,7 +320,7 @@ export const DraftFooter = ({
         {...stylex.props(styles.send)}
         disabled={disabled}
         loading={loading}
-        type={'primary'}
+        variant={'primary'}
         onClick={onSend}
       >
         {count > 1 ? t('acceptance.comments.sendCount', { count }) : t('acceptance.comments.send')}

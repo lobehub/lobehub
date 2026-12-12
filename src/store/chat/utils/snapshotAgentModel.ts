@@ -8,6 +8,12 @@ import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { getAiInfraStoreState } from '@/store/aiInfra';
 import { aiModelSelectors } from '@/store/aiInfra/slices/aiModel/selectors';
+import { getHeteroMemberPin } from '@/store/chat/heteroMemberPin';
+import { pendingHeteroPermissionModeMetadata } from '@/store/chat/heteroPermissionMode';
+import { pendingHeteroPlanModeMetadata } from '@/store/chat/heteroPlanMode';
+import type { ChatStore } from '@/store/chat/store';
+
+import { getCallerHeterogeneousProvider } from './callerHeterogeneousProvider';
 
 /**
  * Snapshot the given agent's current model/provider so a newly created topic
@@ -26,9 +32,9 @@ export const snapshotAgentModel = (
 
   // Heterogeneous topics snapshot the selector value that will be passed to the
   // CLI (including `default`) or the bound API model. This keeps a topic stable
-  // when the Agent default changes later.
-  const heterogeneousProvider =
-    agentByIdSelectors.getAgencyConfigById(agentId)(agentState)?.heterogeneousProvider;
+  // when the Agent default changes later. A Workspace member's own model choice
+  // is part of that value (see `getCallerHeterogeneousProvider`).
+  const heterogeneousProvider = getCallerHeterogeneousProvider(agentId);
   if (heterogeneousProvider) {
     return (
       resolveHeterogeneousProviderTopicModel(heterogeneousProvider) ??
@@ -45,9 +51,39 @@ export const snapshotAgentModel = (
   };
 };
 
+/**
+ * The model a topic created by this send pins, plus the staged model it came from when a blank
+ * conversation carried one over from another topic (`pendingNewTopicModel`); otherwise the
+ * agent's ({@link snapshotAgentModel}). The staged model is consumed: it describes only the topic
+ * this send creates. `pending` is what was consumed, for a send that rolls its topic back. Heterogeneous agents pin their own runtime and never take one.
+ */
+export const takeNewTopicModel = (
+  store: Pick<ChatStore, 'pendingNewTopicModel' | 'setPendingNewTopicModel'>,
+  agentId: string | null | undefined,
+  createsTopic: boolean,
+): {
+  carried?: { model: string; provider: string };
+  pending?: ChatStore['pendingNewTopicModel'];
+  snapshot?: { model?: string; provider?: string };
+} => {
+  if (!createsTopic) return {};
+
+  const pending = store.pendingNewTopicModel;
+  store.setPendingNewTopicModel();
+  const heterogeneous =
+    !!agentId &&
+    !!agentByIdSelectors.getAgencyConfigById(agentId)(getAgentStoreState())?.heterogeneousProvider;
+  if (!heterogeneous && agentId && pending?.agentId === agentId) {
+    const carried = { model: pending.model, provider: pending.provider };
+    return { carried, pending, snapshot: carried };
+  }
+
+  return { snapshot: snapshotAgentModel(agentId) };
+};
+
 export type TopicReasoningSnapshot = Pick<
   ChatTopicMetadata,
-  'heteroEffort' | 'heteroSpeed' | 'reasoningConfig'
+  'heteroEffort' | 'heteroPermissionMode' | 'heteroPlanMode' | 'heteroSpeed' | 'reasoningConfig'
 >;
 
 /**
@@ -75,7 +111,16 @@ export const snapshotAgentReasoning = async (
   const heterogeneousProvider =
     agentByIdSelectors.getAgencyConfigById(agentId)(getAgentStoreState())?.heterogeneousProvider;
   if (heterogeneousProvider) {
-    const snapshot = resolveHeterogeneousTopicRuntimeSnapshot(heterogeneousProvider);
+    const memberPin = getHeteroMemberPin(agentId);
+    const snapshot = {
+      ...resolveHeterogeneousTopicRuntimeSnapshot(heterogeneousProvider),
+      // A Workspace member's own effort / speed replaces the shared default.
+      ...(memberPin?.effort === undefined ? {} : { heteroEffort: memberPin.effort }),
+      ...(memberPin?.speed === undefined ? {} : { heteroSpeed: memberPin.speed }),
+      // The Claude Code permission mode / Codex Plan switch the new-topic composer showed.
+      ...pendingHeteroPermissionModeMetadata(agentId, heterogeneousProvider.type),
+      ...pendingHeteroPlanModeMetadata(agentId, heterogeneousProvider.type),
+    };
     return Object.keys(snapshot).length === 0 ? undefined : snapshot;
   }
 
@@ -85,7 +130,7 @@ export const snapshotAgentReasoning = async (
   /** Creation must settle the saved config before persistence, including a first send after reload. */
   await getAiInfraStoreState().ensureModelReasoningConfig(model, provider);
   const aiInfraState = getAiInfraStoreState();
-  if (!aiModelSelectors.isModelHasReasoningExtendParams(model, provider)(aiInfraState)) return;
+  if (!aiModelSelectors.isModelHasReasoningControls(model, provider)(aiInfraState)) return;
   if (!aiModelSelectors.isModelReasoningConfigLoaded(model, provider)(aiInfraState)) return;
 
   return {

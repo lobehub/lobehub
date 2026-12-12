@@ -79,6 +79,7 @@ import ExplorationEdge from './ExplorationEdge';
 import { explorationMap } from './explorationMap';
 import GraphLegend from './GraphLegend';
 import GraphNodeView, { GhostNodeView, type GraphNodeData, type StateChip } from './GraphNode';
+import GraphTitle from './GraphTitle';
 import { type GraphBridge, hideKinds, type LayoutBox, layoutGraph, NODE_WIDTH } from './layout';
 import {
   edgeMarkerColor,
@@ -1186,8 +1187,8 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
         {t('goalExperiment.root')}
       </Button>
       {navigation.path.map((id, index) => (
-        <Flexbox horizontal align={'center'} gap={4} key={id}>
-          <ChevronRight size={14} />
+        <Flexbox horizontal align={'center'} gap={4} key={id} style={{ fontSize: 12 }}>
+          <ChevronRight size={'1em'} />
           {index === navigation.path.length - 1 ? (
             <Text aria-current={'page'} fontSize={12}>
               {scopeLabel(id)}
@@ -1214,9 +1215,7 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
   );
   const titleAndViews = (
     <>
-      <Text fontSize={16} weight={600}>
-        {t('goalProcess.graph.title')}
-      </Text>
+      <GraphTitle />
       {containers.length === 0 && !stageIsWholeMap && (
         <Segmented
           size={'small'}
@@ -1316,7 +1315,7 @@ const Graph = memo<GraphProps>(({ extra, fullscreen = false, onFullscreenChange,
   return (
     <Flexbox gap={4}>
       {overview}
-      <Flexbox horizontal align={'center'} justify={'space-between'} paddingBlock={4}>
+      <Flexbox horizontal align={'center'} justify={'space-between'} paddingBlock={4} wrap={'wrap'}>
         <Flexbox horizontal align={'center'} gap={12}>
           {titleAndViews}
         </Flexbox>

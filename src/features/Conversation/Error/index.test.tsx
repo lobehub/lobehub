@@ -2,7 +2,7 @@ import type * as lobechatConstModule from '@lobechat/const';
 import { HeterogeneousAgentSessionErrorCode } from '@lobechat/electron-client-ipc';
 import type * as lobechatTypesModule from '@lobechat/types';
 import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,6 +16,7 @@ const dynamicComponentPropsMock = vi.hoisted(() => vi.fn());
 
 const serverConfigMock = vi.hoisted(() => ({ enableBusinessFeatures: false }));
 const shareContextMock = vi.hoisted(() => ({ topicShareId: '' }));
+const transcriptSourceMock = vi.hoisted(() => ({ value: 'chat' as 'chat' | 'static' }));
 const delAndRegenerateMessageMock = vi.hoisted(() => vi.fn());
 const detectHeterogeneousAgentCommandMock = vi.hoisted(() => vi.fn());
 const cancelHeteroContinuationMock = vi.hoisted(() => vi.fn());
@@ -31,8 +32,10 @@ const conversationContextMock = vi.hoisted(
     },
 );
 const createTopicForwardModalMock = vi.hoisted(() => vi.fn());
+const commitWorkingDirectoryMock = vi.hoisted(() => vi.fn());
 // Stands in for whatever card a downstream build installs into the business slot.
 const businessSlot = vi.hoisted(() => ({ render: false }));
+const resourceAccessMock = vi.hoisted(() => ({ canUseResource: true }));
 const missingTranslationKeys = vi.hoisted(() => new Set<string>());
 const businessErrorContentMock = vi.hoisted(() =>
   vi.fn(() => ({
@@ -69,6 +72,20 @@ vi.mock('react-i18next', () => ({
 
 vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
+}));
+
+// A build with account pools: it reads the pool context off the error body.
+vi.mock('@/business/client/accountPool/AccountPoolUnavailableCard', () => ({
+  default: () => null,
+  readAccountPoolUnavailable: (error?: { body?: any; type?: string }) =>
+    error?.type === 'AccountPoolUnavailable' && error.body?.code === 'ACCOUNT_POOL_UNAVAILABLE'
+      ? {
+          code: error.body.code,
+          poolId: error.body.poolId,
+          reason: error.body.reason,
+          resetsAt: error.body.resetsAt,
+        }
+      : undefined,
 }));
 
 vi.mock('@/business/client/hooks/useBusinessErrorAlertConfig', () => ({
@@ -108,21 +125,32 @@ vi.mock('@/features/Electron/HeterogeneousAgent/StatusGuide', () => ({
     error,
     onDismiss,
     onRetry,
-    onTransfer,
+    onHandoff,
+    workingDirectoryReset,
   }: {
     agentType?: string;
     error?: { code?: string };
     onDismiss?: () => void;
     onRetry?: () => void;
-    onTransfer?: () => void;
+    onHandoff?: () => void;
+    workingDirectoryReset?: { name?: string; onReset: () => Promise<void> };
   }) => (
     <div>
       {`guide:${agentType}:${error?.code}`}
       {onDismiss && <button onClick={onDismiss}>dismiss</button>}
       {onRetry && <button onClick={onRetry}>guide-retry</button>}
-      {onTransfer && <button onClick={onTransfer}>transfer</button>}
+      {onHandoff && <button onClick={onHandoff}>handoff</button>}
+      {workingDirectoryReset && (
+        <button onClick={() => void workingDirectoryReset.onReset()}>
+          {`reset-to:${workingDirectoryReset.name}`}
+        </button>
+      )}
     </div>
   ),
+}));
+
+vi.mock('@/features/ChatInput/ControlBar/useCommitWorkingDirectory', () => ({
+  useCommitWorkingDirectory: () => ({ commit: commitWorkingDirectoryMock }),
 }));
 
 vi.mock('@/services/electron/binary', () => ({
@@ -133,6 +161,10 @@ vi.mock('@/services/electron/binary', () => ({
 
 vi.mock('@/features/Conversation/MessageForward/TopicForwardModal', () => ({
   createTopicForwardModal: createTopicForwardModalMock,
+}));
+
+vi.mock('@/features/Conversation/hooks/useConversationResourceAccess', () => ({
+  useConversationResourceAccess: () => resourceAccessMock,
 }));
 
 vi.mock('@/hooks/useProviderName', () => ({
@@ -170,6 +202,7 @@ vi.mock('@/features/Conversation/store', () => ({
   useConversationStore: (selector: (state: unknown) => unknown) =>
     selector({
       context: { ...conversationContextMock, ...shareContextMock },
+      transcriptSource: transcriptSourceMock.value,
       cancelHeteroContinuation: cancelHeteroContinuationMock,
       delAndRegenerateMessage: delAndRegenerateMessageMock,
       deleteMessage: vi.fn(),
@@ -190,15 +223,53 @@ const ErrorMessageWithContent = ({ data }: { data: any }) => {
   return <ErrorMessageExtra data={data} error={error} />;
 };
 
+// Highlighter renders the JSON as token spans once its engine has loaded, so match the whole block.
+const getErrorDetails = (pattern: RegExp) =>
+  screen.getByText(
+    (_, element) => element?.tagName === 'PRE' && pattern.test(element.textContent ?? ''),
+  );
+
 describe('ErrorMessageExtra', () => {
+  it('shows the request format error without prompting the user to change credentials', () => {
+    render(
+      <ErrorMessageWithContent
+        data={{
+          error: { body: { provider: 'openai' }, type: AgentRuntimeErrorType.InvalidRequestFormat },
+          id: 'msg-invalid-format',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('modelRuntime:InvalidRequestFormat')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'unlock.goToSettings' })).not.toBeInTheDocument();
+  });
+
+  it('still lets the user open provider settings when the model API key is invalid', () => {
+    render(
+      <ErrorMessageWithContent
+        data={{
+          error: {
+            body: { provider: 'openai' },
+            type: AgentRuntimeErrorType.InvalidProviderAPIKey,
+          },
+          id: 'msg-invalid-key',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'unlock.goToSettings' })).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     dynamicComponentPropsMock.mockClear();
     detectHeterogeneousAgentCommandMock.mockReset();
     detectHeterogeneousAgentCommandMock.mockResolvedValue({ available: true });
     missingTranslationKeys.clear();
     businessSlot.render = false;
+    resourceAccessMock.canUseResource = true;
     serverConfigMock.enableBusinessFeatures = false;
     shareContextMock.topicShareId = '';
+    transcriptSourceMock.value = 'chat';
     businessErrorContentMock.mockReturnValue({
       errorType: undefined,
       hideMessage: false,
@@ -211,6 +282,8 @@ describe('ErrorMessageExtra', () => {
     conversationContextMock.agentId = undefined;
     conversationContextMock.topicId = undefined;
     createTopicForwardModalMock.mockClear();
+    commitWorkingDirectoryMock.mockReset();
+    commitWorkingDirectoryMock.mockResolvedValue(undefined);
     useChatStore.setState({ activeTopicId: null as any, topicDetailMap: {} });
   });
 
@@ -249,6 +322,23 @@ describe('ErrorMessageExtra', () => {
           data={{
             error: { body: { provider: 'openai' }, type: 'ProviderBizError' } as any,
             id: 'msg-orphan-block',
+          }}
+        />,
+      );
+
+      expect(screen.queryByText('card-retry')).toBeNull();
+    });
+
+    it('offers no retry on a static transcript, which nothing could regenerate', () => {
+      transcriptSourceMock.value = 'static';
+      displayMessageMock.set('msg-static', { parentId: 'user-1' });
+
+      render(
+        <ErrorMessageExtra
+          error={{ message: 'provider exploded' }}
+          data={{
+            error: { body: { provider: 'openai' }, type: 'ProviderBizError' } as any,
+            id: 'msg-static',
           }}
         />,
       );
@@ -477,6 +567,102 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
 
+  it('renders the account pool slot card, not the generic JSON error, when a pool has no account', () => {
+    serverConfigMock.enableBusinessFeatures = true;
+    const body = {
+      code: 'ACCOUNT_POOL_UNAVAILABLE',
+      detail: 'Every account in the pool is out of quota.',
+      poolId: 'pool-1',
+      reason: 'exhausted',
+      resetsAt: 1_800_000_000_000,
+    };
+
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.AccountPoolUnavailable' }}
+        data={{
+          error: {
+            body,
+            message: 'No account available in the account pool',
+            type: ChatErrorType.AccountPoolUnavailable,
+          },
+          id: 'msg-pool',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('dynamic')).toBeInTheDocument();
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          code: 'ACCOUNT_POOL_UNAVAILABLE',
+          poolId: 'pool-1',
+          reason: 'exhausted',
+          resetsAt: 1_800_000_000_000,
+        },
+      }),
+    );
+    expect(screen.queryByText(/out of quota/)).not.toBeInTheDocument();
+  });
+
+  it('offers context compaction for an oversized request body', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.RequestBodyTooLarge' }}
+        data={{
+          error: { type: AgentRuntimeErrorType.RequestBodyTooLarge } as any,
+          id: 'msg-request-too-large',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('dynamic')).toBeInTheDocument();
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith({
+      canCompact: true,
+      id: 'msg-request-too-large',
+      reason: 'requestBodyTooLarge',
+    });
+  });
+
+  it('withholds context compaction from members who can only view the conversation', () => {
+    resourceAccessMock.canUseResource = false;
+
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.RequestBodyTooLarge' }}
+        data={{
+          error: { type: AgentRuntimeErrorType.RequestBodyTooLarge } as any,
+          id: 'msg-request-too-large',
+        }}
+      />,
+    );
+
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ canCompact: false, reason: 'requestBodyTooLarge' }),
+    );
+  });
+
+  it('lets context compaction retry the group parent when the error is a nested block', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.RequestBodyTooLarge' }}
+        retryScopeId="group-parent"
+        data={{
+          error: { type: AgentRuntimeErrorType.RequestBodyTooLarge } as any,
+          id: 'group-child-block',
+        }}
+        onRegenerate={vi.fn()}
+      />,
+    );
+
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith({
+      canCompact: true,
+      id: 'group-child-block',
+      parentId: 'group-parent',
+      reason: 'requestBodyTooLarge',
+    });
+  });
+
   it('renders the auth guide when the refreshed error is missing type but still carries session code', () => {
     render(
       <ErrorMessageExtra
@@ -577,7 +763,7 @@ describe('ErrorMessageExtra', () => {
     );
 
     expect(screen.getByText('guide:claude-code:rate_limit')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('transfer'));
+    fireEvent.click(screen.getByText('handoff'));
     expect(createTopicForwardModalMock).toHaveBeenCalledWith({
       cancelSourceContinuation: true,
       sourceAgentId: 'source-agent',
@@ -586,7 +772,7 @@ describe('ErrorMessageExtra', () => {
     });
   });
 
-  it('requests cancellation of the conversation source even when another topic is active', () => {
+  it('restores handoff after cancelling the source wait even when another topic is active', () => {
     useChatStore.setState({
       activeTopicId: 'main-topic',
       topicDetailMap: {
@@ -623,7 +809,26 @@ describe('ErrorMessageExtra', () => {
       />,
     );
 
-    fireEvent.click(screen.getByText('transfer'));
+    expect(screen.queryByText('handoff')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'dismiss' })).not.toBeInTheDocument();
+
+    act(() => {
+      useChatStore.setState((state) => ({
+        topicDetailMap: {
+          ...state.topicDetailMap,
+          'source-topic': {
+            ...state.topicDetailMap['source-topic'],
+            metadata: { scheduledRun: null },
+            status: 'failed',
+          } as any,
+        },
+      }));
+    });
+
+    fireEvent.click(screen.getByText('handoff'));
+    // Opening the picker does not resolve the quota error or consume the entry.
+    fireEvent.click(screen.getByText('handoff'));
+    expect(createTopicForwardModalMock).toHaveBeenCalledTimes(2);
     expect(cancelHeteroContinuationMock).not.toHaveBeenCalled();
 
     const props = createTopicForwardModalMock.mock.calls[0][0];
@@ -653,7 +858,90 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('guide:codex:working_directory_not_found')).toBeInTheDocument();
   });
 
-  it('dismisses only the current heterogeneous error field', () => {
+  // Regression: a project conversation hides its directory picker, so when the
+  // run's `git worktree add` checkout was later removed, the topic kept spawning
+  // in the dead worktree and the card's only advice pointed at a hidden picker.
+  describe('deleted worktree recovery', () => {
+    const renderWorktreeError = () =>
+      render(
+        <ErrorMessageExtra
+          error={{ message: 'response.undefined' }}
+          data={{
+            error: {
+              body: {
+                agentType: 'claude-code',
+                code: HeterogeneousAgentSessionErrorCode.WorkingDirectoryNotFound,
+                message: 'Working directory does not exist: /tmp/ibench-push',
+              },
+            } as any,
+            id: 'msg-dead-worktree',
+          }}
+        />,
+      );
+
+    beforeEach(() => {
+      conversationContextMock.agentId = 'agent-1';
+      conversationContextMock.topicId = 'topic-1';
+      displayMessageMock.set('msg-dead-worktree', { parentId: 'user-1' });
+      useChatStore.setState({
+        topicDetailMap: {
+          'topic-1': {
+            id: 'topic-1',
+            metadata: {
+              workingDirectoryConfig: {
+                git: { activeWorktree: '/tmp/ibench-push', isWorktree: true },
+                path: '/Users/me/ibench/landing',
+              },
+            },
+            projectWorkingDirectoryId: 'dir-1',
+            title: 'Topic',
+          } as any,
+        },
+      });
+    });
+
+    it('switches back to the source repo, then retries', async () => {
+      renderWorktreeError();
+
+      fireEvent.click(screen.getByText('reset-to:landing'));
+
+      await waitFor(() =>
+        expect(delAndRegenerateMessageMock).toHaveBeenCalledWith('msg-dead-worktree'),
+      );
+      expect(commitWorkingDirectoryMock).toHaveBeenCalledWith({ path: '/Users/me/ibench/landing' });
+      expect(commitWorkingDirectoryMock.mock.invocationCallOrder[0]).toBeLessThan(
+        delAndRegenerateMessageMock.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('does not retry into the dead worktree when the switch fails', async () => {
+      commitWorkingDirectoryMock.mockRejectedValue(new Error('offline'));
+      renderWorktreeError();
+
+      fireEvent.click(screen.getByText('reset-to:landing'));
+
+      await waitFor(() => expect(commitWorkingDirectoryMock).toHaveBeenCalled());
+      expect(delAndRegenerateMessageMock).not.toHaveBeenCalled();
+    });
+
+    it('offers no reset when the topic records no worktree', () => {
+      useChatStore.setState({
+        topicDetailMap: {
+          'topic-1': {
+            id: 'topic-1',
+            metadata: { workingDirectoryConfig: { path: '/Users/me/ibench/landing' } },
+            title: 'Topic',
+          } as any,
+        },
+      });
+      renderWorktreeError();
+
+      expect(screen.queryByText(/reset-to:/)).not.toBeInTheDocument();
+      expect(screen.getByText('guide-retry')).toBeInTheDocument();
+    });
+  });
+
+  it('dismisses only the current non-quota heterogeneous error field', () => {
     render(
       <ErrorMessageExtra
         error={{ message: 'response.undefined' }}
@@ -661,7 +949,7 @@ describe('ErrorMessageExtra', () => {
           error: {
             body: {
               agentType: 'claude-code',
-              code: HeterogeneousAgentSessionErrorCode.RateLimit,
+              code: HeterogeneousAgentSessionErrorCode.Overloaded,
             },
           } as any,
           id: 'failed-step-2',
@@ -721,7 +1009,7 @@ describe('ErrorMessageExtra', () => {
     );
 
     expect(screen.getByText('Raw runtime error')).toBeInTheDocument();
-    expect(screen.getByText(/"detail": "raw detail"/)).toBeInTheDocument();
+    expect(getErrorDetails(/"detail": "raw detail"/)).toBeInTheDocument();
   });
 
   it('shows a JSON gateway detail as an object instead of a twice-escaped string', () => {
@@ -741,9 +1029,51 @@ describe('ErrorMessageExtra', () => {
     );
 
     expect(screen.getByText('response.DeviceResponseTimeout')).toBeInTheDocument();
-    const details = screen.getByText(/"error": "TIMEOUT"/).textContent ?? '';
+    const details = getErrorDetails(/"error": "TIMEOUT"/).textContent ?? '';
     expect(details).not.toContain('\\"');
     expect(details).not.toContain('"message"');
+  });
+
+  it('shows the reason a device refused a run on the card itself', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.DeviceRejected' }}
+        data={{
+          error: {
+            body: { detail: 'DEVICE_REJECTED: Signed in to a@x.com, not b@x.com' },
+            message: 'Signed in to a@x.com, not b@x.com',
+            type: ChatErrorType.DeviceRejected,
+          } as any,
+          id: 'msg-device-rejected',
+        }}
+      />,
+    );
+
+    // The card is a dynamic import (mocked here): it gets the device's reason, not the generic copy.
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'Signed in to a@x.com, not b@x.com' }),
+    );
+    expect(screen.queryByText('response.DeviceRejected')).not.toBeInTheDocument();
+  });
+
+  it('treats a bare DEVICE_REJECTED code as no reason', () => {
+    render(
+      <ErrorMessageExtra
+        error={{ message: 'response.DeviceRejected' }}
+        data={{
+          error: {
+            body: { detail: 'DEVICE_REJECTED' },
+            message: 'DEVICE_REJECTED',
+            type: ChatErrorType.DeviceRejected,
+          } as any,
+          id: 'msg-device-rejected-bare',
+        }}
+      />,
+    );
+
+    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: undefined }),
+    );
   });
 
   it('keeps a truncated JSON gateway detail as the raw string', () => {
@@ -761,10 +1091,8 @@ describe('ErrorMessageExtra', () => {
       />,
     );
 
-    expect(screen.getByText(/"detail": "\{\\"error\\":\\"TIMEOUT\\""/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/"message": "The device did not answer in time\."/),
-    ).toBeInTheDocument();
+    expect(getErrorDetails(/"detail": "\{\\"error\\":\\"TIMEOUT\\""/)).toBeInTheDocument();
+    expect(getErrorDetails(/"message": "The device did not answer in time\."/)).toBeInTheDocument();
   });
 
   it('shows the localized empty-completion message while retaining the raw error in details', () => {
@@ -784,7 +1112,7 @@ describe('ErrorMessageExtra', () => {
 
     expect(screen.getByText('response.ModelEmptyCompletion')).toBeInTheDocument();
     expect(
-      screen.getByText(/"message": "The model provider returned an empty completion\."/),
+      getErrorDetails(/"message": "The model provider returned an empty completion\."/),
     ).toBeInTheDocument();
   });
 
@@ -810,7 +1138,7 @@ describe('ErrorMessageExtra', () => {
 
     expect(screen.getByText('This request cost 5.98M credits.')).toBeInTheDocument();
     expect(
-      screen.getByText(/"message": "The model provider returned an empty completion\."/),
+      getErrorDetails(/"message": "The model provider returned an empty completion\."/),
     ).toBeInTheDocument();
   });
 

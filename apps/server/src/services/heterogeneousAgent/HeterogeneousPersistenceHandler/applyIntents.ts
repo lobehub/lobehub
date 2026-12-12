@@ -6,13 +6,41 @@ import type {
 import { ThreadStatus, ThreadType } from '@lobechat/types';
 import debug from 'debug';
 
+import { onHeteroTurnUsage } from '@/business/server/agent-run/heteroTurnUsage';
 import { formatErrorForState } from '@/server/modules/AgentRuntime/formatErrorForState';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import { heteroProvenance } from '../heteroProvenance';
 import { applyToolIntervention } from './intervention';
 import type { HeterogeneousPersistenceHandlerDeps, OperationState } from './types';
 
 const log = debug('lobe-server:hetero-agent:persistence');
+
+/**
+ * Hand a persisted turn's usage to the deployment after the response, so metering it never
+ * delays or fails the run's persistence.
+ */
+const reportTurnUsage = (
+  deps: HeterogeneousPersistenceHandlerDeps,
+  state: OperationState,
+  intent: { messageId: string; model?: string; provider?: string; usage?: unknown },
+  subagent: boolean,
+) => {
+  const { userId, workspaceId } = deps;
+  if (!userId || !intent.usage) return;
+  afterUnscoped(() =>
+    onHeteroTurnUsage({
+      messageId: intent.messageId,
+      model: intent.model,
+      operationId: state.operationId,
+      provider: intent.provider,
+      subagent,
+      usage: intent.usage,
+      userId,
+      workspaceId,
+    }),
+  );
+};
 
 export async function applyMainIntent(
   deps: HeterogeneousPersistenceHandlerDeps,
@@ -24,6 +52,7 @@ export async function applyMainIntent(
     case 'createAssistant': {
       const createMetadata: Record<string, any> = {
         ...heteroProvenance(state, intent.mainMessageId),
+        operationId: state.operationId,
       };
       if (intent.signal) createMetadata.signal = intent.signal;
       // Persist the turn's CC message.id so a cold replica can recover
@@ -65,7 +94,10 @@ export async function applyMainIntent(
       if (intent.reasoning !== undefined) update.reasoning = { content: intent.reasoning };
       if (intent.model) update.model = intent.model;
       if (intent.provider) update.provider = intent.provider;
-      if (intent.metadata) update.metadata = intent.metadata;
+      update.metadata = {
+        ...intent.metadata,
+        operationId: state.operationId,
+      };
       if (Object.keys(update).length > 0) {
         await deps.messageModel.update(intent.messageId, update);
       }
@@ -130,6 +162,11 @@ export async function applyMainIntent(
       return;
     }
 
+    case 'updateBackgroundTask': {
+      await applyBackgroundTask(deps, state, intent);
+      return;
+    }
+
     case 'setToolIntervention': {
       await applyToolIntervention(deps, state, intent, stepIndex);
       return;
@@ -143,6 +180,7 @@ export async function applyMainIntent(
         update.metadata = {
           ...state.main.turnMetadata,
           ...heteroProvenance(state, state.main.currentMainMessageId),
+          operationId: state.operationId,
           usage: intent.usage,
         };
       }
@@ -151,6 +189,7 @@ export async function applyMainIntent(
       if (Object.keys(update).length > 0) {
         await deps.messageModel.update(intent.messageId, update);
       }
+      reportTurnUsage(deps, state, intent, false);
       return;
     }
 
@@ -190,6 +229,32 @@ async function applyToolResult(
   });
   if (!result.success) {
     throw new Error(`Failed to persist tool_result for message ${toolMsgId}`);
+  }
+}
+
+/**
+ * Store a background task snapshot on the tool message that started it. Only
+ * the `backgroundTask` key is written: plugin state patches merge per key, so
+ * the tool's own result state stays. The run's operation id goes with it so a
+ * client can route a stop to this run and tell whether it is still alive.
+ */
+async function applyBackgroundTask(
+  deps: HeterogeneousPersistenceHandlerDeps,
+  state: OperationState,
+  intent: Extract<MainAgentIntent, { kind: 'updateBackgroundTask' }>,
+): Promise<void> {
+  const toolMsgId = state.toolMsgIdByCallId.get(intent.toolCallId);
+  if (!toolMsgId) {
+    log('background_task for unknown toolCallId=%s op=%s', intent.toolCallId, state.operationId);
+    return;
+  }
+
+  const backgroundTask = { ...intent.backgroundTask, operationId: state.operationId };
+  const result = await deps.messageModel.updateToolMessage(toolMsgId, {
+    pluginState: { backgroundTask },
+  });
+  if (!result.success) {
+    throw new Error(`Failed to persist background_task for message ${toolMsgId}`);
   }
 }
 
@@ -374,11 +439,17 @@ export async function applySubagentIntent(
         ...(intent.model && { model: intent.model }),
         ...(intent.provider && { provider: intent.provider }),
       });
+      reportTurnUsage(deps, state, intent, true);
       return;
     }
 
     case 'finalizeThread': {
       await deps.threadModel.update(intent.threadId, { status: ThreadStatus.Active });
+      return;
+    }
+
+    case 'reopenThread': {
+      await deps.threadModel.update(intent.threadId, { status: ThreadStatus.Processing });
       return;
     }
   }

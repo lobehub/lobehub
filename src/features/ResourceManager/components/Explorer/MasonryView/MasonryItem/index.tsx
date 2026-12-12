@@ -17,6 +17,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import {
   getTransparentDragImage,
   useDragActive,
@@ -24,11 +25,13 @@ import {
 } from '@/features/ResourceManager/DndContextWrapper';
 import { showContextMenu } from '@/libs/contextMenu';
 import { getChunkTargetId, useFileStore } from '@/store/file';
+import { densityVars } from '@/styles/densityVars';
 import { type FileListItem } from '@/types/files';
 
 import { useFileItemClick, useFileItemDoubleClick } from '../../hooks/useFileItemClick';
 import DropdownMenu from '../../ItemDropdown/DropdownMenu';
 import { useFileItemDropdown } from '../../ItemDropdown/useFileItemDropdown';
+import LibraryTags from '../../LibraryTags';
 import AudioFileItem from './AudioFileItem';
 import DefaultFileItem from './DefaultFileItem';
 import ImageFileItem from './ImageFileItem';
@@ -136,6 +139,14 @@ const styles = createStaticStyles(({ css }) => ({
    * point of the badge is that a private card is recognisable at a glance while
    * scanning a library that mixes both scopes.
    */
+  libraryBadge: css`
+    position: absolute;
+    z-index: 2;
+    inset-block-end: 8px;
+    inset-inline-end: 8px;
+
+    max-width: calc(100% - 56px);
+  `,
   privateBadge: css`
     position: absolute;
     z-index: 2;
@@ -154,7 +165,7 @@ const styles = createStaticStyles(({ css }) => ({
     background: ${cssVar.colorBgMask};
   `,
   contentWithPadding: css`
-    padding: 12px;
+    padding: ${densityVars.contentGap};
   `,
   dragOver: css`
     border-color: ${cssVar.colorText} !important;
@@ -216,11 +227,11 @@ const MasonryFileItem = memo<MasonryFileItemProps>(
     chunkingStatus,
     onSelectedChange,
     knowledgeBaseId,
+    knowledgeBaseIds,
     size,
     onOpen,
     metadata,
     sourceType,
-    slug,
     userId,
     visibility,
   }) => {
@@ -256,9 +267,12 @@ const MasonryFileItem = memo<MasonryFileItemProps>(
       libraryId: knowledgeBaseId,
       onOpen,
       openInPanel: true,
-      slug,
     });
-    const handleItemDoubleClick = useFileItemDoubleClick({ id, isPage });
+    const handleItemDoubleClick = useFileItemDoubleClick({
+      id,
+      isPage,
+      libraryId: knowledgeBaseId,
+    });
 
     // Memoize drag data to prevent recreation
     const dragData = useMemo(
@@ -406,10 +420,16 @@ const MasonryFileItem = memo<MasonryFileItemProps>(
           <DropdownMenu items={menuItems} />
         </div>
 
+        {!knowledgeBaseId && !!knowledgeBaseIds?.length && (
+          <div className={styles.libraryBadge}>
+            <LibraryTags knowledgeBaseIds={knowledgeBaseIds} />
+          </div>
+        )}
+
         {isPrivate && (
           <Tooltip title={t('resources.visibility.privateTooltip', { ns: 'chat' })}>
             <div className={styles.privateBadge}>
-              <Icon icon={LockIcon} size={14} />
+              <Icon icon={LockIcon} size={ICON_SIZE.sm} />
             </div>
           </Tooltip>
         )}

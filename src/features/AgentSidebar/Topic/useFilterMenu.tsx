@@ -10,11 +10,17 @@ import type { TopicGroupMode, TopicSortBy } from '@/types/topic';
 
 import { useAgentTopicGroupMode } from './hooks/useAgentTopicGroupMode';
 import { useTopicListScope } from './TopicListScope';
+import { useOnlyMineFilterItem } from './useOnlyMineFilterItem';
+import { useProjectTopicFilterItems } from './useProjectTopicFilterItems';
+import { useSourceFilterItem } from './useSourceFilterItem';
 
 export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
   const { t } = useTranslation('topic');
   const { topicGroupMode, updateTopicGroupMode } = useAgentTopicGroupMode();
   const scope = useTopicListScope();
+  const projectFilterItems = useProjectTopicFilterItems();
+  const onlyMineItem = useOnlyMineFilterItem();
+  const sourceFilterItem = useSourceFilterItem();
 
   const [topicSortBy, topicIncludeCompleted, updatePreference] = useUserStore((s) => [
     preferenceSelectors.topicSortBy(s),
@@ -23,12 +29,13 @@ export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
   ]);
 
   return useCallback(() => {
-    // "by agent" and "by device" only exist where topics span multiple agents
-    // and machines — the project-scoped list. A single agent's own sidebar
-    // hides them.
+    // "by agent" only exists where topics span multiple agents — the
+    // project-scoped list, where it is the default and listed first. That list
+    // already is one project, so it hides "by project" instead. One agent's
+    // topics still run on several machines, so both lists group by device.
     const groupModes: TopicGroupMode[] = scope
-      ? ['byStatus', 'byTime', 'byProject', 'byAgent', 'byDevice', 'flat']
-      : ['byStatus', 'byTime', 'byProject', 'flat'];
+      ? ['byAgent', 'byStatus', 'byTime', 'byDevice', 'flat']
+      : ['byStatus', 'byTime', 'byProject', 'byDevice', 'flat'];
     const sortByOptions: TopicSortBy[] = ['createdAt', 'updatedAt'];
 
     return [
@@ -62,6 +69,10 @@ export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
       { type: 'divider' as const },
       {
         children: [
+          // Sources are an agent setting; a project list spans agents.
+          ...(scope ? [] : [sourceFilterItem()]),
+          // A project spans agents and devices; narrow its topics by either.
+          ...projectFilterItems(),
           {
             icon: topicIncludeCompleted ? <Icon icon={LucideCheck} /> : <div />,
             key: 'showCompleted',
@@ -70,6 +81,7 @@ export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
               updatePreference({ topicIncludeCompleted: !topicIncludeCompleted });
             },
           },
+          ...(onlyMineItem ? [onlyMineItem] : []),
         ],
         key: 'filter',
         label: t('filter.filter'),
@@ -80,8 +92,11 @@ export const useTopicFilterDropdownMenu = (): (() => DropdownItem[]) => {
     topicGroupMode,
     topicSortBy,
     topicIncludeCompleted,
+    onlyMineItem,
     updatePreference,
     updateTopicGroupMode,
+    projectFilterItems,
+    sourceFilterItem,
     scope,
     t,
   ]);

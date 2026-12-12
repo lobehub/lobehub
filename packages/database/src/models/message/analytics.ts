@@ -5,20 +5,22 @@ import { and, asc, count, desc, eq, getTableColumns, gt, isNotNull, sql } from '
 
 import { today } from '@/utils/time';
 
-import { agents, messages } from '../../schemas';
+import { agents, messages, topics } from '../../schemas';
 import { notCopiedTranscript } from '../../utils/copiedTranscript';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
+import { nonNull } from '../utils/rows';
 import { MessageScope } from './scope';
+import { type MessageTopicAccess, messageTopicAccessColumns } from './topicAccess';
 import type { MessageAnalyticsFilters, TopicMessageCountItem, TopicMessageStats } from './types';
 
 /**
  * Linear-interpolation percentile over an ascending-sorted array, matching
- * PostgreSQL's `percentile_cont`. Returns 0 for an empty input.
+ * PostgreSQL's `percentile_cont`. Expects a non-empty input: the only caller
+ * returns early when there are no counts.
  */
 const percentileCont = (sorted: number[], q: number): number => {
   const n = sorted.length;
-  if (n === 0) return 0;
   if (n === 1) return sorted[0];
   const rank = q * (n - 1);
   const lo = Math.floor(rank);
@@ -88,9 +90,11 @@ export class MessageAnalyticsQueries extends MessageScope {
         ...getTableColumns(messages),
         agentName: agents.name,
         agentTitle: agents.title,
+        topic: messageTopicAccessColumns,
       })
       .from(messages)
       .leftJoin(agents, eq(messages.agentId, agents.id))
+      .leftJoin(topics, eq(messages.topicId, topics.id))
       .where(genWhere(this.analyticsConditions(filters)))
       .orderBy(desc(messages.createdAt))
       .limit(pageSize)
@@ -99,6 +103,8 @@ export class MessageAnalyticsQueries extends MessageScope {
     return result as (DBMessageItem & {
       agentName: string | null;
       agentTitle: string | null;
+      /** For the caller's view filter only; strip it before returning the row. */
+      topic: MessageTopicAccess | null;
     })[];
   };
 
@@ -109,9 +115,8 @@ export class MessageAnalyticsQueries extends MessageScope {
    * Agent-share visitor messages carry the creator's `userId`, so personal
    * analytics must exclude them (visitor usage is reported separately by the
    * share usage center) — see `notShareVisitorMessage` in `../utils/shareVisitor`.
-   *
-   * MUST NOT be applied to {@link countByTopic} — see that method's JSDoc for
-   * why exact per-topic turn counting needs the visitor topic's own messages.
+   * The per-visitor message cap counts through `TopicModel.countMessagesBySender`
+   * instead, because it needs exactly those visitor messages.
    */
   private analyticsConditions = (params?: MessageAnalyticsFilters) => [
     this.ownership(),
@@ -234,8 +239,15 @@ export class MessageAnalyticsQueries extends MessageScope {
       .where(genWhere([...this.analyticsConditions(params), isNotNull(messages.topicId)]))
       .groupBy(messages.topicId);
 
-    return computeTopicMessageStats(rows.map((r) => r.count));
+    return this.topicStatsFromCounts(rows.map((r) => r.count));
   };
+
+  /**
+   * Reduce already-fetched per-topic counts into the analytics summary. Exposed
+   * for callers that must drop topics the caller may not see before
+   * aggregating — the REST stats route resolves conversation access per topic.
+   */
+  topicStatsFromCounts = (counts: number[]): TopicMessageStats => computeTopicMessageStats(counts);
 
   hasTopicMessages = async (topicId: string): Promise<boolean> => {
     const rows = await this.db
@@ -337,10 +349,9 @@ export class MessageAnalyticsQueries extends MessageScope {
 
     const dateCountMap = new Map<string, number>();
     for (const item of result) {
-      if (item?.date) {
-        const dateStr = dayjs(item.date as string).format('YYYY-MM-DD');
-        dateCountMap.set(dateStr, item.count);
-      }
+      // messages.created_at is NOT NULL, so DATE(created_at) is never NULL.
+      const date = nonNull(item.date, 'DATE(messages.created_at)') as string;
+      dateCountMap.set(dayjs(date).format('YYYY-MM-DD'), item.count);
     }
 
     while (currentDate.isBefore(endDate) || currentDate.isSame(endDate, 'day')) {
@@ -405,12 +416,11 @@ export class MessageAnalyticsQueries extends MessageScope {
     const dateTokenMap = new Map<string, number>();
     let maxTokens = 0;
     for (const item of result) {
-      if (item?.date) {
-        const dateStr = dayjs(item.date as string).format('YYYY-MM-DD');
-        const tokens = item.tokens || 0;
-        dateTokenMap.set(dateStr, tokens);
-        if (tokens > maxTokens) maxTokens = tokens;
-      }
+      // messages.created_at is NOT NULL, so DATE(created_at) is never NULL.
+      const date = nonNull(item.date, 'DATE(messages.created_at)') as string;
+      const tokens = item.tokens || 0;
+      dateTokenMap.set(dayjs(date).format('YYYY-MM-DD'), tokens);
+      if (tokens > maxTokens) maxTokens = tokens;
     }
 
     const heatmapData: HeatmapsProps['data'] = [];

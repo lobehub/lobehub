@@ -2,15 +2,15 @@
 
 import { Flexbox } from '@lobehub/ui';
 
-import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import type { RouteSkeletonProps } from '@/spa/router/routeMeta';
 
 import SkeletonBar from './Bar';
+import { MemoryHeaderSkeleton } from './MemoryList';
 
 const MemorySkeleton = ({ chrome = 'page' }: RouteSkeletonProps) => (
   <Flexbox aria-busy flex={1} height={'100%'}>
-    {chrome !== 'body' && <NavHeader />}
+    {chrome !== 'body' && <MemoryHeaderSkeleton />}
     <Flexbox height={'100%'} style={{ overflow: 'hidden' }} width={'100%'}>
       <WideScreenContainer gap={32} paddingBlock={48}>
         <SkeletonBar height={400} radius={12} />

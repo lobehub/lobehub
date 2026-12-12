@@ -1,6 +1,6 @@
 import type { BuilderSuggestionItem, BuilderSuggestionMode } from '@lobechat/prompts';
 
-import type { LocalStorageQueryProjectionStorage } from '@/libs/queryProjectionStorage';
+import type { AppLocalStorage } from '@/libs/replica';
 import { cacheScope, defineReplica } from '@/libs/replica';
 
 export interface BuilderSuggestionParams {
@@ -40,9 +40,6 @@ export const builderSuggestionKey = ({
  * batch on the first frame instead of paying a skeleton and an LLM generation
  * on every page load. Only titles, prompts and the tracing id are kept; one row
  * per edited target and locale, the least recently used evicted past the cap.
- *
- * The name deliberately matches no `CACHE_TIERS` pattern
- * (`agentBuilder:suggestions`), so the batch is persisted by the replica only.
  */
 export const builderSuggestionResource = defineReplica<
   BuilderSuggestionParams,
@@ -66,7 +63,7 @@ export const peekBuilderSuggestions = (
 ): BuilderSuggestionBatch | undefined => {
   if (!cacheScope.canHydrate?.()) return undefined;
   const storage = builderSuggestionResource.storage as
-    LocalStorageQueryProjectionStorage<BuilderSuggestionBatch> | undefined;
+    AppLocalStorage<BuilderSuggestionBatch> | undefined;
   const data = storage?.getSync?.({
     queryKey: builderSuggestionResource.storageKey(params),
     scope,

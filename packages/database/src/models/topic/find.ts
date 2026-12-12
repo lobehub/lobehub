@@ -27,6 +27,8 @@ import { sanitizeBm25Query } from '../../utils/bm25';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { inJsonStringArray } from '../../utils/inJsonStringArray';
 import { searchableMessage } from '../../utils/searchableMessage';
+import { notChannelTopic } from '../../utils/topicVisibility';
+import { nonNull } from '../utils/rows';
 import type { TopicModelContext } from './context';
 import type { TopicKeywordScope } from './types';
 
@@ -176,7 +178,36 @@ export const findRunInitiators = async (
     )
     .orderBy(agentOperations.topicId, desc(agentOperations.startedAt));
 
-  return new Map(rows.flatMap((row) => (row.topicId ? [[row.topicId, row.userId]] : [])));
+  // `inArray(agentOperations.topicId, …)` never matches a NULL topic_id.
+  return new Map(
+    rows.map((row) => [nonNull(row.topicId, 'agent_operations.topic_id'), row.userId]),
+  );
+};
+
+/**
+ * The Topic a generic webhook thread continues: the newest of the agent's
+ * Topics stamped with `metadata.webhook` for this webhook and thread key at
+ * creation. Narrowed by `agent_id` first, which keeps the unindexed JSON path
+ * test to one agent's Topics.
+ */
+export const findByWebhookThread = async (
+  ctx: TopicModelContext,
+  params: { agentId: string; threadKey: string; webhookId: string },
+): Promise<TopicItem | undefined> => {
+  const [topic] = await ctx.db
+    .select()
+    .from(topics)
+    .where(
+      and(
+        ctx.ownership(),
+        eq(topics.agentId, params.agentId),
+        sql`${topics.metadata} -> 'webhook' ->> 'webhookId' = ${params.webhookId}`,
+        sql`${topics.metadata} -> 'webhook' ->> 'threadKey' = ${params.threadKey}`,
+      ),
+    )
+    .orderBy(desc(topics.createdAt))
+    .limit(1);
+  return topic;
 };
 
 /**
@@ -211,8 +242,13 @@ export const queryByKeyword = async (
   ctx: TopicModelContext,
   keyword: string,
   scope?: string | null | TopicKeywordScope,
+  { onlyMine }: { onlyMine?: boolean } = {},
 ): Promise<TopicItem[]> => {
   if (!keyword.trim()) return [];
+
+  // Mirrors the list's workspace "only mine" filter, so a search never brings
+  // back the other members' topics the list is hiding.
+  const onlyMineCondition = onlyMine ? eq(topics.userId, ctx.userId) : undefined;
 
   // Backward compatibility: a bare string / null second argument is treated
   // as the legacy `containerId` (sessionId or groupId).
@@ -250,7 +286,9 @@ export const queryByKeyword = async (
         and(
           ctx.ownership(),
           ctx.notShareVisitor(),
+          notChannelTopic(),
           scopeCondition,
+          onlyMineCondition,
           topicCandidateIds
             ? inJsonStringArray(topics.id, topicCandidateIds)
             : sql`${topics.title} @@@ ${bm25Query}`,
@@ -271,7 +309,9 @@ export const queryByKeyword = async (
             : sql`${messages.content} @@@ ${bm25Query}`,
           ctx.ownership(),
           ctx.notShareVisitor(),
+          notChannelTopic(),
           scopeCondition,
+          onlyMineCondition,
         ),
       )
       .groupBy(messages.topicId),
@@ -331,6 +371,7 @@ export const countTopics = async (
       genWhere([
         ctx.ownership(),
         ctx.notShareVisitor(),
+        notChannelTopic(),
         agentCondition,
         params?.containerId ? ctx.matchContainer(params.containerId) : undefined,
         params?.range
@@ -360,7 +401,7 @@ export const rank = async (
       title: topics.title,
     })
     .from(topics)
-    .where(and(ctx.ownership(), ctx.notShareVisitor()))
+    .where(and(ctx.ownership(), ctx.notShareVisitor(), notChannelTopic()))
     .leftJoin(messages, eq(topics.id, messages.topicId))
     .groupBy(topics.id)
     .orderBy(desc(sql`count`))
@@ -402,6 +443,7 @@ export const queryRecent = async (ctx: TopicModelContext, limit: number = 12) =>
       and(
         ctx.ownership(),
         ctx.notShareVisitor(),
+        notChannelTopic(),
         or(
           // Group topics: has groupId
           not(isNull(topics.groupId)),

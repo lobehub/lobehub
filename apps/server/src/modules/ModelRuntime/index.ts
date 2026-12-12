@@ -7,6 +7,7 @@ import {
   mergeModelRuntimeHooks,
   ModelRuntime,
   type ModelRuntimeHooks,
+  setInlineImageNormalizer,
 } from '@lobechat/model-runtime';
 import { isResponsesAPIModel } from '@lobechat/model-runtime/providers/openai/modelId';
 import { LobeVertexAI } from '@lobechat/model-runtime/vertexai';
@@ -17,6 +18,7 @@ import {
   type ClientSecretPayload,
   type CloudflareKeyVault,
   type ComfyUIKeyVault,
+  type DoubaoSpeechKeyVault,
   type GithubCopilotKeyVault,
   type OAuthDeviceFlowKeyVault,
   type OpenAICompatibleKeyVault,
@@ -28,7 +30,7 @@ import { safeParseJSON } from '@lobechat/utils';
 import type { AiFullModelCard } from 'model-bank';
 import { isAiModelVisible, ModelProvider } from 'model-bank';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
-import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
+import { getDefaultModelProviderList } from 'model-bank/modelProviders';
 
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiProviderModel } from '@/database/models/aiProvider';
@@ -40,6 +42,11 @@ import { ensureFreshOAuthToken } from '@/server/services/oauthDeviceFlow/refresh
 
 import { KeyVaultsGateKeeper } from '../KeyVaultsEncrypt';
 import apiKeyManager from './apiKeyManager';
+import { sharpInlineImageNormalizer } from './inlineImageNormalizer';
+import { createUserEndpointGuardedRuntime } from './userEndpointGuard';
+
+// Server requests can re-encode oversized images instead of dropping them.
+setInlineImageNormalizer(sharpInlineImageNormalizer);
 
 export * from './trace';
 export type { ServerDefaultHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
@@ -53,6 +60,7 @@ type ProviderKeyVaults = OpenAICompatibleKeyVault &
   AWSBedrockKeyVault &
   CloudflareKeyVault &
   ComfyUIKeyVault &
+  DoubaoSpeechKeyVault &
   GithubCopilotKeyVault &
   OAuthDeviceFlowKeyVault &
   SuperGrokKeyVault &
@@ -127,6 +135,16 @@ export const buildPayloadFromKeyVaults = (
       return {
         apiKey: keyVaults.apiKey,
         cloudflareBaseURLOrAccountID: keyVaults.baseURLOrAccountID,
+        runtimeProvider,
+      };
+    }
+
+    case ModelProvider.DoubaoSpeech: {
+      return {
+        apiKey: keyVaults.apiKey,
+        baseURL: keyVaults.baseURL,
+        doubaoSpeechAccessToken: keyVaults.accessToken,
+        doubaoSpeechAppId: keyVaults.appId,
         runtimeProvider,
       };
     }
@@ -292,6 +310,33 @@ const getParamsFromPayload = (provider: string, payload: ClientSecretPayload) =>
       return { apiKey, baseURLOrAccountID };
     }
 
+    case ModelProvider.DoubaoSpeech: {
+      const baseURL =
+        payload?.baseURL ||
+        (useServerConfig ? process.env.DOUBAOSPEECH_PROXY_URL : undefined) ||
+        undefined;
+
+      // The user's own credentials, of either console, are never mixed with the server's.
+      const hasUserCredentials = !!(
+        payload.apiKey ||
+        payload.doubaoSpeechAppId ||
+        payload.doubaoSpeechAccessToken
+      );
+      const credentials = hasUserCredentials
+        ? {
+            accessToken: payload.doubaoSpeechAccessToken,
+            apiKey: apiKeyManager.pick(payload.apiKey),
+            appId: payload.doubaoSpeechAppId,
+          }
+        : {
+            accessToken: llmConfig.DOUBAOSPEECH_ACCESS_TOKEN,
+            apiKey: apiKeyManager.pick(llmConfig.DOUBAOSPEECH_API_KEY),
+            appId: llmConfig.DOUBAOSPEECH_APP_ID,
+          };
+
+      return baseURL ? { ...credentials, baseURL } : credentials;
+    }
+
     case ModelProvider.GithubCopilot: {
       // Support both traditional PAT (apiKey) and OAuth tokens
       return {
@@ -390,7 +435,26 @@ const buildVertexOptions = (
 ): GoogleGenAIOptions => {
   const rawCredentials =
     payload.apiKey || (useServerConfig ? process.env.VERTEXAI_CREDENTIALS : undefined) || '';
-  const credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  let credentials = safeParseJSON<Record<string, string>>(rawCredentials);
+  if (payload.apiKey) {
+    if (
+      credentials?.type !== 'service_account' ||
+      typeof credentials.client_email !== 'string' ||
+      !credentials.client_email ||
+      typeof credentials.private_key !== 'string' ||
+      !credentials.private_key ||
+      typeof credentials.project_id !== 'string' ||
+      !credentials.project_id
+    ) {
+      throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+        message: 'Expected VertexAI service account credentials',
+      });
+    }
+    // Only these fields are needed to sign as the service account. SDK transport options
+    // and credential-source descriptors are reserved for deployment-owned configuration.
+    const { client_email, private_key, project_id, type } = credentials;
+    credentials = { client_email, private_key, project_id, type };
+  }
 
   const projectFromParams = params.project as string | undefined;
   const projectFromCredentials = credentials?.project_id;
@@ -402,6 +466,14 @@ const buildVertexOptions = (
     payload.vertexAIRegion ||
     (useServerConfig ? process.env.VERTEXAI_LOCATION : undefined) ||
     undefined;
+
+  // The region is interpolated into `<region>-aiplatform.googleapis.com` by the
+  // SDK; reject anything that could change the resulting host.
+  if (location && !/^[a-z0-9-]+$/.test(location)) {
+    throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidVertexCredentials, {
+      message: 'Invalid VertexAI region',
+    });
+  }
 
   const googleAuthOptions = params.googleAuthOptions || (credentials ? { credentials } : undefined);
 
@@ -448,25 +520,32 @@ export const initModelRuntimeWithUserPayload = (
     });
   }
 
-  if (runtimeProvider === ModelProvider.VertexAI) {
-    const vertexOptions = buildVertexOptions(
-      payload,
-      params,
-      canUseServerProviderConfig(provider, payload),
-    );
-    const runtime = LobeVertexAI.initFromVertexAI(vertexOptions);
+  /**
+   * Endpoints in the payload are user-supplied (keyVaults or the client), so
+   * requests to them are SSRF-guarded. Env-configured `*_PROXY_URL` endpoints
+   * are operator-trusted and stay unguarded. The LobeHub provider is
+   * platform-owned and routes through server config only.
+   */
+  const userEndpoints =
+    runtimeProvider === ModelProvider.LobeHub
+      ? []
+      : [payload.baseURL, payload.cloudflareBaseURLOrAccountID];
 
-    return new ModelRuntime(runtime, hooks);
-  }
+  const runtime = createUserEndpointGuardedRuntime({
+    create: () =>
+      runtimeProvider === ModelProvider.VertexAI
+        ? LobeVertexAI.initFromVertexAI(
+            buildVertexOptions(payload, params, canUseServerProviderConfig(provider, payload)),
+          )
+        : ModelRuntime.createProviderRuntime(runtimeProvider, {
+            ...getParamsFromPayload(provider, payload),
+            ...params,
+          }),
+    endpoints: userEndpoints,
+    provider,
+  });
 
-  return ModelRuntime.initializeWithProvider(
-    runtimeProvider,
-    {
-      ...getParamsFromPayload(provider, payload),
-      ...params,
-    },
-    hooks,
-  );
+  return new ModelRuntime(runtime, hooks);
 };
 
 /**
@@ -516,8 +595,8 @@ export const initModelRuntimeFromDB = async (
   // the payload. Mounted here because every server-side LLM call path (webapi
   // chat, agent runtime transport, async image/video, lambda routers)
   // converges on this function.
-  const oauthDeviceFlowConfig = DEFAULT_MODEL_PROVIDER_LIST.find((p) => p.id === provider)?.settings
-    ?.oauthDeviceFlow;
+  const oauthDeviceFlowConfig = getDefaultModelProviderList().find((p) => p.id === provider)
+    ?.settings?.oauthDeviceFlow;
   if (oauthDeviceFlowConfig?.refreshTokenGrant) {
     const freshKeyVaults = await ensureFreshOAuthToken({
       config: oauthDeviceFlowConfig,
@@ -542,6 +621,44 @@ export const initModelRuntimeFromDB = async (
 
   // 6. Initialize ModelRuntime with the payload and hooks
   return initModelRuntimeWithUserPayload(provider, payload, { userId, workspaceId }, hooks);
+};
+
+/**
+ * The provider-level “使用 Responses API 规范” switch (`ai_providers.config.enableResponseApi`).
+ *
+ * The browser runtime resolves it per request in `services/chat#getChatCompletion`, which
+ * sets `apiMode` to `'responses'` or `'chatCompletion'`. A gateway / server-executed run
+ * builds its own chat payload and never sees that field, so the switch silently lost to
+ * the model default and every request landed on `/v1/chat/completions`. Resolving it from
+ * the provider row keeps both execution sites on the same wire protocol.
+ *
+ * `undefined` means the user never expressed a preference: the model-runtime decides
+ * (see `isResponsesAPIModel`), which is the pre-existing behaviour.
+ */
+export type ProviderResponseApiMode = 'responses' | 'chatCompletion';
+
+export const resolveProviderResponseApiMode = async (
+  db: LobeChatDatabase,
+  userId: string,
+  provider: string,
+  workspaceId?: string,
+): Promise<ProviderResponseApiMode | undefined> => {
+  try {
+    const providerConfig = await new AiProviderModel(db, userId, workspaceId).getAiProviderById(
+      provider,
+    );
+
+    const enableResponseApi = providerConfig?.config?.enableResponseApi;
+
+    if (typeof enableResponseApi !== 'boolean') return undefined;
+
+    return enableResponseApi ? 'responses' : 'chatCompletion';
+  } catch (error) {
+    // A provider-config read must never fail a run: fall back to the model default.
+    console.error('[ModelRuntime] Failed to resolve provider response api mode:', error);
+
+    return undefined;
+  }
 };
 
 export interface ServerDefaultHeterogeneousModelReference {

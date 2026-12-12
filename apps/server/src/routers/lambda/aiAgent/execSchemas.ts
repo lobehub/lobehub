@@ -183,6 +183,8 @@ export const ExecAgentFieldsSchema = z.object({
        * identity survives the gateway step_start snapshot / refetch.
        */
       orchestrationRole: z.enum(['supervisor', 'member']).optional(),
+      /** Bind a NEW topic to this project (ignored with topicId; resolved from the topic). */
+      projectId: z.string().optional(),
       /** Bind a NEW topic to this project working directory (ignored with topicId). */
       projectWorkingDirectoryId: z.string().optional(),
       scope: z.string().nullish(),
@@ -190,6 +192,11 @@ export const ExecAgentFieldsSchema = z.object({
       taskId: z.string().nullish(),
       threadId: z.string().nullish(),
       topicId: z.string().nullish(),
+      /**
+       * The Goal the Goal page side conversation is opened on: the server
+       * builds the goal overview from it for built-in and external agents.
+       */
+      viewedGoal: z.object({ goalId: z.string() }).optional(),
     })
     .optional(),
   /** Whether to auto-start execution after creating operation */
@@ -198,8 +205,20 @@ export const ExecAgentFieldsSchema = z.object({
   clientIds: execAgentClientIdsSchema,
   /** Explicit device ID to bind to the topic and activate for this run */
   deviceId: z.string().optional(),
+  /**
+   * The run must take place on `deviceId`: refuse it (`PRECONDITION_FAILED`,
+   * nothing written) when the agent's effective execution target would drop
+   * that device. Sent by `lh topic send --new --device`.
+   */
+  requireDevice: z.boolean().optional(),
   /** Current desktop device hint, honored only for an effective local target */
   localDeviceId: z.string().optional(),
+  /**
+   * The device the user sends from (the desktop app's gateway device id), for
+   * any target. Stamped on the user message when the sender owns it; the
+   * `auto` target prefers it while it is online.
+   */
+  sourceDeviceId: z.string().max(64).optional(),
   /** Optional existing message IDs to include in context */
   existingMessageIds: z.array(z.string()).optional().default([]),
   /** File IDs of already-uploaded attachments to attach to the new user message */
@@ -287,6 +306,15 @@ export const ExecAgentFieldsSchema = z.object({
    * `initialContext.mentionedAgents` + injected callAgent manifest.
    */
   mentionedAgents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /**
+   * Run on this model instead of the agent's. The composer sends it only for a
+   * send that creates a topic, which then pins it: a conversation continued in a
+   * new topic keeps the model it was switched to rather than falling back to the
+   * agent default. The caller could pin any model on its own topic anyway.
+   */
+  model: z.string().optional(),
+  /** Provider of {@link model}. */
+  provider: z.string().optional(),
   /** The agent slug to run (either agentId or slug is required) */
   slug: z.string().optional(),
   /**
@@ -296,15 +324,33 @@ export const ExecAgentFieldsSchema = z.object({
    * `'openapi'`, `'eval'`, …) to override.
    */
   /**
-   * The prompt was queued while the previous turn was still running. The
-   * persisted user message carries `metadata.steer` so it renders as a
-   * continuation of that turn instead of a new one.
+   * The send directly steered the turn it replaces (an interrupting "send
+   * now"). The persisted user message carries `metadata.steer` so it renders
+   * as a continuation of that turn instead of a new one. A follow-up that
+   * waited in queue and starts a turn of its own is not marked.
    */
   steer: z.boolean().optional(),
+  /**
+   * Whether this send may take the topic over from a run that still owns it,
+   * as a person at the composer does (default). `false` — another agent
+   * delivering through `lh topic send` — never interrupts: a live run makes the
+   * call fail with `CONFLICT` before anything is written, and the caller queues
+   * the message behind that run instead.
+   */
+  supersedeLiveRun: z.boolean().optional(),
+  /**
+   * Title of the topic this send creates (`lh topic send --new --title`).
+   * Ignored when the send continues an existing topic; without it the topic is
+   * named after the prompt.
+   */
+  title: z.string().max(255).optional(),
   trigger: z
     .string()
     .refine((value) => value !== RequestTrigger.Bot, {
       message: 'The bot trigger is reserved for authenticated server-side bot ingress',
+    })
+    .refine((value) => value !== RequestTrigger.Webhook, {
+      message: 'The webhook trigger is reserved for server-side webhook ingress',
     })
     .optional(),
   /**
@@ -317,6 +363,13 @@ export const ExecAgentFieldsSchema = z.object({
    * or topic-less operation simply resolves to nothing.
    */
   sourceOperationId: z.string().optional(),
+  /**
+   * The conversation this new topic is opened from (its parent topic;
+   * `lh topic send --new` passes `--parent-topic-id` or its own
+   * `LOBEHUB_TOPIC_ID`): the topic records it as `metadata.openedBy` and lists
+   * under it. Needs `use` on that topic.
+   */
+  openedByTopicId: z.string().optional(),
   /**
    * User intervention configuration for tool approvals.
    * Pass `{ approvalMode: 'headless' }` from headless clients (CLI, cron, bots)

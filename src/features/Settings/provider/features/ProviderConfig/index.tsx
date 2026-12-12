@@ -2,15 +2,13 @@
 
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { AES_GCM_URL, BASE_PROVIDER_DOC_URL, FORM_STYLE } from '@lobechat/const';
+import { type ChatMessageError } from '@lobechat/types';
 import {
   Avatar,
   Center,
-  createStaticStyles,
   cssVar,
-  cx,
   Flexbox,
   Icon,
-  responsive,
   Skeleton,
   Spin,
   stopPropagation,
@@ -25,22 +23,28 @@ import {
   useForm,
   useWatch,
 } from '@lobehub/ui/form';
+import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { media } from '@lobehub/ui/stylex/media.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { useDebounceFn } from 'ahooks';
 import { get, set } from 'es-toolkit/compat';
 import { InfoIcon, LockIcon } from 'lucide-react';
 import { AiProviderBaseURLSchema } from 'model-bank/aiProvider';
 import { type ReactNode } from 'react';
-import { memo, useCallback, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { FormInput, FormPassword } from '@/components/FormInput';
 import { ProviderCombine, ProviderIcon } from '@/components/LobeIcons';
 import { SkeletonInput, SkeletonSwitch } from '@/components/Skeleton';
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { lambdaQuery } from '@/libs/trpc/client';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { useInterfaceDensity } from '@/styles/density';
+import { sx } from '@/styles/sx';
 import {
   type AiProviderDetailItem,
   type AiProviderSourceType,
@@ -50,55 +54,33 @@ import { AiProviderSourceEnum } from '@/types/aiProvider';
 
 import { KeyVaultsConfigKey, LLMProviderApiTokenKey, LLMProviderBaseUrlKey } from '../../const';
 import { isResponsesApiSupportedSdkType } from '../providerSettings';
-import { type CheckErrorRender } from './Checker';
-import Checker from './Checker';
+import Checker, { CheckerError, type CheckErrorRender } from './Checker';
 import EnableSwitch from './EnableSwitch';
 import OAuthDeviceFlowAuth from './OAuthDeviceFlowAuth';
 import UpdateProviderInfo from './UpdateProviderInfo';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  aceGcm: css`
-    width: 100%;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-    text-align: center;
-
-    opacity: 0.66;
-
-    transition: opacity 0.2s ${cssVar.motionEaseInOut};
-
-    &:hover {
-      opacity: 1;
-    }
-  `,
-  form: css`
-    ${responsive.sm} {
-      width: 100%;
-      min-width: unset !important;
-    }
-  `,
-  help: css`
-    border-radius: 50%;
-
-    font-size: 12px;
-    font-weight: 500;
-    color: ${cssVar.colorTextDescription};
-
-    background: ${cssVar.colorFillTertiary};
-
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFill};
-    }
-  `,
-  switchLoading: css`
-    width: 44px !important;
-    min-width: 44px !important;
-    height: 22px !important;
-    border-radius: 12px !important;
-  `,
-}));
+const styles = stylex.create({
+  aceGcm: {
+    width: '100%',
+    fontSize: '12px',
+    color: sxVar.colorTextSecondary,
+    textAlign: 'center',
+    opacity: { 'default': 0.66, ':hover': 1 },
+    transition: `opacity 0.2s ${sxVar.motionEaseInOut}`,
+  },
+  form: {
+    width: { default: null, [media.sm]: '100%' },
+    minWidth: { default: null, [media.sm]: 'unset !important' },
+  },
+  help: {
+    borderRadius: '50%',
+    fontSize: '12px',
+    fontWeight: 500,
+    color: { 'default': sxVar.colorTextDescription, ':hover': sxVar.colorText },
+    backgroundColor: { 'default': sxVar.colorFillTertiary, ':hover': sxVar.colorFill },
+    backgroundImage: 'none',
+  },
+});
 
 export interface ProviderConfigProps extends Omit<AiProviderDetailItem, 'enabled' | 'source'> {
   apiKeyItems?: FormFieldProps[];
@@ -141,6 +123,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
   }) => {
     const {
       authType,
+      checkMode,
       proxyUrl,
       showApiKey = true,
       defaultShowBrowserRequest,
@@ -149,10 +132,12 @@ const ProviderConfig = memo<ProviderConfigProps>(
       supportResponsesApi,
     } = settings || {};
     const { t } = useTranslation('modelProvider');
+    const compact = useInterfaceDensity() === 'compact';
     const form = useForm({
       onValuesChange: (_, values) => handleFormValuesChange(values),
     });
     const { allowed: canManageProvider } = usePermission('manage_provider_key');
+    const [checkError, setCheckError] = useState<ChatMessageError>();
 
     const isOAuthProvider = authType === 'oauthDeviceFlow';
 
@@ -316,7 +301,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
     const aceGcmItem: FormFieldProps = {
       bare: true,
       children: (
-        <div className={styles.aceGcm}>
+        <div {...stylex.props(styles.aceGcm)}>
           <Icon icon={LockIcon} style={{ marginRight: 4 }} />
           <Trans
             i18nKey="providerModels.config.aesGcm"
@@ -401,7 +386,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
       showResponsesApiSwitch
         ? {
             children: isLoading ? (
-              <Skeleton height={36} />
+              <Skeleton height={compact ? 28 : 36} />
             ) : (
               <Switch disabled={!canManageProvider} loading={configUpdating} />
             ),
@@ -415,12 +400,13 @@ const ProviderConfig = memo<ProviderConfigProps>(
       showChecker
         ? {
             children: isLoading ? (
-              <Skeleton height={36} />
+              <Skeleton height={compact ? 28 : 36} />
             ) : (
               <Checker
-                checkErrorRender={checkErrorRender}
+                checkMode={checkMode}
                 model={data?.checkModel || checkModel!}
                 provider={id}
+                setError={setCheckError}
                 onAfterCheck={async () => {
                   // Reset connection test state to allow subsequent onValuesChange updates
                   isCheckingConnection.current = false;
@@ -443,6 +429,19 @@ const ProviderConfig = memo<ProviderConfigProps>(
             ),
             desc: t('providerModels.config.checker.desc'),
             label: t('providerModels.config.checker.title'),
+          }
+        : undefined,
+      // Its own vertical row, so a failure spans the form width instead of the control column.
+      showChecker && checkError
+        ? {
+            children: (
+              <CheckerError
+                checkErrorRender={checkErrorRender}
+                error={checkError}
+                setError={setCheckError}
+              />
+            ),
+            layout: 'vertical' as const,
           }
         : undefined,
       showAceGcm && aceGcmItem,
@@ -502,7 +501,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
                   <ProviderIcon
                     provider={id}
                     shape={'square'}
-                    size={24}
+                    size={ICON_SIZE.xxl}
                     style={{ borderRadius: 6 }}
                     type={'avatar'}
                   />
@@ -518,7 +517,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
                 target="_blank"
                 onClick={stopPropagation}
               >
-                <Center className={styles.help} height={20} width={20}>
+                <Center className={stylex.props(styles.help).className} height={20} width={20}>
                   ?
                 </Center>
               </a>
@@ -541,7 +540,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
                 <Icon
                   color={cssVar.colorTextTertiary}
                   icon={InfoIcon}
-                  size={16}
+                  size={ICON_SIZE.md}
                   onClick={stopPropagation}
                 />
               </Tooltip>
@@ -577,7 +576,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
         )}
         {shouldShowForm && (
           <Form
-            className={cx(styles.form, className)}
+            {...sx(styles.form, className)}
             form={form}
             items={[model]}
             variant={'borderless'}

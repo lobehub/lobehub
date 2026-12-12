@@ -16,6 +16,7 @@ import {
 } from '@lobechat/agent-runtime';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import {
+  createStreamExecutionError as createStreamExecutionErrorBase,
   ERROR_CODE_SPECS,
   getErrorCodeSpec,
   isEmptyModelCompletion,
@@ -44,19 +45,12 @@ const classifyClientLLMError = createLLMErrorClassifier({
   getErrorCodeSpec,
 });
 
-const createStreamExecutionError = (errorData: unknown) => {
-  if (errorData instanceof Error) return errorData;
-
-  const record =
-    errorData && typeof errorData === 'object' ? (errorData as Record<string, any>) : undefined;
-  const message =
-    (typeof record?.message === 'string' && record.message) ||
-    (typeof errorData === 'string' ? errorData : JSON.stringify(errorData));
-  const error = new Error(message || 'LLM stream failed');
-
-  if (record) Object.assign(error, record);
-  return error;
-};
+/**
+ * Keeps the error code of a failed request (e.g. `InvalidProviderAPIKey` from `/webapi/chat`) so the
+ * conversation shows the matching card instead of the generic 500 one.
+ */
+const createStreamExecutionError = (errorData: unknown) =>
+  errorData instanceof Error ? errorData : createStreamExecutionErrorBase(errorData);
 
 const getGoogleBlockedReason = (error: ChatMessageError): string | undefined => {
   const body = error.body as
@@ -277,7 +271,9 @@ export class ClientLLMTransport implements LLMTransport {
         onToolCallsUpdate: (tools) => this.dispatchMessage(assistantMessageId, { tools }),
         toggleToolCallingStreaming: this.context.get().internal_toggleToolCallingStreaming,
         transformToolCalls: (calls) =>
-          this.context.get().internal_transformToolCalls(calls, offeredToolNames),
+          this.context
+            .get()
+            .internal_transformToolCalls(calls, offeredToolNames, input.context.resolvedTools),
         uploadBase64Image: (data) =>
           getFileStoreState()
             .uploadBase64FileWithProgress(data)
@@ -310,6 +306,7 @@ export class ClientLLMTransport implements LLMTransport {
         {
           ...modelParameters.options,
           metadata: this.context.metadata,
+          operationId: this.context.operationId,
           onErrorHandle: (error) => {
             streamError = createStreamExecutionError(error);
           },
@@ -401,6 +398,8 @@ export class ClientLLMTransport implements LLMTransport {
     let streamError: unknown;
 
     await chatService.getChatCompletion(payload as any, {
+      // Context-compression summaries bill under the run that triggered them.
+      operationId: this.context.operationId,
       onErrorHandle: (error) => {
         streamError = createStreamExecutionError(error);
         handlers?.onError?.(streamError);

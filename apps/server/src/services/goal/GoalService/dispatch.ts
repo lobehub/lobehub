@@ -1,6 +1,7 @@
 import type { GoalAdvanceEffect } from '@lobechat/agent-tracing';
 import type { GoalGraphNode, GoalGraphSnapshot, GoalTickResult, TaskItem } from '@lobechat/types';
 import { provenanceParentId } from '@lobechat/utils/goalGraph';
+import { getGoalOriginalInput } from '@lobechat/utils/goalOriginalInput';
 import { sql } from 'drizzle-orm';
 
 import { GoalModel } from '@/database/models/goal';
@@ -84,6 +85,7 @@ export const createResponsibleTask = async (
     ).newTaskAssignment(graph.goal);
     task = await ctx.taskService.createTask({
       assigneeAgentId: assignment.assigneeAgentId,
+      assigneeUserId: assignment.assigneeUserId,
       config: {
         checkpoint: { topic: { after: false } },
         ...(planSkill ? { skills: [planSkillIdentifier(planSkill)] } : {}),
@@ -93,6 +95,9 @@ export const createResponsibleTask = async (
       instruction: ctx.buildTaskInstruction(graph, frontier.title, description),
       name: frontier.title,
       projectId: graph.goal.projectId ?? undefined,
+      // A private goal's Tasks stay with it: a public executor would otherwise
+      // publish them. A public goal leaves it to the agent, as any Task does.
+      ...(graph.goal.visibility === 'private' ? { visibility: 'private' as const } : {}),
     });
     // The terminal Goal-acceptance Task is gated on the goal's structured
     // criteria when it has them: the verify plan materializes exactly those
@@ -345,11 +350,20 @@ export const buildTaskInstruction = (
   graph: GoalGraphSnapshot,
   title: string,
   description: string | null,
-) =>
-  [
+) => {
+  const originalInput = getGoalOriginalInput(
+    graph.goal.requirement,
+    graph.goal.config?.originalInput,
+  );
+  return [
     `Overall goal context (background only): ${graph.goal.title}`,
     graph.goal.requirement
       ? `Overall goal acceptance context (background only): ${graph.goal.requirement}`
+      : undefined,
+    // The reviewed requirement above is an AI-drafted summary; the user's own
+    // words (and any attachment links) can carry detail the draft dropped.
+    originalInput
+      ? `User's original input for this goal (verbatim, attachment links included; background only — open linked images or files when they matter):\n${originalInput}`
       : undefined,
     `Current Task contract (authoritative execution scope): ${title}`,
     description,
@@ -368,6 +382,7 @@ export const buildTaskInstruction = (
   ]
     .filter(Boolean)
     .join('\n\n');
+};
 
 export const buildTaskAcceptanceRequirement = (
   ctx: GoalServiceContext,

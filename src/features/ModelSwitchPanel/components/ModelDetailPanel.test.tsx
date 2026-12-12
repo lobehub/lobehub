@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import type { ModelRating } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -75,12 +75,6 @@ vi.mock('@/store/global/selectors', () => ({
 const translations: Record<string, string> = {
   'ModelSwitchPanel.detail.context': 'Context Length',
   'ModelSwitchPanel.detail.pricing': 'Pricing',
-  'ModelSwitchPanel.detail.pricing.credits.input': 'Input {{amount}} credits/M tokens',
-  'ModelSwitchPanel.detail.pricing.credits.output': 'Output {{amount}} credits/M tokens',
-  'ModelSwitchPanel.detail.pricing.credits.perImage': '~ {{amount}} credits / image',
-  'ModelSwitchPanel.detail.pricing.credits.perVideo': '~ {{amount}} credits / video',
-  'ModelSwitchPanel.detail.pricing.credits.image': 'credits/img',
-  'ModelSwitchPanel.detail.pricing.credits.millionTokens': 'credits/M tokens',
   'ModelSwitchPanel.detail.pricing.group.image': 'Image',
   'ModelSwitchPanel.detail.pricing.group.text': 'Text',
   'ModelSwitchPanel.detail.pricing.input': 'Input ${{amount}}/M',
@@ -101,10 +95,28 @@ const translations: Record<string, string> = {
     'Localized LobeHub colon-id model description.',
   'lobehub.test-model.description': 'Localized LobeHub model description.',
   'test-model.description': 'Localized model description.',
+  // Only in the English fallback language: i18next returns it, but zh-CN has no own key.
+  'lobehub.config-locale-model.description': 'English fallback locale copy.',
 };
+
+let mockLanguage = 'zh-CN';
+
+/** Keys the active language (`mockLanguage`) defines itself, not through fallback. */
+const languageKeys = new Set([
+  'lobehub.gemini-3-pro-image-preview:image.description',
+  'lobehub.test-model.description',
+  'test-model.description',
+]);
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: {
+      getResource: (lng: string, ns: string, key: string) =>
+        lng === mockLanguage && ns === 'models' && languageKeys.has(key)
+          ? translations[key]
+          : undefined,
+      language: mockLanguage,
+    },
     t: (
       key: string,
       options?: Record<string, string | boolean> & {
@@ -234,6 +246,60 @@ describe('ModelDetailPanel pricing', () => {
     );
   });
 
+  it('prefers the online config translation over the English fallback key', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        model="config-locale-model"
+        provider="lobehub"
+        enabledList={createEnabledList('lobehub', textPricing, {
+          description: 'Fallback model description.',
+          descriptionLocales: { 'zh-CN': '配置里的中文描述' },
+          id: 'config-locale-model',
+        })}
+      />,
+    );
+
+    expect(container.querySelector('.description')).toHaveTextContent('配置里的中文描述');
+  });
+
+  it('matches config translations when the browser reports a raw tag such as zh-Hans-CN', () => {
+    mockLanguage = 'zh-Hans-CN';
+    try {
+      const { container } = render(
+        <ModelDetailPanel
+          model="config-locale-model"
+          provider="lobehub"
+          enabledList={createEnabledList('lobehub', textPricing, {
+            description: 'Fallback model description.',
+            descriptionLocales: { 'zh-CN': '配置里的中文描述' },
+            id: 'config-locale-model',
+          })}
+        />,
+      );
+
+      expect(container.querySelector('.description')).toHaveTextContent('配置里的中文描述');
+    } finally {
+      mockLanguage = 'zh-CN';
+    }
+  });
+
+  it('keeps the locale key over the config translation when the language has its own key', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        model="test-model"
+        provider="lobehub"
+        enabledList={createEnabledList('lobehub', textPricing, {
+          description: 'Fallback model description.',
+          descriptionLocales: { 'zh-CN': '配置里的中文描述' },
+        })}
+      />,
+    );
+
+    expect(container.querySelector('.description')).toHaveTextContent(
+      'Localized LobeHub model description.',
+    );
+  });
+
   it('resolves LobeHub descriptions when the model id contains a colon', () => {
     const { container } = render(
       <ModelDetailPanel
@@ -251,7 +317,7 @@ describe('ModelDetailPanel pricing', () => {
     );
   });
 
-  it('renders branding provider token pricing in credits', () => {
+  it('renders branding provider token pricing in dollars', () => {
     const { container } = render(
       <ModelDetailPanel
         enabledList={createEnabledList('lobehub', textPricing)}
@@ -260,9 +326,29 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(screen.getByText('5M credits/M tokens')).toBeInTheDocument();
-    expect(screen.getByText('25M credits/M tokens')).toBeInTheDocument();
-    expect(container).not.toHaveTextContent('$5.00');
+    expect(container).toHaveTextContent('$5.00/M tokens');
+    expect(container).toHaveTextContent('$25.00/M tokens');
+    expect(container).not.toHaveTextContent('credits');
+  });
+
+  it('writes the dollar sign on the prices shown while the section is collapsed', () => {
+    globalState.status.modelDetailPanelExpandedKeys = ['rating'];
+
+    try {
+      const { container } = render(
+        <ModelDetailPanel
+          enabledList={createEnabledList('lobehub', discountedTextPricing)}
+          model="test-model"
+          provider="lobehub"
+        />,
+      );
+
+      // Collapsed header: both the struck-through price and the current one carry the `$`
+      expect(container.querySelector('.originalPriceText')).toHaveTextContent('$5.00');
+      expect(container).toHaveTextContent('$2.50');
+    } finally {
+      globalState.status.modelDetailPanelExpandedKeys = ['pricing', 'rating'];
+    }
   });
 
   it('renders the original branding price without repeating the unit suffix', () => {
@@ -276,9 +362,9 @@ describe('ModelDetailPanel pricing', () => {
 
     const originalPrice = container.querySelector('.originalPriceText');
 
-    expect(originalPrice).toHaveTextContent('5M');
-    expect(originalPrice).not.toHaveTextContent('credits/M tokens');
-    expect(container).toHaveTextContent('2.5M credits/M tokens');
+    expect(originalPrice).toHaveTextContent('5.00');
+    expect(originalPrice).not.toHaveTextContent('/M tokens');
+    expect(container).toHaveTextContent('$2.50/M tokens');
   });
 
   it('keeps dollar pricing for non-branding providers', () => {
@@ -295,7 +381,7 @@ describe('ModelDetailPanel pricing', () => {
     expect(container).not.toHaveTextContent('credits/M tokens');
   });
 
-  it('renders branding provider image and video pricing in credits', () => {
+  it('renders branding provider image and video pricing in dollars', () => {
     const imageResult = render(
       <ModelDetailPanel
         enabledList={createEnabledList('lobehub', imagePricing)}
@@ -305,9 +391,8 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(imageResult.container).toHaveTextContent('~ 40.0K credits / image');
-    expect(imageResult.container).toHaveTextContent('40.0K credits/img');
-    expect(imageResult.container).not.toHaveTextContent('$0.04');
+    expect(imageResult.container).toHaveTextContent('~ $0.04 / image');
+    expect(imageResult.container).not.toHaveTextContent('credits');
 
     imageResult.unmount();
 
@@ -320,8 +405,8 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
-    expect(videoResult.container).toHaveTextContent('~ 800.0K credits / video');
-    expect(videoResult.container).not.toHaveTextContent('$0.80');
+    expect(videoResult.container).toHaveTextContent('~ $0.80 / video');
+    expect(videoResult.container).not.toHaveTextContent('credits');
   });
 
   it('renders a placeholder for empty lookup pricing tables', () => {
@@ -334,7 +419,7 @@ describe('ModelDetailPanel pricing', () => {
     );
 
     expect(container).toHaveTextContent('Image Generation');
-    expect(container).toHaveTextContent('- credits/img');
+    expect(container).toHaveTextContent('-');
   });
 });
 

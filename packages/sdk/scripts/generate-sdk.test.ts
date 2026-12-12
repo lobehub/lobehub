@@ -7,11 +7,14 @@ const PKG_ROOT = path.join(__dirname, '..');
 
 describe('generate-sdk', () => {
   it('src/generated stays in sync with openapi.yml', () => {
-    // Runs the generator in --check mode as a subprocess (the same command the
-    // release workflow uses), so committed output failing to match the spec
-    // fails this test with the generator's own diagnostics. This package is
-    // deliberately NOT in the CI package whitelist — the test runs locally and
-    // in the manual release workflow only, never gating regular PRs.
+    // Drift check: runs the generator in --check mode as a subprocess (the
+    // same command the release workflow uses), so committed output failing to
+    // match the spec fails this test with the generator's own diagnostics.
+    // On PRs, Test Packages runs in affected mode (`.github/scripts/ci-scope.mjs`)
+    // and runs this test only when `@lobehub/sdk` or a package it depends on
+    // changed. The `@lobechat/openapi` devDependency makes any `openapi.yml`
+    // change select it, so a route or schema change that regenerates the spec
+    // must commit the regenerated SDK in the same PR.
     try {
       execSync('bun scripts/generate-sdk.ts --check', {
         cwd: PKG_ROOT,

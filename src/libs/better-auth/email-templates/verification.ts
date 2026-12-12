@@ -1,15 +1,26 @@
+import { BRANDING_NAME, COPYRIGHT_FULL } from '@lobechat/business-const';
+
 import { getEmailSupportHtml, getEmailSupportText } from '@/libs/email/support';
+
+import { getEmailBrandMarkHtml } from './brand';
 
 /**
  * Email verification template
  * Sent to users when they sign up to verify their email address
  */
 export const getVerificationEmailTemplate = (params: {
+  /**
+   * The app whose sign-up sent this email, when it is not the product itself: its name and
+   * icon replace the product's.
+   */
+  app?: { logoUrl: string; name: string };
   expiresInSeconds: number;
   url: string;
   userName?: string | null;
 }) => {
-  const { url, userName, expiresInSeconds } = params;
+  const { app, url, userName, expiresInSeconds } = params;
+  const brandName = app?.name ?? BRANDING_NAME;
+  const brandMark = getEmailBrandMarkHtml(app?.logoUrl);
 
   // Format expiration time in a human-readable way
   const expiresInHours = expiresInSeconds / 3600;
@@ -34,8 +45,8 @@ export const getVerificationEmailTemplate = (params: {
     <!-- Logo -->
     <div style="text-align: center; margin-bottom: 32px;">
       <div style="display: inline-flex; align-items: center; justify-content: center; background-color: #ffffff; border-radius: 12px; padding: 8px 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
-        <span style="font-size: 24px; line-height: 1; margin-right: 10px;">🤯</span>
-        <span style="font-size: 18px; font-weight: 700; color: #000000; letter-spacing: -0.5px;">LobeHub</span>
+        ${brandMark}
+        <span style="font-size: 18px; font-weight: 700; color: #000000; letter-spacing: -0.5px;">${brandName}</span>
       </div>
     </div>
 
@@ -57,7 +68,7 @@ export const getVerificationEmailTemplate = (params: {
         ${userName ? `<p style="margin: 0 0 16px 0;">Hi <strong>${userName}</strong>,</p>` : ''}
         
         <p style="margin: 0 0 24px 0;">
-          Thanks for creating an account with LobeHub. To access your account, please verify your email address by clicking the button below.
+          Thanks for creating an account with ${brandName}. To access your account, please verify your email address by clicking the button below.
         </p>
 
         <!-- Button -->
@@ -100,14 +111,14 @@ export const getVerificationEmailTemplate = (params: {
         ${getEmailSupportHtml()}
       </p>
       <p style="color: #a1a1aa; font-size: 13px; margin: 0;">
-        © 2026 LobeHub. All rights reserved.
+        ${COPYRIGHT_FULL}
       </p>
     </div>
   </div>
 </body>
 </html>
     `,
-    subject: 'Verify Your Email - LobeHub',
+    subject: `Verify Your Email - ${brandName}`,
     text: `Please verify your email by clicking this link: ${url}\n\nThis link will expire in ${expirationText}.\n\n${getEmailSupportText()}`,
   };
 };

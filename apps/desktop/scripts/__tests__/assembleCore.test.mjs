@@ -54,6 +54,7 @@ const setup = async () => {
     cliDir: path.join(root, 'cli'),
     desktopDir: path.join(root, 'desktop'),
     out: path.join(root, 'out'),
+    resolveCliVersion: ({ pkgVersion }) => pkgVersion,
   };
 };
 
@@ -104,6 +105,22 @@ describe('assembleCore', () => {
         encoding: 'utf8',
       }).trim(),
     ).toBe('1.2.3');
+  });
+
+  it('stamps the embedded CLI with the resolved release version, not the checked-in baseline', async () => {
+    const options = await setup();
+    let received;
+    assembleCore({
+      ...options,
+      resolveCliVersion: (input) => {
+        received = input;
+        return '0.0.451';
+      },
+    });
+    expect(received).toEqual({ cwd: options.cliDir, pkgVersion: '1.2.3' });
+    expect(
+      JSON.parse(await readFile(path.join(options.out, 'cli/package.json'), 'utf8')).version,
+    ).toBe('0.0.451');
   });
 
   it('throws when dist/main is missing', async () => {

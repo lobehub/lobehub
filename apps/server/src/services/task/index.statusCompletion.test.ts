@@ -11,10 +11,12 @@ const mocks = vi.hoisted(() => ({
   areAllSubtasksCompleted: vi.fn(),
   cascadeOnCompletion: vi.fn(),
   findById: vi.fn(),
-  resolve: vi.fn(),
   shouldPauseAfterComplete: vi.fn(),
+  onTaskSettled: vi.fn(),
   updateStatus: vi.fn(),
 }));
+
+vi.mock('@/business/server/task/onTaskSettled', () => ({ onTaskSettled: mocks.onTaskSettled }));
 
 vi.mock('@/database/models/agent', () => ({ AgentModel: vi.fn() }));
 vi.mock('@/database/models/project', () => ({ ProjectModel: vi.fn() }));
@@ -30,7 +32,6 @@ vi.mock('@/database/models/task', () => ({
     return {
       areAllSubtasksCompleted: mocks.areAllSubtasksCompleted,
       findById: mocks.findById,
-      resolve: mocks.resolve,
       shouldPauseAfterComplete: mocks.shouldPauseAfterComplete,
       updateStatus: mocks.updateStatus,
     };
@@ -55,7 +56,7 @@ const subtask = {
 describe('TaskService.updateStatus completion', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.resolve.mockResolvedValue({ ...subtask, status: 'todo' });
+    mocks.findById.mockResolvedValueOnce({ ...subtask, status: 'todo' });
     mocks.updateStatus.mockImplementation(async (id: string, status: string) => ({
       ...subtask,
       id,
@@ -70,13 +71,13 @@ describe('TaskService.updateStatus completion', () => {
     mocks.areAllSubtasksCompleted.mockResolvedValue(true);
 
     const result = await new TaskService(db as any, 'user-1').updateStatus({
-      id: 'T-2',
+      id: 'task-2',
       status: 'completed',
     });
 
     expect(mocks.shouldPauseAfterComplete).toHaveBeenCalledWith(
       { id: 'task-1', identifier: 'T-1' },
-      'T-2',
+      expect.objectContaining({ id: 'task-2', identifier: 'T-2' }),
     );
     expect(mocks.updateStatus).toHaveBeenCalledWith('task-1', 'paused');
     expect(mocks.areAllSubtasksCompleted).toHaveBeenCalledWith('task-1');
@@ -95,7 +96,7 @@ describe('TaskService.updateStatus completion', () => {
     mocks.areAllSubtasksCompleted.mockResolvedValue(false);
 
     const result = await new TaskService(db as any, 'user-1').updateStatus({
-      id: 'T-2',
+      id: 'task-2',
       status: 'completed',
     });
 
@@ -105,14 +106,45 @@ describe('TaskService.updateStatus completion', () => {
     expect(result).toMatchObject({ paused: ['T-9'], unlocked: ['T-3'] });
   });
 
+  it('hands the newly completed task to the settled follow-up', async () => {
+    mocks.shouldPauseAfterComplete.mockReturnValue(false);
+    mocks.areAllSubtasksCompleted.mockResolvedValue(false);
+
+    await new TaskService(db as any, 'user-1', 'ws-1').updateStatus({
+      id: 'task-2',
+      status: 'completed',
+    });
+
+    expect(mocks.onTaskSettled).toHaveBeenCalledWith({
+      status: 'completed',
+      taskIds: ['task-2'],
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+    });
+  });
+
+  it('keeps the transition when the settled follow-up fails', async () => {
+    mocks.shouldPauseAfterComplete.mockReturnValue(false);
+    mocks.areAllSubtasksCompleted.mockResolvedValue(false);
+    mocks.onTaskSettled.mockRejectedValueOnce(new Error('queue down'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await new TaskService(db as any, 'user-1').updateStatus({
+      id: 'task-2',
+      status: 'completed',
+    });
+
+    expect(result).toMatchObject({ unlocked: ['T-3'] });
+  });
+
   it('rejects an error message on a non-failed status before reading the task', async () => {
     await expect(
       new TaskService(db as any, 'user-1').updateStatus({
         error: 'boom',
-        id: 'T-2',
+        id: 'task-2',
         status: 'completed',
       }),
     ).rejects.toThrow('Task error can only be provided when status is failed.');
-    expect(mocks.resolve).not.toHaveBeenCalled();
+    expect(mocks.findById).not.toHaveBeenCalled();
   });
 });

@@ -1,36 +1,36 @@
-import { acceptanceIdFromReviewResource } from '@lobechat/const';
 import { getUserAuth } from '@lobechat/utils/server';
 import debug from 'debug';
 import { type NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
+import { withNoStore } from '@/app/(backend)/middleware/cacheControl';
+import { getOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { authEnv } from '@/envs/auth';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
-import { resolveReviewAccess } from '@/server/services/acceptanceReview/access';
+import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
 import type { OidcInteractionDetailsResponse, OidcInteractionErrorResponse } from '@/types/oidc';
 
 const log = debug('lobe-oidc:interaction');
 
-// The title is only revealed once the signed-in reviewer may read the acceptance.
+// Site and acceptance details are only revealed once the signed-in reviewer may review them.
 const acceptanceReviewOf = async (
   resource: unknown,
 ): Promise<OidcInteractionDetailsResponse['acceptanceReview']> => {
-  const acceptanceId = acceptanceIdFromReviewResource(
-    Array.isArray(resource) ? resource[0] : resource,
-  );
   const { userId } = await getUserAuth();
-  if (!acceptanceId || !userId) return { allowed: false };
-  const access = await resolveReviewAccess(await getServerDB(), userId, acceptanceId);
-  if (!access) return { allowed: false };
-  return {
-    allowed: true,
-    title: access.acceptance.metadata?.title || access.acceptance.requirement || undefined,
-  };
+  return describeReviewTarget(await getServerDB(), userId, resource);
 };
 
-export async function GET(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
+const clientAccessOf = async (
+  clientId: string,
+): Promise<OidcInteractionDetailsResponse['clientAccess']> => {
+  const { userId } = await getUserAuth();
+  if (!userId) return undefined;
+  return getOIDCClientAccess({ clientId, userId });
+};
+
+async function interaction(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
   if (!authEnv.ENABLE_OIDC) {
     log('OIDC is not enabled');
     return new NextResponse(null, { status: 404 });
@@ -64,9 +64,12 @@ export async function GET(request: NextRequest, props: { params: Promise<{ uid: 
       details.prompt.name === 'consent' && isAcceptanceReviewClient(clientId)
         ? await acceptanceReviewOf(details.params.resource)
         : undefined;
+    const clientAccess =
+      details.prompt.name === 'consent' ? await clientAccessOf(clientId) : undefined;
 
     return NextResponse.json<OidcInteractionDetailsResponse>({
       acceptanceReview,
+      clientAccess,
       clientId,
       clientMetadata,
       prompt: details.prompt.name,
@@ -90,4 +93,9 @@ export async function GET(request: NextRequest, props: { params: Promise<{ uid: 
       { status: 500 },
     );
   }
+}
+
+// Interaction details are bound to one OIDC session: never cache them.
+export async function GET(request: NextRequest, props: { params: Promise<{ uid: string }> }) {
+  return withNoStore(await interaction(request, props));
 }

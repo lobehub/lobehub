@@ -1,8 +1,11 @@
 import type { TrashResourceType } from '@lobechat/types';
 
+import { businessTrashHandlers } from '@/business/server/trash-handlers';
+
 import { agentHandler } from './agent';
 import { dashboardHandler } from './dashboard';
 import { messageHandler } from './message';
+import { taskHandler } from './task';
 import { topicHandler } from './topic';
 import type { TrashHandler } from './types';
 import { widgetHandler } from './widget';
@@ -19,8 +22,10 @@ export const TRASH_HANDLERS: Partial<Record<TrashResourceType, TrashHandler>> = 
   agent: agentHandler,
   message: messageHandler,
   dashboard: dashboardHandler,
+  task: taskHandler,
   topic: topicHandler,
   widget: widgetHandler,
+  ...businessTrashHandlers,
 };
 
 /**
@@ -34,7 +39,19 @@ export const resolveTrashHandler = (resourceType: TrashResourceType): TrashHandl
   return handler;
 };
 
+/**
+ * Kinds this server can restore and purge. Read on every call, so handlers
+ * merged into `TRASH_HANDLERS` later are included. The bin lists, counts and
+ * purges only these; rows of any other kind stay in the registry untouched.
+ */
+export const handledTrashTypes = (): TrashResourceType[] =>
+  Object.keys(TRASH_HANDLERS) as TrashResourceType[];
+
+export const hasTrashHandler = (resourceType: TrashResourceType): boolean =>
+  !!TRASH_HANDLERS[resourceType];
+
 export { softDeleteAgent } from './agent';
 export { softDeleteMessages } from './message';
+export { softDeleteTasks, type TaskTrashTarget } from './task';
 export { topicCascades } from './topic';
 export * from './types';

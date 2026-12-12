@@ -22,7 +22,10 @@ enum HarmBlockThreshold {
 
 const modelsOffSafetySettings = new Set(['gemini-2.0-flash-exp']);
 
-function getThreshold(model: string): HarmBlockThreshold {
+function getThreshold(model: string, safetyBlockThreshold?: string): HarmBlockThreshold {
+  if (safetyBlockThreshold) {
+    return safetyBlockThreshold as HarmBlockThreshold;
+  }
   if (modelsOffSafetySettings.has(model)) {
     return 'OFF' as HarmBlockThreshold; // https://discuss.ai.google.dev/t/59352
   }
@@ -60,14 +63,29 @@ const convertType = (type: string): SchemaType => {
  */
 export const convertOpenAISchemaToGoogleSchema = (openAISchema: GenerateObjectSchema): any => {
   // Check whether a schema type is (or includes) STRING / OBJECT.
-// Handles both `type: 'string'` and nullable `type: ['string', 'null']`.
-const isStringType = (t: unknown): boolean =>
-  typeof t === 'string' ? t === 'string' : Array.isArray(t) && t.includes('string');
-const isObjectType = (t: unknown): boolean =>
-  typeof t === 'string' ? t === 'object' : Array.isArray(t) && t.includes('object');
+  // Handles both `type: 'string'` and nullable `type: ['string', 'null']`.
+  const isStringType = (t: unknown): boolean =>
+    typeof t === 'string' ? t === 'string' : Array.isArray(t) && t.includes('string');
+  const isObjectType = (t: unknown): boolean =>
+    typeof t === 'string' ? t === 'object' : Array.isArray(t) && t.includes('object');
 
-const convertSchema = (schema: any): any => {
+  const convertSchema = (schema: any): any => {
     if (!schema) return schema;
+
+    // Gemini has no `null` type: a nullable union (`anyOf: [X, { type: 'null' }]` or
+    // `type: [X, 'null']`) becomes X with `nullable: true`. Otherwise `anyOf` was dropped and
+    // the node fell back to STRING, so Gemini returned numbers as strings.
+    const { anyOf, ...rest } = schema;
+    const nonNullBranches = anyOf?.filter((branch: any) => branch?.type !== 'null');
+    if (nonNullBranches?.length === 1 && nonNullBranches.length < anyOf.length) {
+      return { ...convertSchema({ ...rest, ...nonNullBranches[0] }), nullable: true };
+    }
+    const nonNullTypes = Array.isArray(schema.type)
+      ? schema.type.filter((type: string) => type !== 'null')
+      : undefined;
+    if (nonNullTypes?.length === 1 && nonNullTypes.length < schema.type.length) {
+      return { ...convertSchema({ ...schema, type: nonNullTypes[0] }), nullable: true };
+    }
 
     // convertType handles single string types; for array types (nullable)
     // default to STRING which is safe for Gemini Schema proto.
@@ -124,12 +142,13 @@ export const createGoogleGenerateObject = async (
   payload: {
     contents: any[];
     model: string;
+    safetyBlockThreshold?: string;
     schema: GenerateObjectSchema;
   },
   options?: GenerateObjectOptions,
   pricing?: Pricing,
 ) => {
-  const { schema, contents, model } = payload;
+  const { schema, contents, model, safetyBlockThreshold } = payload;
 
   debug('createGoogleGenerateObject started', {
     contentsLength: contents.length,
@@ -152,19 +171,19 @@ export const createGoogleGenerateObject = async (
     safetySettings: [
       {
         category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
     ],
   };
@@ -210,12 +229,13 @@ export const createGoogleGenerateObjectWithTools = async (
   payload: {
     contents: any[];
     model: string;
+    safetyBlockThreshold?: string;
     tools: ChatCompletionTool[];
   },
   options?: GenerateObjectOptions,
   pricing?: Pricing,
 ) => {
-  const { tools, contents, model } = payload;
+  const { tools, contents, model, safetyBlockThreshold } = payload;
 
   debug('createGoogleGenerateObjectWithTools started', {
     contentsLength: contents.length,
@@ -233,19 +253,19 @@ export const createGoogleGenerateObjectWithTools = async (
     safetySettings: [
       {
         category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
       {
         category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        threshold: getThreshold(model),
+        threshold: getThreshold(model, safetyBlockThreshold),
       },
     ],
     // Force tool calling with 'any' mode

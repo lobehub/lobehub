@@ -22,8 +22,11 @@ import CohereProvider from './cohere';
 import CometAPIProvider from './cometapi';
 import ComfyUIProvider from './comfyui';
 import DeepSeekProvider from './deepseek';
+import DoubaoSpeechProvider from './doubaospeech';
+import ElevenLabsProvider from './elevenlabs';
 import FalProvider from './fal';
 import FireworksAIProvider from './fireworksai';
+import FishAudioProvider from './fishaudio';
 import GiteeAIProvider from './giteeai';
 import GithubProvider from './github';
 import GithubCopilotProvider from './githubCopilot';
@@ -38,8 +41,10 @@ import InternLMProvider from './internlm';
 import JinaProvider from './jina';
 import KimiCodingPlanProvider from './kimiCodingPlan';
 import LMStudioProvider from './lmstudio';
+import LobeBaseProvider from './lobebase';
 import LobeHubProvider from './lobehub';
 import LongCatProvider from './longcat';
+import MagpieProvider from './magpie';
 import MetaProvider from './meta';
 import MinimaxProvider from './minimax';
 import MinimaxCodingPlanProvider from './minimaxCodingPlan';
@@ -73,6 +78,7 @@ import SuperGrokProvider from './superGrok';
 import TaichuProvider from './taichu';
 import TencentcloudProvider from './tencentcloud';
 import TogetherAIProvider from './togetherai';
+import { TypeSafeProvider } from './typesafe';
 import UnslothProvider from './unsloth';
 import UpstageProvider from './upstage';
 import V0Provider from './v0';
@@ -146,8 +152,7 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
   VercelAIGatewayProvider.chatModels,
 ].flat();
 
-export const DEFAULT_MODEL_PROVIDER_LIST = [
-  ...(ENABLE_BUSINESS_FEATURES ? [LobeHubProvider] : []),
+const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   AnthropicProvider,
   GoogleProvider,
   GLMCodingPlanProvider,
@@ -173,6 +178,9 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   AIStupidLevelProvider,
   OpenRouterProvider,
   FalProvider,
+  ElevenLabsProvider,
+  FishAudioProvider,
+  DoubaoSpeechProvider,
   OllamaProvider,
   OllamaCloudProvider,
   VLLMProvider,
@@ -189,6 +197,7 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   Ai302Provider,
   NvidiaProvider,
   TogetherAIProvider,
+  TypeSafeProvider,
   FireworksAIProvider,
   GroqProvider,
   PerplexityProvider,
@@ -232,16 +241,33 @@ export const DEFAULT_MODEL_PROVIDER_LIST = [
   OpenCodeCodingPlanProvider,
   StraicoProvider,
   LongCatProvider,
+  MagpieProvider,
   StreamLakeProvider,
   AntGroupProvider,
 ];
+
+// Business builds serve hosted models through LobeHub; LobeBase is for self-hosted deployments.
+const BUSINESS_MODEL_PROVIDER_LIST = [LobeHubProvider, ...SHARED_MODEL_PROVIDER_LIST];
+const SELF_HOSTED_MODEL_PROVIDER_LIST = [LobeBaseProvider, ...SHARED_MODEL_PROVIDER_LIST];
+
+/**
+ * Built-in providers in display order.
+ *
+ * A function rather than a module-level list because `ENABLE_BUSINESS_FEATURES`
+ * can change after this module loads: the desktop renderer starts in business
+ * mode and switches off once the server it connects to reports a self-hosted
+ * deployment. Each mode keeps one stable array, so callers may compare or
+ * memoize the result.
+ */
+export const getDefaultModelProviderList = (): ModelProviderCard[] =>
+  ENABLE_BUSINESS_FEATURES ? BUSINESS_MODEL_PROVIDER_LIST : SELF_HOSTED_MODEL_PROVIDER_LIST;
 
 export const filterEnabledModels = (provider: ModelProviderCard) => {
   return provider.chatModels.filter((v) => v.enabled).map((m) => m.id);
 };
 
 export const isProviderDisableBrowserRequest = (id: string) => {
-  const provider = DEFAULT_MODEL_PROVIDER_LIST.find(
+  const provider = getDefaultModelProviderList().find(
     (v) => v.id === id && (v.disableBrowserRequest || v.settings?.disableBrowserRequest),
   );
   return !!provider;
@@ -251,8 +277,12 @@ export const isProviderDisableBrowserRequest = (id: string) => {
  * Providers that run on the user's own machine: requests leave from the device
  * unless `fetchOnClient` says otherwise (a desktop app or a deployment that
  * proxies them sets it to `false`).
+ *
+ * magpie belongs here for the same reason: the user runs it, and it answers on
+ * `127.0.0.1`. A deployment that reaches one elsewhere sets `MAGPIE_PROXY_URL`,
+ * which arrives as `fetchOnClient: false` and keeps the requests on the server.
  */
-const LOCAL_FETCH_ON_CLIENT_PROVIDERS = new Set(['lmstudio', 'ollama', 'unsloth']);
+const LOCAL_FETCH_ON_CLIENT_PROVIDERS = new Set(['lmstudio', 'magpie', 'ollama', 'unsloth']);
 
 export interface ProviderFetchOnClientConfig {
   /** The user's choice, else the deployment's override for the provider. */
@@ -266,7 +296,7 @@ export interface ProviderFetchOnClientConfig {
  * server never relays a call the client did not prepare for (or the reverse).
  *
  * 1. A provider that disables browser requests always runs on the server.
- * 2. Local providers (Ollama / LM Studio / Unsloth) follow `fetchOnClient`, default the device.
+ * 2. Local providers (magpie / Ollama / LM Studio / Unsloth) follow `fetchOnClient`, default the device.
  * 3. Neither a base URL nor an API key: the server's own configuration.
  * 4. Only a base URL: an endpoint the server may not reach, so the device.
  * 5. Otherwise `fetchOnClient`, default the server.
@@ -293,10 +323,10 @@ export const isProviderFetchOnClient = (
  * non-empty label.
  */
 export const getProviderDisplayName = (id: string) =>
-  DEFAULT_MODEL_PROVIDER_LIST.find((provider) => provider.id === id)?.name || id;
+  getDefaultModelProviderList().find((provider) => provider.id === id)?.name || id;
 
 export const isProviderOAuthDeviceFlow = (id?: string) =>
-  DEFAULT_MODEL_PROVIDER_LIST.some(
+  getDefaultModelProviderList().some(
     (provider) => provider.id === id && provider.settings?.authType === 'oauthDeviceFlow',
   );
 
@@ -321,8 +351,11 @@ export { default as CohereProviderCard } from './cohere';
 export { default as CometAPIProviderCard } from './cometapi';
 export { default as ComfyUIProviderCard } from './comfyui';
 export { default as DeepSeekProviderCard } from './deepseek';
+export { default as DoubaoSpeechProviderCard } from './doubaospeech';
+export { default as ElevenLabsProviderCard } from './elevenlabs';
 export { default as FalProviderCard } from './fal';
 export { default as FireworksAIProviderCard } from './fireworksai';
+export { default as FishAudioProviderCard } from './fishaudio';
 export { default as GiteeAIProviderCard } from './giteeai';
 export { default as GithubProviderCard } from './github';
 export { default as GithubCopilotProviderCard } from './githubCopilot';
@@ -337,8 +370,10 @@ export { default as InternLMProviderCard } from './internlm';
 export { default as JinaProviderCard } from './jina';
 export { default as KimiCodingPlanProviderCard } from './kimiCodingPlan';
 export { default as LMStudioProviderCard } from './lmstudio';
+export { default as LobeBaseProviderCard } from './lobebase';
 export { default as LobeHubProviderCard } from './lobehub';
 export { default as LongCatProviderCard } from './longcat';
+export { default as MagpieProviderCard } from './magpie';
 export { default as MetaProviderCard } from './meta';
 export { default as MinimaxProviderCard } from './minimax';
 export { default as MinimaxCodingPlanProviderCard } from './minimaxCodingPlan';

@@ -3,10 +3,15 @@ import { MOVE_DOCUMENTS_MAX_IDS } from '@lobechat/builtin-tool-agent-documents';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { TaskModel } from '@/database/models/task';
 import { router } from '@/libs/trpc/lambda';
+import { AgentDocumentEditRejectedError } from '@/server/services/agentDocuments/editRejectedError';
+import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
+import { resolveTaskOrThrow } from '@/server/services/task/utils';
 
+import { assertCanUseTopicTargets } from '../_helpers/conversationResourceGuard';
 import {
   agentDocumentProcedure,
   agentDocumentProcedureWrite,
@@ -155,6 +160,13 @@ export const toolDocumentsRouter = router({
         .and(agentDocumentToolTriggerSchema),
     )
     .mutation(async ({ ctx, input }) => {
+      if ('toolContext' in input && input.toolContext?.taskId) {
+        const task = await resolveTaskOrThrow(
+          new TaskModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
+          input.toolContext.taskId,
+        );
+        input.toolContext = { ...input.toolContext, taskId: task.id };
+      }
       try {
         const doc = await ctx.agentDocumentService.createDocument(
           input.agentId,
@@ -213,12 +225,25 @@ export const toolDocumentsRouter = router({
         .and(agentDocumentToolTriggerSchema),
     )
     .mutation(async ({ ctx, input }) => {
+      if ('toolContext' in input && input.toolContext?.taskId) {
+        const task = await resolveTaskOrThrow(
+          new TaskModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
+          input.toolContext.taskId,
+        );
+        input.toolContext = { ...input.toolContext, taskId: task.id };
+      }
       try {
         // Use the creator-facing finder: a visitor topic's title must not be
         // copied into a creator-owned document.
         const topic = input.title.trim()
           ? undefined
           : await ctx.topicModel.findOwnTopicById(input.topicId);
+        // Workspace ownership matches every member's topics: the document is
+        // attached to this topic (and may copy its title), so it needs `use`.
+        await assertCanUseTopicTargets(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+          [topic ?? input.topicId],
+        );
         const title = input.title.trim() || topic?.title || '';
         const doc = await ctx.agentDocumentService.createForTopic(
           input.agentId,
@@ -317,6 +342,21 @@ export const toolDocumentsRouter = router({
   /**
    * Tool-oriented: read document by id
    */
+  /**
+   * Of the document ids earlier turns of a conversation read, those whose content must no
+   * longer reach the model for this agent (deleted, disabled, or permanently removed). Used by
+   * browser-side context assembly; the server runtime calls the same resolver directly.
+   */
+  listRevokedDocumentReads: agentDocumentProcedure
+    .input(
+      z.object({
+        agentId: z.string(),
+        documentIds: z.array(z.string()).max(500),
+      }),
+    )
+    .query(async ({ ctx, input }) =>
+      findRevokedDocumentReads(ctx.agentDocumentModel, input.agentId, input.documentIds),
+    ),
   readDocument: agentDocumentProcedure
     .input(
       z.object({
@@ -344,13 +384,18 @@ export const toolDocumentsRouter = router({
         .and(agentDocumentToolTriggerSchema),
     )
     .mutation(async ({ ctx, input }) => {
-      const doc = await ctx.agentDocumentService.modifyDocumentNodesById(
-        input.id,
-        input.operations,
-        input.agentId,
-      );
-
-      return doc;
+      try {
+        return await ctx.agentDocumentService.modifyDocumentNodesById(
+          input.id,
+          input.operations,
+          input.agentId,
+        );
+      } catch (error) {
+        if (error instanceof AgentDocumentEditRejectedError) {
+          throw new TRPCError({ cause: error, code: 'BAD_REQUEST', message: error.message });
+        }
+        throw error;
+      }
     }),
   /**
    * Tool-oriented: replace document content by id

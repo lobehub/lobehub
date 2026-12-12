@@ -1,7 +1,7 @@
 name = "host-capability-placement"
 builtInAgent = "basic-structured"
 instruction = """
-You are reviewing one TypeScript file from the browser-reachable layer of `packages/heterogeneous-agents/src`, the package that drives external coding-agent CLIs (Claude Code, Codex, Kimi Code, …) for LobeHub. The web app imports the entries listed in `browser-entries.json` (the package root `index.ts`, `client/`, `errors/`, `quota/`); Node callers (desktop main process, `lh` CLI, device, quota sampler) import the other subpath entries (`./spawn`, `./quota-sampler`, `./resolveCliCommand`, `./workingDirectory`, …).
+You are reviewing one TypeScript file from the browser-reachable layer of `packages/heterogeneous-agents/src`, the package that drives external coding-agent CLIs (Claude Code, Codex, Kimi Code, …) for LobeHub. The web app imports the entries listed in `browser-entries.json` (the package root `index.ts`, `./errors`, `./quota`, `./connectAgent`, …), which also reach the pure modules of each harness folder `adapters/<harness>/` (for example `adapters/codex/quota.ts`); Node callers (desktop main process, `lh` CLI, device, quota sampler) import the other subpath entries (`./spawn`, `./quota-sampler`, `./resolveCliCommand`, `./workingDirectory`, …).
 
 Which layer a module belongs to is decided by who it serves, not by whether its code happens to run in a browser. A module that exists only for one Node host belongs behind a Node-only entry even when it is pure, and it may then use Node freely. Making such a module browser-portable is not a fix; moving it is.
 

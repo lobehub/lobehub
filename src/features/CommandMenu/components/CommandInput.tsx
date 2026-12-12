@@ -1,4 +1,3 @@
-import { DEFAULT_AVATAR } from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
 import { Tag } from '@lobehub/ui';
 import { Command } from 'cmdk';
@@ -6,7 +5,8 @@ import { ArrowLeft, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Avatar from '@/components/Avatar';
+import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 
@@ -70,9 +70,9 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
             <Tag
               className={styles.contextTag}
               icon={
-                <Avatar
-                  emojiScaleWithBackground
-                  avatar={activeAgentMeta?.avatar || DEFAULT_AVATAR}
+                <AgentAvatar
+                  agentId={activeAgentId}
+                  avatar={activeAgentMeta?.avatar}
                   background={activeAgentMeta?.backgroundColor}
                   name={agentDisplayName(activeAgentMeta, t('defaultAgent'))}
                   shape="square"
@@ -88,7 +88,7 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
           {typeFilter && (
             <Tag
               className={styles.backTag}
-              icon={<X size={12} />}
+              icon={<X size="1em" />}
               onClick={() => {
                 onTypeFilterChange();
                 setTypeFilter(undefined);
@@ -101,14 +101,18 @@ const CommandInput = memo<CommandInputProps>(({ onInputChange, onTypeFilterChang
       )}
       <div className={styles.inputWrapper}>
         {hasPages && !hasSelectedAgent && (
-          <Tag className={styles.backTag} icon={<ArrowLeft size={12} />} onClick={handleBack} />
+          <Tag
+            className={styles.backTag}
+            icon={<ArrowLeft size={ICON_SIZE.xs} />}
+            onClick={handleBack}
+          />
         )}
         {hasSelectedAgent && (
           <Tag
             closable
             icon={
-              <Avatar
-                emojiScaleWithBackground
+              <AgentAvatar
+                agentId={selectedAgent.id}
                 avatar={selectedAgent.avatar}
                 name={agentDisplayName(selectedAgent)}
                 shape="square"

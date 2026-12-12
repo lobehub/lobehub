@@ -39,7 +39,6 @@ describe('InMemoryAgentStateManager', () => {
       expect(meta!.totalCost).toBe(0);
       expect(meta!.totalSteps).toBe(0);
       expect(meta!.userId).toBeUndefined();
-      expect(meta!.agentConfig).toBeUndefined();
       expect(meta!.modelRuntimeConfig).toBeUndefined();
       expect(typeof meta!.createdAt).toBe('string');
       expect(typeof meta!.lastActiveAt).toBe('string');
@@ -53,16 +52,14 @@ describe('InMemoryAgentStateManager', () => {
       );
     });
 
-    it('should store provided userId, agentConfig and modelRuntimeConfig', async () => {
+    it('should store provided userId and modelRuntimeConfig', async () => {
       await manager.createOperationMetadata('op-2', {
-        agentConfig: { maxSteps: 10 },
         modelRuntimeConfig: { model: 'gpt-4' },
         userId: 'user-42',
       });
 
       const meta = await manager.getOperationMetadata('op-2');
       expect(meta!.userId).toBe('user-42');
-      expect(meta!.agentConfig).toEqual({ maxSteps: 10 });
       expect(meta!.modelRuntimeConfig).toEqual({ model: 'gpt-4' });
     });
 
@@ -125,7 +122,7 @@ describe('InMemoryAgentStateManager', () => {
 
     it('should update metadata.status and totalCost when state is saved (with existing metadata)', async () => {
       await manager.createOperationMetadata('op-c', {});
-      const state = makeState({ status: 'done', stepCount: 5, cost: { total: 200 } });
+      const state = makeState({ status: 'done', stepCount: 5, llmCalls: 5, cost: { total: 200 } });
       await manager.saveAgentState('op-c', state);
 
       const meta = await manager.getOperationMetadata('op-c');
@@ -202,7 +199,7 @@ describe('InMemoryAgentStateManager', () => {
     it('should update metadata after saving step result', async () => {
       await manager.createOperationMetadata('op-meta-update', {});
       const stepResult = makeStepResult({
-        newState: makeState({ status: 'done', stepCount: 7, cost: { total: 300 } }),
+        newState: makeState({ status: 'done', stepCount: 7, llmCalls: 7, cost: { total: 300 } }),
         stepIndex: 7,
       });
 
@@ -314,6 +311,15 @@ describe('InMemoryAgentStateManager', () => {
 
       await manager.setQueuedMessages('op-q', false);
       expect(await manager.hasQueuedMessages('op-q')).toBe(false);
+    });
+
+    it('should keep the Follow-up behavior the client named', async () => {
+      await manager.setQueuedMessages('op-q', true, 'steer');
+      expect(await manager.getQueuedMessagesMode('op-q')).toBe('steer');
+
+      await manager.setQueuedMessages('op-q', true);
+      expect(await manager.getQueuedMessagesMode('op-q')).toBeUndefined();
+      expect(await manager.hasQueuedMessages('op-q')).toBe(true);
     });
 
     it('should clear the flag when the operation is deleted', async () => {

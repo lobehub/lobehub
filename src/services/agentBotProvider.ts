@@ -1,3 +1,5 @@
+import type { BotWakeDecisionPage, BotWakeSummary, BotWakeUserMark } from '@lobechat/types';
+
 import { lambdaClient } from '@/libs/trpc/client';
 
 import type { BotRuntimeStatusSnapshot } from '../types/botRuntimeStatus';
@@ -73,8 +75,33 @@ class AgentBotProviderService {
     return lambdaClient.agentBotProvider.connectBot.mutate(params);
   };
 
+  /** Restart the bot's idle clock and reconnect it when it was asleep. */
+  wakeBot = async (params: {
+    applicationId: string;
+    platform: string;
+  }): Promise<{ woke: boolean }> => {
+    return lambdaClient.agentBotProvider.wakeBot.mutate(params);
+  };
+
   testConnection = async (params: { applicationId: string; platform: string }) => {
     return lambdaClient.agentBotProvider.testConnection.mutate(params);
+  };
+
+  /** One bot's wake decisions, newest first; pass the previous page's `nextCursor` for more. */
+  listWakeDecisions = async (
+    params: Parameters<typeof lambdaClient.agentBotWake.listWakeDecisions.query>[0],
+  ): Promise<BotWakeDecisionPage> => {
+    return lambdaClient.agentBotWake.listWakeDecisions.query(params);
+  };
+
+  getWakeSummary = async (botId: string): Promise<BotWakeSummary> => {
+    return lambdaClient.agentBotWake.getWakeSummary.query({ botId });
+  };
+
+  labelWakeDecision = async (
+    params: Parameters<typeof lambdaClient.agentBotWake.labelWakeDecision.mutate>[0],
+  ): Promise<BotWakeUserMark> => {
+    return lambdaClient.agentBotWake.labelWakeDecision.mutate(params);
   };
 
   lineFetchBotInfo = async (channelAccessToken: string) => {
